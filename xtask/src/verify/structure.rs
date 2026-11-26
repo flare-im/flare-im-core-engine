@@ -105,7 +105,7 @@ const REQUIRED_PATHS: &[&str] = &[
     "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/model/catalog/MessageBuildCatalog.kt",
     "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/DefaultFlareImClient.kt",
     "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/module/DefaultMessageBuilderApi.kt",
-    "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/codec/NativeInvoke.kt",
+    "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/bridge/NativeInvoke.kt",
     "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/codec/WireCodec.kt",
     "packages/flare-core-android-sdk/platform-lifecycle/build.gradle.kts",
     "packages/flare-core-android-sdk/platform-lifecycle/src/main/kotlin/com/flare/im/lifecycle/PlatformLifecycle.kt",
@@ -695,6 +695,7 @@ fn scan_l2_adapter_boundaries(root: &Path, errors: &mut Vec<String>) -> Result<(
         "packages/flare-core-flutter-sdk/lib/src/lifecycle",
         "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter",
         "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/bridge",
+        "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/bridge",
         "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/lifecycle",
         "packages/flare-core-android-sdk/platform-lifecycle/src/main/kotlin/com/flare/im/lifecycle",
         "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/FlareCoreSdk.kt",
@@ -776,10 +777,6 @@ fn is_allowed_l2_platform_capability(root: &Path, path: &Path) -> bool {
         || rel.starts_with("packages/flare-core-typescript-sdk/src/adapters/react-native/")
         || rel.starts_with("packages/flare-core-typescript-sdk/src/adapters/uni-app/")
         || rel.starts_with("packages/flare-core-typescript-sdk/src/adapters/tauri/")
-        || rel
-            == "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/codec/nativeinvoke.kt"
-        || rel == "packages/flare-core-flutter-sdk/lib/src/generated/adapter/default_flare_im_client.dart"
-        || rel == "packages/flare-core-flutter-sdk/lib/src/generated/adapter/events/default_events_api.dart"
         // `_shared/transportProfile.ts` 是本来就该手写的平台能力：各 runtime 物理上能提供
         // 什么传输与存储的唯一权威声明（能力包络），放在 runtime 中立的 `_shared/` 下。
         || rel.starts_with("packages/flare-core-typescript-sdk/src/adapters/_shared/")

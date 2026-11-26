@@ -631,6 +631,7 @@ fn emit_kotlin_map_adapter(spec: &Value, module: &Value) -> String {
         String::new(),
     ];
     lines.push("import com.flare.im.adapter.codec.*".to_string());
+    lines.push("import com.flare.im.bridge.*".to_string());
     lines.extend([
         format!(
             "import com.flare.im.api.{}.{}",

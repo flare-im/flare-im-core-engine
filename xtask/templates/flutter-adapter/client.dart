@@ -7,7 +7,7 @@ import '../callback/callback.dart';
 import '../contract/bridge_contract.dart';
 import '../contract/contract.dart';
 import '../model/model.dart';
-import 'events/default_events_api.dart';
+import '../../bridge/default_events_api.dart';
 import '../../flare_core_sdk.dart';
 import '../../lifecycle/platform_lifecycle.dart';
 import 'module/default_message_builder_api.dart';

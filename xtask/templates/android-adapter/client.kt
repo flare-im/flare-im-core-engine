@@ -4,6 +4,7 @@ package com.flare.im.adapter
 
 import com.flare.im.adapter.codec.*
 import com.flare.im.adapter.module.*
+import com.flare.im.bridge.*
 import com.flare.im.api.FlareImClient
 import com.flare.im.api.connection.ConnectionApi
 import com.flare.im.api.lifecycle.LifecycleApi
