@@ -1,5 +1,5 @@
 // GENERATED. Do not edit by hand.
-import type { ConnectTokenRefresher, NativeBridge, NativeCallDescriptor } from '../../contract/bridge_contract';
+import type { ConnectTokenRefresher, NativeBridge, NativeCallDescriptor } from '../contract/bridge_contract';
 import { wireDecodeResponse, wireEncodeRequest } from '../adapter/codec/wireCodec';
 import { assertBindingContractVersion } from './contractVersion';
 import { FlareSdkException } from './flareSdkException';

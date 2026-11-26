@@ -1,7 +1,7 @@
 // GENERATED. Do not edit by hand.
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import type { ConnectTokenRefresher, NativeBridge, NativeCallDescriptor } from '../../../contract/bridge_contract';
+import type { ConnectTokenRefresher, NativeBridge, NativeCallDescriptor } from '../../contract/bridge_contract';
 import { wireDecodeResponse, wireEncodeRequest } from '../../adapter/codec/wireCodec';
 import { assertBindingContractVersion } from '../../bridge/contractVersion';
 import {

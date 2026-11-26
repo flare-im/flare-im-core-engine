@@ -38,18 +38,18 @@ pub(crate) fn emit_typescript_contract_files(root: &Path, check: bool) -> Result
 
 fn clean_typescript_contract_outputs(root: &Path) -> Result<()> {
     remove_output_paths([
-        root.join("packages/flare-core-typescript-sdk/src/api"),
-        root.join("packages/flare-core-typescript-sdk/src/model"),
-        root.join("packages/flare-core-typescript-sdk/src/listener"),
-        root.join("packages/flare-core-typescript-sdk/src/callback"),
+        root.join("packages/flare-core-typescript-sdk/src/generated/api"),
+        root.join("packages/flare-core-typescript-sdk/src/generated/model"),
+        root.join("packages/flare-core-typescript-sdk/src/generated/listener"),
+        root.join("packages/flare-core-typescript-sdk/src/generated/callback"),
     ])
 }
 
 fn typescript_contract_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTarget> {
     let src_root = root.join("packages/flare-core-typescript-sdk/src");
-    let model_root = src_root.join("model");
-    let listener_root = src_root.join("listener");
-    let callback_root = src_root.join("callback");
+    let model_root = src_root.join("generated/model");
+    let listener_root = src_root.join("generated/listener");
+    let callback_root = src_root.join("generated/callback");
     let mut targets = Vec::new();
     for enum_value in all_spec_enums(spec) {
         targets.push(GeneratedTextTarget {
@@ -99,7 +99,7 @@ fn typescript_contract_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTa
 }
 
 fn emit_typescript_api_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTarget> {
-    let api_root = root.join("packages/flare-core-typescript-sdk/src/api");
+    let api_root = root.join("packages/flare-core-typescript-sdk/src/generated/api");
     let modules_root = api_root.join("modules");
     let mut targets = Vec::new();
     for module in child_arr(spec, "modules") {
@@ -146,7 +146,7 @@ fn emit_typescript_api_types(spec: &Value) -> String {
         " *".to_string(),
         " * Shared request/response types for module APIs under `./modules/`.".to_string(),
         " */".to_string(),
-        "import type { FlareSdkError } from '../contract';".to_string(),
+        "import type { FlareSdkError } from '../../contract';".to_string(),
         "import type { CoreEndpoints } from '../model';".to_string(),
         String::new(),
         "export type Unit = void;".to_string(),
@@ -308,7 +308,7 @@ fn emit_typescript_api_module(spec: &Value, module: &Value) -> String {
         lines.push("import type { MessageSendCallback } from '../../callback';".to_string());
     }
     if module_uses_connect_token_refresher(module) {
-        lines.push("import type { ConnectTokenRefresher } from '../../contract';".to_string());
+        lines.push("import type { ConnectTokenRefresher } from '../../../contract';".to_string());
     }
     let model_imports = typescript_api_module_model_imports(spec, module);
     if !model_imports.is_empty() {

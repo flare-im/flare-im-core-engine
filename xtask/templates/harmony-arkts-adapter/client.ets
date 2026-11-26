@@ -1,23 +1,23 @@
 // GENERATED. Do not edit by hand.
-import { ConnectTokenRefresher, NativeBridge, NativeCallMap } from '../../contract/BridgeContract';
+import { ConnectTokenRefresher, NativeBridge, NativeCallMap } from '../contract/BridgeContract';
 import { SdkErrorCodes } from '../../contract/SdkContract';
 import { FlareSdkException } from '../bridge/FlareSdkException';
-import type { FlareImClient } from '../../api/client';
-import type { ConnectionApi } from '../../api/modules/connection';
-import type { LifecycleApi } from '../../api/modules/lifecycle';
-import type { ConversationsApi } from '../../api/modules/conversations';
-import type { MessageBuilderApi } from '../../api/modules/message_builder';
-import type { MessagesApi } from '../../api/modules/messages';
-import type { SyncApi } from '../../api/modules/sync';
-import type { UserApi } from '../../api/modules/user';
-import type { PresenceApi } from '../../api/modules/presence';
-import type { MediaApi } from '../../api/modules/media';
-import type { CapabilitiesApi } from '../../api/modules/capabilities';
-import type { ViewsApi } from '../../api/modules/views';
-import type { EventsApi } from '../../api/modules/events';
-import type { DiagnosticsApi } from '../../api/modules/diagnostics';
-import type { NotificationApi } from '../../api/modules/notification';
-import { LifecycleEventName } from '../../model';
+import type { FlareImClient } from '../api/client';
+import type { ConnectionApi } from '../api/modules/connection';
+import type { LifecycleApi } from '../api/modules/lifecycle';
+import type { ConversationsApi } from '../api/modules/conversations';
+import type { MessageBuilderApi } from '../api/modules/message_builder';
+import type { MessagesApi } from '../api/modules/messages';
+import type { SyncApi } from '../api/modules/sync';
+import type { UserApi } from '../api/modules/user';
+import type { PresenceApi } from '../api/modules/presence';
+import type { MediaApi } from '../api/modules/media';
+import type { CapabilitiesApi } from '../api/modules/capabilities';
+import type { ViewsApi } from '../api/modules/views';
+import type { EventsApi } from '../api/modules/events';
+import type { DiagnosticsApi } from '../api/modules/diagnostics';
+import type { NotificationApi } from '../api/modules/notification';
+import { LifecycleEventName } from '../model';
 import { emitLifecycleEvent, invokeBool, invokeMap, invokeVoid, sdkErrorPayloadFromError, userIdFromRequest } from './codec/NativeInvoke';
 import { setHeartbeatNatTimeoutRequestToMap } from './codec/WireCodec';
 import { DefaultEventsApi } from './module/DefaultEventsApi';
@@ -47,7 +47,7 @@ import {
   ResolveNotificationTapRequest,
   SetHeartbeatNatTimeoutRequest,
   SetPushPermissionRequest,
-} from '../../model';
+} from '../model';
 
 export class DefaultFlareImClient implements FlareImClient {
   readonly connection: ConnectionApi;

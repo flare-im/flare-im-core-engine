@@ -1,5 +1,5 @@
 // GENERATED. Do not edit by hand.
-import { NativeCallMap, type NativeBridge, type NativeCallDescriptor } from '../../contract/bridge_contract';
+import { NativeCallMap, type NativeBridge, type NativeCallDescriptor } from '../contract/bridge_contract';
 import { wireDecodeResponse, wireEncodeRequest } from '../adapter/codec/wireCodec';
 import { assertBindingContractVersion } from './contractVersion';
 import { FlareSdkException } from './flareSdkException';

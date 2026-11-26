@@ -60,7 +60,7 @@ import {
   ViewOpenResponse,
   ViewSnapshot,
   ViewUpdate,
-} from '../../../model';
+} from '../../model';
 import { FlareSdkException } from '../../bridge/FlareSdkException';
 import { SdkErrorCodes } from '../../../contract/SdkContract';
 

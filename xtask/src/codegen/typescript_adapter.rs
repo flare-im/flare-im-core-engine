@@ -367,10 +367,10 @@ fn emit_typescript_message_build_catalog(spec: &Value) -> Option<String> {
     }
     let mut lines = vec![
         "// GENERATED. Do not edit by hand.".to_string(),
-        "import { MessageBuildCatalogEntry } from '../../../model/message_build_catalog_entry';"
+        "import { MessageBuildCatalogEntry } from '../../model/message_build_catalog_entry';"
             .to_string(),
-        "import { MessageBuildOp } from '../../../model/message_build_op';".to_string(),
-        "import { MessageContentType } from '../../../model/message_content_type';".to_string(),
+        "import { MessageBuildOp } from '../../model/message_build_op';".to_string(),
+        "import { MessageContentType } from '../../model/message_content_type';".to_string(),
         String::new(),
         "/** All supported quick-build operations for MessageBuilderApi. */".to_string(),
         "export const MESSAGE_BUILD_CATALOG: MessageBuildCatalogEntry[] = [".to_string(),
@@ -1330,13 +1330,13 @@ fn emit_typescript_adapter_events_api(
     let model_import_block = model_imports.join(",\n  ");
     let mut lines = vec![
         "// GENERATED. Do not edit by hand.".to_string(),
-        "import { NativeBridge, NativeCallMap } from '../../../contract/bridge_contract';".to_string(),
-        "import type { EventsApi } from '../../../api/modules/events';".to_string(),
-        "import type { SubscribeEventsRequest, Subscription, UnsubscribeRequest } from '../../../api/types';".to_string(),
-        "import type { EventCallback, EventSubscription, FlareImEventListener } from '../../../listener';".to_string(),
+        "import { NativeBridge, NativeCallMap } from '../../contract/bridge_contract';".to_string(),
+        "import type { EventsApi } from '../../api/modules/events';".to_string(),
+        "import type { SubscribeEventsRequest, Subscription, UnsubscribeRequest } from '../../api/types';".to_string(),
+        "import type { EventCallback, EventSubscription, FlareImEventListener } from '../../listener';".to_string(),
         "import {".to_string(),
         format!("  {model_import_block},"),
-        "} from '../../../model';".to_string(),
+        "} from '../../model';".to_string(),
         "import { withoutNullFields } from '../codec/nativeInvoke';".to_string(),
         "import { messageFromJson, sendAckFromJson, viewUpdateFromJson, wireDecodeResponse } from '../codec/wireCodec';".to_string(),
         "import { FlareSdkException } from '../../bridge/flareSdkException';".to_string(),
@@ -1741,25 +1741,25 @@ fn emit_typescript_adapter_module_api(
         String::new()
     } else {
         format!(
-            "import {{ {} }} from '../../../model';",
+            "import {{ {} }} from '../../model';",
             model_types.join(", ")
         )
     };
     let mut listener_imports = Vec::new();
     if str_field(module, "key") == "messages" {
         listener_imports
-            .push("import type { MessageSendCallback } from '../../../callback';".to_string());
+            .push("import type { MessageSendCallback } from '../../callback';".to_string());
         listener_imports.push(
-            "import type { DeleteMessageRequest, EditRichDocByMessageIdRequest, EditTextByMessageIdRequest, GetMessageRequest, MarkMessageReadAndBurnRequest, MessageDispatchRequest, MessageMutationRequest, ReactionMutationRequest, RecallMessageRequest, SetTypingRequest } from '../../../api/types';"
+            "import type { DeleteMessageRequest, EditRichDocByMessageIdRequest, EditTextByMessageIdRequest, GetMessageRequest, MarkMessageReadAndBurnRequest, MessageDispatchRequest, MessageMutationRequest, ReactionMutationRequest, RecallMessageRequest, SetTypingRequest } from '../../api/types';"
                 .to_string(),
         );
     }
     let mut lines = vec![
         "// GENERATED. Do not edit by hand.".to_string(),
-        "import { NativeBridge, NativeCallMap } from '../../../contract/bridge_contract';"
+        "import { NativeBridge, NativeCallMap } from '../../contract/bridge_contract';"
             .to_string(),
         format!(
-            "import type {{ {iface} }} from '../../../api/modules/{}';",
+            "import type {{ {iface} }} from '../../api/modules/{}';",
             str_field(module, "key")
         ),
     ];
@@ -1863,10 +1863,10 @@ fn emit_typescript_adapter_message_builder(spec: &Value) -> Option<String> {
         .join(", ");
     let mut lines = vec![
         "// GENERATED. Do not edit by hand.".to_string(),
-        "import { NativeBridge, NativeCallMap } from '../../../contract/bridge_contract';".to_string(),
-        "import type { MessageBuilderApi } from '../../../api/modules/message_builder';".to_string(),
+        "import { NativeBridge, NativeCallMap } from '../../contract/bridge_contract';".to_string(),
+        "import type { MessageBuilderApi } from '../../api/modules/message_builder';".to_string(),
         format!(
-            "import {{ ListMessageBuildCatalogResponse, Message, {} }} from '../../../model';",
+            "import {{ ListMessageBuildCatalogResponse, Message, {} }} from '../../model';",
             imported_types.join(", ")
         ),
         "import { MESSAGE_BUILD_CATALOG } from '../catalog/messageBuildCatalog';".to_string(),
@@ -2109,25 +2109,25 @@ fn emit_typescript_adapter_flare_im_client(spec: &Value) -> Result<String> {
         .collect::<Result<BTreeMap<_, _>>>()?;
     let mut imports = vec![
         "// GENERATED. Do not edit by hand.".to_string(),
-        "import { NativeBridge, NativeCallMap } from '../../contract/bridge_contract';".to_string(),
-        "import type { FlareImClient } from '../../api';".to_string(),
+        "import { NativeBridge, NativeCallMap } from '../contract/bridge_contract';".to_string(),
+        "import type { FlareImClient } from '../api';".to_string(),
     ];
     for (prop, iface, _) in ADAPTER_FACADE_PROPS {
         imports.push(format!(
-            "import type {{ {iface} }} from '../../api/modules/{}';",
+            "import type {{ {iface} }} from '../api/modules/{}';",
             module_keys
                 .get(*prop)
                 .with_context(|| format!("missing module key for {prop}"))?
         ));
     }
-    imports.push("import type { CreateClientRequest, CreateClientResponse, CurrentUserIdResponse, LoginRequest, SdkInitRequest, UpdateAccessTokenRequest } from '../../api/types';".to_string());
+    imports.push("import type { CreateClientRequest, CreateClientResponse, CurrentUserIdResponse, LoginRequest, SdkInitRequest, UpdateAccessTokenRequest } from '../api/types';".to_string());
     if !session_model_types.is_empty() {
         imports.push(format!(
-            "import type {{ {} }} from '../../model';",
+            "import type {{ {} }} from '../model';",
             session_model_types.join(", ")
         ));
     }
-    imports.push("import { LifecycleEventName } from '../../model';".to_string());
+    imports.push("import { LifecycleEventName } from '../model';".to_string());
     imports.push("import { emitLifecycleEvent, invokeBool, invokeMap, invokeVoid, sdkErrorPayloadFromError, userIdFromRequest } from './codec/nativeInvoke';".to_string());
     if !session_wire_imports.is_empty() {
         imports.push(format!(
@@ -2136,7 +2136,7 @@ fn emit_typescript_adapter_flare_im_client(spec: &Value) -> Result<String> {
         ));
     }
     imports.push(
-        "import type { ConnectTokenRefresher } from '../../contract/bridge_contract';".to_string(),
+        "import type { ConnectTokenRefresher } from '../contract/bridge_contract';".to_string(),
     );
     imports.push("import { FlareSdkException } from '../bridge/flareSdkException';".to_string());
     imports
@@ -2213,7 +2213,7 @@ fn emit_typescript_wire_codec_header(spec: &Value) -> String {
         .collect::<Vec<_>>()
         .join(",\n  ");
     format!(
-        "// GENERATED. Do not edit by hand.\nimport {{ FlareSdkException }} from '../../bridge/flareSdkException';\nimport {{\n  {imports},\n}} from '../../../model';\n"
+        "// GENERATED. Do not edit by hand.\nimport {{ FlareSdkException }} from '../../bridge/flareSdkException';\nimport {{\n  {imports},\n}} from '../../model';\n"
     )
 }
 

@@ -2,7 +2,7 @@
 
 import 'dart:developer' as developer;
 
-import '../../../model/model.dart';
+import '../../model/model.dart';
 
 Map<String, Object?> pluginUiEvaluationRequestToMap(PluginUiEvaluationRequest request) {
   return {'payload': request.payload};

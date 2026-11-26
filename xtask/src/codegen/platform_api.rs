@@ -51,11 +51,11 @@ fn clean_platform_api_outputs(root: &Path) -> Result<()> {
 
 fn platform_api_roots(root: &Path) -> Vec<PathBuf> {
     vec![
-        root.join("packages/flare-core-flutter-sdk/lib/src/api"),
-        root.join("packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/api"),
-        root.join("packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/Api"),
-        root.join("packages/flare-core-harmony-arkts-sdk/src/main/ets/api"),
-        root.join("packages/flare-core-harmony-cangjie-sdk/src/api"),
+        root.join("packages/flare-core-flutter-sdk/lib/src/generated/api"),
+        root.join("packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/api"),
+        root.join("packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Api"),
+        root.join("packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/api"),
+        root.join("packages/flare-core-harmony-cangjie-sdk/src/generated/api"),
     ]
 }
 
@@ -155,7 +155,7 @@ pub(crate) fn cangjie_api_type(name: &str, spec: &Value) -> String {
 }
 
 fn emit_dart_api_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTarget> {
-    let api_root = root.join("packages/flare-core-flutter-sdk/lib/src/api");
+    let api_root = root.join("packages/flare-core-flutter-sdk/lib/src/generated/api");
     let modules_root = api_root.join("modules");
     let mut targets = Vec::new();
     for module in child_arr(spec, "modules") {
@@ -302,7 +302,7 @@ fn emit_dart_api_module(spec: &Value, module: &Value) -> String {
 }
 
 fn emit_kotlin_api_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTarget> {
-    let api_root = root.join("packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/api");
+    let api_root = root.join("packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/api");
     let mut targets = Vec::new();
     for module in child_arr(spec, "modules") {
         targets.push(GeneratedTextTarget {
@@ -423,7 +423,7 @@ fn emit_kotlin_api_module(spec: &Value, module: &Value) -> String {
 }
 
 fn emit_swift_api_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTarget> {
-    let api_root = root.join("packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/Api");
+    let api_root = root.join("packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Api");
     let mut targets = Vec::new();
     for module in child_arr(spec, "modules") {
         let iface = ts_api_interface_name(module);
@@ -511,7 +511,7 @@ fn emit_swift_api_module(spec: &Value, module: &Value) -> String {
 }
 
 fn emit_arkts_api_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTarget> {
-    let api_root = root.join("packages/flare-core-harmony-arkts-sdk/src/main/ets/api");
+    let api_root = root.join("packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/api");
     let mut targets = Vec::new();
     for module in child_arr(spec, "modules") {
         targets.push(GeneratedTextTarget {
@@ -668,7 +668,7 @@ pub(crate) fn cangjie_api_arg(method: &Value, spec: &Value) -> String {
 }
 
 fn emit_cangjie_api_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTarget> {
-    let api_root = root.join("packages/flare-core-harmony-cangjie-sdk/src/api");
+    let api_root = root.join("packages/flare-core-harmony-cangjie-sdk/src/generated/api");
     let mut targets = Vec::new();
     for module in child_arr(spec, "modules") {
         let iface = ts_api_interface_name(module);

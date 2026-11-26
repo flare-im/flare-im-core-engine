@@ -336,7 +336,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &root.join("packages/flare-core-typescript-sdk/src/api/modules/conversations.ts"),
+        &root.join("packages/flare-core-typescript-sdk/src/generated/api/modules/conversations.ts"),
         "typescript conversation draft API type",
         &[
             "UpdateConversationDraftRequest } from '../../model';",
@@ -345,7 +345,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     forbid_contains_any(
         &mut errors,
-        &root.join("packages/flare-core-typescript-sdk/src/api/types.ts"),
+        &root.join("packages/flare-core-typescript-sdk/src/generated/api/types.ts"),
         "typescript conversation draft API type",
         &["export type UpdateConversationDraftRequest = FlareJsonObject"],
     );

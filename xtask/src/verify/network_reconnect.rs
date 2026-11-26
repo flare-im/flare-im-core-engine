@@ -105,7 +105,7 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
     require_contains_all(
         &mut errors,
         &root.join(
-            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/model/command/NetworkChangeRequest.kt",
+            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/model/command/NetworkChangeRequest.kt",
         ),
         "Android network change model",
         &["val `interface`: NetworkInterfaceKind? = null"],

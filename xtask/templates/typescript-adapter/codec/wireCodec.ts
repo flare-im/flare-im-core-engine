@@ -99,7 +99,7 @@ import {
   TimelineSyncState,
   TypingEvent,
   VideoContentPayload,
-} from '../../model';
+} from '../model';
 
 export function enumWireIndex<T>(order: ReadonlyArray<T>, value: T): number {
   const index = order.indexOf(value);

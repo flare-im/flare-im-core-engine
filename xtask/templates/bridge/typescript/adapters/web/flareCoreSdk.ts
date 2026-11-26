@@ -1,5 +1,5 @@
 // GENERATED. Do not edit by hand.
-import type { FlareImClient } from '../../../api';
+import type { FlareImClient } from '../../api';
 import { DefaultFlareImClient } from '../../adapter/defaultFlareImClient';
 import { WasmNativeBridge, type WasmBridgeOptions } from '../../bridge/wasmNativeBridge';
 

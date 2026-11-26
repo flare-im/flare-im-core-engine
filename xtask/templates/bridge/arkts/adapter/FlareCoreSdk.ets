@@ -1,6 +1,6 @@
 // GENERATED. Do not edit by hand.
-import { NativeBridge } from '../../contract/BridgeContract';
-import type { FlareImClient } from '../../api/client';
+import { NativeBridge } from '../contract/BridgeContract';
+import type { FlareImClient } from '../api/client';
 import { FfiNativeBridge } from '../bridge/FfiNativeBridge';
 import { DefaultFlareImClient } from './DefaultFlareImClient';
 

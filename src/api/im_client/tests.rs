@@ -817,6 +817,9 @@ async fn the_same_user_keeps_the_outbox_across_prepare() {
         .stores(in_memory_empty_im_provider())
         .build()
         .unwrap();
+    // 「上一个会话的用户」记在数据根下：用独占的空目录，不读写系统默认数据根（那里留着别的运行写下的用户）。
+    let data_root = fresh_data_root("same-user-outbox");
+    client.inner.write().await.data_root = Some(data_root.clone());
     let stores = crate::infrastructure::persistence::memory_im::in_memory_im_provider();
     let (reader, writer) = stores.pending_sends().expect("pending store");
     let mut message = crate::domain::IMMessage::new(flare_proto::common::Message::default());
@@ -873,6 +876,15 @@ async fn the_same_user_keeps_the_outbox_across_prepare() {
         .unwrap();
     assert!(reader.list().await.unwrap().is_empty(), "换了用户：清空");
     client.logout().await.unwrap();
+    let _ = std::fs::remove_dir_all(data_root);
+}
+
+/// 本进程本用例独占的空数据根。
+fn fresh_data_root(name: &str) -> std::path::PathBuf {
+    let root = std::env::temp_dir().join(format!("flare-im-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("create data root");
+    root
 }
 
 fn fixture_endpoints() -> crate::api::CoreEndpoints {

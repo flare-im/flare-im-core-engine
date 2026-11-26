@@ -1,6 +1,6 @@
 // GENERATED. Do not edit by hand.
-import type { NativeBridge } from '../../../contract/bridge_contract';
-import type { FlareImClient } from '../../../api';
+import type { NativeBridge } from '../../contract/bridge_contract';
+import type { FlareImClient } from '../../api';
 import { DefaultFlareImClient } from '../../adapter/defaultFlareImClient';
 import { DefaultEventsApi } from '../../adapter/module/DefaultEventsApi';
 import { TauriNativeBridge } from './tauriNativeBridge';

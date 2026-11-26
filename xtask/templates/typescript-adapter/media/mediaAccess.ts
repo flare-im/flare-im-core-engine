@@ -1,5 +1,5 @@
 // GENERATED. Do not edit by hand.
-import type { FlareJsonObject } from '../../../api/types';
+import type { FlareJsonObject } from '../../api/types';
 
 export type MediaAccessLike = FlareJsonObject & {
   url?: string;

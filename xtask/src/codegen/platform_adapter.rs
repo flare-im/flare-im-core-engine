@@ -112,9 +112,9 @@ fn emit_dart_adapter_message_builder(spec: &Value) -> Option<String> {
     }
     let mut lines = vec![
         "// GENERATED. Do not edit by hand.".to_string(),
-        "import '../../../api/api.dart';".to_string(),
-        "import '../../../contract/bridge_contract.dart';".to_string(),
-        "import '../../../model/model.dart';".to_string(),
+        "import '../../api/api.dart';".to_string(),
+        "import '../../contract/bridge_contract.dart';".to_string(),
+        "import '../../model/model.dart';".to_string(),
         "import '../codec/wire_codec.dart';".to_string(),
         String::new(),
         "final class DefaultMessageBuilderApi implements MessageBuilderApi {".to_string(),
@@ -436,14 +436,14 @@ fn emit_arkts_unavailable_adapter(spec: &Value, module: &Value) -> String {
         .collect::<BTreeSet<_>>();
     let mut lines = vec![
         "// GENERATED. Do not edit by hand.".to_string(),
-        "import { NativeBridge } from '../../../contract/BridgeContract';".to_string(),
+        "import { NativeBridge } from '../../contract/BridgeContract';".to_string(),
         "import { SdkErrorCodes } from '../../../contract/SdkContract';".to_string(),
         "import { FlareSdkException } from '../../bridge/FlareSdkException';".to_string(),
-        format!("import type {{ {iface} }} from '../../../api/modules/{key}';"),
+        format!("import type {{ {iface} }} from '../../api/modules/{key}';"),
     ];
     if !model_types.is_empty() {
         lines.push(format!(
-            "import type {{ {} }} from '../../../model';",
+            "import type {{ {} }} from '../../model';",
             model_types.into_iter().collect::<Vec<_>>().join(", ")
         ));
     }
@@ -809,9 +809,9 @@ fn emit_arkts_map_adapter(spec: &Value, module: &Value) -> String {
     }
     let mut lines = vec![
         "// GENERATED. Do not edit by hand.".to_string(),
-        "import { NativeBridge, NativeCallMap } from '../../../contract/BridgeContract';"
+        "import { NativeBridge, NativeCallMap } from '../../contract/BridgeContract';"
             .to_string(),
-        format!("import type {{ {iface} }} from '../../../api/modules/{key}';"),
+        format!("import type {{ {iface} }} from '../../api/modules/{key}';"),
     ];
     if ts_api_module_key(module) == "message_builder" {
         lines
@@ -819,7 +819,7 @@ fn emit_arkts_map_adapter(spec: &Value, module: &Value) -> String {
     }
     if !model_types.is_empty() {
         lines.push(format!(
-            "import type {{ {} }} from '../../../model';",
+            "import type {{ {} }} from '../../model';",
             model_types.into_iter().collect::<Vec<_>>().join(", ")
         ));
     }
@@ -976,7 +976,7 @@ fn emit_swift_adapter_message_build_catalog(spec: &Value) -> String {
 fn emit_arkts_adapter_message_build_catalog(spec: &Value) -> String {
     let mut lines = vec![
         "// GENERATED. Do not edit by hand.".to_string(),
-        "import { MessageBuildCatalogEntry, MessageBuildOp, MessageContentType } from '../../../model';"
+        "import { MessageBuildCatalogEntry, MessageBuildOp, MessageContentType } from '../../model';"
             .to_string(),
         String::new(),
         "/** All supported quick-build operations for MessageBuilderApi. */".to_string(),

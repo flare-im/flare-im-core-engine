@@ -43,19 +43,19 @@ pub(crate) fn emit_platform_contract_files(root: &Path, check: bool) -> Result<(
 
 fn clean_platform_contract_outputs(root: &Path) -> Result<()> {
     remove_output_paths([
-        root.join("packages/flare-core-flutter-sdk/lib/src/model"),
-        root.join("packages/flare-core-flutter-sdk/lib/src/listener"),
-        root.join("packages/flare-core-flutter-sdk/lib/src/callback"),
-        root.join("packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/model"),
-        root.join("packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/listener"),
-        root.join("packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/callback"),
-        root.join("packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/Model"),
-        root.join("packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/Listener"),
-        root.join("packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/Callback"),
-        root.join("packages/flare-core-harmony-arkts-sdk/src/main/ets/model"),
-        root.join("packages/flare-core-harmony-arkts-sdk/src/main/ets/listener"),
-        root.join("packages/flare-core-harmony-cangjie-sdk/src/model"),
-        root.join("packages/flare-core-harmony-cangjie-sdk/src/listener"),
+        root.join("packages/flare-core-flutter-sdk/lib/src/generated/model"),
+        root.join("packages/flare-core-flutter-sdk/lib/src/generated/listener"),
+        root.join("packages/flare-core-flutter-sdk/lib/src/generated/callback"),
+        root.join("packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/model"),
+        root.join("packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/listener"),
+        root.join("packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/callback"),
+        root.join("packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Model"),
+        root.join("packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Listener"),
+        root.join("packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Callback"),
+        root.join("packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/model"),
+        root.join("packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/listener"),
+        root.join("packages/flare-core-harmony-cangjie-sdk/src/generated/model"),
+        root.join("packages/flare-core-harmony-cangjie-sdk/src/generated/listener"),
         // Retired: each platform's hand-written PlatformLifecycle replaces the generated bridge.
         root.join("packages/flare-core-flutter-sdk/lib/src/lifecycle/heartbeat_lifecycle_bridge.dart"),
         root.join(
@@ -106,43 +106,43 @@ fn native_bridge_contract_targets(root: &Path, spec: &Value) -> Vec<GeneratedTex
     let entries = native_descriptor_entries(spec);
     vec![
         GeneratedTextTarget {
-            path: root.join("packages/flare-core-flutter-sdk/lib/src/contract/bridge_contract.dart"),
+            path: root.join("packages/flare-core-flutter-sdk/lib/src/generated/contract/bridge_contract.dart"),
             body: emit_dart_bridge_contract(&entries),
         },
         GeneratedTextTarget {
             path: root.join(
-                "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/contract/NativeCallDescriptor.kt",
+                "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/contract/NativeCallDescriptor.kt",
             ),
             body: emit_kotlin_native_call_descriptor(),
         },
         GeneratedTextTarget {
             path: root.join(
-                "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/contract/NativeBridge.kt",
+                "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/contract/NativeBridge.kt",
             ),
             body: emit_kotlin_native_bridge(),
         },
         GeneratedTextTarget {
             path: root.join(
-                "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/contract/NativeCallMap.kt",
+                "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/contract/NativeCallMap.kt",
             ),
             body: emit_kotlin_native_call_map(&entries),
         },
         GeneratedTextTarget {
             path: root.join(
-                "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/Contract/BridgeContract.swift",
+                "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Contract/BridgeContract.swift",
             ),
             body: emit_swift_bridge_contract(&entries),
         },
         GeneratedTextTarget {
-            path: root.join("packages/flare-core-harmony-arkts-sdk/src/main/ets/contract/BridgeContract.ets"),
+            path: root.join("packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/contract/BridgeContract.ets"),
             body: emit_arkts_bridge_contract(&entries),
         },
         GeneratedTextTarget {
-            path: root.join("packages/flare-core-harmony-cangjie-sdk/src/contract/BridgeContract.cj"),
+            path: root.join("packages/flare-core-harmony-cangjie-sdk/src/generated/contract/BridgeContract.cj"),
             body: emit_cangjie_bridge_contract(&entries),
         },
         GeneratedTextTarget {
-            path: root.join("packages/flare-core-typescript-sdk/src/contract/bridge_contract.ts"),
+            path: root.join("packages/flare-core-typescript-sdk/src/generated/contract/bridge_contract.ts"),
             body: emit_typescript_bridge_contract(&entries),
         },
     ]
@@ -866,9 +866,9 @@ fn dart_contract_targets(
     event_codes: &[EventCodeEntry],
 ) -> Vec<GeneratedTextTarget> {
     let src_root = root.join("packages/flare-core-flutter-sdk/lib/src");
-    let model_root = src_root.join("model");
-    let listener_root = src_root.join("listener");
-    let callback_root = src_root.join("callback");
+    let model_root = src_root.join("generated/model");
+    let listener_root = src_root.join("generated/listener");
+    let callback_root = src_root.join("generated/callback");
     let mut targets = Vec::new();
     for enum_value in all_spec_enums(spec) {
         let name = str_field(enum_value, "name");
@@ -1217,9 +1217,9 @@ fn kotlin_contract_targets(
     event_codes: &[EventCodeEntry],
 ) -> Vec<GeneratedTextTarget> {
     let src_root = root.join("packages/flare-core-android-sdk/src/main/kotlin/com/flare/im");
-    let model_root = src_root.join("model");
-    let listener_root = src_root.join("listener");
-    let callback_root = src_root.join("callback");
+    let model_root = src_root.join("generated/model");
+    let listener_root = src_root.join("generated/listener");
+    let callback_root = src_root.join("generated/callback");
     let mut targets = Vec::new();
     for enum_value in all_spec_enums(spec) {
         let name = str_field(enum_value, "name");
@@ -1553,9 +1553,9 @@ fn swift_contract_targets(
     event_codes: &[EventCodeEntry],
 ) -> Vec<GeneratedTextTarget> {
     let src_root = root.join("packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK");
-    let model_root = src_root.join("Model");
-    let listener_root = src_root.join("Listener");
-    let callback_root = src_root.join("Callback");
+    let model_root = src_root.join("generated/Model");
+    let listener_root = src_root.join("generated/Listener");
+    let callback_root = src_root.join("generated/Callback");
     let mut targets = Vec::new();
     for enum_value in all_spec_enums(spec) {
         let name = str_field(enum_value, "name");
@@ -1873,8 +1873,8 @@ fn emit_swift_message_send_callback() -> String {
 
 fn arkts_contract_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTarget> {
     let src_root = root.join("packages/flare-core-harmony-arkts-sdk/src/main/ets");
-    let model_root = src_root.join("model");
-    let listener_root = src_root.join("listener");
+    let model_root = src_root.join("generated/model");
+    let listener_root = src_root.join("generated/listener");
     let mut targets = Vec::new();
     for enum_value in all_spec_enums(spec) {
         let name = str_field(enum_value, "name");
@@ -2100,8 +2100,8 @@ fn emit_arkts_listener_index(spec: &Value) -> String {
 
 fn cangjie_contract_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTarget> {
     let src_root = root.join("packages/flare-core-harmony-cangjie-sdk/src");
-    let model_root = src_root.join("model");
-    let listener_root = src_root.join("listener");
+    let model_root = src_root.join("generated/model");
+    let listener_root = src_root.join("generated/listener");
     let mut targets = Vec::new();
     for enum_value in all_spec_enums(spec) {
         let name = str_field(enum_value, "name");
