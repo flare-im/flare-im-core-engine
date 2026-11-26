@@ -10,7 +10,7 @@ use flare_plugin_protocol::{
 };
 
 impl CapabilityApi {
-    /// A plugin page (a `page` contribution, such as a wallet), resolved like
+    /// A plugin page (a `page` contribution, such as an account overview), resolved like
     /// a card's detail: `{pluginId, page, platform, locale?, arguments?,
     /// conversationId?, filters?, cursor?, previous?, refresh?}` in, a v2 view out (`available`,
     /// `title`, `fields`, `actions`, `menuActions?`, `blocks?`, `inputs?`,

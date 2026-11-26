@@ -1,4 +1,4 @@
-//! Plugin pages (a `page` contribution, such as a wallet): request parsing,
+//! Plugin pages (a `page` contribution, such as an account overview): request parsing,
 //! the source input with paging, and page actions. Binding-neutral; the
 //! network calls are made by `CapabilityApi::plugin_page` and
 //! `CapabilityApi::invoke_plugin_action`.

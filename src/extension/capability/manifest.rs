@@ -300,14 +300,14 @@ mod tests {
     #[test]
     fn dotted_namespaces_match_complete_segments_and_declared_operations() {
         let mut manifest = valid_manifest();
-        manifest.namespaces = vec!["flare.redpacket".into()];
+        manifest.namespaces = vec!["plugin.example".into()];
         manifest.operations = vec![SdkPluginOperationManifest::new("create")];
-        assert!(manifest.owns_capability("flare.redpacket.create"));
+        assert!(manifest.owns_capability("plugin.example.create"));
         for capability in [
-            "flare.create",
-            "flare.redpacketx.create",
-            "other.redpacket.create",
-            "flare.redpacket.claim",
+            "plugin.create",
+            "plugin.examplex.create",
+            "other.example.create",
+            "plugin.example.claim",
         ] {
             assert!(!manifest.owns_capability(capability));
         }
