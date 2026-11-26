@@ -1259,7 +1259,7 @@ fn swift(pack: &Pack) -> String {
                 Some(response) => {
                     l.push(format!(
                         "    public func {}({param}) async throws -> {response} {{",
-                        method.name
+                        swift_identifier(&method.name)
                     ));
                     l.push(format!("        let response = {call}"));
                     l.push(format!(
@@ -1269,7 +1269,7 @@ fn swift(pack: &Pack) -> String {
                 None => {
                     l.push(format!(
                         "    public func {}({param}) async throws {{",
-                        method.name
+                        swift_identifier(&method.name)
                     ));
                     l.push(format!("        _ = {call}"));
                 }
