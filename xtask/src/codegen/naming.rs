@@ -60,7 +60,7 @@ pub(crate) fn model_package_suffix(name: &str) -> &'static str {
         "command"
     } else if name.ends_with("Response") {
         "response"
-    } else if matches!(name, "SdkEventEnvelope" | "SdkEventKind") {
+    } else if matches!(name, "SdkEventEnvelope" | "SdkEventKind" | "ExtensionEvent") {
         "event"
     } else if name.starts_with("LifecycleEvent") {
         "event.lifecycle"

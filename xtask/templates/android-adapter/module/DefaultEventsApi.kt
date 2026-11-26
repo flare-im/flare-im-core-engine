@@ -204,6 +204,9 @@ class DefaultEventsApi(
     override fun onPluginBundleEvent(listener: EventCallback<PluginBundleEvent>): EventSubscription =
         registerTyped(PluginBundleEvent::class.java, listener)
 
+    override fun onExtensionEvent(listener: EventCallback<ExtensionEvent>): EventSubscription =
+        registerTyped(ExtensionEvent::class.java, listener)
+
     override fun onNotificationPresent(listener: EventCallback<NotificationPresentation>): EventSubscription =
         registerTyped(NotificationPresentation::class.java, listener)
 
@@ -326,6 +329,7 @@ class DefaultEventsApi(
             is PluginCatalogChangedEvent -> listener.onPluginCatalogChanged(event)
             is PluginCapabilityRequestEvent -> listener.onPluginCapabilityRequest(event)
             is PluginBundleEvent -> listener.onPluginBundleEvent(event)
+            is ExtensionEvent -> listener.onExtensionEvent(event)
             is NotificationPresentation -> listener.onNotificationPresent(event)
             is NotificationClearEvent -> listener.onNotificationClear(event)
             is NotificationBadgeEvent -> listener.onNotificationBadge(event)
@@ -434,8 +438,21 @@ private fun nativeEventFromCode(eventType: Int, payload: Map<String, Any?>): Any
             count = java.lang.Math.toIntExact(requiredEventInt(payload["count"], "count")),
         )
         EventCode.VIEW_UPDATED -> viewUpdateFromJson(payload)
+        EventCode.EXTENSION -> extensionEventFromPayload(payload) ?: unknownEventFromCode(eventType, payload)
         else -> unknownEventFromCode(eventType, payload)
     }
+
+/** Core also publishes binary payloads (as JSON byte arrays); those stay off onExtensionEvent. */
+private fun extensionEventFromPayload(payload: Map<String, Any?>): ExtensionEvent? {
+    val source = payload["source"] as? String ?: return null
+    val eventType = payload["eventType"] as? String ?: return null
+    val body = payload["payload"] as? Map<*, *> ?: return null
+    return ExtensionEvent(
+        source = source,
+        eventType = eventType,
+        payload = body.entries.associate { (key, value) -> key.toString() to value },
+    )
+}
 
 private fun unknownEventFromCode(eventType: Int, payload: Map<String, Any?>): Map<String, Any?> =
     mapOf(

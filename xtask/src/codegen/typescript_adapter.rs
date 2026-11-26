@@ -700,6 +700,7 @@ fn ts_listener_predicate_expr(name: &str) -> Option<&'static str> {
             Some("eventEventIs(event, 'plugin', PluginEventName.CapabilityRequest)")
         }
         "onPluginBundleEvent" => Some("eventEventIs(event, 'plugin', PluginEventName.BundleEvent)"),
+        "onExtensionEvent" => Some("eventEventIs(event, 'extension', 'event')"),
         "onNotificationPresent" => {
             Some("eventEventIs(event, 'notification', NotificationEventName.Present)")
         }
@@ -809,7 +810,7 @@ fn ts_event_decoder_expr(entry: &TypescriptEventRegistryEntry) -> String {
         }
         "sync.progress" => "syncProgressEvent(payload)".to_string(),
         "view.updated" => "viewUpdatedEvent(payload)".to_string(),
-        "extension.event" => "contractEvent(\"extension\", \"event\", payload)".to_string(),
+        "extension.event" => "extensionEvent(payload)".to_string(),
         "plugin.realtime" => "pluginRealtimeEvent(payload)".to_string(),
         "plugin.catalog_changed" => "pluginCatalogChangedEvent(payload)".to_string(),
         "plugin.capability_request" => "pluginCapabilityRequestEvent(payload)".to_string(),
@@ -1079,6 +1080,17 @@ fn emit_typescript_native_event_decoder(
         "  };".to_string(),
         "}".to_string(),
         String::new(),
+        "// Core also publishes binary payloads (as JSON byte arrays); those stay off onExtensionEvent.".to_string(),
+        "function extensionEvent(payload: unknown): Record<string, unknown> {".to_string(),
+        "  const record = eventPayloadRecord(payload);".to_string(),
+        "  const body = record.payload;".to_string(),
+        "  if (typeof record.source !== 'string' || typeof record.eventType !== 'string' || !body || typeof body !== 'object' || Array.isArray(body)) {".to_string(),
+        "    return contractEvent('extension', 'raw', payload);".to_string(),
+        "  }".to_string(),
+        "  const event: ExtensionEvent = { source: record.source, eventType: record.eventType, payload: body as Record<string, unknown> };".to_string(),
+        "  return { ...event, type: 'extension', event: 'event' };".to_string(),
+        "}".to_string(),
+        String::new(),
         "function pluginCatalogChangedEvent(payload: unknown): PluginCatalogChangedEvent & Record<string, unknown> {".to_string(),
         "  const record = eventPayloadRecord(payload);".to_string(),
         "  return { type: 'plugin', event: PluginEventName.CatalogChanged, version: requiredString(record.version, 'version') };".to_string(),
@@ -1269,6 +1281,7 @@ fn emit_typescript_adapter_events_api(
         "ConnectionSyncStateEvent",
         "ConversationEvent",
         "ConversationEventName",
+        "ExtensionEvent",
         "LifecycleEvent",
         "LifecycleEventName",
         "MessageEventName",
@@ -1598,6 +1611,10 @@ fn emit_typescript_adapter_events_api(
         "        default:".to_string(),
         "          return;".to_string(),
         "      }".to_string(),
+        "    }".to_string(),
+        "    if (type === 'extension') {".to_string(),
+        "      if (eventName === 'event') listener.onExtensionEvent?.(event as ExtensionEvent);".to_string(),
+        "      return;".to_string(),
         "    }".to_string(),
         "    if (type === 'plugin') {".to_string(),
         "      switch (eventName) {".to_string(),

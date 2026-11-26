@@ -15,4 +15,4 @@ export {
   type TauriGeneratedFileSaveOptions,
   type TauriGeneratedFileSaver,
   type TauriGeneratedFileInvoker,
-} from './generatedFileSave';
+} from './fileSaver';

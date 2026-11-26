@@ -179,6 +179,9 @@ public final class DefaultEventsApi: EventsApiProtocol {
     public func onPluginBundleEvent(_ listener: @escaping EventCallback<PluginBundleEvent>) -> any EventSubscription {
         registerTyped(listener)
     }
+    public func onExtensionEvent(_ listener: @escaping EventCallback<ExtensionEvent>) -> any EventSubscription {
+        registerTyped(listener)
+    }
     public func onNotificationPresent(_ listener: @escaping EventCallback<NotificationPresentation>) -> any EventSubscription {
         registerTyped(listener)
     }
@@ -331,6 +334,20 @@ private func nativeEventFromCode(eventType: Int, payload: Any?) throws -> Any {
         return NotificationBadgeEvent(count: UInt32(try requiredUInt64(json["count"]?.value, "count")))
     case EventCode.viewUpdated:
         return try viewUpdateFromJson(json)
+    case EventCode.extensionEvent:
+        // Core also publishes binary payloads (as JSON byte arrays); those stay off onExtensionEvent.
+        if let source = json["source"]?.value as? String,
+           let extensionType = json["eventType"]?.value as? String,
+           let body = try? requiredJsonObject(json["payload"]?.value, "payload") {
+            return ExtensionEvent(source: source, eventType: extensionType, payload: body)
+        }
+        return [
+            "type": "unknown",
+            "name": "unknown",
+            "event": "unknown",
+            "eventType": eventType,
+            "payload": json,
+        ]
     default:
         return [
             "type": "unknown",
@@ -658,6 +675,10 @@ private func dispatchToListener(_ listener: any FlareImEventListener, event: Any
     }
     if let bundle = event as? PluginBundleEvent {
         listener.onPluginBundleEvent(bundle)
+        return
+    }
+    if let extensionEvent = event as? ExtensionEvent {
+        listener.onExtensionEvent(extensionEvent)
         return
     }
     if let presentation = event as? NotificationPresentation {
