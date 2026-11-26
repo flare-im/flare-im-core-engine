@@ -1185,14 +1185,7 @@ fn engine_normal_dependency_closure_is_database_independent() {
     }
 }
 
-/// Core stays generic. The business word may appear only in the plugin-protocol names renamed
-/// in a later wave.
-const BUSINESS_WORD_ALLOWED_TOKENS: [&str; 4] = [
-    "FLARE_PLUGIN_RESOURCE_SOCIAL_GROUP_URL",
-    "social_group_authority",
-    "social.group.member.read",
-    "SocialGroupMemberRead",
-];
+/// Core stays generic: no tracked file but this gate spells the business word.
 const BUSINESS_WORD_ALLOWED_FILES: [&str; 1] = ["tests/architecture_boundary_test.rs"];
 
 #[test]
@@ -1216,10 +1209,7 @@ fn tracked_files_carry_no_business_vocabulary() {
             continue;
         };
         for (index, line) in String::from_utf8_lossy(&bytes).lines().enumerate() {
-            let stripped = BUSINESS_WORD_ALLOWED_TOKENS
-                .iter()
-                .fold(line.to_string(), |text, token| text.replace(token, ""));
-            if stripped.to_lowercase().contains("social") {
+            if line.to_lowercase().contains("social") {
                 violations.push(format!("{file}:{}: {}", index + 1, line.trim()));
             }
         }

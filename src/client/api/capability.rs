@@ -1167,8 +1167,9 @@ impl CapabilityApi {
     }
     /// Binding form of [`Self::composer_actions`]: `{platform, locale}` in,
     /// `{actions: [{pluginId, contributionId, title, icon?, order, audience?}]}`
-    /// out. `audience` (`{conversationTypes?, groupRoles?}`) is for the host to
-    /// filter by the open conversation and the viewer's role in it.
+    /// out. `audience` (`{conversationTypes?, conversationRoles?}`, the roles
+    /// opaque ids the business layer gives its members) is for the host to
+    /// filter by the open conversation and the viewer's roles in it.
     // Boxed so that its future is compiled once, here, and not again in
     // each crate that awaits it.
     #[inline(never)]
