@@ -116,7 +116,9 @@ impl PluginBundleStorage for MemoryPluginBundleStorage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_plugin_protocol::bridge::{MAX_BRIDGE_STORAGE_BYTES, MAX_BRIDGE_STORAGE_VALUE_BYTES};
+    use flare_im_plugin_protocol::bridge::{
+        MAX_BRIDGE_STORAGE_BYTES, MAX_BRIDGE_STORAGE_VALUE_BYTES,
+    };
     use serde_json::json;
 
     fn scope(plugin: &str) -> PluginBundleStorageScope {

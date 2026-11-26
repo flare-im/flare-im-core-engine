@@ -4,7 +4,7 @@ use serde_json::Value;
 use super::{CapabilityApi, CapabilityDispatchResult, PluginCallFuture};
 use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::extension::capability::ui_page;
-use flare_plugin_protocol::{
+use flare_im_plugin_protocol::{
     manifest::UiContributionKind,
     ui::{ResolvedPluginView, UiRenderContext, UiUnavailableReason},
 };
@@ -234,7 +234,7 @@ impl CapabilityApi {
     /// is the next page's `arguments`).
     pub(super) async fn invoke_page_action(&self, request: Value) -> Result<Value> {
         use crate::extension::capability::ui::PreparedAction;
-        use flare_plugin_protocol::ui::UiActionTarget;
+        use flare_im_plugin_protocol::ui::UiActionTarget;
         let request = ui_page::parse_page_action(request)?;
         self.session_guard
             .run_with_user(|user_id| async move {
@@ -259,7 +259,7 @@ impl CapabilityApi {
                     .ok_or_else(|| FlareError::system("page action missing"))?;
                 let has_password = declaration.schema.inputs.iter().any(|i| {
                     action.form.contains(&i.id)
-                        && i.kind == flare_plugin_protocol::ui::UiInputKind::Password
+                        && i.kind == flare_im_plugin_protocol::ui::UiInputKind::Password
                 });
                 if has_password && action.command.is_some() {
                     return Err(FlareError::system(
@@ -366,7 +366,7 @@ impl CapabilityApi {
                         if response.success
                             && let Some(transition) = continuation.clone()
                             && let Some(order) =
-                                flare_plugin_protocol::ui::PaymentConfirmationOrder::from_result(
+                                flare_im_plugin_protocol::ui::PaymentConfirmationOrder::from_result(
                                     &request.page.plugin_id,
                                     &response.data,
                                 )
@@ -418,7 +418,7 @@ pub(crate) struct PageContinuationOrigin {
     /// The page (of `plugin_id`) the action is declared on: the one whose
     /// words a refusal of it comes back with.
     pub page: String,
-    pub platform: flare_plugin_protocol::manifest::ClientPlatform,
+    pub platform: flare_im_plugin_protocol::manifest::ClientPlatform,
     pub conversation_id: Option<String>,
     pub user_gesture: bool,
     /// The language the viewer asked the action in (`locale` of the request).
@@ -426,13 +426,13 @@ pub(crate) struct PageContinuationOrigin {
 }
 
 /// `outcome` with the words `document` gives its refusal as `message`
-/// ([`flare_plugin_protocol::ui::UiDocument::errors`], in `locale`): an
+/// ([`flare_im_plugin_protocol::ui::UiDocument::errors`], in `locale`): an
 /// operation outcome whose response is a refusal (`success: false`) with
 /// the plugin's code at `data.errorCode`. Any other outcome, or a code the
 /// document does not word, goes back unchanged and the host says its own
 /// line (docs/plugin-experience.md R8).
 pub(crate) fn refusal_words(
-    document: &flare_plugin_protocol::ui::UiDocument,
+    document: &flare_im_plugin_protocol::ui::UiDocument,
     locale: &str,
     mut outcome: Value,
 ) -> Value {
@@ -453,14 +453,14 @@ impl CapabilityApi {
     /// operation behind a payment confirmation that action's order asked for.
     pub(super) async fn continue_page_action(
         &self,
-        catalog: &flare_plugin_protocol::ui::UiCatalog,
+        catalog: &flare_im_plugin_protocol::ui::UiCatalog,
         origin: &PageContinuationOrigin,
         viewer: Option<&str>,
         mut response: CapabilityDispatchResult,
-        mut continuation: Option<flare_plugin_protocol::ui::UiPageTransition>,
+        mut continuation: Option<flare_im_plugin_protocol::ui::UiPageTransition>,
     ) -> Result<Value> {
         use crate::extension::capability::ui::PreparedAction;
-        use flare_plugin_protocol::ui::UiActionTarget;
+        use flare_im_plugin_protocol::ui::UiActionTarget;
         let viewer = viewer.unwrap_or_default();
         let context = UiRenderContext {
             tenant: &self.default_tenant_id,
@@ -503,7 +503,7 @@ impl CapabilityApi {
             let Some(policy) = follow
                 .command
                 .as_ref()
-                .filter(|p| p.mode == flare_plugin_protocol::ui::UiPageCommandMode::Submit)
+                .filter(|p| p.mode == flare_im_plugin_protocol::ui::UiPageCommandMode::Submit)
             else {
                 return Err(FlareError::system("continuation must be a durable submit"));
             };

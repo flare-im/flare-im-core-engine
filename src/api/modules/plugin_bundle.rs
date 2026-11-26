@@ -38,14 +38,14 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use flare_plugin_protocol::bridge::{
+use flare_im_plugin_protocol::bridge::{
     BRIDGE_VERSION, BridgeConversation, BridgeEnvelope, BridgeError, BridgeErrorCode, BridgeEvent,
     BridgeGrant, BridgeMethod, BridgePerson, BridgePresentation, BridgeRequest, BridgeTheme,
     HelloResult, PeopleResolveResult, PluginOperationResult, RevokeReason, UiConfirmResult,
 };
-use flare_plugin_protocol::bundle::{BundleManifest, WebBundleDecl};
-use flare_plugin_protocol::fields::Fields;
-use flare_plugin_protocol::ui::{
+use flare_im_plugin_protocol::bundle::{BundleManifest, WebBundleDecl};
+use flare_im_plugin_protocol::fields::Fields;
+use flare_im_plugin_protocol::ui::{
     NativeCapability, UiCatalog, UiPageCommand, UiPageCommandMode, valid_bundle_route,
 };
 use serde_json::{Map, Value, json};
@@ -106,7 +106,7 @@ fn valid_id(value: &str) -> bool {
 }
 
 // Host requests are read with the bridge's one field reader
-// ([`flare_plugin_protocol::fields`]): only the named fields, each as its
+// ([`flare_im_plugin_protocol::fields`]): only the named fields, each as its
 // serde derive would read it.
 struct OpenRequest {
     plugin_id: String,
@@ -246,8 +246,8 @@ fn offered_entry<'a>(
     plugin_id: &str,
     contribution_id: &str,
 ) -> Option<(
-    &'a flare_plugin_protocol::ui::ClientPlugin,
-    &'a flare_plugin_protocol::ui::UiBundleRef,
+    &'a flare_im_plugin_protocol::ui::ClientPlugin,
+    &'a flare_im_plugin_protocol::ui::UiBundleRef,
     &'a WebBundleDecl,
 )> {
     let plugin = catalog.plugins.iter().find(|p| p.plugin_id == plugin_id)?;
@@ -451,7 +451,7 @@ impl CapabilityApi {
 
     #[cfg(target_arch = "wasm32")]
     async fn locate_bundle(&self, entry: &WebBundleDecl) -> Result<Located> {
-        use flare_plugin_protocol::bundle::BUNDLE_MANIFEST_ENTRY;
+        use flare_im_plugin_protocol::bundle::BUNDLE_MANIFEST_ENTRY;
         let files = entry
             .files
             .as_ref()
@@ -1044,7 +1044,7 @@ impl CapabilityApi {
             "data:{content_type};base64,{}",
             base64::engine::general_purpose::STANDARD.encode(&bytes)
         );
-        serde_json::to_value(flare_plugin_protocol::bridge::MediaReadResult {
+        serde_json::to_value(flare_im_plugin_protocol::bridge::MediaReadResult {
             url,
             content_type: Some(content_type),
             size: Some(bytes.len() as u64),
@@ -1060,7 +1060,7 @@ impl CapabilityApi {
             plugin.plugin_id == context.plugin_id
                 && plugin.extensions.contributions.iter().any(|c| {
                     c.id == page
-                        && c.kind == flare_plugin_protocol::manifest::UiContributionKind::Page
+                        && c.kind == flare_im_plugin_protocol::manifest::UiContributionKind::Page
                 })
         })
     }
@@ -1345,7 +1345,7 @@ impl CapabilityApi {
 
 /// The largest file `media.read` answers (the bundle file limit, D-05).
 pub(crate) const MAX_BUNDLE_MEDIA_BYTES: usize =
-    flare_plugin_protocol::bundle::MAX_WEB_BUNDLE_FILE_BYTES as usize;
+    flare_im_plugin_protocol::bundle::MAX_WEB_BUNDLE_FILE_BYTES as usize;
 
 /// How long the short-lived address `media.read` reads through lives, in seconds.
 const MEDIA_READ_EXPIRES_SECS: i32 = 300;

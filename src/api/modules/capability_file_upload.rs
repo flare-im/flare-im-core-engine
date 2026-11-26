@@ -2,8 +2,8 @@
 //! durable plugin command journal; business ownership remains with the plugin.
 use super::{CapabilityApi, PluginCallFuture};
 use crate::domain::error::{ErrorCode, FlareError, Result};
-use flare_plugin_protocol::manifest::{ClientPlatform, UiContributionKind};
-use flare_plugin_protocol::ui::{UiFileReference, UiInput, UiRenderContext};
+use flare_im_plugin_protocol::manifest::{ClientPlatform, UiContributionKind};
+use flare_im_plugin_protocol::ui::{UiFileReference, UiInput, UiRenderContext};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -176,7 +176,7 @@ impl CapabilityApi {
                 .chars()
                 .any(|c| c.is_control() || matches!(c, '/' | '\\'))
             || request.bytes.is_empty()
-            || request.bytes.len() > flare_plugin_protocol::ui::UI_FILE_MAX_BYTES as usize
+            || request.bytes.len() > flare_im_plugin_protocol::ui::UI_FILE_MAX_BYTES as usize
             || !object(&request.arguments)
             || !object(&request.data)
             || !object(&request.form_values)
@@ -286,13 +286,13 @@ impl CapabilityApi {
                         .collect();
                     offered
                         && scope.len() == action.form.len()
-                        && flare_plugin_protocol::ui::validate_input_conditions(&scope).is_ok()
+                        && flare_im_plugin_protocol::ui::validate_input_conditions(&scope).is_ok()
                         && scope
                             .iter()
                             .find(|input| input.id == request.input_id)
                             .is_some_and(|input| {
                                 input.file.as_ref() == Some(file)
-                                    && flare_plugin_protocol::ui::form_input_is_visible(
+                                    && flare_im_plugin_protocol::ui::form_input_is_visible(
                                         input,
                                         &scope,
                                         form_values,

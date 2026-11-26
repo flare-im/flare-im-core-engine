@@ -5,7 +5,7 @@ use super::*;
 use crate::domain::{MessageReader, MessageStore, MessageWriter, OperationApplyResult};
 use crate::events::{EventBus, EventReceiver, MessageEvent, SdkEvent};
 use crate::infrastructure::persistence::memory_im::MemoryMessageStore;
-use flare_plugin_protocol::{
+use flare_im_plugin_protocol::{
     PluginManifest,
     state::SharedState,
     ui::{ClientPlugin, PluginMessageState, UiCatalog},
@@ -40,7 +40,7 @@ impl Fixture {
     async fn new() -> Self {
         let manifest = PluginManifest::from_json(include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../flare-im-plugin-sdk/flare-plugin-protocol/tests/fixtures/plugin-ui-v2-manifest.json"
+            "/../flare-im-plugin-sdk/flare-im-plugin-protocol/tests/fixtures/plugin-ui-v2-manifest.json"
         )))
         .unwrap();
         let extensions = manifest.client_extensions;
@@ -113,7 +113,7 @@ impl Fixture {
                     "{capability}#{}",
                     body["payload"]["cursor"].as_str().unwrap_or_default()
                 );
-                let data = if capability == flare_plugin_protocol::ui::UI_CATALOG_OPERATION {
+                let data = if capability == flare_im_plugin_protocol::ui::UI_CATALOG_OPERATION {
                     serde_json::to_value(c.lock().unwrap().clone()).unwrap()
                 } else if let Some(data) = p.lock().unwrap().get(&page).cloned() {
                     data
@@ -175,7 +175,7 @@ impl Fixture {
             .lock()
             .unwrap()
             .iter()
-            .filter(|c| c["capabilityId"] != flare_plugin_protocol::ui::UI_CATALOG_OPERATION)
+            .filter(|c| c["capabilityId"] != flare_im_plugin_protocol::ui::UI_CATALOG_OPERATION)
             .cloned()
             .collect()
     }
@@ -604,7 +604,7 @@ async fn detail_runs_the_detail_operation_and_resolves_its_document() {
 
 #[tokio::test]
 async fn catalog_carries_audience_configuration_and_forwardability() {
-    use flare_plugin_protocol::manifest::ClientPlatform;
+    use flare_im_plugin_protocol::manifest::ClientPlatform;
     let f = Fixture::new().await;
     let actions = f
         .api
@@ -623,7 +623,8 @@ async fn catalog_carries_audience_configuration_and_forwardability() {
         "hosts read the client-visible configuration from the catalog"
     );
 
-    let message: flare_plugin_protocol::ui::PluginMessage = serde_json::from_value(poll()).unwrap();
+    let message: flare_im_plugin_protocol::ui::PluginMessage =
+        serde_json::from_value(poll()).unwrap();
     assert!(
         !f.api.plugin_card_forwardable(&message).await,
         "plugin cards stay put by default"
@@ -654,7 +655,7 @@ fn composer() -> Value {
 fn contribution_mut<'a>(
     catalog: &'a mut UiCatalog,
     id: &str,
-) -> &'a mut flare_plugin_protocol::manifest::UiContribution {
+) -> &'a mut flare_im_plugin_protocol::manifest::UiContribution {
     catalog.plugins[0]
         .extensions
         .contributions

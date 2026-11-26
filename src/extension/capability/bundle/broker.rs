@@ -19,7 +19,7 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::{Mutex, PoisonError};
 
-use flare_plugin_protocol::bridge::{
+use flare_im_plugin_protocol::bridge::{
     BRIDGE_CONCURRENT_OPERATIONS, BRIDGE_REQUESTS_PER_SECOND, BridgeEnvelope, BridgeError,
     BridgeErrorCode, BridgeEvent, BridgeGrant, BridgeMethod, BridgeRequest, HelloResult,
     LifecycleRevokedPayload, RevokeReason,

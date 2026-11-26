@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use flare_plugin_protocol::bundle::{BundleFile, BundleManifest, WebBundleDecl};
+use flare_im_plugin_protocol::bundle::{BundleFile, BundleManifest, WebBundleDecl};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum BundleDeliveryError {

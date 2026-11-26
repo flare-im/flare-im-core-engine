@@ -4,8 +4,8 @@ use flare_proto::common::{
 };
 use std::collections::{BTreeSet, HashMap};
 
-use flare_plugin_protocol::state::{SharedState, SharedStateOrder};
-use flare_plugin_protocol::ui::PluginMessageState;
+use flare_im_plugin_protocol::state::{SharedState, SharedStateOrder};
+use flare_im_plugin_protocol::ui::PluginMessageState;
 
 use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::message::model::{

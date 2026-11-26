@@ -83,12 +83,12 @@ fn needs_member_roster(conv: &crate::domain::Conversation) -> bool {
 /// 插件卡片能不能转发：它在当前授权目录里的 message-content 贡献声明了 `forwardable`。
 #[async_trait::async_trait]
 pub(crate) trait ForwardableCards: Send + Sync {
-    async fn forwardable(&self, card: &flare_plugin_protocol::ui::PluginMessage) -> bool;
+    async fn forwardable(&self, card: &flare_im_plugin_protocol::ui::PluginMessage) -> bool;
 }
 
 #[async_trait::async_trait]
 impl ForwardableCards for super::CapabilityApi {
-    async fn forwardable(&self, card: &flare_plugin_protocol::ui::PluginMessage) -> bool {
+    async fn forwardable(&self, card: &flare_im_plugin_protocol::ui::PluginMessage) -> bool {
         self.plugin_card_forwardable(card).await
     }
 }
@@ -910,7 +910,7 @@ mod forward_sender_tests {
 
     #[async_trait::async_trait]
     impl super::ForwardableCards for Declared {
-        async fn forwardable(&self, card: &flare_plugin_protocol::ui::PluginMessage) -> bool {
+        async fn forwardable(&self, card: &flare_im_plugin_protocol::ui::PluginMessage) -> bool {
             self.0.contains(&card.contribution_id.as_str())
         }
     }

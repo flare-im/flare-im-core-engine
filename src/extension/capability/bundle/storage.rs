@@ -1,7 +1,7 @@
 //! The bridge's `storage.*` methods over the user store's bundle storage
 //! ([`crate::domain::PluginBundleStorage`]): one namespace per plugin of the
 //! signed-in user, at most 1 MiB, a value at most 64 KiB.
-use flare_plugin_protocol::bridge::{
+use flare_im_plugin_protocol::bridge::{
     BridgeErrorCode, BridgeRequest, StorageGetResult, StorageKeysResult,
 };
 use serde_json::{Value, json};
@@ -52,7 +52,7 @@ pub async fn run_storage(
 mod tests {
     use super::*;
     use crate::infrastructure::persistence::MemoryPluginBundleStorage;
-    use flare_plugin_protocol::bridge::{StorageKeyParams, StorageKeysParams, StorageSetParams};
+    use flare_im_plugin_protocol::bridge::{StorageKeyParams, StorageKeysParams, StorageSetParams};
 
     fn scope(plugin: &str) -> PluginBundleStorageScope {
         PluginBundleStorageScope {

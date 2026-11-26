@@ -214,7 +214,7 @@ pub mod plugin {
     };
     /// Shared platform Manifest, permission/grant and lifecycle contract. Client
     /// composition manifests below remain build-time SDK package declarations.
-    pub use flare_plugin_protocol as platform;
+    pub use flare_im_plugin_protocol as platform;
 }
 
 /// Storage adapter facade for core-owned persistence implementations.
@@ -284,7 +284,7 @@ pub mod storage {
         VolatileSecureKeyStore, load_or_create_local_database_key, validate_local_database_key,
     };
     /// A namespace's quota: keys and encoded values together.
-    pub use flare_plugin_protocol::bridge::MAX_BRIDGE_STORAGE_BYTES as MAX_PLUGIN_BUNDLE_STORAGE_BYTES;
+    pub use flare_im_plugin_protocol::bridge::MAX_BRIDGE_STORAGE_BYTES as MAX_PLUGIN_BUNDLE_STORAGE_BYTES;
     pub use flare_proto::common::{MessageRetentionPolicy, MessageRetentionState};
 }
 

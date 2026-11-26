@@ -50,8 +50,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
-use flare_plugin_protocol::manifest::{ClientPlatform, UiContributionKind};
-use flare_plugin_protocol::ui::{
+use flare_im_plugin_protocol::manifest::{ClientPlatform, UiContributionKind};
+use flare_im_plugin_protocol::ui::{
     ClientPlugin, NativeCapability, NativeParams, PaymentConfirmationOrder, UiActionTarget,
     UiDocumentSide, UiInput, UiLocationPrecision, UiLocationValue, UiPageTransition,
     UiRenderContext,
@@ -195,7 +195,7 @@ pub struct PaymentConfirmationError {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
     /// The words the page that asked for the payment gives `code`
-    /// ([`flare_plugin_protocol::ui::UiDocument::errors`]), in the
+    /// ([`flare_im_plugin_protocol::ui::UiDocument::errors`]), in the
     /// confirmation's `locale`: hosts show them, else their own line.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
@@ -1208,7 +1208,7 @@ impl CapabilityApi {
     /// precision for a location.
     fn resolve_into_input(
         &self,
-        catalog: &flare_plugin_protocol::ui::UiCatalog,
+        catalog: &flare_im_plugin_protocol::ui::UiCatalog,
         plugin: &ClientPlugin,
         request: &CapabilityInvokeRequest,
         user: &str,
@@ -1253,7 +1253,7 @@ impl CapabilityApi {
     /// declared private upload.
     fn upload_target(
         &self,
-        catalog: &flare_plugin_protocol::ui::UiCatalog,
+        catalog: &flare_im_plugin_protocol::ui::UiCatalog,
         plugin: &ClientPlugin,
         request: &CapabilityInvokeRequest,
         user: &str,
@@ -1401,7 +1401,8 @@ impl ConfirmationExchange for HostConfirmation<'_> {
         // The page that asked for the payment words its refusals.
         let asking = page.as_deref().and_then(|page| {
             plugin.extensions.contributions.iter().find(|c| {
-                c.id == page && c.kind == flare_plugin_protocol::manifest::UiContributionKind::Page
+                c.id == page
+                    && c.kind == flare_im_plugin_protocol::manifest::UiContributionKind::Page
             })
         });
         let words = |code: &str| asking.and_then(|c| c.schema.refusal_text(code, &request.locale));
@@ -1462,7 +1463,7 @@ impl ConfirmationExchange for HostConfirmation<'_> {
                     .data
                     .get("ticket")
                     .and_then(Value::as_str)
-                    .filter(|ticket| flare_plugin_protocol::ui::PaymentTicket::is_valid(ticket))
+                    .filter(|ticket| flare_im_plugin_protocol::ui::PaymentTicket::is_valid(ticket))
                     .map(str::to_owned)
                     .ok_or_else(unavailable)?,
                 Ok(response) if last => {
@@ -1558,7 +1559,7 @@ struct PaymentCall<'a> {
     order: PaymentConfirmationOrder,
     /// The page of the order's plugin whose action asked for it, if known.
     page: Option<String>,
-    provider: &'a flare_plugin_protocol::ui::UiPaymentProvider,
+    provider: &'a flare_im_plugin_protocol::ui::UiPaymentProvider,
     request: &'a CapabilityInvokeRequest,
     user: &'a str,
     bundle: bool,
@@ -1690,7 +1691,7 @@ impl CapabilityApi {
             || request
                 .conversation_id
                 .as_deref()
-                .is_some_and(|id| !flare_plugin_protocol::resource::valid_resource_id(id))
+                .is_some_and(|id| !flare_im_plugin_protocol::resource::valid_resource_id(id))
         {
             return Err(denied());
         }

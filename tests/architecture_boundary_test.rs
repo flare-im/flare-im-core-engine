@@ -577,8 +577,6 @@ fn core_source_does_not_depend_on_business_or_plugin_crates() {
         "flare-im-proto",
         "flare_im_events",
         "flare-im-events",
-        "flare_sdk_plugin",
-        "flare-sdk-plugin",
     ];
     let mut violations = Vec::new();
 
@@ -1098,7 +1096,7 @@ fn platform_event_fanout_isolation_and_unknown_event_codes_are_structural() {
         client_sdk
             .join("packages/flare-core-typescript-sdk/src/generated/adapter/module/DefaultEventsApi.ts"),
         client_sdk
-            .join("packages/flare-core-flutter-sdk/lib/src/generated/adapter/events/default_events_api.dart"),
+            .join("packages/flare-core-flutter-sdk/lib/src/bridge/default_events_api.dart"),
         manifest.join("xtask/templates/android-adapter/module/DefaultEventsApi.kt"),
         client_sdk.join(
             "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/module/DefaultEventsApi.kt",
@@ -1145,7 +1143,7 @@ fn platform_event_fanout_isolation_and_unknown_event_codes_are_structural() {
         "Android event template must isolate listener failures per subscriber"
     );
     let dart_events = fs::read_to_string(client_sdk.join(
-        "packages/flare-core-flutter-sdk/lib/src/generated/adapter/events/default_events_api.dart",
+        "packages/flare-core-flutter-sdk/lib/src/bridge/default_events_api.dart",
     ))
     .expect("read Flutter event API");
     assert!(

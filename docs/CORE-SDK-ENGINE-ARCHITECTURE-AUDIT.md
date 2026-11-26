@@ -122,7 +122,7 @@
 ### 3.4 相邻生产调用核对
 
 - **Core SDK 与宿主**从生成合约、bridge、native artifacts 复用 Engine，主实现仍在 Rust。IM SDK 的 `FlareSdkExtension` 用 `add_extension` 装配业务模块，User/Relation/Group、moderation 等业务有自己的实现。部分桥接共用 shared，IM SDK C event 仍有复制实现。需要给上层稳定 SPI 并保留可重用桥接原语。 [Core 工具链接入](../xtask/src/codegen/orchestrator.rs) · [业务层组装](../../flare-im-sdk/src/core/registry.rs#L41) · [IM user](../../flare-im-sdk/src/modules/user/application/sync.rs) · [IM SDK C bridge](../../flare-im-sdk/bindings/c/src/event.rs#L1)
-- **插件与商业接入**可从外侧组合。钱包、红包 SDK 在自己的仓库实现 `SdkCapabilityPlugin`。商业客户端 composition 已持有 `ManagedConnectivity`，具备接管产品安装、发布及管理接入的天然依赖方向。通话服务和 SDK 契约在 `flare-im-plugin-call`。 [Wallet 实现](../../flare-im-plugins-commercial/plugins/wallet/sdk/src/lib.rs#L70) · [红包实现](../../flare-im-plugins-commercial/plugins/red-packet/sdk/src/lib.rs#L141) · [商业组合](../../flare-im-client-runtime/rust/composition/src/lib.rs) · [通话接口](../../flare-im-plugin-call/sdk/contract/src/lib.rs)
+- **插件与商业接入**可从外侧组合。钱包、红包 SDK 在自己的仓库实现 `SdkCapabilityPlugin`。商业客户端 composition 已持有 `ManagedConnectivity`，具备接管产品安装、发布及管理接入的天然依赖方向。通话服务和 SDK 契约在 `flare-im-plugin-call`。 [Wallet 实现](../../flare-im-plugins-commercial/plugins/wallet/sdk/src/lib.rs#L70) · [红包实现](../../flare-im-plugins-commercial/plugins/redpacket/sdk/src/lib.rs#L141) · [商业组合](../../flare-im-client-runtime/rust/composition/src/lib.rs) · [通话接口](../../flare-im-plugin-call/sdk/contract/src/lib.rs)
 - **服务端权威路径**提供 ensure conversation、消息 ingest、关键事件与插件卡态服务。插件绑定卡的事件经 Core 服务端产生并进操作流，客户端迁移时必须协商 wire/seq 合同。网关的 delivery ACK 管 reachability，业务/设备 read ACK 走不同后端路径。 [会话路由](../../flare-im-core-server/flare-sync-orchestrator/src/application/handlers/sync_orchestration_handler.rs#L200) · [入站会话准备](../../flare-im-core-server/flare-message-ingest/src/application/handlers/message_ingest_handler.rs#L698) · [卡态发布](../../flare-im-core-server/flare-capability/src/application/handlers/plugin_state.rs#L1) · [ACK 分类](../../flare-im-core-server/flare-signaling/gateway/src/domain/service/send_ack_domain_service.rs#L35)
 
 ### 3.5 实体与存储的实际读写路径
@@ -277,7 +277,7 @@
 
 | 跨边界场景 | 核心承诺 | 业务所有者与故障结果 |
 | --- | --- | --- |
-| 发红包，收件端未安装插件（B1、B3） | Message 保存、排序和同步带可信来源的消息信封。Conversation 更新摘要与未读。协议认可的确认点见 §6.4。 | 发放、领取、账本和订单终态归商业服务，确认与页面续办归商业宿主。收件端可显示通用占位，重新安装后按授权读取状态。消息送达不会触发扣款，支付结果不确定时凭业务幂等键查单。[支付续办](../src/api/modules/capability_native.rs#L1332) · [外部红包 SDK](../../flare-im-plugins-commercial/plugins/red-packet/sdk/src/lib.rs#L141) |
+| 发红包，收件端未安装插件（B1、B3） | Message 保存、排序和同步带可信来源的消息信封。Conversation 更新摘要与未读。协议认可的确认点见 §6.4。 | 发放、领取、账本和订单终态归商业服务，确认与页面续办归商业宿主。收件端可显示通用占位，重新安装后按授权读取状态。消息送达不会触发扣款，支付结果不确定时凭业务幂等键查单。[支付续办](../src/api/modules/capability_native.rs#L1332) · [外部红包 SDK](../../flare-im-plugins-commercial/plugins/redpacket/sdk/src/lib.rs#L141) |
 | 投票消息已入库，计票更新重复到达（B3、B4） | 历史页能读回原始版本化内容，核心序号、已读和收据随 IM 流收敛。 | 投票服务裁定票数，插件按业务事件 ID 和版本更新自己的投影。重复通知或旧版插件解码失败只影响投票展示。投票结果可从权威服务重新查询。[现有业务构造](../src/domain/content/message_builder/service.rs#L690) · [通用内容入口](../src/domain/content/message_elem.rs#L728) |
 | 群里发起通话，邀请在客户端离线时过期（B6、B7） | Conversation 用已授权的会话 ID 寻址。需要短时投递时走带截止时间的扩展信令。需要保留通话记录时，由业务方提交独立的时间线消息。 | 群角色与邀请资格由群目录和业务服务裁定。通话插件拥有房间、轨道和呼叫状态，依据服务端状态及截止时间处置迟到邀请。Media 仅在传输附件时参与。[会话建立](../src/application/commands/conversation/command.rs#L154) · [短时包入口](../src/runtime/dispatcher/plugin_packets.rs#L22) · [现有通话契约](../../flare-im-plugin-call/sdk/contract/src/lib.rs) |
 

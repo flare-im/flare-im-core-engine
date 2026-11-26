@@ -85,7 +85,7 @@ struct CatalogRead {
     /// [`CatalogFlight::reads`] when it completed.
     read: u64,
     generation: u64,
-    catalog: flare_plugin_protocol::ui::UiCatalog,
+    catalog: flare_im_plugin_protocol::ui::UiCatalog,
 }
 /// Catalog reads for presentation are coalesced, never cached: a
 /// presentation reuses a read only when that read completed after the
@@ -115,7 +115,7 @@ impl CatalogFlight {
         &self,
         user: &str,
         started: u64,
-    ) -> Option<flare_plugin_protocol::ui::UiCatalog> {
+    ) -> Option<flare_im_plugin_protocol::ui::UiCatalog> {
         let last = self
             .last
             .lock()
@@ -130,7 +130,7 @@ impl CatalogFlight {
         &self,
         user: String,
         generation: u64,
-        catalog: flare_plugin_protocol::ui::UiCatalog,
+        catalog: flare_im_plugin_protocol::ui::UiCatalog,
     ) {
         let read = self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         *self
@@ -578,9 +578,9 @@ impl CapabilityApi {
                         }
                         let state = ui::CardState::of(stored.as_ref(), None);
                         return card_view(
-                            flare_plugin_protocol::ui::ResolvedPluginView::unavailable(
+                            flare_im_plugin_protocol::ui::ResolvedPluginView::unavailable(
                                 &request.message,
-                                flare_plugin_protocol::ui::UiUnavailableReason::CatalogUnreachable,
+                                flare_im_plugin_protocol::ui::UiUnavailableReason::CatalogUnreachable,
                             ),
                             &state,
                         );
@@ -588,7 +588,7 @@ impl CapabilityApi {
                 };
                 let kind = request
                     .kind
-                    .unwrap_or(flare_plugin_protocol::manifest::UiContributionKind::MessageContent);
+                    .unwrap_or(flare_im_plugin_protocol::manifest::UiContributionKind::MessageContent);
                 let contribution = ui::contribution_of(&catalog, &request.message, Some(kind));
                 let entity =
                     contribution.and_then(|contribution| contribution.entity_of(&request.message.payload));
@@ -647,7 +647,7 @@ impl CapabilityApi {
     /// The catalog to present with: a read that completed while this
     /// presentation waited for it (a screen of cards shares one read), else
     /// one read now. Nothing is kept after the reads ([`CatalogFlight`]).
-    async fn presentation_catalog(&self) -> Result<flare_plugin_protocol::ui::UiCatalog> {
+    async fn presentation_catalog(&self) -> Result<flare_im_plugin_protocol::ui::UiCatalog> {
         let user = self.session_guard.capture_user().await?.unwrap_or_default();
         let started = self.catalog_flight.reads();
         let _flight = self.catalog_flight.lock.lock().await;
@@ -711,7 +711,7 @@ impl CapabilityApi {
     async fn stored_plugin_message(
         &self,
         message_id: &str,
-        message: &flare_plugin_protocol::ui::PluginMessage,
+        message: &flare_im_plugin_protocol::ui::PluginMessage,
     ) -> Option<crate::domain::IMMessage> {
         let store = self.messages.as_ref()?;
         let stored = match store.get(message_id).await {
@@ -745,7 +745,7 @@ impl CapabilityApi {
     async fn write_plugin_message_state(
         &self,
         message_id: &str,
-        message: &flare_plugin_protocol::ui::PluginMessage,
+        message: &flare_im_plugin_protocol::ui::PluginMessage,
         entity: Option<&str>,
         response: &CapabilityDispatchResult,
     ) {
@@ -755,7 +755,7 @@ impl CapabilityApi {
         }
         let local = response.data.get("messageState").and_then(|raw| {
             match crate::domain::util::json::from_value::<
-                flare_plugin_protocol::ui::PluginMessageState,
+                flare_im_plugin_protocol::ui::PluginMessageState,
             >(raw.clone())
             {
                 Ok(state) if state.validate().is_ok() => Some(state),
@@ -769,7 +769,7 @@ impl CapabilityApi {
                 }
             }
         });
-        let shared = match flare_plugin_protocol::state::SharedState::from_result(&response.data) {
+        let shared = match flare_im_plugin_protocol::state::SharedState::from_result(&response.data) {
             Ok(Some(state)) if entity == Some(state.entity.as_str()) => Some(state),
             Ok(None) => None,
             Ok(Some(_)) | Err(_) => {
@@ -888,7 +888,7 @@ impl CapabilityApi {
     }
     async fn invoke_plugin_action_now(&self, request: Value) -> Result<Value> {
         use crate::extension::capability::ui;
-        use flare_plugin_protocol::ui::UiActionTarget;
+        use flare_im_plugin_protocol::ui::UiActionTarget;
         if crate::extension::capability::ui_page::is_page_action(&request) {
             return self.invoke_page_action(request).await;
         }
@@ -1013,7 +1013,7 @@ impl CapabilityApi {
             .previous
             .take()
             .map(|previous| {
-                flare_plugin_protocol::ui::ShownPluginView::from_value(previous)
+                flare_im_plugin_protocol::ui::ShownPluginView::from_value(previous)
                     .ok_or_else(ui::invalid)
             })
             .transpose()?;
@@ -1081,12 +1081,12 @@ impl CapabilityApi {
     /// user and the card message's server id.
     async fn detail_page(
         &self,
-        catalog: &flare_plugin_protocol::ui::UiCatalog,
+        catalog: &flare_im_plugin_protocol::ui::UiCatalog,
         request: &crate::extension::capability::ui::DetailRequest,
         detail: &crate::extension::capability::ui::PreparedDetail,
         input: Value,
         card: (Option<&str>, Option<&str>),
-    ) -> Result<flare_plugin_protocol::ui::ResolvedPluginView> {
+    ) -> Result<flare_im_plugin_protocol::ui::ResolvedPluginView> {
         use crate::extension::capability::ui;
         let (user_id, message_id) = card;
         let response = match self
@@ -1115,7 +1115,7 @@ impl CapabilityApi {
             &ui::CardPresentation {
                 tenant: &self.default_tenant_id,
                 platform: request.platform,
-                kind: flare_plugin_protocol::manifest::UiContributionKind::MessageContent,
+                kind: flare_im_plugin_protocol::manifest::UiContributionKind::MessageContent,
                 locale: &request.locale,
                 viewer: user_id.unwrap_or_default(),
             },
@@ -1127,13 +1127,13 @@ impl CapabilityApi {
     /// unreadable catalog or a signed-out session all answer `false`.
     pub async fn plugin_card_forwardable(
         &self,
-        message: &flare_plugin_protocol::ui::PluginMessage,
+        message: &flare_im_plugin_protocol::ui::PluginMessage,
     ) -> bool {
         match self.presentation_catalog().await {
             Ok(catalog) => crate::extension::capability::ui::contribution_of(
                 &catalog,
                 message,
-                Some(flare_plugin_protocol::manifest::UiContributionKind::MessageContent),
+                Some(flare_im_plugin_protocol::manifest::UiContributionKind::MessageContent),
             )
             .is_some_and(|contribution| contribution.forwardable),
             Err(error) => {
@@ -1149,7 +1149,7 @@ impl CapabilityApi {
     /// it can be used now (see `capability_entry_availability.rs`).
     pub async fn composer_actions(
         &self,
-        platform: flare_plugin_protocol::manifest::ClientPlatform,
+        platform: flare_im_plugin_protocol::manifest::ClientPlatform,
         locale: &str,
     ) -> Result<Vec<crate::extension::capability::ui::PluginComposerAction>> {
         self.session_guard
@@ -1191,7 +1191,7 @@ impl CapabilityApi {
     /// shows the entry and reads the scalar at `summary.path`.
     pub async fn account_entries(
         &self,
-        platform: flare_plugin_protocol::manifest::ClientPlatform,
+        platform: flare_im_plugin_protocol::manifest::ClientPlatform,
         locale: &str,
     ) -> Result<Vec<crate::extension::capability::ui::PluginAccountEntry>> {
         self.session_guard
@@ -1226,7 +1226,7 @@ impl CapabilityApi {
 
     pub async fn scan_handlers(
         &self,
-        platform: flare_plugin_protocol::manifest::ClientPlatform,
+        platform: flare_im_plugin_protocol::manifest::ClientPlatform,
         locale: &str,
     ) -> Result<Vec<crate::extension::capability::ui::PluginScanHandler>> {
         self.session_guard
@@ -1274,7 +1274,7 @@ impl CapabilityApi {
     /// is `sdk.plugin.catalog_unreachable`.
     async fn fetch_plugin_ui_catalog(
         &self,
-    ) -> Result<(Value, flare_plugin_protocol::ui::UiCatalog)> {
+    ) -> Result<(Value, flare_im_plugin_protocol::ui::UiCatalog)> {
         use crate::extension::capability::plugin_errors::PLUGIN_CATALOG_UNREACHABLE_KEY;
         let unreachable = || {
             FlareError::localized(
@@ -1289,7 +1289,7 @@ impl CapabilityApi {
         let client = self.plugin_client();
         let result = self
             .dispatch(
-                flare_plugin_protocol::ui::UI_CATALOG_OPERATION,
+                flare_im_plugin_protocol::ui::UI_CATALOG_OPERATION,
                 serde_json::json!({ "descriptor": client.descriptor }),
                 None,
                 None,
@@ -1523,7 +1523,7 @@ fn card_view_value(
     Ok(view)
 }
 fn card_view(
-    view: flare_plugin_protocol::ui::ResolvedPluginView,
+    view: flare_im_plugin_protocol::ui::ResolvedPluginView,
     state: &crate::extension::capability::ui::CardState,
 ) -> Result<Value> {
     card_view_value(

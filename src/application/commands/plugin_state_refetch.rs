@@ -219,7 +219,7 @@ mod tests {
     use crate::domain::{MessageReader, MessageWriter};
     use crate::events::EventReceiver;
     use crate::infrastructure::persistence::memory_im::MemoryMessageStore;
-    use flare_plugin_protocol::state::SharedState;
+    use flare_im_plugin_protocol::state::SharedState;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
     use tokio::sync::{RwLock, Semaphore};

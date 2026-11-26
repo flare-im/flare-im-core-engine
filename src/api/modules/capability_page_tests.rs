@@ -2,20 +2,20 @@
 //! filters and paging, refresh, inert views for an unavailable plugin, and
 //! page actions without `messageId`, against a local dispatch endpoint.
 use super::*;
-use flare_plugin_protocol::PluginManifest;
+use flare_im_plugin_protocol::PluginManifest;
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Mutex as SyncMutex;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
-const CATALOG: &str = flare_plugin_protocol::ui::UI_CATALOG_OPERATION;
+const CATALOG: &str = flare_im_plugin_protocol::ui::UI_CATALOG_OPERATION;
 
 /// The protocol's v2 acceptance manifest plus a demo page and a paged
 /// ledger page with a rows block, as a catalog plugin.
 fn catalog_plugin() -> Value {
     let mut manifest: Value = serde_json::from_slice(include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../flare-im-plugin-sdk/flare-plugin-protocol/tests/fixtures/plugin-ui-v2-manifest.json"
+        "/../flare-im-plugin-sdk/flare-im-plugin-protocol/tests/fixtures/plugin-ui-v2-manifest.json"
     )))
     .unwrap();
     let operations = manifest["capabilities"][0]["operations"]
@@ -878,7 +878,7 @@ async fn a_refused_page_action_comes_back_with_the_pages_words() {
 /// words; anything else goes back unchanged.
 #[test]
 fn only_a_worded_refusal_gets_words() {
-    let document: flare_plugin_protocol::ui::UiDocument = serde_json::from_value(json!({
+    let document: flare_im_plugin_protocol::ui::UiDocument = serde_json::from_value(json!({
         "title": "t", "errors": {"PLUGIN_EXAMPLE_LIMIT": "示例页数量已达上限"},
         "translations": {"en-US": {"title": "t", "fields": [], "texts": {"示例页数量已达上限": "Limit reached."}}}
     }))

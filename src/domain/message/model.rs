@@ -656,7 +656,7 @@ impl IMMessage {
     /// 投影，只在消息还没有编码缓存时代表它（宿主经 JSON 交来、尚未编码的本地消息；编码时还原成
     /// APP_CARD）。有编码缓存时以缓存为准：wire 上同名的 Custom 不是插件卡（入口不拒收它、Core 不给它
     /// 绑定实体），解码时已投影成占位。
-    pub fn plugin_message(&self) -> Option<flare_plugin_protocol::ui::PluginMessage> {
+    pub fn plugin_message(&self) -> Option<flare_im_plugin_protocol::ui::PluginMessage> {
         let payload = match self.content.as_ref() {
             Some(Elem::Custom(custom)) if custom.r#type == PLUGIN_MESSAGE_CARD_TYPE => {
                 if self.encoded_content.is_empty() {
@@ -706,12 +706,12 @@ impl IMMessage {
     }
 
     /// 本机保存的插件卡片状态；缺失、损坏或超出协议边界时为 `None`。
-    pub fn plugin_message_state(&self) -> Option<flare_plugin_protocol::ui::PluginMessageState> {
+    pub fn plugin_message_state(&self) -> Option<flare_im_plugin_protocol::ui::PluginMessageState> {
         let based_on_version = match self.attributes.get(PLUGIN_STATE_BASED_ON_KEY) {
             Some(raw) => Some(raw.parse().ok()?),
             None => None,
         };
-        let state = flare_plugin_protocol::ui::PluginMessageState {
+        let state = flare_im_plugin_protocol::ui::PluginMessageState {
             version: self
                 .attributes
                 .get(PLUGIN_STATE_VERSION_KEY)?
@@ -746,13 +746,13 @@ impl IMMessage {
     pub fn plugin_shared_state(
         &self,
         payload_entity: Option<&str>,
-    ) -> Option<flare_plugin_protocol::state::SharedState> {
+    ) -> Option<flare_im_plugin_protocol::state::SharedState> {
         let entity = self
             .attributes
             .get(PLUGIN_SHARED_ENTITY_KEY)
             .map(String::as_str)
             .or(payload_entity)?;
-        flare_plugin_protocol::state::SharedState::from_parts(
+        flare_im_plugin_protocol::state::SharedState::from_parts(
             entity,
             self.attributes
                 .get(PLUGIN_SHARED_STATE_VERSION_KEY)?

@@ -26,7 +26,7 @@ pub struct PluginCommand {
     pub terminal_error_codes: Vec<String>,
     /// Frozen navigation after this explicitly submitted page command.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub continuation: Option<flare_plugin_protocol::ui::UiPageTransition>,
+    pub continuation: Option<flare_im_plugin_protocol::ui::UiPageTransition>,
 }
 /// Bound on a command's declared terminal codes: room for a plugin's whole
 /// rejection table (each code at most 128 bytes), well inside the 32 KiB

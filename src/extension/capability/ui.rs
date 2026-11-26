@@ -4,7 +4,7 @@
 #[path = "ui_scan_tests.rs"]
 mod scan_tests;
 use crate::domain::error::{ErrorCode, FlareError, Result};
-use flare_plugin_protocol::{
+use flare_im_plugin_protocol::{
     manifest::{ClientPlatform, UiContribution, UiContributionKind, is_ui_icon_name},
     state::SharedState,
     ui::{
@@ -129,7 +129,7 @@ pub(crate) struct DetailRequest {
     /// The view shown so far, exactly as an earlier call returned it. With
     /// `cursor` the page is appended to it; with `refresh` it is the view to
     /// bring up to date. Without either only the page comes back. Kept as
-    /// JSON ([`flare_plugin_protocol::ui::ShownPluginView`]).
+    /// JSON ([`flare_im_plugin_protocol::ui::ShownPluginView`]).
     #[serde(default)]
     pub previous: Option<Value>,
     /// Re-read `previous` (required) from the first page, following the
@@ -172,7 +172,7 @@ pub(crate) fn parse_detail(request: Value) -> Result<DetailRequest> {
         || parsed
             .conversation_id
             .as_ref()
-            .is_some_and(|id| !flare_plugin_protocol::resource::valid_resource_id(id))
+            .is_some_and(|id| !flare_im_plugin_protocol::resource::valid_resource_id(id))
         // A page is appended to the view it follows, never to nothing; a
         // refresh re-reads a shown view from its first page.
         || (parsed.previous.is_some() && parsed.cursor.is_none() && !parsed.refresh)
@@ -190,7 +190,7 @@ pub(crate) fn parse_invoke(request: Value) -> Result<InvokeRequest> {
     if parsed
         .conversation_id
         .as_ref()
-        .is_some_and(|id| !flare_plugin_protocol::resource::valid_resource_id(id))
+        .is_some_and(|id| !flare_im_plugin_protocol::resource::valid_resource_id(id))
         || !valid_message_id(&parsed.message_id)
     {
         return Err(invalid());
@@ -339,7 +339,7 @@ pub struct PluginScanHandler {
     pub route_key: String,
     pub resolve: String,
     pub pages: Vec<String>,
-    pub sources: Vec<flare_plugin_protocol::manifest::UiScanSource>,
+    pub sources: Vec<flare_im_plugin_protocol::manifest::UiScanSource>,
 }
 
 pub(crate) fn scan_handlers(
@@ -610,7 +610,7 @@ pub(crate) fn resolve(
     let catalog = host_catalog(&request.catalog, vocabulary, clock)?;
     serde_json::to_value(catalog.resolve_with_context(
         &request.message,
-        flare_plugin_protocol::ui::UiRenderContext {
+        flare_im_plugin_protocol::ui::UiRenderContext {
             tenant,
             platform: request.platform,
             kind: request.kind.unwrap_or(UiContributionKind::MessageContent),
@@ -664,7 +664,7 @@ pub(crate) fn action(
         })
         .and_then(|c| c.schema.actions.iter().find(|a| a.id == request.action_id))
         .ok_or_else(invalid)?;
-    let payload = flare_plugin_protocol::ui::bind_action_input(action, &request.payload)
+    let payload = flare_im_plugin_protocol::ui::bind_action_input(action, &request.payload)
         .map_err(|_| invalid())?;
     Ok(serde_json::json!({"target":target,"payload":payload}))
 }
@@ -867,7 +867,7 @@ pub(crate) fn prepare_action(
         // A choices action needs a selection; a selection needs a choices action.
         _ => return Err(invalid()),
     }
-    let mut payload = flare_plugin_protocol::ui::bind_action_input_with(action, &data, extra)
+    let mut payload = flare_im_plugin_protocol::ui::bind_action_input_with(action, &data, extra)
         .map_err(|_| invalid())?;
     strip_native_form_inputs(&target, action, &mut payload);
     Ok(PreparedAction::Ready {
@@ -880,13 +880,13 @@ pub(crate) fn prepare_action(
 /// Native authentication consumes form input only through the host's local
 /// one-use closure. Keep it out of the public JSON outcome after validation.
 pub(crate) fn strip_native_form_inputs(
-    target: &flare_plugin_protocol::ui::UiActionTarget,
-    action: &flare_plugin_protocol::ui::UiAction,
+    target: &flare_im_plugin_protocol::ui::UiActionTarget,
+    action: &flare_im_plugin_protocol::ui::UiAction,
     payload: &mut Value,
 ) {
     if matches!(
         target,
-        flare_plugin_protocol::ui::UiActionTarget::Native {
+        flare_im_plugin_protocol::ui::UiActionTarget::Native {
             capability: NativeCapability::Reauthenticate,
             ..
         }

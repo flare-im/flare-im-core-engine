@@ -1,11 +1,11 @@
 //! Review Focus 4, the bridge privilege table: what a bundle may and may not
 //! reach through the broker, and that every refusal is a fixed code.
 use super::*;
-use flare_plugin_protocol::bridge::{
+use flare_im_plugin_protocol::bridge::{
     BridgeConversation, BridgePresentation, BridgeTheme, BridgeThemeMode,
 };
-use flare_plugin_protocol::bundle::BundleManifest;
-use flare_plugin_protocol::ui::ClientPlugin;
+use flare_im_plugin_protocol::bundle::BundleManifest;
+use flare_im_plugin_protocol::ui::ClientPlugin;
 
 const DIGEST: &str = "abababababababababababababababababababababababababababababababab";
 
@@ -331,7 +331,7 @@ fn malformed_envelopes_get_fixed_codes_and_keep_their_id_when_readable() {
     let cases: Vec<(Vec<u8>, BridgeErrorCode)> = vec![
         (b"not json".to_vec(), BridgeErrorCode::InvalidEnvelope),
         (
-            vec![b' '; flare_plugin_protocol::bridge::MAX_BRIDGE_ENVELOPE_BYTES + 1],
+            vec![b' '; flare_im_plugin_protocol::bridge::MAX_BRIDGE_ENVELOPE_BYTES + 1],
             BridgeErrorCode::PayloadTooLarge,
         ),
         (

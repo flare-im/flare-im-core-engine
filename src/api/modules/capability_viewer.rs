@@ -10,8 +10,8 @@
 //! 合计同时最多 [`MAX_PARALLEL_READS`] 个请求；换登录用户后旧会话的结果一律不写。
 use std::sync::{Arc, Mutex, PoisonError};
 
-use flare_plugin_protocol::manifest::UiContribution;
-use flare_plugin_protocol::ui::{PluginMessage, UiViewerState};
+use flare_im_plugin_protocol::manifest::UiContribution;
+use flare_im_plugin_protocol::ui::{PluginMessage, UiViewerState};
 use tokio::sync::{RwLock, Semaphore};
 
 use super::CapabilityApi;
@@ -46,7 +46,10 @@ fn layers_of(
     card_message: &PluginMessage,
     contribution: &UiContribution,
     stored: &IMMessage,
-) -> (Option<flare_plugin_protocol::ui::PluginMessageState>, u64) {
+) -> (
+    Option<flare_im_plugin_protocol::ui::PluginMessageState>,
+    u64,
+) {
     let entity = contribution.entity_of(&card_message.payload);
     let state = CardState::of(Some(stored), entity.as_deref());
     let shared = state

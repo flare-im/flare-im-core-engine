@@ -23,8 +23,8 @@ use crate::domain::{
     write_message_mark, write_plugin_message_state, write_plugin_shared_state,
 };
 use crate::domain::{decode_content_bytes, decoded_content_to_elem};
-use flare_plugin_protocol::state::{SharedState, SharedStateOrder};
-use flare_plugin_protocol::ui::PluginMessageState;
+use flare_im_plugin_protocol::state::{SharedState, SharedStateOrder};
+use flare_im_plugin_protocol::ui::PluginMessageState;
 use flare_proto::common::{MessageRetentionPolicy, MessageRetentionState, MessageStatus};
 use memory_message_rows::MemoryMessageRows;
 
@@ -2363,7 +2363,7 @@ mod tests {
     #[tokio::test]
     async fn plugin_message_state_is_monotonic_and_survives_ack_and_sync() {
         let state = |version: u64, status: &str| {
-            crate::domain::util::json::from_value::<flare_plugin_protocol::ui::PluginMessageState>(
+            crate::domain::util::json::from_value::<flare_im_plugin_protocol::ui::PluginMessageState>(
                 serde_json::json!({"version": version, "values": {"status": status}}),
             )
             .unwrap()
@@ -2423,7 +2423,7 @@ mod tests {
 
     #[tokio::test]
     async fn plugin_shared_state_moves_forward_only_and_survives_ack_and_sync() {
-        let shared = |version: u64, count: u64| flare_plugin_protocol::state::SharedState {
+        let shared = |version: u64, count: u64| flare_im_plugin_protocol::state::SharedState {
             entity: "poll-1".into(),
             version,
             values: serde_json::json!({"voterCount": count})

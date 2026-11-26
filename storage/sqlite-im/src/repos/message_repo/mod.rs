@@ -32,8 +32,8 @@ use flare_im_core_sdk::storage::{
     write_plugin_message_state, write_plugin_shared_state,
 };
 use flare_im_core_sdk::{ErrorCode, FlareError, Result};
-use flare_plugin_protocol::state::{SharedState, SharedStateOrder};
-use flare_plugin_protocol::ui::PluginMessageState;
+use flare_im_plugin_protocol::state::{SharedState, SharedStateOrder};
+use flare_im_plugin_protocol::ui::PluginMessageState;
 use flare_proto::common::{MessageStatus, MessageType};
 
 use super::identity_repair;

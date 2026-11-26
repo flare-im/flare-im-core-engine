@@ -16,7 +16,7 @@ use super::native::{
 };
 use super::page_tests::Fixture;
 use super::*;
-use flare_plugin_protocol::ui::NativeCapability;
+use flare_im_plugin_protocol::ui::NativeCapability;
 
 /// The host: records what it was asked and answers as set.
 /// The smallest JPEG the engine takes as stripped: SOI, then the scan.
@@ -198,7 +198,7 @@ fn setup(f: &Fixture, declared: &[&str], allowed: &[&str], host: Arc<FakeHost>) 
 
 /// The host profile allows `allowed`; `host` does the host's part.
 fn allow(f: &Fixture, allowed: &[&str], host: Arc<FakeHost>) {
-    let kit = serde_json::to_value(flare_plugin_protocol::ui::engine_vocabulary()).unwrap();
+    let kit = serde_json::to_value(flare_im_plugin_protocol::ui::engine_vocabulary()).unwrap();
     let profile = super::host_profile::parse_profile(
         json!({"platform": "web", "kitVocabulary": kit, "nativeAllowlist": allowed}),
         &super::host_profile::AppIdentity::default(),
@@ -905,9 +905,9 @@ async fn a_location_goes_only_into_a_location_input_of_its_precision() {
         .plugin_capability_invoke(location_request("coarse"))
         .await
         .unwrap();
-    let value: flare_plugin_protocol::ui::UiLocationValue =
+    let value: flare_im_plugin_protocol::ui::UiLocationValue =
         serde_json::from_value(outcome["value"].clone()).unwrap();
-    assert!(value.fits(flare_plugin_protocol::ui::UiLocationPrecision::Coarse));
+    assert!(value.fits(flare_im_plugin_protocol::ui::UiLocationPrecision::Coarse));
 }
 
 #[tokio::test]
@@ -1159,12 +1159,12 @@ async fn a_held_continuation_belongs_to_its_viewer_and_order_only() {
     let origin = PageContinuationOrigin {
         plugin_id: "example.poll".into(),
         page: "example.poll.demo".into(),
-        platform: flare_plugin_protocol::manifest::ClientPlatform::Web,
+        platform: flare_im_plugin_protocol::manifest::ClientPlatform::Web,
         conversation_id: None,
         user_gesture: true,
         locale: String::new(),
     };
-    let transition: flare_plugin_protocol::ui::UiPageTransition =
+    let transition: flare_im_plugin_protocol::ui::UiPageTransition =
         serde_json::from_value(json!({"page": "example.poll.history", "input": {}})).unwrap();
     let key = |viewer: &str, order: &str| HeldPaymentKey::new("201", viewer, "example.poll", order);
     held.hold(
@@ -1211,7 +1211,7 @@ fn the_host_gets_the_orders_shortfall_and_top_up() {
     raw["shortfall"] = json!("6.64");
     raw["topUp"] = json!({"kind": "page", "page": "example.demo.page.recharge",
         "pluginId": "example.demo"});
-    let order = flare_plugin_protocol::ui::PaymentConfirmationOrder::from_result(
+    let order = flare_im_plugin_protocol::ui::PaymentConfirmationOrder::from_result(
         "example.poll",
         &json!({"confirmation": raw.clone()}),
     )

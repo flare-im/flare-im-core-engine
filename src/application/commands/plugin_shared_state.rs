@@ -4,7 +4,7 @@
 //! 三件事：按协议边界校验快照；确认目标消息是同一插件的卡片；按版本单调写入（更新的才写，
 //! 相同版本是重复、更旧的是乱序）。消息还不在本地时交给调用方回滚去重键等重放，和表情回应一样。
 
-use flare_plugin_protocol::state::SharedState;
+use flare_im_plugin_protocol::state::SharedState;
 use flare_proto::common::PluginStateEvent;
 
 use crate::domain::error::Result;

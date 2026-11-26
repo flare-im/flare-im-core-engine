@@ -1,5 +1,5 @@
 use super::*;
-use flare_plugin_protocol::{
+use flare_im_plugin_protocol::{
     PluginManifest,
     ui::{ClientPlugin, NativeCapability, UiActionTarget, UiCatalog},
 };
@@ -44,7 +44,7 @@ impl Fixture {
     async fn new() -> Self {
         let manifest = PluginManifest::from_json(include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../flare-im-plugin-sdk/flare-plugin-protocol/tests/fixtures/plugin-ui-manifest.json"
+            "/../flare-im-plugin-sdk/flare-im-plugin-protocol/tests/fixtures/plugin-ui-manifest.json"
         )))
         .unwrap();
         let catalog = Arc::new(SyncMutex::new(UiCatalog {
@@ -118,7 +118,7 @@ impl Fixture {
                 assert_eq!(body["expectedTenantId"], "201");
                 assert_eq!(body["expectedUserId"], "u1");
                 q.lock().unwrap().push(body.clone());
-                if body["capabilityId"] != flare_plugin_protocol::ui::UI_CATALOG_OPERATION
+                if body["capabilityId"] != flare_im_plugin_protocol::ui::UI_CATALOG_OPERATION
                     && drop_response.swap(false, Ordering::SeqCst)
                 {
                     continue;
@@ -139,7 +139,7 @@ impl Fixture {
                     continue;
                 }
                 let data = if body["capabilityId"]
-                    == flare_plugin_protocol::ui::UI_CATALOG_OPERATION
+                    == flare_im_plugin_protocol::ui::UI_CATALOG_OPERATION
                 {
                     if h.load(Ordering::SeqCst) {
                         e.notify_one();
@@ -162,7 +162,7 @@ impl Fixture {
                 } else if body["capabilityId"] == "example.poll.lookup" {
                     observed.lock().unwrap().clone().unwrap_or_else(||json!({
                             "commandId":"stable-command","capabilityId":"example.poll.vote",
-                            "requestDigest":flare_plugin_protocol::runtime::configuration_digest(&body["payload"]).unwrap(),
+                            "requestDigest":flare_im_plugin_protocol::runtime::configuration_digest(&body["payload"]).unwrap(),
                             "outcome":"committed","result":{"status":"recorded"}
                         }))
                 } else if body["capabilityId"] == "example.poll.observe" {
@@ -173,7 +173,7 @@ impl Fixture {
                     observed.lock().unwrap().clone().unwrap_or_else(|| json!({
                         "commandId":body["payload"]["commandId"],
                         "capabilityId":body["payload"]["capabilityId"],
-                        "requestDigest":flare_plugin_protocol::runtime::configuration_digest(&body["payload"]["payload"]).unwrap(),
+                        "requestDigest":flare_im_plugin_protocol::runtime::configuration_digest(&body["payload"]["payload"]).unwrap(),
                         "outcome":"committed","result":{"success":true,"data":{"status":"recorded"}}
                     }))
                 } else {
@@ -248,7 +248,7 @@ mod page_observe;
 async fn page_acknowledging_a_known_refusal_succeeds_without_repeating_the_command() {
     use crate::api::modules::page_command::PageCommandCall;
     use crate::infrastructure::persistence::sqlite::{SqlitePluginCommandRepo, init_schema};
-    use flare_plugin_protocol::ui::UiPageCommand;
+    use flare_im_plugin_protocol::ui::UiPageCommand;
     let mut f = Fixture::new().await;
     let pool = sqlx::sqlite::SqlitePoolOptions::new()
         .max_connections(1)
@@ -494,7 +494,7 @@ fn invoke(platform: &str) -> Value {
 /// Declares a host that renders everything this engine knows and allows
 /// `native` ([`super::host_profile`]): the allowlist no request carries.
 fn host_allows(api: &CapabilityApi, native: &[&str]) {
-    let kit = serde_json::to_value(flare_plugin_protocol::ui::engine_vocabulary()).unwrap();
+    let kit = serde_json::to_value(flare_im_plugin_protocol::ui::engine_vocabulary()).unwrap();
     let profile = super::host_profile::parse_profile(
         json!({"platform": "ios", "kitVocabulary": kit, "nativeAllowlist": native}),
         &super::host_profile::AppIdentity::default(),
@@ -800,7 +800,7 @@ async fn plugin_command_query_observation_is_persisted_without_second_mutation()
             .is_err()
     );
     let digest =
-        flare_plugin_protocol::runtime::configuration_digest(&json!({"pollId":"poll-1"})).unwrap();
+        flare_im_plugin_protocol::runtime::configuration_digest(&json!({"pollId":"poll-1"})).unwrap();
     *f.observation.lock().unwrap() = Some(
         json!({"commandId":"stable-command","capabilityId":"example.poll.vote","requestDigest":digest,"outcome":"notFound","result":null}),
     );
@@ -1024,7 +1024,7 @@ fn composer_contribution(
     id: &str,
     title: &str,
     extra: Value,
-) -> flare_plugin_protocol::manifest::UiContribution {
+) -> flare_im_plugin_protocol::manifest::UiContribution {
     let mut raw = json!({
         "id": id, "kind": "composer-action", "schemaVersion": 1, "requiredPermissions": [],
         "schema": {"title": title, "translations": {"en-US": {"title": format!("{title} (en)"), "fields": [], "actions": {}}}}
@@ -1036,7 +1036,7 @@ fn composer_contribution(
 }
 #[tokio::test]
 async fn composer_entries_share_query_but_evaluate_their_own_availability_path() {
-    use flare_plugin_protocol::manifest::ClientPlatform;
+    use flare_im_plugin_protocol::manifest::ClientPlatform;
     let f = Fixture::new().await;
     {
         let mut catalog = f.catalog.lock().unwrap();
@@ -1080,7 +1080,7 @@ async fn composer_entries_share_query_but_evaluate_their_own_availability_path()
 
 #[tokio::test]
 async fn composer_entries_with_availability_are_listed_only_when_their_plugin_admits_them() {
-    use flare_plugin_protocol::manifest::ClientPlatform;
+    use flare_im_plugin_protocol::manifest::ClientPlatform;
     let f = Fixture::new().await;
     {
         let mut catalog = f.catalog.lock().unwrap();
@@ -1205,7 +1205,7 @@ async fn composer_entries_with_availability_are_listed_only_when_their_plugin_ad
 }
 #[tokio::test]
 async fn composer_actions_list_authorized_entries_for_the_platform_in_order() {
-    use flare_plugin_protocol::manifest::ClientPlatform;
+    use flare_im_plugin_protocol::manifest::ClientPlatform;
     let f = Fixture::new().await;
     {
         let mut catalog = f.catalog.lock().unwrap();
@@ -1301,7 +1301,7 @@ async fn composer_actions_list_authorized_entries_for_the_platform_in_order() {
     assert!(
         calls
             .iter()
-            .all(|c| c["capabilityId"] == flare_plugin_protocol::ui::UI_CATALOG_OPERATION),
+            .all(|c| c["capabilityId"] == flare_im_plugin_protocol::ui::UI_CATALOG_OPERATION),
         "listing reads the catalog only"
     );
     assert_eq!(
@@ -1316,7 +1316,7 @@ async fn composer_actions_list_authorized_entries_for_the_platform_in_order() {
 /// host hands back to evaluate an action.
 #[tokio::test]
 async fn catalog_validity_is_judged_on_the_server_clock() {
-    use flare_plugin_protocol::manifest::ClientPlatform;
+    use flare_im_plugin_protocol::manifest::ClientPlatform;
     for ahead_ms in [5 * 60_000_i64, -5 * 60_000] {
         let mut f = Fixture::new().await;
         let clock =
@@ -1377,7 +1377,7 @@ async fn catalog_validity_is_judged_on_the_server_clock() {
 
 #[tokio::test]
 async fn composer_priority_comes_from_current_client_visible_plugin_configuration() {
-    use flare_plugin_protocol::manifest::ClientPlatform;
+    use flare_im_plugin_protocol::manifest::ClientPlatform;
     let f = Fixture::new().await;
     {
         let mut catalog = f.catalog.lock().unwrap();
@@ -1437,7 +1437,7 @@ async fn composer_priority_comes_from_current_client_visible_plugin_configuratio
 #[tokio::test]
 async fn a_catalog_from_a_newer_server_costs_only_what_this_client_cannot_read() {
     use crate::extension::capability::ui;
-    use flare_plugin_protocol::{
+    use flare_im_plugin_protocol::{
         manifest::UiContribution,
         ui::{UiUnavailablePlugin, UiUnavailableReason},
     };
@@ -1643,7 +1643,7 @@ async fn native_reauth_dispatch_rechecks_transient_authority_and_never_uses_a_pa
         assert_eq!(calls.len(), 2);
         assert_eq!(
             calls[0]["capabilityId"],
-            flare_plugin_protocol::ui::UI_CATALOG_OPERATION
+            flare_im_plugin_protocol::ui::UI_CATALOG_OPERATION
         );
         assert_eq!(calls[1]["capabilityId"], "example.poll.vote");
         assert_eq!(calls[1]["payload"], request["payload"]);
@@ -1730,7 +1730,7 @@ async fn native_authentication_validates_but_never_returns_any_form_secret() {
             .lock()
             .unwrap()
             .iter()
-            .all(|call| call["capabilityId"] == flare_plugin_protocol::ui::UI_CATALOG_OPERATION)
+            .all(|call| call["capabilityId"] == flare_im_plugin_protocol::ui::UI_CATALOG_OPERATION)
     );
 }
 
@@ -1746,7 +1746,7 @@ async fn the_catalog_read_sends_the_descriptor_of_the_host_profile() {
             .unwrap()
             .iter()
             .rev()
-            .find(|c| c["capabilityId"] == flare_plugin_protocol::ui::UI_CATALOG_OPERATION)
+            .find(|c| c["capabilityId"] == flare_im_plugin_protocol::ui::UI_CATALOG_OPERATION)
             .map(|c| c["payload"]["descriptor"].clone())
             .unwrap()
     };
@@ -1754,7 +1754,7 @@ async fn the_catalog_read_sends_the_descriptor_of_the_host_profile() {
     let plain = last_descriptor(&f);
     assert_eq!(
         plain["vocabulary"],
-        flare_plugin_protocol::ui::UI_VOCABULARY_VERSION
+        flare_im_plugin_protocol::ui::UI_VOCABULARY_VERSION
     );
     assert_eq!(plain["native"], json!([]));
     assert_eq!(plain["renderers"], json!([]));
@@ -1780,7 +1780,7 @@ async fn the_catalog_read_sends_the_descriptor_of_the_host_profile() {
             .unwrap()
             .contains(&json!("chart"))
     );
-    let parsed: flare_plugin_protocol::ui::ClientUiDescriptor =
+    let parsed: flare_im_plugin_protocol::ui::ClientUiDescriptor =
         serde_json::from_value(declared).unwrap();
     parsed.validate().unwrap();
 }
@@ -1892,7 +1892,7 @@ async fn unknown_blocks_fall_back_and_unreadable_cards_ask_for_an_upgrade() {
 /// "+" and "Me" list a placeholder with `upgrade`, so hosts mark it.
 #[tokio::test]
 async fn composer_and_account_placeholders_are_listed_with_their_upgrade() {
-    use flare_plugin_protocol::manifest::ClientPlatform;
+    use flare_im_plugin_protocol::manifest::ClientPlatform;
     let f = Fixture::new().await;
     {
         let mut catalog = f.catalog.lock().unwrap();

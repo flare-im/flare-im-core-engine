@@ -4,7 +4,7 @@ use crate::{
     ErrorCode, FlareError, Result,
     domain::{PluginCommand, PluginCommandRecord, PluginCommandScope},
 };
-use flare_plugin_protocol::{
+use flare_im_plugin_protocol::{
     command::{
         CommandObservation, CommandObservationRequest, CommandOutcome, ObservedCommandResult,
     },
@@ -90,7 +90,7 @@ impl CapabilityApi {
         }
         let observation: CommandObservation<ObservedCommandResult> =
             crate::domain::util::json::from_value(response.data).map_err(|_| unknown())?;
-        let digest = flare_plugin_protocol::runtime::configuration_digest(&command.payload)
+        let digest = flare_im_plugin_protocol::runtime::configuration_digest(&command.payload)
             .map_err(|_| FlareError::system("plugin command digest"))?;
         if observation.command_id != command.command_id
             || observation.capability_id != command.capability_id

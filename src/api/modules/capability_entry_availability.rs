@@ -1,6 +1,6 @@
 //! Composer entries whose plugin says whether they can be used now
 //! (`availability` on a composer-action, see
-//! [`flare_plugin_protocol::ui::UiEntryAvailability`]).
+//! [`flare_im_plugin_protocol::ui::UiEntryAvailability`]).
 //!
 //! The SDK asks each declared `query` (input `{}`) before listing the entry,
 //! concurrently and within [`AVAILABILITY_TIME_LIMIT`]; only a boolean `true`
@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use flare_plugin_protocol::ui::UiEntryAvailability;
+use flare_im_plugin_protocol::ui::UiEntryAvailability;
 use serde_json::Value;
 
 use super::CapabilityApi;

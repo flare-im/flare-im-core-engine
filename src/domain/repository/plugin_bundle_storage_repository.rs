@@ -7,7 +7,7 @@
 //! [`MAX_BRIDGE_STORAGE_VALUE_BYTES`] encoded, and a namespace holds at most
 //! [`MAX_BRIDGE_STORAGE_BYTES`] of keys and encoded values together.
 use async_trait::async_trait;
-use flare_plugin_protocol::bridge::{
+use flare_im_plugin_protocol::bridge::{
     MAX_BRIDGE_STORAGE_BYTES, MAX_BRIDGE_STORAGE_KEY_BYTES, MAX_BRIDGE_STORAGE_VALUE_BYTES,
 };
 use serde_json::Value;
