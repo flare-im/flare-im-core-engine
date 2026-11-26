@@ -7,6 +7,7 @@ pub(crate) mod extension_pack;
 mod naming;
 mod orchestrator;
 mod platform_adapter;
+mod platform_adapter_send;
 mod platform_api;
 mod platform_contract;
 mod sdk_contract;

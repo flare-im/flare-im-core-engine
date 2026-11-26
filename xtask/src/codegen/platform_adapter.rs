@@ -1,7 +1,12 @@
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
+use regex::Regex;
 use std::{collections::BTreeSet, path::Path};
 
+use super::platform_adapter_send::{
+    arkts_send_message, cangjie_send_message, is_send_message_with_callback, kotlin_send_message,
+    swift_send_message,
+};
 use super::platform_api::api_model_list_element;
 use crate::{
     GeneratedTextTarget, arkts_api_type, camel_const, cangjie_api_arg, cangjie_api_type,
@@ -290,6 +295,29 @@ fn platform_adapter_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTarge
         ),
         body: include_str!("../../templates/android-adapter/module/DefaultEventsApi.kt").to_string(),
     });
+    for (path, body) in [
+        (
+            "packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/adapter/module/DefaultEventsApi.ets",
+            include_str!("../../templates/harmony-arkts-adapter/module/DefaultEventsApi.ets"),
+        ),
+        (
+            "packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/adapter/codec/NativeInvoke.ets",
+            include_str!("../../templates/harmony-arkts-adapter/codec/NativeInvoke.ets"),
+        ),
+        (
+            "packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/adapter/index.ets",
+            include_str!("../../templates/harmony-arkts-adapter/index.ets"),
+        ),
+        (
+            "packages/flare-core-harmony-cangjie-sdk/src/generated/adapter/module/DefaultEventsApi.cj",
+            include_str!("../../templates/harmony-cangjie-adapter/module/DefaultEventsApi.cj"),
+        ),
+    ] {
+        targets.push(GeneratedTextTarget {
+            path: root.join(path),
+            body: body.to_string(),
+        });
+    }
     for key in platform_map_adapter_module_keys() {
         if let Some(module) = find_module(spec, key) {
             targets.extend(platform_map_adapter_targets(root, spec, module));
@@ -361,6 +389,9 @@ fn platform_map_adapter_module_keys() -> &'static [&'static str] {
     &[
         "connection",
         "lifecycle",
+        "messages",
+        "conversations",
+        "sync",
         "diagnostics",
         "presence",
         "media",
@@ -660,6 +691,10 @@ fn emit_kotlin_map_adapter(spec: &Value, module: &Value) -> String {
         let descriptor = kotlin_native_call_map_name(method);
         let decoder = adapter_response_decoder(response, spec);
         lines.push(String::new());
+        if is_send_message_with_callback(module, method) {
+            lines.extend(kotlin_send_message(&descriptor, str_field(method, "operation")));
+            continue;
+        }
         lines.push(format!("    override suspend fun {name}({arg}): {res} {{"));
         match res.as_str() {
             "ListMessageBuildCatalogResponse" => lines.push(
@@ -669,6 +704,17 @@ fn emit_kotlin_map_adapter(spec: &Value, module: &Value) -> String {
             "Message" => lines.extend([
                 format!("        val raw = invokeMap(bridge, NativeCallMap.{descriptor}{req})"),
                 "        return messageFromJson(raw[\"message\"] ?: raw)".into(),
+            ]),
+            // A single-conversation answer may come wrapped in a `conversations` list.
+            "Conversation" => lines.push(format!(
+                "        return invokeConversation(bridge, NativeCallMap.{descriptor}{req})"
+            )),
+            "SendMessageResponse" => lines.push(format!(
+                "        return invokeSendAck(bridge, NativeCallMap.{descriptor}{req})"
+            )),
+            "ConversationTotalUnreadResponse" => lines.extend([
+                format!("        val raw = invokeMap(bridge, NativeCallMap.{descriptor}{req})"),
+                "        return ConversationTotalUnreadResponse(totalUnread = intValue(raw[\"totalUnread\"]))".into(),
             ]),
             "Unit" => lines.push(format!(
                 "        invokeUnit(bridge, NativeCallMap.{descriptor}{req})"
@@ -716,14 +762,35 @@ fn emit_swift_map_adapter(spec: &Value, module: &Value) -> String {
         let descriptor = swift_native_call_map_name(method);
         let decoder = adapter_response_decoder(response, spec);
         lines.push(String::new());
+        if is_send_message_with_callback(module, method) {
+            lines.extend(swift_send_message(&descriptor, str_field(method, "operation")));
+            continue;
+        }
         lines.push(format!(
             "    public func {name}({arg}) async throws -> {res} {{"
         ));
+        let map_request = swift_adapter_map_request(method, spec);
         match res.as_str() {
             "ListMessageBuildCatalogResponse" => lines.push("        return ListMessageBuildCatalogResponse(entries: messageBuildCatalog)".into()),
             "Message" => lines.extend([
-                format!("        let raw = try await invokeMap(bridge, descriptor: NativeCallMap.{descriptor}, request: {})",swift_adapter_map_request(method,spec)),
+                format!("        let raw = try await invokeMap(bridge, descriptor: NativeCallMap.{descriptor}, request: {map_request})"),
                 "        return try messageFromJson(raw[\"message\"] ?? raw)".into(),
+            ]),
+            // A single-conversation answer may come wrapped in a `conversations` list.
+            "Conversation" => lines.extend([
+                format!("        let raw = try await invokeMap(bridge, descriptor: NativeCallMap.{descriptor}, request: {map_request})"),
+                "        if let first = listOfMaps(plainMap(raw)[\"conversations\"]).first {".into(),
+                "            return try conversationFromJson(first)".into(),
+                "        }".into(),
+                "        return try conversationFromJson(raw)".into(),
+            ]),
+            "SendMessageResponse" => lines.extend([
+                format!("        let raw = try await invokeMap(bridge, descriptor: NativeCallMap.{descriptor}, request: {map_request})"),
+                "        return try sendAckFromJson(raw)".into(),
+            ]),
+            "ConversationTotalUnreadResponse" => lines.extend([
+                format!("        let raw = try await invokeMap(bridge, descriptor: NativeCallMap.{descriptor}, request: {map_request})"),
+                "        return ConversationTotalUnreadResponse(totalUnread: try intValue(plainMap(raw)[\"totalUnread\"]))".into(),
             ]),
             "Void" => lines.push(format!(
                 "        try await invokeVoid(bridge, descriptor: NativeCallMap.{descriptor}, request: {})",
@@ -759,6 +826,39 @@ fn emit_swift_map_adapter(spec: &Value, module: &Value) -> String {
     lines.join("\n")
 }
 
+/// The Harmony codecs have no startup-home or history-backfill models yet: these calls report
+/// `capabilityUnavailable` on both Harmony packages instead of naming codecs that do not exist.
+fn harmony_unwired_method(method: &Value) -> bool {
+    matches!(
+        str_field(method, "operation"),
+        "sync.bootstrap_startup_home" | "sync.conversation_history_backfill"
+    )
+}
+
+/// Responses the ArkTS codec has no decoder for: the bridge's own object is handed through.
+fn arkts_undecoded_response(response: &str) -> bool {
+    matches!(
+        response,
+        "ConversationTotalUnreadResponse" | "HomeTimelineSnapshot" | "ConversationTimelineSnapshot"
+    )
+}
+
+fn arkts_unavailable_body(subject: &str, operation: &str) -> Vec<String> {
+    vec![
+        "    throw new FlareSdkException(".to_string(),
+        "      SdkErrorCodes.capabilityUnavailable,".to_string(),
+        format!("      '{subject} is not available on HarmonyOS yet',"),
+        format!("      {},", json_quote(operation)),
+        "    );".to_string(),
+    ]
+}
+
+fn cangjie_unavailable_body(subject: &str, operation: &str) -> String {
+    format!(
+        "        throw Exception(\"FlareSdkException(code=capabilityUnavailable, operation={operation}, message={subject} is not available on HarmonyOS yet.)\")"
+    )
+}
+
 fn emit_arkts_map_adapter(spec: &Value, module: &Value) -> String {
     let iface = ts_api_interface_name(module);
     let key = ts_api_module_key(module);
@@ -774,48 +874,95 @@ fn emit_arkts_map_adapter(spec: &Value, module: &Value) -> String {
         })
         .map(str::to_string)
         .collect::<BTreeSet<_>>();
-    let mut wire_imports = child_arr(module, "methods")
-        .iter()
-        .filter_map(|method| {
-            let req = str_field(method, "request");
-            is_known_ts_model_type(req, spec).then(|| format!("{}ToMap", lower_first(req)))
-        })
-        .collect::<BTreeSet<_>>();
+    let mut body = vec![
+        format!("export class Default{iface} implements {iface} {{"),
+        "  constructor(private readonly bridge: NativeBridge) {}".to_string(),
+    ];
     for method in child_arr(module, "methods") {
+        let name = str_field(method, "name");
+        let operation = str_field(method, "operation");
+        let arg = arkts_adapter_arg(method, spec);
+        let req = arkts_adapter_request_expr(method, spec);
         let response = str_field(method, "response");
-        // The catalog is a local constant; every other model response is decoded.
-        if response != "ListMessageBuildCatalogResponse"
-            && let Some(decoder) = adapter_response_decoder(response, spec)
-        {
-            wire_imports.insert(decoder);
+        let res = arkts_api_type(response, spec);
+        let descriptor = arkts_native_call_map_name(method);
+        let decoder = adapter_response_decoder(response, spec)
+            .filter(|_| !arkts_undecoded_response(response));
+        body.push(String::new());
+        if is_send_message_with_callback(module, method) {
+            body.extend(arkts_send_message(&descriptor, operation));
+            continue;
         }
+        body.push(format!("  async {name}({arg}): Promise<{res}> {{"));
+        if harmony_unwired_method(method) {
+            body.extend(arkts_unavailable_body(name, operation));
+            body.push("  }".to_string());
+            continue;
+        }
+        match res.as_str() {
+            "ListMessageBuildCatalogResponse" => {
+                body.push("    return { entries: MESSAGE_BUILD_CATALOG };".into())
+            }
+            "Message" => body.extend([
+                format!(
+                    "    const raw = await invokeMap(this.bridge, NativeCallMap.{descriptor}{req});"
+                ),
+                "    return messageFromJson(raw['message'] ?? raw);".into(),
+            ]),
+            // A single-conversation answer may come wrapped in a `conversations` list.
+            "Conversation" => body.push(format!(
+                "    return await invokeConversation(this.bridge, NativeCallMap.{descriptor}{req});"
+            )),
+            "SendMessageResponse" => body.push(format!(
+                "    return await invokeSendAck(this.bridge, NativeCallMap.{descriptor}{req});"
+            )),
+            "void" => body.push(format!(
+                "    await invokeVoid(this.bridge, NativeCallMap.{descriptor}{req});"
+            )),
+            "boolean" => body.push(format!(
+                "    return await invokeBool(this.bridge, NativeCallMap.{descriptor}{req});"
+            )),
+            // A `<Model>List` response is a bare JSON array, not an object.
+            _ if api_model_list_element(response, spec).is_some() => body.extend([
+                format!(
+                    "    const raw = await this.bridge.invoke<Object>(NativeCallMap.{descriptor}{req});"
+                ),
+                format!("    return {}(raw);", decoder.unwrap_or_default()),
+            ]),
+            _ if decoder.is_some() => body.extend([
+                format!(
+                    "    const raw = await invokeMap(this.bridge, NativeCallMap.{descriptor}{req});"
+                ),
+                format!("    return {}(raw);", decoder.unwrap_or_default()),
+            ]),
+            _ if is_known_ts_model_type(response, spec) => body.push(format!(
+                "    return await this.bridge.invoke<{res}>(NativeCallMap.{descriptor}{req});"
+            )),
+            _ => body.push(format!(
+                "    return await invokeMap(this.bridge, NativeCallMap.{descriptor}{req});"
+            )),
+        }
+        body.push("  }".to_string());
     }
-    let method_responses = child_arr(module, "methods")
-        .iter()
-        .map(|method| str_field(method, "response"))
-        .filter(|response| api_model_list_element(response, spec).is_none())
-        .map(|response| arkts_api_type(response, spec))
-        .collect::<Vec<_>>();
-    let mut invoke_imports = Vec::new();
-    if method_responses.iter().any(|res| res == "boolean") {
-        invoke_imports.push("invokeBool");
-    }
-    if method_responses
-        .iter()
-        .any(|res| !matches!(res.as_str(), "boolean" | "void"))
-    {
-        invoke_imports.push("invokeMap");
-    }
-    if method_responses.iter().any(|res| res == "void") {
-        invoke_imports.push("invokeVoid");
-    }
+    body.push("}".to_string());
+    let body = body.join("\n");
+
     let mut lines = vec![
         "// GENERATED. Do not edit by hand.".to_string(),
         "import { NativeBridge, NativeCallMap } from '../../contract/BridgeContract';"
             .to_string(),
-        format!("import type {{ {iface} }} from '../../api/modules/{key}';"),
     ];
-    if ts_api_module_key(module) == "message_builder" {
+    if body.contains("FlareSdkException(") {
+        lines.extend([
+            "import { SdkErrorCodes } from '../../contract/SdkContract';".to_string(),
+            "import { FlareSdkException } from '../../bridge/FlareSdkException';".to_string(),
+        ]);
+    }
+    lines.push(format!("import type {{ {iface} }} from '../../api/modules/{key}';"));
+    if body.contains("MessageSendCallback") {
+        lines.push("import type { MessageSendCallback } from '../../listener';".into());
+    }
+    if body.contains("MESSAGE_BUILD_CATALOG") {
         lines
             .push("import { MESSAGE_BUILD_CATALOG } from '../catalog/MessageBuildCatalog';".into());
     }
@@ -825,67 +972,36 @@ fn emit_arkts_map_adapter(spec: &Value, module: &Value) -> String {
             model_types.into_iter().collect::<Vec<_>>().join(", ")
         ));
     }
-    lines.push(format!(
-        "import {{ {} }} from '../codec/NativeInvoke';",
-        invoke_imports.join(", ")
-    ));
+    let invoke_imports = [
+        "invokeBool",
+        "invokeConversation",
+        "invokeMap",
+        "invokeSendAck",
+        "invokeVoid",
+        "sdkErrorPayloadFromError",
+    ]
+    .into_iter()
+    .filter(|helper| body.contains(&format!("{helper}(")))
+    .collect::<Vec<_>>();
+    if !invoke_imports.is_empty() {
+        lines.push(format!(
+            "import {{ {} }} from '../codec/NativeInvoke';",
+            invoke_imports.join(", ")
+        ));
+    }
+    let wire_imports = Regex::new(r"\b([a-z][A-Za-z0-9]*(?:FromJson|ToMap))\(")
+        .expect("valid codec regex")
+        .captures_iter(&body)
+        .map(|captures| captures[1].to_string())
+        .collect::<BTreeSet<_>>();
     if !wire_imports.is_empty() {
         lines.push(format!(
             "import {{ {} }} from '../codec/WireCodec';",
             wire_imports.into_iter().collect::<Vec<_>>().join(", ")
         ));
     }
-    lines.extend([
-        String::new(),
-        format!("export class Default{iface} implements {iface} {{"),
-        "  constructor(private readonly bridge: NativeBridge) {}".to_string(),
-    ]);
-    for method in child_arr(module, "methods") {
-        let name = str_field(method, "name");
-        let arg = arkts_adapter_arg(method, spec);
-        let req = arkts_adapter_request_expr(method, spec);
-        let response = str_field(method, "response");
-        let res = arkts_api_type(response, spec);
-        let descriptor = arkts_native_call_map_name(method);
-        let decoder = adapter_response_decoder(response, spec);
-        lines.push(String::new());
-        lines.push(format!("  async {name}({arg}): Promise<{res}> {{"));
-        match res.as_str() {
-            "ListMessageBuildCatalogResponse" => {
-                lines.push("    return { entries: MESSAGE_BUILD_CATALOG };".into())
-            }
-            "Message" => lines.extend([
-                format!(
-                    "    const raw = await invokeMap(this.bridge, NativeCallMap.{descriptor}{req});"
-                ),
-                "    return messageFromJson(raw['message'] ?? raw);".into(),
-            ]),
-            "void" => lines.push(format!(
-                "    await invokeVoid(this.bridge, NativeCallMap.{descriptor}{req});"
-            )),
-            "boolean" => lines.push(format!(
-                "    return await invokeBool(this.bridge, NativeCallMap.{descriptor}{req});"
-            )),
-            // A `<Model>List` response is a bare JSON array, not an object.
-            _ if api_model_list_element(response, spec).is_some() => lines.extend([
-                format!(
-                    "    const raw = await this.bridge.invoke<Object>(NativeCallMap.{descriptor}{req});"
-                ),
-                format!("    return {}(raw);", decoder.unwrap_or_default()),
-            ]),
-            _ if decoder.is_some() => lines.extend([
-                format!(
-                    "    const raw = await invokeMap(this.bridge, NativeCallMap.{descriptor}{req});"
-                ),
-                format!("    return {}(raw);", decoder.unwrap_or_default()),
-            ]),
-            _ => lines.push(format!(
-                "    return await invokeMap(this.bridge, NativeCallMap.{descriptor}{req});"
-            )),
-        }
-        lines.push("  }".to_string());
-    }
-    lines.push("}".to_string());
+    lines.push(String::new());
+    lines.push(body);
     lines.join("\n")
 }
 
@@ -896,6 +1012,14 @@ fn emit_cangjie_map_adapter(spec: &Value, module: &Value) -> String {
         String::new(),
         "import flare_core_harmony_cangjie_sdk.contract.*".to_string(),
         "import flare_core_harmony_cangjie_sdk.api.modules.*".to_string(),
+    ];
+    if child_arr(module, "methods")
+        .iter()
+        .any(|method| is_send_message_with_callback(module, method))
+    {
+        lines.push("import flare_core_harmony_cangjie_sdk.listener.*".to_string());
+    }
+    lines.extend([
         "import flare_core_harmony_cangjie_sdk.model.*".to_string(),
         String::new(),
         "// GENERATED. Do not edit by hand.".to_string(),
@@ -905,16 +1029,27 @@ fn emit_cangjie_map_adapter(spec: &Value, module: &Value) -> String {
         "    public init(bridge: NativeBridge) {".to_string(),
         "        this.bridge = bridge".to_string(),
         "    }".to_string(),
-    ];
+    ]);
     for method in child_arr(module, "methods") {
         let name = cangjie_identifier(str_field(method, "name"));
+        let operation = str_field(method, "operation");
         let arg = cangjie_api_arg(method, spec);
         let response = str_field(method, "response");
         let res = cangjie_api_type(response, spec);
         let descriptor = cangjie_native_call_map_name(method);
         let request = cangjie_adapter_request_expr(method, spec);
+        let decoder = adapter_response_decoder(response, spec);
         lines.push(String::new());
+        if is_send_message_with_callback(module, method) {
+            lines.extend(cangjie_send_message(&descriptor));
+            continue;
+        }
         lines.push(format!("    public func {name}({arg}): {res} {{"));
+        if harmony_unwired_method(method) {
+            lines.push(cangjie_unavailable_body(&name, operation));
+            lines.push("    }".to_string());
+            continue;
+        }
         match res.as_str() {
             "ListMessageBuildCatalogResponse" => lines.push("        return ListMessageBuildCatalogResponse(entries: MESSAGE_BUILD_CATALOG_ENTRIES_JSON)".into()),
             "Message" => lines.extend([
@@ -931,13 +1066,15 @@ fn emit_cangjie_map_adapter(spec: &Value, module: &Value) -> String {
                 format!("        let raw = bridge.invoke(descriptor: NativeCallMap.{descriptor}, requestJson: {request})"),
                 "        return JsonValue(raw)".into(),
             ]),
-            // Models and `<Model>List` arrays decode from the raw response JSON alike.
-            _ if adapter_response_decoder(response, spec).is_some() => lines.extend([
+            "ConversationTotalUnreadResponse" => lines.extend([
                 format!("        let raw = bridge.invoke(descriptor: NativeCallMap.{descriptor}, requestJson: {request})"),
-                format!(
-                    "        return {}(raw)",
-                    adapter_response_decoder(response, spec).unwrap_or_default()
-                ),
+                "        let object = wireDecodeResponseObject(jsonObjectFromRaw(raw))".into(),
+                "        return ConversationTotalUnreadResponse(totalUnread: UInt64(jsonIntField(object, \"totalUnread\", 0)))".into(),
+            ]),
+            // Models and `<Model>List` arrays decode from the raw response JSON alike.
+            _ if decoder.is_some() => lines.extend([
+                format!("        let raw = bridge.invoke(descriptor: NativeCallMap.{descriptor}, requestJson: {request})"),
+                format!("        return {}(raw)", decoder.unwrap_or_default()),
             ]),
             _ => lines.push(format!(
                 "        return bridge.invoke(descriptor: NativeCallMap.{descriptor}, requestJson: {request})"
@@ -1084,22 +1221,24 @@ mod tests {
         }
     }
     #[test]
-    fn native_message_builder_adapters_cover_every_contract_method() {
+    fn native_map_adapters_cover_every_contract_method() {
         let root = crate::context::workspace_root().unwrap();
         let spec = load_expanded_client_spec(&root).unwrap();
-        let module = find_module(&spec, "message_builder").unwrap();
-        let targets = platform_map_adapter_targets(&root, &spec, module);
-        assert_eq!(targets.len(), 4);
-        for target in targets {
-            for method in child_arr(module, "methods") {
-                assert!(
-                    target
-                        .body
-                        .contains(&format!("{}(", str_field(method, "name"))),
-                    "{} missing {}",
-                    target.path.display(),
-                    str_field(method, "name")
-                );
+        for key in ["message_builder", "messages", "conversations", "sync"] {
+            let module = find_module(&spec, key).unwrap();
+            let targets = platform_map_adapter_targets(&root, &spec, module);
+            assert_eq!(targets.len(), 4);
+            for target in targets {
+                for method in child_arr(module, "methods") {
+                    assert!(
+                        target
+                            .body
+                            .contains(&format!("{}(", str_field(method, "name"))),
+                        "{} missing {}",
+                        target.path.display(),
+                        str_field(method, "name")
+                    );
+                }
             }
         }
     }

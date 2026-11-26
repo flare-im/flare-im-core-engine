@@ -15,6 +15,17 @@ pub(super) struct FileDigest {
     hash: u64,
 }
 
+/// Files under these names are build products or caches, never generator output.
+pub(super) fn should_skip_snapshot_file(path: &Path) -> bool {
+    path.components().any(|component| {
+        let name = component.as_os_str().to_string_lossy();
+        matches!(
+            name.as_ref(),
+            "node_modules" | ".dart_tool" | ".build" | "target" | ".DS_Store" | "jniLibs"
+        )
+    })
+}
+
 pub(super) fn generated_output_snapshot(root: &Path) -> Result<BTreeMap<PathBuf, FileDigest>> {
     let mut snapshot = BTreeMap::new();
     for rel in GENERATED_OUTPUT_PATHS {
@@ -47,17 +58,7 @@ fn file_digest(path: &Path) -> Result<FileDigest> {
     })
 }
 
-fn should_skip_snapshot_file(path: &Path) -> bool {
-    path.components().any(|component| {
-        let name = component.as_os_str().to_string_lossy();
-        matches!(
-            name.as_ref(),
-            "node_modules" | ".dart_tool" | ".build" | "target" | ".DS_Store"
-        )
-    })
-}
-
-const GENERATED_OUTPUT_PATHS: &[&str] = &[
+pub(super) const GENERATED_OUTPUT_PATHS: &[&str] = &[
     "docs/client-api-reference.md",
     "docs/client-model-reference.md",
     "docs/events.md",
