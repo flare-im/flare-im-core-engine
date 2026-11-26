@@ -52,7 +52,7 @@ impl SyncManager {
         lock_recovered(&self.tasks).push(task);
     }
 
-    /// 导出已注册任务（供 `IMClient::login` 合并子 engine 时保留社交 Background 任务）。
+    /// 导出已注册任务（供 `IMClient::login` 合并子 engine 时保留业务层 Background 任务）。
     pub fn registered_tasks(&self) -> Vec<Arc<dyn SyncTask>> {
         lock_recovered(&self.tasks).clone()
     }

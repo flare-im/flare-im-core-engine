@@ -4,7 +4,7 @@
 One Cell with two signaling gateways as two access points of the same Cell, the Core
 services a send needs, the Push Proxy, Push Server and Push Worker (offline tasks go to
 the development ``outbox`` backend, a Redis Stream the reachability acceptance reads), and
-the Social gateway + user service for the idempotency checks (skipped when their binaries
+the IM Server gateway + user service for the idempotency checks (skipped when their binaries
 are not built). Everything is owned by this script and isolated from the other local stacks:
 
 - its own infrastructure: PostgreSQL (TimescaleDB image) and Consul containers named
@@ -18,19 +18,19 @@ are not built). Everything is owned by this script and isolated from the other l
 Processes are only ever signalled by recorded PID after checking that PID still runs the
 recorded binary; nothing is stopped by name.
 
-  python3 scripts/live_stack.py up            # infra, migrations, Core, Social
+  python3 scripts/live_stack.py up            # infra, migrations, Core, IM Server
   python3 scripts/live_stack.py infra         # infra + migrations only
   python3 scripts/live_stack.py status
   eval "$(python3 scripts/live_stack.py env)"   # variables the smoke test reads
   python3 scripts/live_stack.py ctl kill|term|stop|start|restart <service> [--env K=V ...]
-  python3 scripts/live_stack.py prove-s5      # Social idempotency over plain HTTP
+  python3 scripts/live_stack.py prove-s5      # IM Server idempotency over plain HTTP
   python3 scripts/live_stack.py down [--destroy]  # --destroy also removes containers + volume
 
 Requires podman (or docker), psql, redis-server, nats-server, openssl 3 and the cached
 image docker.io/timescale/timescaledb:latest-pg16 + docker.io/hashicorp/consul:1.17
-(``--pull never``). Core migrations run through flare-migrate; Social migrations are its
-own SQL set (social/migrations), applied with sqlx-cli into the same ``_sqlx_migrations``
-ledger its embedded migrator uses.
+(``--pull never``). Core migrations run through flare-migrate. The IM Server database is
+created from its single initial model: ``flare-im-server/initial/roles.sql`` (owner plus one
+login per service) and the ``flare-im-initialize`` binary.
 """
 import argparse
 import base64
@@ -53,7 +53,7 @@ import urllib.request
 ENGINE = Path(__file__).resolve().parents[1]
 ROOT = ENGINE.parent
 CORE = ROOT / "flare-im-core-server"
-SOCIAL = ROOT / "flare-im-server"
+IM = ROOT / "flare-im-server"
 # Overrides for a second stack on the same machine: its own binaries, containers and port block.
 TARGET = Path(os.environ.get("LIVE_STACK_TARGET") or ROOT / "target" / "debug")
 RUN = Path(os.environ.get("LIVE_SMOKE_DIR", "~/.flare-livesmoke")).expanduser()
@@ -78,7 +78,7 @@ PORTS.update({25432: port(41432), 26379: port(41379), 24222: port(41422), 28500:
               29000: port(41900)})
 PG_PORT, REDIS_PORT, NATS_PORT, NATS_HTTP, CONSUL_PORT = map(port, (41432, 41379, 41422, 41423, 41500))
 API = port(41050)
-SOCIAL_API = port(41200)
+IM_API = port(41200)
 GATEWAYS = {
     # name: (ws port (QUIC = ws + 1), gRPC port, metrics port, GATEWAY_ID, GATEWAY_AP_ID)
     # GATEWAY_AP_ID is the access point ID the client knows the gateway by (development mode:
@@ -105,21 +105,21 @@ CORE_SERVICES = {
     "push-server": ("flare-push-server", "push-server", port(43193)),
     "push-worker": ("flare-push-worker", "push-worker", port(43186)),
 }
-SOCIAL_SERVICES = {
-    "social-user": ("flare-user", "social-user", port(41201)),
-    # Optional: started when built, so a full Social app (contacts, groups, conversation
+IM_SERVICES = {
+    "im-user": ("flare-user", "im-user", port(41201)),
+    # Optional: started when built, so a full IM app (contacts, groups, conversation
     # bridge) can sign in against this stack. The worker serves no port (None).
-    "social-relation": ("flare-relation", "social-relation", port(41202)),
-    "social-group": ("flare-group", "social-group", port(41203)),
-    "social-moments": ("flare-moments", "social-moments", port(41204)),
-    "social-moderation": ("flare-moderation", "social-moderation", port(41205)),
-    "social-control": ("flare-im-control", "social-control", port(41206)),
-    "social-hook": ("flare-im-hook", "social-hook", port(41210)),
-    "social-worker": ("flare-im-worker", "social-worker", None),
-    "social-gateway": ("flare-gateway", "social-gateway", SOCIAL_API),
+    "im-relation": ("flare-relation", "im-relation", port(41202)),
+    "im-group": ("flare-group", "im-group", port(41203)),
+    "im-moments": ("flare-moments", "im-moments", port(41204)),
+    "im-moderation": ("flare-moderation", "im-moderation", port(41205)),
+    "im-control": ("flare-im-control", "im-control", port(41206)),
+    "im-hook": ("flare-im-hook", "im-hook", port(41210)),
+    "im-worker": ("flare-im-worker", "im-worker", None),
+    "im-gateway": ("flare-gateway", "im-gateway", IM_API),
 }
-SOCIAL_REQUIRED = ("social-user", "social-gateway")
-# LIVE_STACK_LAN_HOST=<this machine's LAN address> relays the client-facing ports (Social API,
+IM_REQUIRED = ("im-user", "im-gateway")
+# LIVE_STACK_LAN_HOST=<this machine's LAN address> relays the client-facing ports (IM API,
 # Core HTTP, the primary gateway's WebSocket) from that address to loopback, for a phone on
 # the same network. QUIC (UDP) is not relayed: clients there use WebSocket.
 LAN_HOST = os.environ.get("LIVE_STACK_LAN_HOST", "")
@@ -128,19 +128,19 @@ PUSH_REDIS_DB = 5
 OUTBOX_STREAM = "flare:im:push:offline:outbox"
 
 
-def social_enabled():
-    """The Core lab runs without Social. LIVE_STACK_SOCIAL=auto adds it when its user service
+def im_enabled():
+    """The Core lab runs without the IM Server. LIVE_STACK_IM=auto adds it when its user service
     and gateway are built."""
-    if os.environ.get("LIVE_STACK_SOCIAL", "0") == "0":
+    if os.environ.get("LIVE_STACK_IM", "0") == "0":
         return False
-    return all((TARGET / SOCIAL_SERVICES[name][0]).exists() for name in SOCIAL_REQUIRED)
+    return all((TARGET / IM_SERVICES[name][0]).exists() for name in IM_REQUIRED)
 
 
-def social_built(name):
-    return (TARGET / SOCIAL_SERVICES[name][0]).exists()
+def im_built(name):
+    return (TARGET / IM_SERVICES[name][0]).exists()
 ALL_PORTS = sorted({*PORTS.values(), NATS_HTTP, *(g[0] + 1 for g in GATEWAYS.values()),
                     *(p for g in GATEWAYS.values() for p in g[:3])})
-DATABASES = {"core": "flare_livesmoke_core", "social": "flare_livesmoke_social"}
+DATABASES = {"core": "flare_livesmoke_core", "im": "flare_livesmoke_im"}
 
 
 def log(message):
@@ -265,13 +265,13 @@ class Secrets:
         self.pg = secret("postgres-password", lambda: secrets.token_hex(16))
         self.token = secret("im-token-secret", lambda: secrets.token_urlsafe(48))
         self.cell = Key("cell-context")
-        self.gateway_ctx = Key("social-gateway-context")
+        self.gateway_ctx = Key("im-gateway-context")
         self.platform = Key("platform")
         self.write_proof = Key("write-proof")
         self.introspection = secret("connect-introspection", lambda: secrets.token_hex(32))
-        self.app_root = secret("social-application-root",
+        self.app_root = secret("im-application-root",
                                lambda: base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("="))
-        self.verification = secret("social-verification-hmac", lambda: secrets.token_urlsafe(48))
+        self.verification = secret("im-verification-hmac", lambda: secrets.token_urlsafe(48))
         self.pepper = secret("api-key-pepper",
                              lambda: base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("="))
         self.tenant = secret("tenant-id", lambda: "e2e-" + secrets.token_hex(10))
@@ -282,8 +282,9 @@ class Secrets:
     def nats_url(self):
         return f"nats://flare:{self.nats}@127.0.0.1:{NATS_PORT}"
 
-    def db_url(self, key):
-        return f"postgres://flare:{self.pg}@127.0.0.1:{PG_PORT}/{DATABASES[key]}"
+    def db_url(self, key, role="flare"):
+        # The IM Server roles share the stack's private password (local lab only).
+        return f"postgres://{role}:{self.pg}@127.0.0.1:{PG_PORT}/{DATABASES[key]}"
 
     def ring(self):
         return json.dumps({"gateway": self.gateway_ctx.public_der_b64(), "legacy": self.cell.public_der_b64()},
@@ -434,10 +435,10 @@ def databases(state, keys):
         log("databases already migrated")
         return
     disk_guard("database creation")
-    social = social_enabled()
+    im = im_enabled()
     for key, name in DATABASES.items():
-        if key == "social" and not social:
-            continue
+        if key == "im":
+            continue  # owned by im_initialize, created below
         if psql(keys, f"SELECT 1 FROM pg_database WHERE datname='{name}'") != "1":
             psql(keys, f"CREATE DATABASE {name} TEMPLATE template0 ENCODING 'UTF8'")
             psql(keys, f"COMMENT ON DATABASE {name} IS '{MARKER}'")
@@ -469,16 +470,30 @@ def databases(state, keys):
     psql(keys, f"""INSERT INTO tenants (tenant_id, name, status, config, quota, version)
         VALUES ('{keys.tenant}', 'm1-live-smoke', 'active', '{{"fixture":"m1-live-smoke"}}', '{{}}', 1)
         ON CONFLICT (tenant_id) DO NOTHING;""", DATABASES["core"])
-    if social:
-        migrated = run([shutil.which("sqlx") or "sqlx", "migrate", "run", "--source",
-                        str(SOCIAL / "social/migrations"), "--database-url", keys.db_url("social")])
-        lines.append(f"$ sqlx migrate run --source social/migrations\n{migrated.stdout}{migrated.stderr}")
-        psql(keys, f"""INSERT INTO flare_tenants (tenant_id, name, status, settings, quota, version)
+    if im:
+        roles_sql = (IM / "initial/roles.sql").read_text()
+        roles = sorted(set(re.findall(r"CREATE ROLE (\w+)", roles_sql)))
+        if psql(keys, "SELECT 1 FROM pg_roles WHERE rolname='im_initialize'") != "1":
+            psql(keys, roles_sql)
+        for role in roles:
+            psql(keys, f"ALTER ROLE {role} PASSWORD '{keys.pg}'")
+        name = DATABASES["im"]
+        if psql(keys, f"SELECT 1 FROM pg_database WHERE datname='{name}'") != "1":
+            psql(keys, f"CREATE DATABASE {name} OWNER im_initialize TEMPLATE template0 ENCODING 'UTF8'")
+            psql(keys, f"COMMENT ON DATABASE {name} IS '{MARKER}'")
+            psql(keys, f"REVOKE ALL ON DATABASE {name} FROM PUBLIC; "
+                       f"GRANT CONNECT ON DATABASE {name} TO {', '.join(roles)}")
+        initializer = TARGET / "flare-im-initialize"
+        require(initializer.exists(), f"missing binary {initializer}")
+        initialized = run([str(initializer)], env={"FLARE_IM_INITIAL_DATABASE_URL": keys.db_url("im", "im_initialize"),
+                                                   "FLARE_IM_INITIAL_DATABASE": name})
+        lines.append(f"$ flare-im-initialize\n{initialized.stdout}{initialized.stderr}")
+        psql(keys, f"""INSERT INTO im_control.flare_tenants (tenant_id, name, status, settings, quota, version)
             VALUES ('{keys.tenant}', 'm1-live-smoke', 1, '{{"fixture":"m1-live-smoke"}}', '{{}}', 1)
-            ON CONFLICT (tenant_id) DO NOTHING;""", DATABASES["social"])
-        lines.append(f"tenant {keys.tenant} inserted into Core tenants and Social flare_tenants")
+            ON CONFLICT (tenant_id) DO NOTHING;""", DATABASES["im"])
+        lines.append(f"tenant {keys.tenant} inserted into Core tenants and IM Server im_control.flare_tenants")
     else:
-        lines.append(f"tenant {keys.tenant} inserted into Core tenants (Social not built: skipped)")
+        lines.append(f"tenant {keys.tenant} inserted into Core tenants (IM Server not built: skipped)")
     write_private(evidence, "\n".join(lines) + "\n")
     print("\n".join(lines))
     state["migrated"] = True
@@ -501,9 +516,9 @@ def configuration():
         # Stream reservations sized for a smoke run, not for a deployment.
         text = text.replace('max_bytes = "1073741824"', 'max_bytes = "67108864"')
         dest.write_text(text)
-    text = remap((SOCIAL / "config/social.example.toml").read_text()).replace("0.0.0.0:", "127.0.0.1:")
+    text = remap((IM / "config/im.example.toml").read_text()).replace("0.0.0.0:", "127.0.0.1:")
     text = text.replace('delivery = "smtp"', 'delivery = "file"\nfile_path = "logs/verification_codes.log"')
-    (target / "social.toml").write_text(text)
+    (target / "im.toml").write_text(text)
 
 
 def manifest_env(manifest_path, service_name, environment):
@@ -527,7 +542,7 @@ def manifest_env(manifest_path, service_name, environment):
 
 
 def core_environment(keys):
-    hook = f"http://127.0.0.1:{SOCIAL_API}/internal/identity/connect"
+    hook = f"http://127.0.0.1:{IM_API}/internal/identity/connect"
     env = {
         "FLARE_CONFIG_PATH": str(path("config")), "FLARE_ENV": "development", "FLARE_MQ_DEFAULT_BACKEND": "nats",
         "FLARE_POSTGRES_URL": keys.db_url("core"), "FLARE_REDIS_URL_BASE": f"redis://127.0.0.1:{REDIS_PORT}",
@@ -558,7 +573,7 @@ def core_environment(keys):
         "PUSH_WORKER_OFFLINE_REDIS_URL": f"redis://127.0.0.1:{REDIS_PORT}/{PUSH_REDIS_DB}",
         "PUSH_WORKER_OFFLINE_OUTBOX_STREAM": OUTBOX_STREAM,
         # Both Core gateways verify Core-signed tokens locally (core_jwt) and fall back to
-        # the Social identity hook for Social application tokens (chained validator).
+        # the IM Server identity hook for IM Server application tokens (chained validator).
         **{f"{prefix}_AUTH_{name}": value for prefix in ("ACCESS_GATEWAY", "FLARE_API_GATEWAY")
            for name, value in (("MODE", "core_jwt"), ("HOOK_URL", hook), ("HOOK_TIMEOUT_MS", "3000"),
                                ("HOOK_SECRET_HEADER", "x-flare-auth-hook-secret"),
@@ -574,12 +589,16 @@ def gateway_overrides(name):
             "ACCESS_GATEWAY_METRICS_ADDRESS": "127.0.0.1", "ACCESS_GATEWAY_METRICS_PORT": str(metrics)}
 
 
-def social_environment(keys):
+def im_environment(keys):
     return {
-        "SOCIAL_POSTGRES_URL": keys.db_url("social"), "SOCIAL_POSTGRES_MAX_CONNECTIONS": "6",
-        "SOCIAL_CONSUL_ENDPOINT": f"http://127.0.0.1:{CONSUL_PORT}", "SERVICE_ADVERTISE_HOST": "127.0.0.1",
-        "SOCIAL_APPLICATION_SIGNING_ROOT": keys.app_root, "SOCIAL_VERIFICATION_HMAC_KEY": keys.verification,
-        "SOCIAL_CELL_CTX_PRIVATE_KEY": keys.cell.pem_b64(), "SOCIAL_GATEWAY_CTX_PRIVATE_KEY": keys.gateway_ctx.pem_b64(),
+        # Each service connects with its own login; the manifest binds it to FLARE_IM_POSTGRES_URL.
+        **{f"FLARE_IM_{service.upper()}_POSTGRES_URL": keys.db_url("im", f"im_{service}_runtime")
+           for service in ("user", "relation", "group", "moments", "moderation", "control", "hook", "worker",
+                           "gateway")},
+        "FLARE_IM_POSTGRES_MAX_CONNECTIONS": "6",
+        "FLARE_IM_CONSUL_ENDPOINT": f"http://127.0.0.1:{CONSUL_PORT}", "SERVICE_ADVERTISE_HOST": "127.0.0.1",
+        "FLARE_IM_APPLICATION_SIGNING_ROOT": keys.app_root, "FLARE_IM_VERIFICATION_HMAC_KEY": keys.verification,
+        "FLARE_IM_CELL_CTX_PRIVATE_KEY": keys.cell.pem_b64(), "FLARE_IM_GATEWAY_CTX_PRIVATE_KEY": keys.gateway_ctx.pem_b64(),
         "FLARE_INTERNAL_CTX_PUBLIC_KEYS": keys.ring(), "FLARE_PLATFORM_PUBLIC_KEY": keys.platform.public_pem_b64(),
         "FLARE_CONNECT_INTROSPECTION_SECRET": keys.introspection, "FLARE_API_KEY_PEPPER": keys.pepper,
         "FLARE_CONVERSATION_GRPC": f"http://127.0.0.1:{port(41090)}",
@@ -608,8 +627,8 @@ def service_command(keys, name, extra=None):
             env.update(gateway_overrides(name))
         env["TOKIO_WORKER_THREADS"] = "2"
     else:
-        binary, manifest_name, _ = SOCIAL_SERVICES[name]
-        env = manifest_env(SOCIAL / "deploy/supervise-social.toml", manifest_name, social_environment(keys))
+        binary, manifest_name, _ = IM_SERVICES[name]
+        env = manifest_env(IM / "deploy/supervise-im.toml", manifest_name, im_environment(keys))
     for key, value in state_overrides.items():
         # `@public-pem:<key>`: the PEM text of one of this stack's public keys (for a
         # binary built before its key input moved to Base64 DER).
@@ -629,7 +648,7 @@ def start_service(state, keys, name, extra=None):
 
 
 def wait_service(state, name, timeout=90):
-    port = (CORE_SERVICES.get(name) or SOCIAL_SERVICES.get(name))[2]
+    port = (CORE_SERVICES.get(name) or IM_SERVICES.get(name))[2]
     known = state["processes"][name]
 
     def alive():
@@ -650,14 +669,14 @@ def backends(state, keys):
     configuration()
     order = ["push-proxy", "signaling-online", "signaling-route", "conversation", "storage-reader",
              "storage-writer", "message-ingest", "orchestrator", "sync-orchestrator", "push-server",
-             "push-worker", "api-gateway", *SOCIAL_SERVICES, "gw-a", "gw-b"]
-    if not social_enabled():
-        log("Social binaries are not built (or LIVE_STACK_SOCIAL=0): Social services skipped")
-        order = [name for name in order if name not in SOCIAL_SERVICES]
+             "push-worker", "api-gateway", *IM_SERVICES, "gw-a", "gw-b"]
+    if not im_enabled():
+        log("IM Server binaries are not built (or LIVE_STACK_IM=0): IM services skipped")
+        order = [name for name in order if name not in IM_SERVICES]
     else:
-        skipped = [name for name in SOCIAL_SERVICES if not social_built(name)]
+        skipped = [name for name in IM_SERVICES if not im_built(name)]
         if skipped:
-            log(f"Social services not built, skipped: {' '.join(skipped)}")
+            log(f"IM services not built, skipped: {' '.join(skipped)}")
         order = [name for name in order if name not in skipped]
     for name in order:
         if live(state, name):
@@ -743,7 +762,7 @@ def default_port_bridge(state):
 def lan_bridge(state):
     if not LAN_HOST or live(state, "lan-bridge"):
         return
-    ports = [SOCIAL_API, API, GATEWAYS["gw-a"][0]] if social_enabled() else [API, GATEWAYS["gw-a"][0]]
+    ports = [IM_API, API, GATEWAYS["gw-a"][0]] if im_enabled() else [API, GATEWAYS["gw-a"][0]]
     script = path("lan_bridge.py")
     write_private(script, BRIDGE_SCRIPT)
     spawn(state, "lan-bridge", [sys.executable, "-I", str(script), f"--host={LAN_HOST}",
@@ -801,12 +820,12 @@ def command_env(_args):
         "LIVE_SMOKE_WS_B": f"ws://127.0.0.1:{GATEWAYS['gw-b'][0]}",
         "LIVE_SMOKE_INGEST_METRICS": f"http://127.0.0.1:{PORTS[19180]}/metrics",
         "LIVE_SMOKE_CORE_API": f"http://127.0.0.1:{API}",
-        "LIVE_SMOKE_SOCIAL_API": f"http://127.0.0.1:{SOCIAL_API}",
+        "LIVE_SMOKE_IM_API": f"http://127.0.0.1:{IM_API}",
         "LIVE_SMOKE_TENANT": keys.tenant,
         "LIVE_SMOKE_CTL": f"python3 {Path(__file__).resolve()}",
         "LIVE_SMOKE_DIR": str(RUN),
         "LIVE_SMOKE_CORE_DB": keys.db_url("core"),
-        "LIVE_SMOKE_SOCIAL_DB": keys.db_url("social"),
+        "LIVE_SMOKE_IM_DB": keys.db_url("im"),
         # Push Redis (device bindings, decision trace, offline outbox) without credentials:
         # host process bound to loopback.
         "LIVE_SMOKE_PUSH_REDIS": f"127.0.0.1:{REDIS_PORT}/{PUSH_REDIS_DB}",
@@ -832,7 +851,7 @@ def command_ctl(args):
     state = load_state()
     keys = Secrets()
     name = args.service
-    require(name in CORE_SERVICES or name in SOCIAL_SERVICES or name in ("redis", "nats"), f"unknown {name}")
+    require(name in CORE_SERVICES or name in IM_SERVICES or name in ("redis", "nats"), f"unknown {name}")
     extra = dict(item.split("=", 1) for item in args.env or [])
     if args.action == "kill":
         signal_process(state, name, signal.SIGKILL)
@@ -878,9 +897,9 @@ def command_down(args):
 
 
 def command_prove_s5(_args):
-    """Social Client-partition idempotency over plain HTTP (what curl would send)."""
+    """IM Server Client-partition idempotency over plain HTTP (what curl would send)."""
     keys = Secrets()
-    base = f"http://127.0.0.1:{SOCIAL_API}/api/v1"
+    base = f"http://127.0.0.1:{IM_API}/api/v1"
     run_id = f"{int(time.time() * 1000):x}"
     login_key, password = f"smoke-{run_id}@smoke.flare.test", f"Smoke#{run_id}aA"
     device = f"smoke-device-{run_id}"
@@ -933,8 +952,8 @@ def command_prove_s5(_args):
                                           "reason": payload.get("reason") if isinstance(payload, dict) else payload}
 
     def profile_row():
-        return psql(keys, f"SELECT nickname || '|' || profile_version || '|' || updated_at FROM flare_user_profiles "
-                          f"WHERE tenant_id = '{keys.tenant}' AND user_id = '{user}'", DATABASES["social"])
+        return psql(keys, f"SELECT nickname || '|' || profile_version || '|' || updated_at FROM im_user.flare_user_profiles "
+                          f"WHERE tenant_id = '{keys.tenant}' AND user_id = '{user}'", DATABASES["im"])
     before = profile_row()
     key = "m1-s5-" + run_id
     first = call("PUT", "/users/me/profile", {"nickname": "s5 first", "signature": "m1"}, token=token, key=key)
@@ -944,7 +963,7 @@ def command_prove_s5(_args):
     after_second = profile_row()
     record = psql(keys, f"SELECT state || '|' || status || '|' || length(body) FROM gateway.client_idempotency "
                         f"WHERE tenant_id = '{keys.tenant}' AND user_id = '{user}' AND idem_key = '{key}'",
-                  DATABASES["social"])
+                  DATABASES["im"])
     results["keyedWrite"] = {
         "first": {"status": first[0], "replayed": first[2]},
         "second": {"status": second[0], "replayed": second[2], "sameBytes": first[3] == second[3]},

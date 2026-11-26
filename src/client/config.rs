@@ -33,7 +33,7 @@ fn new_default_device_id() -> String {
 /// 进程级恒定只解决 (1) 和进程内一致性：**跨重启仍会变**。要拿到 token 绑定与
 /// 多端互踢，宿主必须提供按平台持久化的稳定值（iOS keychain / Android SharedPreferences /
 /// Web localStorage / 桌面配置文件），经 `SdkConfigOverlay.device_id` 传入，
-/// 并把**同一个值**用于社交登录——见 `SdkConfig::effective_device_id`。
+/// 并把**同一个值**用于业务层登录——见 `SdkConfig::effective_device_id`。
 fn process_fallback_device_id() -> &'static str {
     static FALLBACK: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     FALLBACK.get_or_init(|| {

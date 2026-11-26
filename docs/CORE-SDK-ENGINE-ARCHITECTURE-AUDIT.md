@@ -15,7 +15,7 @@
 
 ### 证据口径
 
-先用 CodeGraph 定位符号与调用者，再核对 Rust 实现、Cargo feature、源/生成契约、持久化路径及可定位的相邻生产调用。Engine `src/` 有 376 个 Rust 文件（含测试），workspace 元数据列出 8 个成员，另有独立 UniFFI 占位 crate。矩阵以行为族覆盖入口、模型、适配和运行时，源码链接标出关键实现。相邻仓只抽查 Core SDK（`a0484a6`）、Social SDK（`cd4e7db`）、协议（`0828cb0`）、服务端（`5c0e2dce`）、商业客户端运行时、DevKit 及通话/商业插件。相邻仓引用同样来自本地工作区。工作区外调用、代码发布状态、实机行为和线上数据均按未验证处理。严重性按可构建性、消息/状态正确性、权限与边界影响排序。P0 是阻断或需先确立的可靠性保证，P1 为核心缺陷或主要边界迁移，P2 为结构收敛与可选能力。
+先用 CodeGraph 定位符号与调用者，再核对 Rust 实现、Cargo feature、源/生成契约、持久化路径及可定位的相邻生产调用。Engine `src/` 有 376 个 Rust 文件（含测试），workspace 元数据列出 8 个成员，另有独立 UniFFI 占位 crate。矩阵以行为族覆盖入口、模型、适配和运行时，源码链接标出关键实现。相邻仓只抽查 Core SDK（`a0484a6`）、IM SDK（`cd4e7db`）、协议（`0828cb0`）、服务端（`5c0e2dce`）、商业客户端运行时、DevKit 及通话/商业插件。相邻仓引用同样来自本地工作区。工作区外调用、代码发布状态、实机行为和线上数据均按未验证处理。严重性按可构建性、消息/状态正确性、权限与边界影响排序。P0 是阻断或需先确立的可靠性保证，P1 为核心缺陷或主要边界迁移，P2 为结构收敛与可选能力。
 
 ### 首要可验证风险
 
@@ -26,7 +26,7 @@
 | R3 | P1 | 发送 actor 先写乐观消息，再调另一仓储写 pending。后者失败会返回错误，已写的 sending 行可残留。durable ACK 路径先删除 pending，再更新消息和摘要，更新失败仅记录日志并仍发布 ACK。乐观会话也先于入队。恢复有孤儿修整，但无法提供提交时一致性。无 pending 的 provider 还能走直发，同一个 Rust 返回类型 `SendAck` 也用于表示本地入队。 | 入队与 ACK 完成各自原子提交消息/队列/摘要，或用显式可重放日志。区分排队、服务端接收、服务端持久确认和最终失败。单独声明易失或直发模式。[发送分支](../src/application/usecases/message/send.rs#L103) · [入队分步写](../src/runtime/reliable_queue/actor.rs#L535) · [ACK 分步写](../src/runtime/reliable_queue/actor.rs#L1698) · [恢复](../src/runtime/reliable_queue/actor.rs#L1083) |
 | R4 | P1 | 单事件、事件信封、实时消息和同步重放有共同 helper，也保有各自的应用与发布逻辑。同步对 InFlight/失败回报不可推进，实时事件批按持久结果处理预留键，实时 MessagePush 则有提前发布路径。读位置目前先送网络 ACK 再写本地。 | 统一入站应用后生成的结果和读位点意图，保留批量与实时路径的调度差异。持久化回放边界和去重状态须以 scope 为准。[事件批](../src/runtime/dispatcher/dispatch.rs#L344) · [重放结果](../src/application/usecases/sync/event_applier.rs#L35) · [读位置命令](../src/application/usecases/conversation/command.rs#L267) |
 | R5 | P1 | 凭证租约和绑定会话槽有隔离，`SessionGuard` 的部分异步操作仍比较用户 ID，并每 100ms 检查变化。相同用户重登录或极短的切换窗口需验证，当前 guard 本身无法区分同 ID 的两个 generation。 | 会话级取消信号和 generation 同时进入 request、异步提交和事件。覆盖同用户重登、账号/租户切换、旧网络请求晚回。[当前 guard](../src/client/api/session_guard.rs#L14) · [ConnectedApis generation](../src/client/connected_apis.rs#L12) · [绑定会话槽回归用例](../bindings/shared/src/session.rs#L100) |
-| R6 | P1 | 现有架构检查的业务禁止项只有四个 Social/SDK 插件字面量，无法发现插件协议与支付/页面职责。另有实际 Social 生产调用越过现有公开 SPI 检查。 | 用 Cargo 依赖图、Rust API 导出和契约检查补足源码扫描。业务隔离与调用边界分别设门禁。[业务检查](../tests/architecture_boundary_test.rs#L527) · [外部 facade 检查](../tests/architecture_boundary_test.rs#L554) · [Social 调用](../../flare-im-sdk/src/config.rs#L38) |
+| R6 | P1 | 现有架构检查的业务禁止项只有四个业务层/SDK 插件字面量，无法发现插件协议与支付/页面职责。另有实际业务层生产调用越过现有公开 SPI 检查。 | 用 Cargo 依赖图、Rust API 导出和契约检查补足源码扫描。业务隔离与调用边界分别设门禁。[业务检查](../tests/architecture_boundary_test.rs#L527) · [外部 facade 检查](../tests/architecture_boundary_test.rs#L554) · [业务层调用](../../flare-im-sdk/src/config.rs#L38) |
 
 ## 2. 当前架构与能力全景
 
@@ -34,7 +34,7 @@
 
 | 单元 | 源码中的执行职责与依赖 |
 | --- | --- |
-| `flare-im-core-sdk` | Rust 跨平台客户端。Cargo 默认 feature 为空，SQLite 仓储和登录组装分 feature，E2EE 参考 codec 可选。常规依赖包含传输 `flare-core`、`flare-proto`、`flare-access-contract`、插件协议及通知规则。Native 还有 gRPC/HTTP 客户端，WASM 有浏览器适配。直接依赖中未出现 Social、钱包、红包或通话插件实现 crate。[根 Cargo](../Cargo.toml#L79) |
+| `flare-im-core-sdk` | Rust 跨平台客户端。Cargo 默认 feature 为空，SQLite 仓储和登录组装分 feature，E2EE 参考 codec 可选。常规依赖包含传输 `flare-core`、`flare-proto`、`flare-access-contract`、插件协议及通知规则。Native 还有 gRPC/HTTP 客户端，WASM 有浏览器适配。直接依赖中未出现业务层、钱包、红包或通话插件实现 crate。[根 Cargo](../Cargo.toml#L79) |
 | `flare-im-core-sdk-storage-sqlite` | SQLite/SQLCipher 的连接、初始化与 schema 注册底座，支持上层注册自己的 schema。IM SQL、投影和表仍在 Engine `infrastructure/persistence/sqlite`，登录 feature 使 Engine 依赖此底座。[storage/sqlite](../storage/sqlite/src/lib.rs) · [Engine SQLite](../src/infrastructure/persistence/sqlite/mod.rs) |
 | `flare-im-core-sdk-storage-indexeddb` | WASM 端依赖 Engine，向 JS host 加载 scoped snapshot，使用内存实现提供查询、经 host 写入持久状态。有未配置 host 的内存路径，另有插件命令、授权和 Bundle 存储适配。浏览器 host 的事务与本轮实测边界见 §3.5 和 §9。[provider](../storage/indexeddb/src/provider.rs#L1528) · [host 函数](../storage/indexeddb/src/host.rs#L150) |
 | `flare-im-core-sdk-bindings-runtime` | Engine 上的共享 ABI 实现。解析 operation、取得会话 facade、执行或转入生成分发表，统一 SDK 错误、事件序列化、任务槽和调用取消。[模块](../bindings/shared/src/lib.rs) · [invoke](../bindings/shared/src/invoke.rs#L19) |
@@ -121,7 +121,7 @@
 
 ### 3.4 相邻生产调用核对
 
-- **Core SDK 与宿主**从生成合约、bridge、native artifacts 复用 Engine，主实现仍在 Rust。Social SDK 的 `SocialSdkExtension` 用 `add_extension` 装配业务模块，User/Relation/Group、moderation 等业务有自己的实现。部分桥接共用 shared，Social C event 仍有复制实现。需要给上层稳定 SPI 并保留可重用桥接原语。 [Core 工具链接入](../xtask/src/codegen/orchestrator.rs) · [Social 组装](../../flare-im-sdk/src/core/registry.rs#L41) · [Social user](../../flare-im-sdk/src/modules/user/application/sync.rs) · [Social C bridge](../../flare-im-sdk/bindings/c/src/event.rs#L1)
+- **Core SDK 与宿主**从生成合约、bridge、native artifacts 复用 Engine，主实现仍在 Rust。IM SDK 的 `FlareSdkExtension` 用 `add_extension` 装配业务模块，User/Relation/Group、moderation 等业务有自己的实现。部分桥接共用 shared，IM SDK C event 仍有复制实现。需要给上层稳定 SPI 并保留可重用桥接原语。 [Core 工具链接入](../xtask/src/codegen/orchestrator.rs) · [业务层组装](../../flare-im-sdk/src/core/registry.rs#L41) · [IM user](../../flare-im-sdk/src/modules/user/application/sync.rs) · [IM SDK C bridge](../../flare-im-sdk/bindings/c/src/event.rs#L1)
 - **插件与商业接入**可从外侧组合。钱包、红包 SDK 在自己的仓库实现 `SdkCapabilityPlugin`。商业客户端 composition 已持有 `ManagedConnectivity`，具备接管产品安装、发布及管理接入的天然依赖方向。通话服务和 SDK 契约在 `flare-im-plugin-call`。 [Wallet 实现](../../flare-im-plugins-commercial/plugins/wallet/sdk/src/lib.rs#L70) · [红包实现](../../flare-im-plugins-commercial/plugins/red-packet/sdk/src/lib.rs#L141) · [商业组合](../../flare-im-client-runtime/rust/composition/src/lib.rs) · [通话接口](../../flare-im-plugin-call/sdk/contract/src/lib.rs)
 - **服务端权威路径**提供 ensure conversation、消息 ingest、关键事件与插件卡态服务。插件绑定卡的事件经 Core 服务端产生并进操作流，客户端迁移时必须协商 wire/seq 合同。网关的 delivery ACK 管 reachability，业务/设备 read ACK 走不同后端路径。 [会话路由](../../flare-im-core-server/flare-sync-orchestrator/src/application/handlers/sync_orchestration_handler.rs#L200) · [入站会话准备](../../flare-im-core-server/flare-message-ingest/src/application/handlers/message_ingest_handler.rs#L698) · [卡态发布](../../flare-im-core-server/flare-capability/src/application/handler/plugin_state.rs#L1) · [ACK 分类](../../flare-im-core-server/flare-signaling/gateway/src/domain/service/send_ack_domain_service.rs#L35)
 
@@ -129,13 +129,13 @@
 
 | 现有路径 | 源码观察 | 对设计的约束 |
 | --- | --- | --- |
-| Social 资料 → Engine → 会话视图 | Social 将昵称、头像、私有备注转成 Core 的 `UserProfile`，调用 `apply_user_profile` 后按受影响会话通知。Core 先保存资料，再改参与者头像和会话快照。SQLite 批量以固定四列替换用户行。扩展与 application 还有相近的视图刷新路径。[Social 写方](../../flare-im-sdk/src/im/local_bridge.rs#L35) · [Core 投影](../src/application/projections/user_profile.rs#L11) · [StoreProvider 实现](../src/infrastructure/persistence/db.rs#L75) · [SQL 写方](../src/infrastructure/persistence/sqlite/user_repo.rs#L84) | 新增会员等属性会扩大 DTO、投影和存储的共同修改面。好友备注只在当前查看者范围可见。保留便于列表批读的名称投影，完整资料留给所有者。 |
+| 业务层资料 → Engine → 会话视图 | 业务层将昵称、头像、私有备注转成 Core 的 `UserProfile`，调用 `apply_user_profile` 后按受影响会话通知。Core 先保存资料，再改参与者头像和会话快照。SQLite 批量以固定四列替换用户行。扩展与 application 还有相近的视图刷新路径。[业务层写方](../../flare-im-sdk/src/im/local_bridge.rs#L35) · [Core 投影](../src/application/projections/user_profile.rs#L11) · [StoreProvider 实现](../src/infrastructure/persistence/db.rs#L75) · [SQL 写方](../src/infrastructure/persistence/sqlite/user_repo.rs#L84) | 新增会员等属性会扩大 DTO、投影和存储的共同修改面。好友备注只在当前查看者范围可见。保留便于列表批读的名称投影，完整资料留给所有者。 |
 | 会话成员 → 摘要或独立成员分页 | wire 转换将 roles、muted、pinned、joined_at 和 attributes 带入 `ConversationParticipant`，从 attributes 再取 nickname。回写时对 visible_from_seq 等权威值有保护。会话另存有限预览和 participant_version，独立成员仓储提供分页与版本。[转换](../src/model/conversation.rs#L367) · [摘要](../src/model/conversation.rs#L520) · [成员同步入口](../src/client/im_client/sync_api.rs#L309) · [分页端口](../src/domain/repository/conversation_participant_repository.rs#L8) | 从预览缺席不能推出已退群，角色字符串不能授予消息历史读取权。成员关系、用户偏好、目录属性及 IM 可见性应有各自的写入者。 |
 | 注入存储 → 缺省资料读写 | Builder 接受已装配的 `StoreProvider`。可选的资料 reader/writer 缺失时，两个 getter 各自新建内存仓储。自定义 provider 留空时，一次成功写入和下一次读取可能使用不同实例。内置 Memory 和配置 host 的 Web 都显式共享同一资料实例。[Builder](../src/client/builder.rs#L211) · [两个 fallback](../src/infrastructure/persistence/db.rs#L43) · [Memory 配对](../src/infrastructure/persistence/memory_im.rs#L1402) · [Web 配对](../storage/indexeddb/src/provider.rs#L1657) | 支持自定义后端应把读写作为一个会话级实例装配，初始化时检查能力。共享实例的场景与字段留空的场景要分别测试。 |
-| SQLite 打开 → 扩展初始化 | 默认连接池限制并发，使用 WAL、NORMAL 和 15 秒 busy timeout。Core 在 SQL schema 中直接初始化插件命令表。Core 用 `user_version` 分步迁移，遇更高版本记录告警并返回。扩展注册是进程全局列表，按顺序把完整 pool 交给初始化器。Social 的实际建表就注册在这里。[连接策略](../storage/sqlite/src/lib.rs#L81) · [核心迁移](../src/infrastructure/persistence/sqlite/schema.rs#L280) · [插件初始化](../src/infrastructure/persistence/sqlite/schema.rs#L339) · [全局注册](../storage/sqlite/src/schema_registry.rs#L73) · [Social 注册](../../flare-im-sdk/src/core/store/schema.rs#L14) | 有可复用的 SQL 和迁移代码；该注册机制本身不提供插件分区、独立版本账本或跨端迁移。插件初始化失败会使执行该组初始化器的 open 返回错误。[open](../storage/sqlite/src/runtime.rs#L19) |
+| SQLite 打开 → 扩展初始化 | 默认连接池限制并发，使用 WAL、NORMAL 和 15 秒 busy timeout。Core 在 SQL schema 中直接初始化插件命令表。Core 用 `user_version` 分步迁移，遇更高版本记录告警并返回。扩展注册是进程全局列表，按顺序把完整 pool 交给初始化器。业务层的实际建表就注册在这里。[连接策略](../storage/sqlite/src/lib.rs#L81) · [核心迁移](../src/infrastructure/persistence/sqlite/schema.rs#L280) · [插件初始化](../src/infrastructure/persistence/sqlite/schema.rs#L339) · [全局注册](../storage/sqlite/src/schema_registry.rs#L73) · [业务层注册](../../flare-im-sdk/src/core/store/schema.rs#L14) | 有可复用的 SQL 和迁移代码；该注册机制本身不提供插件分区、独立版本账本或跨端迁移。插件初始化失败会使执行该组初始化器的 open 返回错误。[open](../storage/sqlite/src/runtime.rs#L19) |
 | Web 启动 → 内存热视图 → JS IndexedDB | Rust 在配置 host 时按 scope 装载 snapshot，可按需读消息。用户资料是内存仓，独立参与者仓与上传 manifest 未配置，成员昵称仅写内存。消息写入通过本地异步任务持有写许可，部分路径先写消息再写会话。JS host 为消息、会话、游标、pending 建四个 store，批量消息同事务，另三个写入口各自提交。每个 Rust 实例的信号量无法协调多个标签页。[装配](../storage/indexeddb/src/provider.rs#L1528) · [成员昵称](../storage/indexeddb/src/provider.rs#L1386) · [写许可](../storage/indexeddb/src/provider.rs#L48) · [两次写](../storage/indexeddb/src/provider.rs#L201) · [建库和索引](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.ts#L115) · [消息批次](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.ts#L458) | SQLite 与 Web 已能提供部分相同的 IM 语义，两者的资料持久等级、成员冷启动及跨仓提交仍有差异。Web 还能在缺少 IM host 时返回内存 provider。调用方需要获知实际持久等级。 |
 | Web 冷启修复与多标签升级 | JS host 在 versionchange 时关闭缓存连接。建库请求处理 error、upgradeneeded、success，未见 blocked 状态回报。读取快照时会过滤非规范记录并异步清理，pending 旧主键有单独修复事务。它还在 Rust 收敛之外识别服务端 ID/本地发送身份。[升级](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.ts#L115) · [旧数据修复](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.ts#L333) · [消息合并](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.ts#L489) | 将历史修复识别为版本化迁移，损坏行与合法未知 schema 分开处理。分页/去重语义使用同一组样本验证。实际浏览器验证见 §9。 |
-| 扩展描述 → Handler 执行 | Builder 安装 ProfileProvider、ContentCodec、ExtensionMigration 等，Runtime 保存列表并提供访问器。加密注册显式串接消息拦截器；登录生命周期则实际逐个 await。此次在 Engine 与相邻 Social 生产路径未定位通用 runner 自动调用每个已注册 migration 或按任意类型自动调用 codec。外部消费者可自行取得 runtime；其执行情况未验证。[安装与加密特例](../src/client/builder.rs#L349) · [runtime 访问器](../src/extension/mod.rs#L197) · [迁移签名](../src/extension/mod.rs#L552) · [生命周期入口](../src/client/im_client/extension_lifecycle.rs#L29) | 注册、可发现、实际执行和失败恢复要分别验收。不能把一个 trait 的存在作为 schema 已升级的证明。 |
+| 扩展描述 → Handler 执行 | Builder 安装 ProfileProvider、ContentCodec、ExtensionMigration 等，Runtime 保存列表并提供访问器。加密注册显式串接消息拦截器；登录生命周期则实际逐个 await。此次在 Engine 与相邻业务层生产路径未定位通用 runner 自动调用每个已注册 migration 或按任意类型自动调用 codec。外部消费者可自行取得 runtime；其执行情况未验证。[安装与加密特例](../src/client/builder.rs#L349) · [runtime 访问器](../src/extension/mod.rs#L197) · [迁移签名](../src/extension/mod.rs#L552) · [生命周期入口](../src/client/im_client/extension_lifecycle.rs#L29) | 注册、可发现、实际执行和失败恢复要分别验收。不能把一个 trait 的存在作为 schema 已升级的证明。 |
 
 根 crate 的默认 feature 为空。`storage-sqlite` 引入 sqlx，`lifecycle-sqlite` 进一步引入 SQLite 子 crate，`quic` 转发传输 feature，`rich-doc-html` 引入解析器，`link-preview` 复用它，`e2ee` 引入参考密码实现，另有 `integration-tests` 开关。当前 SQLite 底座本身不依赖 Engine，IndexedDB 则依赖 Engine。若直接把 IM SQL 搬入原 SQLite crate 并同时保留反向 feature 引用，将制造 Cargo 环；应先改平台装配点。现有 trait ↔ facade 的回引发生在单一 crate 的模块之间，未发现已构建 workspace 成员形成 Cargo normal-dependency 环。[features](../Cargo.toml#L79) · [SQLite 底座](../storage/sqlite/src/lib.rs#L1) · [IndexedDB Cargo](../storage/indexeddb/Cargo.toml#L15) · [打开存储](../src/platform/adapters/storage/store_factory.rs#L11)
 
@@ -147,7 +147,7 @@
 | B2 | **插件目录、入口、授权及 Web Bundle** | `CapabilityApi` 读取目录与宿主 profile，解析 composer/account/scan entries、页面绑定与表单、viewer refresh、按 catalog 约束 native/consent。Bundle 有会话、quota、per-plugin KV、人员/文件访问、宿主请求/响应、命令幂等。SQLite 和 IndexedDB 都保存插件数据。客户端存在目录和授权消费路径，未验证 Engine 中有市场审批、发布审批、购买订阅或后台运营工作流。 [拉取目录](../src/client/api/capability.rs#L1144) · [授权](../src/client/api/capability_consent.rs) · [Bundle](../src/client/api/plugin_bundle.rs) · [命令](../src/client/api/plugin_command.rs) · [SQLite 插件命令](../src/infrastructure/persistence/sqlite/plugin_command_repo.rs) | 产品/通用插件宿主提供目录、UI schema、Bundle 与权限。现有商业运行时是支付和商业交付的组合层。纯 IM 只需要通用扩展 API。P1 |
 | B3 | **插件卡侵入主链** | 消息模型根据 APP_CARD 与 payload 判断平台卡，存储逻辑携带 shared/viewer/message state，实时和重放都解释 `PluginStateEvent`，编辑禁止造/拆卡，转发 consult capability，平台事件含 PluginStateChanged。该安全边界防止普通 Custom 冒充可信卡，迁移须保留可信来源及不可伪造绑定。 [卡判断](../src/model/message.rs#L654) · [状态写入与排序](../src/domain/repository/message_repository.rs#L344) · [共享应用](../src/application/services/plugin_shared_state.rs#L31) · [重放](../src/application/usecases/sync/event_applier.rs#L85) · [转发 SPI](../src/client/api/message_build.rs#L86) | Core 用通用受保护扩展内容、带来源的扩展事件及 opaque state。卡解析、viewer/实体权限、业务转发策略和资料呈现放插件宿主。P1 |
 | B4 | **投票、任务、日程、公告、小程序** | `create_* → MessageBuilderService → ContentBuilder` 定义实际 payload，`Elem` 与 AppCard 编解码、摘要分支和绑定方法继续固化业务版式。代码证实编解码和构建能力，投票计数、任务执行、群公告审批等完整业务流程在 Engine 中未见。通用系统通知、链接和文本继续受支持。 [构建](../src/client/api/message_build.rs#L618) · [应用 builder](../src/application/services/message_builder.rs#L690) · [解码分支](../src/content/message_elem.rs#L905) · [绑定](../bindings/contract/apis.json) | 业务 SDK/插件维护 payload 与编码，走版本化 custom。已有数据经协议映射、读侧兼容迁移或一次性重编码。P1 |
-| B5 | **用户资料、好友、通讯录、黑名单** | Core 存显示身份、资料别名、会话内昵称并在消息/摘要读模型解析。资料 DTO 的 `alias` 明确来自好友备注语义。未找到 Core 生产入口处理好友申请、联系人目录、黑名单 CRUD 或权威资料编辑。个人页 DTO 却带联系人、群数、待处理请求及产品操作按钮。 [身份 DTO](../src/domain/user_profile.rs#L8) · [名字投影](../src/application/projections/names.rs#L73) · [个人中心](../src/client/profile_center.rs#L7) | 保留最小身份/参与者快照与批量解析端口。Social 决定关系别名、目录权限与个人中心，Engine 可消费解析后的显示数据。P1 |
+| B5 | **用户资料、好友、通讯录、黑名单** | Core 存显示身份、资料别名、会话内昵称并在消息/摘要读模型解析。资料 DTO 的 `alias` 明确来自好友备注语义。未找到 Core 生产入口处理好友申请、联系人目录、黑名单 CRUD 或权威资料编辑。个人页 DTO 却带联系人、群数、待处理请求及产品操作按钮。 [身份 DTO](../src/domain/user_profile.rs#L8) · [名字投影](../src/application/projections/names.rs#L73) · [个人中心](../src/client/profile_center.rs#L7) | 保留最小身份/参与者快照与批量解析端口。业务层决定关系别名、目录权限与个人中心，Engine 可消费解析后的显示数据。P1 |
 | B6 | **群组管理** | `get_group_by_user_ids` 生成成员集合标识、默认 owner/member、摘要人数/预览，尝试远端 ensure。失败保留首条消息附完整 roster 的兼容路径。群会话传输、已读参与者和会话投影是通用。由本地成员集合决定建群语义及角色属于目录/建群入口。未在 Engine 核实加退群审批、角色管理、公告权限等生命周期。 [建群命令](../src/application/usecases/conversation/command.rs#L154) · [消息补 roster](../src/client/api/message_build.rs#L57) · [收据](../src/client/api/message.rs#L80) | 上层组装或群目录统一建群与赋权。Core 接受已授权会话 ID、参与者快照及中立的会话建立命令。旧消息 roster 兜底退出前核对接入方。P1 |
 | B7 | **RTC、会议及直播** | Core 有短时 capability 包和宿主采集桥接。`RtcSession` 在生产 native 能力路径显式不可用。未见 Engine 实现通话 FSM、信令专用状态、房间/会议/直播或 SFU。事件注释中的 `flare.call` 是示例。Media 上传音频/视频与 RTC 应分层。 [通用包](../src/runtime/dispatcher/plugin_packets.rs#L22) · [RTC 处理](../src/client/api/capability_native.rs#L943) · [通话组成](../../flare-im-plugin-call/server/src/bootstrap/call_plugin.rs#L1) | Engine 保持通用临时事件与媒体附件。通话/会议、采集策略和通话 UI 归 call plugin/宿主。P2 |
 | B8 | **UI、通知和收藏语义** | 窗口的 anchor/gap/分页/订阅是数据能力。`bootstrap_home` 固化首屏快照与 badge，`total_unread` 排除归档且免打扰仅算 mention。通知中心实现焦点、免打扰、文案、预览、告警合并与纠正。消息 mark/pin 现为一般 IM 操作，协议 enum 有 Important/Todo 等值。未见独立收藏夹、跨会话收藏目录或产品流程。 [首页/角标](../src/client/api/conversation.rs#L137) · [计数口径](../src/domain/conversation/unread_total.rs#L13) · [通知文案](../src/application/notification/render.rs#L194) · [消息标记](../src/client/api/message.rs#L344) · [协议枚举](../../flare-im-protocol-grpc/crates/flare-proto/proto/enums.proto#L48) | Core 保留每会话未读事实、通用筛选和事件流，外层负责主页、总徽标、通知文案/焦点、收藏产品。保存统一通知规则，继续复用它。P1 |
@@ -185,9 +185,9 @@
 | C04 置顶/静音/归档/草稿/notify-all/扩展属性 | 写本地、标 dirty 与 base version、推设置。摘要 merge 保留本地语义。[写设置](../src/application/usecases/conversation/command.rs#L58) · [摘要规则](../src/domain/conversation/summary_merge.rs#L107) | IMPROVE，通用用户设置和可见性有价值，统一版本/失败与扩展所有权 | Conversation typed setting。业务扩展 namespace。专用提示规则交宿主 | 多设备竞争、长期离线与重试。P1 | 两端更新不同设置可收敛；同一字段版本冲突返回可对账结果。 |
 | C05 清历史和会话删除 | 本地清理/对己清除协调可见水位、消息/摘要及覆盖，API 分本地删除等语义。[清除](../src/application/lifecycle/conversation_local.rs#L31) · [命令](../src/application/usecases/conversation/command.rs#L409) | KEEP，通用历史隐私边界 | Conversation local visibility 门控 Message 与 Sync 回填 | 清除期间的补拉/发信和崩溃恢复。P1 | 清历史与补拉并发后，重启也不显示清除下界前的消息。 |
 | C06 从成员集合建群、默认角色及首包 roster | 成员 hash → owner/member → ensure → 失败时首消息带名单，见 B6。[命令](../src/application/usecases/conversation/command.rs#L154) · [roster](../src/client/api/message_build.rs#L57) | EXTRACT，产品建群与赋权行为 | 上层服务建群后给 Core ID 和事实。中立 ensure 由服务端授权 | Core-only 匿名群入口替代、服务端 ingest 联动。P1 | 仅凭用户 ID 集合不能在 Core 赋予 owner；权威已建会话可发首条消息。 |
-| C07 名称/头像/参与者显示缓存 | `UserProfile`、ProfileProvider、NameBook、ConversationViewAssembler 组合关系别名/成员昵称/快照。[DTO](../src/domain/user_profile.rs#L8) · [批读](../src/application/projections/names.rs#L73) | GENERALIZE，保留数据快照缓存，移走产品优先级和目录字段 | Identity display snapshot + 可选批量 provider。上层组合昵称/别名 | Social 的资料刷新、无名结构、失效事件。P1 | 群昵称更新只刷新相关作用域；资料服务离线也能展示已有名称或无名。 |
+| C07 名称/头像/参与者显示缓存 | `UserProfile`、ProfileProvider、NameBook、ConversationViewAssembler 组合关系别名/成员昵称/快照。[DTO](../src/domain/user_profile.rs#L8) · [批读](../src/application/projections/names.rs#L73) | GENERALIZE，保留数据快照缓存，移走产品优先级和目录字段 | Identity display snapshot + 可选批量 provider。上层组合昵称/别名 | 业务层的资料刷新、无名结构、失效事件。P1 | 群昵称更新只刷新相关作用域；资料服务离线也能展示已有名称或无名。 |
 | C08 时间线/会话窗口、anchor、补拉、delta | ViewApi 跟踪打开窗口、调用 sync、生成版本化 delta、处理新旧页。[窗口](../src/client/api/view.rs#L251) · [模型](../src/model/timeline.rs#L134) | GENERALIZE，数据窗口核心化并剥离首页展示假设 | Conversation/Message 观察查询共用 snapshot/revision，UI 决定滚动/页面 | 大会话、gap、资源上限与旧 UI 包。P1 | 窗口溢出后以 snapshot 恢复，锚点和历史边界与持久时间线一致。 |
-| C09 首页、Tab 角标与个人中心 | bootstrap 快照、免打扰只计 mention、归档排除。个人中心默认菜单与社交计数。[首页](../src/client/im_client/sync_api.rs#L65) · [徽标](../src/domain/conversation/unread_total.rs#L13) · [个人中心菜单](../src/client/profile_center.rs#L111) | EXTRACT，产品聚合和页面菜单 | Core SDK/宿主基于摘要和同 revision 查询组装。Social 自行聚合关系资料 | 保持既有角标规则和首屏体验。个人中心本地仓搜索仅见定义/测试，外部调用未验证。P1 | 宿主用摘要重现既有首页角标口径；Core-only 绑定中无首页菜单 DTO。 |
+| C09 首页、Tab 角标与个人中心 | bootstrap 快照、免打扰只计 mention、归档排除。个人中心默认菜单与业务计数。[首页](../src/client/im_client/sync_api.rs#L65) · [徽标](../src/domain/conversation/unread_total.rs#L13) · [个人中心菜单](../src/client/profile_center.rs#L111) | EXTRACT，产品聚合和页面菜单 | Core SDK/宿主基于摘要和同 revision 查询组装。业务层自行聚合关系资料 | 保持既有角标规则和首屏体验。个人中心本地仓搜索仅见定义/测试，外部调用未验证。P1 | 宿主用摘要重现既有首页角标口径；Core-only 绑定中无首页菜单 DTO。 |
 | C10 会话 fanout、成员查找与订阅 | 会话类型有读/写 fanout policy、服务端 hint 及 5000 成员默认阈值，前缀转换与方法重复维护部分类型表。timeline policy 生产调用未定位。 [类型表](../src/model/conversation.rs#L64) · [fanout](../src/model/conversation.rs#L272) | GENERALIZE，服务器提供 fanout/成员可见性及订阅能力，客户端只消化提示和确定性的过渡默认。 | Conversation 拓扑与 adapter 单一映射，去掉无消费者的重复定义后核对公开 API。 | 大群、频道、广播和前缀解析回归。P2 | 未知业务类型配合法定订阅提示可打开频道；分页预览不能替代完整成员列表。 |
 
 ### 5.2 Media、连接、同步、存储、平台
@@ -215,13 +215,13 @@
 | S04 内存、最小/空 provider、IndexedDB | memory IM 仓、empty provider、host scoped snapshot 和写回。缺 host 回落内存。[内存入口](../src/infrastructure/persistence/memory_im.rs) · [最小 provider](../src/infrastructure/persistence/minimal_provider.rs#L10) · [IndexedDB](../storage/indexeddb/src/provider.rs#L1528) | IMPROVE，复用实现，声明易失和可持久能力，避免静默降级 | Store capabilities 和适配器合同。受限宿主可显式选内存 | Web 隐私模式、额度拒绝及页面重启。P1 | 同一核心 fixture 适配两端；缺少持久后端时需显式选用易失语义。 |
 | S05 历史重键、临时标识及索引 | identity repair 转换本地消息、记录和会话 ID，SQLite 有局部事务。JS 回放另实现。[SQLite](../src/infrastructure/persistence/sqlite/identity_repair.rs#L77) · [调用](../src/application/services/incoming_message_converger.rs#L174) | IMPROVE，防止多 store 重键部分成功 | 统一 scope 内 alias/主键索引与原子迁移 | 老 DB、重复 ID 和跨来源去重。P1 | 重键时中断再重跑，两个 ID 可解析到同一对象且无悬挂引用。 |
 | S06 同会话流水、可靠恢复信号与防重 | EventDeduper 有预留/完成，补偿考虑消息与操作 seq。EventBus/桥接有界、部分 overflow 提示。[去重](../src/application/services/event_deduper.rs) · [连续区间](../src/runtime/dispatcher/seq_repair.rs#L158) · [resync](../bindings/shared/src/event.rs#L468) | ADD，缺少所有观察端可重建的一致 revision/快照界线 | Store 持久变更 revision。每订阅 bounded backlog 和 resnapshot 信号 | 重连、慢消费者、暂停/恢复与乱序。P1 | 订阅落后后从持久 revision 重建，进程重启不重复增加未读。 |
-| S07 多套 sync 入口与全局域路由 | SyncManager 注册 SyncTask/Domain，ConvergenceDriver 在消息任务调度使用。全局路由生产接线未证实。[manager](../src/kernel/sync/manager.rs#L42) · [domain registry](../src/kernel/sync/domain_registry.rs#L131) · [消息任务](../src/application/sync_task/messages.rs#L179) | IMPROVE，先保留实用任务与调度。验证未接线路径再剪 | Core Sync 按用途统一计划，扩展独立同步检查点 | Social 任务复用，避免两套调度和跨域游标。P2 | 移除未接线路径前核对导出；独立扩展 checkpoint 失败不回退 IM 同步。 |
+| S07 多套 sync 入口与全局域路由 | SyncManager 注册 SyncTask/Domain，ConvergenceDriver 在消息任务调度使用。全局路由生产接线未证实。[manager](../src/kernel/sync/manager.rs#L42) · [domain registry](../src/kernel/sync/domain_registry.rs#L131) · [消息任务](../src/application/sync_task/messages.rs#L179) | IMPROVE，先保留实用任务与调度。验证未接线路径再剪 | Core Sync 按用途统一计划，扩展独立同步检查点 | 业务层任务复用，避免两套调度和跨域游标。P2 | 移除未接线路径前核对导出；独立扩展 checkpoint 失败不回退 IM 同步。 |
 | P01 通用 typed event、订阅、队列与错误 | EventBus callback、broadcast/共享过滤，`FlareError` 有 domain code/detail，binding 做映射。[EventBus](../src/kernel/event/event_bus.rs#L641) · [错误](../src/shared/error.rs) | IMPROVE，区分 ephemeral/committed 与宿主展示，统一背压 | 公共事件、revision 与错误 DTO，runtime 私有队列 | 宿主订阅丢帧、错误本地化与恢复。P1 | 所有绑定对相同已提交事件给出同一 revision 和稳定错误码；溢出可重查。 |
 | P02 运行时端口、metrics、时钟和资源预算 | 注入平台 RuntimeAssembler 与 storage/media/transport 等端口，resource profile、指标与 health snapshot。[平台](../src/platform/runtime/mod.rs) · [资源配置](../src/client/config.rs) · [指标](../src/spi/metrics.rs) | KEEP，便于多端与测试，但 R1 要增加实际构建门禁 | Runtime/adapter 装配。稳定输出健康摘要并限制高基数字段 | 启动、长会话、内存、序列化和隐私。P2 | 注入时钟/预算可确定性复现过期，同一退出流程释放任务与媒体句柄。 |
 | P03 SDK/C ABI/WASM/Tauri 与合同生成 | 共用 shared invoke/golden，通过不同生命周期、回调和 host 口。源与生成物曾脱节。[shared](../bindings/shared/src/invoke.rs#L113) · [C](../bindings/c/src/abi.rs) · [WASM](../bindings/wasm/src/production/runtime.rs) · [Tauri](../bindings/tauri/src/lib.rs#L37) | IMPROVE，保留统一行为，明确平台支持档位，插件分独立契约 | Host adapters 处理句柄/线程/IPC，codegen 守门 | 接口裁剪有跨端上游影响，见 R1。P0 | 用同一 fixture 经 C、WASM、Tauri 调用，u64、取消及错误详情无损。 |
 | P04 UniFFI、WASM smoke | UniFFI 排出 workspace，invoke/事件占位。WASM smoke 走另一实现，只能用于工作流冒烟。[UniFFI](../bindings/uniffi/src/lib.rs#L65) · [WASM smoke](../bindings/wasm/src/lib.rs#L16) | REMOVE 生产目录中的 UniFFI 占位。smoke 如需继续则作为测试 fixture | 生产矩阵只承诺 C/WASM/Tauri，UniFFI 需求通过真适配实现 | 先查构建脚本/发行元数据和外部引用。P2 | 核对发行依赖后，生产支持表只列真实运行时；smoke 的输出单独标识。 |
 | P05 旧 CQRS 参数和重复状态入口 | 独立 Query 类型仅定义及 re-export。RecallMessageCommand 已与实际 MutationUseCase 分岔。MessageStateFsm 仅定位定义与 re-export，生产生命周期由 actor/DeliveryService 执行。[Query](../src/application/queries/mod.rs) · [旧 Recall](../src/application/commands/recall_message.rs) · [生产 Mutation](../src/application/usecases/message/mutation.rs) · [独立 FSM](../src/kernel/fsm/message_state.rs#L51) | REMOVE，私有层无独立调用价值 | 保留直接 typed commands/queries 和单一领域规则 | 编译与回归，核对 re-export 影响。P2 | 重复入口收敛后，原有撤回、重放及迟到回执 fixture 全部通过。 |
-| P06 Base 兼容门面、宽泛 re-export 和调试探针 | `core` 大多转出 kernel，`prelude/spi/storage` 交叠，入队热路径会额外 scan pending 做 debug。[core](../src/core/mod.rs) · [prelude](../src/lib.rs#L139) · [入队探针](../src/runtime/reliable_queue/actor.rs#L572) | REMOVE 过渡层/无谓 I/O，保留诊断信号 | API 和 ports 按支持级别导出。用内建队列计数代替扫描 | 现有 Social/storage/binding 编译依赖，先完成替代。P2 | 上层迁至公开 SPI 后编译通过；测量热路径不再为调试扫描整个 pending。 |
+| P06 Base 兼容门面、宽泛 re-export 和调试探针 | `core` 大多转出 kernel，`prelude/spi/storage` 交叠，入队热路径会额外 scan pending 做 debug。[core](../src/core/mod.rs) · [prelude](../src/lib.rs#L139) · [入队探针](../src/runtime/reliable_queue/actor.rs#L572) | REMOVE 过渡层/无谓 I/O，保留诊断信号 | API 和 ports 按支持级别导出。用内建队列计数代替扫描 | 现有业务层/storage/binding 编译依赖，先完成替代。P2 | 上层迁至公开 SPI 后编译通过；测量热路径不再为调试扫描整个 pending。 |
 
 ### 5.3 Extension、宿主及商业
 
@@ -231,7 +231,7 @@
 | X02 Hook、内容 codec、E2EE | 消息 hook 可 async 修改/失败，event hook 可修改/丢弃。加密注册实际安装 interceptor，普通 codec 注册后的自动分派未验证。[middleware](../src/extension/middleware/mod.rs#L67) · [codec 注册](../src/client/builder.rs#L349) · [E2EE](../src/extension/encryption.rs) | IMPROVE，区分可信安全转换与普通 observer，保护核心字段和投递 | 受控内容 codec/crypto port。外部观察器无修改权 | 安全 fail-closed、超时、核心 ACK/事件不被插件吞掉。P1 | 业务 observer 卡住不阻止提交或 ACK，强制加密失败时不发送明文。 |
 | X03 本地 capability manifest/调用/启停 | Registry 注册/发现/unregister/enable/disable，查 namespace 与 operation、min SDK。可调用外部插件 trait。[registry](../src/extension/capability/registry.rs#L46) · [manifest](../src/extension/capability/manifest.rs#L92) · [facade](../src/client/im_client/facades.rs#L219) | EXTENSIBLE，外部 handler 用中立结果和稳定命名注册，拆 UI 贡献/权限模板 | Extension API 的版本化 operation registry。已装配 trusted handler | 钱包/红包等已有消费者，权限角色不由 registry 代替。P1 | 只编译外部 handler 即可发现、调用、停用；重复占用同一操作键遭拒。 |
 | X04 远端 capability 发现/分发 | `CapabilityApi` list/dispatch，HTTP 与 native gRPC 分支，WASM 行为取决于组装端点。此入口与本地 registry 的 API 分离。[远端](../src/client/api/capability.rs#L1318) · [平台分支](../src/client/api/capability.rs#L1478) | GENERALIZE，统一调用上下文/可用性，业务目录另属宿主 | 可选中立 remote invoker adapter / Core extension command | 远端超时、写入幂等及 Web 上线。P1 | 远端写超时时保留未知结果并支持按幂等键对账，平台返回同类错误。 |
-| X05 投影、资料 provider、同步任务和迁移权限 | `ExtensionStore` 能直接 save messages/conversations/delete，扩展 ctx 能拿 EventBus，迁移可注册，自动执行尚未定位，详见 §3.5。[存储 SPI](../src/extension/mod.rs#L248) · [能力列表](../src/extension/mod.rs#L36) | GENERALIZE，复用能力须经领域命令和窄投影写口 | scope 下扩展 KV/迁移及有限 typed projection，提供只读 Core 查询 | Social 目录投影、旧 schema 与伪造核心事件。P1 | 仅获资料投影权限的 Social 句柄不能删核心消息或发布核心送达事件。 |
+| X05 投影、资料 provider、同步任务和迁移权限 | `ExtensionStore` 能直接 save messages/conversations/delete，扩展 ctx 能拿 EventBus，迁移可注册，自动执行尚未定位，详见 §3.5。[存储 SPI](../src/extension/mod.rs#L248) · [能力列表](../src/extension/mod.rs#L36) | GENERALIZE，复用能力须经领域命令和窄投影写口 | scope 下扩展 KV/迁移及有限 typed projection，提供只读 Core 查询 | 业务层目录投影、旧 schema 与伪造核心事件。P1 | 仅获资料投影权限的业务层句柄不能删核心消息或发布核心送达事件。 |
 | X06 CustomData、实时包与 TenantNotice | CustomData 发 Extension event，能力包映射 PluginRealtime，TenantNotice 特判 catalog 并抖动合并。[dispatcher](../src/runtime/dispatcher/dispatch.rs#L206) · [分类](../src/runtime/dispatcher/plugin_packets.rs#L22) · [notice](../src/client/api/capability_tenant_notices.rs#L136) | GENERALIZE，保留可信原始 scope、TTL 和限流，业务主题订阅外移 | 通用 extension notification/realtime frame + 订阅适配 | 通话、目录刷新、旧事件码与应用发布。P1 | 未知合法主题可投递到所属 namespace；过期实时事件不会重放。 |
 | X07 可信卡、shared/viewer state、转发规则 | 模型/elem 仓储/实时/重放认识插件卡，状态版本内嵌属性。builder consult plugin catalog 决定转发。[模型](../src/model/message.rs#L654) · [持久化](../src/domain/repository/message_repository.rs#L344) · [状态调度](../src/application/services/plugin_viewer_schedule.rs) | GENERALIZE，保留已认证来源、通用版本和绑定，迁走卡专属格式/投影 | Message 受保护扩展载荷 + 已提交的扩展事件。宿主自维护 viewer/entity state | 同错序/跨账号/撤回/转发。Core 服务端共同改。P1 | 未签认 Custom 无法获得可信卡能力；旧版可信内容重放保持来源绑定。 |
 | X08 插件 catalog、页面、入口、扫描与可用性 | 目录读合并、host profile、卡与页面构建、动作/表单、viewer 可用性和刷新。[目录](../src/client/api/capability.rs#L1144) · [页面](../src/client/api/capability_page.rs) · [UI schema](../src/extension/capability/ui.rs) | EXTRACT，插件呈现/分发是独立客户端平台 | DevKit 的协议与上层插件运行时复用。宿主绑定 UI kit | 保留表单/版本/拒绝/缓存语义及 iOS/Android/Web 体验。P1 | 宿主加载同一目录、表单与入口 fixture；Core-only 运行时无需目录服务。 |
@@ -247,7 +247,7 @@
 
 | ID / 能力 | 当前实现、调用链与源码 | 结论与依据 | 目标归属 / 方式 | 影响与优先级 | 目标验收 |
 | --- | --- | --- | --- | --- | --- |
-| E01 最小用户引用及名称投影 | 消息携 sender_id，Social 经 Core 写四字段资料，再刷新会话。[发送者](../src/model/message.rs#L179) · [写方](../../flare-im-sdk/src/im/local_bridge.rs#L35) | GENERALIZE，寻址与产品资料有不同权威来源 | UserRef、可选显示投影和批读端口 | 身份查找、离线首屏、备注私密性。P1 | 注销资料 provider 后仍可收发；新增头像/性别/会员时 Core DTO 无变化。 |
+| E01 最小用户引用及名称投影 | 消息携 sender_id，业务层经 Core 写四字段资料，再刷新会话。[发送者](../src/model/message.rs#L179) · [写方](../../flare-im-sdk/src/im/local_bridge.rs#L35) | GENERALIZE，寻址与产品资料有不同权威来源 | UserRef、可选显示投影和批读端口 | 身份查找、离线首屏、备注私密性。P1 | 注销资料 provider 后仍可收发；新增头像/性别/会员时 Core DTO 无变化。 |
 | E02 成员关系与业务成员属性 | 分页成员、摘要预览和带 roles/attributes 的 DTO 混用。[成员仓](../src/domain/repository/conversation_participant_repository.rs#L8) · [转换](../src/model/conversation.rs#L390) | GENERALIZE，关系事实属于 IM，角色规则由群服务裁定 | MemberRef + 权威关系版本；业务属性独立投影 | 成员分页、退群重入、跨会话权限。P1 | 两个群同一成员头衔可不同；旧角色回放不能恢复权限。 |
 | E03 新实体 schema 与字段 | 当前通用 map、ContentCodec 与 ProfileProvider 表达能力不同。[扩展 map](../src/model/message.rs#L276) · [codec](../src/extension/mod.rs#L531) · [资料端口](../src/extension/mod.rs#L508) | ADD，缺少跨实体的版本、字段身份与冲突契约 | Extension 拥有稳定 schema 地址与描述符，业务包拥有类型和 codec | Rust/生成绑定/旧读者。P1 | 两插件相同局部字段名可共存；伪占 namespace 或同版本不同摘要注册失败。 |
 | E04 显示补全、独立业务实体与索引 | 资料批读默认逐用户；Bundle 有专用键值接口。[批读](../src/extension/mod.rs#L513) · [Bundle 存储](../src/domain/repository/plugin_bundle_storage_repository.rs) | EXTENSIBLE，数据源、索引和值类型应能独立替换 | 批量投影 + 限定集合的扩展分区，见 §6.5–6.6 | 列表 N+1、存储配额。P1 | 一页资料可批读；扩展对象只查所声明索引，越权查询遭拒。 |
@@ -255,7 +255,7 @@
 | E06 MediaRef 与附件可扩展元数据 | 消息引用用会话和序号约束访问，上传结果与 source/sink 各有模型。[引用](../src/platform/ports/media.rs#L21) · [上传 DTO](../src/model/media.rs#L133) | EXTENSIBLE，核心保留资源生命周期，业务注释独立 | Media/Attachment 主体上的受限元数据与可替换 I/O | 引用重键、私有 URL 和回收。P2 | 新增转录数据不修改 Media DTO；无访问权限者不能从索引读到转录。 |
 | D01 后端注册、选择与打开 | Builder 可注入 StoreProvider，默认工厂仍认识 SQLite，Web 另行装配。[Builder](../src/client/builder.rs#L211) · [工厂](../src/platform/adapters/storage/store_factory.rs#L11) · [Web](../storage/indexeddb/src/provider.rs#L1528) | EXTENSIBLE，已有替换点可收窄为作用域工厂 | 平台装配 StorageProvider，要求持久的调用在 open 校验能力 | Cargo 依赖方向、切换账号。P1 | 第三方 adapter 独立编译并通过相同用例集，Engine 无新后端分支。 |
 | D02 自定义 provider 的资料 fallback | 未提供 reader/writer 时分别创建新内存仓。[getter](../src/infrastructure/persistence/db.rs#L43) | IMPROVE，写入成功后可能在别的实例读取 | 按 scope 一次装配资料投影，或显式 Unsupported | 自定义 provider 的读后写可见性。P1 | 留空与仅提供一半均有确定结果，通过同一已打开句柄读到刚提交版本或打开即报告不满足要求。 |
-| D03 插件存储建模与独立迁移 | 进程级 SQL 初始化器接收完整 pool，Social 实际注册；Web 插件另建库。[注册](../storage/sqlite/src/schema_registry.rs#L73) · [Social](../../flare-im-sdk/src/core/store/schema.rs#L14) · [Web](../storage/indexeddb/src/plugin_command.mjs#L6) | EXTENSIBLE，保留初始化经验，分区版本不能绑在核心库版本上 | namespace 工厂 + 描述符/影子索引/迁移账本 | 两种后端、已安装插件数据。P1 | 外部插件新增索引并升级，中断重试后结果一致且 Core schema 版本不变。 |
+| D03 插件存储建模与独立迁移 | 进程级 SQL 初始化器接收完整 pool，业务层实际注册；Web 插件另建库。[注册](../storage/sqlite/src/schema_registry.rs#L73) · [IM SDK](../../flare-im-sdk/src/core/store/schema.rs#L14) · [Web](../storage/indexeddb/src/plugin_command.mjs#L6) | EXTENSIBLE，保留初始化经验，分区版本不能绑在核心库版本上 | namespace 工厂 + 描述符/影子索引/迁移账本 | 两种后端、已安装插件数据。P1 | 外部插件新增索引并升级，中断重试后结果一致且 Core schema 版本不变。 |
 | D04 隔离、配额及卸载 | Bundle 已有配额写事务、用户库和清理，仍挂核心仓储。[配额事务](../src/infrastructure/persistence/sqlite/plugin_bundle_storage_repo.rs#L85) · [StoreProvider](../src/infrastructure/persistence/db.rs#L9) | GENERALIZE，通用受限分区复用机制，具体授权与保留策略归所有者 | Core/宿主提供 scope 句柄和收回机制 | 跨账号读取、插件挤占 outbox。P1 | 超额写回滚且不能读另一分区；账号擦除覆盖记录、索引、缓存和密钥。 |
 | D05 升级阻塞、多写者与失败恢复 | Web 已处理 versionchange 并等事务 complete；Rust semaphore 在单个实例内生效。SQLite 迁移按版本执行。[Web 开库](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.ts#L115) · [写锁](../storage/indexeddb/src/provider.rs#L39) · [SQL 版本](../src/infrastructure/persistence/sqlite/schema.rs#L280) | IMPROVE，统一公开冲突、阻塞、配额与恢复结果 | 适配器执行 CAS 或独占提交，仓储公开可重试错误及版本 | 多 tab、旧二进制、磁盘耗尽。P1 | 两个写者争同一 revision 仅一方成功；取消升级可安全重开，无位点超前。 |
 
@@ -271,7 +271,7 @@
 
 #### 最终建议
 
-![建议架构边界。业务插件、Social 和应用宿主在 Engine 外，通过稳定 API 和受限扩展契约访问消息、会话、媒体及扩展能力。](assets/engine-boundary-target.png)
+![建议架构边界。业务插件、业务层和应用宿主在 Engine 外，通过稳定 API 和受限扩展契约访问消息、会话、媒体及扩展能力。](assets/engine-boundary-target.png)
 
 箭头表示外部代码可以依赖的契约。业务插件可直接使用宿主授予的 Message、Conversation、Media 句柄。新增实体 schema、内容类型、操作、同步来源或事件时，由 Extension 注册相应契约。Engine 可以投递已提交事件给订阅者，业务处理器的完成时间不进入核心提交与确认的判定条件。现有扩展上下文能写会话并取得总线，迁移时应先替换这两个入口。[当前 ExtensionStore](../src/extension/mod.rs#L248) · [当前 ExtensionContext](../src/extension/mod.rs#L309)
 
@@ -290,7 +290,7 @@
 | **Media** | MediaRef/作用域/版本、access lease、传输状态、期间缓存、校验、重试及取消。从消息的撤回/保留规则回收本地引用。 | 可通过既有的 reader/sink/transcoder/io 端口注入文件与宿主。返回可序列化引用。 |
 | **Session、Sync 和 Transport** | 设备身份及租户/账号 scope、凭证租约、连接 epoch、调度、游标和覆盖证据、恢复、reachability 及网络编解码。 | 建立可预测的执行时序、向三个领域发送 typed 输入，驱动事务结果与事件。 |
 | **Extension** | namespaced operation、版本化内容信封、扩展事件、限权 host context、扩展存储和生命周期接口。 | 注册给定的处理器，路由能力调用，发布可归属扩展的事件。宿主负责装配并握有具体业务权限。 |
-| **Core SDK、Social、插件与应用宿主** | 产品登录、关系/目录/群管理、显示规则、首页与系统告警、插件 UI/市场/Bundle/权限和商业运营。 | 通过稳定查询、命令、Media 和 Extension 入口组合。不持核心 repository、全量 EventBus 发布权或 transport 凭证。 |
+| **Core SDK、业务层、插件与应用宿主** | 产品登录、关系/目录/群管理、显示规则、首页与系统告警、插件 UI/市场/Bundle/权限和商业运营。 | 通过稳定查询、命令、Media 和 Extension 入口组合。不持核心 repository、全量 EventBus 发布权或 transport 凭证。 |
 
 假设服务端继续决定成员资格、消息可见性及最终顺序。Engine 负责本地命令接受、离线处理与可恢复收敛。线上发布时客户端与服务端可以有版本差，协议适配必须允许不认识的扩展跳过业务执行并保留内容。架构可破除源码兼容，持久数据、核心消息服务能力与跨端体验仍需迁移验收。
 
@@ -310,7 +310,7 @@
 
 ### 6.2 目录和 crate 依赖
 
-以一个 Engine Rust crate 保持热点路径和领域提交内聚。保留 shared bridge 与产物生成的构建边界。将 IM SQL 实现组成 SQLite 适配 crate，依赖 Engine 的存储契约及现有通用 SQLite 连接底座。Social 可单独依赖后者，引擎不再通过 feature 持有具体 SQL 组装。下面为目标结构，现有目录不要求一次性平移。
+以一个 Engine Rust crate 保持热点路径和领域提交内聚。保留 shared bridge 与产物生成的构建边界。将 IM SQL 实现组成 SQLite 适配 crate，依赖 Engine 的存储契约及现有通用 SQLite 连接底座。业务层可单独依赖后者，引擎不再通过 feature 持有具体 SQL 组装。下面为目标结构，现有目录不要求一次性平移。
 
 ```text
 flare-im-core-engine/
@@ -342,7 +342,7 @@ flare-im-core-engine/
 
 ```mermaid
 flowchart TD
-    Host["Core SDK、Social SDK、宿主"]
+    Host["Core SDK、IM SDK、宿主"]
     Plugin["业务插件"]
     PluginCtx["宿主授予的作用域句柄"]
     Bridge["C / WASM / Tauri → shared"]
@@ -402,7 +402,7 @@ C handle/异步回调、WASM promise、Tauri IPC、Kotlin/Swift/Dart/TS facade �
 
 | 实体 | 核心身份、事实与写入权 | 上层扩展、读取与失效 |
 | --- | --- | --- |
-| UserRef / DisplaySnapshot | scope 内稳定的 user_id。可选 display_name、来源版本和有效期放在可批读的显示投影。发送时的名字快照与当前资料分开。 | Social 或应用权威管理头像、性别、电话、会员等。宿主在 UI 查询中按权限批读扩展。仅需 IM 名称时读取本地投影；缺值照常返回引用，批量 provider 后台补齐并发变更事件。私有备注按 viewer 分区。 |
+| UserRef / DisplaySnapshot | scope 内稳定的 user_id。可选 display_name、来源版本和有效期放在可批读的显示投影。发送时的名字快照与当前资料分开。 | 业务层或应用权威管理头像、性别、电话、会员等。宿主在 UI 查询中按权限批读扩展。仅需 IM 名称时读取本地投影；缺值照常返回引用，批量 provider 后台补齐并发变更事件。私有备注按 viewer 分区。 |
 | MemberRef | 键为会话 ID + 用户 ID。Core 从权威分页或关系事件维护关系版本、存在/移除及必要的可见性事实。分页有快照版本和完成标志。 | 群昵称、头像、角色、头衔、加入时间和组织属性归群目录或其插件。移除成员先按权威边界收紧可见性，再清理关联投影。重新入群使用新的成员关系代次，旧角色和权限缓存不能自动复用。 |
 | Conversation | 拓扑与已授权的读、写、订阅、历史可见范围决定 IM 行为。会话 ID、参与事实、摘要、未读、读位置、设置各有权威版本。 | 单聊用对端寻址，多人会话用会话 ID，频道可由服务端能力声明为广播或单向写。客服、AI 及未来业务使用命名空间类型标识和可选扩展对象。未知类型有标准能力即可收发；未知权限默认拒绝受限操作，仍可读有权访问的历史。 |
 | Message / MessageContent | 稳定的本地消息键绑定 client/server ID，重传与补拉复用同一身份。内置内容遵循统一语义。扩展信封含限定类型、版本、编码及不透明字节，可信来源另经协议确认。 | 业务消息 codec、操作与展示属于插件。可变业务状态另存独立实体，通过引用关联。编辑和转发遵守核心权限与可信绑定；携带未知内容不授予调用权。 |
@@ -528,7 +528,7 @@ trait ExtensionPartition {
 
 | 要求 | 实际能力及缺口 |
 | --- | --- |
-| 新增插件无需修改 Core | **可做到静态扩展。** Builder/registry 能注册外部 Rust 类型，商业钱包/红包和 Social 都有已定位用法。需要新版平台 UI/native 字段时，目前仍会改 `CapabilityApi`、专用 manifest、事件和 FFI。 [安装](../src/client/builder.rs#L385) · [manifest](../src/extension/capability/manifest.rs#L13) · [外部实现](../../flare-im-plugins-commercial/plugins/wallet/sdk/src/lib.rs#L70) |
+| 新增插件无需修改 Core | **可做到静态扩展。** Builder/registry 能注册外部 Rust 类型，商业钱包/红包和业务层都有已定位用法。需要新版平台 UI/native 字段时，目前仍会改 `CapabilityApi`、专用 manifest、事件和 FFI。 [安装](../src/client/builder.rs#L385) · [manifest](../src/extension/capability/manifest.rs#L13) · [外部实现](../../flare-im-plugins-commercial/plugins/wallet/sdk/src/lib.rs#L70) |
 | 新业务消息不用改核心枚举 | **可通过 Custom 实现。** 结构化 rich card 另走特判 AppCard/权限/持久化。投票等专用 Elem 表明该规则未持续执行。 [custom](../src/content/message_elem.rs#L728) · [平台卡](../src/model/message.rs#L654) |
 | 复用核心能力且限制状态污染 | **有 API 和存储接口，隔离不完整。** 当前扩展能 save/delete 核心状态并从 ctx 拿 bus。消息/事件 hook 能影响主链。Bundle 有不同的可执行宿主权限约束，需完整迁移。 [ExtensionStore](../src/extension/mod.rs#L248) · [Context](../src/extension/mod.rs#L309) · [hook](../src/extension/middleware/mod.rs#L98) |
 | 注册、发现、调用、启停 | **有生产入口。** `IMClient::invoke_capability` 走本地 registry。`CapabilityApi` 独立分发远端调用。注册/发现、操作约束和 enable/disable/unregister 不等同停止在途任务。 [本地 facade](../src/client/im_client/facades.rs#L214) · [注销](../src/extension/capability/registry.rs#L94) · [远端](../src/client/api/capability.rs#L1361) |
@@ -538,7 +538,7 @@ trait ExtensionPartition {
 
 1. **内容信封。** 约定 `namespace/type/schema_version/content_type/bytes`、有界结构化 fallback，受保护类型另带可验证的服务端来源证明。Core 校验外层尺寸与协议版本，对受保护绑定另验来源，负责保存/路由/排序/擦除。业务 codec 负责语义，未知版本保持原字节并用安全 fallback。可信来源、验证结果和转发规则由协议与授权端口表达。复制到新消息时业务绑定必须重新授权，普通 custom 始终无法获得可信实体权限。旧 APP_CARD 在 wire adapter 归一化，受保护约束随迁移测试。
 2. **调用。** 复用已有注册表和显式 operation 声明，将插件 manifest 收窄到命名空间、操作版本、能力需求、预算。注册快照一次发布，冲突和重叠命名可确定拒绝或按明确所有权匹配。请求带当前租户/账号/会话、generation、request ID、截止时间与幂等键，宿主控制最小权限。远端路由对读写分别约束超时、重试和写结果不确定性。页面、bundle 声明、应用发布、用户同意与支付应留在插件宿主领域。
-3. **数据。** 上层用读模型、typed commands、MediaRef 和观察接口。向 Social 提供受限身份/会话投影写入端口，服务端权威字段不可写。独立存储按 namespace 和账号作用域分区，以 schema family 稳定寻址，记录内管理版本，复用现有 SQLite/IndexedDB 底座。开放配额/事务接口按实际需求。迁移和插件账本只能写其自身范围，清空/停用有清晰责任。
+3. **数据。** 上层用读模型、typed commands、MediaRef 和观察接口。向业务层提供受限身份/会话投影写入端口，服务端权威字段不可写。独立存储按 namespace 和账号作用域分区，以 schema family 稳定寻址，记录内管理版本，复用现有 SQLite/IndexedDB 底座。开放配额/事务接口按实际需求。迁移和插件账本只能写其自身范围，清空/停用有清晰责任。
 4. **事件和 Hook。** 主链观察器以不可变提交事件驱动。业务事件单独命名空间发布，明确 durable/ephemeral 品类。可更改 outgoing 内容的可信 hook 数量有限，只能更改许可字段、执行超时，规定失败策略。加密与安全验证 fail closed。日志、结果观察和业务 UI 失败由各自的消费队列承担，核心 ACK、存储和游标继续运行。
 5. **生命周期。** 受信任 Rust handler 由构建或宿主启动时装配。启用时加载自身 schema，随后生效。停用时先禁入，取消或排空在途任务、取消订阅、释放端口再卸载注册。版本快照和 generation 隔离旧回包。热更新按场景由宿主处理：声明/远端能力或受隔离 Web Bundle 可以 staged 签名校验、切换、回滚。Rust 原生版本随宿主升级或运行于单独进程/沙箱，进程内 trait 仅提供合作式隔离。第三方代码需要独立边界时由宿主选择隔离运行时。保持一个注册中心和一条 Core 事件通路即可。
 
@@ -584,7 +584,7 @@ let lease = registry.activate(declaration, implementation, grants).await?;
 | --- | --- |
 | **保留** | 消息内容/引用、RichDoc、操作可见性、actor/回执/重试、会话 ID 与参与者事实、读位置/覆盖、查找/搜索、长连接与多接入点、push 注册和后台唤醒、媒体私有访问、SQLite/IndexedDB、shared 合同、扩展类型路由。 |
 | **重构** | 统一发送/入站/同步的提交与状态转移、scope/generation 和契约错误，明确观察 revision。收敛 Message/Conversation 的 wire 与展示模型。把原生和 Web 媒体 I/O 接入同一 transfer 生命周期。给扩展可信来源、有限上下文和独立消费。 |
-| **迁移** | 产品建群与 roster 兜底、关系备注规则、个人中心与首屏角标、通知呈现和主端文件目录能力，到上层 SDK/Social/宿主。插件卡呈现、目录、授权、Bundle、路由编排及存储迁至插件宿主，支付确认迁至商业域。旧 AI/客服类型及业务卡从 Core 公共契约降到旧协议映射。 |
+| **迁移** | 产品建群与 roster 兜底、关系备注规则、个人中心与首屏角标、通知呈现和主端文件目录能力，到上层 SDK/业务层/宿主。插件卡呈现、目录、授权、Bundle、路由编排及存储迁至插件宿主，支付确认迁至商业域。旧 AI/客服类型及业务卡从 Core 公共契约降到旧协议映射。 |
 | **删除** | 已证实的私有旧 Query 与重复的 recall 实现。核对对外 re-export 后回收平行 MessageStateFsm、过渡门面和热路径调试查询。确认发布/外部调用后回收空 placeholder、未接线预热与多余全局 sync 抽象。移除已经替代的插件表、FFI 分支及产品 enum，须在迁移可核验后执行。 |
 | **新增** | 可事务化的 outbox/入站 apply/read intent、端到端持久与 reachability ACK 合同、session/cancel generation、平台支持矩阵、事件 revision/修复协议、版本化扩展信封与可排空生命周期、业务边界门禁。 |
 | **开放扩展** | 增加按实体引用寻址的类型化 schema 与分区 ABI。让资料来源、成员属性、外部内容、独立业务对象及自定义数据库经注册或注入接入。复用现有 Reader、actor、SQLite 查询及 IndexedDB 批写，在装配点切断具体存储反向依赖。 |
@@ -593,7 +593,7 @@ let lease = registry.activate(declaration, implementation, grants).await?;
 
 | 阶段 | 顺序与交付 | 可操作验收 |
 | --- | --- | --- |
-| 0 基线与合同 | 冻结工作区快照和 Core SDK、Social、协议/服务端验证版本。记录已迁移的应用升级。修复 Social SPI 越界，建立工具链校验。 | Codegen check、shared/C/Tauri 编译、WASM 生产目标构建及源/生成物对比全部通过。记录 native/WASM 支持矩阵、稳定 wire IDs 及测试基线。 |
+| 0 基线与合同 | 冻结工作区快照和 Core SDK、业务层、协议/服务端验证版本。记录已迁移的应用升级。修复 ä¸å¡å± SPI 越界，建立工具链校验。 | Codegen check、shared/C/Tauri 编译、WASM 生产目标构建及源/生成物对比全部通过。记录 native/WASM 支持矩阵、稳定 wire IDs 及测试基线。 |
 | 1 可靠性与会话 | 落实 R2–R5。用现有 actor、覆盖、投影实现统一 enqueue/apply/ack，改 generation 和 scope。先在两个持久 backend 增加故障与恢复测试。 | 运行重复消息/乱序 ACK、pending 写失败、投影失败、磁盘满、ACK 前进程终止、重登同账号旧回包、换租户、两条链接交接。无未提交前置确认，无错误游标前移、持久重复或残留 pending。验证网关 handoff 与已读/通知接管。 |
 | 2 Core API 与媒体 | typed Message/Conversation/Media 及查询观察。保留旧数据迁移。跨端进度和资源预算从应用状态移到 Core。 | 同一 fixture 对比 SQLite、IndexedDB 和内存的范围、删除/保留、reaction、read watermark、搜索、cursor 和溢出修复。模拟媒体取消、断点、失效 URL、blob 大文件、logout 后清理。Core-only 发送图文/群聊/引用/转发可用。 |
 | 3 扩展边界与越界迁移 | 先引入版本信封/可信态/窄 SPI，再让插件宿主接管 UI/Bundle、目录/授权和业务存储。支付规则完整迁入商业 runtime。改建群和产品会话映射，迁移通知与显示组装。 | 一个追加插件、一种全新内容版本可由外部仓独立引入，Engine 和 Core JSON 契约零改动。未知内容往返原字节。停用或慢插件时消息链正常。旧卡载入、权限、撤权、回放、继续动作与转发符合迁移 fixture。 |
@@ -607,7 +607,7 @@ let lease = registry.activate(declaration, implementation, grants).await?;
 
 | 场景 | 调用与数据流 | 通过条件与故障断言 |
 | --- | --- | --- |
-| 1. 用户增加头像、性别、会员等级 | Social SDK 注册 user-profile schema，以 UserRef 写扩展分区；头像写获授权的 MediaRef。会话列表查询批量读取需要的字段。 | Core 用户引用及消息表无新列；同用户在不同账号 scope 中的私有字段互不可见。provider 离线仍返回消息与已有名称快照。 |
+| 1. 用户增加头像、性别、会员等级 | IM SDK 注册 user-profile schema，以 UserRef 写扩展分区；头像写获授权的 MediaRef。会话列表查询批量读取需要的字段。 | Core 用户引用及消息表无新列；同用户在不同账号 scope 中的私有字段互不可见。provider 离线仍返回消息与已有名称快照。 |
 | 2. 群成员增加角色、头衔及自定义权限 | 群服务提供权威成员版本；插件以 MemberRef+incarnation 缓存角色/头衔，权限操作仍由服务端执行。 | 同一用户在两个会话的头衔互不影响。退群重入后重放旧角色不可恢复管理权，摘要预览缺项不会触发退群。 |
 | 3. 红包消息、领取操作及独立存储 | 注册内容、操作和红包实体 schema。Core 投递受保护信封，插件用独立幂等键调用商业服务，扩展分区只投影服务端结果。 | 无新增 Core 枚举、生成方法或 IM 表。重复投递只显示一条消息，领取请求重试对账到同一权威结果。 |
 | 4. Native SQLite / Web IndexedDB | 对两套真实适配分别执行 enqueue → 断线 → 重开 → 收到 ACK 与同一消息重放 → 分页及观察。 | 快照、双 ID 合并、已读、摘要、游标及稳定错误码一致。额外 FTS/文件能力通过 caps 协商，易失、进程终止及掉电档位分别标注。 |
@@ -619,7 +619,7 @@ let lease = registry.activate(declaration, implementation, grants).await?;
 
 ### 自动化边界
 
-- **依赖门禁。** 基于 `cargo metadata`/feature 矩阵及解析后的 normal/all-target 图校验。Core 禁止 Social、Commerce、具体插件和插件 UI/domain protocol 传递依赖。生产 Core-only 构建无需这些仓库。adapter 端依赖稳定 ports。禁止逆向和循环依赖。测试依赖按 fixture 明确列出。
+- **依赖门禁。** 基于 `cargo metadata`/feature 矩阵及解析后的 normal/all-target 图校验。Core 禁止业务层、Commerce、具体插件和插件 UI/domain protocol 传递依赖。生产 Core-only 构建无需这些仓库。adapter 端依赖稳定 ports。禁止逆向和循环依赖。测试依赖按 fixture 明确列出。
 - **API 门禁。** 检查 Rust 公共导出、合约方法/DTO/事件及 wire 适配模块。对新增 core exports/feature 确认归属。禁止业务 operation/字段绕道 `metadata`，同时测试未知 namespaced payload 的合法用法。保留现有层间、事件、线程及有界通道检查。 [现有架构测试](../tests/architecture_boundary_test.rs#L431) · [现有生成结构检查](../xtask/src/verify/structure.rs#L279)
 - **行为门禁。** 单一套存储一致性及 replay fixture，覆盖 Web/WASM、native 持久、平台桥及 wire。故障注入包含断电、丢 ACK、重复/乱序、存储拒绝与线程退出。将插件拒绝、超时、热更新中断和过期 credentials 加入真实 Core 到 gateway 测试。
 - **迁移门禁。** 维护旧库/旧卡/旧游标样本及可重跑迁移。只将卡专属状态移到扩展分区，校验消息引用、墓碑、历史和幂等 journal 保留。在旧协议退出前服务端与客户端各自能解析已发布数据。兼容策略按部署切换，产品数据采用版本化 migration。
@@ -634,7 +634,7 @@ let lease = registry.activate(declaration, implementation, grants).await?;
 | `cargo test --offline --locked --test link_lifecycle --test transient_send_rejection_retry --test message_identity --test prepare_local_first_test` | 15 项通过。覆盖重连、网络挂起/恢复、同 ID 有界重试、reaction 快照版本、身份查找和先读本地。 |
 | `cargo test --offline --locked --lib --features lifecycle-sqlite,e2ee` | 1294 项通过，含 SQLite、发送 ACK、覆盖修复、平台媒体、通知及插件能力单测。 |
 | `cargo test --offline --locked --lib --features storage-sqlite,e2ee` | 编译失败，SQLite 测试引用了仅在 `lifecycle-sqlite` 启用时存在的工具模块。上述成功结果依赖 lifecycle feature，不能覆盖该构建组合。 [调用点](../src/infrastructure/persistence/sqlite/message_repo/tests.rs#L1679) · [模块门控](../src/shared/util/mod.rs#L10) |
-| `cargo test --offline --locked --test architecture_boundary_test` | 17 通过，1 失败。失败项为 Social SDK `src/config.rs:38` 直接从 `client` 调用 `merge_sdk_config`，超出现有 facade 白名单。Core 业务依赖字面量检查通过，但其规则范围无法覆盖 B1–B4。 [测试](../tests/architecture_boundary_test.rs#L527) · [失败调用](../../flare-im-sdk/src/config.rs#L38) |
+| `cargo test --offline --locked --test architecture_boundary_test` | 17 通过，1 失败。失败项为 IM SDK `src/config.rs:38` 直接从 `client` 调用 `merge_sdk_config`，超出现有 facade 白名单。Core 业务依赖字面量检查通过，但其规则范围无法覆盖 B1–B4。 [测试](../tests/architecture_boundary_test.rs#L527) · [失败调用](../../flare-im-sdk/src/config.rs#L38) |
 | `cargo check --offline --locked -p flare-im-core-sdk-bindings-runtime` 与 `cargo run --offline --locked -p xtask -- core-codegen-check` | 已有并行变更刷新生成物后均通过。开始时静态发现的旧升级调用已消失。 |
 | `cargo check --offline --locked --target wasm32-unknown-unknown -p flare-im-core-sdk-wasm` | 生产默认 feature 的 type-check 通过，保留 `ReceiptSender`、`is_metered` 等未使用诊断。浏览器宿主存储另行实测如下。完整 Rust/WASM → 绑定 → 真实网关、宿主文件交付未作端到端验证。 |
 | `cargo check --offline --locked -p flare-im-core-sdk-ffi -p flare-im-core-sdk-tauri` | 本地 macOS 两个生产 Rust 桥接 crate 编译检查通过。未运行各自宿主应用及其他系统 ABI 装载。 |

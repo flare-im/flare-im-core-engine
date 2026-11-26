@@ -112,7 +112,7 @@
   `PersonNameCandidates`、`ConversationTitleInput`、`id_tail`）：人名按别名、群与频道里的会话内昵称、资料名、
   发送时快照取第一个真名字；会话标题按备注、单聊对端人名、业务名、无名群前三位有名成员（不含本人）取。
   「不是名字」只有一个判据：去首尾空白后为空，或等于它所属对象自己的 id。
-- `UserProfile.alias`：当前用户给某个账号起的私有标签（社交业务里的好友备注），`upsert_user_profiles`
+- `UserProfile.alias`：当前用户给某个账号起的私有标签（业务层里的好友备注），`upsert_user_profiles`
   一并写入，人名解析链里排第一。
 - 会话内成员昵称：`ParticipantDisplaySnapshot { conversation_id, user_id, nickname }`，经
   `ExtensionStore::save_participant_display`、`StoreProvider::apply_participant_display`、
@@ -172,8 +172,8 @@
   新间隔立即用到当前连接，前台节奏与判死超时不动；学习表存在数据根下 `link/heartbeat-learning.json`（最多 64
   张网，最久没用的先淘汰）。
 - 真栈脚本 `scripts/live_stack.py` 加上 Push Proxy、Push Server、Push Worker（离线任务走开发用的 `outbox` 后端，
-  落在推送 Redis 的一条 Stream 里；NATS 改为带口令，满足推送进程的 `broker-isolated` 来源要求），Social 二进制
-  没编时跳过 Social；编排服务与消息接入只认单 Cell 默认地址的那两个下游（会话服务、Storage Reader），默认端口空闲时
+  落在推送 Redis 的一条 Stream 里；NATS 改为带口令，满足推送进程的 `broker-isolated` 来源要求），IM Server 二进制
+  没编时跳过 IM Server；编排服务与消息接入只认单 Cell 默认地址的那两个下游（会话服务、Storage Reader），默认端口空闲时
   在回环上桥到本栈端口。`env` 多给 `LIVE_SMOKE_PUSH_REDIS`、`LIVE_SMOKE_PUSH_OUTBOX`。
 - 全栈验收 `tests/reachability_acceptance.rs`（全部 `#[ignore]`，跑法见文件头）：经可开关的 TCP 中继模拟应用被杀，
   读出 outbox 里的任务信封，断言设计文档完成定义 1、4 到 13 中服务端看得到的条目（时延、合并键、处置、条数、
@@ -234,7 +234,7 @@
 - QUIC 连接被踢后迟迟不重连、断开被误报成令牌被拒，根因在 flare-core 客户端，随其修复一并生效。
 - 同一账号在同一平台的新设备登录、本设备被服务端顶下线时（「已在别处登录」），SDK 可靠地发出一次
   `KickedOff { reason: "DEVICE_CONFLICT" }` 并终止会话：状态置为 Disconnected，重连监视器不再重连，
-  令牌刷新等会话监视器随会话结束收手；恢复要由应用重新登录（`login`，或社交层重新建立 IM 会话）。
+  令牌刷新等会话监视器随会话结束收手；恢复要由应用重新登录（`login`，或业务层重新建立 IM 会话）。
   此前同一次踢线随帧到达顺序有两种结果：要么停在「看似 Ready、实际不可用」（不发 `KickedOff`，
   之后发送与同步都是 `NOT_CONNECTED`），要么被当成对端断开、几秒后被重连监视器连回去，又把新设备
   顶下线。根因在 flare-core 客户端（被踢的断开没有可靠上报），随其修复一并生效；`KickedOff` 的

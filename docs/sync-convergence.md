@@ -58,7 +58,7 @@ core 定位为**通用同步内核 + `SyncDomain` SPI**。消息和会话（`im.
 2. **游标抽象**：`SyncCursorVo{conversation_id, last_seq}` 抽象为 per-domain 子游标。
 3. **开放 scope**：`SyncScope` 闭枚举改为开放的 `DomainId`（稳定字符串）。
 
-边界纪律：**内核只提供机制，业务语义留在 Social 或插件**。`social.friends` / `social.groups` 由 Social 侧 `impl SyncDomain` 注册，core 不认识它们的业务规则。
+边界纪律：**内核只提供机制，业务语义留在业务层或插件**。`im.friends` / `im.groups` 由业务层侧 `impl SyncDomain` 注册，core 不认识它们的业务规则。
 
 ## 冲突收敛与重放
 

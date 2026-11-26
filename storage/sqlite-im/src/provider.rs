@@ -46,7 +46,7 @@ pub fn resolve_media_cache_dir_next_to_db(db_file: &std::path::Path) -> PathBuf 
     parent.join("media_cache")
 }
 
-/// 注册 IM 核心 SQLite 表结构（与社交 schema 一并注册后，共享同一 `open_pool` 连接）。
+/// 注册 IM 核心 SQLite 表结构（与业务层 schema 一并注册后，共享同一 `open_pool` 连接）。
 pub fn ensure_core_sqlite_schema_registered() {
     CORE_SCHEMA.get_or_init(|| {
         register_schema_init_with("flare_im_core_schema", |pool| {

@@ -14,7 +14,7 @@ pub struct UserProfile {
     pub nickname: String,
     /// 头像 URL
     pub avatar_url: String,
-    /// 当前用户给这个账号起的私有标签（社交业务里的好友备注）；人名解析链里排第一。
+    /// 当前用户给这个账号起的私有标签（业务层里的好友备注）；人名解析链里排第一。
     #[serde(default)]
     pub alias: String,
 }

@@ -302,7 +302,7 @@ async fn a_member_nickname_renames_rows_only_in_its_conversation() {
     assert_host_is_the_snapshot(&h).await;
 }
 
-/// 经扩展存储写入的资料（社交 SDK 读到新发送者资料后补进身份缓存走的就是这条路）：视图的刷新
+/// 经扩展存储写入的资料（IM SDK 读到新发送者资料后补进身份缓存走的就是这条路）：视图的刷新
 /// 任务收到名字变化，推出发送者的 upsert，宿主不用自己重读。
 #[tokio::test]
 async fn names_written_through_the_extension_store_reach_the_open_views() {

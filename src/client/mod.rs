@@ -52,7 +52,7 @@ pub use token_broker::HostTokenBroker;
 
 /// 这台设备在 CONNECT 里报的平台（`web`、`pc`、`ios`、`android`、`harmonyos`）。
 ///
-/// 社交等上层 SDK 在宿主没给平台时用它填 `x-flare-platform`，HTTP 门禁与 CONNECT 门禁就按同一个
+/// IM SDK 等上层 SDK 在宿主没给平台时用它填 `x-flare-platform`，HTTP 门禁与 CONNECT 门禁就按同一个
 /// 平台判定。
 pub fn connect_platform() -> String {
     crate::infrastructure::transport::socket::socket_client::connect_device_platform()

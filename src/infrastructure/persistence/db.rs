@@ -72,7 +72,7 @@ impl StoreProvider {
             .await
     }
 
-    /// 写入会话内成员昵称（社交业务里的群昵称）；返回名字可能随之变化的会话。
+    /// 写入会话内成员昵称（业务层里的群昵称）；返回名字可能随之变化的会话。
     pub async fn apply_participant_display(
         &self,
         snapshots: &[crate::domain::ParticipantDisplaySnapshot],

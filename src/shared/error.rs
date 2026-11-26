@@ -211,7 +211,7 @@ pub fn retry_after_ms(error: &FlareError) -> Option<u64> {
 ///
 /// 没网、连不上（各类连接与网络错误，链路统一归为 `CONNECTION_FAILED`）、握手超时、服务端限流、服务暂不
 /// 可用（含接入清单、令牌暂时拿不到）。鉴权失败且续期没换到、需要升级、配置错误、被踢等终态错误不在内。
-/// 社交 SDK 判断「核心保留了会话」也用这一份。
+/// IM SDK 判断「核心保留了会话」也用这一份。
 pub fn link_keeps_session(error: &FlareError) -> bool {
     matches!(
         error.code(),

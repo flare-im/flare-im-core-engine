@@ -6,7 +6,7 @@
 
 ## 执行记录
 
-**2026-11-25，首批本地实施。** 从各仓本地 `dev` 创建 `core-engine`。本批修改 Engine（基点 `371150641d68`）和 Social SDK（`cd4e7db79fff`）。联调使用 Core SDK `a0484a63d63f`、gRPC 协议 `0828cb0deede`、Flare Protocol `621f6c66fea1`、Transport `0a7ab44a7e63`。这些版本标识各仓 HEAD，测试输入还包含实施开始前已有的工作区修改。
+**2026-11-25，首批本地实施。** 从各仓本地 `dev` 创建 `core-engine`。本批修改 Engine（基点 `371150641d68`）和 IM SDK（`cd4e7db79fff`）。联调使用 Core SDK `a0484a63d63f`、gRPC 协议 `0828cb0deede`、Flare Protocol `621f6c66fea1`、Transport `0a7ab44a7e63`。这些版本标识各仓 HEAD，测试输入还包含实施开始前已有的工作区修改。
 
 | 分支用途 | 已建立本地 `core-engine` 的仓库 |
 | --- | --- |
@@ -17,13 +17,13 @@
 
 | 工作包 | 本批变更与验证 |
 | --- | --- |
-| 0.1 构建与契约 | 复现 SQLite 单独启用存储 feature 时的编译错误，以及 Social 配置直接访问 Core 内部入口的边界失败。旧库测试改用 SQLx 文件连接，仍会关闭并重开同一个库。Social 通过公开 SPI 复用 Core 的 TLS 配置合并。Engine CI 加入两个 SQLite feature 组合和生成物检查，Social CI 在具有两仓源码的作业执行 SPI 边界测试。 |
+| 0.1 构建与契约 | 复现 SQLite 单独启用存储 feature 时的编译错误，以及业务层配置直接访问 Core 内部入口的边界失败。旧库测试改用 SQLx 文件连接，仍会关闭并重开同一个库。业务层通过公开 SPI 复用 Core 的 TLS 配置合并。Engine CI 加入两个 SQLite feature 组合和生成物检查，IM SDK CI 在具有两仓源码的作业执行 SPI 边界测试。 |
 | 0.2 历史数据样本 | SQLite v1 schema、旧 reaction 表、磁盘重开后的撤回状态、可信卡的 wire 类型及未注册 Custom 的原始字节均有回归用例。新进程重开后，64 条离线消息的顺序和客户端 ID 全部匹配。生产 IndexedDB host 的 16 个 Vitest 用例通过，覆盖旧 pending 键迁移及升级中止重试，使用 fake-indexeddb。另在 Chrome 158.0.8127.37 实测 v7 → v8 和刷新，校验了 pending、分页及账号隔离。多 tab 与真实配额场景见阶段 4。 |
 | 1.1 发件箱 | 并发回归在旧实现复现同一待发记录返回两次。SQLite `pop` 改为在单事务内删除、取回并解码，解码失败保留原记录。可靠队列移除了每次入队仅为日志读取并解码最多 100 条消息的查询。后续批次的跨记录事务与验收结果见下方 1.1 实施记录。 |
 
 [SQLite 旧库](../storage/sqlite-im/src/repos/schema.rs#L875) · [历史消息重开样本](../storage/sqlite-im/src/repos/message_repo/tests.rs#L93) · [Web 升级样本](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.test.ts#L227) · [并发取出与回滚测试](../storage/sqlite-im/src/repos/pending_send_repo.rs#L187)
 
-**本地验收。** `storage-sqlite,e2ee` 通过 1,285 项，`lifecycle-sqlite,e2ee` 通过 1,297 项，两组覆盖有重叠。架构检查通过 18 项。Core 生成物检查、shared/C/Tauri 构建检查、wasm32 构建检查及 Social SDK 原生编译全部通过。WASM 编译仍有 3 条推送回执 stub 的未使用告警。远端工作流尚未运行。Engine 工作流的 actionlint ShellCheck 在分支基点与本批均报告相同的 SC2018、SC2019、SC1087，Social 工作流的 actionlint 通过。
+**本地验收。** `storage-sqlite,e2ee` 通过 1,285 项，`lifecycle-sqlite,e2ee` 通过 1,297 项，两组覆盖有重叠。架构检查通过 18 项。Core 生成物检查、shared/C/Tauri 构建检查、wasm32 构建检查及 IM SDK 原生编译全部通过。WASM 编译仍有 3 条推送回执 stub 的未使用告警。远端工作流尚未运行。Engine 工作流的 actionlint ShellCheck 在分支基点与本批均报告相同的 SC2018、SC2019、SC1087，业务层工作流的 actionlint 通过。
 
 ### 1.1 实施记录 · 发信提交
 
@@ -49,7 +49,7 @@
 
 ### 阶段 1.2 实施记录
 
-- C 和 Tauri 绑定在账号准备时选择 SQLite。Engine 通过账号开库器接收按数据根、租户、用户打开的仓储，并校验原子发信端口与 outbox 读写端口。SQLite IM 适配器拥有 SQL、schema 迁移、队列事务及密钥装配，SQLite 连接底座仍可独立复用。Social 沿用 Native 的账号分区。 [账号契约](../src/client/lifecycle.rs) · [SQLite IM 适配器](../storage/sqlite-im/src/lib.rs)
+- C 和 Tauri 绑定在账号准备时选择 SQLite。Engine 通过账号开库器接收按数据根、租户、用户打开的仓储，并校验原子发信端口与 outbox 读写端口。SQLite IM 适配器拥有 SQL、schema 迁移、队列事务及密钥装配，SQLite 连接底座仍可独立复用。业务层沿用 Native 的账号分区。 [账号契约](../src/client/lifecycle.rs) · [SQLite IM 适配器](../storage/sqlite-im/src/lib.rs)
 - 同一份样本固定两条消息的正文、发送者、会话、客户端 ID 和逻辑时间。C 退出进程后重新装配 SQLite，生产 WASM 关闭并重新启动 Chrome 后打开同一 IndexedDB。两端完整消息和会话 DTO 逐字段相等，待发身份和顺序与样本一致。测试同时断言发送态、未读数、摘要与时间，覆盖首次创建会话及第二条消息推进摘要。[样本及驱动](../tests/storage_parity/run.mjs) · [复跑命令](../storage/README.md#重开发信对测)
 - 对测发现并修正了新会话默认业务类型、创建和更新时间的端间差异。热缓存与 SQLite 共用默认类型规则，IndexedDB 在已有摘要上合并单调更新时间。[内存事务](../src/infrastructure/persistence/memory_im.rs) · [生产宿主](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.ts)
 - 依赖守卫使用 Cargo 普通依赖闭包覆盖所有 feature 和 target。Engine 的 SQLite 测试 feature 仅选择本仓的原生回归样本。真实网关 ACK、断网重连及服务端补偿列入 1.3。[依赖守卫](../tests/architecture_boundary_test.rs) · [缺失端口回归](../tests/prepare_local_first_test.rs)
@@ -61,7 +61,7 @@ SQLite schema 版本仍为 v6，迁移 SQL 与拆分前一致。既有插件表�
 | 普通依赖闭包 | Engine 全 feature、全 target 的普通依赖中，具体存储后端匹配数为 0。C 命中 SQLite IM 与连接底座，生产 WASM 命中 IndexedDB 适配器。 |
 | 同样本重开 | macOS C 动态库与 release WASM + Chrome 均读回两条发送中消息、一个会话、两个待发项。消息列表按时间倒序，发件箱按入队先后恢复。样本客户端 ID 的字典序与入队顺序相反。 |
 | 自动回归 | Engine 单测 1,301 项、架构边界 19 项、账号准备 2 项、消息身份 2 项、独立 SQLite IM 适配器 92 项、共享绑定 75 项通过。适配器全 target Clippy（`-D warnings`）通过。TypeScript SDK 295 项通过，其中包含生产 IndexedDB 宿主的 19 项，类型检查通过。 |
-| 消费方 | Engine Tauri、Social 原生绑定与 WASM、Social Rust 示例、商业接入实验工具和红包服务端测试目标通过编译。Core / Social 两个 Tauri 示例的工作区源码依赖锁均已更新。 |
+| 消费方 | Engine Tauri、业务层原生绑定与 WASM、IM Rust 示例、商业接入实验工具和红包服务端测试目标通过编译。Core / IM 两个 Tauri 示例的工作区源码依赖锁均已更新。 |
 
 ### 阶段 1.3 实施记录 · 真实网关 ACK、自动重连与消息补偿
 
@@ -276,10 +276,10 @@ Server Writer 已将新写入台账的归档状态和时间合入 INSERT。单�
 
 | 工作包 | 交付与主责 | 完成条件 |
 | --- | --- | --- |
-| 0.1 构建与契约 | Engine 与绑定维护方记录 Engine、协议、Core SDK、Social SDK 的验证版本。复核审计 R1、R6，修复仍存在的 SQLite 测试 feature 门控及 Social 对内部配置入口的直接依赖。 | 下列基线命令通过。独立开启 `storage-sqlite` 可以运行对应测试。生成器检查无漂移，Social 通过公开 SPI 编译并通过边界检查。 |
+| 0.1 构建与契约 | Engine 与绑定维护方记录 Engine、协议、Core SDK、IM SDK 的验证版本。复核审计 R1、R6，修复仍存在的 SQLite 测试 feature 门控及业务层对内部配置入口的直接依赖。 | 下列基线命令通过。独立开启 `storage-sqlite` 可以运行对应测试。生成器检查无漂移，业务层通过公开 SPI 编译并通过边界检查。 |
 | 0.2 数据与性能样本 | Engine 与平台适配方固定一组 SQLite 旧库、IndexedDB 旧库、未完成 outbox、已撤回消息、可信卡与未知内容。记录测试机、数据量、冷启 p95、批提交 p95、队列峰值及 WASM 体积。 | 样本可重复加载。预先记录允许的性能变化和测量方法，作为阶段 4 的比较基准。 |
 
-0.1 可从 Engine 根目录运行下列检查。跨仓 SPI 检查应在同级检出 Social SDK 的布局中执行。[SQLite 旧库测试](../storage/sqlite-im/src/repos/message_repo/tests.rs#L1747) · [Social 架构检查](../tests/architecture_boundary_test.rs#L554)
+0.1 可从 Engine 根目录运行下列检查。跨仓 SPI 检查应在同级检出 IM SDK 的布局中执行。[SQLite 旧库测试](../storage/sqlite-im/src/repos/message_repo/tests.rs#L1747) · [业务层架构检查](../tests/architecture_boundary_test.rs#L554)
 
 ```bash
 rtk cargo test --locked --lib --features storage-sqlite,e2ee
@@ -309,22 +309,22 @@ Native 与生产浏览器均由 prepare 选择租户和账号。开库前记录�
 
 统一验证时运行相同两条发信样本，在断网时只读第一条。先检查冷库的读位 1、未读 1、待上报 1、消息与发件箱，再联网等待权威确认清除待上报字段。另运行同账号慢开库、旧门面、旧事件订阅和双链交接用例。生产浏览器的会话投影改由宿主 `commitProjection` 在同一个 IndexedDB readwrite 事务内比对并写入；冲突时返回另一标签页已提交的行，Rust 侧据此替换内存镜像，避免两个标签页各按内存摘要覆盖对方的已读水位。统一验证时运行双客户端同版本只提交一次的用例。当前无本轮运行结果。[事务入口](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.ts) · [双标签页用例](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.test.ts)[双端脚本](../tests/storage_parity/offline_read.mjs) · [登录代次用例](../src/client/im_client/tests.rs)
 
-### Social 联动待办
+### 业务层联动待办
 
-| 交接点 | Social 可接手时的改动 | 统一验收 |
+| 交接点 | 业务层可接手时的改动 | 统一验收 |
 | --- | --- | --- |
-| 3.2 身份与成员投影 | Social 为资料、群角色、成员属性提供自己的 schema、迁移和同步 checkpoint，明确每个字段的权威写方 | 同账号不同群、不同查看者隔离，迁移中断后可继续 |
-| 3.3 商业与应用插件 | 核对 Social 宿主使用的旧卡、已授权页面、支付单与未完成继续动作，再切换相应消费入口 | 撤权、转发、未知信封回放和未完成订单逐笔对照 |
-| 3.4 群与好友 | 将建群、角色规则、好友备注及会话名称投影切至 Social；应用处理展示与通知交互 | 纯 Core 按已授权会话收发，Social 端再核对好友名、群权限和历史寻址 |
-| 4 旧入口 | 收齐 Social 的公开 SPI、生成绑定和存储读写调用清单后移除对应兼容入口 | 跨仓消费者编译、旧库回放、C / WASM 与性能统一验收 |
-| 3.1 扩展上下文 | Core 已移除不受授权约束的 `extension_context()`；Social 改用 `extension_context_for("social")` | 停用 Social 扩展后旧上下文写入被拒，已放行写入排空后才返回 |
-| 3.1 扩展注册 | Core 已移除 builder 的 `add_extension_lifecycle_arc`、`add_extension_migration_arc`；生命周期与迁移须随 `SdkExtension` 声明注册，回调拿到本 namespace 的授权上下文，扩展停用时跳过 | Social 的生命周期回调在停用后不再执行 |
-| 登录存储 | `LoginDbKind::Provided` 改为装箱，构造统一用 `LoginDbKind::provided(stores)` | Social 与示例登录路径编译通过 |
+| 3.2 身份与成员投影 | 业务层为资料、群角色、成员属性提供自己的 schema、迁移和同步 checkpoint，明确每个字段的权威写方 | 同账号不同群、不同查看者隔离，迁移中断后可继续 |
+| 3.3 商业与应用插件 | 核对业务层宿主使用的旧卡、已授权页面、支付单与未完成继续动作，再切换相应消费入口 | 撤权、转发、未知信封回放和未完成订单逐笔对照 |
+| 3.4 群与好友 | 将建群、角色规则、好友备注及会话名称投影切至业务层；应用处理展示与通知交互 | 纯 Core 按已授权会话收发，业务层再核对好友名、群权限和历史寻址 |
+| 4 旧入口 | 收齐业务层的公开 SPI、生成绑定和存储读写调用清单后移除对应兼容入口 | 跨仓消费者编译、旧库回放、C / WASM 与性能统一验收 |
+| 3.1 扩展上下文 | Core 已移除不受授权约束的 `extension_context()`；业务层改用 `extension_context_for("im")` | 停用业务层扩展后旧上下文写入被拒，已放行写入排空后才返回 |
+| 3.1 扩展注册 | Core 已移除 builder 的 `add_extension_lifecycle_arc`、`add_extension_migration_arc`；生命周期与迁移须随 `SdkExtension` 声明注册，回调拿到本 namespace 的授权上下文，扩展停用时跳过 | 业务层的生命周期回调在停用后不再执行 |
+| 登录存储 | `LoginDbKind::Provided` 改为装箱，构造统一用 `LoginDbKind::provided(stores)` | 业务层与示例登录路径编译通过 |
 | 用户收件箱 | Core 两端把无会话通知的收件箱统一为 `inbox:<user_id>`（引擎 `model::user_inbox_id` / `is_user_inbox`，服务端 contracts `user_inbox_conversation_id`）；业务契约与 IM SDK 已改投 `inbox:` | 好友申请、入群申请等收件箱通知在线与离线都能收到，且不进会话列表 |
 | 按作用域的 HTTP 凭证 | `gateway_token` 删除，改为 `set_scoped_context(scope, …)` 与 `HttpClient::with_credential_scope(scope)`；IM SDK 已以扩展 namespace 为作用域接入 | 业务网关请求带业务令牌，Core 请求不带 |
 | 部署配置 | Core 源码不再写死业务服务名与业务类型：部署须设 `FLARE_TRUSTED_INTEGRATION_PRINCIPALS`（业务集成主体）与 `FLARE_EXTERNAL_ROSTER_BUSINESS_TYPES`（外部成员策略的会话类型），业务 Hook 注册文件由业务仓 `deploy/core-hooks.toml` 提供；flare-im-deploy 单机模板已设置 | 撤回、清历史、吊销会话、集成系统消息在设置后放行，未设置时拒绝 |
 
-### 阶段 2–3 编码记录 · 不依赖 Social 的部分
+### 阶段 2–3 编码记录 · 不依赖业务层的部分
 
 本轮只编码，未编译、未运行测试，验证并入统一验收。2.1 与 2.2 新增的 `message.await_confirmation`、`conversation.member`、`media.resolve_attachment`、`media.cancel_transfer` 只改了契约源 `bindings/contract/apis.json` 与 `dispatch.json`，统一验证时先运行 `xtask core-codegen-check` 的生成步骤，重新生成 shared/C/WASM 分发与五端消费包。
 
@@ -339,7 +339,7 @@ Native 与生产浏览器均由 prepare 选择租户和账号。开库前记录�
 
 ### 2026-11-25 · core 各仓统一验证
 
-Social 与上层业务扩展不在本轮范围；core 不为它们保留兼容旁路，Social 跟进点见上表。
+业务层与上层业务扩展不在本轮范围；core 不为它们保留兼容旁路，业务层跟进点见上表。
 
 | 仓库 | 结果 |
 | --- | --- |
@@ -349,14 +349,14 @@ Social 与上层业务扩展不在本轮范围；core 不为它们保留兼容�
 
 验证中修复的既有问题：FFI 运行时线程栈在 debug 构建溢出（调为 8 MiB），测试进程栈经 `.cargo/config.toml` 设为 8 MiB；视图 API 后台任务缺字段、两处 `select!` 借用冲突；生成的 WireCodec 与模板漂移（模板改为生成器规范顺序）；过时门禁（failover、Flutter 多设备清单、Android lifecycle 路径）；server 的格式化、clippy、缺失的测试桩方法、环境变量登记与两处过时守卫。CI 已删去不存在的 `flare-access` 测试步骤。
 
-**范围裁决（2026-11-25）。** 不依赖 Social 的编码到此收口，剩余事项按目标边界裁决如下。
+**范围裁决（2026-11-25）。** 不依赖业务层的编码到此收口，剩余事项按目标边界裁决如下。
 
 | 事项 | 裁决 | 依据 |
 | --- | --- | --- |
 | 第三方持久后端 | 不新增"内存仓储 + 持久化回调"通用组合件。宿主自有打开器经 `AccountStoreOpener` 装配后端，与内存、SQLite 一起跑 [存储契约样本](../tests/external-consumer/src/storage_contract.rs)。 | 组合件目前只有 IndexedDB 一个使用方，抽出会改动生产 Web 路径；完成条件要求的是第三方只新增实现与装配，现有入口已满足。出现第二个同类后端时再抽取。 |
 | JS 宿主的 u64 | 契约规定 JS 宿主只保证 2^53−1 以内，一致性样本测该上限；WASM 序列化不改。 | seq、revision、毫秒时间均远低于上限，超过的标识以字符串传输。改用 BigInt 会改变全部 TS 消费者的类型。 |
 | 进行中调用的取消 | 不加 C ABI 取消令牌；跨调用的工作经 `media.cancel_transfer`、`view.close` 取消，或由 `message.await_confirmation` 自带超时约束。规则写入 [契约清单](../bindings/contract/manifest.json)。 | 令牌是五端 ABI 变更，而可取消的长任务已有显式入口。 |
-| 生命周期回调授权 | 已实现：已声明扩展的回调拿到按 namespace 授权的上下文，停用后写入被拒；未声明的回调保持共享上下文。 | 停用扩展须同时停止其生命周期写入，且不改变 Social 现有注册方式。 |
+| 生命周期回调授权 | 已实现：已声明扩展的回调拿到按 namespace 授权的上下文，停用后写入被拒；未声明的回调保持共享上下文。 | 停用扩展须同时停止其生命周期写入，且不改变业务层现有注册方式。 |
 | IndexedDB 扩展记录 | 已补 [浏览器用例](../tests/storage_parity/extension_records.mjs)：安装 CAS、旧 schema 写入被拒、与 SQLite BINARY 一致的 UTF-8 扫描顺序、前缀相同的 namespace 不被误删。 | 两端对等实现须有各自的运行证据。 |
 | 插件升级失败回退、可信内容来源证明 | 移出 Engine 范围，归插件宿主与协议适配层（阶段 3.3）。 | 目标边界中 Bundle、升级与卡片来源由插件宿主负责，Engine 只保留不透明的受保护信封。 |
 | Web 下载取消 | 浏览器保存由宿主完成，核心侧 `cancel_transfer` 在 WASM 只取消上传。 | 核心不持有浏览器下载任务。 |
@@ -377,9 +377,9 @@ Social 与上层业务扩展不在本轮范围；core 不为它们保留兼容�
 | 工作包 | 交付与主责 | 完成条件 |
 | --- | --- | --- |
 | 3.1 注册、权限与生命周期 | Engine 复用现有注册入口，增加 namespace、描述符版本、受限句柄、超时、排空和代次撤销。可信内容保留来源证明。业务观察器消费已提交事件。 | 冲突注册可确定地拒绝。插件超时、停用、升级失败时，IM 提交、ACK 和媒体任务继续；旧句柄不能继续写。 |
-| 3.2 实体与独立存储 | 存储适配方实现扩展记录、类型化 patch、CAS、墓碑、声明式索引和分区 checkpoint。先用外部小型 schema 走通安装、升级、卸载，再由 Social 接入用户资料和群成员属性。 | 新增用户头像、性别、会员及成员角色、头衔时 Core 无 diff。同一用户在不同账号、群及查看者范围内的数据隔离。索引迁移中断可重试，核心物理 schema 版本不变。 |
+| 3.2 实体与独立存储 | 存储适配方实现扩展记录、类型化 patch、CAS、墓碑、声明式索引和分区 checkpoint。先用外部小型 schema 走通安装、升级、卸载，再由业务层接入用户资料和群成员属性。 | 新增用户头像、性别、会员及成员角色、头衔时 Core 无 diff。同一用户在不同账号、群及查看者范围内的数据隔离。索引迁移中断可重试，核心物理 schema 版本不变。 |
 | 3.3 消息与商业插件 | 插件宿主接管卡片解析、目录、授权、Bundle、页面和原生交互。商业 runtime 接管支付确认、订单对账及继续动作。协议适配保留旧卡的来源、可见性、撤权及转发约束。 | 从外部包增加红包消息、领取操作和独立投影。未安装插件的客户端可保存并回放未知信封。重复领取按业务幂等键对账；插件解码失败不影响消息事务。 |
-| 3.4 Social 与应用组合 | Social 接管群创建、角色与好友备注规则。应用宿主接管首页、角标、通知呈现和租户业务通知。AI/客服旧值由 wire adapter 映射，RTC 专用占位随宿主契约迁移。 | 核心可凭已授权会话 ID 发送首条消息。新场景无需新增核心会话枚举。对照迁移前样本验证群权限、角标、通知与历史会话寻址。 |
+| 3.4 业务层与应用组合 | 业务层接管群创建、角色与好友备注规则。应用宿主接管首页、角标、通知呈现和租户业务通知。AI/客服旧值由 wire adapter 映射，RTC 专用占位随宿主契约迁移。 | 核心可凭已授权会话 ID 发送首条消息。新场景无需新增核心会话枚举。对照迁移前样本验证群权限、角标、通知与历史会话寻址。 |
 
 3.3、3.4 按业务族切换。迁移前指定每种数据的权威写方；切换时核对版本、索引和处理中操作，再移交写权限。失败时恢复到能读取当前数据版本的实现。支付结果未知的请求先查单，避免因回切而再次提交。[现有扩展写权限](../src/extension/mod.rs#L248) · [卡态进入重放的位置](../src/application/usecases/sync/event_applier.rs#L85) · [支付确认编排](../src/client/api/capability_native.rs#L1332)
 

@@ -558,11 +558,11 @@ fn core_source_does_not_depend_on_business_or_plugin_crates() {
 }
 
 #[test]
-#[ignore = "Social is out of Core scope until it adapts to the current Core API"]
-fn social_production_code_uses_spi_for_core_extension_boundaries() {
+#[ignore = "The IM SDK is out of Core scope until it adapts to the current Core API"]
+fn business_production_code_uses_spi_for_core_extension_boundaries() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let root = manifest.parent().expect("flare-im root");
-    let Some(social_src) = [
+    let Some(business_src) = [
         root.join("flare-im-sdk/src"),
         root.join("flare-im-server/flare-im-sdk/src"),
     ]
@@ -571,7 +571,7 @@ fn social_production_code_uses_spi_for_core_extension_boundaries() {
         return;
     };
 
-    let violations: Vec<_> = core_sdk_facade_violations(&social_src)
+    let violations: Vec<_> = core_sdk_facade_violations(&business_src)
         .into_iter()
         .map(|violation| {
             format!(
@@ -586,7 +586,7 @@ fn social_production_code_uses_spi_for_core_extension_boundaries() {
 
     assert!(
         violations.is_empty(),
-        "social production code may only use flare_im_core_sdk::{{spi, model, prelude}}:\n{}",
+        "business production code may only use flare_im_core_sdk::{{spi, model, prelude}}:\n{}",
         violations.join("\n")
     );
 }
@@ -1183,4 +1183,50 @@ fn engine_normal_dependency_closure_is_database_independent() {
     ] {
         assert!(!packages.contains(concrete), "Engine depends on {concrete}");
     }
+}
+
+/// Core stays generic. The business word may appear only in the plugin-protocol names renamed
+/// in a later wave.
+const BUSINESS_WORD_ALLOWED_TOKENS: [&str; 4] = [
+    "FLARE_PLUGIN_RESOURCE_SOCIAL_GROUP_URL",
+    "social_group_authority",
+    "social.group.member.read",
+    "SocialGroupMemberRead",
+];
+const BUSINESS_WORD_ALLOWED_FILES: [&str; 1] = ["tests/architecture_boundary_test.rs"];
+
+#[test]
+fn tracked_files_carry_no_business_vocabulary() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let listed = std::process::Command::new("git")
+        .args(["ls-files", "-z"])
+        .current_dir(manifest)
+        .output()
+        .expect("git ls-files");
+    assert!(listed.status.success(), "git ls-files failed");
+    let mut violations = Vec::new();
+    for file in String::from_utf8(listed.stdout).unwrap().split('\0') {
+        if file.is_empty() || BUSINESS_WORD_ALLOWED_FILES.contains(&file) {
+            continue;
+        }
+        if file.to_lowercase().contains("social") {
+            violations.push(format!("{file}: file name"));
+        }
+        let Ok(bytes) = fs::read(manifest.join(file)) else {
+            continue;
+        };
+        for (index, line) in String::from_utf8_lossy(&bytes).lines().enumerate() {
+            let stripped = BUSINESS_WORD_ALLOWED_TOKENS
+                .iter()
+                .fold(line.to_string(), |text, token| text.replace(token, ""));
+            if stripped.to_lowercase().contains("social") {
+                violations.push(format!("{file}:{}: {}", index + 1, line.trim()));
+            }
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "Core carries no business vocabulary (use IM Server, IM SDK or business layer):\n{}",
+        violations.join("\n")
+    );
 }

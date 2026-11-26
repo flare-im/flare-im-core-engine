@@ -148,7 +148,7 @@ fn development_capability_grpc_url(config: &SdkConfig) -> String {
 /// IMClient 构建器
 ///
 /// 核心只构建消息和会话能力，其他功能通过扩展注入：
-/// - `add_sync_task`: 注册自定义同步任务（业务 SDK 扩展，如社交好友/群同步）
+/// - `add_sync_task`: 注册自定义同步任务（业务 SDK 扩展，如好友/群同步）
 /// - `add_message_interceptor`: 消息拦截（端到端加密、内容过滤等）
 /// - `add_event_interceptor`: 事件拦截（日志、审计等）
 ///

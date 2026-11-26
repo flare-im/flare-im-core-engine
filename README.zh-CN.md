@@ -246,7 +246,7 @@ Apache License 2.0，与底层 `flare-core` 一致，见对应仓库许可文件
 | 做界面 | [`@flare-im/vue-ui`](https://www.npmjs.com/package/@flare-im/vue-ui) —— 107 个组件，四端一致的契约 |
 | 报安全问题 | [SECURITY.md](.github/SECURITY.md)，**请勿开公开 issue** |
 
-## 需要账号体系与社交能力时
+## 需要账号体系与 IM 业务能力时
 
 开源部分是**通信基础设施**。如果你需要的是现成的账号、好友关系、群治理（角色 / 入群审批 / 禁言）、朋友圈，
 这些在商业模块里 —— 自研这一层通常要数月，且都是与通信无关的重复劳动。

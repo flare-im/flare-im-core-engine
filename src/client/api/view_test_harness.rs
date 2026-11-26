@@ -467,7 +467,7 @@ pub(super) struct Setup<'a> {
     pub coverage: &'a [[u64; 2]],
 }
 
-/// 宿主侧窗口：只按 `view.updated` 的应用规则维护（社交包应用器的参考实现）。
+/// 宿主侧窗口：只按 `view.updated` 的应用规则维护（IM SDK 包应用器的参考实现）。
 #[derive(Clone, Debug, Default)]
 pub(super) struct HostTimeline {
     pub revision: u64,

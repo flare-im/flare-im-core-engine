@@ -516,7 +516,7 @@ async fn bind_device_id_writes_then_reads_back_the_same_value() {
     );
 }
 
-/// `init` 已配置 device_id 时，只读路径要能取到它（社交登录据此复用同一个值）。
+/// `init` 已配置 device_id 时，只读路径要能取到它（业务层登录据此复用同一个值）。
 #[tokio::test]
 async fn bind_device_id_reads_value_configured_at_init() {
     let client = IMClient::new();

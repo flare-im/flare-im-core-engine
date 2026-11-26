@@ -625,7 +625,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .await?;
 
-    // 账号在某个会话里的名字（社交业务里的群昵称），由业务 SDK 写入；与成员同步分开存，
+    // 账号在某个会话里的名字（业务层里的群昵称），由业务 SDK 写入；与成员同步分开存，
     // 成员整页替换时不会把它冲掉。
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS conversation_member_nicknames (

@@ -238,7 +238,7 @@ above:
 ```dart
 final push = FlarePush.instance;
 await push.start();                       // at launch; never prompts
-await push.attach(CorePushHost(client));  // after login/restore; social apps: sdk.makePushHost()
+await push.attach(CorePushHost(client));  // after login/restore; IM SDK apps: sdk.makePushHost()
 await push.setLocale(appLanguageTag);     // optional: in-app language for the binding locale
 push.routes.listen(openConversation);     // taps resolved by resolveNotificationTap
 push.permissionChanges.listen(showStatus);
@@ -250,7 +250,7 @@ await push.signOut();                     // with client.logout(): clears notifi
 ```
 
 - `CorePushHost` (in `flare_core_flutter_push`) calls the generated APIs above;
-  `FlareIMPushHost` sends the same operations through the social SDK's IM passthrough. Both are
+  `FlareIMPushHost` sends the same operations through the IM SDK's passthrough. Both are
   thin: registration, deduplication, collapse and every alert decision stay in the engine.
 - The plugin's channels are `im.flare.push` (both directions: Dart drives the module, the module calls
   the host and reports `permissionChanged`) and `im.flare.push/routes` for tap routes.
