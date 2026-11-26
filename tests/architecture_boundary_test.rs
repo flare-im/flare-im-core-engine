@@ -1261,3 +1261,62 @@ fn tracked_files_carry_no_business_vocabulary() {
         violations.join("\n")
     );
 }
+
+/// `.init(` calls whose arguments name no data root: those runs fall back to the real user data
+/// directory and leak session state (`last_session_user`) between runs.
+fn init_calls_without_data_root(source: &str) -> Vec<usize> {
+    let mut lines = Vec::new();
+    for (start, _) in source.match_indices(".init(") {
+        let args = &source[start + ".init(".len()..];
+        let mut depth = 1usize;
+        let mut end = args.len();
+        for (idx, ch) in args.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = idx;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let args = &args[..end];
+        if !["data_url", "dataUrl", "overlay"]
+            .iter()
+            .any(|token| args.contains(token))
+        {
+            lines.push(line_number_at(source, start));
+        }
+    }
+    lines
+}
+
+#[test]
+fn integration_tests_give_every_init_its_own_data_root() {
+    assert_eq!(
+        init_calls_without_data_root("client.init(None, None).await;\nok.init(None, Some(overlay(&root)));"),
+        vec![1],
+        "the scan must catch an init without a data root"
+    );
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let mut violations = Vec::new();
+    for file in rust_files_under(&root) {
+        if file.ends_with("architecture_boundary_test.rs") {
+            continue;
+        }
+        let Ok(source) = fs::read_to_string(&file) else {
+            continue;
+        };
+        for line in init_calls_without_data_root(&source) {
+            violations.push(format!("{}:{line}", file.display()));
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "pass a temporary data root (dataUrl) to every init in integration tests:\n{}",
+        violations.join("\n")
+    );
+}

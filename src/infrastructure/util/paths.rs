@@ -40,18 +40,21 @@ pub fn dev_data_dir_relative_to_cwd() -> PathBuf {
 
 /// SDK 默认数据根。宿主未显式传入 `dataUrl` 时使用。
 pub fn default_sdk_data_root() -> PathBuf {
-    let base = default_system_data_dir();
-    base.join("flare-im-core-engine")
+    // 单测不许回落到真实用户数据目录：那里留着别的运行写下的会话状态，用例会互相串。
+    #[cfg(test)]
+    panic!("unit tests must pass their own data root (dataUrl), not the system default");
+    #[cfg(not(test))]
+    default_system_data_dir().join("flare-im-core-engine")
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
 fn default_system_data_dir() -> PathBuf {
     dirs::data_dir()
         .or_else(|| dirs::home_dir().map(|home| home.join(".local").join("share")))
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", not(test)))]
 fn default_system_data_dir() -> PathBuf {
     PathBuf::from(".")
 }

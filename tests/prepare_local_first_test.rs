@@ -9,7 +9,18 @@ use flare_im_core_sdk::storage::in_memory_im_provider;
 #[tokio::test]
 async fn prepare_then_bootstrap_startup_home_serves_local_before_connect() {
     let client = IMClient::new();
-    client.init(None, None).await.expect("init");
+    // 独占的临时数据根：不读写系统默认数据根（那里留着别的运行写下的会话状态）。
+    let root = std::env::temp_dir().join(format!("hot-start-{}", uuid::Uuid::new_v4()));
+    client
+        .init(
+            None,
+            Some(flare_im_core_sdk::prelude::SdkConfigOverlay {
+                data_url: Some(root.display().to_string()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .expect("init");
     client
         .prepare(
             "hot-start-user",
@@ -37,6 +48,7 @@ async fn prepare_then_bootstrap_startup_home_serves_local_before_connect() {
         response.degraded_reason.is_some(),
         "offline cold sync should degrade, not fail"
     );
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[tokio::test]

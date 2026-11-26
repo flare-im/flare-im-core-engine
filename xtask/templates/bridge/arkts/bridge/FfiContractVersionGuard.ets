@@ -1,5 +1,5 @@
 // GENERATED. Do not edit by hand.
-import { ffiContractVersion, SdkOperations } from '../../contract/SdkContract';
+import { ffiContractVersion, SdkOperations } from '../contract/SdkContract';
 import { FlareSdkException } from './FlareSdkException';
 
 export function assertFfiContractVersion(value: string): void {

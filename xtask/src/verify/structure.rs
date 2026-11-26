@@ -51,7 +51,7 @@ const REQUIRED_PATHS: &[&str] = &[
     "sdk-spec/models/events.json",
     "sdk-spec/shared/listeners.json",
     "packages/flare-core-flutter-sdk/lib/flare_core_flutter_sdk.dart",
-    "packages/flare-core-flutter-sdk/lib/src/contract/contract.dart",
+    "packages/flare-core-flutter-sdk/lib/src/generated/contract/contract.dart",
     "packages/flare-core-flutter-sdk/lib/src/generated/api/api.dart",
     "packages/flare-core-flutter-sdk/lib/src/generated/api/modules/message_builder.dart",
     "packages/flare-core-flutter-sdk/lib/src/generated/callback/callback.dart",
@@ -85,7 +85,7 @@ const REQUIRED_PATHS: &[&str] = &[
     "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/api/FlareImClient.kt",
     "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/api/messagebuilder/MessageBuilderApi.kt",
     "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/callback/MessageSendCallback.kt",
-    "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/contract/SdkContract.kt",
+    "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/contract/SdkContract.kt",
     "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/contract/NativeBridge.kt",
     "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/contract/NativeCallDescriptor.kt",
     "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/contract/NativeCallMap.kt",
@@ -112,7 +112,7 @@ const REQUIRED_PATHS: &[&str] = &[
     "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/lifecycle/ClientPlatformLifecycle.kt",
     "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/bridge/JniNativeBridge.kt",
     "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/bridge/FlareSdkException.kt",
-    "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/Contract/SdkContract.swift",
+    "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Contract/SdkContract.swift",
     "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Contract/BridgeContract.swift",
     "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Api/FlareImClientApi.swift",
     "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/FlareCoreSdk.swift",
@@ -148,7 +148,7 @@ const REQUIRED_PATHS: &[&str] = &[
     "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Model/common/enums/MessageContentType.swift",
     "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Model/event/lifecycle/LifecycleEventName.swift",
     "packages/flare-core-apple-sdk/Sources/FlarePlatformLifecycle/PlatformLifecycle.swift",
-    "packages/flare-core-harmony-arkts-sdk/src/main/ets/contract/SdkContract.ets",
+    "packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/contract/SdkContract.ets",
     "packages/flare-core-harmony-arkts-sdk/src/main/ets/Index.ets",
     "packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/api/index.ets",
     "packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/api/modules/message_builder.ets",
@@ -179,7 +179,7 @@ const REQUIRED_PATHS: &[&str] = &[
     "packages/flare-core-harmony-cangjie-sdk/src/generated/FlareCoreSdk.cj",
     "packages/flare-core-harmony-cangjie-sdk/src/generated/bridge/FfiNativeBridge.cj",
     "packages/flare-core-harmony-cangjie-sdk/src/generated/adapter/DefaultFlareImClient.cj",
-    "packages/flare-core-harmony-cangjie-sdk/src/contract/SdkContract.cj",
+    "packages/flare-core-harmony-cangjie-sdk/src/generated/contract/SdkContract.cj",
     "packages/flare-core-harmony-cangjie-sdk/src/generated/contract/BridgeContract.cj",
     "packages/flare-core-harmony-cangjie-sdk/src/generated/api/FlareImClient.cj",
     "packages/flare-core-harmony-cangjie-sdk/src/generated/listener/FlareImEventListener.cj",
@@ -249,23 +249,18 @@ const RETIRED_PATHS: &[&str] = &[
     "tools/codegen/platform_kotlin_adapter_emit.py",
     "tools/codegen/platform_swift_adapter_emit.py",
     "tools/codegen/platform_wire_boundary_emit.py",
-    "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated",
     "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/runtime",
     "packages/flare-core-flutter-sdk/lib/src/runtime",
     "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/Runtime",
     "packages/flare-core-harmony-arkts-sdk/src/main/ets/runtime",
     "packages/flare-core-harmony-cangjie-sdk/src/runtime",
     "packages/flare-core-harmony-cangjie-sdk/src/FlareImClient.cj",
-    "packages/flare-core-flutter-sdk/lib/src/generated",
     "packages/flare-core-flutter-sdk/lib/src/models",
     "packages/flare-core-flutter-sdk/lib/src/listeners",
     "packages/flare-core-flutter-sdk/lib/src/client_contract.dart",
     "packages/flare-core-flutter-sdk/lib/src/bridge_contract.dart",
     "packages/flare-core-flutter-sdk/lib/src/callbacks.dart",
-    "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/Generated",
     "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/FlareImClient.swift",
-    "packages/flare-core-harmony-arkts-sdk/src/main/ets/generated",
-    "packages/flare-core-harmony-cangjie-sdk/src/generated",
     "packages/flare-core-typescript-sdk/src/models",
     "packages/flare-core-typescript-sdk/src/listeners",
     "packages/flare-core-typescript-sdk/src/client_contract.ts",
@@ -392,7 +387,9 @@ fn verify_rust_owned_wire_codecs(root: &Path, errors: &mut Vec<String>) -> Resul
                     .with_context(|| format!("failed to read {}", template_path.display()));
             }
         };
-        if product != single_trailing_newline(&template) {
+        if product
+            != crate::codegen::with_generated_header(&product_path, &single_trailing_newline(&template))
+        {
             fail(
                 errors,
                 format!(
@@ -762,6 +759,7 @@ fn l2_source_has_generated_marker(path: &Path) -> Result<bool> {
     let contents =
         fs::read_to_string(path).with_context(|| format!("failed to read {}", path.display()))?;
     Ok(contents.contains("GENERATED. Do not edit by hand.")
+        || contents.contains("@generated by flare-im-core-engine xtask")
         || contents.contains("RUST-OWNED WIRE BOUNDARY"))
 }
 
@@ -778,25 +776,13 @@ fn is_allowed_l2_platform_capability(root: &Path, path: &Path) -> bool {
         || rel.starts_with("packages/flare-core-typescript-sdk/src/adapters/react-native/")
         || rel.starts_with("packages/flare-core-typescript-sdk/src/adapters/uni-app/")
         || rel.starts_with("packages/flare-core-typescript-sdk/src/adapters/tauri/")
-        || rel == "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/flarecoresdk.kt"
         || rel
             == "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/codec/nativeinvoke.kt"
         || rel == "packages/flare-core-flutter-sdk/lib/src/generated/adapter/default_flare_im_client.dart"
         || rel == "packages/flare-core-flutter-sdk/lib/src/generated/adapter/events/default_events_api.dart"
-        // 以下三条是 2026-08-20 补的。它们**不是** codegen 漏生成，而是本来就该手写的
-        // 平台能力，只是白名单成文早于它们：
-        //
-        // - `_shared/transportProfile.ts`：各 runtime 物理上能提供什么传输与存储的
-        //   唯一权威声明（能力包络）。它是 web / react-native / uni-app / tauri 这几个
-        //   已在名单里的目录的同级兄弟，只是放在 runtime 中立的 `_shared/` 下。
-        // - 两端的 `DefaultUserApi`：身份缓存门面（业务把名字/头像喂进来，读取侧批量
-        //   join 出当前身份）。全仓没有它的模板——对照 `DefaultEventsApi` 是有模板的，
-        //   而 flutter 的 `default_events_api.dart` 同样以手写身份列在上面。
+        // `_shared/transportProfile.ts` 是本来就该手写的平台能力：各 runtime 物理上能提供
+        // 什么传输与存储的唯一权威声明（能力包络），放在 runtime 中立的 `_shared/` 下。
         || rel.starts_with("packages/flare-core-typescript-sdk/src/adapters/_shared/")
-        || rel
-            == "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/module/defaultuserapi.kt"
-        || rel
-            == "packages/flare-core-apple-sdk/sources/flarecoreapplesdk/adapter/module/defaultuserapi.swift"
 }
 
 fn should_skip_scan_file(path: &Path) -> bool {
@@ -839,7 +825,7 @@ fn scan_retired_package_refs(root: &Path, errors: &mut Vec<String>) -> Result<()
         }
     }
     let non_android_re =
-        Regex::new(r#"flare_core_harmony_cangjie_sdk\.generated|\.\./generated|Generated/"#)?;
+        Regex::new(r#"flare_core_harmony_cangjie_sdk\.generated|Generated/"#)?;
     for rel in [
         "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK",
         "packages/flare-core-harmony-arkts-sdk/src/main/ets",

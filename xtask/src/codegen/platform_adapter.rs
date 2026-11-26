@@ -368,6 +368,7 @@ fn platform_map_adapter_module_keys() -> &'static [&'static str] {
         "views",
         "message_builder",
         "notification",
+        "user",
     ]
 }
 
@@ -437,7 +438,7 @@ fn emit_arkts_unavailable_adapter(spec: &Value, module: &Value) -> String {
     let mut lines = vec![
         "// GENERATED. Do not edit by hand.".to_string(),
         "import { NativeBridge } from '../../contract/BridgeContract';".to_string(),
-        "import { SdkErrorCodes } from '../../../contract/SdkContract';".to_string(),
+        "import { SdkErrorCodes } from '../../contract/SdkContract';".to_string(),
         "import { FlareSdkException } from '../../bridge/FlareSdkException';".to_string(),
         format!("import type {{ {iface} }} from '../../api/modules/{key}';"),
     ];

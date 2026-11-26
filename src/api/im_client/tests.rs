@@ -158,6 +158,8 @@ async fn prepare_preserves_network_recovery_reported_during_session_replacement(
         .add_extension(PauseExtension(pause.clone()))
         .build()
         .expect("build SDK");
+    let data_root = fresh_data_root("network-across-prepare");
+    client.inner.write().await.data_root = Some(data_root.clone());
     client
         .prepare(
             "alice",
@@ -205,6 +207,8 @@ async fn prepare_preserves_network_recovery_reported_during_session_replacement(
         .expect("latest network report");
     assert!(network.available);
     assert_eq!(network.interface.as_deref(), Some("wifi"));
+    drop(current);
+    let _ = std::fs::remove_dir_all(data_root);
 }
 
 #[tokio::test]
@@ -520,10 +524,12 @@ async fn bind_device_id_writes_then_reads_back_the_same_value() {
 #[tokio::test]
 async fn bind_device_id_reads_value_configured_at_init() {
     let client = IMClient::new();
+    let data_root = fresh_data_root("device-id-at-init");
     client
         .init(
             None,
             Some(SdkConfigOverlay {
+                data_url: Some(format!("file://{}", data_root.display())),
                 device_id: Some("device-from-init".to_string()),
                 ..Default::default()
             }),
@@ -535,6 +541,7 @@ async fn bind_device_id_reads_value_configured_at_init() {
         client.bind_device_id(None).await,
         Some("device-from-init".to_string())
     );
+    let _ = std::fs::remove_dir_all(data_root);
 }
 
 #[tokio::test]
@@ -766,6 +773,8 @@ async fn the_build_time_endpoints_and_runtime_survive_the_login_rebuild() {
         .connection
         .clone()
         .expect("access runtime");
+    let data_root = fresh_data_root("endpoints-across-login");
+    client.inner.write().await.data_root = Some(data_root.clone());
     client
         .prepare(
             "alice",
@@ -783,6 +792,7 @@ async fn the_build_time_endpoints_and_runtime_survive_the_login_rebuild() {
     assert!(Arc::ptr_eq(&before, g.connection.as_ref().unwrap()));
     drop(g);
     client.logout().await.unwrap();
+    let _ = std::fs::remove_dir_all(data_root);
 }
 
 #[test]
@@ -1248,6 +1258,8 @@ async fn superseded_open_for_same_account_cannot_replace_the_current_store() {
         .stores(in_memory_empty_im_provider())
         .build()
         .unwrap();
+    let data_root = fresh_data_root("superseded-open");
+    client.inner.write().await.data_root = Some(data_root.clone());
     let gate = Arc::new(ControlledAccountOpen {
         started: Default::default(),
         release: Default::default(),
@@ -1287,6 +1299,7 @@ async fn superseded_open_for_same_account_cannot_replace_the_current_store() {
             .await
             .is_ok()
     );
+    let _ = std::fs::remove_dir_all(data_root);
 }
 
 #[tokio::test]

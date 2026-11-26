@@ -62,7 +62,7 @@ import {
   ViewUpdate,
 } from '../../model';
 import { FlareSdkException } from '../../bridge/FlareSdkException';
-import { SdkErrorCodes } from '../../../contract/SdkContract';
+import { SdkErrorCodes } from '../../contract/SdkContract';
 
 export function pluginUiEvaluationRequestToMap(request: PluginUiEvaluationRequest): Record<string, Object> {
   return { payload: request.payload };

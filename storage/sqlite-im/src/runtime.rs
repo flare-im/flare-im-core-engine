@@ -133,7 +133,13 @@ mod tests {
                 namespace: "flare".to_string(),
                 tenant_id: "0".to_string(),
                 user_id: "alice".to_string(),
-                path: None,
+                // Never the system default root: the assembler must refuse before touching it.
+                path: Some(
+                    std::env::temp_dir()
+                        .join("flare-im-encrypted-sqlite-unused")
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
                 encryption: StorageEncryptionConfig::required(),
             },
             media: MediaRuntimeConfig {

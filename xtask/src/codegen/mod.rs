@@ -9,6 +9,7 @@ mod orchestrator;
 mod platform_adapter;
 mod platform_api;
 mod platform_contract;
+mod sdk_contract;
 mod snapshot;
 mod typescript_adapter;
 mod typescript_contract;
@@ -40,6 +41,7 @@ pub(crate) use platform_api::{
     kotlin_api_module_dir, kotlin_api_type, swift_api_type,
 };
 pub(crate) use platform_contract::emit_platform_contract_files;
+pub(crate) use sdk_contract::emit_sdk_contract_files;
 pub(crate) use typescript_adapter::emit_typescript_adapter_files;
 pub(crate) use typescript_contract::emit_typescript_contract_files;
 pub(crate) use wire_boundary::{emit_wire_boundaries, wire_boundary_targets};

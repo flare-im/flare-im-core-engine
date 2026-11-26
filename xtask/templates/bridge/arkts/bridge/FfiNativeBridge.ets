@@ -1,6 +1,6 @@
 // GENERATED. Do not edit by hand.
 import { ConnectTokenRefresher, NativeBridge, NativeCallDescriptor } from '../contract/BridgeContract';
-import { SdkErrorCodes, SdkOperations } from '../../contract/SdkContract';
+import { SdkErrorCodes, SdkOperations } from '../contract/SdkContract';
 import { assertFfiContractVersion } from './FfiContractVersionGuard';
 import { FlareSdkException, sdkExceptionFromNative } from './FlareSdkException';
 import { FlareAppInfo } from './FlareAppInfo';

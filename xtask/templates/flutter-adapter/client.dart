@@ -5,7 +5,7 @@ import 'dart:developer' as developer;
 import '../api/api.dart';
 import '../callback/callback.dart';
 import '../contract/bridge_contract.dart';
-import '../../contract/contract.dart';
+import '../contract/contract.dart';
 import '../model/model.dart';
 import 'events/default_events_api.dart';
 import '../../flare_core_sdk.dart';
