@@ -1426,8 +1426,8 @@ mod tests {
     #[test]
     fn artifact_paths_are_derived_from_client_and_core_roots() {
         let paths = ArtifactLayout::new(
-            Path::new("/repo/flare-im-core-client-sdk"),
             Path::new("/repo/flare-im-core-sdk"),
+            Path::new("/repo/flare-im-core-engine"),
             None,
         );
 
@@ -1445,7 +1445,7 @@ mod tests {
         );
         assert_eq!(
             paths.wasm_pkg_dir,
-            Path::new("/repo/flare-im-core-sdk/bindings/wasm/pkg")
+            Path::new("/repo/flare-im-core-engine/bindings/wasm/pkg")
         );
         assert_eq!(
             paths.flutter_android_jni_lib(ANDROID_TARGETS[0]),

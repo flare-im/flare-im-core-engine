@@ -585,7 +585,7 @@ pub fn elem_plain_summary(elem: &Elem) -> String {
 }
 
 /// 转发条目的 `plain_text`：这条消息不随读者语言变化的可读文字，与会话列表摘要同一套规则
-/// （[`PreviewStoragePayload::verbatim_text`]）。插件卡是「[插件名] 卡片摘要」，不读卡片数据，红包金额不会进来；
+/// （[`PreviewStoragePayload::verbatim_text`]）。插件卡是「[插件名] 卡片摘要」，不读卡片数据，卡片里的金额不会进来；
 /// 只能用类型词表达的消息（无说明的图片、文件、贴纸、投票…）为空串，展示端按条目里的完整内容在读者语言里补。
 pub fn elem_plain_text(elem: &Elem) -> String {
     elem_preview_storage_payload(elem).verbatim_text()
@@ -1656,7 +1656,7 @@ mod tests {
         let card = |envelope: serde_json::Value, summary: &str| {
             proto_content_to_out(&ProtoContent::AppCard(
                 flare_proto::common::AppCardContent {
-                    app_id: "flare.redpacket".into(),
+                    app_id: "plugin.example".into(),
                     card_type: PLUGIN_MESSAGE_CARD_TYPE.into(),
                     summary: summary.into(),
                     payload_schema: "flare.plugin.message/v1".into(),
@@ -1668,7 +1668,7 @@ mod tests {
         };
         let envelope = |display_name: Option<&str>, summary: &str| {
             let mut value = json!({
-                "pluginId": "flare.redpacket", "contributionId": "flare.redpacket.card",
+                "pluginId": "plugin.example", "contributionId": "plugin.example.card",
                 "schemaVersion": 1, "summary": summary,
                 "payload": {"packetId": "p1", "amountMinor": "8888", "amountText": "¥88.88"}
             });
@@ -1679,9 +1679,9 @@ mod tests {
         };
         let preview = |elem: &Elem| elem_preview_storage_payload(elem);
 
-        let named = preview(&card(envelope(Some("红包"), "恭喜发财"), ""));
+        let named = preview(&card(envelope(Some("示例"), "恭喜发财"), ""));
         assert_eq!(named.k, keys::CUSTOM);
-        assert_eq!(named.a["d"], "[红包] 恭喜发财");
+        assert_eq!(named.a["d"], "[示例] 恭喜发财");
         assert!(
             !serde_json::to_string(&named).unwrap().contains("88"),
             "{named:?}"
@@ -1696,7 +1696,7 @@ mod tests {
             "[投票]"
         );
         // An envelope the SDK refuses is an ordinary custom message: its own description.
-        let broken = preview(&card(json!({"pluginId": "flare.redpacket"}), "旧摘要"));
+        let broken = preview(&card(json!({"pluginId": "plugin.example"}), "旧摘要"));
         assert_eq!(broken.a["d"], "旧摘要");
         // Any other custom message keeps its description.
         let other = Elem::Custom(CustomElem {

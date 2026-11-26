@@ -683,12 +683,12 @@ mod tests {
         let ack = error_ack_with(
             21,
             "EXAMPLE_POLICY_REJECTED",
-            "only friends can share this card",
+            "only members can share this card",
         );
         let failure = MessageDeliveryService::send_failure_from_ack(&ack).expect("a rejection");
         assert_eq!(failure.machine_reason, "EXAMPLE_POLICY_REJECTED");
         assert_eq!(failure.code, "PERMISSION_DENIED");
-        assert_eq!(failure.message, "only friends can share this card");
+        assert_eq!(failure.message, "only members can share this card");
         assert_eq!(failure.operation, "message.send");
         assert!(!failure.retryable);
         assert_eq!(
@@ -700,7 +700,7 @@ mod tests {
             serde_json::json!({
                 "code": "PERMISSION_DENIED",
                 "machineReason": "EXAMPLE_POLICY_REJECTED",
-                "message": "only friends can share this card",
+                "message": "only members can share this card",
                 "operation": "message.send",
                 "retryable": false,
                 "details": {"remoteCode": "21"}

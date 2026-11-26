@@ -401,18 +401,18 @@ mod tests {
     #[test]
     fn an_upload_belongs_to_its_tenant_viewer_and_plugin_only() {
         let uploads = super::PluginUploads::default();
-        uploads.record("t", "alice", "example.realname", "file:1");
-        assert!(uploads.owns("t", "alice", "example.realname", "file:1"));
-        assert!(!uploads.owns("t", "bob", "example.realname", "file:1"));
+        uploads.record("t", "alice", "example.docs", "file:1");
+        assert!(uploads.owns("t", "alice", "example.docs", "file:1"));
+        assert!(!uploads.owns("t", "bob", "example.docs", "file:1"));
         assert!(!uploads.owns("t", "alice", "example.other", "file:1"));
-        assert!(!uploads.owns("u", "alice", "example.realname", "file:1"));
-        assert!(!uploads.owns("t", "alice", "example.realname", "file:2"));
+        assert!(!uploads.owns("u", "alice", "example.docs", "file:1"));
+        assert!(!uploads.owns("t", "alice", "example.docs", "file:2"));
         // Bounded: the oldest goes first.
         for i in 0..super::MAX_PLUGIN_UPLOADS {
-            uploads.record("t", "alice", "example.realname", &format!("file:n{i}"));
+            uploads.record("t", "alice", "example.docs", &format!("file:n{i}"));
         }
-        assert!(!uploads.owns("t", "alice", "example.realname", "file:1"));
-        assert!(uploads.owns("t", "alice", "example.realname", "file:n0"));
+        assert!(!uploads.owns("t", "alice", "example.docs", "file:1"));
+        assert!(uploads.owns("t", "alice", "example.docs", "file:n0"));
     }
 
     use super::*;

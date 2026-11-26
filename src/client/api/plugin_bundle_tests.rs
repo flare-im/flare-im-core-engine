@@ -277,7 +277,7 @@ async fn a_query_goes_through_core_and_a_denied_one_never_leaves_the_engine() {
         ("example.poll.other", "plugin.query"),
         ("example.poll.move", "plugin.query"),
         ("example.poll.pay", "plugin.command"),
-        ("example.wallet.balance", "plugin.query"),
+        ("example.demo.balance", "plugin.query"),
     ] {
         let refused = answer(
             &bridge(
@@ -864,7 +864,7 @@ async fn a_bundle_confirms_only_an_order_its_own_command_returned() {
                 "c2",
                 "host.capability",
                 json!({"name": "paymentConfirmation", "params": {"order": {"orderId": "x",
-                    "amount": "0.01", "currency": "CNY", "payee": "钱包", "title": "t",
+                    "amount": "0.01", "currency": "CNY", "payee": "示例页", "title": "t",
                     "expiresAtMs": i64::MAX, "operation": "example.poll.pay"}}}),
             ),
             true,

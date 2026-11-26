@@ -10,7 +10,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 const CATALOG: &str = flare_plugin_protocol::ui::UI_CATALOG_OPERATION;
 
-/// The protocol's v2 acceptance manifest plus a wallet page and a paged
+/// The protocol's v2 acceptance manifest plus a demo page and a paged
 /// ledger page with a rows block, as a catalog plugin.
 fn catalog_plugin() -> Value {
     let mut manifest: Value = serde_json::from_slice(include_bytes!(concat!(
@@ -21,11 +21,7 @@ fn catalog_plugin() -> Value {
     let operations = manifest["capabilities"][0]["operations"]
         .as_array_mut()
         .unwrap();
-    for (id, mode) in [
-        ("wallet", "query"),
-        ("history", "query"),
-        ("hide", "command"),
-    ] {
+    for (id, mode) in [("demo", "query"), ("history", "query"), ("hide", "command")] {
         operations.push(json!({
             "id": id, "idempotent": true, "inputSchema": {"type": "object"},
             "outputSchema": {"type": "object"}, "permissionIds": ["example.poll.read"],
@@ -36,9 +32,9 @@ fn catalog_plugin() -> Value {
         .as_array_mut()
         .unwrap();
     contributions.push(json!({
-        "kind": "page", "id": "example.poll.wallet", "schemaVersion": 1,
-        "requiredPermissions": [], "source": {"operation": "example.poll.wallet"},
-        "schema": {"title": "钱包", "fields": [{"label": "余额", "path": "/balanceText"}],
+        "kind": "page", "id": "example.poll.demo", "schemaVersion": 1,
+        "requiredPermissions": [], "source": {"operation": "example.poll.demo"},
+        "schema": {"title": "示例页", "fields": [{"label": "余额", "path": "/balanceText"}],
                    "actions": [{"id": "history", "label": "明细", "input": {"currency": "/currency"},
                                 "target": {"kind": "page", "page": "example.poll.history"}}]}
     }));
@@ -53,7 +49,7 @@ fn catalog_plugin() -> Value {
                         "keyPath": "/id", "filters": ["kind"], "actions": ["hide"],
                         "columns": [{"label": "金额", "path": "/amountText"}],
                         "valueLabels": {"path": "/kind", "values": {
-                            "send": {"label": "发出红包"}, "claim": {"label": "收到红包", "tone": "success"}}}}],
+                            "send": {"label": "发出示例"}, "claim": {"label": "收到示例", "tone": "success"}}}}],
             "inputs": [{"id": "kind", "kind": "select", "label": "类型",
                         "choices": [{"value": "send", "label": "发出"}, {"value": "claim", "label": "收到"}]},
                        {"id": "note", "kind": "text", "label": "备注"}],
@@ -258,7 +254,7 @@ fn declare_upload(f: &Fixture) {
     }
     plugin["extensions"]["contributions"].as_array_mut().unwrap().push(json!({
         "kind":"page","id":"example.poll.upload","schemaVersion":1,"requiredPermissions":[],
-        "source":{"operation":"example.poll.wallet"},
+        "source":{"operation":"example.poll.demo"},
         "schema":{"title":"Receipt","inputs":[
             {"id":"method","kind":"select","label":"Method","default":"bank",
              "choices":[{"value":"bank","label":"Bank"},{"value":"qr","label":"QR"}]},
@@ -455,7 +451,7 @@ async fn a_page_reads_its_source_with_arguments_and_filters_then_pages() {
     assert_eq!(first["available"], true);
     assert_eq!(first["nextCursor"], "c2");
     assert_eq!(first["data"]["lines"][0]["id"], "l1");
-    assert_eq!(first["blocks"][0]["rows"][0]["badge"]["text"], "收到红包");
+    assert_eq!(first["blocks"][0]["rows"][0]["badge"]["text"], "收到示例");
     assert_eq!(first["blocks"][0]["rows"][0]["badge"]["tone"], "success");
     let call = &f.calls_to("example.poll.history")[0];
     assert_eq!(call["payload"], json!({"currency": "CNY", "kind": "claim"}));
@@ -545,42 +541,42 @@ async fn a_refresh_keeps_the_pages_the_viewer_loaded() {
 #[tokio::test]
 async fn an_unavailable_page_is_an_inert_view_and_a_next_page_fails() {
     let f = Fixture::new().await;
-    f.answer("example.poll.wallet", vec![json!({"balanceText": "¥1.00"})]);
-    let wallet = json!({"pluginId": "example.poll", "page": "example.poll.wallet",
+    f.answer("example.poll.demo", vec![json!({"balanceText": "¥1.00"})]);
+    let demo = json!({"pluginId": "example.poll", "page": "example.poll.demo",
                         "platform": "ios", "locale": "zh-CN"});
-    let view = f.api.plugin_page(wallet.clone()).await.unwrap();
+    let view = f.api.plugin_page(demo.clone()).await.unwrap();
     assert_eq!(view["fields"][0]["value"], "¥1.00");
-    assert_eq!(f.calls_to("example.poll.wallet")[0]["payload"], json!({}));
+    assert_eq!(f.calls_to("example.poll.demo")[0]["payload"], json!({}));
 
     // The source answers that the plugin, or the feature it belongs to, is disabled.
     for reason in ["PLUGIN_DISABLED", "PLUGIN_FEATURE_DISABLED"] {
-        f.fail("example.poll.wallet", 403, reason);
-        let view = f.api.plugin_page(wallet.clone()).await.unwrap();
+        f.fail("example.poll.demo", 403, reason);
+        let view = f.api.plugin_page(demo.clone()).await.unwrap();
         assert_eq!(view["available"], false, "{reason}");
         assert_eq!(view["unavailableReason"], "disabled", "{reason}");
         assert_eq!(view["title"], "", "{reason}");
         assert!(view.get("data").is_none(), "{reason}");
     }
     // Another failure of the source is an error.
-    f.fail("example.poll.wallet", 422, "WALLET_LOCKED");
-    assert!(f.api.plugin_page(wallet.clone()).await.is_err());
+    f.fail("example.poll.demo", 422, "PLUGIN_EXAMPLE_LOCKED");
+    assert!(f.api.plugin_page(demo.clone()).await.is_err());
 
     // The catalog lists the plugin as disabled.
     *f.catalog.lock().unwrap() = catalog(
         vec![],
         json!([{"pluginId": "example.poll", "reason": "disabled"}]),
     );
-    let view = f.api.plugin_page(wallet.clone()).await.unwrap();
+    let view = f.api.plugin_page(demo.clone()).await.unwrap();
     assert_eq!(view["unavailableReason"], "disabled");
     // An unknown page of an installed plugin.
     *f.catalog.lock().unwrap() = catalog(vec![catalog_plugin()], json!([]));
-    let mut missing = wallet.clone();
+    let mut missing = demo.clone();
     missing["page"] = json!("example.poll.missing");
     let view = f.api.plugin_page(missing).await.unwrap();
     assert_eq!(view["unavailableReason"], "incompatible_version");
     // The catalog cannot be read: inert on the first page, an error on the next.
     f.fail(CATALOG, 503, "UPSTREAM_DOWN");
-    let view = f.api.plugin_page(wallet).await.unwrap();
+    let view = f.api.plugin_page(demo).await.unwrap();
     assert_eq!(view["unavailableReason"], "catalog_unreachable");
     let shown = json!({"available": true, "title": "明细", "fields": [], "actions": [],
                        "nextCursor": "c2", "data": {}});
@@ -596,13 +592,13 @@ async fn an_unavailable_page_is_an_inert_view_and_a_next_page_fails() {
 async fn page_actions_bind_over_the_page_and_never_name_a_message() {
     let f = Fixture::new().await;
     f.answer(
-        "example.poll.wallet",
+        "example.poll.demo",
         vec![json!({"balanceText": "¥1.00", "currency": "CNY"})],
     );
-    let wallet = f
+    let demo = f
         .api
         .plugin_page(
-            json!({"pluginId": "example.poll", "page": "example.poll.wallet",
+            json!({"pluginId": "example.poll", "page": "example.poll.demo",
                             "platform": "web"}),
         )
         .await
@@ -611,9 +607,9 @@ async fn page_actions_bind_over_the_page_and_never_name_a_message() {
     let opened = f
         .api
         .invoke_plugin_action(json!({
-            "page": {"pluginId": "example.poll", "page": "example.poll.wallet"},
+            "page": {"pluginId": "example.poll", "page": "example.poll.demo"},
             "platform": "web", "actionId": "history", "userGesture": true,
-            "data": wallet["data"]
+            "data": demo["data"]
         }))
         .await
         .unwrap();
@@ -671,19 +667,19 @@ async fn page_actions_bind_over_the_page_and_never_name_a_message() {
 async fn conversation_page_context_follows_navigation_without_entering_business_payload() {
     let f = Fixture::new().await;
     f.answer(
-        "example.poll.wallet",
+        "example.poll.demo",
         vec![json!({"currency":"CNY","conversationId":"other-group"})],
     );
-    let first=f.api.plugin_page(json!({"pluginId":"example.poll","page":"example.poll.wallet","platform":"web","conversationId":"group-1","arguments":{"conversationId":"other-group"}})).await.unwrap();
+    let first=f.api.plugin_page(json!({"pluginId":"example.poll","page":"example.poll.demo","platform":"web","conversationId":"group-1","arguments":{"conversationId":"other-group"}})).await.unwrap();
     assert_eq!(first["conversationId"], "group-1");
-    let call = &f.calls_to("example.poll.wallet")[0];
+    let call = &f.calls_to("example.poll.demo")[0];
     assert_eq!(call["conversationId"], "group-1");
     assert_eq!(
         call["payload"],
         json!({}),
         "context is outside the source DTO"
     );
-    let opened=f.api.invoke_plugin_action(json!({"page":{"pluginId":"example.poll","page":"example.poll.wallet"},"platform":"web","actionId":"history","userGesture":true,"conversationId":first["conversationId"],"data":first["data"]})).await.unwrap();
+    let opened=f.api.invoke_plugin_action(json!({"page":{"pluginId":"example.poll","page":"example.poll.demo"},"platform":"web","actionId":"history","userGesture":true,"conversationId":first["conversationId"],"data":first["data"]})).await.unwrap();
     assert_eq!(opened["conversationId"], "group-1");
     assert_eq!(opened["payload"], json!({"currency":"CNY"}));
     f.answer("example.poll.history", vec![ledger(&["l1"], Some("next"))]);
@@ -883,15 +879,16 @@ async fn a_refused_page_action_comes_back_with_the_pages_words() {
 #[test]
 fn only_a_worded_refusal_gets_words() {
     let document: flare_plugin_protocol::ui::UiDocument = serde_json::from_value(json!({
-        "title": "t", "errors": {"WALLET_LIMIT": "钱包数量已达上限"},
-        "translations": {"en-US": {"title": "t", "fields": [], "texts": {"钱包数量已达上限": "Limit reached."}}}
+        "title": "t", "errors": {"PLUGIN_EXAMPLE_LIMIT": "示例页数量已达上限"},
+        "translations": {"en-US": {"title": "t", "fields": [], "texts": {"示例页数量已达上限": "Limit reached."}}}
     }))
     .unwrap();
     let outcome = |success: bool, code: &str| json!({"kind": "operation", "response": {"success": success, "data": {"errorCode": code}}});
-    let worded = super::page::refusal_words(&document, "en-US", outcome(false, "WALLET_LIMIT"));
+    let worded =
+        super::page::refusal_words(&document, "en-US", outcome(false, "PLUGIN_EXAMPLE_LIMIT"));
     assert_eq!(worded["message"], "Limit reached.");
     for unchanged in [
-        outcome(true, "WALLET_LIMIT"),
+        outcome(true, "PLUGIN_EXAMPLE_LIMIT"),
         outcome(false, "NOT_FOUND"),
         json!({"kind": "host", "target": {"kind": "page", "page": "x"}}),
         json!({"kind": "operation", "response": {"success": false, "data": {}}}),
@@ -910,13 +907,13 @@ async fn a_continuation_hands_the_host_the_action_to_run_on_landing() {
     let f = Fixture::new().await;
     {
         let mut catalog = f.catalog.lock().unwrap();
-        let wallet = catalog["plugins"][0]["extensions"]["contributions"]
+        let demo = catalog["plugins"][0]["extensions"]["contributions"]
             .as_array_mut()
             .unwrap()
             .iter_mut()
-            .find(|c| c["id"] == "example.poll.wallet")
+            .find(|c| c["id"] == "example.poll.demo")
             .unwrap();
-        wallet["schema"]["actions"]
+        demo["schema"]["actions"]
             .as_array_mut()
             .unwrap()
             .push(json!({
@@ -926,23 +923,23 @@ async fn a_continuation_hands_the_host_the_action_to_run_on_landing() {
                 "input": {"currency": "/currency"}}}));
     }
     f.answer(
-        "example.poll.wallet",
+        "example.poll.demo",
         vec![json!({"balanceText": "¥1.00", "currency": "CNY"})],
     );
     // The continuation binds the next page's arguments from the result.
     f.answer("example.poll.hide", vec![json!({"currency": "CNY"})]);
-    let wallet = f
+    let demo = f
         .api
         .plugin_page(
-            json!({"pluginId": "example.poll", "page": "example.poll.wallet", "platform": "web"}),
+            json!({"pluginId": "example.poll", "page": "example.poll.demo", "platform": "web"}),
         )
         .await
         .unwrap();
     let next = f
         .api
         .invoke_plugin_action(json!({
-            "page": {"pluginId": "example.poll", "page": "example.poll.wallet"},
-            "platform": "web", "actionId": "pay", "userGesture": true, "data": wallet["data"]
+            "page": {"pluginId": "example.poll", "page": "example.poll.demo"},
+            "platform": "web", "actionId": "pay", "userGesture": true, "data": demo["data"]
         }))
         .await
         .unwrap();

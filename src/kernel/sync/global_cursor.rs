@@ -108,7 +108,7 @@ mod tests {
         point.set_domain_cursor(DomainId::new("im.messages"), DomainCursor::at("msg-42"));
         point.set_domain_cursor(
             DomainId::new("example.items"),
-            DomainCursor::at("friends-7"),
+            DomainCursor::at("domain-a-7"),
         );
 
         store.save(&point).await.expect("save global point");
@@ -123,7 +123,7 @@ mod tests {
         );
         assert_eq!(
             loaded.domain_cursor(&DomainId::new("example.items")),
-            DomainCursor::at("friends-7")
+            DomainCursor::at("domain-a-7")
         );
         assert!(
             cursors

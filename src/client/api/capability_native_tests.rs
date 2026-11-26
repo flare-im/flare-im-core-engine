@@ -154,7 +154,7 @@ fn setup(f: &Fixture, declared: &[&str], allowed: &[&str], host: Arc<FakeHost>) 
         if declared.contains(&"locationOnce") {
             plugin["extensions"]["contributions"].as_array_mut().unwrap().push(json!({
                 "kind": "page", "id": "example.poll.checkin", "schemaVersion": 1,
-                "requiredPermissions": [], "source": {"operation": "example.poll.wallet"},
+                "requiredPermissions": [], "source": {"operation": "example.poll.demo"},
                 "schema": {"title": "Check in",
                     "inputs": [
                         {"id": "area", "kind": "location", "label": "Area", "precision": "coarse"},
@@ -177,7 +177,7 @@ fn setup(f: &Fixture, declared: &[&str], allowed: &[&str], host: Arc<FakeHost>) 
         }
         plugin["extensions"]["contributions"].as_array_mut().unwrap().push(json!({
             "kind": "page", "id": "example.poll.identity", "schemaVersion": 1,
-            "requiredPermissions": [], "source": {"operation": "example.poll.wallet"},
+            "requiredPermissions": [], "source": {"operation": "example.poll.demo"},
             "schema": {"title": "Identity",
                 "inputs": [{"id": "front", "kind": "document", "label": "Front", "side": "front",
                     "required": true,
@@ -947,7 +947,7 @@ fn declare_pay_page(f: &Fixture) {
         .unwrap()
         .push(json!({
             "kind": "page", "id": "example.poll.pay", "schemaVersion": 1,
-            "requiredPermissions": [], "source": {"operation": "example.poll.wallet"},
+            "requiredPermissions": [], "source": {"operation": "example.poll.demo"},
             "schema": {"title": "Pay",
                 "actions": [{"id": "pay", "label": "Pay", "style": "primary",
                     "target": {"kind": "operation", "operation": "example.poll.hide"},
@@ -961,7 +961,7 @@ fn declare_pay_page(f: &Fixture) {
 /// Press `action` on the pay page.
 async fn press(f: &Fixture, action: &str) -> Value {
     f.answer(
-        "example.poll.wallet",
+        "example.poll.demo",
         vec![json!({"balanceText": "¥1.00", "currency": "CNY"})],
     );
     let page = f
@@ -1158,7 +1158,7 @@ async fn a_held_continuation_belongs_to_its_viewer_and_order_only() {
     let held = PaymentContinuations::default();
     let origin = PageContinuationOrigin {
         plugin_id: "example.poll".into(),
-        page: "example.poll.wallet".into(),
+        page: "example.poll.demo".into(),
         platform: flare_plugin_protocol::manifest::ClientPlatform::Web,
         conversation_id: None,
         user_gesture: true,
@@ -1209,8 +1209,8 @@ async fn a_held_continuation_belongs_to_its_viewer_and_order_only() {
 fn the_host_gets_the_orders_shortfall_and_top_up() {
     let mut raw = order(now_ms() + 60_000);
     raw["shortfall"] = json!("6.64");
-    raw["topUp"] = json!({"kind": "page", "page": "example.wallet.page.recharge",
-        "pluginId": "example.wallet"});
+    raw["topUp"] = json!({"kind": "page", "page": "example.demo.page.recharge",
+        "pluginId": "example.demo"});
     let order = flare_plugin_protocol::ui::PaymentConfirmationOrder::from_result(
         "example.poll",
         &json!({"confirmation": raw.clone()}),

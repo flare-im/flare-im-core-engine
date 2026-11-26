@@ -3,7 +3,7 @@ XTASK := $(CARGO) xtask
 
 # --- artifact build: outputs into ./dist (single source of truth) ---
 # This repo only BUILDS artifacts into ./dist. Distribution into the platform apps is
-# the client repo's job (flare-im-core-client-sdk `make sync`); the client depends on
+# the client repo's job (flare-im-core-sdk `make sync`); the client depends on
 # this repo, never the reverse — so nothing here references the client repo.
 
 .DEFAULT_GOAL := help
@@ -86,7 +86,7 @@ fmt-check:
 .PHONY: dist
 dist: ## Build all core-sdk artifacts into ./dist (host + wasm + ios + android)
 	@$(XTASK) build all
-	@echo "built artifacts into ./dist — then distribute from flare-im-core-client-sdk with: make sync"
+	@echo "built artifacts into ./dist — then distribute from flare-im-core-sdk with: make sync"
 
 .PHONY: dist-web
 dist-web: ## Build only WASM into ./dist/wasm (+ bindings/wasm/pkg for the bundler)

@@ -195,7 +195,7 @@ fn the_bridge_privilege_table() {
         (
             "q-foreign",
             "plugin.query",
-            json!({"operation": "example.wallet.balance"}),
+            json!({"operation": "example.demo.balance"}),
             Some(PermissionDenied),
         ),
         (

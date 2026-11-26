@@ -1,7 +1,7 @@
 # Flare IM Core SDK Bindings
 
-Bindings are the L1 boundary between `flare-im-core-sdk` and
-`flare-im-core-client-sdk`.
+Bindings are the L1 boundary between `flare-im-core-engine` and
+`flare-im-core-sdk`.
 
 The Rust core owns IM behavior. Bindings only own ABI/API transport shape,
 lifecycle handles, callback threading, event mapping, error mapping, memory

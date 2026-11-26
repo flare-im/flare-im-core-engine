@@ -87,7 +87,7 @@ impl SecureKeyDescriptor {
         &self.purpose
     }
 
-    /// A stable, platform-friendly lookup key for Keychain/Keystore/DPAPI
+    /// A stable, platform-safe lookup key for Keychain/Keystore/DPAPI
     /// adapters that prefer a single string identifier.
     pub fn storage_key(&self) -> String {
         format!(
@@ -301,7 +301,7 @@ mod tests {
     }
 
     #[test]
-    fn descriptor_storage_key_is_platform_friendly() {
+    fn descriptor_storage_key_is_platform_safe() {
         let descriptor = SecureKeyDescriptor::new("flare im", "tenant/a", "user:b", "local db");
 
         assert_eq!(

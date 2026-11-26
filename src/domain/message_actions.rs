@@ -516,7 +516,7 @@ mod tests {
             crate::content::message_elem::CustomElem {
                 r#type: "flare.plugin.message.v1".into(),
                 payload: serde_json::to_vec(&serde_json::json!({
-                    "pluginId": "flare.redpacket", "contributionId": "flare.redpacket.card",
+                    "pluginId": "plugin.example", "contributionId": "plugin.example.card",
                     "schemaVersion": 1, "summary": "恭喜发财", "payload": {"packetId": "p1"}
                 }))
                 .unwrap(),

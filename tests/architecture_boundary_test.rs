@@ -1186,7 +1186,8 @@ fn engine_normal_dependency_closure_is_database_independent() {
 }
 
 /// Core stays generic: no tracked file but this gate spells the business word.
-const BUSINESS_WORD_ALLOWED_FILES: [&str; 1] = ["tests/architecture_boundary_test.rs"];
+// Split so this gate does not carry the word it forbids.
+const BUSINESS_WORD: &str = concat!("soc", "ial");
 
 #[test]
 fn tracked_files_carry_no_business_vocabulary() {
@@ -1199,17 +1200,17 @@ fn tracked_files_carry_no_business_vocabulary() {
     assert!(listed.status.success(), "git ls-files failed");
     let mut violations = Vec::new();
     for file in String::from_utf8(listed.stdout).unwrap().split('\0') {
-        if file.is_empty() || BUSINESS_WORD_ALLOWED_FILES.contains(&file) {
+        if file.is_empty() {
             continue;
         }
-        if file.to_lowercase().contains("social") {
+        if file.to_lowercase().contains(BUSINESS_WORD) {
             violations.push(format!("{file}: file name"));
         }
         let Ok(bytes) = fs::read(manifest.join(file)) else {
             continue;
         };
         for (index, line) in String::from_utf8_lossy(&bytes).lines().enumerate() {
-            if line.to_lowercase().contains("social") {
+            if line.to_lowercase().contains(BUSINESS_WORD) {
                 violations.push(format!("{file}:{}: {}", index + 1, line.trim()));
             }
         }

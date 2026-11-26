@@ -178,7 +178,7 @@ fn workspace_root() -> Result<PathBuf> {
     manifest_dir
         .parent()
         .map(Path::to_path_buf)
-        .context("xtask crate must live under the flare-im-core-sdk workspace")
+        .context("xtask crate must live under the flare-im-core-engine workspace")
 }
 
 struct GeneratedOutput {

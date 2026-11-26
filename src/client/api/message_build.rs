@@ -964,7 +964,7 @@ mod forward_sender_tests {
     async fn a_forward_refuses_sources_that_cannot_be_forwarded_and_names_them() {
         let sources = vec![
             text("s-1", 3),
-            card("s-2", "flare.redpacket", "红包"),
+            card("s-2", "plugin.example", "示例"),
             text("s-3", 5),
             text("s-4", 3),
         ];
@@ -994,7 +994,7 @@ mod forward_sender_tests {
                 "2ATESTGROUPCID0001",
                 false,
                 "",
-                vec![card("s-2", "flare.redpacket", "红包")],
+                vec![card("s-2", "plugin.example", "示例")],
             )
             .await
             .expect_err("a single forward too");

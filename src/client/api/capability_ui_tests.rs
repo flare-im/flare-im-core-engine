@@ -269,7 +269,7 @@ async fn page_acknowledging_a_known_refusal_succeeds_without_repeating_the_comma
         plugin: "example.poll",
         catalog: &catalog,
         viewer: "u1",
-        operation: "example.poll.wallet",
+        operation: "example.poll.demo",
         payload: json!({}),
         conversation: None,
         message_id: None,

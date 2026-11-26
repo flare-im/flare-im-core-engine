@@ -16,7 +16,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 const CATALOG: &str = flare_plugin_protocol::ui::UI_CATALOG_OPERATION;
 
-/// The protocol's v2 acceptance manifest plus a viewer query, a wallet page
+/// The protocol's v2 acceptance manifest plus a viewer query, a demo page
 /// with its account entry and query, as a catalog plugin (JSON, so tests can
 /// also serve what this client cannot read).
 fn catalog_plugin(refresh_on: Value) -> Value {
@@ -28,7 +28,7 @@ fn catalog_plugin(refresh_on: Value) -> Value {
     let operations = manifest["capabilities"][0]["operations"]
         .as_array_mut()
         .unwrap();
-    for id in ["view", "wallet"] {
+    for id in ["view", "demo"] {
         operations.push(json!({
             "id": id, "idempotent": true, "inputSchema": {"type": "object"},
             "outputSchema": {"type": "object"}, "permissionIds": ["example.poll.read"],
@@ -47,16 +47,16 @@ fn catalog_plugin(refresh_on: Value) -> Value {
         }
     }
     contributions.push(json!({
-        "kind": "page", "id": "example.poll.wallet", "schemaVersion": 1,
-        "requiredPermissions": [], "schema": {"title": "钱包"}
+        "kind": "page", "id": "example.poll.demo", "schemaVersion": 1,
+        "requiredPermissions": [], "schema": {"title": "示例页"}
     }));
     contributions.push(json!({
-        "kind": "account-entry", "id": "example.poll.wallet-entry", "schemaVersion": 1,
-        "requiredPermissions": [], "icon": "wallet", "order": 100,
-        "schema": {"title": "钱包", "translations": {"en": {"title": "Wallet"}},
-                   "actions": [{"id": "open", "label": "钱包",
-                                "target": {"kind": "page", "page": "example.poll.wallet"}}]},
-        "summary": {"operation": "example.poll.wallet", "path": "/balanceText"}
+        "kind": "account-entry", "id": "example.poll.demo-entry", "schemaVersion": 1,
+        "requiredPermissions": [], "icon": "demo", "order": 100,
+        "schema": {"title": "示例页", "translations": {"en": {"title": "Demo"}},
+                   "actions": [{"id": "open", "label": "示例页",
+                                "target": {"kind": "page", "page": "example.poll.demo"}}]},
+        "summary": {"operation": "example.poll.demo", "path": "/balanceText"}
     }));
     let manifest = PluginManifest::from_json(&serde_json::to_vec(&manifest).unwrap()).unwrap();
     let extensions = manifest.client_extensions.clone();
@@ -911,13 +911,13 @@ async fn account_entries_list_the_catalog_entries_for_the_platform() {
     assert_eq!(
         listed,
         json!({"entries": [{
-            "pluginId": "example.poll", "contributionId": "example.poll.wallet-entry",
-            "title": "Wallet", "icon": "wallet", "order": 100, "page": "example.poll.wallet",
-            "summary": {"operation": "example.poll.wallet", "path": "/balanceText"}
+            "pluginId": "example.poll", "contributionId": "example.poll.demo-entry",
+            "title": "Demo", "icon": "demo", "order": 100, "page": "example.poll.demo",
+            "summary": {"operation": "example.poll.demo", "path": "/balanceText"}
         }]})
     );
     assert!(
-        f.calls_to("example.poll.wallet").is_empty(),
+        f.calls_to("example.poll.demo").is_empty(),
         "listing never calls the summary"
     );
     let zh = f
@@ -928,7 +928,7 @@ async fn account_entries_list_the_catalog_entries_for_the_platform() {
         )
         .await
         .unwrap();
-    assert_eq!(zh[0].title, "钱包");
+    assert_eq!(zh[0].title, "示例页");
     // Another platform the plugin does not list: nothing.
     let mut catalog = f.catalog.lock().unwrap().clone();
     catalog["plugins"][0]["extensions"]["platforms"] = json!(["web"]);

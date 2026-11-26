@@ -261,8 +261,8 @@ mod tests {
         };
         use std::pin::Pin;
 
-        struct FriendsDomain;
-        impl SyncDomain for FriendsDomain {
+        struct DomainA;
+        impl SyncDomain for DomainA {
             fn id(&self) -> DomainId {
                 DomainId::new("example.items")
             }
@@ -294,7 +294,7 @@ mod tests {
 
         let manager = SyncManager::new();
         assert!(manager.registered_domain_ids().is_empty());
-        manager.register_domain(Arc::new(FriendsDomain));
+        manager.register_domain(Arc::new(DomainA));
         assert_eq!(
             manager.registered_domain_ids(),
             vec![DomainId::new("example.items")]
