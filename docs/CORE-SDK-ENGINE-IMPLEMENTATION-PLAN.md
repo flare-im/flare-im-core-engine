@@ -49,7 +49,7 @@
 
 ### 阶段 1.2 实施记录
 
-- C 和 Tauri 绑定在账号准备时选择 SQLite。Engine 通过账号开库器接收按数据根、租户、用户打开的仓储，并校验原子发信端口与 outbox 读写端口。SQLite IM 适配器拥有 SQL、schema 迁移、队列事务及密钥装配，SQLite 连接底座仍可独立复用。业务层沿用 Native 的账号分区。 [账号契约](../src/client/lifecycle.rs) · [SQLite IM 适配器](../storage/sqlite-im/src/lib.rs)
+- C 和 Tauri 绑定在账号准备时选择 SQLite。Engine 通过账号开库器接收按数据根、租户、用户打开的仓储，并校验原子发信端口与 outbox 读写端口。SQLite IM 适配器拥有 SQL、schema 迁移、队列事务及密钥装配，SQLite 连接底座仍可独立复用。业务层沿用 Native 的账号分区。 [账号契约](../src/api/lifecycle.rs) · [SQLite IM 适配器](../storage/sqlite-im/src/lib.rs)
 - 同一份样本固定两条消息的正文、发送者、会话、客户端 ID 和逻辑时间。C 退出进程后重新装配 SQLite，生产 WASM 关闭并重新启动 Chrome 后打开同一 IndexedDB。两端完整消息和会话 DTO 逐字段相等，待发身份和顺序与样本一致。测试同时断言发送态、未读数、摘要与时间，覆盖首次创建会话及第二条消息推进摘要。[样本及驱动](../tests/storage_parity/run.mjs) · [复跑命令](../storage/README.md#重开发信对测)
 - 对测发现并修正了新会话默认业务类型、创建和更新时间的端间差异。热缓存与 SQLite 共用默认类型规则，IndexedDB 在已有摘要上合并单调更新时间。[内存事务](../src/infrastructure/persistence/memory_im.rs) · [生产宿主](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.ts)
 - 依赖守卫使用 Cargo 普通依赖闭包覆盖所有 feature 和 target。Engine 的 SQLite 测试 feature 仅选择本仓的原生回归样本。真实网关 ACK、断网重连及服务端补偿列入 1.3。[依赖守卫](../tests/architecture_boundary_test.rs) · [缺失端口回归](../tests/prepare_local_first_test.rs)
@@ -117,7 +117,7 @@ WASM 场景的原生推送绑定在同账号另一台 C 测试设备上，浏览
 
 ### 阶段 1.3 实施记录 · ApplyInbound 与断网末条预览
 
-实时 `MessagePush`、消息事件及其批次、单会话增量页和快照消息共用 `ApplyInbound`。准备阶段按账号规范化消息身份，合并本机回声，检查会话可见下界，将临时通知从持久批次中分出。提交阶段先保存消息行和末条预览，再提交未读变化及本地投影完成记录。实时有界队列仍负责背压和送达确认，同步页仍按连续证据推进游标。操作类事件沿用各自的事件应用器。[共用用例](../src/application/usecases/inbound.rs) · [实时入口](../src/runtime/dispatcher/dispatch.rs) · [补偿入口](../src/application/usecases/sync/mod.rs)
+实时 `MessagePush`、消息事件及其批次、单会话增量页和快照消息共用 `ApplyInbound`。准备阶段按账号规范化消息身份，合并本机回声，检查会话可见下界，将临时通知从持久批次中分出。提交阶段先保存消息行和末条预览，再提交未读变化及本地投影完成记录。实时有界队列仍负责背压和送达确认，同步页仍按连续证据推进游标。操作类事件沿用各自的事件应用器。[共用用例](../src/application/commands/inbound.rs) · [实时入口](../src/runtime/dispatcher/dispatch.rs) · [补偿入口](../src/application/commands/sync/mod.rs)
 
 SQLite 已在消息事务中维护预览。浏览器现在在一个 IndexedDB 读写事务内保存消息行和受影响会话的预览，成功后才将已提交的预览写入内存。摘要的未读数、设置和投影记录保持各自的提交语义。宿主升级到数据库版本 9 时按会话探查一个时间线索引键，对旧库中消息尾部超出摘要水位的会话，在账号打开时使用 Rust 消息模型修补预览。[IndexedDB 适配器](../storage/indexeddb/src/provider.rs) · [生产 Web 宿主](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.ts)
 
@@ -159,7 +159,7 @@ C 动态库与 Chromium 中的 release WASM 各使用独立会话，共用同一
 
 摄入服务现在先记录队列或 WAL 的实际阶段，按租户、发送者、会话和客户端 ID 查发送账本并联查 `messages`。持久回执取已提交消息行的服务端 ID 和正序号。查询和等待共用 350 ms 上限，最多四次点查；已受理发送在读取失败、未配置数据库或 Writer 落后时保留受理阶段，原 ID 重试可再确认。Redis 旧回执也须核对。签名卡片额外要求已提交 ID 与序号均符合原签名发送的受理结果。[发送处理器](../../flare-im-core-server/flare-message-ingest/src/application/handlers/message_ingest_handler.rs) · [提交凭据查询](../../flare-im-core-server/flare-message-ingest/src/infrastructure/persistence/postgres_idempotency_ledger.rs)
 
-Engine 将入站来源传入 ApplyInbound。待发消息的实时自回声保留原发件箱，持久回执或已归档的同步记录负责完成发送。可靠队列核对本地待发会话，阻止其他会话同名客户端 ID 的回执或本地快照推进状态。[入站收敛](../src/application/services/incoming_message_converger.rs) · [可靠发送队列](../src/runtime/reliable_queue/actor.rs)
+Engine 将入站来源传入 ApplyInbound。待发消息的实时自回声保留原发件箱，持久回执或已归档的同步记录负责完成发送。可靠队列核对本地待发会话，阻止其他会话同名客户端 ID 的回执或本地快照推进状态。[入站收敛](../src/application/commands/incoming_message_converger.rs) · [可靠发送队列](../src/runtime/reliable_queue/actor.rs)
 
 回归中另按原问题的运行方式，将真实网关重连套件与丢 ACK、崩溃及离线推送套件同时接到同一网关。两组均通过。两个投影崩溃窗口的断网重开及补偿对测、纯离线重开对测也通过。Engine 单测 1144 项通过；摄入服务单测 73 项、账本集成用例 7 项通过，另有 1 项依赖独立 Hook 测试库的用例按既有配置忽略。新增点查在不同并发量下的测量见下节。
 
@@ -303,11 +303,11 @@ rtk cargo check --locked --target wasm32-unknown-unknown -p flare-im-core-sdk-wa
 
 ### 阶段 1.4 编码记录与待验事项
 
-离线 `conversation.mark_read` 在同一次投影 CAS 内写读位、未读和待上报水位。部分已读扣除已落地的对端消息，保留尚未下载的未读。重启后的 ReadStates 同步优先重发该水位，收到覆盖该水位的权威摘要、快照或本人读回执事件才清理意图。过期快照的未读数不能覆盖更高的本地消息水位。[命令](../src/application/usecases/conversation/command.rs) · [重发](../src/application/adapters/sync_protocol_adapter.rs) · [快照与摘要](../src/application/usecases/sync/mod.rs)
+离线 `conversation.mark_read` 在同一次投影 CAS 内写读位、未读和待上报水位。部分已读扣除已落地的对端消息，保留尚未下载的未读。重启后的 ReadStates 同步优先重发该水位，收到覆盖该水位的权威摘要、快照或本人读回执事件才清理意图。过期快照的未读数不能覆盖更高的本地消息水位。[命令](../src/application/commands/conversation/command.rs) · [重发](../src/application/commands/sync_protocol_adapter.rs) · [快照与摘要](../src/application/commands/sync/mod.rs)
 
-Native 与生产浏览器均由 prepare 选择租户和账号。开库前记录登录代次，发布新引擎前再比对。按账号打开的后端保留该账号自己的待发队列。登录、凭证续期、消息、会话和媒体门面绑定代次，旧事件订阅随引擎退休关闭。网关交接同时作废旧链路已排队的持久化及送达确认。[会话装配](../src/client/im_client/session_lifecycle.rs) · [浏览器适配](../storage/indexeddb/src/lib.rs) · [链路代次](../src/runtime/link/epoch.rs)
+Native 与生产浏览器均由 prepare 选择租户和账号。开库前记录登录代次，发布新引擎前再比对。按账号打开的后端保留该账号自己的待发队列。登录、凭证续期、消息、会话和媒体门面绑定代次，旧事件订阅随引擎退休关闭。网关交接同时作废旧链路已排队的持久化及送达确认。[会话装配](../src/api/im_client/session_lifecycle.rs) · [浏览器适配](../storage/indexeddb/src/lib.rs) · [链路代次](../src/runtime/link/epoch.rs)
 
-统一验证时运行相同两条发信样本，在断网时只读第一条。先检查冷库的读位 1、未读 1、待上报 1、消息与发件箱，再联网等待权威确认清除待上报字段。另运行同账号慢开库、旧门面、旧事件订阅和双链交接用例。生产浏览器的会话投影改由宿主 `commitProjection` 在同一个 IndexedDB readwrite 事务内比对并写入；冲突时返回另一标签页已提交的行，Rust 侧据此替换内存镜像，避免两个标签页各按内存摘要覆盖对方的已读水位。统一验证时运行双客户端同版本只提交一次的用例。当前无本轮运行结果。[事务入口](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.ts) · [双标签页用例](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.test.ts)[双端脚本](../tests/storage_parity/offline_read.mjs) · [登录代次用例](../src/client/im_client/tests.rs)
+统一验证时运行相同两条发信样本，在断网时只读第一条。先检查冷库的读位 1、未读 1、待上报 1、消息与发件箱，再联网等待权威确认清除待上报字段。另运行同账号慢开库、旧门面、旧事件订阅和双链交接用例。生产浏览器的会话投影改由宿主 `commitProjection` 在同一个 IndexedDB readwrite 事务内比对并写入；冲突时返回另一标签页已提交的行，Rust 侧据此替换内存镜像，避免两个标签页各按内存摘要覆盖对方的已读水位。统一验证时运行双客户端同版本只提交一次的用例。当前无本轮运行结果。[事务入口](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.ts) · [双标签页用例](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.test.ts)[双端脚本](../tests/storage_parity/offline_read.mjs) · [登录代次用例](../src/api/im_client/tests.rs)
 
 ### 业务层联动待办
 
@@ -330,11 +330,11 @@ Native 与生产浏览器均由 prepare 选择租户和账号。开库前记录�
 
 | 工作包 | 本轮改动 | 统一验证时核对 |
 | --- | --- | --- |
-| 2.1 发送阶段与身份 | `send` 的返回明确为本机已入队；新增 `message.await_confirmation`，先订阅再读本地行，等到服务端持久确认或终态失败，事件丢失时以已提交行为准，超时不影响队列重试。新增 `conversation.member`，按 `MemberRef` 返回服务端同步的参与者事实，名称沿用读取时投影，未装资料 provider 时为结构化「无名」。补 Core-only 收信样本：单聊文本与引用、群文本与转发，以及同批重放不重复计未读。[发送](../src/application/usecases/message/send.rs) · [成员](../src/client/api/conversation.rs) · [样本](../src/application/usecases/inbound.rs) | 入队后断网，`await_confirmation` 在重连并持久 ACK 后返回服务端 ID 与 seq；终态拒发返回 Failed；Core-only 样本两端结果一致 |
-| 2.2 媒体 | `MediaRef.message_seq` 改为 u64 并进入契约，新增 `media.resolve_attachment`，在 API 边界换算为端口与 wire 的 int64，越界拒绝。新增 `media.cancel_transfer`，同一 ID 取消上传（`transfer_id`）或下载（`download_key`）；原生下载先写临时文件再改名，取消即删除临时文件。上传恢复能力补字段说明，`requires_source_reselection` 即需重新授权文件。[模型](../src/model/media.rs) · [API](../src/client/api/media.rs) | 取消下载后目标目录无残缺文件、无下载记录；`resolve_attachment` 拒绝越界 seq |
+| 2.1 发送阶段与身份 | `send` 的返回明确为本机已入队；新增 `message.await_confirmation`，先订阅再读本地行，等到服务端持久确认或终态失败，事件丢失时以已提交行为准，超时不影响队列重试。新增 `conversation.member`，按 `MemberRef` 返回服务端同步的参与者事实，名称沿用读取时投影，未装资料 provider 时为结构化「无名」。补 Core-only 收信样本：单聊文本与引用、群文本与转发，以及同批重放不重复计未读。[发送](../src/application/commands/message/send.rs) · [成员](../src/api/modules/conversation.rs) · [样本](../src/application/commands/inbound.rs) | 入队后断网，`await_confirmation` 在重连并持久 ACK 后返回服务端 ID 与 seq；终态拒发返回 Failed；Core-only 样本两端结果一致 |
+| 2.2 媒体 | `MediaRef.message_seq` 改为 u64 并进入契约，新增 `media.resolve_attachment`，在 API 边界换算为端口与 wire 的 int64，越界拒绝。新增 `media.cancel_transfer`，同一 ID 取消上传（`transfer_id`）或下载（`download_key`）；原生下载先写临时文件再改名，取消即删除临时文件。上传恢复能力补字段说明，`requires_source_reselection` 即需重新授权文件。[模型](../src/domain/media.rs) · [API](../src/api/modules/media.rs) | 取消下载后目标目录无残缺文件、无下载记录；`resolve_attachment` 拒绝越界 seq |
 | 2.3 绑定一致性 | 新增 [三端一致性样本](../tests/storage_parity/bindings.mjs)：C ABI、生产 WASM 与 Tauri 命令路径执行同一组离线命令，比对结构化错误、超过 2^53 的 u64、字节数组、视图 revision、取消与超时结果。Tauri 经 [无窗口驱动](../bindings/tauri/examples/parity_driver.rs) 走与命令相同的 `invoke_api_id_json`。C 驱动出错时输出结构化错误行并继续，不再退出进程；harness 三端统一提供原始 JSON 进出的 `raw`。存储层新增 [契约样本](../tests/external-consumer/src/storage_contract.rs)，内存与 SQLite 两个独立实现跑同一组分页、按键查找、重放收敛与未读/读位。[运行方法](../storage/README.md#c--wasm--tauri-绑定一致性) | 三端结果全等；WASM 的 `serde_wasm_bindgen` JSON 兼容模式对超过 2^53 的 u64 可能报错或丢精度，若样本失败按结果修正序列化；新契约入口须先重新生成分发 |
-| 3.1 授权与生命周期 | `extension_context_for(namespace)` 返回带授权的上下文，会话、消息、资料和成员昵称写入前检查撤销，并在写入期间持有排空锁。Builder 拒绝互为前缀的 namespace，扩展注册的 codec、迁移和生命周期必须落在自己的 namespace 下。出站消息收到持久 ACK 并提交后，同样经 `CommitSubscription` 通知观察者。[上下文](../src/extension/mod.rs) · [注册校验](../src/client/builder.rs) · [出站提交](../src/runtime/reliable_queue/actor.rs) | 停用期间旧上下文写入失败；`a` 与 `a.b` 注册冲突；出站与入站各一条已提交通知 |
-| 3.1 迁移 | 登录准备完成后，按 namespace 依次执行高于已记录版本的 `ExtensionMigration`，版本记在账号游标存储，每步 30 秒超时并捕获 panic。失败停在已完成版本，下次登录续跑，其他 namespace 和 IM 会话不受影响。[执行](../src/extension/mod.rs) · [调用点](../src/client/im_client/session_lifecycle.rs) | 中途失败后重登只执行剩余版本；停用的 namespace 不执行 |
+| 3.1 授权与生命周期 | `extension_context_for(namespace)` 返回带授权的上下文，会话、消息、资料和成员昵称写入前检查撤销，并在写入期间持有排空锁。Builder 拒绝互为前缀的 namespace，扩展注册的 codec、迁移和生命周期必须落在自己的 namespace 下。出站消息收到持久 ACK 并提交后，同样经 `CommitSubscription` 通知观察者。[上下文](../src/extension/mod.rs) · [注册校验](../src/api/builder.rs) · [出站提交](../src/runtime/reliable_queue/actor.rs) | 停用期间旧上下文写入失败；`a` 与 `a.b` 注册冲突；出站与入站各一条已提交通知 |
+| 3.1 迁移 | 登录准备完成后，按 namespace 依次执行高于已记录版本的 `ExtensionMigration`，版本记在账号游标存储，每步 30 秒超时并捕获 panic。失败停在已完成版本，下次登录续跑，其他 namespace 和 IM 会话不受影响。[执行](../src/extension/mod.rs) · [调用点](../src/api/im_client/session_lifecycle.rs) | 中途失败后重登只执行剩余版本；停用的 namespace 不执行 |
 | 3.2 外部 schema | `RecordBackend` 新增分区安装状态、按 namespace 清除。以更高 schema 打开会安装新版本并开启重写；旧版本句柄的写入在同一事务内被拒。`migrate_step` 分批重写旧行并推进独立书签，不占用扩展自己的同步 checkpoint。`purge_extension_records` 先撤权排空，再清除记录、索引、checkpoint 和安装状态。SQLite 与 IndexedDB 两端对等实现，IndexedDB 升至库版本 2，处理多标签页阻塞与配额错误。[分区](../src/extension/records.rs) · [SQLite](../storage/sqlite-im/src/extension_records.rs) · [IndexedDB](../storage/indexeddb/src/extension_records.mjs) · [外部用例](../tests/external-consumer/src/lib.rs) | 外部用例：v1 句柄升级后写入失败、重写后新索引可查、checkpoint 保持、卸载后重装为空；IndexedDB 端补同一组用例 |
 
 ### 2026-11-25 · core 各仓统一验证
@@ -370,7 +370,7 @@ Native 与生产浏览器均由 prepare 选择租户和账号。开库前记录�
 | 2.2 媒体 | Engine 统一 MediaRef、附件引用、transfer ID、取消与重试。平台适配方保留文件、Blob 和系统权限的处理，分别声明同会话续传、重启恢复、重新授权文件的能力。 | 中断上传只补缺片，取消下载不交付残缺文件。切换账号后旧任务不能发布完成事件。Web 缺少可恢复的文件源时能给出明确结果。 |
 | 2.3 稳定绑定与自定义后端 | 绑定维护方从源契约生成跨端接口，验证事件 revision、u64、字节、错误和取消。由外部测试包提供一个 Custom Storage，运行与内置后端相同的契约样本。 | C、WASM、Tauri 对相同命令给出一致的可观察结果。第三方后端只需新增自己的实现和宿主装配，Engine 源码与公共 DTO 无变化。 |
 
-2.1 与 2.2 可在阶段 1 的提交和代次契约确定后并行；2.3 用两者的公开入口验收。[绑定源契约](../bindings/contract) · [现有媒体端口](../src/platform/ports/media.rs) · [现有成员模型](../src/model/conversation.rs#L367)
+2.1 与 2.2 可在阶段 1 的提交和代次契约确定后并行；2.3 用两者的公开入口验收。[绑定源契约](../bindings/contract) · [现有媒体端口](../src/infrastructure/platform/ports/media.rs) · [现有成员模型](../src/domain/conversation/model.rs#L367)
 
 ## 阶段 3　开放扩展，然后迁出业务职责
 
@@ -381,7 +381,7 @@ Native 与生产浏览器均由 prepare 选择租户和账号。开库前记录�
 | 3.3 消息与商业插件 | 插件宿主接管卡片解析、目录、授权、Bundle、页面和原生交互。商业 runtime 接管支付确认、订单对账及继续动作。协议适配保留旧卡的来源、可见性、撤权及转发约束。 | 从外部包增加红包消息、领取操作和独立投影。未安装插件的客户端可保存并回放未知信封。重复领取按业务幂等键对账；插件解码失败不影响消息事务。 |
 | 3.4 业务层与应用组合 | 业务层接管群创建、角色与好友备注规则。应用宿主接管首页、角标、通知呈现和租户业务通知。AI/客服旧值由 wire adapter 映射，RTC 专用占位随宿主契约迁移。 | 核心可凭已授权会话 ID 发送首条消息。新场景无需新增核心会话枚举。对照迁移前样本验证群权限、角标、通知与历史会话寻址。 |
 
-3.3、3.4 按业务族切换。迁移前指定每种数据的权威写方；切换时核对版本、索引和处理中操作，再移交写权限。失败时恢复到能读取当前数据版本的实现。支付结果未知的请求先查单，避免因回切而再次提交。[现有扩展写权限](../src/extension/mod.rs#L248) · [卡态进入重放的位置](../src/application/usecases/sync/event_applier.rs#L85) · [支付确认编排](../src/client/api/capability_native.rs#L1332)
+3.3、3.4 按业务族切换。迁移前指定每种数据的权威写方；切换时核对版本、索引和处理中操作，再移交写权限。失败时恢复到能读取当前数据版本的实现。支付结果未知的请求先查单，避免因回切而再次提交。[现有扩展写权限](../src/extension/mod.rs#L248) · [卡态进入重放的位置](../src/application/commands/sync/event_applier.rs#L85) · [支付确认编排](../src/api/modules/capability_native.rs#L1332)
 
 ## 阶段 4　移除旧入口并验收
 

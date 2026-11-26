@@ -1,7 +1,7 @@
+use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::domain::message::model::IMMessage;
+use crate::domain::util::id;
 use crate::domain::{MessageActor, MessageContentPolicy};
-use crate::model::message::IMMessage;
-use crate::shared::error::{ErrorCode, FlareError, Result};
-use crate::shared::util::id;
 
 pub struct MessageDraftService {
     content_policy: MessageContentPolicy,
@@ -60,7 +60,7 @@ impl MessageDraftService {
 #[cfg(test)]
 mod tests {
     use super::{MessageActor, MessageDraftService};
-    use crate::model::IMMessage;
+    use crate::domain::IMMessage;
     use flare_proto::common::Message;
 
     #[test]

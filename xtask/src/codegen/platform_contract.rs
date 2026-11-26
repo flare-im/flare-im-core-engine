@@ -24,7 +24,12 @@ pub(crate) fn emit_platform_contract_files(root: &Path, check: bool) -> Result<(
     }
     for target in platform_contract_targets(root, &spec, &event_codes) {
         let body = single_trailing_newline(&target.body);
-        upsert_text_file(&target.path, &body, check, &mut drifted)?;
+        upsert_text_file(
+            &target.path,
+            &super::with_generated_header(&target.path, &body),
+            check,
+            &mut drifted,
+        )?;
     }
     if !drifted.is_empty() {
         let details = drifted.join("\n  - ");

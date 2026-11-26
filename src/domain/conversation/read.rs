@@ -1,5 +1,4 @@
-use crate::domain::ConversationReadDecision;
-use crate::model::Conversation;
+use crate::domain::{Conversation, ConversationReadDecision};
 
 pub struct ConversationReadService;
 
@@ -47,7 +46,7 @@ impl ConversationReadService {
 #[cfg(test)]
 mod tests {
     use super::ConversationReadService;
-    use crate::model::Conversation;
+    use crate::domain::Conversation;
 
     #[test]
     fn mark_read_zero_keeps_current_read_position() {

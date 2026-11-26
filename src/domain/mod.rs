@@ -1,22 +1,39 @@
-//! 领域层：消息、会话、用户展示模型
+//! 领域层：消息、会话、用户展示模型；协议模型（与 flare_proto 对齐）、内容构建与解码、
+//! 状态机、错误契约与领域端口也在这里。
 //!
 //! 所有模型均包含展示用**显示名称（display_name）**与**头像（avatar_url）**，
 //! 由本地 UserProfile 缓存或同步填充，供 UI 列表与详情展示。
 
+pub mod content;
 pub mod conversation;
+pub mod conversation_user_settings;
 pub mod display_name;
 mod download_manifest;
+pub mod error;
+pub mod event;
+pub mod fsm;
+pub mod media;
 mod media_cache;
 mod media_progressive;
-mod message;
+pub mod message;
 pub mod message_actions;
+pub mod notification;
 mod pending_send;
+pub mod progress;
+pub mod receipt;
+pub mod references;
+mod reliable_send_queue;
 mod repository;
-mod sync;
+pub mod search;
+mod session_state;
+pub mod sync;
 mod sync_cursor;
+mod tenant_notice;
 pub mod timeline;
+pub mod types;
 mod upload_manifest;
 mod user_profile;
+pub mod util;
 
 pub use conversation::*;
 pub use display_name::{
@@ -47,3 +64,55 @@ pub use upload_manifest::{
     UploadSourceKind,
 };
 pub use user_profile::UserProfile;
+
+// 协议模型（与 flare_proto 对齐），对外经 `lib.rs` 的 `model` 门面。
+pub use content::{
+    BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildMiniProgramRequest,
+    BuildRichDocRequest, BuildScheduleRequest, BuildStickerRequest, BuiltContent, ContentBuilder,
+    DEFAULT_STICKER_DISPLAY_SIDE, DecodedContent, Elem, MessageBuilder, MessageBuilderService,
+    MessagePreviewElem, NormalizeOutput, PreviewStoragePayload, RichDocDerived, RichDocV2Error,
+    decode_content, decode_content_bytes, decoded_content_to_elem, derive_from_json_str,
+    derive_from_value, normalize_from_doc_json, normalize_from_html, normalize_from_markdown,
+    validate_doc_json,
+};
+pub use conversation::model::{Conversation, ConversationParticipant, ConversationSummary};
+pub use conversation_user_settings::{
+    EXT_NOTIFY_ALL, EXT_SETTINGS_DIRTY, EXT_USER_SETTINGS_VERSION, apply_remote_settings_version,
+    is_settings_dirty, mark_settings_dirty, notify_all, set_notify_all, set_notify_all_in,
+    user_settings_version,
+};
+pub use event::{Event, EventType};
+pub use fsm::{
+    MessageState, MessageStateEvent, MessageStateFsm, SyncFsm, SyncState, SyncTransition,
+};
+pub use media::{
+    MediaAccessUrl, MediaDestinationDescriptor, MediaDestinationKind, MediaResolvedAccess,
+    RenderableMedia, RenderableMediaKind, UploadOptions, UploadPurpose, UploadedMedia,
+};
+pub use message::model::{
+    ConversationType, DeleteScope, DeleteType, IMMessage, MarkType, Message, MessageSource,
+    MessageStatus, MessageType, ReactionAction, SendAck, SendAckDurability,
+};
+pub use progress::{
+    FileDownloadProgress, FileDownloadProgressCallback, UploadPhase, UploadProgress,
+    UploadProgressCallback, UserFileDownloadRequest,
+};
+pub use receipt::{MessageReadSummary, MessageReceiptStatus, MessageReceiptView};
+pub use references::{ConfirmationRequest, MemberRef, MessageKey, SendConfirmation, UserRef};
+pub use reliable_send_queue::ReliableSendQueuePort;
+pub use search::{ConversationListQuery, MessageSearchKind, MessageSearchQuery};
+pub use session_state::{CurrentUserIdStore, SdkState};
+pub use sync::model::{
+    ConversationHistoryBackfillResponse, ConversationVersion, StartupHomeSyncRequest,
+    StartupHomeSyncResponse, SyncConversationSummariesRequest, SyncConversationSummariesResponse,
+};
+pub use tenant_notice::TenantNoticePort;
+pub use timeline::model::{
+    BootstrapHomeTimelineRequest, CloseViewRequest, CloseViewResponse,
+    ConversationTimelineSnapshot, HomeTimelineSnapshot, LoadNewerTimelineViewRequest,
+    LoadOlderTimelineViewRequest, OpenConversationListViewRequest, OpenConversationTimelineRequest,
+    OpenTimelineViewRequest, TimelineAnchor, TimelineSyncState, TimelineViewPageResponse,
+    TimelineViewRequest, TimelineViewSnapshot, ViewDelta, ViewDeltaKind, ViewDeltaOp,
+    ViewOpenResponse, ViewSnapshot, ViewUpdate, ViewUpdateKind, normalized_conversation_limit,
+    normalized_message_limit,
+};

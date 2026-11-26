@@ -45,7 +45,7 @@
 
 ## 入口文件
 
-- 读侧：`src/application/usecases/message/view_assembler.rs`
+- 读侧：`src/application/commands/message/view_assembler.rs`
 - 仓储：`src/domain/repository/user_repository.rs`（UserReader/Writer）
-- client api：`src/client/api/`
+- client api：`src/api/modules/`
 - bindings：`bindings/{uniffi,wasm}/src`

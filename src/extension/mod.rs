@@ -9,20 +9,23 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use crate::application::notification::{NotificationHandler, NotificationPreviewProvider};
+use crate::application::commands::SyncTask;
+use crate::application::commands::notification::{
+    NotificationHandler, NotificationPreviewProvider,
+};
 use crate::application::{
     ConversationLocalLifecycle, LocalConversationClearResult, LocalConversationVisibility,
 };
+use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::domain::{Conversation, IMMessage};
 use crate::domain::{ConversationIdentityService, UserProfile};
+use crate::events::{ConversationEvent, EventBus, NameChange, SdkEvent};
 use crate::infrastructure::persistence::StoreProvider;
-use crate::kernel::SyncTask;
-use crate::kernel::event::{ConversationEvent, EventBus, NameChange, SdkEvent};
-use crate::model::{Conversation, IMMessage};
-use crate::shared::error::{ErrorCode, FlareError, Result};
 
 pub mod capability;
 pub mod committed;
 pub mod encryption;
+pub mod metrics;
 pub mod realtime;
 pub mod records;
 
@@ -198,7 +201,7 @@ pub fn merge_or_create_conversation(
     conversation_id: String,
     current_user_id: &str,
     source_id: &str,
-    conversation_type: &crate::model::conversation::ConversationType,
+    conversation_type: &crate::domain::conversation::model::ConversationType,
 ) -> (Conversation, bool) {
     let service = ConversationIdentityService;
     service.merge_or_create(
@@ -384,7 +387,7 @@ impl ExtensionRuntime {
             use futures::FutureExt;
             let work = std::panic::AssertUnwindSafe(work).catch_unwind();
             let result =
-                crate::shared::util::time::timeout(std::time::Duration::from_secs(3), work)
+                crate::domain::util::time::timeout(std::time::Duration::from_secs(3), work)
                     .await
                     .map_err(|_| {
                         FlareError::localized(
@@ -537,7 +540,7 @@ async fn guarded(
 ) -> Option<String> {
     use futures::FutureExt;
     let work = std::panic::AssertUnwindSafe(work).catch_unwind();
-    match crate::shared::util::time::timeout(limit, work).await {
+    match crate::domain::util::time::timeout(limit, work).await {
         Ok(Ok(Ok(()))) => None,
         Ok(Ok(Err(err))) => Some(err.to_string()),
         Ok(Err(_)) => Some("panicked".to_owned()),
@@ -636,7 +639,7 @@ pub(crate) struct PartitionSource {
     /// The account and namespace; `partition` is filled per open.
     pub(crate) scope: records::RecordScope,
     pub(crate) declared: Vec<records::PartitionDecl>,
-    pub(crate) session: crate::client::im_client::SessionEndWatch,
+    pub(crate) session: crate::api::im_client::SessionEndWatch,
     pub(crate) grant: ProjectionGrant,
 }
 
@@ -791,7 +794,7 @@ pub struct LifecycleScope {
 #[derive(Clone)]
 pub(crate) struct AccountRecords {
     pub(crate) tenant: String,
-    pub(crate) session: crate::client::im_client::SessionEndWatch,
+    pub(crate) session: crate::api::im_client::SessionEndWatch,
 }
 
 impl LifecycleScope {

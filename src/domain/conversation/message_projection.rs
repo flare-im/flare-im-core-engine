@@ -1,11 +1,12 @@
+use crate::domain::Conversation;
+use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::{SeqRange, TimelineCoverage};
-use crate::model::Conversation;
-use crate::shared::error::{ErrorCode, FlareError, Result};
 
 /// Business label for a locally materialized conversation shell.
-pub fn projected_business_type(message: &crate::model::IMMessage) -> &str {
-    let conv_type =
-        crate::model::conversation::ConversationType::from_proto_int(message.conversation_type);
+pub fn projected_business_type(message: &crate::domain::IMMessage) -> &str {
+    let conv_type = crate::domain::conversation::model::ConversationType::from_proto_int(
+        message.conversation_type,
+    );
     if message.local_state.is_local && !message.channel_id.trim().is_empty() {
         message
             .attributes

@@ -8,25 +8,26 @@ use super::{
     WATERLINE_ATTR_MAX_SEQ_CAMEL, attr_non_empty, attr_u64, prune_seq_repair_state,
     seq_repair_backoff_ms, seq_repair_gap_after,
 };
-use crate::application::notification::{NotificationHandlerRegistry, NotificationInboundPipeline};
-use crate::application::services::EventDeduper;
-use crate::application::services::MessageDeduper;
-use crate::application::usecases::SyncApplyUseCase;
+use crate::application::commands::SessionSyncRunner;
+use crate::application::commands::notification::{
+    NotificationHandlerRegistry, NotificationInboundPipeline,
+};
+use crate::application::commands::{EventDeduper, MessageDeduper, SyncApplyUseCase};
+use crate::domain::CurrentUserIdStore;
+use crate::domain::IMMessage;
+use crate::domain::error::Result;
 use crate::domain::{
     ConversationReader, ConversationWriter, MessageReader, MessageStore, MessageWriter,
     PendingSendReader, PendingSendVo, PendingSendWriter, SyncCursorReader, SyncCursorVo,
     SyncCursorWriter,
 };
+use crate::events::{EventBus, MessageEvent, SdkEvent};
+use crate::extension::metrics::MetricsRecorder;
 use crate::infrastructure::persistence::StoreProvider;
 use crate::infrastructure::persistence::memory_im::MemoryConversationStore;
 use crate::infrastructure::protocol::DownlinkPayload;
 use crate::infrastructure::protocol::{Codec, PacketSender, ProtobufCodec};
-use crate::kernel::event::{EventBus, MessageEvent, SdkEvent};
-use crate::kernel::{CurrentUserIdStore, SessionSyncRunner};
-use crate::model::IMMessage;
 use crate::runtime::{ReliableSendQueue, ReliableSendQueueConfig};
-use crate::shared::error::Result;
-use crate::spi::metrics::MetricsRecorder;
 use async_trait::async_trait;
 use flare_proto::common::event::Payload as ProtoEventPayload;
 use flare_proto::common::{
@@ -165,7 +166,7 @@ impl SessionSyncRunner for BlockingSessionSyncRunner {
         _limit: i32,
     ) -> std::pin::Pin<
         Box<
-            dyn std::future::Future<Output = Result<Vec<crate::model::ConversationParticipant>>>
+            dyn std::future::Future<Output = Result<Vec<crate::domain::ConversationParticipant>>>
                 + Send
                 + '_,
         >,
@@ -215,7 +216,7 @@ impl SessionSyncRunner for RecordingSessionSyncRunner {
         _limit: i32,
     ) -> std::pin::Pin<
         Box<
-            dyn std::future::Future<Output = Result<Vec<crate::model::ConversationParticipant>>>
+            dyn std::future::Future<Output = Result<Vec<crate::domain::ConversationParticipant>>>
                 + Send
                 + '_,
         >,
@@ -356,7 +357,7 @@ impl MessageReader for MemoryMessageStore {
 impl MessageWriter for MemoryMessageStore {
     async fn save_batch(&self, messages: &[IMMessage]) -> Result<()> {
         if self.fail_saves {
-            return Err(crate::shared::error::FlareError::general_error(
+            return Err(crate::domain::error::FlareError::general_error(
                 "simulated persist failure",
             ));
         }
@@ -999,7 +1000,7 @@ async fn realtime_and_sync_message_replay_share_message_deduper() {
                 hints: None,
                 stale: None,
             },
-            crate::application::notification::InboundDelivery::CatchUp,
+            crate::application::commands::notification::InboundDelivery::CatchUp,
         )
         .await
         .unwrap();
@@ -1118,7 +1119,7 @@ async fn sync_page_cursor_stops_before_failed_event_seq() {
                 hints: None,
                 stale: None,
             },
-            crate::application::notification::InboundDelivery::CatchUp,
+            crate::application::commands::notification::InboundDelivery::CatchUp,
         )
         .await
         .unwrap();
@@ -1165,7 +1166,7 @@ async fn clamped_cursor_save_proves_only_window_above_prior_cursor() {
     };
     let notification_pipeline =
         test_notification_pipeline_with_deduper(bus.clone(), message_deduper.clone());
-    let projection = crate::application::projections::ConversationProjectionApplier::new(
+    let projection = crate::application::queries::ConversationProjectionApplier::new(
         stores.clone(),
         bus.clone(),
     );
@@ -1249,7 +1250,7 @@ async fn cursor_advances_past_seqs_the_server_proved_have_no_message() {
     };
     let notification_pipeline =
         test_notification_pipeline_with_deduper(bus.clone(), message_deduper.clone());
-    let projection = crate::application::projections::ConversationProjectionApplier::new(
+    let projection = crate::application::queries::ConversationProjectionApplier::new(
         stores.clone(),
         bus.clone(),
     );
@@ -2739,7 +2740,7 @@ async fn recall_event_before_message_arrival_is_forgotten_and_replayable() {
         .expect("message should exist");
     assert_eq!(
         stored.status,
-        crate::model::message::MessageStatus::Recalled as i32
+        crate::domain::message::model::MessageStatus::Recalled as i32
     );
 }
 
@@ -2751,7 +2752,7 @@ async fn waterline_uses_materialized_message_seq_not_cursor_seq() {
     let conversations =
         Arc::new(crate::infrastructure::persistence::memory_im::MemoryConversationStore::new());
     let mut conversation =
-        crate::model::Conversation::from_conversation_id("conversation-1".to_string());
+        crate::domain::Conversation::from_conversation_id("conversation-1".to_string());
     conversation.max_seq = 2;
     conversations.save_one(&conversation).await.unwrap();
     let stores = StoreProvider {
@@ -3113,7 +3114,7 @@ async fn failed_read_and_conversation_delete_events_remain_replayable() {
         );
         assert!(matches!(
             dispatcher.event_deduper.claim(&event),
-            crate::application::services::EventClaim::New(_)
+            crate::application::commands::EventClaim::New(_)
         ));
         sqlx::query("DROP TRIGGER fail_event")
             .execute(&pool)
@@ -3216,7 +3217,7 @@ async fn stored_message_with_failed_projection_blocks_both_cursors_until_replay(
     );
     stores
         .conversations
-        .save_one(&crate::model::Conversation {
+        .save_one(&crate::domain::Conversation {
             conversation_id: "group-projection-gap".into(),
             max_seq: 2,
             unread_count: 1,
@@ -3348,12 +3349,10 @@ async fn persist_worker_counts_duplicate_queued_messages_and_mentions_once() {
         loop {
             if matches!(
                 events.recv().await.unwrap(),
-                SdkEvent::Conversation(
-                    crate::kernel::event::ConversationEvent::UnreadCountChanged {
-                        unread_count: 1,
-                        ..
-                    }
-                )
+                SdkEvent::Conversation(crate::events::ConversationEvent::UnreadCountChanged {
+                    unread_count: 1,
+                    ..
+                })
             ) {
                 break;
             }

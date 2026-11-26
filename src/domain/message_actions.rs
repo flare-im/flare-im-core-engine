@@ -10,7 +10,7 @@
 //!
 //! 规则取自 iOS 那份（最完整、且已在真机上跑过）。
 
-use crate::model::IMMessage;
+use crate::domain::IMMessage;
 
 /// 判定所需的上下文——消息本身给不出的那些。
 #[derive(Debug, Clone, Default)]
@@ -292,8 +292,8 @@ pub fn action_availability_vectors() -> serde_json::Value {
         // 已读维度：label 带「已读」的用例把 is_read 打开，用来钉双勾。
         m.is_read = label.contains("已读");
         m.content = if has_text {
-            Some(crate::model::Elem::Text(
-                crate::content::message_elem::TextElem {
+            Some(crate::domain::Elem::Text(
+                crate::domain::content::message_elem::TextElem {
                     text: "正文".to_string(),
                     mentions: Vec::new(),
                 },
@@ -465,8 +465,8 @@ mod tests {
             "schemaVersion": 1, "summary": "Poll", "payload": {"pollId": "poll-1"}
         });
         let mut card = message("other", 21, 3);
-        card.content = Some(crate::model::Elem::Custom(
-            crate::content::message_elem::CustomElem {
+        card.content = Some(crate::domain::Elem::Custom(
+            crate::domain::content::message_elem::CustomElem {
                 r#type: "flare.plugin.message.v1".into(),
                 payload: serde_json::to_vec(&envelope).unwrap(),
                 description: String::new(),
@@ -512,8 +512,8 @@ mod tests {
             false
         ));
         let mut card = message("other", 21, 3);
-        card.content = Some(crate::model::Elem::Custom(
-            crate::content::message_elem::CustomElem {
+        card.content = Some(crate::domain::Elem::Custom(
+            crate::domain::content::message_elem::CustomElem {
                 r#type: "flare.plugin.message.v1".into(),
                 payload: serde_json::to_vec(&serde_json::json!({
                     "pluginId": "plugin.example", "contributionId": "plugin.example.card",

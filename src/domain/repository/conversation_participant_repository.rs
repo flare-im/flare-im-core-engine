@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 
-use crate::model::ConversationParticipant;
-use crate::shared::error::Result;
+use crate::domain::ConversationParticipant;
+use crate::domain::error::Result;
 
 #[async_trait]
 pub trait ConversationParticipantStore: Send + Sync {

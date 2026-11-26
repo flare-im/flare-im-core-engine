@@ -1,6 +1,6 @@
 //! 未读总数：首页快照与 Tab 角标共用的唯一口径。宿主不再自己对会话列表求和。
 
-use crate::model::Conversation;
+use crate::domain::Conversation;
 
 /// 一个会话计入未读总数的条数：
 ///

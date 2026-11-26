@@ -1,4 +1,4 @@
-//! 读侧（Query）— 仅定义参数结构，与 commands 对齐；执行由 handlers 承担。
+//! 读侧（Query）：查询参数，以及维护本地读模型的展示投影。
 
 /// 会话列表查询
 #[derive(Clone, Copy)]
@@ -24,3 +24,21 @@ pub struct SearchMessagesQuery {
     pub keyword: String,
     pub limit: u32,
 }
+
+// 本地读模型投影：会话 / 参与者 / 用户资料的展示投影。
+pub mod conversation_display;
+pub(crate) mod conversation_projection;
+pub(crate) mod conversation_view;
+pub(crate) mod message_view;
+pub(crate) mod names;
+pub mod participant_display;
+pub mod user_profile;
+
+pub use conversation_display::{
+    ConversationDisplayProjectionApplier, ConversationDisplaySnapshot, resolve_display_name,
+};
+pub(crate) use conversation_projection::ConversationProjectionApplier;
+pub use conversation_view::ConversationViewAssembler;
+pub use message_view::MessageViewAssembler;
+pub use participant_display::ParticipantDisplayProjectionApplier;
+pub use user_profile::UserProfileProjectionApplier;

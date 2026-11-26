@@ -9,25 +9,24 @@ use rand::Rng;
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{debug, warn};
 
+use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::domain::message::model::{MessageLocalState, MessageStatus};
+use crate::domain::util::id;
+use crate::domain::util::time::{deadline_after, delay, is_deadline_elapsed};
+use crate::domain::util::{
+    RELIABLE_QUEUE_MAX_IN_FLIGHT, RELIABLE_QUEUE_MAX_RETRIES, RELIABLE_QUEUE_TIMEOUT_SECS,
+};
 use crate::domain::{
     ConversationStore, DeliveryLocalSnapshot, InFlightReconcileDecision, MessageDeliveryService,
     MessageStore, PendingDispatchDecision, PendingSendReader, PendingSendVo, PendingSendWriter,
     REASON_ORPHAN_RECOVERED, RetryDecision,
 };
+use crate::domain::{CurrentUserIdStore, IMMessage, ReliableSendQueuePort};
+use crate::events::{EventBus, MessageEvent, SdkEvent};
+use crate::extension::metrics::{MetricLabel, MetricsRecorder};
 use crate::infrastructure::protocol::PacketSender;
 use crate::infrastructure::transport::socket::LinkProbe;
-use crate::kernel::event::{EventBus, MessageEvent, SdkEvent};
-use crate::kernel::{CurrentUserIdStore, ReliableSendQueuePort};
-use crate::model::IMMessage;
-use crate::model::message::{MessageLocalState, MessageStatus};
-use crate::shared::error::{ErrorCode, FlareError, Result};
-use crate::shared::util::id;
-use crate::shared::util::spawn_background_task;
-use crate::shared::util::time::{deadline_after, delay, is_deadline_elapsed};
-use crate::shared::util::{
-    RELIABLE_QUEUE_MAX_IN_FLIGHT, RELIABLE_QUEUE_MAX_RETRIES, RELIABLE_QUEUE_TIMEOUT_SECS,
-};
-use crate::spi::metrics::{MetricLabel, MetricsRecorder};
+use crate::infrastructure::util::spawn_background_task;
 
 /// 写出队列满时告警的最短间隔：写出任务卡住时每一轮派发都会碰到。
 const WRITER_FULL_WARN_INTERVAL_MS: u64 = 30_000;
@@ -142,9 +141,9 @@ enum QueueCommand {
 /// 可靠发送队列句柄（发命令 + 持有 actor 所需依赖）
 pub struct ReliableSendQueue {
     tx: mpsc::Sender<QueueCommand>,
-    worker: crate::shared::util::BackgroundTask,
+    worker: crate::infrastructure::util::BackgroundTask,
     /// 写出任务（[`run_writer`]）：帧按派发顺序一条条写到连接上。
-    writer: crate::shared::util::BackgroundTask,
+    writer: crate::infrastructure::util::BackgroundTask,
 }
 
 pub struct ReliableSendQueueConfig {
@@ -966,7 +965,7 @@ async fn reset_pending_on_login(st: &mut QueueState) -> Result<Vec<String>> {
     // 退避中的条目仍在 pending 里，下面按 pending 一并判失败；这里只撤掉它们的重发排期。
     retry_pending_commits(st).await;
     if !st.pending_commits.is_empty() {
-        return Err(crate::shared::error::FlareError::system(
+        return Err(crate::domain::error::FlareError::system(
             "outgoing terminal commit is pending",
         ));
     }
@@ -1826,20 +1825,20 @@ fn orphan_durable_ack_should_update(local: &IMMessage, client_msg_id: &str, ack_
 #[cfg(all(test, feature = "storage-sqlite", not(target_arch = "wasm32")))]
 mod tests {
     use super::{QueueCommand, ReliableSendQueue, ReliableSendQueueConfig};
+    use crate::domain::CurrentUserIdStore;
+    use crate::domain::message::model::MessageStatus;
+    use crate::domain::{Conversation, IMMessage};
     use crate::domain::{
         ConversationReader, ConversationWriter, MessageReader, MessageWriter, PendingSendReader,
         PendingSendVo, PendingSendWriter,
     };
+    use crate::events::{EventBus, EventReceiver, MessageEvent, SdkEvent};
+    use crate::extension::metrics::MetricsRecorder;
     use crate::infrastructure::persistence::sqlite::{
         SqliteConversationRepo, SqliteMessageRepo, SqlitePendingSendRepo,
         init_schema as sqlite_init_schema,
     };
     use crate::infrastructure::protocol::{Codec, PacketSender, ProtobufCodec};
-    use crate::kernel::CurrentUserIdStore;
-    use crate::kernel::event::{EventBus, EventReceiver, MessageEvent, SdkEvent};
-    use crate::model::message::MessageStatus;
-    use crate::model::{Conversation, IMMessage};
-    use crate::spi::metrics::MetricsRecorder;
     use flare_proto::common::{
         ErrorCode as ProtoErrorCode, ErrorDetail, SendAccepted, SendAck, SendAckDurability,
         send_ack,
@@ -2722,7 +2721,7 @@ mod tests {
             message
         };
         // 上一次运行留下的待发，入队时刻比现在晚一分钟（例如设备时钟之后被往回调了）。
-        let ahead = crate::shared::util::id::now_millis() + 60_000;
+        let ahead = crate::domain::util::id::now_millis() + 60_000;
         pending_store
             .push(PendingSendVo {
                 client_msg_id: "persisted".to_string(),
@@ -2807,11 +2806,11 @@ mod adaptive_window_tests {
 #[cfg(test)]
 mod unsent_resend_tests {
     use super::{ReliableSendQueue, ReliableSendQueueConfig};
+    use crate::domain::IMMessage;
+    use crate::events::EventBus;
+    use crate::extension::metrics::MetricsRecorder;
     use crate::infrastructure::persistence::in_memory_im_provider;
     use crate::infrastructure::protocol::{Codec, PacketSender, ProtobufCodec};
-    use crate::kernel::event::EventBus;
-    use crate::model::IMMessage;
-    use crate::spi::metrics::MetricsRecorder;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
     use tokio::sync::{Mutex, RwLock};
@@ -2887,13 +2886,13 @@ mod stall_probe_tests {
         check_timeout, dispatch_send_attempt, note_writer_full, probe_link_if_send_stalled,
         try_send_next,
     };
+    use crate::domain::IMMessage;
     use crate::domain::PendingSendVo;
+    use crate::domain::util::id;
+    use crate::events::EventBus;
+    use crate::extension::metrics::MetricsRecorder;
     use crate::infrastructure::persistence::in_memory_im_provider;
     use crate::infrastructure::protocol::{Codec, PacketSender, ProtobufCodec};
-    use crate::kernel::event::EventBus;
-    use crate::model::IMMessage;
-    use crate::shared::util::id;
-    use crate::spi::metrics::MetricsRecorder;
     use std::collections::HashMap;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};

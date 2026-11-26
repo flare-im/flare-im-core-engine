@@ -1,10 +1,10 @@
-use crate::content::decoder::decode_content_bytes;
-use crate::content::message_elem::{Elem, elem_to_message_content};
-use crate::content::rich_doc_v2::pipeline::CONTENT_SCHEMA_RICH_DOC;
-use crate::content::rich_doc_v2::validate_doc_json;
-use crate::content::url_safety::is_safe_remote_url;
-use crate::model::message::IMMessage;
-use crate::shared::error::{ErrorCode, FlareError, Result};
+use crate::domain::content::decoder::decode_content_bytes;
+use crate::domain::content::message_elem::{Elem, elem_to_message_content};
+use crate::domain::content::rich_doc_v2::pipeline::CONTENT_SCHEMA_RICH_DOC;
+use crate::domain::content::rich_doc_v2::validate_doc_json;
+use crate::domain::content::url_safety::is_safe_remote_url;
+use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::domain::message::model::IMMessage;
 use flare_proto::common::message_content::Content as ProtoContent;
 use flare_proto::common::{AudioInfo, ImageInfo, MessageContent, QuoteContent, VideoInfo};
 
@@ -233,7 +233,7 @@ fn validate_required_remote_url(field: &'static str, url: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::ContentBuilder;
+    use crate::domain::content::ContentBuilder;
     use flare_proto::common::Message;
 
     fn message() -> IMMessage {

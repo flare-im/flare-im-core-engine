@@ -35,8 +35,8 @@ use rand::RngCore;
 use sha2::Sha256;
 use x25519_dalek::{PublicKey, StaticSecret};
 
+use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::extension::{ContentCodec, ExtensionContent};
-use crate::shared::error::{ErrorCode, FlareError, Result};
 
 /// 本 codec 的命名空间与内容类型 —— 收端据此找到对应实现。
 pub const E2EE_CODEC_NAMESPACE: &str = "flare.e2ee.x25519-xchacha20poly1305";

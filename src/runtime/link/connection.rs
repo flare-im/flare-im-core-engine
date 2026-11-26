@@ -4,8 +4,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use flare_access_contract::network::NetPrint;
 
-use crate::client::endpoints::{CoreEndpoints, EndpointStore, EndpointUpdate};
-use crate::shared::error::{ErrorCode, FlareError, Result};
+use crate::api::endpoints::{CoreEndpoints, EndpointStore, EndpointUpdate};
+use crate::domain::error::{ErrorCode, FlareError, Result};
 
 use super::heartbeat_learning::HeartbeatLearning;
 
@@ -104,5 +104,5 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 pub(super) fn now_ms() -> i64 {
-    crate::shared::util::now_millis() as i64
+    crate::domain::util::now_millis() as i64
 }

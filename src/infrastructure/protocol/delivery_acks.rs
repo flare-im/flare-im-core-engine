@@ -12,7 +12,8 @@ use std::time::Duration;
 use flare_proto::common::ConversationAck;
 
 use super::PacketSender;
-use crate::shared::util::{delay, spawn_background};
+use crate::domain::util::delay;
+use crate::infrastructure::util::spawn_background;
 
 /// 攒多久发一次。
 pub(crate) const COALESCE_WINDOW: Duration = Duration::from_millis(200);

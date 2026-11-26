@@ -16,12 +16,12 @@
 
 | 概念 | 说明 | 实现位置 |
 |------|------|----------|
-| **MessageState** | Pending → Sending → Sent → Delivered → Read；及 Failed / Recalled / Deleted | `src/core/fsm/message_state.rs` |
+| **MessageState** | Pending → Sending → Sent → Delivered → Read；及 Failed / Recalled / Deleted | `src/domain/fsm/message_state.rs` |
 | **MessageStateEvent** | Enqueued / SendStarted / SendAckReceived / SendFailed / Delivered / Read / Recalled / Deleted | 同上 |
 | **MessageStateFsm::transition** | 根据当前状态 + 事件得到下一状态 | 同上 |
 | **MessageStateFsm::from_local_state** | 由持久化字段 (sending, failed, is_local) 推断展示用 MessageState | 同上 |
 | **MessageStateFsm::to_local_state_flags** | 由 MessageState 得到 (sending, failed, is_local) 写回存储 | 同上 |
-| **MessageLocalState** | sending / failed / is_local / sort_ts，对应 DB 列 | `src/model/message.rs` |
+| **MessageLocalState** | sending / failed / is_local / sort_ts，对应 DB 列 | `src/domain/message/model.rs` |
 | **IMMessage** | SDK 统一消息类型，内含 `local_state` | 同上 |
 
 ### 1.3 消息生命周期与存储调用链
@@ -92,12 +92,12 @@ SQLite 表结构（消息本地状态列）：
 
 | 职责 | 文件路径（相对 crate 根） |
 |------|----------------------------|
-| 消息 FSM 与状态映射 | `src/core/fsm/message_state.rs` |
-| 消息模型与 MessageLocalState | `src/model/message.rs` |
+| 消息 FSM 与状态映射 | `src/domain/fsm/message_state.rs` |
+| 消息模型与 MessageLocalState | `src/domain/message/model.rs` |
 | 消息存储 trait | `src/infrastructure/persistence/message_store.rs` |
 | 消息 SQLite 实现 + update_after_ack | `storage/sqlite-im/src/repos/message_repo/writer.rs` |
 | 消息表结构 | `storage/sqlite-im/src/repos/schema.rs` |
-| 可靠队列入队/ACK/失败写库 | `src/core/reliable_queue/actor.rs` |
+| 可靠队列入队/ACK/失败写库 | `src/runtime/reliable_queue/actor.rs` |
 | 领域仓储 trait（MessageReader/Writer） | `src/domain/repository/message_repository.rs` |
 
 ---
@@ -166,7 +166,7 @@ SQLite 表结构：
 | 会话存储 trait | `src/infrastructure/persistence/conversation_store.rs` |
 | 会话 SQLite 实现 + update_last_message | `storage/sqlite-im/src/repos/conversation_repo.rs` |
 | 会话表结构 | `storage/sqlite-im/src/repos/schema.rs` |
-| 会话模型 | `src/model/conversation.rs` |
+| 会话模型 | `src/domain/conversation/model.rs` |
 | 同步响应处理 + 消息落库 + 会话 last_message 更新 | `src/application/handlers/sync_handler.rs` |
 | 同步游标存储 | `src/infrastructure/persistence/db.rs` (SyncCursorStore)<br>**storage/sqlite-im/src/repos/cursor_repo.rs** (SqliteSyncCursorRepo) |
 | 领域仓储 trait（ConversationReader/Writer） | `src/domain/repository/conversation_repository.rs` |

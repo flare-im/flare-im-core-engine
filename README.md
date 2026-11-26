@@ -80,20 +80,21 @@ The business layer built on these extension points is described in the [Flare IM
 
 ## Current production modules
 
-`src/lib.rs` re-exports only the current public contract. SDK behavior is placed
-by boundary across `client`, `application`, `domain`, `core`,
-`infrastructure`, `platform`, and `extension`; the old prototype route facade
-is no longer the production contract.
+`src/lib.rs` holds the only public entry: the `client`, `content`, `model`, `spi`, `event`,
+`plugin`, `storage` and `prelude` facades re-export the current public contract. SDK
+behavior lives in seven crate-private directories (workspace standard, layout §4);
+`tests/architecture_boundary_test.rs` keeps `src/` to exactly these.
 
 | Module | Responsibility |
 | --- | --- |
-| `client/` | `IMClient` lifecycle, typed APIs, builder, login session, the cross-platform SDK entry |
-| `application/` | Use-case orchestration, message/sync/presence/capability adapters, projection updates |
-| `domain/` | Business invariants — messages, conversations, sync cursors, pending sends |
-| `core/` | Event bus, dispatcher, reliable queue, sync orchestrator |
-| `infrastructure/` | protobuf codec, packet sender, socket/http transport, in-memory stores |
-| `platform/` | Media, transport, and host-capability ports |
-| `extension/` | Capability registry, plugin UI and pages, middleware |
+| `api/` | `IMClient` lifecycle, builder, login session, config, push; message / conversation / media / view / capability facades in `api/modules/` |
+| `domain/` | Models aligned with `flare_proto`, content building and decoding, business invariants, repository ports, FSMs, error contract |
+| `application/commands/` | Write side: send, recall, conversation writes, inbound convergence, notification routing, sync apply, the sync engine and its tasks |
+| `application/queries/` | Read side: query parameters, conversation / message view assemblers, display projections |
+| `runtime/` | Engine assembly, dispatcher, link supervisor, reliable send queue, server clock |
+| `infrastructure/` | protobuf codec, packet sender, socket/http transport, in-memory stores, platform ports and adapters, IO utilities |
+| `extension/` | Capability registry, plugin UI and pages, middleware, records, encryption, metrics |
+| `events/` | Event bus, SDK event types, selectors, link status |
 
 ## Installation
 

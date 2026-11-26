@@ -1,5 +1,5 @@
+use crate::domain::IMMessage;
 use crate::domain::{MessageStore, OperationApplyResult};
-use crate::model::IMMessage;
 use flare_proto::common::{
     ContentVisibility, MessageRetentionLifecycle, MessageRetentionPolicy, MessageRetentionState,
 };
@@ -15,9 +15,10 @@ fn message() -> IMMessage {
     message
         .attributes
         .insert("contentText".into(), "private searchable text".into());
-    message.encoded_content = crate::content::ContentBuilder::text("private searchable text")
-        .build()
-        .encode();
+    message.encoded_content =
+        crate::domain::content::ContentBuilder::text("private searchable text")
+            .build()
+            .encode();
     message
 }
 
@@ -119,7 +120,7 @@ async fn memory_retention_lifecycle_hides_content_and_rejects_old_phases() {
 #[tokio::test]
 async fn sqlite_retention_and_application_partitions_survive_reopening() {
     use crate::domain::PendingSendVo;
-    use crate::shared::util::sqlite_store::open_sqlite_store_for_user;
+    use crate::infrastructure::util::sqlite_store::open_sqlite_store_for_user;
     let root = std::env::temp_dir().join(format!("flare-storage-scope-{}", uuid::Uuid::new_v4()));
     let a = open_sqlite_store_for_user(&root, "core", "a", "u")
         .await
@@ -179,8 +180,8 @@ async fn sqlite_retention_and_application_partitions_survive_reopening() {
 }
 
 async fn ordered_operations(store: &dyn MessageStore) {
-    use crate::content::ContentBuilder;
     use crate::domain::EditApplyResult;
+    use crate::domain::content::ContentBuilder;
     use flare_proto::common::ReactionAction;
     let mut m = message();
     m.server_id = "ops".into();
@@ -331,7 +332,7 @@ async fn terminal_snapshots_and_content_copies(stores: &super::StoreProvider) {
     store
         .apply_edit_event(
             "snapshot",
-            crate::content::ContentBuilder::text("new private edit")
+            crate::domain::content::ContentBuilder::text("new private edit")
                 .build()
                 .encode(),
             Some(20),
@@ -400,11 +401,11 @@ async fn terminal_snapshots_and_content_copies(stores: &super::StoreProvider) {
     store.save_one(&original).await.unwrap();
     stores
         .conversations
-        .save_one(&crate::model::Conversation {
+        .save_one(&crate::domain::Conversation {
             conversation_id: original.conversation_id.clone(),
             last_message_id: Some(original.server_id.clone()),
             last_message_preview: Some("private preview".into()),
-            last_message: Some(crate::model::MessagePreviewElem {
+            last_message: Some(crate::domain::MessagePreviewElem {
                 message_id: original.server_id.clone(),
                 sender_id: "u".into(),
                 r#type: 0,
@@ -493,7 +494,7 @@ async fn memory_terminal_snapshots_and_content_copies() {
 #[cfg(all(feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
 #[tokio::test]
 async fn sqlite_terminal_snapshots_and_content_copies_survive_reopening() {
-    use crate::shared::util::sqlite_store::open_sqlite_store_for_user;
+    use crate::infrastructure::util::sqlite_store::open_sqlite_store_for_user;
     let root =
         std::env::temp_dir().join(format!("flare-terminal-snapshots-{}", uuid::Uuid::new_v4()));
     let stores = open_sqlite_store_for_user(&root, "core", "a", "u")
@@ -517,7 +518,7 @@ async fn sqlite_terminal_snapshots_and_content_copies_survive_reopening() {
     );
     let path = crate::sqlite_test_adapter::provider::resolve_user_db_path(&root, "core", "a", "u");
     let pool = sqlx::SqlitePool::connect(
-        &crate::shared::util::sqlite_store::sqlite_database_url_from_path(&path),
+        &crate::infrastructure::util::sqlite_store::sqlite_database_url_from_path(&path),
     )
     .await
     .unwrap();
@@ -721,7 +722,7 @@ async fn canonical_ids_do_not_mutate_a_client_id_alias(store: &dyn MessageStore)
         .unwrap();
     assert_eq!(reactions[&first.server_id][0].user_ids, vec!["first-user"]);
     assert_eq!(reactions[&other.server_id][0].user_ids, vec!["other-user"]);
-    let replacement = crate::content::ContentBuilder::text("edited first")
+    let replacement = crate::domain::content::ContentBuilder::text("edited first")
         .build()
         .encode();
     store
@@ -819,7 +820,7 @@ async fn memory_snapshot_operations_and_id_namespaces() {
 #[cfg(all(feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
 #[tokio::test]
 async fn sqlite_snapshot_operations_and_id_namespaces_survive_reopening() {
-    use crate::shared::util::sqlite_store::open_sqlite_store_for_user;
+    use crate::infrastructure::util::sqlite_store::open_sqlite_store_for_user;
     let root = std::env::temp_dir().join(format!(
         "flare-operation-snapshots-{}",
         uuid::Uuid::new_v4()
@@ -955,7 +956,7 @@ async fn memory_batch_terminal_and_pending_identity() {
 #[cfg(all(feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
 #[tokio::test]
 async fn sqlite_batch_terminal_and_pending_identity_survive_restart() {
-    use crate::shared::util::sqlite_store::open_sqlite_store_for_user;
+    use crate::infrastructure::util::sqlite_store::open_sqlite_store_for_user;
     let root = std::env::temp_dir().join(format!("flare-batch-terminal-{}", uuid::Uuid::new_v4()));
     let stores = open_sqlite_store_for_user(&root, "core", "a", "u")
         .await
@@ -986,7 +987,7 @@ async fn authoritative_edit_snapshots(store: &dyn MessageStore) {
     store
         .apply_edit_event(
             "m",
-            crate::content::ContentBuilder::text("first edit")
+            crate::domain::content::ContentBuilder::text("first edit")
                 .build()
                 .encode(),
             Some(10),
@@ -1003,7 +1004,7 @@ async fn authoritative_edit_snapshots(store: &dyn MessageStore) {
         content: Some({
             use prost::Message;
             flare_proto::common::MessageContent::decode(
-                crate::content::ContentBuilder::text("latest edit")
+                crate::domain::content::ContentBuilder::text("latest edit")
                     .build()
                     .encode()
                     .as_slice(),
@@ -1034,7 +1035,7 @@ async fn memory_authoritative_edit_snapshots() {
 #[cfg(all(feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
 #[tokio::test]
 async fn sqlite_authoritative_edit_snapshots_survive_restart() {
-    use crate::shared::util::sqlite_store::open_sqlite_store_for_user;
+    use crate::infrastructure::util::sqlite_store::open_sqlite_store_for_user;
     let root = std::env::temp_dir().join(format!("flare-edit-snapshot-{}", uuid::Uuid::new_v4()));
     let stores = open_sqlite_store_for_user(&root, "core", "a", "u")
         .await
@@ -1080,10 +1081,11 @@ async fn memory_reaction_requires_the_message_conversation() {
 #[tokio::test]
 async fn sqlite_reaction_requires_the_message_conversation() {
     let root = std::env::temp_dir().join(format!("flare-reaction-scope-{}", uuid::Uuid::new_v4()));
-    let stores =
-        crate::shared::util::sqlite_store::open_sqlite_store_for_user(&root, "core", "a", "u")
-            .await
-            .unwrap();
+    let stores = crate::infrastructure::util::sqlite_store::open_sqlite_store_for_user(
+        &root, "core", "a", "u",
+    )
+    .await
+    .unwrap();
     reaction_requires_the_message_conversation(stores.messages.as_ref()).await;
     drop(stores);
     std::fs::remove_dir_all(root).unwrap();

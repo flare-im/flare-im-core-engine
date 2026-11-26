@@ -7,12 +7,12 @@ use std::collections::{BTreeSet, HashMap};
 use flare_plugin_protocol::state::{SharedState, SharedStateOrder};
 use flare_plugin_protocol::ui::PluginMessageState;
 
-use crate::model::message::{
+use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::domain::message::model::{
     PLUGIN_SHARED_ENTITY_KEY, PLUGIN_SHARED_STATE_JSON_KEY, PLUGIN_SHARED_STATE_VERSION_KEY,
     PLUGIN_STATE_BASED_ON_KEY, PLUGIN_STATE_JSON_KEY, PLUGIN_STATE_VERSION_KEY, ReactionEntry,
 };
-use crate::model::{IMMessage, MessageSearchQuery};
-use crate::shared::error::{ErrorCode, FlareError, Result};
+use crate::domain::{IMMessage, MessageSearchQuery};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditApplyResult {
@@ -161,10 +161,10 @@ pub fn merge_message_event_state(incoming: &mut IMMessage, existing: &IMMessage)
     let explicit_reactions = incoming.attributes.contains_key("reactionsJson");
     if explicit_reactions {
         incoming.reactions =
-            crate::model::message::parse_reactions_from_attributes(&incoming.attributes);
+            crate::domain::message::model::parse_reactions_from_attributes(&incoming.attributes);
     } else if incoming.reactions.is_empty() {
         incoming.reactions =
-            crate::model::message::parse_reactions_from_attributes(&existing.attributes);
+            crate::domain::message::model::parse_reactions_from_attributes(&existing.attributes);
     }
     let pairs: BTreeSet<_> = incoming
         .reactions
@@ -572,7 +572,7 @@ pub trait MessageReader: Send + Sync {
     /// 按 client_msg_id 查询；多个消息共用别名时返回 None，不能任意选择目标。
     async fn get_by_message_key(
         &self,
-        key: &crate::model::MessageKey,
+        key: &crate::domain::MessageKey,
     ) -> Result<Option<IMMessage>> {
         Ok(self
             .get_by_client_msg_id(&key.client_msg_id)
@@ -678,8 +678,8 @@ pub trait MessageReader: Send + Sync {
     async fn search(&self, keyword: &str, limit: u32) -> Result<Vec<IMMessage>>;
     /// Stores must implement the complete query contract; never silently discard filters.
     async fn search_by_query(&self, _query: &MessageSearchQuery) -> Result<Vec<IMMessage>> {
-        Err(crate::shared::error::FlareError::localized(
-            crate::shared::error::ErrorCode::OperationNotSupported,
+        Err(crate::domain::error::FlareError::localized(
+            crate::domain::error::ErrorCode::OperationNotSupported,
             "Message store does not implement full search queries",
         ))
     }

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::shared::error::Result;
+use crate::domain::error::Result;
 use async_trait::async_trait;
 use flare_core::client::builder::flare::MessageListener;
 use flare_core::client::link::DisconnectReason;
@@ -265,14 +265,14 @@ fn payload_exceeds_budget(payload: &[u8], frame_id: &str, payload_type: i32, lab
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::notification::{
+    use crate::application::commands::notification::{
         NotificationHandlerRegistry, NotificationInboundPipeline,
     };
-    use crate::application::services::{EventDeduper, MessageDeduper};
+    use crate::application::commands::{EventDeduper, MessageDeduper};
+    use crate::events::EventBus;
+    use crate::extension::metrics::MetricsRecorder;
     use crate::infrastructure::protocol::ProtobufCodec;
-    use crate::kernel::event::EventBus;
     use crate::runtime::link::ReachProfile;
-    use crate::spi::metrics::MetricsRecorder;
     use flare_core::common::protocol::{Reliability, builder, frame_with_system_command};
     use flare_proto::common::DeviceAppState;
     use tokio::sync::RwLock;
@@ -401,7 +401,7 @@ mod tests {
             },
             Reliability::AtLeastOnce,
         );
-        stamped.timestamp = crate::shared::util::now_millis() - 300_000;
+        stamped.timestamp = crate::domain::util::now_millis() - 300_000;
         handler.on_message(&stamped).await.unwrap();
         assert_eq!(
             handler.dispatcher.server_clock().offset_ms(),
@@ -432,7 +432,7 @@ mod tests {
     async fn payload_frames_sample_the_server_clock() {
         let bus = EventBus::new();
         let (handler, _rx, _epoch) = handler(&bus);
-        let device_now = crate::shared::util::now_millis();
+        let device_now = crate::domain::util::now_millis();
         let mut pong = frame_with_system_command(builder::pong(), Reliability::BestEffort);
         pong.timestamp = device_now + 3_600_000;
         handler.on_message(&pong).await.unwrap();

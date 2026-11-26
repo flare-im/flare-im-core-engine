@@ -1,16 +1,18 @@
 //! Runtime orchestration for the SDK.
 //!
 //! Runtime wires transport packets, sync orchestration, and reliable delivery
-//! actors to application use cases. Unlike the kernel, runtime may depend on
-//! application services.
+//! actors to application use cases. Runtime may depend on application services;
+//! the application layer never depends on runtime.
 
 mod dispatcher;
 mod engine;
 pub(crate) mod link;
 mod reliable_queue;
+pub mod server_clock;
 
-pub use crate::kernel::SdkState;
+pub use crate::domain::SdkState;
 pub use dispatcher::Dispatcher;
 pub use engine::SdkEngine;
 pub(crate) use engine::SdkEngineConfig;
 pub(crate) use reliable_queue::{ReliableSendQueue, ReliableSendQueueConfig};
+pub use server_clock::ServerClock;

@@ -9,8 +9,8 @@ use super::http_client_wasm as wasm_http;
 #[cfg(not(target_arch = "wasm32"))]
 use super::http_error_from_response_status;
 #[cfg(not(target_arch = "wasm32"))]
-use crate::shared::error::ErrorCode;
-use crate::shared::error::{FlareError, Result};
+use crate::domain::error::ErrorCode;
+use crate::domain::error::{FlareError, Result};
 use base64::Engine as _;
 #[cfg(not(target_arch = "wasm32"))]
 use flare_core::common::TlsConfig as CoreTlsConfig;
@@ -141,7 +141,7 @@ impl HttpRequestContext {
     pub(crate) async fn ensure_core_epoch(&self, expected: u64) -> Result<()> {
         if self.core_auth.read().await.epoch != expected {
             return Err(FlareError::localized(
-                crate::shared::error::ErrorCode::NotConnected,
+                crate::domain::error::ErrorCode::NotConnected,
                 "Core request cancelled: credential owner changed",
             ));
         }
@@ -246,7 +246,7 @@ impl HttpRequestContext {
         let tid = if tenant_id.trim().is_empty() {
             String::new()
         } else {
-            crate::shared::util::normalize_tenant_id(tenant_id.trim())
+            crate::domain::util::normalize_tenant_id(tenant_id.trim())
         };
         {
             let mut core = self.core_auth.write().await;
@@ -312,7 +312,7 @@ impl HttpRequestContext {
         let core = self.core_auth.read().await.clone();
         if expected.is_some_and(|epoch| epoch != core.epoch) {
             return Err(FlareError::localized(
-                crate::shared::error::ErrorCode::NotConnected,
+                crate::domain::error::ErrorCode::NotConnected,
                 "Core request cancelled: credential owner changed",
             ));
         }
@@ -325,7 +325,7 @@ impl HttpRequestContext {
         }
         headers.insert(
             "x-tenant-id".into(),
-            crate::shared::util::normalize_tenant_id(core.tenant),
+            crate::domain::util::normalize_tenant_id(core.tenant),
         );
         if !core.user.is_empty() {
             headers.insert("x-user-id".into(), core.user);
@@ -339,7 +339,7 @@ impl HttpRequestContext {
     pub async fn build_scoped_headers(&self, scope: Option<&str>) -> HashMap<String, String> {
         let token = self.scoped_bearer(scope).await;
         let mut tenant_id =
-            crate::shared::util::normalize_tenant_id(self.tenant_id.read().await.trim());
+            crate::domain::util::normalize_tenant_id(self.tenant_id.read().await.trim());
         let mut user_id = self.user_id.read().await.trim().to_string();
         if user_id.is_empty()
             && !token.trim().is_empty()
@@ -413,7 +413,7 @@ pub(crate) fn is_core_bearer_expired(error: &FlareError) -> bool {
 pub(crate) fn send_failure(error: reqwest::Error) -> FlareError {
     let reason = format!("http request failed: {error}");
     if error.is_connect() {
-        FlareError::localized(crate::shared::error::ErrorCode::NetworkUnreachable, reason)
+        FlareError::localized(crate::domain::error::ErrorCode::NetworkUnreachable, reason)
     } else {
         FlareError::system(reason)
     }
@@ -602,7 +602,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             error.code(),
-            Some(crate::shared::error::ErrorCode::InvalidParameter)
+            Some(crate::domain::error::ErrorCode::InvalidParameter)
         );
     }
 
@@ -741,7 +741,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             error.code(),
-            Some(crate::shared::error::ErrorCode::InvalidParameter)
+            Some(crate::domain::error::ErrorCode::InvalidParameter)
         );
         assert!(!format!("{error:?}").contains("synthetic"));
     }
@@ -766,7 +766,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             error.code(),
-            Some(crate::shared::error::ErrorCode::ServiceUnavailable)
+            Some(crate::domain::error::ErrorCode::ServiceUnavailable)
         );
         assert!(!format!("{error:?}").contains("synthetic"));
         server.await.unwrap();
@@ -783,7 +783,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             error.code(),
-            Some(crate::shared::error::ErrorCode::PermissionDenied)
+            Some(crate::domain::error::ErrorCode::PermissionDenied)
         );
         assert!(!format!("{error:?}").contains("synthetic"));
         server.await.unwrap();
@@ -799,7 +799,7 @@ mod tests {
         ] {
             let (url, server) = private_get_server(response).await;
             let error = client.get_private_bytes_full_url(&url, &std::collections::HashMap::new(), 4).await.unwrap_err();
-            assert_eq!(error.code(), Some(crate::shared::error::ErrorCode::ResourceExhausted));
+            assert_eq!(error.code(), Some(crate::domain::error::ErrorCode::ResourceExhausted));
             assert!(!format!("{error:?}").contains("synthetic"));
             server.await.unwrap();
         }
@@ -849,7 +849,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             error.code(),
-            Some(crate::shared::error::ErrorCode::OperationTimeout)
+            Some(crate::domain::error::ErrorCode::OperationTimeout)
         );
         assert!(!format!("{error:?}").contains("synthetic"));
         server.abort();
@@ -1281,7 +1281,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             error.code(),
-            Some(crate::shared::error::ErrorCode::NetworkUnreachable),
+            Some(crate::domain::error::ErrorCode::NetworkUnreachable),
             "{error}"
         );
     }
@@ -1304,7 +1304,7 @@ mod tests {
             .unwrap_err();
         assert_ne!(
             error.code(),
-            Some(crate::shared::error::ErrorCode::NetworkUnreachable),
+            Some(crate::domain::error::ErrorCode::NetworkUnreachable),
             "{error}"
         );
     }
@@ -1332,7 +1332,7 @@ mod tests {
             .expect_err("an invalid pin must not fall back to an unpinned client");
         assert_eq!(
             error.code(),
-            Some(crate::shared::error::ErrorCode::ConfigurationError)
+            Some(crate::domain::error::ErrorCode::ConfigurationError)
         );
     }
 }
@@ -1677,7 +1677,7 @@ impl HttpClient {
     fn ensure_tls_ready(&self) -> Result<()> {
         if let Some(error) = &self.tls_config_error {
             return Err(FlareError::localized(
-                crate::shared::error::ErrorCode::ConfigurationError,
+                crate::domain::error::ErrorCode::ConfigurationError,
                 error.clone(),
             ));
         }
@@ -1711,7 +1711,7 @@ impl HttpClient {
         match &cache[&key] {
             Ok(client) => Ok(client.clone()),
             Err(error) => Err(FlareError::localized(
-                crate::shared::error::ErrorCode::ConfigurationError,
+                crate::domain::error::ErrorCode::ConfigurationError,
                 error.clone(),
             )),
         }
@@ -1751,7 +1751,7 @@ impl HttpClient {
             .clone()
             .map_err(|_| {
                 FlareError::localized(
-                    crate::shared::error::ErrorCode::ConfigurationError,
+                    crate::domain::error::ErrorCode::ConfigurationError,
                     "private HTTP transport unavailable",
                 )
             })
@@ -1792,7 +1792,7 @@ impl HttpClient {
         if !explicit_headers.is_empty() {
             super::private_download::validate(url, explicit_headers, max_bytes).map_err(|_| {
                 FlareError::localized(
-                    crate::shared::error::ErrorCode::InvalidParameter,
+                    crate::domain::error::ErrorCode::InvalidParameter,
                     "invalid private upload input",
                 )
             })?;
@@ -1800,7 +1800,7 @@ impl HttpClient {
         // 带 userinfo 的地址在解析时就被拒绝。
         let target = flare_access_contract::ParsedUrl::parse(url).map_err(|_| {
             FlareError::localized(
-                crate::shared::error::ErrorCode::InvalidParameter,
+                crate::domain::error::ErrorCode::InvalidParameter,
                 "invalid private upload URL",
             )
         })?;
@@ -1813,7 +1813,7 @@ impl HttpClient {
             || content_type.chars().any(char::is_control)
         {
             return Err(FlareError::localized(
-                crate::shared::error::ErrorCode::InvalidParameter,
+                crate::domain::error::ErrorCode::InvalidParameter,
                 "invalid private upload input",
             ));
         }
@@ -1829,16 +1829,16 @@ impl HttpClient {
             let response = request.body(data.to_vec()).send().await.map_err(|error| {
                 FlareError::localized(
                     if error.is_timeout() {
-                        crate::shared::error::ErrorCode::OperationTimeout
+                        crate::domain::error::ErrorCode::OperationTimeout
                     } else {
-                        crate::shared::error::ErrorCode::ServiceUnavailable
+                        crate::domain::error::ErrorCode::ServiceUnavailable
                     },
                     "private upload transport failed",
                 )
             })?;
             if !response.status().is_success() {
                 return Err(FlareError::localized(
-                    crate::shared::error::ErrorCode::ServiceUnavailable,
+                    crate::domain::error::ErrorCode::ServiceUnavailable,
                     "private upload rejected",
                 ));
             }
@@ -1978,7 +1978,7 @@ impl HttpClient {
         core_epoch: Option<u64>,
     ) -> Result<T> {
         self.ensure_request_scope(core_epoch).await?;
-        crate::shared::util::json::from_slice(bytes)
+        crate::domain::util::json::from_slice(bytes)
             .map_err(|error| FlareError::system(format!("parse http json failed: {error}")))
     }
 
@@ -1999,7 +1999,7 @@ impl HttpClient {
             })
         {
             return Err(FlareError::localized(
-                crate::shared::error::ErrorCode::InvalidParameter,
+                crate::domain::error::ErrorCode::InvalidParameter,
                 "request headers cannot override the credential owner",
             ));
         }
@@ -2853,7 +2853,7 @@ impl HttpClient {
                         params.get("machineReason").map(String::as_str),
                     )
                 }
-                _ if error.code() == Some(crate::shared::error::ErrorCode::NetworkUnreachable) => {
+                _ if error.code() == Some(crate::domain::error::ErrorCode::NetworkUnreachable) => {
                     Some(HttpFailure::ConnectPhase)
                 }
                 _ => Some(HttpFailure::Uncertain),
@@ -2880,10 +2880,10 @@ impl HttpClient {
                 }
                 HttpRetry::AfterOverload { delay_ms } => {
                     pinned = resolved.revision;
-                    crate::shared::util::delay(std::time::Duration::from_millis(delay_ms)).await;
+                    crate::domain::util::delay(std::time::Duration::from_millis(delay_ms)).await;
                 }
                 HttpRetry::AfterBackoff { delay_ms } => {
-                    crate::shared::util::delay(std::time::Duration::from_millis(delay_ms)).await;
+                    crate::domain::util::delay(std::time::Duration::from_millis(delay_ms)).await;
                 }
                 HttpRetry::Uncertain => return Err(network_uncertain(method, &resolved.url)),
                 HttpRetry::GiveUp => return Err(error),
@@ -3097,10 +3097,10 @@ impl HttpClient {
                 }
                 HttpRetry::AfterOverload { delay_ms } => {
                     pinned = resolved.revision;
-                    crate::shared::util::delay(Duration::from_millis(delay_ms)).await;
+                    crate::domain::util::delay(Duration::from_millis(delay_ms)).await;
                 }
                 HttpRetry::AfterBackoff { delay_ms } => {
-                    crate::shared::util::delay(Duration::from_millis(delay_ms)).await;
+                    crate::domain::util::delay(Duration::from_millis(delay_ms)).await;
                 }
                 HttpRetry::Uncertain => {
                     return Err(network_uncertain(method.as_str(), &resolved.url));

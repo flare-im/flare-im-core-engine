@@ -25,13 +25,14 @@ use flare_core::common::config_types::TransportProtocol;
 use rand::Rng;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::client::{CoreEndpoints, EndpointUpdate};
-use crate::kernel::SdkState;
-use crate::kernel::event::{ConnectionEvent, EventBus, SdkEvent};
-use crate::shared::error::{ErrorCode, FlareError, Result};
-use crate::shared::util::{
-    BackgroundTask, delay, spawn_background, spawn_background_task, timeout,
-};
+use crate::api::{CoreEndpoints, EndpointUpdate};
+use crate::domain::SdkState;
+use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::domain::util::delay;
+use crate::domain::util::timeout;
+use crate::events::{ConnectionEvent, EventBus, SdkEvent};
+use crate::infrastructure::util::BackgroundTask;
+use crate::infrastructure::util::{spawn_background, spawn_background_task};
 
 use super::connection::{ConnectionRuntime, ProtocolMode, now_ms};
 use super::driver::{
@@ -300,7 +301,7 @@ impl LinkHandle {
 
     /// 开始（或继续）会话的链路。答复在两种时候到来：
     /// - `Ok`：已上线（收到 CONNECT_ACK），或首轮没连上但链路保留会话、自己按退避重试（没网、所有接入点
-    ///   都连不上、服务端限流、接入清单或令牌暂时拿不到——即 [`crate::shared::error::link_keeps_session`]
+    ///   都连不上、服务端限流、接入清单或令牌暂时拿不到——即 [`crate::domain::error::link_keeps_session`]
     ///   那些）。在不在线只由 `connection://status` 表达。
     /// - `Err`：链路无法继续（鉴权失败且续期没换到、需要升级、配置错误、被踢、会话被停）。
     pub async fn start(&self, user_id: &str, tokens: Arc<dyn LinkTokenSource>) -> Result<()> {
@@ -555,7 +556,7 @@ fn action_error(reason: ActionRequiredReason) -> FlareError {
         ),
         ActionRequiredReason::TenantUnavailable => (
             ErrorCode::PermissionDenied,
-            crate::shared::error::TENANT_UNAVAILABLE,
+            crate::domain::error::TENANT_UNAVAILABLE,
         ),
     };
     FlareError::localized(code, message)
@@ -1328,7 +1329,7 @@ impl Supervisor {
         // 链路保留会话、按退避重试：首轮的失败不报给登录（它会自己恢复），只记日志与状态。
         tracing::info!(error = %last_error, "connect round failed; the link keeps the session and retries");
         debug_assert!(
-            crate::shared::error::link_keeps_session(&last_error),
+            crate::domain::error::link_keeps_session(&last_error),
             "a failure the link retries must be in the recoverable set: {last_error}"
         );
         self.answer_start(Ok(()));
@@ -1796,7 +1797,7 @@ fn connect_error(failure: &ConnectFailure) -> FlareError {
         .filter(|rejection| rejection.is_overloaded())
         .and_then(|rejection| rejection.retry_after_ms)
     {
-        Some(retry_after_ms) => crate::shared::error::retrying_after(error, retry_after_ms),
+        Some(retry_after_ms) => crate::domain::error::retrying_after(error, retry_after_ms),
         None => error,
     }
 }

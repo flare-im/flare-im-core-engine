@@ -307,7 +307,9 @@ impl HeartbeatLearning {
             let Ok(bytes) = serde_json::to_vec(&file) else {
                 return;
             };
-            if let Err(error) = crate::shared::util::atomic_file::write_atomic(&path, &bytes) {
+            if let Err(error) =
+                crate::infrastructure::util::atomic_file::write_atomic(&path, &bytes)
+            {
                 tracing::debug!(%error, "saving the heartbeat learning table failed");
             }
         }

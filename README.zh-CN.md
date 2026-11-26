@@ -73,17 +73,20 @@ Flare IM SDK、插件宿主、商业 runtime 与应用都在 Engine 之外，不
 
 ## 当前生产模块
 
-`src/lib.rs` 只 re-export 当前 public contract。SDK 行为按边界放在 `client`、`application`、`domain`、`core`、`infrastructure`、`platform` 和 `extension` 中；旧 prototype route facade 不再是生产合同。
+`src/lib.rs` 是唯一对外入口：`client`、`content`、`model`、`spi`、`event`、`plugin`、`storage`、`prelude` 门面
+re-export 当前 public contract。SDK 行为放在七个 crate 内部目录（工作区规范 layout §4），`tests/architecture_boundary_test.rs`
+保证 `src/` 只有这七个。
 
 | 模块 | 职责 |
 | --- | --- |
-| `client/` | `IMClient` lifecycle、typed APIs、builder、登录会话、跨端 SDK 入口 |
-| `application/` | 用例编排、message/sync/presence/capability adapter、projection 更新 |
-| `domain/` | 消息、会话、同步游标、pending send 等业务不变量 |
-| `core/` | 事件总线、dispatcher、可靠队列、sync orchestrator |
-| `infrastructure/` | protobuf codec、packet sender、socket/http transport、内存仓储 |
-| `platform/` | media、transport、宿主能力端口 |
-| `extension/` | capability registry、插件 UI 与页面、middleware |
+| `api/` | `IMClient` lifecycle、builder、登录会话、配置、推送；消息 / 会话 / 媒体 / 视图 / capability facade 在 `api/modules/` |
+| `domain/` | 与 `flare_proto` 对齐的模型、内容构建与解码、业务不变量、仓储端口、状态机、错误契约 |
+| `application/commands/` | 写侧：发送、撤回、会话写操作、入站收敛、通知路由、同步应用、同步引擎及其任务 |
+| `application/queries/` | 读侧：查询参数、会话 / 消息 view assembler、展示投影 |
+| `runtime/` | 引擎组装、dispatcher、链路 supervisor、可靠发送队列、服务端时钟 |
+| `infrastructure/` | protobuf codec、packet sender、socket/http transport、内存仓储、平台端口与适配、IO 工具 |
+| `extension/` | capability registry、插件 UI 与页面、middleware、records、加密、metrics |
+| `events/` | 事件总线、SDK 事件类型、selector、链路状态 |
 
 ## 安装
 

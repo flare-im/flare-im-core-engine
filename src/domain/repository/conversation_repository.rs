@@ -3,8 +3,8 @@ use async_trait::async_trait;
 use std::collections::HashMap;
 
 use crate::domain::display_name::ParticipantDisplaySnapshot;
-use crate::model::{Conversation, ConversationListQuery};
-use crate::shared::error::Result;
+use crate::domain::error::Result;
+use crate::domain::{Conversation, ConversationListQuery};
 
 /// `(conversation_id, user_id)`.
 pub type MemberKey = (String, String);

@@ -6,12 +6,11 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use tokio::sync::RwLock;
 
+use crate::domain::error::Result;
+use crate::domain::{Conversation, IMMessage};
 use crate::domain::{
     ConversationReader, ConversationWriter, MessageReader, MessageStore, MessageWriter,
 };
-use crate::model::Conversation;
-use crate::model::IMMessage;
-use crate::shared::error::Result;
 
 pub struct EmptyMessageStore;
 
@@ -36,7 +35,7 @@ impl MessageReader for EmptyMessageStore {
 
     async fn search_by_query(
         &self,
-        _query: &crate::model::MessageSearchQuery,
+        _query: &crate::domain::MessageSearchQuery,
     ) -> Result<Vec<IMMessage>> {
         Ok(Vec::new())
     }
@@ -109,8 +108,8 @@ impl ConversationReader for EmptyConversationStore {
 impl ConversationWriter for EmptyConversationStore {
     async fn commit_message_projection(
         &self,
-        _expected: &crate::model::Conversation,
-        _projected: &crate::model::Conversation,
+        _expected: &crate::domain::Conversation,
+        _projected: &crate::domain::Conversation,
     ) -> Result<bool> {
         Ok(true)
     }

@@ -1,5 +1,4 @@
-use crate::domain::PendingSendVo;
-use crate::model::IMMessage;
+use crate::domain::{IMMessage, PendingSendVo};
 use crate::{ErrorCode, FlareError, Result};
 use flare_proto::common::{MessageRetentionPolicy, MessageRetentionState};
 use prost::Message;
@@ -97,7 +96,7 @@ mod tests {
         message.server_id = "m".into();
         message.client_msg_id = "local".into();
         message.conversation_id = "c".into();
-        message.encoded_content = crate::content::ContentBuilder::text("raw content")
+        message.encoded_content = crate::domain::content::ContentBuilder::text("raw content")
             .build()
             .encode();
         message.retention_policy = Some(MessageRetentionPolicy::default());

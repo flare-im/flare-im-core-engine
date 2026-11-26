@@ -390,7 +390,7 @@ impl Dispatcher {
         if let Some(newest_created_at) = messages.iter().map(|m| m.created_at).max()
             && newest_created_at > 0
         {
-            let lag_ms = crate::shared::util::time::now_millis().saturating_sub(newest_created_at);
+            let lag_ms = crate::domain::util::time::now_millis().saturating_sub(newest_created_at);
             if lag_ms > SLOW_DELIVERY_LOG_THRESHOLD_MS {
                 warn!(
                     lag_ms,
@@ -677,7 +677,7 @@ impl Dispatcher {
                             && read.user_id == current_user_id
                             && read.read_seq > 0
                             && let Err(error) =
-                                crate::application::usecases::SyncApplyUseCase::apply_remote_read(
+                                crate::application::commands::SyncApplyUseCase::apply_remote_read(
                                     stores,
                                     &current_user_id,
                                     conversation_id,
@@ -998,7 +998,7 @@ impl Dispatcher {
                     }
                 }
                 EventPayload::PluginState(plugin_state) => {
-                    use crate::application::services::{
+                    use crate::application::commands::{
                         PluginSharedStateOutcome, apply_plugin_shared_state,
                     };
                     let Some(ref stores) = self.stores else {

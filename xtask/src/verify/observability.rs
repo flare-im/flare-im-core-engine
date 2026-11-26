@@ -21,7 +21,7 @@ pub(crate) fn verify_observability_gate(root: &Path) -> Result<()> {
 
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/spi/metrics.rs"),
+        &sdk_root.join("src/extension/metrics.rs"),
         "metrics SPI",
         &[
             "pub trait MetricsSink",
@@ -34,7 +34,7 @@ pub(crate) fn verify_observability_gate(root: &Path) -> Result<()> {
 
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/client/im_client.rs"),
+        &sdk_root.join("src/api/im_client.rs"),
         "runtime health API",
         &[
             "pub async fn runtime_health_snapshot",

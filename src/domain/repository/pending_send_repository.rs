@@ -1,5 +1,5 @@
 use crate::domain::PendingSendVo;
-use crate::shared::error::Result;
+use crate::domain::error::Result;
 use async_trait::async_trait;
 
 /// 待发送队列查询（只读）
@@ -49,7 +49,7 @@ pub trait PendingSendWriter: Send + Sync {
 }
 
 impl PendingSendVo {
-    pub fn validate_message(&self, message: &crate::model::IMMessage) -> Result<()> {
+    pub fn validate_message(&self, message: &crate::domain::IMMessage) -> Result<()> {
         if self.client_msg_id.trim().is_empty()
             || self.conversation_id.trim().is_empty()
             || self.client_msg_id != message.client_msg_id
@@ -58,8 +58,8 @@ impl PendingSendVo {
             || self.conversation_id != self.message.conversation_id
             || self.message.sender_id != message.sender_id
         {
-            return Err(crate::shared::error::FlareError::localized(
-                crate::shared::error::ErrorCode::InvalidParameter,
+            return Err(crate::domain::error::FlareError::localized(
+                crate::domain::error::ErrorCode::InvalidParameter,
                 "outbox and message identity differ",
             ));
         }
@@ -76,10 +76,10 @@ pub trait OutgoingSendStore: Send + Sync {
 
     async fn enqueue_send(
         &self,
-        message: &crate::model::IMMessage,
+        message: &crate::domain::IMMessage,
         entry: &PendingSendVo,
     ) -> Result<()>;
     /// Complete a successful durable ACK, or store a terminal local failure.
     /// Returns false when an already confirmed row supersedes this outcome.
-    async fn complete_send(&self, message: &crate::model::IMMessage) -> Result<bool>;
+    async fn complete_send(&self, message: &crate::domain::IMMessage) -> Result<bool>;
 }

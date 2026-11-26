@@ -97,7 +97,7 @@ pub fn classify_loss(reason: &DisconnectReason) -> LinkLoss {
             reason,
             ends_session: true,
         } => LinkLoss::SessionEnded(
-            if reason.trim() == crate::shared::error::TENANT_UNAVAILABLE {
+            if reason.trim() == crate::domain::error::TENANT_UNAVAILABLE {
                 ActionRequiredReason::TenantUnavailable
             } else {
                 ActionRequiredReason::Kicked

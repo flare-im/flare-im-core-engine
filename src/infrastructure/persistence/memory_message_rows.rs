@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::model::IMMessage;
+use crate::domain::IMMessage;
 
 /// The IndexedDB adapter uses these in-memory indexes for its hydrated account.
 /// Rows and indexes share the same store lock, including ACK and alias rewrites.

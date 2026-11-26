@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::IDEMPOTENCY_KEY_HEADER;
+use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::runtime::link::ConnectionRuntime;
-use crate::shared::error::{ErrorCode, FlareError, Result};
 
 /// 502/503/504 后重试前的退避。
 pub const BAD_GATEWAY_BACKOFF_MS: u64 = 500;
@@ -139,7 +139,7 @@ pub(crate) fn overloaded_error(error: FlareError, retry_after_ms: Option<u64>) -
         other => other,
     };
     match retry_after_ms {
-        Some(retry_after_ms) => crate::shared::error::retrying_after(error, retry_after_ms),
+        Some(retry_after_ms) => crate::domain::error::retrying_after(error, retry_after_ms),
         None => error,
     }
 }
@@ -439,7 +439,7 @@ mod tests {
             Some(30_000),
         );
         assert_eq!(error.code(), Some(ErrorCode::Overloaded));
-        assert_eq!(crate::shared::error::retry_after_ms(&error), Some(30_000));
+        assert_eq!(crate::domain::error::retry_after_ms(&error), Some(30_000));
         let params = error.as_localized().and_then(|error| error.params).unwrap();
         assert_eq!(params.get("httpStatus").map(String::as_str), Some("429"));
         assert_eq!(
@@ -450,7 +450,7 @@ mod tests {
             crate::infrastructure::transport::http::http_error_from_response_status(429, ""),
             None,
         );
-        assert_eq!(crate::shared::error::retry_after_ms(&without_wait), None);
+        assert_eq!(crate::domain::error::retry_after_ms(&without_wait), None);
     }
 
     #[test]
@@ -463,7 +463,7 @@ mod tests {
         assert!(!has_idempotency_key(&headers));
         headers.insert(
             "idempotency-key".to_owned(),
-            crate::spi::new_idempotency_key(),
+            crate::infrastructure::transport::http::new_idempotency_key(),
         );
         assert!(has_idempotency_key(&headers));
 

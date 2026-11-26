@@ -2,6 +2,7 @@ pub mod id;
 mod identity;
 mod local_clear;
 mod message_projection;
+pub mod model;
 mod models;
 mod read;
 mod read_position;

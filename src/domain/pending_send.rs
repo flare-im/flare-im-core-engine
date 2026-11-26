@@ -1,4 +1,4 @@
-use crate::model::IMMessage;
+use crate::domain::IMMessage;
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct PendingSendVo {

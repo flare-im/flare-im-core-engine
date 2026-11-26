@@ -10,11 +10,11 @@ use flare_core::common::{HeartbeatAppState, HeartbeatConfig};
 use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
 
-use crate::client::config::SdkConfig;
+use crate::api::config::SdkConfig;
+use crate::domain::error::Result;
+use crate::domain::util::timeout;
 use crate::infrastructure::protocol::{Codec, PacketSender, ProtobufCodec};
 use crate::runtime::link::{DeviceLinkState, OpenRequest};
-use crate::shared::error::Result;
-use crate::shared::util::timeout;
 
 #[cfg(not(target_arch = "wasm32"))]
 fn native_device_platform(target_os: &str, target_env: &str) -> DevicePlatform {
@@ -147,7 +147,7 @@ impl SocketLinkProbe {
 impl LinkProbe for SocketLinkProbe {
     fn request_probe(&self) {
         let probe = self.clone();
-        let _ = crate::shared::util::spawn_background_task(async move {
+        let _ = crate::infrastructure::util::spawn_background_task(async move {
             if probe.probe_now().await {
                 info!("link probe requested: waiting for PONG on the current connection");
             }
@@ -505,7 +505,7 @@ mod tests {
     #[test]
     fn sdk_device_info_carries_the_configured_app_version() {
         let config = SdkConfig::builder()
-            .app(crate::client::config::SdkAppConfig {
+            .app(crate::api::config::SdkAppConfig {
                 version: Some("3.2.1".into()),
                 build: Some(30201),
                 distribution: Some("appstore".into()),

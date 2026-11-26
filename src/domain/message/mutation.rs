@@ -1,6 +1,6 @@
+use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::domain::message::model::{MarkType, ReactionAction};
 use crate::domain::{MessageActor, MessageTransportAction, ResolvedMessage};
-use crate::model::message::{MarkType, ReactionAction};
-use crate::shared::error::{ErrorCode, FlareError, Result};
 
 pub(crate) const DELETE_TYPE_SOFT: i32 = 1;
 pub(crate) const DELETE_SCOPE_USER_PRIVATE: i32 = 1;
@@ -255,9 +255,9 @@ impl MessageMutationService {
 #[cfg(test)]
 mod tests {
     use super::{MessageLocalUpdate, MessageMutationService};
+    use crate::domain::IMMessage;
+    use crate::domain::message::model::{MarkType, ReactionAction};
     use crate::domain::{MessageActor, MessageTransportAction, ResolvedMessage};
-    use crate::model::IMMessage;
-    use crate::model::message::{MarkType, ReactionAction};
     use flare_proto::common::Message;
 
     fn resolved_message(sender_id: &str) -> ResolvedMessage {

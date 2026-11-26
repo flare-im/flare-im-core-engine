@@ -2,7 +2,7 @@
 
 use async_trait::async_trait;
 
-use crate::shared::error::Result;
+use crate::domain::error::Result;
 
 #[async_trait]
 pub trait UserFileDownloadStore: Send + Sync {

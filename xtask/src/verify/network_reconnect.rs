@@ -24,7 +24,7 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
     // tells the supervisor.
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/client/im_client/session_lifecycle.rs"),
+        &sdk_root.join("src/api/im_client/session_lifecycle.rs"),
         "network change runtime",
         &[
             "pub async fn notify_network_change",
@@ -80,7 +80,9 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
 
     require_contains_all(
         &mut errors,
-        &root.join("packages/flare-core-flutter-sdk/lib/src/adapter/codec/wire_codec.dart"),
+        &root.join(
+            "packages/flare-core-flutter-sdk/lib/src/generated/adapter/codec/wire_codec.dart",
+        ),
         "Flutter network change codec",
         &[
             "Map<String, Object?> networkChangeRequestToMap(NetworkChangeRequest request)",
@@ -91,7 +93,7 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
     require_contains_all(
         &mut errors,
         &root.join(
-            "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/Adapter/Codec/WireCodec.swift",
+            "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Adapter/Codec/WireCodec.swift",
         ),
         "Apple network change codec",
         &[
@@ -111,7 +113,7 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
     require_contains_all(
         &mut errors,
         &root.join(
-            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/adapter/codec/WireCodec.kt",
+            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/codec/WireCodec.kt",
         ),
         "Android network change codec",
         &[
@@ -123,7 +125,7 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
     require_contains_all(
         &mut errors,
         &root.join(
-            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/adapter/module/DefaultConnectionApi.kt",
+            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/module/DefaultConnectionApi.kt",
         ),
         "Android network change adapter",
         &["override suspend fun notifyNetworkChange(request: NetworkChangeRequest): Unit"],
@@ -131,7 +133,7 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
     require_contains_all(
         &mut errors,
         &root
-            .join("packages/flare-core-harmony-arkts-sdk/src/main/ets/adapter/codec/WireCodec.ets"),
+            .join("packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/adapter/codec/WireCodec.ets"),
         "ArkTS network change codec",
         &[
             "export function networkChangeRequestToMap(request: NetworkChangeRequest)",
@@ -142,14 +144,16 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
     require_contains_all(
         &mut errors,
         &root.join(
-            "packages/flare-core-harmony-arkts-sdk/src/main/ets/adapter/module/DefaultConnectionApi.ets",
+            "packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/adapter/module/DefaultConnectionApi.ets",
         ),
         "ArkTS network change adapter",
         &["async notifyNetworkChange(request: NetworkChangeRequest): Promise<void>"],
     );
     require_contains_all(
         &mut errors,
-        &root.join("packages/flare-core-harmony-cangjie-sdk/src/adapter/codec/WireCodec.cj"),
+        &root.join(
+            "packages/flare-core-harmony-cangjie-sdk/src/generated/adapter/codec/WireCodec.cj",
+        ),
         "Cangjie network change codec",
         &[
             "public func networkInterfaceKindWireValue(value: NetworkInterfaceKind): String",
@@ -160,7 +164,7 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
     require_contains_all(
         &mut errors,
         &root.join(
-            "packages/flare-core-harmony-cangjie-sdk/src/adapter/module/DefaultConnectionApi.cj",
+            "packages/flare-core-harmony-cangjie-sdk/src/generated/adapter/module/DefaultConnectionApi.cj",
         ),
         "Cangjie network change adapter",
         &["public func notifyNetworkChange(request: NetworkChangeRequest): Unit"],
@@ -181,7 +185,7 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
 
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/client/im_client/tests.rs"),
+        &sdk_root.join("src/api/im_client/tests.rs"),
         "network change regression test",
         &["network_change_without_session_only_updates_the_fingerprint"],
     );

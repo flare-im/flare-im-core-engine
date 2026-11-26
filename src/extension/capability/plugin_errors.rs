@@ -16,7 +16,7 @@
 //! it is a plain rejection whose `machineReason` becomes `PLUGIN_REJECTED`, so
 //! a plugin cannot make a client say the card was rolled back or drop its
 //! catalog; under any other status it is not interpreted at all.
-use crate::shared::error::{ErrorCode, FlareError};
+use crate::domain::error::{ErrorCode, FlareError};
 
 /// Localized keys of plugin failures, by machine reason and the HTTP status
 /// Core answers it with. Apps translate the keys; the list is part of the

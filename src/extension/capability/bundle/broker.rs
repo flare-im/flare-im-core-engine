@@ -26,7 +26,7 @@ use flare_plugin_protocol::bridge::{
 };
 use serde_json::{Value, json};
 
-use crate::shared::error::{ErrorCode, FlareError};
+use crate::domain::error::{ErrorCode, FlareError};
 
 /// Live bundle pages: one in front and one suspended (design 8.8); opening a
 /// third ends the oldest.

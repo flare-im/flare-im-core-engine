@@ -1,5 +1,5 @@
+use crate::domain::error::{FlareError, Result};
 use crate::infrastructure::protocol::DownlinkPayload;
-use crate::shared::error::{FlareError, Result};
 use flare_core::common::protocol::flare::core::commands::payload_command::Type as PayloadType;
 use flare_proto::common::data_packet::Payload as DataPacketPayload;
 use flare_proto::common::{CustomData, DataPacket, Event, EventEnvelope, MessagePush, SyncRes};

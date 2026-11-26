@@ -11,6 +11,9 @@ use super::empty_stores::MemorySyncCursorStore;
 use super::memory::{MemoryPendingSendStore, MemoryUserProfileStore};
 #[path = "memory_message_rows.rs"]
 mod memory_message_rows;
+use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::domain::message::model::ReactionEntry;
+use crate::domain::{Conversation, IMMessage};
 use crate::domain::{
     ConversationReader, ConversationWriter, EditApplyResult, MessageReader, MessageStore,
     MessageWriter, OperationApplyResult, RetentionEventKind, advance_message_event,
@@ -19,11 +22,7 @@ use crate::domain::{
     message_attribute_seq, retention_hides_content, validate_plugin_shared_state,
     write_message_mark, write_plugin_message_state, write_plugin_shared_state,
 };
-use crate::model::Conversation;
-use crate::model::IMMessage;
-use crate::model::message::ReactionEntry;
-use crate::model::{decode_content_bytes, decoded_content_to_elem};
-use crate::shared::error::{ErrorCode, FlareError, Result};
+use crate::domain::{decode_content_bytes, decoded_content_to_elem};
 use flare_plugin_protocol::state::{SharedState, SharedStateOrder};
 use flare_plugin_protocol::ui::PluginMessageState;
 use flare_proto::common::{MessageRetentionPolicy, MessageRetentionState, MessageStatus};
@@ -241,7 +240,7 @@ impl MessageReader for MemoryMessageStore {
 
     async fn get_by_message_key(
         &self,
-        key: &crate::model::MessageKey,
+        key: &crate::domain::MessageKey,
     ) -> Result<Option<IMMessage>> {
         let data = self.data.read().await;
         let mut matches = data
@@ -343,7 +342,7 @@ impl MessageReader for MemoryMessageStore {
     }
 
     async fn search(&self, keyword: &str, limit: u32) -> Result<Vec<IMMessage>> {
-        self.search_by_query(&crate::model::MessageSearchQuery::text(keyword, limit))
+        self.search_by_query(&crate::domain::MessageSearchQuery::text(keyword, limit))
             .await
     }
 
@@ -353,7 +352,7 @@ impl MessageReader for MemoryMessageStore {
         keyword: &str,
         limit: u32,
     ) -> Result<Vec<IMMessage>> {
-        self.search_by_query(&crate::model::MessageSearchQuery::in_conversation(
+        self.search_by_query(&crate::domain::MessageSearchQuery::in_conversation(
             conversation_id,
             keyword,
             limit,
@@ -363,7 +362,7 @@ impl MessageReader for MemoryMessageStore {
 
     async fn search_by_query(
         &self,
-        query: &crate::model::MessageSearchQuery,
+        query: &crate::domain::MessageSearchQuery,
     ) -> Result<Vec<IMMessage>> {
         self.search_with_history_floors(query, &HashMap::new())
             .await
@@ -374,7 +373,7 @@ impl MemoryMessageStore {
     /// Search with visibility enforced before applying the requested limit.
     pub async fn search_visible(
         &self,
-        query: &crate::model::MessageSearchQuery,
+        query: &crate::domain::MessageSearchQuery,
         conversations: &dyn ConversationReader,
     ) -> Result<Vec<IMMessage>> {
         let scope = query
@@ -398,7 +397,7 @@ impl MemoryMessageStore {
 
     async fn search_with_history_floors(
         &self,
-        query: &crate::model::MessageSearchQuery,
+        query: &crate::domain::MessageSearchQuery,
         floors: &HashMap<String, u64>,
     ) -> Result<Vec<IMMessage>> {
         use super::search::{
@@ -1199,7 +1198,7 @@ impl ConversationWriter for MemoryConversationStore {
         let mut data = self.data.write().await;
         if let Some(conv) = data.get(conversation_id) {
             let mut updated = conv.clone();
-            crate::model::set_notify_all(&mut updated, enabled);
+            crate::domain::set_notify_all(&mut updated, enabled);
             data.insert(conversation_id.to_string(), updated);
         }
         Ok(())
@@ -1630,12 +1629,12 @@ pub fn in_memory_im_provider() -> StoreProvider {
 #[cfg(test)]
 mod tests {
     use super::{MemoryConversationStore, MemoryMessageStore};
+    use crate::domain::error::ErrorCode;
+    use crate::domain::{Conversation, IMMessage};
     use crate::domain::{
         ConversationReader, ConversationWriter, MessageReader, MessageStore, MessageWriter,
         OperationApplyResult,
     };
-    use crate::model::{Conversation, IMMessage};
-    use crate::shared::error::ErrorCode;
     use flare_proto::common::{MessageRetentionPolicy, MessageRetentionState, MessageStatus};
 
     fn local_message(server_id: &str, client_msg_id: &str) -> IMMessage {
@@ -1804,7 +1803,7 @@ mod tests {
 
     #[tokio::test]
     async fn search_filters_types_before_limit_and_honors_global_keyword() {
-        use crate::model::{MessageSearchKind as Kind, MessageSearchQuery, MessageType};
+        use crate::domain::{MessageSearchKind as Kind, MessageSearchQuery, MessageType};
         let store = MemoryMessageStore::new();
         let mut rows = Vec::new();
         for (index, kind) in [
@@ -1824,8 +1823,8 @@ mod tests {
             m.message_type = kind as i32;
             m.created_at = 1000 - index as u64;
             m.conversation_seq = 1000 - index as u64;
-            m.content = Some(crate::model::Elem::Text(
-                crate::content::message_elem::TextElem {
+            m.content = Some(crate::domain::Elem::Text(
+                crate::domain::content::message_elem::TextElem {
                     text: "needle 11".into(),
                     mentions: vec![],
                 },
@@ -2364,7 +2363,7 @@ mod tests {
     #[tokio::test]
     async fn plugin_message_state_is_monotonic_and_survives_ack_and_sync() {
         let state = |version: u64, status: &str| {
-            crate::shared::util::json::from_value::<flare_plugin_protocol::ui::PluginMessageState>(
+            crate::domain::util::json::from_value::<flare_plugin_protocol::ui::PluginMessageState>(
                 serde_json::json!({"version": version, "values": {"status": status}}),
             )
             .unwrap()

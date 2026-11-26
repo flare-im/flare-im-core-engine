@@ -21,7 +21,7 @@ use sha2::{Digest, Sha256};
 pub struct BundleSlot {
     pub sessions: broker::BundleSessions,
     /// Forwards shared entity state to open pages while any is open.
-    pub(crate) entity_watch: std::sync::Mutex<Option<crate::kernel::event::Subscription>>,
+    pub(crate) entity_watch: std::sync::Mutex<Option<crate::events::Subscription>>,
     #[cfg(not(target_arch = "wasm32"))]
     delivery: std::sync::OnceLock<std::sync::Arc<dyn provider::BundleDelivery>>,
 }

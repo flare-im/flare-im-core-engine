@@ -4,7 +4,7 @@
 use flare_proto::common::CapabilityPacket;
 use serde_json::Value;
 
-use crate::kernel::event::PluginRealtime;
+use crate::events::PluginRealtime;
 
 const ATTR_CONVERSATION_ID: &str = "conversation_id";
 const ATTR_DELIVERY_ID: &str = "delivery_id";
@@ -184,15 +184,15 @@ mod dispatch_tests {
     use tokio::sync::RwLock;
 
     use super::super::Dispatcher;
-    use crate::application::notification::{
+    use crate::application::commands::notification::{
         NotificationHandlerRegistry, NotificationInboundPipeline,
     };
-    use crate::application::services::{EventDeduper, MessageDeduper};
+    use crate::application::commands::{EventDeduper, MessageDeduper};
+    use crate::domain::TenantNoticePort;
+    use crate::domain::util::now_millis;
+    use crate::events::{EventBus, PluginEvent, SdkEvent};
+    use crate::extension::metrics::MetricsRecorder;
     use crate::infrastructure::protocol::DownlinkPayload;
-    use crate::kernel::TenantNoticePort;
-    use crate::kernel::event::{EventBus, PluginEvent, SdkEvent};
-    use crate::shared::util::now_millis;
-    use crate::spi::metrics::MetricsRecorder;
 
     #[derive(Default)]
     struct Notices(Mutex<Vec<TenantNotice>>);
@@ -349,7 +349,7 @@ mod dispatch_tests {
             let bus = EventBus::new();
             let mut events = bus.subscribe();
             let clock =
-                crate::kernel::server_clock::test_support::clock_with_device_ahead_by(ahead_ms);
+                crate::runtime::server_clock::test_support::clock_with_device_ahead_by(ahead_ms);
             let dispatcher =
                 dispatcher(&bus, Arc::new(Notices::default())).with_server_clock(clock.clone());
             let server_now = clock.now_millis();

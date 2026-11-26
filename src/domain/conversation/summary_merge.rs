@@ -3,8 +3,8 @@
 //! 服务端会话摘要是远端投影，不允许回滚 SDK 本地已经确认的读位、最新消息、
 //! 本地设置和单聊身份修复结果。所有 store 在保存摘要前都应走这里。
 
-use crate::model::conversation::ConversationType;
-use crate::model::{Conversation, EXT_SETTINGS_DIRTY, EXT_USER_SETTINGS_VERSION};
+use crate::domain::conversation::model::ConversationType;
+use crate::domain::{Conversation, EXT_SETTINGS_DIRTY, EXT_USER_SETTINGS_VERSION};
 
 use super::{ReadPosition, local_cleared_through_seq};
 
@@ -208,8 +208,8 @@ mod tests {
         merge_incoming_conversation_summary, preserve_local_remark,
         preserve_local_single_chat_channel,
     };
-    use crate::model::Conversation;
-    use crate::model::conversation::ConversationType;
+    use crate::domain::Conversation;
+    use crate::domain::conversation::model::ConversationType;
 
     #[test]
     fn stale_summary_preserves_offline_intent_and_wire_summary_excludes_it() {
@@ -255,7 +255,7 @@ mod tests {
             business_type: "support".to_string(),
             updated_at_ts: Some(42),
             participant_version: 2,
-            member_preview: vec![crate::model::ConversationParticipant {
+            member_preview: vec![crate::domain::ConversationParticipant {
                 user_id: "current".to_string(),
                 ..Default::default()
             }],
@@ -263,7 +263,7 @@ mod tests {
         };
         let mut remote = Conversation {
             participant_version: 1,
-            member_preview: vec![crate::model::ConversationParticipant {
+            member_preview: vec![crate::domain::ConversationParticipant {
                 user_id: "old".to_string(),
                 ..Default::default()
             }],
@@ -287,14 +287,14 @@ mod tests {
     fn the_merged_name_column_holds_neither_a_remark_nor_an_id() {
         let local = Conversation {
             conversation_id: "1A_cid".to_string(),
-            conversation_type: crate::model::conversation::ConversationType::Single,
+            conversation_type: crate::domain::conversation::model::ConversationType::Single,
             channel_id: "peer".to_string(),
             remark: Some("好友备注".to_string()),
             ..Default::default()
         };
         let incoming = Conversation {
             conversation_id: "1A_cid".to_string(),
-            conversation_type: crate::model::conversation::ConversationType::Single,
+            conversation_type: crate::domain::conversation::model::ConversationType::Single,
             channel_id: "peer".to_string(),
             display_name: "peer".to_string(),
             ..Default::default()

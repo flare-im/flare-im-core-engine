@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::shared::error::{ErrorCode, FlareError, Result};
+use crate::domain::error::{ErrorCode, FlareError, Result};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -165,7 +165,7 @@ impl SdkPluginManifest {
 
     pub fn owns_capability(&self, capability_id: &str) -> bool {
         if !self.namespaces.iter().any(|ns| {
-            capability_id == ns || crate::shared::util::is_under_namespace(capability_id, ns)
+            capability_id == ns || crate::domain::util::is_under_namespace(capability_id, ns)
         }) {
             return false;
         }

@@ -6,7 +6,7 @@
 //! （重放也只会得到同样的结论）。
 use flare_proto::common::MessageContent;
 
-use crate::model::IMMessage;
+use crate::domain::IMMessage;
 
 /// 本地 `stored` 是否可以按 `new_content` 应用入站编辑：两边都不是顶层插件卡。
 pub(crate) fn inbound_edit_allowed(stored: &IMMessage, new_content: &MessageContent) -> bool {
@@ -23,7 +23,7 @@ mod tests {
     fn card_content() -> MessageContent {
         MessageContent {
             content: Some(Content::AppCard(AppCardContent {
-                card_type: crate::content::message_elem::PLUGIN_MESSAGE_CARD_TYPE.into(),
+                card_type: crate::domain::content::message_elem::PLUGIN_MESSAGE_CARD_TYPE.into(),
                 payload: br#"{"pluginId":"example.poll","contributionId":"example.poll.card","schemaVersion":1,"summary":"Poll","payload":{"pollId":"p1"}}"#.to_vec(),
                 ..Default::default()
             })),
@@ -70,7 +70,7 @@ mod tests {
         // A same-named Custom is not a plugin card.
         let custom = MessageContent {
             content: Some(Content::Custom(flare_proto::common::CustomContent {
-                r#type: crate::content::message_elem::PLUGIN_MESSAGE_CARD_TYPE.into(),
+                r#type: crate::domain::content::message_elem::PLUGIN_MESSAGE_CARD_TYPE.into(),
                 ..Default::default()
             })),
         };

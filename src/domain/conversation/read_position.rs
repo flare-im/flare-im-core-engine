@@ -2,7 +2,7 @@
 //!
 //! 覆盖：摘要合并、冷启动 recompute 门禁、实时消息未读、已读上报 seq。
 
-use crate::model::Conversation;
+use crate::domain::Conversation;
 
 /// 用户在会话内的读位快照（`max_seq` / `last_read_seq` / `unread_count`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

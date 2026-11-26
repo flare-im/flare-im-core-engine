@@ -33,7 +33,7 @@ scripts.
 
 Init uses the same JSON shape (camelCase) on all platforms:
 
-- a bare [`SdkConfigOverlay`](../../src/client/lifecycle.rs) (the legacy C
+- a bare [`SdkConfigOverlay`](../../src/api/lifecycle.rs) (the legacy C
   `flare_sdk_init` usage)
 - or `{ "environment": "...", "sdkConfig": { ... } }` (recommended, consistent
   with `client.init` / `sdk.init`)

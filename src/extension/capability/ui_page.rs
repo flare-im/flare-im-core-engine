@@ -8,7 +8,7 @@
 //! resolved against the result of its source, a declared `query`
 //! ([`UiPageSource`]), or against its arguments when it has none. A page
 //! belongs to no message and no entity: its calls carry no `messageId`.
-use crate::shared::error::{ErrorCode, FlareError, Result};
+use crate::domain::error::{ErrorCode, FlareError, Result};
 use flare_plugin_protocol::{
     manifest::{ClientPlatform, UiContribution, UiContributionKind},
     ui::{
@@ -136,7 +136,7 @@ impl PageRequest {
 pub(crate) fn parse_page(request: Value) -> Result<PageRequest> {
     bounded(&request)?;
     let mut parsed: PageRequest =
-        crate::shared::util::json::from_value(request).map_err(|_| invalid())?;
+        crate::domain::util::json::from_value(request).map_err(|_| invalid())?;
     if let Some(previous) = &parsed.previous {
         let previous_conversation = match previous.get("conversationId") {
             None | Some(Value::Null) => None,
@@ -153,7 +153,7 @@ pub(crate) fn parse_page(request: Value) -> Result<PageRequest> {
     }
     if !valid_id(&parsed.plugin_id)
         || !valid_id(&parsed.page)
-        || !crate::shared::util::is_under_namespace(&parsed.page, &parsed.plugin_id)
+        || !crate::domain::util::is_under_namespace(&parsed.page, &parsed.plugin_id)
         || parsed.locale.len() > 32
         || parsed
             .conversation_id
@@ -375,7 +375,7 @@ pub(crate) fn is_page_action(request: &Value) -> bool {
 pub(crate) fn parse_page_action(request: Value) -> Result<PageActionRequest> {
     bounded(&request)?;
     let parsed: PageActionRequest =
-        crate::shared::util::json::from_value(request).map_err(|_| invalid())?;
+        crate::domain::util::json::from_value(request).map_err(|_| invalid())?;
     if !valid_id(&parsed.page.plugin_id)
         || !valid_id(&parsed.page.page)
         || parsed.locale.len() > 32

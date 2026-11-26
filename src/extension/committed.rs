@@ -1,6 +1,6 @@
 //! Messages observed only after their durable row and summary were applied: inbound
 //! applies and sends whose durable ACK was committed.
-use crate::client::im_client::SessionEndWatch;
+use crate::api::im_client::SessionEndWatch;
 use std::sync::Arc;
 use tokio::sync::{broadcast, watch};
 

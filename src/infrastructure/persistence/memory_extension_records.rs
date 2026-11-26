@@ -5,10 +5,10 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 
+use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::extension::records::{
     CheckpointWrite, ExtensionRecord, PartitionState, RecordBackend, RecordScope, RecordWrite,
 };
-use crate::shared::error::{ErrorCode, FlareError, Result};
 
 type Key = (String, String, String, String);
 

@@ -2,10 +2,10 @@
 //!
 //! ## 调用方式
 //!
-//! 1. **直连 gRPC**（不经过注册表）：[`crate::client::api::CapabilityApi`] — `dispatch`。
-//! 2. **经插件注册表**（与 `SdkCapabilityPlugin` 对齐）：[`SdkCapabilityRegistry::invoke`] 或 [`crate::client::IMClient::invoke_capability`]。
+//! 1. **直连 gRPC**（不经过注册表）：[`crate::api::modules::CapabilityApi`] — `dispatch`。
+//! 2. **经插件注册表**（与 `SdkCapabilityPlugin` 对齐）：[`SdkCapabilityRegistry::invoke`] 或 [`crate::api::IMClient::invoke_capability`]。
 //!
-//! 插件下行实时包与目录变更通知以类型化事件 [`crate::kernel::event::PluginEvent`] 交给宿主。
+//! 插件下行实时包与目录变更通知以类型化事件 [`crate::events::PluginEvent`] 交给宿主。
 
 /// L3 web bundles: delivery interface, bridge broker, storage and events.
 pub mod bundle;

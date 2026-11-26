@@ -14,15 +14,17 @@ use prost::Message as _;
 use tokio::sync::RwLock;
 
 use super::Dispatcher;
-use crate::application::notification::{NotificationHandlerRegistry, NotificationInboundPipeline};
-use crate::application::services::{EventDeduper, MessageDeduper};
+use crate::application::commands::notification::{
+    NotificationHandlerRegistry, NotificationInboundPipeline,
+};
+use crate::application::commands::{EventDeduper, MessageDeduper};
+use crate::domain::IMMessage;
+use crate::domain::error::{FlareError, Result};
 use crate::domain::{EditApplyResult, MessageReader, MessageStore, MessageWriter};
+use crate::events::{EventBus, EventReceiver, MessageEvent, SdkEvent};
+use crate::extension::metrics::MetricsRecorder;
 use crate::infrastructure::persistence::memory_im::in_memory_im_provider;
 use crate::infrastructure::protocol::DownlinkPayload;
-use crate::kernel::event::{EventBus, EventReceiver, MessageEvent, SdkEvent};
-use crate::model::IMMessage;
-use crate::shared::error::{FlareError, Result};
-use crate::spi::metrics::MetricsRecorder;
 
 /// The in-memory store, except that `get` fails while `failing` is set; counts applied edits.
 struct UnreadableWhileFailing {
@@ -135,7 +137,7 @@ fn text(text: &str) -> MessageContent {
 fn card() -> MessageContent {
     MessageContent {
         content: Some(Content::AppCard(AppCardContent {
-            card_type: crate::content::message_elem::PLUGIN_MESSAGE_CARD_TYPE.into(),
+            card_type: crate::domain::content::message_elem::PLUGIN_MESSAGE_CARD_TYPE.into(),
             payload: br#"{"pluginId":"example.poll","contributionId":"example.poll.card","schemaVersion":1,"summary":"Poll","payload":{"pollId":"p1"}}"#.to_vec(),
             ..Default::default()
         })),

@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::model::IMMessage;
+use crate::domain::IMMessage;
 
 /// 持久化在 `conversations.ext` 中。
 pub const EXT_LOCAL_CLEARED_THROUGH_SEQ: &str = "local_cleared_through_seq";
@@ -15,7 +15,7 @@ pub fn local_cleared_through_seq(ext: &HashMap<String, String>) -> u64 {
 
 /// 会话的同步可见性下界：本地清空水位与服务端可见起点的较大者。
 /// 落库过滤 / 游标下界 / 同步起始位点同族共用此定义，防止漂移。
-pub fn sync_visibility_floor(conversation: &crate::model::Conversation) -> u64 {
+pub fn sync_visibility_floor(conversation: &crate::domain::Conversation) -> u64 {
     local_cleared_through_seq(&conversation.ext).max(conversation.visible_after_seq)
 }
 

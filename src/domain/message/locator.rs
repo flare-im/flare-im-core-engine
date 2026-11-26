@@ -1,6 +1,6 @@
 use crate::domain::MessageStore;
-use crate::model::message::IMMessage;
-use crate::shared::error::{ErrorCode, FlareError, Result};
+use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::domain::message::model::IMMessage;
 
 pub struct MessageLocatorService;
 

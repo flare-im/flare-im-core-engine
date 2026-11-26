@@ -4,6 +4,7 @@ mod delivery;
 mod draft;
 mod edit_policy;
 mod locator;
+pub mod model;
 mod mutation;
 mod transport;
 

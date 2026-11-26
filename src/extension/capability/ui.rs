@@ -3,7 +3,7 @@
 #[cfg(test)]
 #[path = "ui_scan_tests.rs"]
 mod scan_tests;
-use crate::shared::error::{ErrorCode, FlareError, Result};
+use crate::domain::error::{ErrorCode, FlareError, Result};
 use flare_plugin_protocol::{
     manifest::{ClientPlatform, UiContribution, UiContributionKind, is_ui_icon_name},
     state::SharedState,
@@ -56,7 +56,7 @@ fn now_ms() -> i64 {
 /// Moves a catalog's `validUntilMs`, the server's clock, onto the device clock
 /// the evaluation here compares it with: a device clock running ahead of the
 /// server must not expire the catalog early, nor one behind keep it late.
-pub(crate) fn localize_validity(catalog: &mut UiCatalog, clock: &crate::kernel::ServerClock) {
+pub(crate) fn localize_validity(catalog: &mut UiCatalog, clock: &crate::runtime::ServerClock) {
     catalog.valid_until_ms = clock.to_local_ms(catalog.valid_until_ms);
 }
 fn bounded(value: &Value) -> Result<()> {
@@ -155,7 +155,7 @@ fn valid_message_id(id: &Option<String>) -> bool {
 pub(crate) fn parse_present(request: Value) -> Result<PresentRequest> {
     bounded(&request)?;
     let parsed: PresentRequest =
-        crate::shared::util::json::from_value(request).map_err(|_| invalid())?;
+        crate::domain::util::json::from_value(request).map_err(|_| invalid())?;
     parsed.message.validate().map_err(|_| invalid())?;
     if !valid_message_id(&parsed.message_id) || !valid_locale(&parsed.locale) {
         return Err(invalid());
@@ -165,7 +165,7 @@ pub(crate) fn parse_present(request: Value) -> Result<PresentRequest> {
 pub(crate) fn parse_detail(request: Value) -> Result<DetailRequest> {
     bounded(&request)?;
     let parsed: DetailRequest =
-        crate::shared::util::json::from_value(request).map_err(|_| invalid())?;
+        crate::domain::util::json::from_value(request).map_err(|_| invalid())?;
     parsed.message.validate().map_err(|_| invalid())?;
     if !valid_message_id(&parsed.message_id)
         || !valid_locale(&parsed.locale)
@@ -185,7 +185,7 @@ pub(crate) fn parse_detail(request: Value) -> Result<DetailRequest> {
 pub(crate) fn parse_invoke(request: Value) -> Result<InvokeRequest> {
     bounded(&request)?;
     let parsed: InvokeRequest =
-        crate::shared::util::json::from_value(request).map_err(|_| invalid())?;
+        crate::domain::util::json::from_value(request).map_err(|_| invalid())?;
     parsed.message.validate().map_err(|_| invalid())?;
     if parsed
         .conversation_id
@@ -234,7 +234,7 @@ pub(crate) struct ComposerActionsRequest {
 pub(crate) fn parse_composer_actions(request: Value) -> Result<ComposerActionsRequest> {
     bounded(&request)?;
     let parsed: ComposerActionsRequest =
-        crate::shared::util::json::from_value(request).map_err(|_| invalid())?;
+        crate::domain::util::json::from_value(request).map_err(|_| invalid())?;
     if !valid_locale(&parsed.locale) {
         return Err(invalid());
     }
@@ -509,14 +509,14 @@ pub(crate) fn parse_catalog(data: &Value, vocabulary: &UiVocabulary) -> Option<U
             .map(|items| {
                 items
                     .iter()
-                    .filter_map(|item| crate::shared::util::json::from_value(item.clone()).ok())
+                    .filter_map(|item| crate::domain::util::json::from_value(item.clone()).ok())
                     .collect()
             })
             .unwrap_or_default(),
         // Unreadable: no provider, so no payment is confirmed.
         payment_provider: object
             .get("paymentProvider")
-            .and_then(|value| crate::shared::util::json::from_value(value.clone()).ok()),
+            .and_then(|value| crate::domain::util::json::from_value(value.clone()).ok()),
     };
     for raw in object.get("plugins")?.as_array()? {
         // The plugin is read without its contributions, which are read one by one.
@@ -526,7 +526,7 @@ pub(crate) fn parse_catalog(data: &Value, vocabulary: &UiVocabulary) -> Option<U
             .and_then(Value::as_array_mut)
             .map(std::mem::take)
             .unwrap_or_default();
-        match crate::shared::util::json::from_value::<ClientPlugin>(shell) {
+        match crate::domain::util::json::from_value::<ClientPlugin>(shell) {
             Ok(mut plugin) => {
                 let (mut upgrades, mut dropped) = (0usize, 0usize);
                 for contribution in &contributions {
@@ -589,7 +589,7 @@ pub(crate) fn parse_catalog(data: &Value, vocabulary: &UiVocabulary) -> Option<U
 fn host_catalog(
     raw: &Value,
     vocabulary: &UiVocabulary,
-    clock: &crate::kernel::ServerClock,
+    clock: &crate::runtime::ServerClock,
 ) -> Result<UiCatalog> {
     let mut catalog = parse_catalog(raw, vocabulary).ok_or_else(invalid)?;
     localize_validity(&mut catalog, clock);
@@ -601,12 +601,12 @@ fn host_catalog(
 pub(crate) fn resolve(
     tenant: &str,
     request: Value,
-    clock: &crate::kernel::ServerClock,
+    clock: &crate::runtime::ServerClock,
     vocabulary: &UiVocabulary,
 ) -> Result<Value> {
     bounded(&request)?;
     let request: ResolveRequest =
-        crate::shared::util::json::from_value(request).map_err(|_| invalid())?;
+        crate::domain::util::json::from_value(request).map_err(|_| invalid())?;
     let catalog = host_catalog(&request.catalog, vocabulary, clock)?;
     serde_json::to_value(catalog.resolve_with_context(
         &request.message,
@@ -627,13 +627,13 @@ pub(crate) fn resolve(
 pub(crate) fn action(
     tenant: &str,
     request: Value,
-    clock: &crate::kernel::ServerClock,
+    clock: &crate::runtime::ServerClock,
     vocabulary: &UiVocabulary,
     native: &BTreeSet<NativeCapability>,
 ) -> Result<Value> {
     bounded(&request)?;
     let request: ActionRequest =
-        crate::shared::util::json::from_value(request).map_err(|_| invalid())?;
+        crate::domain::util::json::from_value(request).map_err(|_| invalid())?;
     let catalog = host_catalog(&request.catalog, vocabulary, clock)?;
     let target = catalog
         .action(
@@ -709,11 +709,11 @@ pub(crate) struct CardState {
     pub unbound: bool,
 }
 impl CardState {
-    pub fn of(stored: Option<&crate::model::IMMessage>, entity: Option<&str>) -> Self {
+    pub fn of(stored: Option<&crate::domain::IMMessage>, entity: Option<&str>) -> Self {
         Self {
             shared: stored.and_then(|m| m.plugin_shared_state(entity)),
-            local: stored.and_then(crate::model::IMMessage::plugin_message_state),
-            unbound: stored.is_some_and(crate::model::IMMessage::plugin_card_unbound),
+            local: stored.and_then(crate::domain::IMMessage::plugin_message_state),
+            unbound: stored.is_some_and(crate::domain::IMMessage::plugin_card_unbound),
         }
     }
     pub fn layers(&self) -> UiStateLayers<'_> {
@@ -797,7 +797,7 @@ pub(crate) fn prepare_action(
     tenant: &str,
     catalog: &UiCatalog,
     request: &InvokeRequest,
-    stored: Option<&crate::model::IMMessage>,
+    stored: Option<&crate::domain::IMMessage>,
     native: &BTreeSet<NativeCapability>,
 ) -> Result<PreparedAction> {
     let message = &request.message;
@@ -928,7 +928,7 @@ pub(crate) fn prepare_detail(
     tenant: &str,
     catalog: &UiCatalog,
     request: &DetailRequest,
-    stored: Option<&crate::model::IMMessage>,
+    stored: Option<&crate::domain::IMMessage>,
 ) -> Result<PreparedDetail> {
     let message = &request.message;
     let detail = catalog

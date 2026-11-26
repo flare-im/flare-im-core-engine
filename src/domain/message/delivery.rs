@@ -1,11 +1,9 @@
-use crate::model::message::MessageLocalState;
-use crate::model::message::MessageStatus;
-use crate::model::message::{IMMessage, SendAck};
+use crate::domain::message::model::{IMMessage, MessageLocalState, MessageStatus, SendAck};
 use flare_proto::common::{ErrorCode as ProtoErrorCode, SendAccepted, SendAckDurability, send_ack};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use crate::shared::error::{ErrorCode, FlareError};
+use crate::domain::error::{ErrorCode, FlareError};
 
 pub const REASON_PENDING_ANOTHER_ACCOUNT: &str = "pending message belongs to another account";
 pub const REASON_MAX_RETRIES_EXCEEDED: &str = "max retries exceeded";
@@ -400,7 +398,7 @@ impl MessageDeliveryService {
             return None;
         };
         let message = Self::error_message_from_ack(ack).unwrap_or_default();
-        let code = crate::shared::error::from_rpc_status(error.code, message.clone())
+        let code = crate::domain::error::from_rpc_status(error.code, message.clone())
             .code()
             .unwrap_or(ErrorCode::GeneralError);
         let mut failure = SendFailure::local(code, message);
@@ -468,8 +466,7 @@ mod tests {
         DeliveryLocalSnapshot, InFlightReconcileDecision, IncomingMessageConvergenceDecision,
         MessageDeliveryService, PendingDispatchDecision, RetryDecision, SendFailure,
     };
-    use crate::model::message::SendAck;
-    use crate::model::message::{IMMessage, MessageStatus};
+    use crate::domain::message::model::{IMMessage, MessageStatus, SendAck};
     use flare_proto::common::{SendAccepted, SendAckDurability, send_ack};
 
     fn accepted_ack(durability: SendAckDurability) -> SendAck {

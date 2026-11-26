@@ -42,7 +42,7 @@ impl AppliedEventSeqs {
         if seq == 0 || conversation_id.is_empty() {
             return;
         }
-        let now = crate::shared::util::time::now_millis();
+        let now = crate::domain::util::time::now_millis();
         let mut map = self.inner.lock().await;
         if !map.contains_key(conversation_id) && map.len() >= MAX_CONVERSATIONS {
             // LRU：淘汰最久未触达的会话

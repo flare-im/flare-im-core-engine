@@ -1,6 +1,6 @@
 //! Account-owned, namespaced records. The host chooses a backend and hands an
 //! extension only a partition handle. Field and index declarations stay in its package.
-use crate::client::im_client::SessionEndWatch;
+use crate::api::im_client::SessionEndWatch;
 use crate::{ErrorCode, FlareError, Result};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -408,7 +408,7 @@ impl ExtensionPartition {
         let (done, result) = tokio::sync::oneshot::channel();
         // A dropped caller cannot cancel a transaction already submitted to IndexedDB.
         // Keep ownership until the adapter has actually committed or aborted it.
-        crate::shared::util::background::spawn_background(async move {
+        crate::infrastructure::util::background::spawn_background(async move {
             let result = backend.commit(&rows, &checkpoints).await;
             drop(permit);
             let _ = done.send(result);

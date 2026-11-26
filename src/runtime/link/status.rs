@@ -3,7 +3,7 @@
 //! 内部阶段比对外阶段细（Resolving / Connecting / Authenticating 对用户都是「正在连接」），
 //! 对外只给 Kit 需要区分的九种；显示与否、文案、延迟阈值全部由 Kit 按 `phase` 决定，宿主不再判断。
 
-pub use crate::kernel::event::link_status::{
+pub use crate::events::link_status::{
     ActionRequiredReason, ConnectionPhase, ConnectionStatus, LinkQuality, SwitchReason,
 };
 

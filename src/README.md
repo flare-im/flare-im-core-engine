@@ -1,43 +1,47 @@
 # Flare IM Core SDK Source Layout
 
-`src` 按长期生产架构分层。开发阶段不保留兼容 facade；新代码直接使用下面的 canonical path。
+`src` 按工作区规范 layout §4 分成七个目录，`tests/architecture_boundary_test.rs` 保证顶层只有这七个、
+`application/` 只有 `commands/` 与 `queries/`。开发阶段不保留兼容 facade；crate 内部代码直接使用下面的
+canonical path，`lib.rs` 里的 `client`、`content`、`model`、`spi`、`event`、`plugin`、`storage`、`prelude`
+门面是唯一对外入口。
 
 ## Top-Level Layers
 
 ```text
-client/             public SDK facade, lifecycle, builder, connected APIs
-application/        command/query/usecase orchestration, sync tasks, projections
-domain/             business-neutral IM domain models, invariants, repository traits
-core/               engine, dispatcher, event bus, FSM, reliable delivery, sync
-platform/           platform ports, runtime assembly, media/storage adapters
-infrastructure/     concrete protocol, socket/http clients, persistence implementations
-model/              serializable SDK models, content decoding/building, RichDoc v2
-extension/          business extension registration, capability plugins, middleware
-shared/             error contracts, typed IDs, config helpers, utility functions
+api/                IMClient, builder, config, lifecycle, connected APIs, push; facades in api/modules/
+domain/             models aligned with flare_proto, content building/decoding, invariants,
+                    repository traits, FSMs, error contract, pure utilities
+application/
+  commands/         write side: send, recall, conversation writes, inbound convergence,
+                    notification routing, sync apply, the sync engine and its tasks
+  queries/          read side: query parameters, view assemblers, display projections
+runtime/            engine composition, dispatcher, link supervisor, reliable queue, server clock
+infrastructure/     protocol, socket/http clients, persistence, platform ports/adapters, IO utilities
+extension/          business extension registration, capability plugins, middleware, metrics
+events/             SDK event bus and public event contracts
 ```
 
-## Core Runtime Layer
+## Runtime Layer
 
 ```text
-core/
+runtime/
   engine.rs         SDK engine composition and connection lifecycle
-  dispatcher.rs     downlink packet routing into core/application events
-  event/            SDK event bus and public event contracts
-  fsm/              connection/message/sync state machines
+  dispatcher/       downlink packet routing into application events
+  link/             link supervisor, failover, heartbeat learning, reachability
   reliable_queue/   durable outbound message delivery actor
-  sync/             sync manager, orchestration, progress and task contracts
+  server_clock.rs   server clock estimate
 ```
 
-`core` owns long-lived runtime state and failure recovery mechanisms. `application`
-may enqueue work into core runtime systems, but platform-specific storage,
-networking, media, and runtime decisions still enter through `platform` and
-`infrastructure`.
+`runtime` owns long-lived runtime state and failure recovery. It may depend on
+`application`; `application` never depends on `runtime` (the reliable queue is reached
+through `domain::ReliableSendQueuePort`). Platform-specific storage, networking, media,
+and runtime decisions enter through `infrastructure::platform`.
 
-## Platform Layer
+## Platform Ports and Adapters
 
 ```text
-platform/
-  ports/            stable contracts consumed by core/application/client
+infrastructure/platform/
+  ports/            stable contracts consumed by application/api
   adapters/         concrete or host-bridge adapters for media/storage
   runtime/          PlatformKind, RuntimeConfig, RuntimeComponents, assemblers
 ```
@@ -57,19 +61,20 @@ media and storage only describe different capabilities for that same host family
 
 ```text
 application/
-  commands/         state-changing command objects
-  queries/          read/query request objects
-  usecases/         business-neutral orchestration for messages, conversations, sync
-  sync_task/        built-in IM sync tasks registered by the client builder
-  notification/     inbound notification pipeline and handler registry
-  projections/      local read model projection and display materialization
-  services/         application-level dedupe, convergence, and message building
-  lifecycle/        local lifecycle operations that are not transport lifecycle
-  callbacks/        progress and host callback contracts
-  adapters/         protocol adapters used by application orchestration
+  commands/
+    conversation/, message/, sync/   use cases (conversation writes, send/mutation, sync apply)
+    sync_engine/                     sync manager, scheduler, driver, task contracts
+    sync_task/                       built-in IM sync tasks registered by the client builder
+    notification/                    inbound notification pipeline and handler registry
+    sync_protocol_adapter.rs         network paging, cursors and merge for sync
+    *_deduper.rs, incoming_message_converger.rs, read_summaries.rs, plugin_*.rs
+  queries/
+    mod.rs                           query parameter objects
+    conversation_view.rs, message_view.rs
+    conversation_display.rs, conversation_projection.rs, participant_display.rs, ...
 ```
 
-`application` may depend on domain repositories and `platform::ports`, but not on concrete platform adapters or infrastructure clients.
+`application` depends on domain repositories and `infrastructure` ports, never on `runtime`.
 
 ## Extension Layer
 
@@ -78,31 +83,34 @@ extension/
   mod.rs            external SDK extension registry
   capability/       optional capability/plugin model, e.g. RTC/call integration
   middleware/       platform-neutral message/event middleware pipeline
+  records.rs, committed.rs, realtime.rs, encryption.rs, metrics.rs
 ```
 
 Business SDKs such as `flare-im-sdk` should install sync tasks, middleware,
-and capability plugins through `extension`. Core IM behavior remains in
-`domain`, `application`, and `core`.
+and capability plugins through `extension` (publicly: the `spi` facade). Core IM
+behavior remains in `domain`, `application`, and `runtime`.
 
-## Model Layer
+## Domain Layer
 
 ```text
-model/
-  message.rs        canonical SDK message model
-  message_elem.rs   typed message content elements
-  content_builder.rs / message_builder.rs
-                    strongly typed content and message builders
-  rich_doc_v2/      RichDoc v2 normalization, validation, derived fields
+domain/
+  conversation/, message/, sync/, timeline/   rules; each holds its protocol model in model.rs
+  content/          message elements, content and message builders, decoding, RichDoc v2
+  media.rs, notification.rs, receipt.rs, search.rs, references.rs, event.rs
+  fsm/              message and sync state machines
+  repository/       repository traits
+  error.rs, types.rs, util/   error contract, typed IDs, pure utilities (ids, time, json)
 ```
 
-RichDoc v2 lives under `model` because it is part of the message content model,
-not a standalone SDK subsystem.
+RichDoc v2 lives under `domain/content` because it is part of the message content
+model, not a standalone SDK subsystem. IO helpers (paths, atomic files, background
+tasks, token signing) live in `infrastructure/util`.
 
 ## Client API Layer
 
 ```text
-client/
-  api/
+api/
+  modules/
     message.rs
     conversation.rs
     media.rs
@@ -116,25 +124,13 @@ client/
 
 Each public facade keeps one canonical API name. Platform variants live under the facade directory instead of introducing platform-specific public method names.
 
-## Shared Layer
-
-```text
-shared/
-  error.rs          FlareError, ErrorCode, Result
-  types.rs          strongly typed shared IDs
-  config/           cross-cutting configuration module
-  util/             paths, IDs, dates, token helpers, SQLite opening helpers
-```
-
-Use `crate::shared::error`, `crate::shared::types`, `crate::shared::util`, and `crate::shared::config` directly.
-
 ## Boundary Rules
 
-- `domain` must not depend on `infrastructure` or platform adapters.
-- `application` orchestrates use cases and depends on domain repositories plus platform ports only.
-- `client::builder` is the composition root for `IMClient`; it wires runtime components into application use cases and facades.
+- `domain` must not depend on `api`, `application`, `events`, `extension`, `infrastructure`, `runtime` or the public facades.
+- `application` orchestrates use cases and depends on domain repositories plus infrastructure ports only.
+- `api::builder` is the composition root for `IMClient`; it wires runtime components into application use cases and facades.
 - `infrastructure` implements concrete persistence, protocol, HTTP, and socket details.
-- `platform::adapters` is for platform IO differences, not business policy.
+- `infrastructure::platform::adapters` is for platform IO differences, not business policy.
 - Stable core semantics use typed fields and enums, not `metadata`.
 - Event callbacks must be removable by dropping `Subscription`; never add callback lists that cannot be compacted.
 - Hot-path dedupe keys should be strongly typed keys, not formatted strings.

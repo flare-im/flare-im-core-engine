@@ -20,7 +20,7 @@ pub use media_dto::{
     PresignedUploadPartHttp, UploadFileHttpResponse, UploadFileMetadataHttp, UploadedPartInfoHttp,
 };
 
-use crate::shared::error::{ErrorCode, FlareError, Result};
+use crate::domain::error::{ErrorCode, FlareError, Result};
 
 /// Header carrying the idempotency key for a write request.
 pub const IDEMPOTENCY_KEY_HEADER: &str = "Idempotency-Key";
@@ -69,7 +69,7 @@ impl<T> HttpApiResponse<T> {
 /// message 或 HTTP headers。跨语言调用方不能凭“发生了异常”推断权限拒绝。
 pub fn http_error_from_response_status(status: u16, body: &str) -> FlareError {
     let parsed =
-        crate::shared::util::json::from_str::<HttpApiResponse<serde_json::Value>>(body).ok();
+        crate::domain::util::json::from_str::<HttpApiResponse<serde_json::Value>>(body).ok();
     let mut metadata = std::collections::HashMap::new();
     metadata.insert("httpStatus".to_string(), status.to_string());
     let detail = if let Some(parsed) = parsed {
@@ -171,7 +171,7 @@ pub fn unwrap_void_api_response(body: HttpApiResponse<()>, action: &str) -> Resu
 #[cfg(test)]
 mod tests {
     use super::{HttpApiResponse, http_error_from_response_status, unwrap_optional_api_response};
-    use crate::shared::error::ErrorCode;
+    use crate::domain::error::ErrorCode;
 
     #[test]
     fn http_error_preserves_typed_status_code_and_machine_reason() {
@@ -255,7 +255,7 @@ mod tests {
     async fn wasm_request_timeout_maps_like_a_native_timeout() {
         use super::http_client::send_failure;
         use super::{HTTP_REQUEST_TIMEOUT, request_timed_out};
-        use crate::shared::error::FlareError;
+        use crate::domain::error::FlareError;
 
         let silent = std::net::TcpListener::bind("127.0.0.1:0").expect("bind silent listener");
         let url = format!("http://{}/api/v1/ping", silent.local_addr().unwrap());

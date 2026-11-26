@@ -31,6 +31,6 @@ registry.register(Arc::new(MyHandler)).await;
 - `src/notification/inbound.rs` — 分流 + pipeline
 - `src/notification/registry.rs` — Handler 调度
 - `src/core/dispatcher.rs` — Push
-- `src/application/usecases/sync/mod.rs` — Sync
+- `src/application/commands/sync/mod.rs` — Sync
 - `src/event/event_bus.rs` — `on_notification`
-- `src/client/events.rs` — `IMClient::on_notification`
+- `src/api/events.rs` — `IMClient::on_notification`

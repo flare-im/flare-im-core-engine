@@ -1,8 +1,8 @@
+use crate::domain::Conversation;
 use crate::domain::conversation::id as conversation_id;
-use crate::model::Conversation;
-use crate::model::conversation::ConversationType;
-use crate::model::message::IMMessage;
-use crate::shared::error::{ErrorCode, FlareError, Result};
+use crate::domain::conversation::model::ConversationType;
+use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::domain::message::model::IMMessage;
 
 pub struct ConversationIdentityService;
 
@@ -354,7 +354,7 @@ fn requires_source_id(conversation_type: &ConversationType) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::conversation::ConversationType;
+    use crate::domain::conversation::model::ConversationType;
 
     #[test]
     fn new_conversations_store_no_id_as_their_name() {
@@ -517,7 +517,7 @@ mod tests {
             assert_eq!(message.channel_id, "operator-9");
             assert_eq!(message.server_id, "notification-1");
             assert_eq!(message.encoded_content, wire_content);
-            let Some(crate::model::Elem::Notification(notification)) = message.content else {
+            let Some(crate::domain::Elem::Notification(notification)) = message.content else {
                 panic!("the notification carrier must survive identity repair");
             };
             assert_eq!(notification.target_user_ids, ["me-1"]);
@@ -602,7 +602,7 @@ mod tests {
 
     #[test]
     fn canonicalizes_single_chat_conversation_id_from_members_when_local_user_is_last_sender() {
-        use crate::model::conversation::ConversationParticipant;
+        use crate::domain::conversation::model::ConversationParticipant;
 
         // Server summary with no channel_id whose last message the local user
         // sent: peer is recoverable only from the membership preview. Without the

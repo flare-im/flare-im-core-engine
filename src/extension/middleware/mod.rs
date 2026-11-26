@@ -12,9 +12,9 @@ use async_trait::async_trait;
 use futures::FutureExt;
 use tracing::warn;
 
-use crate::kernel::event::SdkEvent;
-use crate::model::message::{IMMessage, SendAck};
-use crate::shared::error::{FlareError, Result};
+use crate::domain::error::{FlareError, Result};
+use crate::domain::message::model::{IMMessage, SendAck};
+use crate::events::SdkEvent;
 
 /// Outbound message operation currently passing through middleware.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,7 +150,7 @@ impl MiddlewareChain {
     ) -> Result<()> {
         for interceptor in &self.message {
             let work = AssertUnwindSafe(interceptor.before_send(message, ctx)).catch_unwind();
-            match crate::shared::util::time::timeout(std::time::Duration::from_secs(3), work)
+            match crate::domain::util::time::timeout(std::time::Duration::from_secs(3), work)
                 .await
                 .map_err(|_| {
                     FlareError::localized(
@@ -179,7 +179,7 @@ impl MiddlewareChain {
         for interceptor in &self.message {
             let work = AssertUnwindSafe(interceptor.after_send(message, ack, ctx)).catch_unwind();
             if !matches!(
-                crate::shared::util::time::timeout(std::time::Duration::from_secs(3), work).await,
+                crate::domain::util::time::timeout(std::time::Duration::from_secs(3), work).await,
                 Ok(Ok(()))
             ) {
                 warn!("message middleware observer panicked or timed out");
@@ -197,7 +197,7 @@ impl MiddlewareChain {
             let work =
                 AssertUnwindSafe(interceptor.on_send_error(message, error, ctx)).catch_unwind();
             if !matches!(
-                crate::shared::util::time::timeout(std::time::Duration::from_secs(3), work).await,
+                crate::domain::util::time::timeout(std::time::Duration::from_secs(3), work).await,
                 Ok(Ok(()))
             ) {
                 warn!("message middleware observer panicked or timed out");
@@ -259,7 +259,7 @@ mod tests {
 
     use flare_proto::common::Message as ProtoMessage;
 
-    use crate::kernel::event::{ConnectionEvent, EventBus};
+    use crate::events::{ConnectionEvent, EventBus};
 
     struct AppendTag(&'static str);
 
@@ -325,7 +325,7 @@ mod tests {
         let mut rx = bus.subscribe();
 
         bus.publish(SdkEvent::Connection(ConnectionEvent::Status(
-            crate::kernel::event::ConnectionStatus::idle(false),
+            crate::events::ConnectionStatus::idle(false),
         )));
 
         let received = tokio::time::timeout(std::time::Duration::from_millis(30), rx.recv()).await;

@@ -17,12 +17,12 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::sync::RwLock;
 
+use crate::domain::IMMessage;
+use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::extension::middleware::{
     MessageInterceptor, MessageMiddlewareContext, MessageOperation,
 };
 use crate::extension::{ContentCodec, ExtensionContent};
-use crate::model::IMMessage;
-use crate::shared::error::{ErrorCode, FlareError, Result};
 
 pub const E2EE_PLACEHOLDER_REASON: &str = "e2e_ciphertext";
 pub const E2EE_FALLBACK_TEXT: &str = "[Encrypted message]";
@@ -745,7 +745,7 @@ fn non_empty(value: String) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::MessageBuilder;
+    use crate::domain::content::MessageBuilder;
     use flare_proto::common::Message as ProtoMessage;
 
     struct StaticKeyManager {

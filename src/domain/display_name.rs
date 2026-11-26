@@ -16,7 +16,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::model::conversation::ConversationType;
+use crate::domain::conversation::model::ConversationType;
 
 /// Most member names an unnamed group's title joins.
 pub const MAX_TITLE_MEMBER_NAMES: usize = 3;
@@ -311,7 +311,10 @@ fn single_chat_peer<'a>(input: &ConversationTitleInput<'a>) -> Option<&'a str> {
 /// names: a single chat with them, a conversation whose last message they sent, or
 /// an unnamed group with them in its member preview. A name change of that person
 /// (profile, alias) changes what such a conversation shows.
-pub fn conversation_shows_person(conversation: &crate::model::Conversation, user_id: &str) -> bool {
+pub fn conversation_shows_person(
+    conversation: &crate::domain::Conversation,
+    user_id: &str,
+) -> bool {
     let user_id = user_id.trim();
     if user_id.is_empty() {
         return false;
@@ -338,7 +341,7 @@ pub fn conversation_shows_person(conversation: &crate::model::Conversation, user
 
 /// Whether the conversation's name column holds one of its own ids instead of a name
 /// (what local stores written before names were projected may still contain).
-pub fn stored_name_is_an_id(conversation: &crate::model::Conversation) -> bool {
+pub fn stored_name_is_an_id(conversation: &crate::domain::Conversation) -> bool {
     !conversation.display_name.trim().is_empty()
         && real_name(
             &conversation.display_name,
@@ -348,7 +351,7 @@ pub fn stored_name_is_an_id(conversation: &crate::model::Conversation) -> bool {
 }
 
 /// Whether a group has neither a remark nor a business name, so its members title it.
-pub fn group_is_titled_by_members(conversation: &crate::model::Conversation) -> bool {
+pub fn group_is_titled_by_members(conversation: &crate::domain::Conversation) -> bool {
     let own = [
         conversation.channel_id.as_str(),
         conversation.conversation_id.as_str(),

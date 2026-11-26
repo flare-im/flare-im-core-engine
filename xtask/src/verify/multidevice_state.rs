@@ -145,7 +145,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/application/adapters/sync_protocol_adapter.rs"),
+        &sdk_root.join("src/application/commands/sync_protocol_adapter.rs"),
         "state sync adapter",
         &[
             "pub async fn send_read_ack",
@@ -163,7 +163,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/application/usecases/conversation/command.rs"),
+        &sdk_root.join("src/application/commands/conversation/command.rs"),
         "conversation settings command strict sync",
         &[
             "push_conversation_user_settings(conversation_id, base, patch)",
@@ -172,7 +172,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/application/sync_task/read_states.rs"),
+        &sdk_root.join("src/application/commands/sync_task/read_states.rs"),
         "read states sync task",
         &[
             "ReadStatesSyncTask",
@@ -183,7 +183,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/application/sync_task/conversation_settings.rs"),
+        &sdk_root.join("src/application/commands/sync_task/conversation_settings.rs"),
         "conversation settings sync task",
         &[
             "ConversationSettingsSyncTask",
@@ -195,13 +195,13 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     forbid_contains_any(
         &mut errors,
-        &sdk_root.join("src/application/sync_task/conversation_settings.rs"),
+        &sdk_root.join("src/application/commands/sync_task/conversation_settings.rs"),
         "conversation settings sync task",
         &[".await\n                    .is_ok()"],
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/client/api/conversation.rs"),
+        &sdk_root.join("src/api/modules/conversation.rs"),
         "conversation state client API",
         &[
             "pub async fn mark_read",
@@ -212,7 +212,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/application/usecases/message/mutation.rs"),
+        &sdk_root.join("src/application/commands/message/mutation.rs"),
         "message mutation multi-device attribution",
         &[
             "read_ack_packet",
@@ -233,13 +233,13 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     forbid_contains_any(
         &mut errors,
-        &sdk_root.join("src/application/usecases/message/transport_mapper.rs"),
+        &sdk_root.join("src/application/commands/message/transport_mapper.rs"),
         "message mutation transport mapper",
         &["EventReadReceipt", "ReadReceiptEvent"],
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/client/builder.rs"),
+        &sdk_root.join("src/api/builder.rs"),
         "client builder device identity wiring",
         &["self.config.effective_device_id()"],
     );
@@ -248,19 +248,19 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     // 不按目标分流，否则某一端换回另一份实现时这里查不到。
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/client/api/mod.rs"),
+        &sdk_root.join("src/api/modules/mod.rs"),
         "presence module wiring",
         &["#[path = \"presence/http.rs\"]\nmod presence;"],
     );
     forbid_contains_any(
         &mut errors,
-        &sdk_root.join("src/client/api/mod.rs"),
+        &sdk_root.join("src/api/modules/mod.rs"),
         "presence module wiring",
         &["presence/native.rs", "presence/web.rs"],
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/client/api/presence/http.rs"),
+        &sdk_root.join("src/api/modules/presence/http.rs"),
         "presence exact device logout",
         &[
             "device_id: String",
@@ -275,7 +275,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     forbid_contains_any(
         &mut errors,
-        &sdk_root.join("src/client/api/presence/http.rs"),
+        &sdk_root.join("src/api/modules/presence/http.rs"),
         "presence exact device logout",
         &[
             "max_by_key(|device| device.last_active_time_ms)",
@@ -351,7 +351,9 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &root.join("packages/flare-core-flutter-sdk/lib/src/adapter/codec/wire_codec.dart"),
+        &root.join(
+            "packages/flare-core-flutter-sdk/lib/src/generated/adapter/codec/wire_codec.dart",
+        ),
         "flutter typed conversation draft codec",
         &[
             "Map<String, Object?> updateConversationDraftRequestToMap(",
@@ -361,7 +363,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &root.join("packages/flare-core-flutter-sdk/lib/src/adapter/default_flare_im_client.dart"),
+        &root.join("packages/flare-core-flutter-sdk/lib/src/generated/adapter/default_flare_im_client.dart"),
         "flutter typed conversation draft adapter",
         &[
             "Future<void> updateConversationDraft(UpdateConversationDraftRequest request)",
@@ -370,7 +372,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &root.join("packages/flare-core-flutter-sdk/lib/src/adapter/default_flare_im_client.dart"),
+        &root.join("packages/flare-core-flutter-sdk/lib/src/generated/adapter/default_flare_im_client.dart"),
         "flutter conversation mark unread unit adapter",
         &[
             "Future<void> markConversationUnread(Map<String, Object?> request)",
@@ -379,14 +381,14 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     forbid_contains_any(
         &mut errors,
-        &root.join("packages/flare-core-flutter-sdk/lib/src/adapter/default_flare_im_client.dart"),
+        &root.join("packages/flare-core-flutter-sdk/lib/src/generated/adapter/default_flare_im_client.dart"),
         "flutter conversation mark unread unit adapter",
         &["Future<Map<String, Object?>> markConversationUnread"],
     );
     require_contains_all(
         &mut errors,
         &root.join(
-            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/adapter/module/DefaultConversationsApi.kt",
+            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/module/DefaultConversationsApi.kt",
         ),
         "android typed conversation draft adapter",
         &[
@@ -397,7 +399,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     require_contains_all(
         &mut errors,
         &root.join(
-            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/adapter/module/DefaultConversationsApi.kt",
+            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/module/DefaultConversationsApi.kt",
         ),
         "android conversation mark unread unit adapter",
         &[
@@ -408,7 +410,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     forbid_contains_any(
         &mut errors,
         &root.join(
-            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/adapter/module/DefaultConversationsApi.kt",
+            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/module/DefaultConversationsApi.kt",
         ),
         "android conversation mark unread unit adapter",
         &["markConversationUnread(request: Map<String, Any?>): Map<String, Any?>"],
@@ -416,7 +418,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     require_contains_all(
         &mut errors,
         &root.join(
-            "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/Adapter/Module/DefaultConversationsApi.swift",
+            "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Adapter/Module/DefaultConversationsApi.swift",
         ),
         "apple typed conversation draft adapter",
         &[
@@ -427,7 +429,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     require_contains_all(
         &mut errors,
         &root.join(
-            "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/Adapter/Module/DefaultConversationsApi.swift",
+            "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Adapter/Module/DefaultConversationsApi.swift",
         ),
         "apple conversation mark unread void adapter",
         &[
@@ -438,7 +440,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     forbid_contains_any(
         &mut errors,
         &root.join(
-            "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/Adapter/Module/DefaultConversationsApi.swift",
+            "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Adapter/Module/DefaultConversationsApi.swift",
         ),
         "apple conversation mark unread void adapter",
         &["markConversationUnread(_ request: [String: AnySendable]) async throws -> [String: AnySendable]"],
@@ -446,7 +448,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     require_contains_all(
         &mut errors,
         &root.join(
-            "packages/flare-core-harmony-arkts-sdk/src/main/ets/adapter/module/DefaultConversationsApi.ets",
+            "packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/adapter/module/DefaultConversationsApi.ets",
         ),
         "arkts typed conversation draft adapter",
         &[
@@ -457,7 +459,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     require_contains_all(
         &mut errors,
         &root.join(
-            "packages/flare-core-harmony-cangjie-sdk/src/adapter/module/DefaultConversationsApi.cj",
+            "packages/flare-core-harmony-cangjie-sdk/src/generated/adapter/module/DefaultConversationsApi.cj",
         ),
         "cangjie typed conversation draft adapter",
         &[

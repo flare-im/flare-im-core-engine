@@ -19,9 +19,9 @@ use flare_proto::common::{
 use prost::Message;
 use tokio::sync::Mutex;
 
+use crate::domain::error::{ErrorCode, FlareError, Result, from_rpc_status};
+use crate::domain::util::{now_millis, timeout};
 use crate::infrastructure::protocol::Codec;
-use crate::shared::error::{ErrorCode, FlareError, Result, from_rpc_status};
-use crate::shared::util::{now_millis, timeout};
 
 const CONTROL_SEND_TIMEOUT: Duration = Duration::from_secs(10);
 const BEST_EFFORT_CONTROL_SEND_TIMEOUT: Duration = Duration::from_millis(250);

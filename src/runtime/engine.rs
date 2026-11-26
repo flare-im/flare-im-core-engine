@@ -7,35 +7,38 @@ use flare_core::client::link::{ConnectFailure, ConnectReport};
 use flare_core::common::HeartbeatAppState;
 use tokio::sync::watch;
 
-use crate::application::notification::{
+use crate::application::commands::ConversationSummarySync;
+use crate::application::commands::notification::{
     AlertLedger, NotificationHost, NotificationInboundPipeline, NotifyCenter, NotifyCenterParts,
 };
-use crate::application::services::EventDeduper;
-use crate::application::services::MessageDeduper;
-use crate::application::usecases::sync_request::SyncRequestUseCase;
+use crate::application::commands::sync_request::SyncRequestUseCase;
+use crate::application::commands::{EventDeduper, MessageDeduper};
+use crate::application::commands::{
+    SessionSyncRunner, StartupClass, SyncManager, SyncResponseHandler, SyncRunContext,
+};
+use crate::domain::TenantNoticePort;
+use crate::domain::util::timeout;
+use crate::domain::util::{delay, now_millis};
+use crate::domain::{CurrentUserIdStore, SdkState};
+use crate::events::{
+    EventBus, EventFilter, EventReceiver, ReadinessStage, SdkEvent, SdkEventType, SyncEventType,
+    SyncNotify,
+};
+use crate::extension::metrics::MetricsRecorder;
 use crate::extension::middleware::MiddlewareChain;
 use crate::infrastructure::persistence::StoreProvider;
 use crate::infrastructure::protocol::{Codec, DeliveryAcks, PacketSender};
 use crate::infrastructure::transport::socket::socket_client::connect_device_platform;
 use crate::infrastructure::transport::{SocketHandler, SocketTransport};
-use crate::kernel::event::{
-    EventBus, EventFilter, EventReceiver, ReadinessStage, SdkEvent, SdkEventType, SyncEventType,
-    SyncNotify,
-};
-use crate::kernel::{
-    ConversationSummarySync, CurrentUserIdStore, SdkState, ServerClock, SessionSyncRunner,
-    StartupClass, SyncManager, SyncResponseHandler, SyncRunContext, TenantNoticePort,
-};
+use crate::infrastructure::util::BackgroundTask;
+use crate::infrastructure::util::{spawn_background, spawn_background_task};
+use crate::runtime::ServerClock;
 use crate::runtime::link::{
     ConnectionRuntime, ConnectionStatus, DeviceLinkState, DeviceReach, LinkDriver, LinkFuture,
     LinkHandle, LinkSignals, LinkTokenSource, LinkUp, OpenRequest, ReachProfile, boxed,
     device_state_report,
 };
 use crate::runtime::{ReliableSendQueue, ReliableSendQueueConfig};
-use crate::shared::util::{
-    BackgroundTask, delay, now_millis, spawn_background, spawn_background_task, timeout,
-};
-use crate::spi::metrics::MetricsRecorder;
 
 /// 补同步就绪的等待上限：到点还没就绪也按上线处理（同步在后台继续），不让「正在同步」一直挂着。
 const SYNC_READY_CAP: Duration = Duration::from_secs(10);
@@ -298,7 +301,7 @@ impl SdkEngine {
         &self,
         user_id: &str,
         tokens: Arc<dyn LinkTokenSource>,
-    ) -> crate::shared::error::Result<()> {
+    ) -> crate::domain::error::Result<()> {
         *self.current_user_id.write().await = user_id.to_string();
         self.link.start(user_id, tokens).await
     }
@@ -322,7 +325,7 @@ impl SdkEngine {
         *self.current_user_id.write().await = String::new();
     }
 
-    pub async fn disconnect(&mut self) -> crate::shared::error::Result<()> {
+    pub async fn disconnect(&mut self) -> crate::domain::error::Result<()> {
         self.link.stop().await;
         self.deactivate_local_session().await;
         Ok(())
@@ -807,20 +810,20 @@ mod tests {
     use tokio::time::{Duration, timeout};
 
     use super::{SdkEngine, SdkEngineConfig};
-    use crate::application::notification::{
+    use crate::api::config::SdkConfig;
+    use crate::application::commands::notification::{
         NotificationHandlerRegistry, NotificationInboundPipeline,
     };
-    use crate::application::services::{EventDeduper, MessageDeduper};
-    use crate::client::config::SdkConfig;
+    use crate::application::commands::{EventDeduper, MessageDeduper};
+    use crate::domain::CurrentUserIdStore;
+    use crate::domain::IMMessage;
+    use crate::events::EventBus;
+    use crate::extension::metrics::MetricsRecorder;
     use crate::extension::middleware::MiddlewareChain;
     use crate::infrastructure::persistence::memory_im::in_memory_im_provider;
     use crate::infrastructure::protocol::{Codec, ProtobufCodec};
     use crate::infrastructure::transport::SocketTransport;
-    use crate::kernel::CurrentUserIdStore;
-    use crate::kernel::event::EventBus;
-    use crate::model::IMMessage;
     use crate::runtime::link::{ConnectionPhase, ConnectionRuntime};
-    use crate::spi::metrics::MetricsRecorder;
 
     fn test_engine(current_user_id: CurrentUserIdStore) -> SdkEngine {
         let stores = in_memory_im_provider();
@@ -859,7 +862,7 @@ mod tests {
     async fn a_new_engine_is_idle_until_a_session_starts_its_link() {
         let engine = test_engine(Arc::new(RwLock::new(String::new())));
         assert_eq!(engine.connection_status().phase, ConnectionPhase::Idle);
-        assert_eq!(engine.state(), crate::kernel::SdkState::Disconnected);
+        assert_eq!(engine.state(), crate::domain::SdkState::Disconnected);
     }
 
     #[tokio::test]

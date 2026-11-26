@@ -19,7 +19,7 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "[`crate::platform::ports::media::MediaServicePort::resolve_media_access`] 结果：优先本地缓存，否则返回短时远程地址。",
+  "description": "[`crate::infrastructure::platform::ports::media::MediaServicePort::resolve_media_access`] 结果：优先本地缓存，否则返回短时远程地址。",
   "properties": {
     "localPath": {
       "type": [

@@ -1,4 +1,4 @@
-import { ffiContractVersion } from '../contract/sdk_contract';
+import { ffiContractVersion } from '../../contract/sdk_contract';
 import { FlareSdkException } from './flareSdkException';
 
 const CONTRACT_VERSION_OPERATION = 'diagnostics.ffi_contract_version';

@@ -5,11 +5,11 @@ use std::sync::{Arc, RwLock};
 
 use serde_json::Value;
 
-use crate::client::api::CapabilityDispatchResult;
-use crate::client::api::session_guard::SessionGuard;
+use crate::api::modules::CapabilityDispatchResult;
+use crate::api::modules::session_guard::SessionGuard;
+use crate::domain::CurrentUserIdStore;
+use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::extension::capability::{SdkCapabilityPlugin, SdkPluginManifest};
-use crate::kernel::CurrentUserIdStore;
-use crate::shared::error::{ErrorCode, FlareError, Result};
 
 struct RegisteredPlugin {
     plugin: Arc<dyn SdkCapabilityPlugin>,
@@ -28,7 +28,7 @@ impl Catalog {
         self.namespaces
             .iter()
             .find(|(ns, _)| {
-                capability == ns.as_str() || crate::shared::util::is_under_namespace(capability, ns)
+                capability == ns.as_str() || crate::domain::util::is_under_namespace(capability, ns)
             })
             .map(|(_, id)| id.as_str())
     }
@@ -53,7 +53,7 @@ impl SdkCapabilityRegistry {
             ..Self::new()
         }
     }
-    pub(crate) fn for_session(mut self, watch: crate::client::im_client::SessionEndWatch) -> Self {
+    pub(crate) fn for_session(mut self, watch: crate::api::im_client::SessionEndWatch) -> Self {
         self.session_guard.bind(watch);
         self
     }
@@ -80,8 +80,8 @@ impl SdkCapabilityRegistry {
         for ns in &namespaces {
             if catalog.namespaces.keys().any(|key| {
                 key == ns
-                    || crate::shared::util::is_under_namespace(key, ns)
-                    || crate::shared::util::is_under_namespace(ns, key)
+                    || crate::domain::util::is_under_namespace(key, ns)
+                    || crate::domain::util::is_under_namespace(ns, key)
             }) {
                 return Err(FlareError::localized(
                     ErrorCode::OperationNotSupported,

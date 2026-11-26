@@ -1,14 +1,16 @@
 //! `EVENT_MESSAGE_PLUGIN_STATE` on the realtime path: the shared layer is applied by version,
 //! announced once, and an event that arrives before its message is replayed after it.
 use super::Dispatcher;
-use crate::application::notification::{NotificationHandlerRegistry, NotificationInboundPipeline};
-use crate::application::services::{EventDeduper, MessageDeduper};
+use crate::application::commands::notification::{
+    NotificationHandlerRegistry, NotificationInboundPipeline,
+};
+use crate::application::commands::{EventDeduper, MessageDeduper};
+use crate::domain::IMMessage;
 use crate::domain::{MessageReader, MessageWriter};
+use crate::events::{EventBus, EventReceiver, MessageEvent, SdkEvent};
+use crate::extension::metrics::MetricsRecorder;
 use crate::infrastructure::persistence::memory_im::in_memory_im_provider;
 use crate::infrastructure::protocol::DownlinkPayload;
-use crate::kernel::event::{EventBus, EventReceiver, MessageEvent, SdkEvent};
-use crate::model::IMMessage;
-use crate::spi::metrics::MetricsRecorder;
 use flare_proto::common::event::Payload;
 use flare_proto::common::{Event, EventType, PluginStateEvent};
 use std::sync::Arc;
@@ -24,8 +26,8 @@ fn card(server_id: &str, plugin_id: &str) -> IMMessage {
     message.client_msg_id = format!("client-{server_id}");
     message.conversation_id = "group-1".into();
     message.conversation_seq = 1;
-    message.content = Some(crate::model::Elem::Custom(
-        crate::content::message_elem::CustomElem {
+    message.content = Some(crate::domain::Elem::Custom(
+        crate::domain::content::message_elem::CustomElem {
             r#type: "flare.plugin.message.v1".into(),
             payload: serde_json::to_vec(&envelope).unwrap(),
             description: String::new(),

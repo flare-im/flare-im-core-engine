@@ -112,9 +112,9 @@ fn emit_dart_adapter_message_builder(spec: &Value) -> Option<String> {
     }
     let mut lines = vec![
         "// GENERATED. Do not edit by hand.".to_string(),
-        "import '../../api/api.dart';".to_string(),
-        "import '../../contract/bridge_contract.dart';".to_string(),
-        "import '../../model/model.dart';".to_string(),
+        "import '../../../api/api.dart';".to_string(),
+        "import '../../../contract/bridge_contract.dart';".to_string(),
+        "import '../../../model/model.dart';".to_string(),
         "import '../codec/wire_codec.dart';".to_string(),
         String::new(),
         "final class DefaultMessageBuilderApi implements MessageBuilderApi {".to_string(),
@@ -221,7 +221,12 @@ pub(crate) fn emit_platform_adapter_files(root: &Path, check: bool) -> Result<()
     let mut drifted = Vec::new();
     for target in platform_adapter_targets(root, &spec) {
         let body = single_trailing_newline(&target.body);
-        upsert_text_file(&target.path, &body, check, &mut drifted)?;
+        upsert_text_file(
+            &target.path,
+            &super::with_generated_header(&target.path, &body),
+            check,
+            &mut drifted,
+        )?;
     }
     if !drifted.is_empty() {
         let details = drifted.join("\n  - ");
@@ -239,23 +244,23 @@ fn platform_adapter_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTarge
     // prevents generated SessionApi growth from leaving native clients abstract.
     for (path, body) in [
         (
-            "packages/flare-core-flutter-sdk/lib/src/adapter/default_flare_im_client.dart",
+            "packages/flare-core-flutter-sdk/lib/src/generated/adapter/default_flare_im_client.dart",
             include_str!("../../templates/flutter-adapter/client.dart"),
         ),
         (
-            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/adapter/DefaultFlareImClient.kt",
+            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/DefaultFlareImClient.kt",
             include_str!("../../templates/android-adapter/client.kt"),
         ),
         (
-            "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/Adapter/DefaultFlareImClient.swift",
+            "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Adapter/DefaultFlareImClient.swift",
             include_str!("../../templates/apple-adapter/client.swift"),
         ),
         (
-            "packages/flare-core-harmony-arkts-sdk/src/main/ets/adapter/DefaultFlareImClient.ets",
+            "packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/adapter/DefaultFlareImClient.ets",
             include_str!("../../templates/harmony-arkts-adapter/client.ets"),
         ),
         (
-            "packages/flare-core-harmony-cangjie-sdk/src/adapter/DefaultFlareImClient.cj",
+            "packages/flare-core-harmony-cangjie-sdk/src/generated/adapter/DefaultFlareImClient.cj",
             include_str!("../../templates/harmony-cangjie-adapter/client.cj"),
         ),
     ] {
@@ -268,20 +273,20 @@ fn platform_adapter_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTarge
     if let Some(builder) = emit_dart_adapter_message_builder(spec) {
         targets.push(GeneratedTextTarget {
             path: root.join(
-                "packages/flare-core-flutter-sdk/lib/src/adapter/module/default_message_builder_api.dart",
+                "packages/flare-core-flutter-sdk/lib/src/generated/adapter/module/default_message_builder_api.dart",
             ),
             body: builder,
         });
     }
     targets.push(GeneratedTextTarget {
         path: root.join(
-            "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/Adapter/Module/DefaultEventsApi.swift",
+            "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Adapter/Module/DefaultEventsApi.swift",
         ),
         body: include_str!("../../templates/apple-adapter/module/DefaultEventsApi.swift").to_string(),
     });
     targets.push(GeneratedTextTarget {
         path: root.join(
-            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/adapter/module/DefaultEventsApi.kt",
+            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/module/DefaultEventsApi.kt",
         ),
         body: include_str!("../../templates/android-adapter/module/DefaultEventsApi.kt").to_string(),
     });
@@ -292,25 +297,25 @@ fn platform_adapter_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTarge
     }
     targets.push(GeneratedTextTarget {
         path: root.join(
-            "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/Adapter/Catalog/MessageBuildCatalog.swift",
+            "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Adapter/Catalog/MessageBuildCatalog.swift",
         ),
         body: emit_swift_adapter_message_build_catalog(spec),
     });
     targets.push(GeneratedTextTarget {
         path: root.join(
-            "packages/flare-core-harmony-arkts-sdk/src/main/ets/adapter/catalog/MessageBuildCatalog.ets",
+            "packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/adapter/catalog/MessageBuildCatalog.ets",
         ),
         body: emit_arkts_adapter_message_build_catalog(spec),
     });
     targets.push(GeneratedTextTarget {
         path: root.join(
-            "packages/flare-core-harmony-cangjie-sdk/src/adapter/catalog/MessageBuildCatalog.cj",
+            "packages/flare-core-harmony-cangjie-sdk/src/generated/adapter/catalog/MessageBuildCatalog.cj",
         ),
         body: emit_cangjie_adapter_message_build_catalog(),
     });
     targets.push(GeneratedTextTarget {
         path: root.join(
-            "packages/flare-core-harmony-cangjie-sdk/src/adapter/catalog/MessageBuildCatalogJson.cj",
+            "packages/flare-core-harmony-cangjie-sdk/src/generated/adapter/catalog/MessageBuildCatalogJson.cj",
         ),
         body: emit_cangjie_adapter_message_build_catalog_json(spec),
     });
@@ -321,30 +326,30 @@ fn platform_wire_codec_targets(root: &Path) -> Vec<GeneratedTextTarget> {
     vec![
         GeneratedTextTarget {
             path: root.join(
-                "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/adapter/codec/WireCodec.kt",
+                "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/codec/WireCodec.kt",
             ),
             body: include_str!("../../templates/android-adapter/codec/WireCodec.kt").to_string(),
         },
         GeneratedTextTarget {
-            path: root.join("packages/flare-core-flutter-sdk/lib/src/adapter/codec/wire_codec.dart"),
+            path: root.join("packages/flare-core-flutter-sdk/lib/src/generated/adapter/codec/wire_codec.dart"),
             body: include_str!("../../templates/flutter-adapter/codec/wire_codec.dart").to_string(),
         },
         GeneratedTextTarget {
             path: root.join(
-                "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/Adapter/Codec/WireCodec.swift",
+                "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Adapter/Codec/WireCodec.swift",
             ),
             body: include_str!("../../templates/apple-adapter/codec/WireCodec.swift").to_string(),
         },
         GeneratedTextTarget {
             path: root.join(
-                "packages/flare-core-harmony-arkts-sdk/src/main/ets/adapter/codec/WireCodec.ets",
+                "packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/adapter/codec/WireCodec.ets",
             ),
             body: include_str!("../../templates/harmony-arkts-adapter/codec/WireCodec.ets")
                 .to_string(),
         },
         GeneratedTextTarget {
             path: root.join(
-                "packages/flare-core-harmony-cangjie-sdk/src/adapter/codec/WireCodec.cj",
+                "packages/flare-core-harmony-cangjie-sdk/src/generated/adapter/codec/WireCodec.cj",
             ),
             body: include_str!("../../templates/harmony-cangjie-adapter/codec/WireCodec.cj")
                 .to_string(),
@@ -386,19 +391,19 @@ fn platform_map_adapter_targets(
     vec![
         GeneratedTextTarget {
             path: root
-                .join("packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/adapter/module")
+                .join("packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/module")
                 .join(format!("Default{iface}.kt")),
             body: emit_kotlin_map_adapter(spec, module),
         },
         GeneratedTextTarget {
             path: root
-                .join("packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/Adapter/Module")
+                .join("packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Adapter/Module")
                 .join(format!("Default{iface}.swift")),
             body: emit_swift_map_adapter(spec, module),
         },
         GeneratedTextTarget {
             path: root
-                .join("packages/flare-core-harmony-arkts-sdk/src/main/ets/adapter/module")
+                .join("packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/adapter/module")
                 .join(format!("Default{iface}.ets")),
             body: if harmony_unavailable_module(module) {
                 emit_arkts_unavailable_adapter(spec, module)
@@ -408,7 +413,7 @@ fn platform_map_adapter_targets(
         },
         GeneratedTextTarget {
             path: root
-                .join("packages/flare-core-harmony-cangjie-sdk/src/adapter/module")
+                .join("packages/flare-core-harmony-cangjie-sdk/src/generated/adapter/module")
                 .join(format!("Default{iface}.cj")),
             body: if harmony_unavailable_module(module) {
                 emit_cangjie_unavailable_adapter(spec, module)
@@ -431,14 +436,14 @@ fn emit_arkts_unavailable_adapter(spec: &Value, module: &Value) -> String {
         .collect::<BTreeSet<_>>();
     let mut lines = vec![
         "// GENERATED. Do not edit by hand.".to_string(),
-        "import { NativeBridge } from '../../contract/BridgeContract';".to_string(),
-        "import { SdkErrorCodes } from '../../contract/SdkContract';".to_string(),
+        "import { NativeBridge } from '../../../contract/BridgeContract';".to_string(),
+        "import { SdkErrorCodes } from '../../../contract/SdkContract';".to_string(),
         "import { FlareSdkException } from '../../bridge/FlareSdkException';".to_string(),
-        format!("import type {{ {iface} }} from '../../api/modules/{key}';"),
+        format!("import type {{ {iface} }} from '../../../api/modules/{key}';"),
     ];
     if !model_types.is_empty() {
         lines.push(format!(
-            "import type {{ {} }} from '../../model';",
+            "import type {{ {} }} from '../../../model';",
             model_types.into_iter().collect::<Vec<_>>().join(", ")
         ));
     }
@@ -804,8 +809,9 @@ fn emit_arkts_map_adapter(spec: &Value, module: &Value) -> String {
     }
     let mut lines = vec![
         "// GENERATED. Do not edit by hand.".to_string(),
-        "import { NativeBridge, NativeCallMap } from '../../contract/BridgeContract';".to_string(),
-        format!("import type {{ {iface} }} from '../../api/modules/{key}';"),
+        "import { NativeBridge, NativeCallMap } from '../../../contract/BridgeContract';"
+            .to_string(),
+        format!("import type {{ {iface} }} from '../../../api/modules/{key}';"),
     ];
     if ts_api_module_key(module) == "message_builder" {
         lines
@@ -813,7 +819,7 @@ fn emit_arkts_map_adapter(spec: &Value, module: &Value) -> String {
     }
     if !model_types.is_empty() {
         lines.push(format!(
-            "import type {{ {} }} from '../../model';",
+            "import type {{ {} }} from '../../../model';",
             model_types.into_iter().collect::<Vec<_>>().join(", ")
         ));
     }
@@ -970,7 +976,7 @@ fn emit_swift_adapter_message_build_catalog(spec: &Value) -> String {
 fn emit_arkts_adapter_message_build_catalog(spec: &Value) -> String {
     let mut lines = vec![
         "// GENERATED. Do not edit by hand.".to_string(),
-        "import { MessageBuildCatalogEntry, MessageBuildOp, MessageContentType } from '../../model';"
+        "import { MessageBuildCatalogEntry, MessageBuildOp, MessageContentType } from '../../../model';"
             .to_string(),
         String::new(),
         "/** All supported quick-build operations for MessageBuilderApi. */".to_string(),

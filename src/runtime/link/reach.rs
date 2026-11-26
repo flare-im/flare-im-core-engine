@@ -14,7 +14,7 @@ use flare_proto::common::{DeviceAppState, DeviceAttention, DeviceStateReport};
 use tokio::sync::Notify;
 
 use super::driver::DeviceLinkState;
-use crate::application::notification::{AlertReach, AlertSurface};
+use crate::application::commands::notification::{AlertReach, AlertSurface};
 
 /// 应用进后台后链路怎么办。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

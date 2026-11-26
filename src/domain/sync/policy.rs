@@ -1,7 +1,7 @@
+use crate::domain::event::EventType;
 use crate::domain::{
     ConversationCursorSelection, CriticalEventQueryPlan, DeleteVisibilityDecision,
 };
-use crate::model::event::EventType;
 
 pub struct SyncPolicy;
 
@@ -88,7 +88,7 @@ impl SyncPolicy {
 #[cfg(test)]
 mod tests {
     use super::SyncPolicy;
-    use crate::model::event::EventType;
+    use crate::domain::event::EventType;
 
     #[test]
     fn critical_event_query_plan_includes_retention_lifecycle_events() {

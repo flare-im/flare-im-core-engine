@@ -28,38 +28,38 @@ pub(crate) struct WireBoundaryTarget {
 pub(crate) fn wire_boundary_targets(root: &Path) -> Vec<WireBoundaryTarget> {
     vec![
         WireBoundaryTarget {
-            path: root.join("packages/flare-core-typescript-sdk/src/adapter/codec/wireCodec.ts"),
+            path: root.join("packages/flare-core-typescript-sdk/src/generated/adapter/codec/wireCodec.ts"),
             section: TS_WIRE_BOUNDARY,
             legacy_sections: &[LEGACY_TS_WIRE_BOUNDARY],
         },
         WireBoundaryTarget {
             path: root.join(
-                "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/adapter/codec/WireCodec.kt",
+                "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/codec/WireCodec.kt",
             ),
             section: KOTLIN_WIRE_BOUNDARY,
             legacy_sections: &[LEGACY_KOTLIN_WIRE_BOUNDARY],
         },
         WireBoundaryTarget {
             path: root.join(
-                "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/Bridge/FfiBridgeSupport.swift",
+                "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Bridge/FfiBridgeSupport.swift",
             ),
             section: SWIFT_WIRE_BOUNDARY,
             legacy_sections: &[LEGACY_SWIFT_WIRE_BOUNDARY],
         },
         WireBoundaryTarget {
-            path: root.join("packages/flare-core-flutter-sdk/lib/src/adapter/codec/wire_codec.dart"),
+            path: root.join("packages/flare-core-flutter-sdk/lib/src/generated/adapter/codec/wire_codec.dart"),
             section: DART_WIRE_BOUNDARY,
             legacy_sections: &[LEGACY_DART_WIRE_BOUNDARY],
         },
         WireBoundaryTarget {
             path: root.join(
-                "packages/flare-core-harmony-arkts-sdk/src/main/ets/adapter/codec/WireCodec.ets",
+                "packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/adapter/codec/WireCodec.ets",
             ),
             section: ARKTS_WIRE_BOUNDARY,
             legacy_sections: &[LEGACY_ARKTS_WIRE_BOUNDARY],
         },
         WireBoundaryTarget {
-            path: root.join("packages/flare-core-harmony-cangjie-sdk/src/adapter/codec/WireCodec.cj"),
+            path: root.join("packages/flare-core-harmony-cangjie-sdk/src/generated/adapter/codec/WireCodec.cj"),
             section: CANGJIE_WIRE_BOUNDARY,
             legacy_sections: &[LEGACY_CANGJIE_WIRE_BOUNDARY],
         },

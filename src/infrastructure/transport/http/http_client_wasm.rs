@@ -12,7 +12,7 @@ use wasm_bindgen_futures::JsFuture;
 use web_sys::{AbortController, Headers, Request, RequestInit, RequestMode, Response, Window};
 
 use super::{HTTP_REQUEST_TIMEOUT, http_error_from_response_status, request_timed_out};
-use crate::shared::error::{FlareError, Result};
+use crate::domain::error::{FlareError, Result};
 
 /// An object PUT can take longer than a control request on a slow uplink.
 const OBJECT_UPLOAD_TIMEOUT: Duration = Duration::from_secs(5 * 60);
@@ -103,9 +103,9 @@ pub async fn put_private_bytes(
                 _=canceled=> {deadline.abort();return Err(FlareError::system("private upload canceled"))},
                 response=fetch=>response,
             };
-            let response=response.map_err(|_|FlareError::localized(if deadline.fired() {crate::shared::error::ErrorCode::OperationTimeout}else{crate::shared::error::ErrorCode::ServiceUnavailable},"private upload transport failed"))?;
+            let response=response.map_err(|_|FlareError::localized(if deadline.fired() {crate::domain::error::ErrorCode::OperationTimeout}else{crate::domain::error::ErrorCode::ServiceUnavailable},"private upload transport failed"))?;
             let response:Response=response.dyn_into().map_err(|_|FlareError::system("private upload response invalid"))?;
-            if !response.ok() {return Err(FlareError::localized(crate::shared::error::ErrorCode::ServiceUnavailable,"private upload rejected"))}
+            if !response.ok() {return Err(FlareError::localized(crate::domain::error::ErrorCode::ServiceUnavailable,"private upload rejected"))}
             Ok(())
         }.await;
         let _ = sender.send(result);
@@ -470,7 +470,7 @@ async fn fetch_and_read(
     // Only an explicit return before fetch proves this request was not sent.
     if !window.navigator().on_line() {
         return Err(FlareError::localized(
-            crate::shared::error::ErrorCode::NetworkUnreachable,
+            crate::domain::error::ErrorCode::NetworkUnreachable,
             format!("http fetch not dispatched while offline: {method} {url}"),
         ));
     }
@@ -629,7 +629,7 @@ async fn put_bytes_with_progress_local(
         let reason = format!("http upload failed: PUT {url}: {reason}");
         let offline = web_sys::window().is_some_and(|w| !w.navigator().on_line());
         return Err(if offline {
-            FlareError::localized(crate::shared::error::ErrorCode::NetworkUnreachable, reason)
+            FlareError::localized(crate::domain::error::ErrorCode::NetworkUnreachable, reason)
         } else {
             FlareError::system(reason)
         });
@@ -700,6 +700,6 @@ where
         extra_headers,
     )
     .await?;
-    crate::shared::util::json::from_slice(&bytes)
+    crate::domain::util::json::from_slice(&bytes)
         .map_err(|e| FlareError::system(format!("parse http json failed: {e}")))
 }

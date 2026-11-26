@@ -12,7 +12,7 @@ use flare_core::common::config_types::TransportProtocol;
 use flare_core::common::error::ErrorCode;
 
 use super::*;
-use crate::kernel::event::{EventBus, SdkEventKind};
+use crate::events::{EventBus, SdkEventKind};
 use crate::runtime::link::{ConnectionPhase, LinkFuture, LinkQuality, LinkUp, boxed};
 
 type OpenResult = std::result::Result<ConnectReport, ConnectFailure>;
@@ -271,7 +271,7 @@ struct Harness {
     driver: FakeDriver,
     link: LinkHandle,
     bus: EventBus,
-    rx: crate::kernel::event::EventReceiver,
+    rx: crate::events::EventReceiver,
     /// 状态机读的那份设备可达状态：测试用它接上、卸下后台展示方。
     reach: Arc<DeviceReach>,
 }
@@ -675,11 +675,11 @@ async fn stop_returns_to_idle_and_ignores_the_old_connection() {
 fn an_overload_rejection_carries_the_retry_wait() {
     let error = connect_error(&rejected(ErrorCode::Overloaded, "OVERLOADED", Some(600)));
     assert_eq!(error.code(), Some(ErrorCode::Overloaded));
-    assert_eq!(crate::shared::error::retry_after_ms(&error), Some(600));
+    assert_eq!(crate::domain::error::retry_after_ms(&error), Some(600));
     let other = connect_error(&rejected(
         ErrorCode::ServiceUnavailable,
         "SERVICE_UNAVAILABLE",
         Some(600),
     ));
-    assert_eq!(crate::shared::error::retry_after_ms(&other), None);
+    assert_eq!(crate::domain::error::retry_after_ms(&other), None);
 }

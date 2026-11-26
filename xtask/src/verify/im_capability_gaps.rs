@@ -44,7 +44,7 @@ pub(crate) fn verify_e2ee_contract_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/client/builder.rs"),
+        &sdk_root.join("src/api/builder.rs"),
         "SDK builder E2EE wiring",
         &[
             "pub fn conversation_encryption",
@@ -115,7 +115,7 @@ pub(crate) fn verify_channel_capability_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/model/conversation.rs"),
+        &sdk_root.join("src/domain/conversation/model.rs"),
         "SDK conversation type policy",
         &[
             "ConversationType::Channel",
@@ -135,7 +135,7 @@ pub(crate) fn verify_channel_capability_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &root.join("packages/flare-core-typescript-sdk/src/model/conversation_type.ts"),
+        &root.join("packages/flare-core-typescript-sdk/src/domain/conversation_type.ts"),
         "TypeScript conversation enum",
         &["Channel = \"channel\"", "Broadcast = \"broadcast\""],
     );
@@ -193,7 +193,7 @@ pub(crate) fn verify_media_processing_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/platform/ports/media.rs"),
+        &sdk_root.join("src/infrastructure/platform/ports/media.rs"),
         "SDK media processing port",
         &[
             "pub trait MediaProcessorPort",
@@ -205,7 +205,7 @@ pub(crate) fn verify_media_processing_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/platform/adapters/media/upload_only.rs"),
+        &sdk_root.join("src/infrastructure/platform/adapters/media/upload_only.rs"),
         "SDK upload service processing chain",
         &[
             "UploadOnlyMediaService::with_processor",
@@ -215,13 +215,13 @@ pub(crate) fn verify_media_processing_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/platform/runtime/mod.rs"),
+        &sdk_root.join("src/infrastructure/platform/runtime/mod.rs"),
         "SDK media processor runtime wiring",
         &["pub media_processor", "pub fn with_media_processor"],
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/client/builder.rs"),
+        &sdk_root.join("src/api/builder.rs"),
         "SDK media processor builder wiring",
         &["media_processor", "UploadOnlyMediaService::with_processor"],
     );
@@ -263,7 +263,7 @@ pub(crate) fn verify_media_processing_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/content/message_elem.rs"),
+        &sdk_root.join("src/domain/content/message_elem.rs"),
         "SDK image info blurhash mapping",
         &[
             "pub blurhash: String",

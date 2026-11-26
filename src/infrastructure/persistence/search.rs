@@ -1,5 +1,5 @@
-use crate::content::message_elem::{AudioInfoElem, ImageInfoElem, VideoInfoElem};
-use crate::model::{Elem, MessageSearchKind, decode_content_bytes, decoded_content_to_elem};
+use crate::domain::content::message_elem::{AudioInfoElem, ImageInfoElem, VideoInfoElem};
+use crate::domain::{Elem, MessageSearchKind, decode_content_bytes, decoded_content_to_elem};
 use flare_proto::common::MessageType;
 
 fn push_search_part(out: &mut String, value: &str) {

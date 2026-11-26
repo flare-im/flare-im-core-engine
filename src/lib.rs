@@ -16,41 +16,191 @@
     )
 )]
 
-// Internal modules stay crate-private; public facades below own the SDK surface.
+// Internal modules stay crate-private; the public facades below (`client`, `content`, `model`,
+// `spi`, `event`, `plugin`, `storage`, `prelude`) are the only SDK surface.
+// `api` and `events` shadow the `client::api` / `client::events` names the root glob re-exports;
+// outside the crate those stay reachable as `client::api` and `client::events`.
+#[allow(dead_code, unused_imports, hidden_glob_reexports)]
+pub(crate) mod api;
 #[allow(dead_code, unused_imports)]
 pub(crate) mod application;
-pub mod client;
-pub mod content;
-#[allow(dead_code, unused_imports)]
-pub(crate) mod core;
 #[allow(dead_code, unused_imports)]
 pub(crate) mod domain;
+#[allow(dead_code, unused_imports, hidden_glob_reexports)]
+pub(crate) mod events;
 #[allow(dead_code, unused_imports)]
 pub(crate) mod extension;
 #[allow(dead_code, unused_imports)]
 pub(crate) mod infrastructure;
 #[allow(dead_code, unused_imports)]
-pub(crate) mod kernel;
-pub mod model;
-#[allow(dead_code, unused_imports)]
-pub(crate) mod platform;
-#[allow(dead_code, unused_imports)]
 pub(crate) mod runtime;
-#[allow(dead_code, unused_imports)]
-pub(crate) mod shared;
-pub mod spi;
 
+/// Reading JSON text the way the browser bundle keeps small ([`shared::util::json`]).
+pub use crate::domain::util::json;
 /// Re-export serialization crates for platform binding runtimes that must share
 /// the exact same serde/serde_json crate instances as SDK model types.
 pub use schemars;
 pub use serde;
 pub use serde_json;
-/// Reading JSON text the way the browser bundle keeps small ([`shared::util::json`]).
-pub use shared::util::json;
 
 pub mod event {
     pub use crate::domain::SendFailure;
-    pub use crate::kernel::event::*;
+    pub use crate::events::*;
+}
+
+/// Client shell: configuration and lifecycle, [`IMClient`], the message / conversation facades
+/// (`client::api`), engine assembly (`builder`) and event subscription (`events`).
+pub mod client {
+    pub use crate::api::*;
+
+    /// Message, conversation, media, view and capability facades.
+    pub mod api {
+        pub use crate::api::modules::*;
+    }
+}
+
+/// Message content construction, decoding, preview, and rich document support.
+pub mod content {
+    pub use crate::domain::content::*;
+}
+
+/// Protocol models aligned with `flare_proto`; content construction lives in [`content`].
+pub mod model {
+    pub use crate::domain::{
+        conversation_user_settings, event, media, notification, receipt, references, search,
+    };
+
+    pub mod conversation {
+        pub use crate::domain::conversation::model::*;
+    }
+    pub mod message {
+        pub use crate::domain::message::model::*;
+    }
+    pub mod sync {
+        pub use crate::domain::sync::model::*;
+    }
+    pub mod timeline {
+        pub use crate::domain::timeline::model::*;
+    }
+
+    pub use crate::domain::conversation::{
+        USER_INBOX_PREFIX, is_user_inbox, user_inbox_id, user_inbox_owner,
+    };
+    pub use crate::domain::{
+        BootstrapHomeTimelineRequest, BuiltContent, CloseViewRequest, CloseViewResponse,
+        ConfirmationRequest, ContentBuilder, Conversation, ConversationHistoryBackfillResponse,
+        ConversationListQuery, ConversationParticipant, ConversationSummary,
+        ConversationTimelineSnapshot, ConversationType, ConversationVersion,
+        DEFAULT_STICKER_DISPLAY_SIDE, DecodedContent, DeleteScope, DeleteType, EXT_NOTIFY_ALL,
+        EXT_SETTINGS_DIRTY, EXT_USER_SETTINGS_VERSION, Elem, Event, EventType,
+        HomeTimelineSnapshot, IMMessage, LoadNewerTimelineViewRequest,
+        LoadOlderTimelineViewRequest, MarkType, MediaAccessUrl, MediaCacheEntryVo,
+        MediaCacheStatsVo, MediaDestinationDescriptor, MediaDestinationKind, MediaResolvedAccess,
+        MemberRef, Message, MessageBuilder, MessageKey, MessagePreviewElem, MessageReadSummary,
+        MessageReceiptStatus, MessageReceiptView, MessageSearchKind, MessageSearchQuery,
+        MessageSource, MessageStatus, MessageType, NormalizeOutput,
+        OpenConversationListViewRequest, OpenConversationTimelineRequest, OpenTimelineViewRequest,
+        PreviewStoragePayload, ReactionAction, RenderableMedia, RenderableMediaKind,
+        RichDocDerived, RichDocV2Error, SendAck, SendAckDurability, SendConfirmation,
+        StartupHomeSyncRequest, StartupHomeSyncResponse, SyncConversationSummariesRequest,
+        SyncConversationSummariesResponse, TimelineAnchor, TimelineSyncState,
+        TimelineViewPageResponse, TimelineViewRequest, TimelineViewSnapshot, UploadOptions,
+        UploadPurpose, UploadedMedia, UserRef, ViewDelta, ViewDeltaKind, ViewDeltaOp,
+        ViewOpenResponse, ViewSnapshot, ViewUpdate, ViewUpdateKind, apply_remote_settings_version,
+        decode_content, decode_content_bytes, decoded_content_to_elem, derive_from_json_str,
+        derive_from_value, is_settings_dirty, mark_settings_dirty, normalize_from_doc_json,
+        normalize_from_html, normalize_from_markdown, normalized_conversation_limit,
+        normalized_message_limit, notify_all, set_notify_all, set_notify_all_in, total_unread,
+        unread_counted_in_total, user_settings_version, validate_doc_json,
+    };
+}
+
+/// Stable extension SPI for business SDKs and optional plugins.
+///
+/// Extensions should depend on this module plus `model`, `event`, and
+/// app-facing `prelude` types instead of reaching into application, domain,
+/// infrastructure, or storage internals.
+pub mod spi {
+    pub use crate::domain::{
+        PluginCommand, PluginCommandRecord, PluginCommandScope, PluginCommandStore,
+    };
+    pub use crate::domain::{PluginConsent, PluginConsentScope, PluginConsentStore};
+
+    pub use crate::api::token_broker::HostTokenBroker;
+    pub use crate::api::token_provider::ConnectTokenRefresher;
+    pub use crate::api::{connect_platform, merge_sdk_config};
+    pub use crate::application::commands::{
+        ApplyOutcome, ConvergencePriority, DomainCursor, DomainDelta, DomainId, DomainItem,
+        DomainPhase, LaneSpec, SyncContext, SyncDomain, SyncFailurePolicy, SyncMode, SyncResult,
+        SyncTask, SyncTaskResult,
+    };
+    pub use crate::application::{
+        InboundDelivery, InboundNotificationView, LocalConversationClearResult,
+        LocalConversationVisibility, NotificationDispatchReport, NotificationHandleResult,
+        NotificationHandler, NotificationPreviewProvider, NotificationPreviewText,
+        ParticipantDisplayProjectionApplier,
+    };
+    pub use crate::domain::UserProfile;
+    pub use crate::domain::conversation::id::{
+        CidConversationType, extract_conversation_type, generate_ai_conversation_id,
+        generate_customer_conversation_id, generate_system_conversation_id,
+        generate_temp_conversation_id, is_group_chat_conversation, is_single_chat_conversation,
+        validate_conversation_id,
+    };
+    pub use crate::domain::conversation::model::ConversationType;
+    pub use crate::domain::display_name::{
+        ConversationTitleInput, DisplayName, MAX_TITLE_MEMBER_NAMES, NameEntity, NameSource,
+        ParticipantDisplaySnapshot, PersonNameCandidates, id_tail, resolve_conversation_title,
+        resolve_person_name,
+    };
+    /// Connect failures the link recovers from by itself.
+    pub use crate::domain::error::link_keeps_session;
+    /// Cross-platform async delay (JS timers on wasm, tokio on native) for
+    /// bounded backoff in extensions.
+    pub use crate::domain::util::time::delay;
+    pub use crate::domain::{Conversation, IMMessage};
+    /// Event bus and payloads for business SDKs.
+    pub use crate::event;
+    #[cfg(not(target_arch = "wasm32"))]
+    pub use crate::extension::capability::bundle::provider::{
+        BundleDelivery, BundleDeliveryError, BundleLease, DeliveredBundle,
+    };
+    pub use crate::extension::capability::{SdkCapabilityPlugin, SdkCapabilityRegistry};
+    pub use crate::extension::encryption::{
+        ContentEncryptionInterceptor, ConversationEncryptionPolicy,
+        ConversationEncryptionPolicyResolver, E2EE_CONTENT_TYPE, E2EE_FALLBACK_TEXT,
+        E2EE_PLACEHOLDER_REASON, E2eeIdentityKey, E2eeKeyManager, E2eePreKeyBundle,
+        E2eeSessionDescriptor, EncryptedContentEnvelope, EncryptionTier,
+        KeyManagedConversationEncryptionPolicyResolver, PLAINTEXT_CONTENT_TYPE,
+        StaticConversationEncryptionPolicyResolver, VolatileE2eeKeyManager,
+        encrypted_content_envelope, encrypted_content_envelope_from_bytes,
+    };
+    pub use crate::extension::metrics::{
+        HistogramSnapshot, InMemoryMetricsSink, MetricLabel, MetricsRecorder, MetricsSink,
+        MetricsSnapshot,
+    };
+    pub use crate::extension::middleware::{EventInterceptor, MessageInterceptor};
+    pub use crate::extension::realtime::{ExtensionRealtimePacket, RealtimePacketHandler};
+    pub use crate::extension::{
+        ContentCodec, ConversationProjectionReport, ConversationProjectionSource, ExtensionContent,
+        ExtensionContext, ExtensionDescriptor, ExtensionLifecycle, ExtensionLifecycleContext,
+        ExtensionMigration, ExtensionRegistry, ExtensionRuntime, ExtensionStore, ProfileProvider,
+        SdkExtension, generate_group_conversation_id, generate_single_chat_conversation_id,
+        merge_or_create_conversation, repair_single_chat_channel,
+    };
+    pub use crate::infrastructure::platform::ports::storage::{
+        LOCAL_DATABASE_KEY_BYTES, SecureKeyDescriptor, SecureKeyStore, SecureSecret,
+        VolatileSecureKeyStore, load_or_create_local_database_key, validate_local_database_key,
+    };
+    pub use crate::infrastructure::transport::http::{IDEMPOTENCY_KEY_HEADER, new_idempotency_key};
+
+    pub use crate::extension::records::{
+        CheckpointUpdate, CheckpointWrite, ExtensionPartition, ExtensionRecord, FieldType,
+        PartitionBatch, PartitionDecl, PartitionState, RecordAccess, RecordBackend, RecordSchema,
+        RecordScope, RecordWrite,
+    };
+
+    pub use crate::extension::committed::{CommitNotice, CommitSubscription, CommittedMessage};
 }
 
 /// SDK capability plugin facade.
@@ -72,7 +222,8 @@ pub mod plugin {
 /// Product/business extensions should prefer `spi::ExtensionStore`; this
 /// module is for SDK storage adapters such as SQLite or IndexedDB.
 pub mod storage {
-    pub use crate::client::lifecycle::AccountStoreOpener;
+    pub use crate::api::lifecycle::AccountStoreOpener;
+    pub use crate::domain::util::now_millis;
     pub use crate::domain::{
         ConversationParticipantStore, DEFAULT_MEDIA_CACHE_MAX_BYTES, DirectUploadTransportKindVo,
         MAX_TERMINAL_ERROR_CODES, MediaUploadManifestVo, MediaUploadPartVo, MessageDeliveryService,
@@ -89,7 +240,7 @@ pub mod storage {
     pub use crate::infrastructure::persistence::search::{
         elem_search_text, message_type_values_for_search, search_text_for_content_bytes,
     };
-    pub use crate::shared::util::{now_millis, spawn_background};
+    pub use crate::infrastructure::util::spawn_background;
 
     pub use crate::domain::{
         ConversationReader, ConversationStore, ConversationWriter, EditApplyResult,
@@ -128,7 +279,7 @@ pub mod storage {
         MemorySyncCursorStore, MemoryTimelineCoverageStore, MemoryUserProfileStore, StoreProvider,
         in_memory_empty_im_provider, in_memory_im_provider,
     };
-    pub use crate::platform::ports::storage::{
+    pub use crate::infrastructure::platform::ports::storage::{
         LOCAL_DATABASE_KEY_BYTES, SecureKeyDescriptor, SecureKeyStore, SecureSecret,
         VolatileSecureKeyStore, load_or_create_local_database_key, validate_local_database_key,
     };
@@ -137,35 +288,30 @@ pub mod storage {
     pub use flare_proto::common::{MessageRetentionPolicy, MessageRetentionState};
 }
 
-pub use client::*;
-pub use core::SdkState;
-pub use core::event::{
-    CustomEventDefinition, CustomEventSelector, EventBus, EventFilter, EventReceiver,
-    FilteredEventReceiver, PublishOutcome, RawSdkEvent, SdkEvent, SdkEventKind, SdkEventType,
-    SharedEventReceiver,
-};
+pub use crate::domain::SdkState;
 /// Connect failures the link recovers from by itself: `login` / `connect` succeed and the session stays.
-pub use shared::error::link_keeps_session;
-pub use shared::error::{ErrorCode, FlareError, Result};
+pub use crate::domain::error::{ErrorCode, FlareError, Result, link_keeps_session};
 /// An error naming the messages an operation refused (`refusedMessageIds` in the binding error).
-pub use shared::error::{
+pub use crate::domain::error::{
     MAX_REFUSED_MESSAGE_ID_BYTES, MAX_REFUSED_MESSAGE_IDS, REFUSED_MESSAGE_IDS,
     refused_message_ids, refusing_messages,
 };
 /// An overload error carrying the server's retry wait (`retryAfterMs` in the binding error).
-pub use shared::error::{MAX_RETRY_AFTER_MS, RETRY_AFTER_MS, retry_after_ms, retrying_after};
+pub use crate::domain::error::{
+    MAX_RETRY_AFTER_MS, RETRY_AFTER_MS, retry_after_ms, retrying_after,
+};
 /// 跨平台异步延时（wasm 用 JS 定时器，native 用 tokio）。供 SDK 上层做有界重试等。
-pub use shared::util::time::delay;
+pub use crate::domain::util::time::delay;
+pub use crate::events::{
+    CustomEventDefinition, CustomEventSelector, EventBus, EventFilter, EventReceiver,
+    FilteredEventReceiver, PublishOutcome, RawSdkEvent, SdkEvent, SdkEventKind, SdkEventType,
+    SharedEventReceiver,
+};
+pub use client::*;
 
 /// App-facing imports for the production SDK surface.
 pub mod prelude {
-    pub use crate::application::{
-        FileDownloadProgress, FileDownloadProgressCallback, InboundNotificationView,
-        NotificationDispatchReport, NotificationHandleResult, NotificationHandler,
-        NotificationHandlerRegistry, NotificationPreviewProvider, NotificationPreviewText,
-        UploadPhase, UploadProgress, UploadProgressCallback, UserFileDownloadRequest,
-    };
-    pub use crate::client::{
+    pub use crate::api::{
         CapabilityApi, CapabilityDescriptorDto, CapabilityDispatchResult, ConnectedApis,
         ConversationApi, CoreEndpoints, CoreTokenConfig, CreateLocationRequest,
         CreateRichDocRequest, CreateStickerRequest, EditRichDocRequest, EndpointUpdate, IMClient,
@@ -173,10 +319,38 @@ pub mod prelude {
         RuntimeHealthSnapshot, SdkAppConfig, SdkConfig, SdkConfigBuilder, SdkConfigOverlay,
         SdkResourceProfile, SdkRuntimeResources, ServerClockEstimate, TlsConfig,
     };
+    pub use crate::application::commands::{
+        SyncRunContext, SyncScope, SyncTrigger, SyncVisibility,
+    };
+    pub use crate::application::{
+        InboundNotificationView, NotificationDispatchReport, NotificationHandleResult,
+        NotificationHandler, NotificationHandlerRegistry, NotificationPreviewProvider,
+        NotificationPreviewText,
+    };
+    pub use crate::domain::SdkState;
+    pub use crate::domain::error::{ErrorCode, FlareError, Result};
+    pub use crate::domain::{
+        Conversation, ConversationSummary, IMMessage, MediaDestinationDescriptor,
+        MediaDestinationKind, MessageStatus, MessageType, RenderableMedia, RenderableMediaKind,
+        SendAck, UploadedMedia,
+    };
     pub use crate::domain::{
         ConversationStore, DEFAULT_MEDIA_CACHE_MAX_BYTES, MediaCacheEntryVo, MediaCacheStatsVo,
         MessageStore, PendingSendVo, SyncCursorVo, UserDownloadDirectoryVo,
         UserFileDownloadResultVo,
+    };
+    pub use crate::domain::{FileDownloadProgress, FileDownloadProgressCallback};
+    pub use crate::domain::{
+        UploadPhase, UploadProgress, UploadProgressCallback, UserFileDownloadRequest,
+    };
+    pub use crate::events::{
+        ActionRequiredReason, ConnectionEvent, ConnectionEventType, ConnectionPhase,
+        ConnectionStatus, ConversationEvent, ConversationEventType, CustomEventDefinition,
+        CustomEventSelector, EventBus, EventFilter, EventReceiver, ExtensionEvent,
+        ExtensionEventType, FilteredEventReceiver, LinkQuality, MessageEvent, MessageEventType,
+        NotificationEvent, NotificationEventType, PublishOutcome, RawSdkEvent, SdkEvent,
+        SdkEventKind, SdkEventType, SharedEventReceiver, Subscription, SwitchReason, SyncEventType,
+        SyncNotify, SyncPhase,
     };
     /// E2EE 参考 codec（需 `e2ee` feature）。
     #[cfg(feature = "e2ee")]
@@ -192,6 +366,10 @@ pub mod prelude {
         StaticConversationEncryptionPolicyResolver, VolatileE2eeKeyManager,
         encrypted_content_envelope, encrypted_content_envelope_from_bytes,
     };
+    pub use crate::extension::metrics::{
+        HistogramSnapshot, InMemoryMetricsSink, MetricLabel, MetricsRecorder, MetricsSink,
+        MetricsSnapshot,
+    };
     pub use crate::extension::{
         ContentCodec, ConversationProjectionReport, ConversationProjectionSource, ExtensionContent,
         ExtensionContext, ExtensionDescriptor, ExtensionLifecycle, ExtensionLifecycleContext,
@@ -203,6 +381,21 @@ pub mod prelude {
     pub use crate::infrastructure::persistence::{
         StoreProvider, in_memory_empty_im_provider, in_memory_im_provider,
     };
+    pub use crate::infrastructure::platform::ports::media::{
+        MediaByteStream, MediaDeliverMeta, MediaDeliveryResult, MediaHost, MediaHttp,
+        MediaHttpRequest, MediaHttpResponse, MediaMetadata, MediaProfile, MediaServicePort,
+        MediaSink, MediaSinkCapabilities, MediaSourceDescriptor, MediaSourceKind,
+        MediaSourceReader, MediaTranscoder, TranscodedMedia,
+    };
+    pub use crate::infrastructure::platform::ports::storage::{
+        LOCAL_DATABASE_KEY_BYTES, SecureKeyDescriptor, SecureKeyStore, SecureSecret,
+        VolatileSecureKeyStore, load_or_create_local_database_key, validate_local_database_key,
+    };
+    pub use crate::infrastructure::platform::{
+        MediaRuntimeConfig, MediaRuntimeKind, NativeRuntimeAssembler, PlatformKind,
+        RuntimeAssembler, RuntimeComponents, RuntimeConfig, StorageConfig, StorageEncryptionConfig,
+        StorageKind,
+    };
     pub use crate::infrastructure::protocol::{
         Codec, DownlinkPayload, PacketSender, ProtobufCodec,
     };
@@ -211,54 +404,16 @@ pub mod prelude {
         HttpCredentialSource, HttpCredentials, HttpRequestContext, unwrap_api_response,
         unwrap_optional_api_response, unwrap_void_api_response,
     };
-    pub use crate::kernel::event::{
-        ActionRequiredReason, ConnectionPhase, ConnectionStatus, LinkQuality, SwitchReason,
-    };
-    pub use crate::kernel::event::{
-        ConnectionEvent, ConnectionEventType, ConversationEvent, ConversationEventType,
-        CustomEventDefinition, CustomEventSelector, EventBus, EventFilter, EventReceiver,
-        ExtensionEvent, ExtensionEventType, FilteredEventReceiver, MessageEvent, MessageEventType,
-        NotificationEvent, NotificationEventType, PublishOutcome, RawSdkEvent, SdkEvent,
-        SdkEventKind, SdkEventType, SharedEventReceiver, Subscription, SyncEventType, SyncNotify,
-        SyncPhase,
-    };
-    pub use crate::kernel::{SdkState, SyncRunContext, SyncScope, SyncTrigger, SyncVisibility};
-    pub use crate::model::{
-        Conversation, ConversationSummary, IMMessage, MediaDestinationDescriptor,
-        MediaDestinationKind, MessageStatus, MessageType, RenderableMedia, RenderableMediaKind,
-        SendAck, UploadedMedia,
-    };
-    pub use crate::platform::ports::media::{
-        MediaByteStream, MediaDeliverMeta, MediaDeliveryResult, MediaHost, MediaHttp,
-        MediaHttpRequest, MediaHttpResponse, MediaMetadata, MediaProfile, MediaServicePort,
-        MediaSink, MediaSinkCapabilities, MediaSourceDescriptor, MediaSourceKind,
-        MediaSourceReader, MediaTranscoder, TranscodedMedia,
-    };
-    pub use crate::platform::ports::storage::{
-        LOCAL_DATABASE_KEY_BYTES, SecureKeyDescriptor, SecureKeyStore, SecureSecret,
-        VolatileSecureKeyStore, load_or_create_local_database_key, validate_local_database_key,
-    };
-    pub use crate::platform::{
-        MediaRuntimeConfig, MediaRuntimeKind, NativeRuntimeAssembler, PlatformKind,
-        RuntimeAssembler, RuntimeComponents, RuntimeConfig, StorageConfig, StorageEncryptionConfig,
-        StorageKind,
-    };
+    #[cfg(all(test, feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
+    pub use crate::infrastructure::util::open_sqlite_store_for_user_with_secure_key_store;
+    #[cfg(all(test, feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
+    pub use crate::infrastructure::util::sqlite_security_config_from_secure_key_store;
+    #[cfg(all(test, feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
+    pub use crate::infrastructure::util::sqlite_store::ensure_core_sqlite_schema_registered;
+    pub use crate::infrastructure::util::{generate_core_token, local_storage_scope};
     pub use crate::plugin::{
         SdkCapabilityPlugin, SdkCapabilityRegistry, SdkPluginEventManifest, SdkPluginManifest,
         SdkPluginOperationManifest, SdkPluginPermissionManifest, SdkPluginUiKitManifest,
-    };
-    pub use crate::shared::error::{ErrorCode, FlareError, Result};
-    #[cfg(all(test, feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
-    pub use crate::shared::util::sqlite_store::ensure_core_sqlite_schema_registered;
-    pub use crate::shared::util::{generate_core_token, local_storage_scope};
-    #[cfg(all(test, feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
-    pub use crate::shared::util::{
-        open_sqlite_store_for_user_with_secure_key_store,
-        sqlite_security_config_from_secure_key_store,
-    };
-    pub use crate::spi::metrics::{
-        HistogramSnapshot, InMemoryMetricsSink, MetricLabel, MetricsRecorder, MetricsSink,
-        MetricsSnapshot,
     };
 }
 

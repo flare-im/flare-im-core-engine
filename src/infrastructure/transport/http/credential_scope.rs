@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::shared::error::{ErrorCode, FlareError, Result};
+use crate::domain::error::{ErrorCode, FlareError, Result};
 
 /// The producer's opaque session generation, not an identity inferred from a JWT.
 #[derive(Clone, PartialEq, Eq)]
@@ -356,7 +356,7 @@ mod tests {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         struct Renewal;
         #[async_trait::async_trait]
-        impl crate::client::token_provider::ConnectTokenRefresher for Renewal {
+        impl crate::api::token_provider::ConnectTokenRefresher for Renewal {
             async fn refresh_connect_token(&self) -> Option<String> {
                 Some("fresh-connect-fixture".into())
             }
@@ -429,7 +429,7 @@ mod tests {
                 .unwrap();
             let data = std::env::temp_dir().join(format!(
                 "flare-core-owner-{}",
-                crate::spi::new_idempotency_key()
+                crate::infrastructure::transport::http::new_idempotency_key()
             ));
             im.init(
                 None,

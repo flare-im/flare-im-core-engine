@@ -15,27 +15,26 @@ use tracing::warn;
 use self::applied_events::AppliedEventSeqs;
 use self::delivery::{DeliveryConfirmation, arrived_message};
 use self::typing_presence::TypingPresence;
-use crate::application::notification::{
+use crate::application::commands::inbound::{ApplyInbound, InboundBatch};
+use crate::application::commands::notification::{
     AlertLedger, NotificationInboundPipeline, USER_SETTINGS_CHANGED_TYPE,
 };
-use crate::application::services::MessageDeduper;
-use crate::application::services::{EventClaim, EventDeduper, EventReservation};
-use crate::application::usecases::inbound::{ApplyInbound, InboundBatch};
+use crate::application::commands::{EventClaim, EventDeduper, EventReservation, MessageDeduper};
+use crate::application::commands::{SessionSyncRunner, SyncResponseHandler};
+use crate::domain::ReliableSendQueuePort;
+use crate::domain::util::time::{delay, now_millis};
 use crate::domain::{DEFAULT_SYNC_LIMIT, SyncCursorVo, local_cleared_through_seq};
-use crate::infrastructure::persistence::StoreProvider;
-use crate::infrastructure::protocol::{DeliveryAcks, DownlinkPayload};
-use crate::kernel::event::{
+use crate::domain::{IMMessage, TenantNoticePort};
+use crate::events::{
     ConversationEvent, EventBus, ExtensionEvent, MessageEvent, PluginEvent, SdkEvent,
 };
-use crate::kernel::{
-    ReliableSendQueuePort, ServerClock, SessionSyncRunner, SyncResponseHandler, TenantNoticePort,
-};
-use crate::model::IMMessage;
+use crate::extension::metrics::{MetricLabel, MetricsRecorder};
+use crate::infrastructure::persistence::StoreProvider;
+use crate::infrastructure::protocol::{DeliveryAcks, DownlinkPayload};
+use crate::infrastructure::util::spawn_background;
 use crate::runtime::ReliableSendQueue;
+use crate::runtime::ServerClock;
 use crate::runtime::link::DeviceReach;
-use crate::shared::util::spawn_background;
-use crate::shared::util::time::{delay, now_millis};
-use crate::spi::metrics::{MetricLabel, MetricsRecorder};
 use flare_proto::common::TypingAggregatePacket;
 
 const SEQ_REPAIR_BASE_BACKOFF_MS: u64 = 1_000;
@@ -622,7 +621,7 @@ fn attr_u64(attributes: &HashMap<String, String>, key: &str) -> Option<u64> {
 }
 
 fn now_ms() -> u64 {
-    crate::shared::util::now_millis()
+    crate::domain::util::now_millis()
 }
 
 mod applied_events;

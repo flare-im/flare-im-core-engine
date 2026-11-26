@@ -29,7 +29,7 @@ Rust `cargo xtask core-codegen` 是唯一 bindings 生成入口（类似 protoc�
 
 所有平台的 init 使用同一 JSON 形状（camelCase）：
 
-- 裸 [`SdkConfigOverlay`](../../src/client/lifecycle.rs)（C `flare_sdk_init` 传统用法）
+- 裸 [`SdkConfigOverlay`](../../src/api/lifecycle.rs)（C `flare_sdk_init` 传统用法）
 - 或 `{ "environment": "...", "sdkConfig": { ... } }`（推荐，与 `client.init` / `sdk.init` 一致）
 
 关键字段：

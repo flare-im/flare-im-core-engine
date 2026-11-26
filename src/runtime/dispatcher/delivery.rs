@@ -94,14 +94,14 @@ mod tests {
     use tokio::sync::RwLock;
 
     use super::*;
-    use crate::application::notification::{
+    use crate::application::commands::notification::{
         NotificationHandlerRegistry, NotificationInboundPipeline,
     };
-    use crate::application::services::{EventDeduper, MessageDeduper};
+    use crate::application::commands::{EventDeduper, MessageDeduper};
+    use crate::events::EventBus;
+    use crate::extension::metrics::MetricsRecorder;
     use crate::infrastructure::protocol::{DownlinkPayload, PacketSender, ProtobufCodec};
-    use crate::kernel::event::EventBus;
     use crate::runtime::link::ReachProfile;
-    use crate::spi::metrics::MetricsRecorder;
 
     /// 一个装了送达确认的分发器（没有连接：确认只攒着，发不出去）。
     fn wired(platform: &str) -> (Dispatcher, Arc<DeviceReach>, Arc<DeliveryAcks>) {
@@ -189,7 +189,9 @@ mod tests {
     /// 展示方）不记，推送照常提示。
     #[tokio::test]
     async fn confirmed_deliveries_are_recorded_as_alerts() {
-        use crate::application::notification::{AlertLedger, AlertSkip, conversation_collapse_id};
+        use crate::application::commands::notification::{
+            AlertLedger, AlertSkip, conversation_collapse_id,
+        };
 
         let (dispatcher, reach, _acks) = wired("android");
         let ledger = Arc::new(AlertLedger::new());

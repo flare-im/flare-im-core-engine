@@ -2,7 +2,7 @@
 //! knows no product, tenant, user or material semantics.
 use std::collections::{HashMap, HashSet};
 
-use crate::shared::error::{ErrorCode, FlareError, Result};
+use crate::domain::error::{ErrorCode, FlareError, Result};
 
 const MAX_PRIVATE_BYTES: usize = 64 * 1024 * 1024;
 

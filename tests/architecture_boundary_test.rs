@@ -431,12 +431,12 @@ fn collect_crate_references(source: &str) -> Vec<CrateReference> {
 fn domain_source_does_not_depend_on_upper_layers() {
     let domain_src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/domain");
     let forbidden_roots = [
+        "api",
         "application",
         "client",
-        "core",
+        "events",
         "extension",
         "infrastructure",
-        "platform",
         "runtime",
         "spi",
     ];
@@ -460,7 +460,7 @@ fn domain_source_does_not_depend_on_upper_layers() {
 
     assert!(
         violations.is_empty(),
-        "domain layer must not depend on application/runtime/platform/infrastructure boundaries:\n{}",
+        "domain layer must not depend on api/application/events/extension/infrastructure/runtime or the public facades:\n{}",
         violations.join("\n")
     );
 }
@@ -489,6 +489,47 @@ fn application_source_does_not_depend_on_runtime_layer() {
         violations.is_empty(),
         "application layer must not depend on the runtime layer:\n{}",
         violations.join("\n")
+    );
+}
+
+fn subdirectories(dir: &Path) -> BTreeSet<String> {
+    fs::read_dir(dir)
+        .expect("read source directory")
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.path().is_dir())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+/// layout §4：`src/` 只有七个目录，`application/` 只分写侧和读侧。
+#[test]
+fn engine_source_keeps_the_target_layout() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let top_allowed = [
+        "api",
+        "application",
+        "domain",
+        "events",
+        "extension",
+        "infrastructure",
+        "runtime",
+    ];
+    let extra_top: Vec<_> = subdirectories(&src)
+        .into_iter()
+        .filter(|dir| !top_allowed.contains(&dir.as_str()))
+        .collect();
+    assert!(
+        extra_top.is_empty(),
+        "src/ holds only {top_allowed:?}; extra directories: {extra_top:?}"
+    );
+
+    let extra_application: Vec<_> = subdirectories(&src.join("application"))
+        .into_iter()
+        .filter(|dir| dir != "commands" && dir != "queries")
+        .collect();
+    assert!(
+        extra_application.is_empty(),
+        "src/application/ holds only commands/ and queries/; extra directories: {extra_application:?}"
     );
 }
 
@@ -850,7 +891,7 @@ fn sdk_crates_do_not_enable_tokio_full() {
 #[test]
 fn view_refresh_worker_does_not_self_retain_view_api() {
     let source =
-        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/client/api/view.rs"))
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/api/modules/view.rs"))
             .expect("read view api source");
     let body = extract_braced_body_after(&source, "fn spawn_refresh_worker");
 
@@ -1055,16 +1096,16 @@ fn platform_event_fanout_isolation_and_unknown_event_codes_are_structural() {
     let sources = [
         manifest.join("xtask/src/codegen/typescript_adapter.rs"),
         client_sdk
-            .join("packages/flare-core-typescript-sdk/src/adapter/module/DefaultEventsApi.ts"),
+            .join("packages/flare-core-typescript-sdk/src/generated/adapter/module/DefaultEventsApi.ts"),
         client_sdk
-            .join("packages/flare-core-flutter-sdk/lib/src/adapter/events/default_events_api.dart"),
+            .join("packages/flare-core-flutter-sdk/lib/src/generated/adapter/events/default_events_api.dart"),
         manifest.join("xtask/templates/android-adapter/module/DefaultEventsApi.kt"),
         client_sdk.join(
-            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/adapter/module/DefaultEventsApi.kt",
+            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/module/DefaultEventsApi.kt",
         ),
         manifest.join("xtask/templates/apple-adapter/module/DefaultEventsApi.swift"),
         client_sdk.join(
-            "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/Adapter/Module/DefaultEventsApi.swift",
+            "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Adapter/Module/DefaultEventsApi.swift",
         ),
     ];
     let mut violations = Vec::new();
@@ -1103,10 +1144,9 @@ fn platform_event_fanout_isolation_and_unknown_event_codes_are_structural() {
         android_template.contains("dispatchSafely"),
         "Android event template must isolate listener failures per subscriber"
     );
-    let dart_events = fs::read_to_string(
-        client_sdk
-            .join("packages/flare-core-flutter-sdk/lib/src/adapter/events/default_events_api.dart"),
-    )
+    let dart_events = fs::read_to_string(client_sdk.join(
+        "packages/flare-core-flutter-sdk/lib/src/generated/adapter/events/default_events_api.dart",
+    ))
     .expect("read Flutter event API");
     assert!(
         dart_events.contains("_reportListenerError"),
@@ -1123,7 +1163,7 @@ fn platform_event_fanout_isolation_and_unknown_event_codes_are_structural() {
 #[test]
 fn im_session_watchers_do_not_self_retain_client_or_event_bus() {
     let source = fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/client/im_client/session_watchers.rs"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/api/im_client/session_watchers.rs"),
     )
     .expect("read session watcher source");
 

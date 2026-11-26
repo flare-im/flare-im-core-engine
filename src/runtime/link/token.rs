@@ -15,7 +15,7 @@ pub(crate) enum ConnectToken {
     Ready(String),
     /// 要走网络才能拿到令牌（SDK 托管的签发、临期换新），而这次没走通：按一次连接失败处理，
     /// 退避后下一轮再取；错误码是网络类的，`connect` 与宿主给令牌的路径一样报 `NETWORK_UNREACHABLE`。
-    Unreachable(crate::shared::error::FlareError),
+    Unreachable(crate::domain::error::FlareError),
     /// 没有令牌、也换不到（签发被网关拒绝、会话已失效）：需要用户动作。
     Unavailable,
 }

@@ -1,9 +1,6 @@
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use serde_json::Value;
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 use crate::{
     GeneratedTextTarget, cangjie_identifier, child_arr, facade_prop, is_bridge_internal_method,
@@ -21,10 +18,12 @@ pub(crate) fn emit_platform_api_files(root: &Path, check: bool) -> Result<()> {
     }
     for target in platform_api_targets(root, &spec)? {
         let body = single_trailing_newline(&target.body);
-        upsert_text_file(&target.path, &body, check, &mut drifted)?;
-    }
-    if !check {
-        clean_retired_platform_api_shims(root)?;
+        upsert_text_file(
+            &target.path,
+            &super::with_generated_header(&target.path, &body),
+            check,
+            &mut drifted,
+        )?;
     }
     if !drifted.is_empty() {
         let details = drifted.join("\n  - ");
@@ -47,24 +46,7 @@ fn platform_api_targets(root: &Path, spec: &Value) -> Result<Vec<GeneratedTextTa
 }
 
 fn clean_platform_api_outputs(root: &Path) -> Result<()> {
-    remove_output_paths(platform_api_roots(root))?;
-    clean_retired_platform_api_shims(root)
-}
-
-fn clean_retired_platform_api_shims(root: &Path) -> Result<()> {
-    for path in [
-        root.join("packages/flare-core-flutter-sdk/lib/src/callbacks.dart"),
-        root.join(
-            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/Callbacks.kt",
-        ),
-        root.join("packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/callbacks.ets"),
-    ] {
-        if path.is_file() {
-            fs::remove_file(&path)
-                .with_context(|| format!("failed to remove {}", path.display()))?;
-        }
-    }
-    Ok(())
+    remove_output_paths(platform_api_roots(root))
 }
 
 fn platform_api_roots(root: &Path) -> Vec<PathBuf> {
@@ -74,7 +56,6 @@ fn platform_api_roots(root: &Path) -> Vec<PathBuf> {
         root.join("packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/Api"),
         root.join("packages/flare-core-harmony-arkts-sdk/src/main/ets/api"),
         root.join("packages/flare-core-harmony-cangjie-sdk/src/api"),
-        root.join("packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/api"),
     ]
 }
 
