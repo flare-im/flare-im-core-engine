@@ -9,7 +9,7 @@
 //! 与其给一个签得出、用不了的默认值，不如在这里直接失败并说清楚去哪儿取。
 //!
 //! 取值顺序：
-//!   1. `TOKEN_SECRET` / `ACCESS_GATEWAY_TOKEN_SECRET` / `FLARE_CORE_GATEWAY_TOKEN_SECRET`
+//!   1. `TOKEN_SECRET` / `FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET` / `FLARE_CORE_GATEWAY_TOKEN_SECRET`
 //!   2. 同一工作区里 `flare-im-core-server/logs/.dev-token-secret`（`start_server.sh` 生成）
 //!
 //! 用法：
@@ -39,7 +39,7 @@ fn dev_secret_file() -> Option<String> {
 fn from_env() -> Option<String> {
     for key in [
         "TOKEN_SECRET",
-        "ACCESS_GATEWAY_TOKEN_SECRET",
+        "FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET",
         "FLARE_CORE_GATEWAY_TOKEN_SECRET",
     ] {
         if let Ok(v) = std::env::var(key) {

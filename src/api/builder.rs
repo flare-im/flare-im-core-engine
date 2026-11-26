@@ -745,7 +745,6 @@ impl IMClientBuilder {
             .config
             .tenant_id
             .clone()
-            .or_else(|| std::env::var("FLARE_IM_TENANT_ID").ok())
             .map(crate::domain::util::normalize_tenant_id)
             .unwrap_or_else(|| "0".to_string());
         let http_request_context = self

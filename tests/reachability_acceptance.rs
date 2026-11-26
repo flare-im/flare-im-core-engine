@@ -1151,7 +1151,7 @@ async fn r10_large_group_pushes_only_subscribers_and_mentions() {
         "restart",
         "push-server",
         "--env",
-        "PUSH_SERVER_OFFLINE_FANOUT_MEMBER_CAP=2",
+        "FLARE_CORE_PUSH_SERVER_OFFLINE_FANOUT_MEMBER_CAP=2",
     ]);
     let (a, b, c, d) = (
         format!("r10a-{}", run_id()),

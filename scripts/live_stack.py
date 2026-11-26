@@ -80,8 +80,8 @@ PG_PORT, REDIS_PORT, NATS_PORT, NATS_HTTP, CONSUL_PORT = map(port, (41432, 41379
 API = port(41050)
 IM_API = port(41200)
 GATEWAYS = {
-    # name: (ws port (QUIC = ws + 1), gRPC port, metrics port, GATEWAY_ID, GATEWAY_AP_ID)
-    # GATEWAY_AP_ID is the access point ID the client knows the gateway by (development mode:
+    # name: (ws port (QUIC = ws + 1), gRPC port, metrics port, FLARE_CORE_ACCESS_GATEWAY_ID, FLARE_CORE_ACCESS_GATEWAY_AP_ID)
+    # FLARE_CORE_ACCESS_GATEWAY_AP_ID is the access point ID the client knows the gateway by (development mode:
     # `development` for the primary endpoint, then the `accessPoints[].id`); a different
     # reported ID is an access point mismatch the client counts as a failed probe.
     "gw-a": (port(42051), port(42060), port(43551), "m1-gw-a", "development"),
@@ -544,37 +544,37 @@ def manifest_env(manifest_path, service_name, environment):
 def core_environment(keys):
     hook = f"http://127.0.0.1:{IM_API}/internal/identity/connect"
     env = {
-        "FLARE_CONFIG_PATH": str(path("config")), "FLARE_ENV": "development", "FLARE_MQ_DEFAULT_BACKEND": "nats",
-        "FLARE_POSTGRES_URL": keys.db_url("core"), "FLARE_REDIS_URL_BASE": f"redis://127.0.0.1:{REDIS_PORT}",
-        "FLARE_NATS_URL": keys.nats_url(), "FLARE_CONSUL_ENDPOINT": f"http://127.0.0.1:{CONSUL_PORT}",
-        "SERVICE_ADVERTISE_HOST": "127.0.0.1", "CONSUL_DISCOVERY_REFRESH_INTERVAL": "10",
-        "CONSUL_DISCOVER_CACHE_TTL_SECS": "5", "RUST_LOG": "info,async_nats=warn",
-        "ACCESS_GATEWAY_TOKEN_SECRET": keys.token, "FLARE_API_GATEWAY_TOKEN_SECRET": keys.token,
-        "FLARE_INTERNAL_CTX_PRIVATE_KEY": keys.cell.pem_b64(),
-        "FLARE_INTERNAL_CTX_PUBLIC_KEY": keys.cell.public_pem_b64(),
-        "FLARE_INTERNAL_CTX_PUBLIC_KEYS": keys.ring(),
-        "FLARE_WRITE_PROOF_PRIVATE_KEY": keys.write_proof.private_der_b64(),
-        "FLARE_WRITE_PROOF_PUBLIC_KEY": keys.write_proof.public_der_b64(),
-        "MESSAGE_INGEST_HOOKS_CONFIG": str(path("config", "hooks.core.toml")),
+        "FLARE_CORE_CONFIG_PATH": str(path("config")), "FLARE_CORE_ENV": "development", "FLARE_CORE_MQ_DEFAULT_BACKEND": "nats",
+        "FLARE_CORE_POSTGRES_URL": keys.db_url("core"), "FLARE_CORE_REDIS_URL_BASE": f"redis://127.0.0.1:{REDIS_PORT}",
+        "FLARE_CORE_NATS_URL": keys.nats_url(), "FLARE_CORE_CONSUL_ENDPOINT": f"http://127.0.0.1:{CONSUL_PORT}",
+        "FLARE_CORE_SERVICE_ADVERTISE_HOST": "127.0.0.1", "FLARE_CORE_CONSUL_DISCOVERY_REFRESH_INTERVAL": "10",
+        "FLARE_CORE_CONSUL_DISCOVER_CACHE_TTL_SECS": "5", "RUST_LOG": "info,async_nats=warn",
+        "FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET": keys.token, "FLARE_CORE_API_GATEWAY_TOKEN_SECRET": keys.token,
+        "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY": keys.cell.pem_b64(),
+        "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY": keys.cell.public_pem_b64(),
+        "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS": keys.ring(),
+        "FLARE_CORE_WRITE_PROOF_PRIVATE_KEY": keys.write_proof.private_der_b64(),
+        "FLARE_CORE_WRITE_PROOF_PUBLIC_KEY": keys.write_proof.public_der_b64(),
+        "FLARE_CORE_MESSAGE_INGEST_HOOKS_CONFIG": str(path("config", "hooks.core.toml")),
         "ONLINE_SERVICE_ENDPOINT": f"http://127.0.0.1:{port(41061)}",
         "ROUTE_SERVICE_ENDPOINT": f"http://127.0.0.1:{port(41062)}",
-        "CONVERSATION_STORAGE_READER_SERVICE_URL": f"http://127.0.0.1:{port(42083)}",
-        "FLARE_API_GATEWAY_SERVER_BIND": "127.0.0.1", "FLARE_API_GATEWAY_SERVER_PORT": str(API),
-        "FLARE_API_GATEWAY_GRPC_MESSAGE_INGEST_SERVICE_URL": f"http://127.0.0.1:{port(41182)}",
-        "FLARE_API_GATEWAY_GRPC_MESSAGE_ORCHESTRATOR_SERVICE_URL": f"http://127.0.0.1:{port(41181)}",
-        "FLARE_API_GATEWAY_GRPC_CONVERSATION_SERVICE_URL": f"http://127.0.0.1:{port(41090)}",
-        "FLARE_API_GATEWAY_GRPC_ONLINE_SERVICE_URL": f"http://127.0.0.1:{port(41061)}",
-        "FLARE_API_GATEWAY_GRPC_STORAGE_READER_SERVICE_URL": f"http://127.0.0.1:{port(42083)}",
-        "FLARE_API_GATEWAY_GRPC_PUSH_PROXY_URL": f"http://127.0.0.1:{port(41091)}",
-        "SIGNALING_ONLINE_PUSH_PROXY_URL": f"http://127.0.0.1:{port(41091)}",
+        "FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL": f"http://127.0.0.1:{port(42083)}",
+        "FLARE_CORE_API_GATEWAY_SERVER_BIND": "127.0.0.1", "FLARE_CORE_API_GATEWAY_SERVER_PORT": str(API),
+        "FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_INGEST_SERVICE_URL": f"http://127.0.0.1:{port(41182)}",
+        "FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_ORCHESTRATOR_SERVICE_URL": f"http://127.0.0.1:{port(41181)}",
+        "FLARE_CORE_API_GATEWAY_GRPC_CONVERSATION_SERVICE_URL": f"http://127.0.0.1:{port(41090)}",
+        "FLARE_CORE_API_GATEWAY_GRPC_ONLINE_SERVICE_URL": f"http://127.0.0.1:{port(41061)}",
+        "FLARE_CORE_API_GATEWAY_GRPC_STORAGE_READER_SERVICE_URL": f"http://127.0.0.1:{port(42083)}",
+        "FLARE_CORE_API_GATEWAY_GRPC_PUSH_PROXY_URL": f"http://127.0.0.1:{port(41091)}",
+        "FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL": f"http://127.0.0.1:{port(41091)}",
         **{f"{role}_EVENT_PROVENANCE_MODE": "broker-isolated" for role in ("PUSH_PROXY", "PUSH_SERVER", "PUSH_WORKER")},
         # Offline tasks land in a Redis Stream instead of a vendor: what the acceptance asserts.
-        "PUSH_WORKER_OFFLINE_DELIVERY_BACKEND": "outbox",
-        "PUSH_WORKER_OFFLINE_REDIS_URL": f"redis://127.0.0.1:{REDIS_PORT}/{PUSH_REDIS_DB}",
-        "PUSH_WORKER_OFFLINE_OUTBOX_STREAM": OUTBOX_STREAM,
+        "FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND": "outbox",
+        "FLARE_CORE_PUSH_WORKER_OFFLINE_REDIS_URL": f"redis://127.0.0.1:{REDIS_PORT}/{PUSH_REDIS_DB}",
+        "FLARE_CORE_PUSH_WORKER_OFFLINE_OUTBOX_STREAM": OUTBOX_STREAM,
         # Both Core gateways verify Core-signed tokens locally (core_jwt) and fall back to
         # the IM Server identity hook for IM Server application tokens (chained validator).
-        **{f"{prefix}_AUTH_{name}": value for prefix in ("ACCESS_GATEWAY", "FLARE_API_GATEWAY")
+        **{f"{prefix}_AUTH_{name}": value for prefix in ("FLARE_CORE_ACCESS_GATEWAY", "FLARE_CORE_API_GATEWAY")
            for name, value in (("MODE", "core_jwt"), ("HOOK_URL", hook), ("HOOK_TIMEOUT_MS", "3000"),
                                ("HOOK_SECRET_HEADER", "x-flare-auth-hook-secret"),
                                ("HOOK_SECRET", keys.introspection))},
@@ -585,8 +585,8 @@ def core_environment(keys):
 
 def gateway_overrides(name):
     ws, grpc, metrics, gateway_id, ap_id = GATEWAYS[name]
-    return {"PORT": str(ws), "GRPC_PORT": str(grpc), "GATEWAY_ID": gateway_id, "GATEWAY_AP_ID": ap_id,
-            "ACCESS_GATEWAY_METRICS_ADDRESS": "127.0.0.1", "ACCESS_GATEWAY_METRICS_PORT": str(metrics)}
+    return {"FLARE_CORE_ACCESS_GATEWAY_PORT": str(ws), "FLARE_CORE_ACCESS_GATEWAY_GRPC_PORT": str(grpc), "FLARE_CORE_ACCESS_GATEWAY_ID": gateway_id, "FLARE_CORE_ACCESS_GATEWAY_AP_ID": ap_id,
+            "FLARE_CORE_ACCESS_GATEWAY_METRICS_ADDRESS": "127.0.0.1", "FLARE_CORE_ACCESS_GATEWAY_METRICS_PORT": str(metrics)}
 
 
 def im_environment(keys):
@@ -596,7 +596,7 @@ def im_environment(keys):
            for service in ("user", "relation", "group", "moments", "moderation", "control", "hook", "worker",
                            "gateway")},
         "FLARE_IM_POSTGRES_MAX_CONNECTIONS": "6",
-        "FLARE_IM_CONSUL_ENDPOINT": f"http://127.0.0.1:{CONSUL_PORT}", "SERVICE_ADVERTISE_HOST": "127.0.0.1",
+        "FLARE_IM_CONSUL_ENDPOINT": f"http://127.0.0.1:{CONSUL_PORT}", "FLARE_CORE_SERVICE_ADVERTISE_HOST": "127.0.0.1",
         "FLARE_IM_APPLICATION_SIGNING_ROOT": keys.app_root, "FLARE_IM_VERIFICATION_HMAC_KEY": keys.verification,
         "FLARE_IM_CELL_CTX_PRIVATE_KEY": keys.cell.pem_b64(), "FLARE_IM_GATEWAY_CTX_PRIVATE_KEY": keys.gateway_ctx.pem_b64(),
         "FLARE_INTERNAL_CTX_PUBLIC_KEYS": keys.ring(), "FLARE_PLATFORM_PUBLIC_KEY": keys.platform.public_pem_b64(),
@@ -622,7 +622,7 @@ def service_command(keys, name, extra=None):
                 env["RUST_LOG"] = env.get("RUST_LOG", "info") + "," + profile_targets[name]
         if name == "api-gateway":
             # SDK-managed tokens (`auth: {}`) need the development issuer of the API gateway.
-            env["FLARE_API_GATEWAY_AUTH_DEV_ISSUE"] = "true"
+            env["FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE"] = "true"
         if name in GATEWAYS:
             env.update(gateway_overrides(name))
         env["TOKIO_WORKER_THREADS"] = "2"
@@ -688,7 +688,7 @@ def backends(state, keys):
             # Base64 DER key inputs) refuses the DER public key at startup; give it the same
             # key as PEM.
             log("storage-writer refused the Base64 DER write proof key; restarting it with the PEM form")
-            start_service(state, keys, name, {"FLARE_WRITE_PROOF_PUBLIC_KEY": "@public-pem:write-proof"})
+            start_service(state, keys, name, {"FLARE_CORE_WRITE_PROOF_PUBLIC_KEY": "@public-pem:write-proof"})
         wait_service(state, name)
     default_port_bridge(state)
     lan_bridge(state)

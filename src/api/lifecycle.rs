@@ -120,25 +120,10 @@ pub fn merge_sdk_config_onto(
 
 /// 解析连接 token。
 ///
-/// 优先级：
-/// 1. 显式参数 `explicit_token`
-/// 2. 环境变量 `FLARE_IM_TOKEN`
-/// 3. 环境变量 `TOKEN`
-/// 4. 开发态自动生成临时 token（仅用于开发/测试）
+/// 只认显式参数 `explicit_token`；引擎不从进程环境隐式取 token（移动端、wasm 没有可靠的环境，
+/// 宿主要么显式传入，要么配 `sdk_config.auth` 由 SDK 向 Core API 签发）。
 pub fn resolve_connect_token(user_id: &str, explicit_token: Option<&str>) -> Result<String> {
     if let Some(token) = explicit_token {
-        let t = token.trim();
-        if !t.is_empty() {
-            return Ok(t.to_string());
-        }
-    }
-    if let Ok(token) = std::env::var("FLARE_IM_TOKEN") {
-        let t = token.trim();
-        if !t.is_empty() {
-            return Ok(t.to_string());
-        }
-    }
-    if let Ok(token) = std::env::var("TOKEN") {
         let t = token.trim();
         if !t.is_empty() {
             return Ok(t.to_string());
@@ -340,14 +325,9 @@ mod auth_overlay_tests {
         );
     }
 
-    /// 没有显式 token、没配网关、没有环境变量：明确报配置错误，绝不本地签发。
+    /// 没有显式 token：明确报配置错误，绝不本地签发，也不读进程环境。
     #[test]
     fn no_token_source_is_a_configuration_error_not_a_local_mint() {
-        // SAFETY: 测试内清理可能影响结果的环境变量（进程内）。
-        unsafe {
-            std::env::remove_var("FLARE_IM_TOKEN");
-            std::env::remove_var("TOKEN");
-        }
         let err = resolve_connect_token("u", None).unwrap_err();
         assert_eq!(err.code(), Some(ErrorCode::ConfigurationError));
         assert!(err.to_string().contains("sdk_config.auth"), "{err}");

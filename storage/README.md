@@ -149,7 +149,7 @@ node tests/storage_parity/ack_timeout.mjs "$native_target/debug/libflare_im_core
 cargo build --manifest-path ../flare-im-core-server/Cargo.toml --locked --bins \
   -p flare-signaling-gateway -p flare-storage-writer -p flare-message-ingest
 # 对照栈
-python3 scripts/live_stack.py ctl restart message-ingest --env MESSAGE_INGEST_LEDGER_MAX_CONNECTIONS=2
+python3 scripts/live_stack.py ctl restart message-ingest --env FLARE_CORE_MESSAGE_INGEST_LEDGER_MAX_CONNECTIONS=2
 # 优化栈使用当前构建的默认值
 # python3 scripts/live_stack.py ctl restart message-ingest
 ACK_BENCH_STAGES=1 ACK_BENCH_LEVELS=16,32 ACK_BENCH_MESSAGES=1024 ACK_BENCH_ROUNDS=2 \

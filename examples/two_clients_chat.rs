@@ -60,7 +60,7 @@ fn default_token_secret_path() -> Option<String> {
 
 fn token_secret() -> Result<String> {
     if let Ok(secret) = env::var("TOKEN_SECRET")
-        .or_else(|_| env::var("ACCESS_GATEWAY_TOKEN_SECRET"))
+        .or_else(|_| env::var("FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET"))
         .or_else(|_| env::var("FLARE_CORE_GATEWAY_TOKEN_SECRET"))
     {
         let trimmed = secret.trim();
@@ -80,7 +80,7 @@ fn token_secret() -> Result<String> {
 
     Err(FlareError::localized(
         ErrorCode::InvalidParameter,
-        "missing TOKEN_SECRET / ACCESS_GATEWAY_TOKEN_SECRET and flare-im-core-server/logs/.dev-token-secret",
+        "missing TOKEN_SECRET / FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET and flare-im-core-server/logs/.dev-token-secret",
     ))
 }
 

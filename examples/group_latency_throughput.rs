@@ -91,7 +91,7 @@ fn default_token_secret_path() -> Option<String> {
 
 fn token_secret() -> std::result::Result<String, Box<dyn std::error::Error>> {
     if let Ok(secret) = env::var("TOKEN_SECRET")
-        .or_else(|_| env::var("ACCESS_GATEWAY_TOKEN_SECRET"))
+        .or_else(|_| env::var("FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET"))
         .or_else(|_| env::var("FLARE_CORE_GATEWAY_TOKEN_SECRET"))
     {
         let trimmed = secret.trim();
@@ -109,7 +109,7 @@ fn token_secret() -> std::result::Result<String, Box<dyn std::error::Error>> {
         }
     }
 
-    Err("missing TOKEN_SECRET / ACCESS_GATEWAY_TOKEN_SECRET and flare-im-core-server/logs/.dev-token-secret".into())
+    Err("missing TOKEN_SECRET / FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET and flare-im-core-server/logs/.dev-token-secret".into())
 }
 
 fn percentile(sorted: &[Duration], numerator: usize, denominator: usize) -> Duration {
