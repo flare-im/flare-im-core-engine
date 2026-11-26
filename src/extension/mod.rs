@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use crate::application::notification::NotificationHandler;
+use crate::application::notification::{NotificationHandler, NotificationPreviewProvider};
 use crate::application::{
     ConversationLocalLifecycle, LocalConversationClearResult, LocalConversationVisibility,
 };
@@ -23,6 +23,7 @@ use crate::shared::error::{ErrorCode, FlareError, Result};
 pub mod capability;
 pub mod committed;
 pub mod encryption;
+pub mod realtime;
 pub mod records;
 
 /// E2EE 的参考 codec（XChaCha20-Poly1305 + X25519）。
@@ -47,6 +48,9 @@ pub struct ExtensionRegistry {
     pub content_codecs: Vec<Arc<dyn ContentCodec>>,
     pub migrations: Vec<Arc<dyn ExtensionMigration>>,
     pub partitions: Vec<records::PartitionDecl>,
+    pub notification_previews: Vec<Arc<dyn NotificationPreviewProvider>>,
+    /// Capability packet subscriptions, by namespace.
+    pub realtime_handlers: Vec<(String, Arc<dyn realtime::RealtimePacketHandler>)>,
 }
 
 impl ExtensionRegistry {
@@ -97,6 +101,23 @@ impl ExtensionRegistry {
     /// open it with [`ExtensionContext::partition`]; Core supplies the backend.
     pub fn add_partition(&mut self, partition: records::PartitionDecl) {
         self.partitions.push(partition);
+    }
+
+    /// Registers the alert text of this extension's notification types (`provider.namespace()`
+    /// and below, inside the extension's namespace).
+    pub fn add_notification_preview(&mut self, provider: Arc<dyn NotificationPreviewProvider>) {
+        self.notification_previews.push(provider);
+    }
+
+    /// Subscribes `handler` to the downlink capability packets whose `capability_id` is
+    /// `namespace` or under it (`namespace` inside the extension's namespace). They are
+    /// online-only wake-ups; Core never stores them.
+    pub fn add_realtime_handler(
+        &mut self,
+        namespace: impl Into<String>,
+        handler: Arc<dyn realtime::RealtimePacketHandler>,
+    ) {
+        self.realtime_handlers.push((namespace.into(), handler));
     }
 }
 
@@ -415,6 +436,7 @@ impl ExtensionRuntime {
             Some(grant),
         );
         context.records = records;
+        context.namespace = Some(namespace.to_owned());
         Ok(context)
     }
 
@@ -603,6 +625,8 @@ pub struct ExtensionContext {
     store: Arc<dyn ExtensionStore>,
     bus: EventBus,
     records: Option<PartitionSource>,
+    /// The namespace this context is granted to; `None` for an ungranted context.
+    namespace: Option<String>,
 }
 
 /// What a granted context needs to open its extension's declared partitions.
@@ -622,7 +646,43 @@ impl ExtensionContext {
             store,
             bus,
             records: None,
+            namespace: None,
         }
+    }
+
+    /// The namespace this context was granted to.
+    pub fn namespace(&self) -> Option<&str> {
+        self.namespace.as_deref()
+    }
+
+    /// Publishes a derived event of this extension on the one event bus: bindings forward it
+    /// to hosts as `extension.event` with `source` = the namespace. `event_type` is the
+    /// extension's own name (`<namespace>.<module>.<fact>`); Core never interprets it.
+    pub fn publish_event(
+        &self,
+        event_type: impl Into<String>,
+        payload: &serde_json::Value,
+    ) -> Result<()> {
+        let namespace = self.namespace.as_deref().ok_or_else(|| {
+            FlareError::localized(
+                ErrorCode::InvalidParameter,
+                "extension events need a granted context",
+            )
+        })?;
+        if let Some(grant) = self.records.as_ref().map(|r| &r.grant)
+            && *grant.revoked.borrow()
+        {
+            return Err(FlareError::localized(
+                ErrorCode::NotConnected,
+                "extension grant revoked",
+            ));
+        }
+        let payload = serde_json::to_vec(payload).map_err(|e| {
+            FlareError::localized(ErrorCode::InvalidParameter, format!("event payload: {e}"))
+        })?;
+        self.bus
+            .publish(SdkEvent::custom_extension(namespace, event_type, payload));
+        Ok(())
     }
 
     /// Opens a partition this extension declared, on the account's record backend, with
@@ -1088,5 +1148,41 @@ mod tests {
             .unwrap();
         runtime.notify_login(&context).await.unwrap();
         assert_eq!(calls.load(Ordering::SeqCst), 4);
+    }
+    /// A granted context publishes under its own namespace; an ungranted one cannot publish.
+    #[tokio::test]
+    async fn granted_context_publishes_events_under_its_namespace() {
+        let runtime = ExtensionRuntime::default().with_descriptors(vec![ExtensionDescriptor {
+            namespace: "example".into(),
+            contract_version: 1,
+            partitions: Vec::new(),
+        }]);
+        let bus = EventBus::new();
+        let mut events = bus.subscribe();
+        let scope = LifecycleScope {
+            stores: in_memory_empty_im_provider(),
+            bus: bus.clone(),
+            current_user_id: Some("u1".to_string()),
+            records: None,
+        };
+        let context = runtime.granted_context("example", &scope).unwrap();
+        assert_eq!(context.namespace(), Some("example"));
+        context
+            .publish_event("example.item.changed", &serde_json::json!({"id": "i1"}))
+            .unwrap();
+        match events.try_recv().unwrap() {
+            SdkEvent::Extension(event) => {
+                assert_eq!(event.source, "example");
+                assert_eq!(event.event_type, "example.item.changed");
+                assert_eq!(event.payload, br#"{"id":"i1"}"#);
+            }
+            other => panic!("unexpected event {other:?}"),
+        }
+        let ungranted = ExtensionContext::from_core(in_memory_empty_im_provider(), bus);
+        assert!(
+            ungranted
+                .publish_event("x", &serde_json::json!({}))
+                .is_err()
+        );
     }
 }

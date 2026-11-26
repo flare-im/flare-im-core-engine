@@ -26,14 +26,33 @@ pub trait InvokeSession: Send + Sync {
 
     /// Clears binding-layer API caches after [`IMClient::disconnect`].
     fn after_disconnect(&self) -> impl Future<Output = ()> + Send;
+
+    /// The handle's extension state, handed to extension dispatchers. Sessions without
+    /// extension state hand an empty set.
+    fn extensions(&self) -> crate::ExtensionSlots {
+        crate::ExtensionSlots::default()
+    }
 }
 
+/// Runs the operation `api_id`: Core operations by the contract, operations under a
+/// registered extension namespace by that extension ([`crate::register_extension_dispatcher`]).
 pub async fn invoke_api_id_json(
     session: &impl InvokeSession,
     api_id: &str,
     request_json: &str,
 ) -> Result<BindingResponse> {
     crate::dispatch_support::validate_json_request_size(api_id, request_json)?;
+    if let Some(dispatcher) = crate::extension_dispatcher_for(api_id) {
+        let extensions = session.extensions();
+        return crate::extension::dispatch(
+            dispatcher,
+            session.client(),
+            &extensions,
+            api_id,
+            request_json,
+        )
+        .await;
+    }
     let normalized = normalize_operation_json(api_id, request_json)?;
     invoke_normalized_json(session, &normalized.name, normalized.request.as_ref()).await
 }
@@ -408,6 +427,117 @@ mod tests {
         }
 
         async fn after_disconnect(&self) {}
+    }
+
+    struct Counter;
+
+    struct Echo;
+
+    #[async_trait::async_trait]
+    impl crate::ExtensionDispatcher for Echo {
+        async fn dispatch(&self, call: crate::ExtensionCall<'_>) -> Result<serde_json::Value> {
+            match call.operation {
+                "invoke-test.item.echo" => {
+                    let state = call.extensions.get_or_insert_with(|| Counter);
+                    let _ = state;
+                    Ok(serde_json::json!({
+                        "request": call.request,
+                        "attached": call.extensions.get::<Counter>().is_some(),
+                    }))
+                }
+                "invoke-test.item.nothing" => Ok(serde_json::Value::Null),
+                _ => Err(flare_im_core_sdk::FlareError::localized(
+                    flare_im_core_sdk::ErrorCode::PermissionDenied,
+                    "denied by the extension",
+                )),
+            }
+        }
+    }
+
+    struct SlotSession {
+        client: IMClient,
+        slots: crate::ExtensionSlots,
+    }
+
+    impl InvokeSession for SlotSession {
+        fn client(&self) -> IMClient {
+            self.client.clone()
+        }
+        async fn message_api(&self) -> Result<MessageApi> {
+            unreachable!()
+        }
+        async fn message_build_api(&self) -> Result<Arc<MessageBuildApi>> {
+            unreachable!()
+        }
+        async fn conversation_api(&self) -> Result<ConversationApi> {
+            unreachable!()
+        }
+        async fn media_api(&self) -> Result<Arc<MediaApi>> {
+            unreachable!()
+        }
+        async fn capability_api(&self) -> Result<Arc<CapabilityApi>> {
+            unreachable!()
+        }
+        async fn after_disconnect(&self) {}
+        fn extensions(&self) -> crate::ExtensionSlots {
+            self.slots.clone()
+        }
+    }
+
+    /// Operations under a registered namespace go to its dispatcher with the handle's slots;
+    /// its errors stay structured, `null` is a unit result, and Core operations and other
+    /// namespaces are untouched.
+    #[tokio::test]
+    async fn registered_namespaces_route_to_their_extension() {
+        crate::register_extension_dispatcher("invoke-test", Arc::new(Echo)).unwrap();
+        let session = SlotSession {
+            client: IMClient::new(),
+            slots: Default::default(),
+        };
+        let reply = invoke_api_id_json(
+            &session,
+            "invoke-test.item.echo",
+            r#"{"id":"i1","big":9007199254740991}"#,
+        )
+        .await
+        .unwrap();
+        assert!(!reply.is_unit);
+        assert_eq!(
+            reply.payload,
+            serde_json::json!({"request": {"id": "i1", "big": 9007199254740991_u64}, "attached": true})
+        );
+        assert!(session.slots.get::<Counter>().is_some());
+        let empty = invoke_api_id_json(&session, "invoke-test.item.echo", "")
+            .await
+            .unwrap();
+        assert_eq!(empty.payload["request"], serde_json::json!({}));
+        assert!(
+            invoke_api_id_json(&session, "invoke-test.item.nothing", "{}")
+                .await
+                .unwrap()
+                .is_unit
+        );
+        let err = invoke_api_id_json(&session, "invoke-test.item.refused", "{}")
+            .await
+            .unwrap_err();
+        assert_eq!(crate::sdk_error_details(&err)["code"], "PERMISSION_DENIED");
+        assert!(
+            invoke_api_id_json(&session, "invoke-test.item.echo", "not json")
+                .await
+                .is_err()
+        );
+        let missing = invoke_api_id_json(&session, "invoke-test-other.item.echo", "{}")
+            .await
+            .unwrap_err();
+        assert_eq!(
+            crate::sdk_error_details(&missing)["code"],
+            "OPERATION_NOT_SUPPORTED"
+        );
+        let status = invoke_api_id_json(&session, "connection.get_status", "{}")
+            .await
+            .unwrap();
+        assert_eq!(status.payload["phase"], "idle");
+        crate::unregister_extension_dispatcher("invoke-test");
     }
 
     #[test]

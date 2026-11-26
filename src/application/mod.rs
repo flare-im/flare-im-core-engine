@@ -26,7 +26,8 @@ pub use lifecycle::{
 };
 pub use notification::{
     InboundDelivery, InboundNotificationView, NotificationDispatchReport, NotificationHandleResult,
-    NotificationHandler, NotificationHandlerRegistry,
+    NotificationHandler, NotificationHandlerRegistry, NotificationPreviewProvider,
+    NotificationPreviewText,
 };
 pub use projections::{
     ConversationDisplayProjectionApplier, ConversationDisplaySnapshot,

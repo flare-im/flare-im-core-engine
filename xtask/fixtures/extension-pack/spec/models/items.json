@@ -1,0 +1,42 @@
+{
+  "group": "items",
+  "description": "Items an extension keeps in its own record partition.",
+  "enums": [
+    {
+      "name": "ItemKind",
+      "description": "How an item is shown. Codes are the value indexes.",
+      "values": ["unspecified", "plain", "pinned"]
+    }
+  ],
+  "models": [
+    {
+      "name": "Item",
+      "description": "One item.",
+      "fields": [
+        { "name": "itemId", "wireName": "itemId", "type": "String", "required": true },
+        { "name": "title", "wireName": "title", "type": "String", "required": true },
+        { "name": "kind", "wireName": "kind", "type": "ItemKind", "required": true },
+        { "name": "count", "wireName": "count", "type": "Int32", "required": true },
+        { "name": "revision", "wireName": "revision", "type": "UInt64", "required": true, "description": "At most 2^53 - 1 at JavaScript hosts." },
+        { "name": "tags", "wireName": "tags", "type": "String[]", "required": true },
+        { "name": "note", "wireName": "note", "type": "String?", "required": false },
+        { "name": "extra", "wireName": "extra", "type": "JsonObject", "required": false }
+      ]
+    },
+    {
+      "name": "ItemList",
+      "fields": [
+        { "name": "items", "wireName": "items", "type": "Item[]", "required": true },
+        { "name": "nextCursor", "wireName": "nextCursor", "type": "String", "required": false }
+      ]
+    },
+    {
+      "name": "GetItemRequest",
+      "fields": [{ "name": "itemId", "wireName": "itemId", "type": "String", "required": true }]
+    },
+    {
+      "name": "ItemRemoved",
+      "fields": [{ "name": "itemId", "wireName": "itemId", "type": "String", "required": true }]
+    }
+  ]
+}

@@ -162,8 +162,8 @@ pub mod prelude {
     pub use crate::application::{
         FileDownloadProgress, FileDownloadProgressCallback, InboundNotificationView,
         NotificationDispatchReport, NotificationHandleResult, NotificationHandler,
-        NotificationHandlerRegistry, UploadPhase, UploadProgress, UploadProgressCallback,
-        UserFileDownloadRequest,
+        NotificationHandlerRegistry, NotificationPreviewProvider, NotificationPreviewText,
+        UploadPhase, UploadProgress, UploadProgressCallback, UserFileDownloadRequest,
     };
     pub use crate::client::{
         CapabilityApi, CapabilityDescriptorDto, CapabilityDispatchResult, ConnectedApis,

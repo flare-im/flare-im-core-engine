@@ -368,6 +368,15 @@ pub fn sdk_event_payload(ev: &SdkEvent) -> Option<(&'static str, Value)> {
             "view.updated",
             serde_json::to_value(update).unwrap_or_else(|_| json!({})),
         ),
+        // Extensions publish into the same stream; `source` is the publisher's namespace.
+        SdkEvent::Extension(event) => (
+            "extension.event",
+            json!({
+                "source": event.source,
+                "eventType": event.event_type,
+                "payload": extension_payload(&event.payload),
+            }),
+        ),
         SdkEvent::Plugin(PluginEvent::Realtime(realtime)) => (
             "plugin.realtime",
             json!({
@@ -402,6 +411,14 @@ pub fn sdk_event_payload(ev: &SdkEvent) -> Option<(&'static str, Value)> {
     };
 
     Some(row)
+}
+
+/// The payload as JSON when its bytes are JSON (what [`ExtensionContext::publish_event`]
+/// writes), else the bytes as an array of numbers, as every binary field travels.
+///
+/// [`ExtensionContext::publish_event`]: flare_im_core_sdk::spi::ExtensionContext::publish_event
+fn extension_payload(bytes: &[u8]) -> Value {
+    serde_json::from_slice(bytes).unwrap_or_else(|_| json!(bytes))
 }
 
 pub fn sdk_event_code(ev: &SdkEvent) -> i32 {
@@ -498,6 +515,36 @@ mod tests {
         let (name, payload) = sdk_event_payload(&event).expect("send failed payload");
         assert_eq!(name, "message.send_failed");
         assert_eq!(payload, golden);
+    }
+
+    /// Extension events reach hosts as `extension.event`: JSON payloads as JSON, other bytes as
+    /// numbers, on the contract's code and channel.
+    #[test]
+    fn extension_events_join_the_binding_event_stream() {
+        let event = SdkEvent::custom_extension(
+            "example",
+            "example.item.changed",
+            br#"{"id":"i1","n":9007199254740991}"#.to_vec(),
+        );
+        let (name, payload) = sdk_event_payload(&event).expect("extension event payload");
+        assert_eq!(name, "extension.event");
+        assert_eq!(
+            payload,
+            json!({"source": "example", "eventType": "example.item.changed", "payload": {"id": "i1", "n": 9007199254740991_u64}})
+        );
+        assert_eq!(
+            sdk_event_code(&event),
+            crate::generated::event_codes::FLARE_EVENT_EXTENSION
+        );
+        assert_eq!(
+            sdk_event_channel_payload(&event).map(|(channel, _)| channel),
+            Some("im://extension")
+        );
+        let raw = SdkEvent::custom_extension("custom", "blob", vec![0, 255]);
+        assert_eq!(
+            sdk_event_payload(&raw).unwrap().1["payload"],
+            json!([0, 255])
+        );
     }
 
     #[test]

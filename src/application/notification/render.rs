@@ -19,6 +19,8 @@ use crate::extension::encryption::E2EE_PLACEHOLDER_REASON;
 use crate::model::IMMessage;
 use crate::model::notification::NotificationPreview;
 
+use super::NotificationPreviewText;
+
 /// 标题最多多少个字符（含省略号）。
 const TITLE_MAX_CHARS: usize = 64;
 /// 正文最多多少个字符（含省略号）。
@@ -90,6 +92,9 @@ pub(crate) struct MessageFacts<'a> {
     /// 这条通知代表的消息数。
     pub count: u32,
     pub preview: NotificationPreview,
+    /// The owning extension's text for a notification-type message (see
+    /// [`super::NotificationPreviewProvider`]); `None` keeps the notification's own.
+    pub notice_text: Option<&'a NotificationPreviewText>,
 }
 
 impl AlertCopy {
@@ -107,10 +112,17 @@ impl AlertCopy {
         if facts.preview == NotificationPreview::Hidden || withheld(message) {
             return Self::generic(kind, facts.count);
         }
-        // 通知类内容自带标题（「好友申请」），没有时用会话标题；它没有发送者可言。
-        let title = notice
-            .and_then(|notice| clean(&notice.title, TITLE_MAX_CHARS))
+        // 通知类内容的标题：扩展登记的文案，再是通知自带的，都没有时用会话标题；它没有发送者可言。
+        let supplied = |side: fn(&NotificationPreviewText) -> Option<&str>, max: usize| {
+            notice
+                .and(facts.notice_text)
+                .and_then(side)
+                .and_then(|text| clean(text, max))
+        };
+        let title = supplied(|text| text.title.as_deref(), TITLE_MAX_CHARS)
+            .or_else(|| notice.and_then(|notice| clean(&notice.title, TITLE_MAX_CHARS)))
             .or_else(|| facts.title.and_then(|title| clean(title, TITLE_MAX_CHARS)));
+        let supplied_body = supplied(|text| text.body.as_deref(), BODY_MAX_CHARS);
         let sender = match kind {
             CopyKind::Message => facts
                 .sender
@@ -128,10 +140,13 @@ impl AlertCopy {
             },
             NotificationPreview::Full => Body::Content {
                 sender,
-                content: message
-                    .content
-                    .as_ref()
-                    .map_or(Content::Generic(kind), content_of),
+                content: match supplied_body {
+                    Some(body) => Content::Text(body),
+                    None => message
+                        .content
+                        .as_ref()
+                        .map_or(Content::Generic(kind), content_of),
+                },
             },
         };
         let mut copy = Self {
@@ -399,6 +414,7 @@ mod tests {
             mentioned: false,
             count: 1,
             preview: NotificationPreview::Full,
+            notice_text: None,
         }
     }
 
@@ -506,19 +522,54 @@ mod tests {
                 play_sound: true,
             })))
         };
-        let copy = AlertCopy::message(
-            &notice("好友申请", "小明请求添加你为好友"),
-            &facts(None, None),
-        );
-        assert_eq!(
-            render(&copy, Lang::Zh),
-            pair("好友申请", "小明请求添加你为好友")
-        );
+        let copy = AlertCopy::message(&notice("新请求", "小明发来一个请求"), &facts(None, None));
+        assert_eq!(render(&copy, Lang::Zh), pair("新请求", "小明发来一个请求"));
         let copy = AlertCopy::message(&notice("", ""), &facts(Some("通知"), None));
         assert_eq!(
             render(&copy, Lang::En),
             pair("通知", "You have a new notification")
         );
+    }
+
+    /// 扩展为自己的通知类型登记的文案顶替通知自带的；只给一边时另一边照旧，隐藏预览时不露出。
+    #[test]
+    fn extension_text_replaces_the_notice_copy() {
+        let notice = message(Some(Elem::Notification(NotificationElem {
+            title: "own title".into(),
+            body: "own body".into(),
+            notification_type: "example.item.created".into(),
+            data: Default::default(),
+            target_user_ids: vec![],
+            target_role_id: String::new(),
+            notify_all: false,
+            persistent: true,
+            show_in_list: true,
+            show_badge: true,
+            play_sound: true,
+        })));
+        let both = NotificationPreviewText {
+            title: Some("Item".into()),
+            body: Some(" A new\nitem ".into()),
+        };
+        let mut with = facts(Some("会话"), None);
+        with.notice_text = Some(&both);
+        let copy = AlertCopy::message(&notice, &with);
+        assert_eq!(render(&copy, Lang::En), pair("Item", "A new item"));
+        let title_only = NotificationPreviewText {
+            title: Some("Item".into()),
+            body: None,
+        };
+        with.notice_text = Some(&title_only);
+        let copy = AlertCopy::message(&notice, &with);
+        assert_eq!(render(&copy, Lang::En), pair("Item", "own body"));
+        with.notice_text = Some(&both);
+        with.preview = NotificationPreview::Hidden;
+        let copy = AlertCopy::message(&notice, &with);
+        assert_eq!(render(&copy, Lang::Zh), pair("新消息", "你收到一条通知"));
+        // A plain message never takes notice text.
+        with.preview = NotificationPreview::Full;
+        let copy = AlertCopy::message(&text("hi"), &with);
+        assert_eq!(render(&copy, Lang::En), pair("会话", "hi"));
     }
 
     /// 撤回与摘要的文案。

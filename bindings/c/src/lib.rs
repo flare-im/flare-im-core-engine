@@ -18,6 +18,12 @@ mod session;
 mod token_refresh;
 pub mod types;
 
+/// The extension pack surface: link this crate, register a dispatcher, hand out a Core handle.
+pub use flare_im_core_sdk_bindings_runtime::{
+    ExtensionCall, ExtensionDispatcher, ExtensionSlots, register_extension_dispatcher,
+    unregister_extension_dispatcher,
+};
+pub use registry::{instance_client, instance_extensions, register_external_instance};
 pub use types::{
     FlareBytes, FlareBytesView, FlareError, FlareEventBatchCallback, FlareEventCallback,
     FlareHandle, FlareProgressCallback, FlareResultCallback, FlareString, FlareStringView,

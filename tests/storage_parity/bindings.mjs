@@ -4,7 +4,7 @@
 //   node tests/storage_parity/bindings.mjs <libflare_im_core_sdk_ffi> <wasm-pack pkg>
 //
 // Covered per binding: structured errors (before prepare, invalid input, unknown
-// operation), the largest JS-safe u64 and byte arrays through a stored message, view revisions
+// operation, unregistered extension namespace), the largest JS-safe u64 and byte arrays through a stored message, view revisions
 // before and after a local send, and cancellation / timeout outcomes.
 import assert from 'node:assert/strict';
 import {withBindings} from './clients.mjs';
@@ -44,6 +44,8 @@ async function probe(client) {
 
   seen.invalidKey = await settle(client, 'message.get_by_key', {conversationId: '', senderId: USER, clientMsgId: 'x'});
   seen.unknownOperation = await settle(client, 'message.parity23_missing', {});
+  // A namespace no extension registered falls through to the same structured error everywhere.
+  seen.unregisteredExtension = await settle(client, 'parity23-pack.item.get', {});
 
   const opened = await settle(client, 'view.timeline.open', {conversationId: CID, messageLimit: 20});
   const viewId = opened.ok?.viewId;
@@ -95,6 +97,7 @@ await withBindings(process.argv[2], process.argv[3], async ({native, web, tauri}
   assert.equal(c.beforePrepare.error?.code, 'NOT_CONNECTED');
   assert.equal(c.invalidKey.error?.code, 'INVALID_PARAMETER');
   assert.equal(c.unknownOperation.error?.code, 'OPERATION_NOT_SUPPORTED');
+  assert.equal(c.unregisteredExtension.error?.code, 'OPERATION_NOT_SUPPORTED');
   assert.equal(String(c.stored.sortTs), BIG, 'the JS-safe u64 bound survives every binding exactly');
   assert.deepEqual(c.stored.extensions, {bin: [0, 1, 127, 128, 254, 255]});
   assert.ok(c.viewAfterSend.revision > c.viewOpened.revision, 'a local send advances the view revision');

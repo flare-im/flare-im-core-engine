@@ -1,0 +1,7 @@
+{
+  "description": "Derived events of the example extension, published as extension.event with source example.",
+  "events": [
+    { "type": "example.item.changed", "payload": "Item", "description": "An item was added or changed locally." },
+    { "type": "example.item.removed", "payload": "ItemRemoved" }
+  ]
+}

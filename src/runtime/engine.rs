@@ -104,6 +104,8 @@ pub(crate) struct SdkEngineConfig {
     pub device_id: String,
     /// 应用的界面语言（BCP 47）：引擎自己出的通知文案按它选中文或英文。
     pub locale: Option<String>,
+    /// Extensions' capability packet subscriptions; `None` when no extension subscribed.
+    pub realtime_handlers: Option<Arc<crate::extension::realtime::RealtimeHandlers>>,
 }
 
 impl SdkEngine {
@@ -130,6 +132,7 @@ impl SdkEngine {
             network_available,
             device_id,
             locale,
+            realtime_handlers,
         } = config;
         let _ = message_deduper;
         let sender = transport.sender().clone();
@@ -170,6 +173,7 @@ impl SdkEngine {
             alerts: alerts.clone(),
             sync: SyncRequestUseCase::new(sender.clone(), device_id),
             locale,
+            previews: notification_pipeline.registry().clone(),
         });
         // 实时到达的消息经各条连接的分发器交给提示决策点；同步拉回的走另一条管道，不提示。
         let notification_pipeline = notification_pipeline.with_notify_center(notify.clone());
@@ -197,6 +201,7 @@ impl SdkEngine {
             notification_pipeline,
             metrics,
             tenant_notices: tenant_notices.clone(),
+            realtime_handlers,
             server_clock: server_clock.clone(),
             reach: reach.clone(),
             alerts: alerts.clone(),
@@ -416,6 +421,7 @@ pub(crate) struct EngineLinkDriver {
     notification_pipeline: NotificationInboundPipeline,
     metrics: MetricsRecorder,
     tenant_notices: Arc<OnceLock<Arc<dyn TenantNoticePort>>>,
+    realtime_handlers: Option<Arc<crate::extension::realtime::RealtimeHandlers>>,
     server_clock: ServerClock,
     /// 设备可达状态：每条连接的监听器与分发器各带一份，托管交接的进度也记在这里。
     reach: Arc<DeviceReach>,
@@ -634,6 +640,7 @@ impl LinkDriver for EngineLinkDriver {
                 self.metrics.clone(),
             )
             .with_tenant_notices(self.tenant_notices.get().cloned())
+            .with_realtime_handlers(self.realtime_handlers.clone())
             .with_server_clock(self.server_clock.clone())
             .with_delivery_confirmation(self.reach.clone(), self.delivery_acks.clone())
             .with_alert_ledger(self.alerts.clone()),
@@ -844,6 +851,7 @@ mod tests {
             network_available: true,
             device_id: "device-1".to_string(),
             locale: None,
+            realtime_handlers: None,
         })
     }
 

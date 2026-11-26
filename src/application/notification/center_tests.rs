@@ -51,6 +51,7 @@ fn harness_with_stores(surface: Option<AlertSurface>, stores: StoreProvider) -> 
         alerts: alerts.clone(),
         sync: SyncRequestUseCase::new(sender, "device-1"),
         locale: Some("zh-CN".to_owned()),
+        previews: Arc::new(crate::application::notification::NotificationHandlerRegistry::new()),
     });
     Harness {
         center,

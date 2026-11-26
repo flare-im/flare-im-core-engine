@@ -51,7 +51,7 @@ fn parse_store_config_json(
 ///
 /// 装在 flare_sdk_create 里：它是每个客户端的必经入口，且早于任何连接建立。
 /// install_default 返回 Err 只说明别人已经装过，忽略即可。
-fn ensure_rustls_crypto_provider() {
+pub(crate) fn ensure_rustls_crypto_provider() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         let _ = rustls::crypto::ring::default_provider().install_default();
@@ -61,23 +61,12 @@ fn ensure_rustls_crypto_provider() {
 #[unsafe(no_mangle)]
 pub extern "C" fn flare_sdk_create() -> FlareHandle {
     ensure_rustls_crypto_provider();
-    abi::catch_ffi_handle(|| {
-        let client = IMClient::new();
-        let runtime = match crate::ffi_runtime::sdk_runtime_handle() {
-            Ok(runtime) => runtime,
-            Err(error) => {
-                tracing::error!(target: "flare_im_ffi", %error, "failed to create SDK instance");
-                return 0;
-            }
-        };
-        let instance = Arc::new(SdkInstance {
-            client,
-            runtime,
-            im_session: crate::session::ImSessionSlot::default(),
-            invocations: Default::default(),
-            callbacks_enabled: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-        });
-        register_instance(instance)
+    abi::catch_ffi_handle(|| match SdkInstance::new(IMClient::new()) {
+        Ok(instance) => register_instance(Arc::new(instance)),
+        Err(error) => {
+            tracing::error!(target: "flare_im_ffi", %error, "failed to create SDK instance");
+            0
+        }
     })
 }
 

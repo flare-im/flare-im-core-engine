@@ -32,6 +32,10 @@ final class DefaultFlareImClient implements FlareImClient {
       notification = _DefaultNotificationApi(_bridge);
 
   final NativeBridge _bridge;
+
+  /// The bridge this client calls the core through; extension packages call their
+  /// operations through the same bridge and handle.
+  NativeBridge get bridge => _bridge;
   PlatformLifecycleSource? _platform;
   PlatformLifecycle? _platformLifecycle;
 

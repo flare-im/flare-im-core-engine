@@ -1948,7 +1948,11 @@ fn emit_typescript_adapter_flare_im_client(spec: &Value) -> Result<String> {
         props_decl.push(format!("  readonly {prop}: {iface};"));
         props_init.push(format!("    this.{prop} = new {class_name}(bridge);"));
     }
-    props_decl.push("  private readonly bridge: NativeBridge;".to_string());
+    props_decl.push(
+        "  /** The bridge this client calls the core through; extension packages share it. */"
+            .to_string(),
+    );
+    props_decl.push("  readonly bridge: NativeBridge;".to_string());
     props_decl.push("  private platformLifecycle: PlatformLifecycle | null = null;".to_string());
 
     let session = child_arr(spec, "modules")

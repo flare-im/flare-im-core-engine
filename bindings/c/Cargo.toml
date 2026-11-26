@@ -9,7 +9,9 @@ description = "Flare IM Core SDK - C FFI Bindings"
 
 [lib]
 name = "flare_im_core_sdk_ffi"
-crate-type = ["cdylib", "staticlib"]
+# rlib: an extension pack links this crate and re-exports its symbols, so an app ships one
+# native library with one handle (`pub use flare_im_core_sdk_ffi::*` in the pack's crate).
+crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
 flare-im-core-sdk-bindings-runtime = { version = "1.0.3", path = "../shared" }
@@ -39,4 +41,5 @@ quic = ["flare-im-core-sdk/quic"]
 cbindgen = "=0.29.4"
 
 [dev-dependencies]
+async-trait = "0.1"
 tokio = { version = "1", features = ["test-util"] }

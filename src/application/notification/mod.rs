@@ -20,5 +20,5 @@ pub use inbound::{NotificationInboundPipeline, partition_notification_durability
 pub use registry::NotificationHandlerRegistry;
 pub use types::{
     InboundDelivery, InboundNotificationView, NotificationDispatchReport, NotificationHandleResult,
-    NotificationHandler,
+    NotificationHandler, NotificationPreviewProvider, NotificationPreviewText,
 };

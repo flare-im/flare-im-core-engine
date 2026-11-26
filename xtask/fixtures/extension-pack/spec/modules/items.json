@@ -1,0 +1,29 @@
+{
+  "key": "items",
+  "facade": "example.items",
+  "description": "Reads and removes items.",
+  "methods": [
+    {
+      "name": "getItem",
+      "operation": "example.items.get",
+      "transport": "contract-invoke-json",
+      "request": "GetItemRequest",
+      "response": "Item",
+      "description": "One item by id."
+    },
+    {
+      "name": "listItems",
+      "operation": "example.items.list",
+      "transport": "contract-invoke-json",
+      "request": "Unit",
+      "response": "ItemList"
+    },
+    {
+      "name": "removeItem",
+      "operation": "example.items.remove",
+      "transport": "contract-invoke-json",
+      "request": "GetItemRequest",
+      "response": "Unit"
+    }
+  ]
+}

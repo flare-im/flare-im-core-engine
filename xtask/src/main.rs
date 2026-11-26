@@ -119,6 +119,7 @@ fn run() -> Result<()> {
             verify_golden_contracts(&root)?;
             run_codegen(&root, true)
         }
+        "extension-codegen" => codegen::extension_pack::run(&rest),
         "build" => build::run(&root, &rest),
         "check" => {
             core_codegen::run("check")?;
@@ -236,6 +237,9 @@ fn print_help() {
     eprintln!("  typescript-adapter-check  Fail if Rust-owned TypeScript adapter code drifts");
     eprintln!("  codegen              Run codegen with Rust-owned artifact post-processing");
     eprintln!("  codegen-check        Run codegen and fail if generated outputs drift");
+    eprintln!(
+        "  extension-codegen    --spec <dir> --out <dir> [--check]: platform packages of an extension spec pack"
+    );
     eprintln!("  build                Build and place native/wasm artifacts");
     eprintln!("  check                Run verify plus available package checks");
     eprintln!("  all                  Sync spec, verify, codegen, structure");

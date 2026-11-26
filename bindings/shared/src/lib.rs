@@ -10,6 +10,7 @@ pub mod contract;
 pub mod dispatch_support;
 pub mod error;
 pub mod event;
+pub mod extension;
 pub mod generated;
 pub mod invocation;
 pub mod invoke;
@@ -33,6 +34,11 @@ pub use error::{
 pub use event::{
     platform_event_bridge_resync_marker, sdk_event_batch_json, sdk_event_channel_payload,
     sdk_event_code, sdk_event_json, sdk_event_payload, sdk_event_web_payload,
+};
+pub use extension::{
+    ExtensionCall, ExtensionDispatcher, ExtensionSlots, extension_dispatcher_for,
+    is_extension_lifecycle_operation, register_extension_dispatcher,
+    unregister_extension_dispatcher,
 };
 pub use generated::dispatch::{capability, conversation, media, message, message_build};
 pub use generated::{

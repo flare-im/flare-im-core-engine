@@ -19,6 +19,12 @@ mod smoke;
 #[cfg(all(not(feature = "local-smoke-runtime"), target_arch = "wasm32"))]
 mod production;
 
+/// Extension packs wrapping this binding register their namespace here (see
+/// `FlareImWasmRuntime::with_client`).
+pub use flare_im_core_sdk_bindings_runtime::{
+    ExtensionCall, ExtensionDispatcher, ExtensionSlots, register_extension_dispatcher,
+    unregister_extension_dispatcher,
+};
 pub use generated::bindings::flare_binding_contract_version;
 pub use generated::client_config::{
     flare_client_config_contract_json, flare_client_init_example_json,

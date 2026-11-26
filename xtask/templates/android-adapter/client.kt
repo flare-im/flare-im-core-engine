@@ -50,7 +50,8 @@ import com.flare.im.model.response.*
  * for the running app); without it network and foreground reporting is left to the caller.
  */
 class DefaultFlareImClient(
-    private val bridge: NativeBridge,
+    /** The bridge this client calls the core through; extension packages share it. */
+    val bridge: NativeBridge,
     private val platformLifecycle: PlatformLifecycleFactory? = null,
 ) : FlareImClient {
     private val platformLifecycleLock = Any()

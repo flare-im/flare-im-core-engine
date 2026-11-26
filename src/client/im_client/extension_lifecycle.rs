@@ -6,6 +6,19 @@ use crate::shared::error::Result;
 use super::IMClient;
 
 impl IMClient {
+    /// Installs `extension` on a client made with [`IMClient::new`] (the path the C, Tauri and
+    /// WASM bindings take), validated as [`crate::client::IMClientBuilder::add_extension`]
+    /// validates it. It joins every session prepared after this call: install it before the
+    /// first `prepare` / `login`; a session already open keeps the extensions it started with.
+    pub async fn add_extension(
+        &self,
+        extension: impl crate::extension::SdkExtension + 'static,
+    ) -> Result<()> {
+        let mut g = self.inner.write().await;
+        g.extension_components = g.extension_components.with_extension(extension)?;
+        Ok(())
+    }
+
     pub(super) async fn extension_lifecycle_snapshot(
         &self,
         current_user_id: Option<String>,

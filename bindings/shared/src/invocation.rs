@@ -28,7 +28,9 @@ impl InvocationRegistry {
         let (tx, rx) = watch::channel(false);
         // Lifecycle operations temporarily own the engine. Dropping their future
         // could orphan it; they must settle before any new lifecycle is admitted.
-        let cancellable = !operation.starts_with("sdk.") && !operation.starts_with("connection.");
+        let cancellable = !operation.starts_with("sdk.")
+            && !operation.starts_with("connection.")
+            && !crate::is_extension_lifecycle_operation(operation);
         state.pending.insert(id, (cancellable, tx));
         Invocation {
             registry: self.clone(),
@@ -105,5 +107,35 @@ mod tests {
         assert!(!registry.cancel_pending());
         query.cancelled().await;
         assert!(!*lifecycle.cancel.borrow());
+    }
+
+    struct SignIn;
+
+    #[async_trait::async_trait]
+    impl crate::ExtensionDispatcher for SignIn {
+        async fn dispatch(
+            &self,
+            _call: crate::ExtensionCall<'_>,
+        ) -> flare_im_core_sdk::Result<flare_im_core_sdk::serde_json::Value> {
+            Ok(Default::default())
+        }
+        fn is_lifecycle(&self, operation: &str) -> bool {
+            operation == "invocation-test.auth.sign_in"
+        }
+    }
+
+    /// An extension's session-owning operations settle like `sdk.*`; its others cancel.
+    #[test]
+    fn extension_lifecycle_operations_are_not_cancellable() {
+        crate::register_extension_dispatcher("invocation-test", std::sync::Arc::new(SignIn))
+            .unwrap();
+        let registry = InvocationRegistry::default();
+        assert!(
+            !registry
+                .begin("invocation-test.auth.sign_in")
+                .is_cancellable()
+        );
+        assert!(registry.begin("invocation-test.item.get").is_cancellable());
+        crate::unregister_extension_dispatcher("invocation-test");
     }
 }

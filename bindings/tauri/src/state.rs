@@ -11,7 +11,9 @@ use flare_im_core_sdk::client::api::{
 };
 use flare_im_core_sdk::client::{ConnectedApis, HostTokenBroker, IMClient, SdkConfigOverlay};
 use flare_im_core_sdk::prelude::StoreProvider;
-use flare_im_core_sdk_bindings_runtime::{InvokeSession, SessionSlot, SessionTaskSlot};
+use flare_im_core_sdk_bindings_runtime::{
+    ExtensionDispatcher, ExtensionSlots, InvokeSession, SessionSlot, SessionTaskSlot,
+};
 
 /// 由 `tauri::Builder::manage(SdkState::new())` 注入。
 pub struct SdkState {
@@ -20,16 +22,42 @@ pub struct SdkState {
     event_bridge: SessionTaskSlot,
     /// 前端装了连接令牌续期回调时的配对表（见 `sdk_set_connect_token_refresher`）。
     token_broker: Mutex<Option<HostTokenBroker>>,
+    /// Extension packs' state for this app's one client.
+    extensions: ExtensionSlots,
 }
 
 impl SdkState {
     pub fn new() -> Self {
+        Self::with_client(IMClient::new())
+    }
+
+    /// State over a client the app or an extension pack prepared, for example one that
+    /// installed its extension with [`IMClient::add_extension`].
+    pub fn with_client(client: IMClient) -> Self {
         Self {
-            client: IMClient::new(),
+            client,
             session: SessionSlot::default(),
             event_bridge: SessionTaskSlot::default(),
             token_broker: Mutex::new(None),
+            extensions: ExtensionSlots::default(),
         }
+    }
+
+    /// Routes `sdk_invoke_json` calls under `namespace` to `dispatcher`
+    /// ([`flare_im_core_sdk_bindings_runtime::register_extension_dispatcher`]), so the frontend
+    /// keeps one command for Core and extension operations.
+    pub fn with_extension_dispatcher(
+        self,
+        namespace: &str,
+        dispatcher: Arc<dyn ExtensionDispatcher>,
+    ) -> Result<Self> {
+        flare_im_core_sdk_bindings_runtime::register_extension_dispatcher(namespace, dispatcher)?;
+        Ok(self)
+    }
+
+    /// The extension state slots extension dispatchers receive.
+    pub fn extensions(&self) -> ExtensionSlots {
+        self.extensions.clone()
     }
 
     pub fn set_token_broker(&self, broker: Option<HostTokenBroker>) {
@@ -139,10 +167,55 @@ impl InvokeSession for SdkState {
     async fn after_disconnect(&self) {
         SdkState::clear_session(self).await;
     }
+
+    fn extensions(&self) -> ExtensionSlots {
+        self.extensions.clone()
+    }
 }
 
 impl Default for SdkState {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flare_im_core_sdk::serde_json::{Value, json};
+    use flare_im_core_sdk_bindings_runtime::{ExtensionCall, invoke_api_id_json};
+
+    struct Pack;
+
+    #[async_trait::async_trait]
+    impl ExtensionDispatcher for Pack {
+        async fn dispatch(&self, call: ExtensionCall<'_>) -> Result<Value> {
+            let seen = call
+                .extensions
+                .get_or_insert_with(|| String::from("attached"));
+            Ok(json!({ "op": call.operation, "state": seen.as_str() }))
+        }
+    }
+
+    /// `sdk_invoke_json` runs `invoke_api_id_json` on this state: a pack registered through the
+    /// state answers its namespace with the state's slots; Core operations stay Core's.
+    #[tokio::test]
+    async fn sdk_invoke_json_routes_registered_namespaces() {
+        let state = SdkState::with_client(IMClient::new())
+            .with_extension_dispatcher("tauri-test", Arc::new(Pack))
+            .unwrap();
+        let reply = invoke_api_id_json(&state, "tauri-test.item.get", "{}")
+            .await
+            .unwrap();
+        assert_eq!(
+            reply.payload,
+            json!({"op": "tauri-test.item.get", "state": "attached"})
+        );
+        assert!(state.extensions().get::<String>().is_some());
+        let status = invoke_api_id_json(&state, "connection.get_status", "{}")
+            .await
+            .unwrap();
+        assert_eq!(status.payload["phase"], "idle");
+        flare_im_core_sdk_bindings_runtime::unregister_extension_dispatcher("tauri-test");
     }
 }

@@ -282,6 +282,64 @@ mod dispatch_tests {
         assert_eq!(*notices.0.lock().unwrap(), vec![notice]);
     }
 
+    struct Wakeups(tokio::sync::mpsc::Sender<String>);
+
+    #[async_trait::async_trait]
+    impl crate::extension::realtime::RealtimePacketHandler for Wakeups {
+        async fn on_packet(&self, packet: &crate::extension::realtime::ExtensionRealtimePacket) {
+            let _ = self.0.send(packet.packet_type.clone()).await;
+        }
+    }
+
+    /// A packet under an extension's subscribed namespace goes to that extension only: it is
+    /// not a plugin event, needs none of the plugin attributes, and others stay plugin events.
+    #[tokio::test]
+    async fn extension_namespaces_take_their_capability_packets() {
+        use crate::extension::realtime::RealtimeHandlers;
+        use crate::extension::{ExtensionDescriptor, ExtensionRuntime};
+
+        let bus = EventBus::new();
+        let mut events = bus.subscribe();
+        let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+        let runtime =
+            Arc::new(
+                ExtensionRuntime::default().with_descriptors(vec![ExtensionDescriptor {
+                    namespace: "example".into(),
+                    contract_version: 1,
+                    partitions: Vec::new(),
+                }]),
+            );
+        let handlers = RealtimeHandlers::new(
+            vec![("example".into(), Arc::new(Wakeups(tx)) as _)],
+            runtime,
+        );
+        let dispatcher = dispatcher(&bus, Arc::new(Notices::default()))
+            .with_realtime_handlers(Some(Arc::new(handlers)));
+        dispatcher
+            .dispatch(DownlinkPayload::Capability(CapabilityPacket {
+                capability_id: "example.aggregate".into(),
+                packet_type: "aggregate.advanced".into(),
+                version: "1".into(),
+                payload: br#"{"version":4}"#.to_vec(),
+                attributes: HashMap::new(),
+                correlation_id: None,
+            }))
+            .await
+            .unwrap();
+        dispatcher
+            .dispatch(realtime(br#"{"callId":"c-1"}"#, now_millis() + 60_000))
+            .await
+            .unwrap();
+        assert_eq!(rx.recv().await.as_deref(), Some("aggregate.advanced"));
+        let mut plugin = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            if let SdkEvent::Plugin(PluginEvent::Realtime(realtime)) = event {
+                plugin.push(realtime.plugin_id.clone());
+            }
+        }
+        assert_eq!(plugin, vec!["flare.call".to_string()]);
+    }
+
     /// The packet's expiry is the server's clock. A device clock minutes ahead
     /// of the server must not drop live packets, and one minutes behind must
     /// not keep stale ones; the event hands the expiry over on the device clock.

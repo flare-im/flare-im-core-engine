@@ -112,6 +112,8 @@ pub struct Dispatcher {
     typing_presence: Mutex<TypingPresence>,
     /// Receives the tenant config notices; without one they are ignored.
     tenant_notices: Option<Arc<dyn TenantNoticePort>>,
+    /// Extensions' capability packet subscriptions; packets under their namespaces go there.
+    realtime_handlers: Option<Arc<crate::extension::realtime::RealtimeHandlers>>,
     /// The server clock estimate: downlink frames feed it, and deadlines the server issued are
     /// compared against it rather than against the device clock.
     server_clock: ServerClock,
@@ -157,6 +159,7 @@ impl Dispatcher {
             persist_tx: OnceLock::new(),
             typing_presence: Mutex::new(TypingPresence::new()),
             tenant_notices: None,
+            realtime_handlers: None,
             server_clock: ServerClock::new(),
             delivery: None,
             alerts: None,
@@ -187,6 +190,15 @@ impl Dispatcher {
         notices: Option<Arc<dyn TenantNoticePort>>,
     ) -> Self {
         self.tenant_notices = notices;
+        self
+    }
+
+    /// Routes the capability packets under the extensions' subscribed namespaces to them.
+    pub(crate) fn with_realtime_handlers(
+        mut self,
+        handlers: Option<Arc<crate::extension::realtime::RealtimeHandlers>>,
+    ) -> Self {
+        self.realtime_handlers = handlers;
         self
     }
 

@@ -5,6 +5,7 @@ use tokio::sync::RwLock;
 use crate::application::SyncProtocolAdapter;
 use crate::application::notification::{
     NotificationHandler, NotificationHandlerRegistry, NotificationInboundPipeline,
+    NotificationPreviewProvider,
 };
 use crate::application::services::EventDeduper;
 use crate::application::services::MessageDeduper;
@@ -28,6 +29,7 @@ use crate::extension::encryption::{
     ContentEncryptionInterceptor, ConversationEncryptionPolicyResolver,
 };
 use crate::extension::middleware::{EventInterceptor, MessageInterceptor, MiddlewareChain};
+use crate::extension::realtime::{RealtimeHandlers, RealtimePacketHandler};
 use crate::extension::{
     ContentCodec, ConversationProjectionSource, ExtensionDescriptor, ExtensionLifecycle,
     ExtensionMigration, ExtensionRegistry, ExtensionRuntime, ProfileProvider, SdkExtension,
@@ -61,9 +63,22 @@ pub(crate) struct IMClientExtensionComponents {
     conversation_projection_sources: Vec<Arc<dyn ConversationProjectionSource>>,
     content_codecs: Vec<Arc<dyn ContentCodec>>,
     extension_migrations: Vec<Arc<dyn ExtensionMigration>>,
+    notification_previews: Vec<Arc<dyn NotificationPreviewProvider>>,
+    realtime_handlers: Vec<(String, Arc<dyn RealtimePacketHandler>)>,
 }
 
 impl IMClientExtensionComponents {
+    /// These components plus `extension`, validated as [`IMClientBuilder::add_extension`] does.
+    pub(crate) fn with_extension(&self, extension: impl SdkExtension + 'static) -> Result<Self> {
+        let builder = self
+            .apply_to_builder(IMClientBuilder::new())
+            .add_extension(extension);
+        match builder.builder_errors.first() {
+            Some(err) => Err(err.clone()),
+            None => Ok(builder.extension_components()),
+        }
+    }
+
     pub(crate) fn apply_to_builder(&self, mut builder: IMClientBuilder) -> IMClientBuilder {
         builder
             .extension_descriptors
@@ -99,6 +114,12 @@ impl IMClientExtensionComponents {
         builder
             .extension_migrations
             .extend(self.extension_migrations.iter().cloned());
+        builder
+            .notification_previews
+            .extend(self.notification_previews.iter().cloned());
+        builder
+            .realtime_handlers
+            .extend(self.realtime_handlers.iter().cloned());
         builder
     }
 }
@@ -162,6 +183,8 @@ pub struct IMClientBuilder {
     conversation_projection_sources: Vec<Arc<dyn ConversationProjectionSource>>,
     content_codecs: Vec<Arc<dyn ContentCodec>>,
     extension_migrations: Vec<Arc<dyn ExtensionMigration>>,
+    notification_previews: Vec<Arc<dyn NotificationPreviewProvider>>,
+    realtime_handlers: Vec<(String, Arc<dyn RealtimePacketHandler>)>,
     metrics_sink: Option<Arc<dyn MetricsSink>>,
     /// 共享的接入运行时（`IMClient::init` 建、各次登录复用）；没有时按配置在内存里建一个。
     connection: Option<Arc<crate::runtime::link::ConnectionRuntime>>,
@@ -195,6 +218,8 @@ impl IMClientBuilder {
             conversation_projection_sources: Vec::new(),
             content_codecs: Vec::new(),
             extension_migrations: Vec::new(),
+            notification_previews: Vec::new(),
+            realtime_handlers: Vec::new(),
             metrics_sink: None,
             connection: None,
             network_available: true,
@@ -405,6 +430,8 @@ impl IMClientBuilder {
                 .map(|c| c.namespace())
                 .chain(registry.migrations.iter().map(|m| m.namespace()))
                 .chain(registry.lifecycles.iter().map(|l| l.namespace()))
+                .chain(registry.notification_previews.iter().map(|p| p.namespace()))
+                .chain(registry.realtime_handlers.iter().map(|(ns, _)| ns.as_str()))
                 .find(|name| !owned(name));
             if let Some(name) = foreign {
                 return Err(FlareError::localized(
@@ -449,6 +476,9 @@ impl IMClientBuilder {
                     .extend(registry.conversation_projection_sources);
                 self.content_codecs.extend(registry.content_codecs);
                 self.extension_migrations.extend(registry.migrations);
+                self.notification_previews
+                    .extend(registry.notification_previews);
+                self.realtime_handlers.extend(registry.realtime_handlers);
             }
             Err(err) => {
                 tracing::error!(
@@ -460,6 +490,26 @@ impl IMClientBuilder {
             }
         }
         self
+    }
+
+    /// The extension contributions installed so far, replayed into each login's builder.
+    fn extension_components(&self) -> IMClientExtensionComponents {
+        IMClientExtensionComponents {
+            extension_descriptors: self.extension_descriptors.clone(),
+            sync_tasks: self.sync_tasks.clone(),
+            sync_domains: self.sync_domains.clone(),
+            message_interceptors: self.message_interceptors.clone(),
+            event_interceptors: self.event_interceptors.clone(),
+            capability_plugins: self.capability_plugins.clone(),
+            notification_handlers: self.notification_handlers.clone(),
+            extension_lifecycles: self.extension_lifecycles.clone(),
+            profile_providers: self.profile_providers.clone(),
+            conversation_projection_sources: self.conversation_projection_sources.clone(),
+            content_codecs: self.content_codecs.clone(),
+            extension_migrations: self.extension_migrations.clone(),
+            notification_previews: self.notification_previews.clone(),
+            realtime_handlers: self.realtime_handlers.clone(),
+        }
     }
 
     /// 构建 [`IMClient`] 并装配引擎、API 门面和默认同步任务。
@@ -492,20 +542,7 @@ impl IMClientBuilder {
                 ));
             }
         }
-        let extension_components = IMClientExtensionComponents {
-            extension_descriptors: self.extension_descriptors.clone(),
-            sync_tasks: self.sync_tasks.clone(),
-            sync_domains: self.sync_domains.clone(),
-            message_interceptors: self.message_interceptors.clone(),
-            event_interceptors: self.event_interceptors.clone(),
-            capability_plugins: self.capability_plugins.clone(),
-            notification_handlers: self.notification_handlers.clone(),
-            extension_lifecycles: self.extension_lifecycles.clone(),
-            profile_providers: self.profile_providers.clone(),
-            conversation_projection_sources: self.conversation_projection_sources.clone(),
-            content_codecs: self.content_codecs.clone(),
-            extension_migrations: self.extension_migrations.clone(),
-        };
+        let extension_components = self.extension_components();
         let codec: Arc<dyn Codec> = self.codec.unwrap_or_else(|| Arc::new(ProtobufCodec));
         let (stores, transport, runtime_media_service) = match self.runtime {
             Some(RuntimeComponents {
@@ -589,9 +626,14 @@ impl IMClientBuilder {
                 "SDK extension runtime installed"
             );
         }
-        let notification_registry = Arc::new(NotificationHandlerRegistry::with_handlers(
-            self.notification_handlers,
-        ));
+        let notification_registry = Arc::new(
+            NotificationHandlerRegistry::with_handlers(self.notification_handlers)
+                .with_previews(self.notification_previews),
+        );
+        let realtime_handlers =
+            RealtimeHandlers::new(self.realtime_handlers, extension_runtime.clone());
+        let realtime_handlers =
+            (!realtime_handlers.is_empty()).then(|| Arc::new(realtime_handlers));
         let notification_pipeline = NotificationInboundPipeline::new(
             notification_registry.clone(),
             message_deduper.clone(),
@@ -649,6 +691,7 @@ impl IMClientBuilder {
             network_available: self.network_available,
             device_id: self.config.effective_device_id(),
             locale: self.config.effective_locale(),
+            realtime_handlers,
         });
 
         // 注入应用层同步任务（构造时传入 SyncProtocolAdapter，execute 内自行调用，与用户扩展一致）
@@ -1000,5 +1043,77 @@ mod tests {
             inner.extension_runtime.as_ref().unwrap().lifecycle_count(),
             1
         );
+    }
+    /// `IMClient::new` clients (the bindings' path) take extensions too, with the builder's
+    /// checks, and replay them into the session built at login.
+    #[tokio::test]
+    async fn extensions_install_on_a_client_made_without_the_builder() {
+        let client = IMClient::new();
+        client.add_extension(ReplayExtension).await.unwrap();
+        assert!(
+            client.add_extension(ReplayExtension).await.is_err(),
+            "the same namespace twice overlaps"
+        );
+        let components = client.inner.read().await.extension_components.clone();
+        let child = components
+            .apply_to_builder(IMClientBuilder::new().stores(in_memory_empty_im_provider()))
+            .build()
+            .unwrap();
+        let inner = child.inner.try_read().unwrap();
+        assert_eq!(
+            inner.extension_runtime.as_ref().unwrap().lifecycle_count(),
+            1
+        );
+    }
+
+    struct Noop;
+
+    #[async_trait::async_trait]
+    impl crate::extension::realtime::RealtimePacketHandler for Noop {
+        async fn on_packet(&self, _packet: &crate::extension::realtime::ExtensionRealtimePacket) {}
+    }
+
+    impl crate::application::notification::NotificationPreviewProvider for Noop {
+        fn namespace(&self) -> &str {
+            "other"
+        }
+
+        fn preview(
+            &self,
+            _notification: &crate::content::message_elem::NotificationElem,
+            _language: &str,
+        ) -> Option<crate::application::notification::NotificationPreviewText> {
+            None
+        }
+    }
+
+    struct Subscribing(&'static str, bool);
+
+    impl crate::spi::SdkExtension for Subscribing {
+        fn namespace(&self) -> &str {
+            "example"
+        }
+        fn install(&self, registry: &mut crate::spi::ExtensionRegistry) -> Result<()> {
+            registry.add_realtime_handler(self.0, Arc::new(Noop));
+            if self.1 {
+                registry.add_notification_preview(Arc::new(Noop));
+            }
+            Ok(())
+        }
+    }
+
+    /// Realtime subscriptions and preview providers stay inside the extension's namespace.
+    #[test]
+    fn realtime_and_preview_registrations_are_namespaced() {
+        let build = |extension| {
+            IMClientBuilder::new()
+                .stores(in_memory_empty_im_provider())
+                .add_extension(extension)
+                .build()
+        };
+        assert!(build(Subscribing("example.wake", false)).is_ok());
+        assert!(build(Subscribing("example", false)).is_ok());
+        assert!(build(Subscribing("flare.call", false)).is_err());
+        assert!(build(Subscribing("example.wake", true)).is_err());
     }
 }

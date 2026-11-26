@@ -8,24 +8,50 @@ use tracing::warn;
 
 use super::types::{
     InboundNotificationView, NotificationDispatchReport, NotificationHandleResult,
-    NotificationHandler,
+    NotificationHandler, NotificationPreviewProvider, NotificationPreviewText,
 };
+use crate::content::message_elem::NotificationElem;
 
 pub struct NotificationHandlerRegistry {
     handlers: RwLock<Vec<Arc<dyn NotificationHandler>>>,
+    /// Fixed at build: extensions declare their preview text when they install.
+    previews: Vec<Arc<dyn NotificationPreviewProvider>>,
 }
 
 impl NotificationHandlerRegistry {
     pub fn new() -> Self {
-        Self {
-            handlers: RwLock::new(Vec::new()),
-        }
+        Self::with_handlers(Vec::new())
     }
 
     pub fn with_handlers(handlers: Vec<Arc<dyn NotificationHandler>>) -> Self {
         Self {
             handlers: RwLock::new(handlers),
+            previews: Vec::new(),
         }
+    }
+
+    /// Adds the preview providers extensions registered for their notification types.
+    pub fn with_previews(mut self, previews: Vec<Arc<dyn NotificationPreviewProvider>>) -> Self {
+        self.previews = previews;
+        self
+    }
+
+    /// The alert text the owning extension gives `notification` in `language`, if any. The
+    /// most specific namespace that owns the type answers.
+    pub fn preview_text(
+        &self,
+        notification: &NotificationElem,
+        language: &str,
+    ) -> Option<NotificationPreviewText> {
+        let kind = notification.notification_type.trim();
+        self.previews
+            .iter()
+            .filter(|provider| {
+                let ns = provider.namespace();
+                kind == ns || crate::shared::util::is_under_namespace(kind, ns)
+            })
+            .max_by_key(|provider| provider.namespace().len())
+            .and_then(|provider| provider.preview(notification, language))
     }
 
     pub async fn register(&self, handler: Arc<dyn NotificationHandler>) {
@@ -108,6 +134,70 @@ impl Default for NotificationHandlerRegistry {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+
+    struct Preview(&'static str);
+
+    impl NotificationPreviewProvider for Preview {
+        fn namespace(&self) -> &str {
+            self.0
+        }
+
+        fn preview(
+            &self,
+            notification: &NotificationElem,
+            language: &str,
+        ) -> Option<NotificationPreviewText> {
+            (!notification.data.contains_key("hide")).then(|| NotificationPreviewText {
+                title: Some(format!("{}:{language}", self.0)),
+                body: None,
+            })
+        }
+    }
+
+    fn notice(kind: &str) -> NotificationElem {
+        NotificationElem {
+            title: String::new(),
+            body: String::new(),
+            notification_type: kind.into(),
+            data: Default::default(),
+            target_user_ids: vec![],
+            target_role_id: String::new(),
+            notify_all: false,
+            persistent: true,
+            show_in_list: true,
+            show_badge: true,
+            play_sound: true,
+        }
+    }
+
+    /// The provider whose namespace owns the type answers, the most specific one first; a type
+    /// no namespace owns, or a lookalike prefix, gets none.
+    #[test]
+    fn preview_text_comes_from_the_owning_namespace() {
+        let registry = NotificationHandlerRegistry::new().with_previews(vec![
+            Arc::new(Preview("example")),
+            Arc::new(Preview("example.inner")),
+        ]);
+        let title = |kind: &str| {
+            registry
+                .preview_text(&notice(kind), "en")
+                .and_then(|text| text.title)
+        };
+        assert_eq!(
+            title("example.thing.created").as_deref(),
+            Some("example:en")
+        );
+        assert_eq!(
+            title("example.inner.created").as_deref(),
+            Some("example.inner:en")
+        );
+        assert_eq!(title("example"), Some("example:en".into()));
+        assert_eq!(title("examples.thing"), None);
+        assert_eq!(title("other.thing"), None);
+        let mut hidden = notice("example.thing");
+        hidden.data.insert("hide".into(), "1".into());
+        assert_eq!(registry.preview_text(&hidden, "zh"), None);
+    }
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use async_trait::async_trait;

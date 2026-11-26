@@ -13,7 +13,8 @@ pub use crate::domain::{PluginConsent, PluginConsentScope, PluginConsentStore};
 pub use crate::application::{
     InboundDelivery, InboundNotificationView, LocalConversationClearResult,
     LocalConversationVisibility, NotificationDispatchReport, NotificationHandleResult,
-    NotificationHandler, ParticipantDisplayProjectionApplier,
+    NotificationHandler, NotificationPreviewProvider, NotificationPreviewText,
+    ParticipantDisplayProjectionApplier,
 };
 pub use crate::client::connect_platform;
 pub use crate::client::merge_sdk_config;

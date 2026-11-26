@@ -297,8 +297,8 @@ mod tests {
             "进度正常"
         );
         assert_eq!(
-            payload(keys::CUSTOM, json!({"d": "[红包] 恭喜发财"})).verbatim_text(),
-            "[红包] 恭喜发财"
+            payload(keys::CUSTOM, json!({"d": "[卡片] 你好"})).verbatim_text(),
+            "[卡片] 你好"
         );
         assert_eq!(
             payload(keys::IMAGE, json!({"d": "海边"})).verbatim_text(),
@@ -310,8 +310,8 @@ mod tests {
         );
         assert_eq!(quote.verbatim_text(), "好的");
         assert_eq!(
-            payload(keys::SYSTEM, json!({"t": "群名已修改"})).verbatim_text(),
-            "群名已修改"
+            payload(keys::SYSTEM, json!({"t": "标题已修改"})).verbatim_text(),
+            "标题已修改"
         );
         // Only a reader's own words can say these: the record leaves them to the client.
         for empty in [

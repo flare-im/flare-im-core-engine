@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 
-use crate::content::message_elem::Elem;
+use crate::content::message_elem::{Elem, NotificationElem};
 use crate::model::IMMessage;
 
 /// Delivery intent is explicit: batching alone cannot distinguish live catch-up from history.
@@ -82,6 +82,29 @@ pub trait NotificationHandler: Send + Sync {
     }
 
     async fn handle(&self, notification: &InboundNotificationView<'_>) -> NotificationHandleResult;
+}
+
+/// Alert text an extension supplies for one of its notification types. A side left `None`
+/// keeps the notification's own title or body.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NotificationPreviewText {
+    pub title: Option<String>,
+    pub body: Option<String>,
+}
+
+/// Renders the alert text of the notification types under one namespace
+/// (`<namespace>` itself or `<namespace>.*`). Core ships no text of its own for any
+/// notification type; without a provider an alert shows the notification's title and body.
+pub trait NotificationPreviewProvider: Send + Sync {
+    fn namespace(&self) -> &str;
+
+    /// The text for `notification` in `language` (`"zh"` or `"en"`, the app's language), or
+    /// `None` to keep the notification's own.
+    fn preview(
+        &self,
+        notification: &NotificationElem,
+        language: &str,
+    ) -> Option<NotificationPreviewText>;
 }
 
 pub(crate) fn should_publish_notification_as_message(view: &InboundNotificationView<'_>) -> bool {

@@ -3,6 +3,7 @@ use std::path::PathBuf;
 mod bridge;
 mod docs;
 mod expanded_spec;
+pub(crate) mod extension_pack;
 mod naming;
 mod orchestrator;
 mod platform_adapter;

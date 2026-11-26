@@ -64,6 +64,28 @@ impl Default for FlareImWasmRuntime {
     }
 }
 
+/// The Rust side of the handle, for a downstream wasm crate that wraps it: the pack installs
+/// its extension on the client and registers its dispatcher once
+/// ([`flare_im_core_sdk_bindings_runtime::register_extension_dispatcher`]); `invoke` then routes
+/// the pack's namespace to it with these slots.
+impl FlareImWasmRuntime {
+    /// A handle over a client the pack prepared (`IMClient::new()` plus `add_extension`).
+    pub fn with_client(client: flare_im_core_sdk::client::IMClient) -> Self {
+        Self {
+            state: Arc::new(WasmSdkState::with_client(client)),
+        }
+    }
+
+    pub fn client(&self) -> flare_im_core_sdk::client::IMClient {
+        self.state.client()
+    }
+
+    /// The extension state slots extension dispatchers receive for this handle.
+    pub fn extensions(&self) -> flare_im_core_sdk_bindings_runtime::ExtensionSlots {
+        self.state.extensions.clone()
+    }
+}
+
 #[wasm_bindgen]
 impl FlareImWasmRuntime {
     #[wasm_bindgen(constructor)]
@@ -156,6 +178,7 @@ impl FlareImWasmRuntime {
         clear_refresh_callback(self.state.runtime_id);
         self.state.clear_event_bridge();
         self.state.invocations.cancel_pending();
+        self.state.extensions.clear();
         let state = self.state.clone();
         future_to_promise(async move {
             tokio_runtime::run_sdk(async move {

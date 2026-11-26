@@ -17,7 +17,8 @@ public final class DefaultFlareImClient: FlareImClientProtocol {
     public let events: any EventsApiProtocol
     public let diagnostics: any DiagnosticsApiProtocol
     public let notification: any NotificationApiProtocol
-    private let bridge: any NativeBridgeProtocol
+    /// The bridge this client calls the core through; extension packages share it.
+    public let bridge: any NativeBridgeProtocol
     private let platformLifecycleFactory: PlatformLifecycleFactory
     private let platformLifecycleLock = NSLock()
     private var platformLifecycle: PlatformLifecycle?

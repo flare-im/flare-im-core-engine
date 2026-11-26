@@ -78,6 +78,7 @@ jobs:
           cargo test --locked --lib --features storage-sqlite,e2ee
           cargo test --locked --lib --features lifecycle-sqlite,e2ee
           cargo run --locked -p xtask -- core-codegen-check
+          cargo run --locked -p xtask -- extension-codegen --spec xtask/fixtures/extension-pack/spec --out xtask/fixtures/extension-pack/expected --check
 
 
   # 供应链审计与主流程解耦：advisory DB 每天在变，

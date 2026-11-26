@@ -161,6 +161,8 @@ pub(crate) struct NotifyCenterParts {
     pub sync: SyncRequestUseCase,
     /// 应用的界面语言（BCP 47）；没给时用中文。
     pub locale: Option<String>,
+    /// 扩展为自己的通知类型登记的提示文案。
+    pub previews: Arc<super::NotificationHandlerRegistry>,
 }
 
 /// 一条进了决策、要提示的消息。
@@ -267,6 +269,7 @@ pub(crate) struct NotifyCenter {
     alerts: Arc<AlertLedger>,
     sync: SyncRequestUseCase,
     lang: Lang,
+    previews: Arc<super::NotificationHandlerRegistry>,
     gate: Gate,
     host: ArcSwap<NotificationHost>,
     state: Mutex<CenterState>,
@@ -305,6 +308,7 @@ impl NotifyCenter {
             alerts,
             sync,
             locale,
+            previews,
         } = parts;
         let center = Arc::new_cyclic(|me| Self {
             me: me.clone(),
@@ -314,6 +318,7 @@ impl NotifyCenter {
             alerts,
             sync,
             lang: Lang::from_locale(locale.as_deref().unwrap_or_default()),
+            previews,
             gate: Gate::default(),
             host: ArcSwap::from_pointee(NotificationHost::default()),
             state: Mutex::new(CenterState::default()),
@@ -658,6 +663,12 @@ impl NotifyCenter {
                     let sender = member_nicknames_apply(conversation_type)
                         .then(|| sender_name(&book, summary, message, conversation_type))
                         .flatten();
+                    let notice_text = match message.content.as_ref() {
+                        Some(Elem::Notification(notice)) => {
+                            self.previews.preview_text(notice, language_code(self.lang))
+                        }
+                        _ => None,
+                    };
                     let copy = AlertCopy::message(
                         message,
                         &MessageFacts {
@@ -666,6 +677,7 @@ impl NotifyCenter {
                             mentioned: candidate.mentioned,
                             count,
                             preview,
+                            notice_text: notice_text.as_ref(),
                         },
                     );
                     let seq = message.conversation_seq;
@@ -1065,3 +1077,11 @@ mod snapshot;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "center_tests.rs"]
 mod tests;
+
+/// The language a [`super::NotificationPreviewProvider`] renders for.
+fn language_code(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Zh => "zh",
+        Lang::En => "en",
+    }
+}
