@@ -49,6 +49,7 @@ pub use crate::extension::encryption::{
     encrypted_content_envelope_from_bytes,
 };
 pub use crate::extension::middleware::{EventInterceptor, MessageInterceptor};
+pub use crate::extension::realtime::{ExtensionRealtimePacket, RealtimePacketHandler};
 pub use crate::extension::{
     ContentCodec, ConversationProjectionReport, ConversationProjectionSource, ExtensionContent,
     ExtensionContext, ExtensionDescriptor, ExtensionLifecycle, ExtensionLifecycleContext,
