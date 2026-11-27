@@ -616,6 +616,18 @@ async fn catalog_carries_audience_configuration_and_forwardability() {
         json!([{"pluginId": "example.poll", "contributionId": "example.poll.create", "title": "Poll",
             "icon": "poll", "order": 110, "audience": {"conversationTypes": ["group"]}}])
     );
+    // A declared host action reaches the entry; a malformed one is dropped, not passed on.
+    for (declared, listed) in [("pollNow", json!("pollNow")), ("Poll-Now", Value::Null)] {
+        contribution_mut(&mut f.catalog.lock().unwrap(), "example.poll.create").client_action =
+            Some(declared.into());
+        let actions = f
+            .api
+            .plugin_composer_actions(json!({"platform": "ios", "locale": "en-US"}))
+            .await
+            .unwrap();
+        assert_eq!(actions["actions"][0]["clientAction"], listed, "{declared}");
+    }
+    contribution_mut(&mut f.catalog.lock().unwrap(), "example.poll.create").client_action = None;
     let catalog = f.api.plugin_ui_catalog().await.unwrap();
     assert_eq!(
         catalog["plugins"][0]["configuration"],

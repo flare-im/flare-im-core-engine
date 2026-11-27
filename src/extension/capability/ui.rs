@@ -5,7 +5,9 @@
 mod scan_tests;
 use crate::domain::error::{ErrorCode, FlareError, Result};
 use flare_im_plugin_protocol::{
-    manifest::{ClientPlatform, UiContribution, UiContributionKind, is_ui_icon_name},
+    manifest::{
+        ClientPlatform, UiContribution, UiContributionKind, is_ui_client_action, is_ui_icon_name,
+    },
     state::SharedState,
     ui::{
         ClientPlugin, NativeCapability, PluginMessage, PluginMessageState, ResolvedPluginView,
@@ -213,6 +215,11 @@ pub struct PluginComposerAction {
     /// Hosts filter with the open conversation; presentation only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audience: Option<UiAudience>,
+    /// The host action the entry stands for (`audioCall`); absent when
+    /// undeclared or malformed. A host lists the entry only while it offers
+    /// that action for the plugin, and runs it instead of the contribution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_action: Option<String>,
     /// The plugin's declaration of whether the entry can be used now, asked
     /// by the SDK before listing it (see [`UiEntryAvailability`]); never on
     /// the wire, hosts only see entries that passed.
@@ -291,6 +298,7 @@ pub(crate) fn composer_actions(
                         .and_then(|order| i32::try_from(order).ok())
                         .map_or(c.order, |order| order.saturating_add(c.order)),
                     audience: c.audience.clone().filter(|a| *a != UiAudience::default()),
+                    client_action: c.client_action.clone().filter(|a| is_ui_client_action(a)),
                     availability: c.availability.clone(),
                     upgrade: c.upgrade.clone(),
                 })
