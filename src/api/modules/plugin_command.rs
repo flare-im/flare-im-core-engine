@@ -1,6 +1,7 @@
 //! Session-scoped orchestration. Storage commits before any network call. Only
 //! an explicit submit replays; the server must enforce command idempotency.
-use super::capability::{CapabilityApi, CapabilityDispatchResult, PluginCallFuture};
+use super::CapabilityDispatchResult;
+use super::capability::{CapabilityApi, PluginCallFuture};
 use crate::domain::{PluginCommand, PluginCommandScope};
 use crate::extension::capability::plugin_errors::plugin_rejection_code;
 use crate::{ErrorCode, FlareError, Result};
@@ -213,7 +214,7 @@ impl CapabilityApi {
                         Ok(serde_json::json!({"outcome":"notFound","record":record}))
                     }
                     (CommandOutcome::Committed, Some(data)) if data.is_object() => {
-                        let result = super::capability::CapabilityDispatchResult {
+                        let result = CapabilityDispatchResult {
                             request_id: response.request_id,
                             success: true,
                             plugin_id: response.plugin_id,

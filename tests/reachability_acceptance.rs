@@ -27,7 +27,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use flare_im_core_sdk::client::config::SdkAuthConfig;
+use flare_im_core_sdk::client::SdkAuthConfig;
 use flare_im_core_sdk::client::push_lifecycle::PushTokenInput;
 use flare_im_core_sdk::model::conversation::ConversationType;
 use flare_im_core_sdk::model::notification::{

@@ -9,6 +9,8 @@ mod engine;
 pub(crate) mod link;
 mod reliable_queue;
 pub mod server_clock;
+pub(crate) mod session;
+pub(crate) mod session_guard;
 
 pub use crate::domain::SdkState;
 pub use dispatcher::Dispatcher;

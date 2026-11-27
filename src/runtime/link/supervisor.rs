@@ -25,8 +25,8 @@ use flare_core::common::config_types::TransportProtocol;
 use rand::Rng;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::api::{CoreEndpoints, EndpointUpdate};
 use crate::domain::SdkState;
+use crate::domain::config::{CoreEndpoints, EndpointUpdate};
 use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::util::delay;
 use crate::domain::util::timeout;

@@ -810,13 +810,13 @@ mod tests {
     use tokio::time::{Duration, timeout};
 
     use super::{SdkEngine, SdkEngineConfig};
-    use crate::api::config::SdkConfig;
     use crate::application::commands::notification::{
         NotificationHandlerRegistry, NotificationInboundPipeline,
     };
     use crate::application::commands::{EventDeduper, MessageDeduper};
     use crate::domain::CurrentUserIdStore;
     use crate::domain::IMMessage;
+    use crate::domain::config::SdkConfig;
     use crate::events::EventBus;
     use crate::extension::metrics::MetricsRecorder;
     use crate::extension::middleware::MiddlewareChain;

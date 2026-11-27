@@ -5,6 +5,7 @@
 
 pub(crate) mod connection;
 pub(crate) mod driver;
+pub(crate) mod endpoint_store;
 pub mod epoch;
 pub mod failover;
 pub(crate) mod heartbeat_learning;

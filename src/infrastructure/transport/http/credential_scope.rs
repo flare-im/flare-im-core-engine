@@ -356,7 +356,7 @@ mod tests {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         struct Renewal;
         #[async_trait::async_trait]
-        impl crate::api::token_provider::ConnectTokenRefresher for Renewal {
+        impl crate::domain::ConnectTokenRefresher for Renewal {
             async fn refresh_connect_token(&self) -> Option<String> {
                 Some("fresh-connect-fixture".into())
             }

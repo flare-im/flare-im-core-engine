@@ -3,8 +3,8 @@
 use async_trait::async_trait;
 use serde_json::Value;
 
-use crate::api::modules::CapabilityDispatchResult;
 use crate::domain::error::Result;
+use crate::extension::capability::CapabilityDispatchResult;
 
 use super::manifest::SdkPluginManifest;
 

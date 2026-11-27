@@ -26,11 +26,11 @@ pub struct ConversationApi {
     message_view_assembler: Arc<MessageViewAssembler>,
     timeline_coverage: Arc<dyn TimelineCoverageStore>,
     bus: EventBus,
-    session_guard: super::session_guard::SessionGuard,
+    session_guard: crate::runtime::session_guard::SessionGuard,
 }
 
 impl ConversationApi {
-    pub(crate) fn for_session(mut self, watch: crate::api::im_client::SessionEndWatch) -> Self {
+    pub(crate) fn for_session(mut self, watch: crate::runtime::session::SessionEndWatch) -> Self {
         self.session_guard.bind(watch);
         self
     }
@@ -49,7 +49,10 @@ impl ConversationApi {
             message_view_assembler,
             timeline_coverage,
             bus,
-            session_guard: super::session_guard::SessionGuard::new(current_user_id, "conversation"),
+            session_guard: crate::runtime::session_guard::SessionGuard::new(
+                current_user_id,
+                "conversation",
+            ),
         }
     }
 

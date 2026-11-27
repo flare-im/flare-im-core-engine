@@ -99,7 +99,7 @@ impl IMClient {
     /// 登录时重建会话也会保留它；传 `None` 卸下。
     pub async fn set_connect_token_refresher(
         &self,
-        refresher: Option<Arc<dyn crate::api::token_provider::ConnectTokenRefresher>>,
+        refresher: Option<Arc<dyn crate::domain::ConnectTokenRefresher>>,
     ) {
         let http = {
             let mut g = self.inner.write().await;

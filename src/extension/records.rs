@@ -1,6 +1,6 @@
 //! Account-owned, namespaced records. The host chooses a backend and hands an
 //! extension only a partition handle. Field and index declarations stay in its package.
-use crate::api::im_client::SessionEndWatch;
+use crate::runtime::session::SessionEndWatch;
 use crate::{ErrorCode, FlareError, Result};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};

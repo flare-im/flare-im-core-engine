@@ -604,7 +604,7 @@ struct CountingRefresher {
 }
 
 #[async_trait::async_trait]
-impl crate::api::token_provider::ConnectTokenRefresher for CountingRefresher {
+impl crate::domain::ConnectTokenRefresher for CountingRefresher {
     async fn refresh_connect_token(&self) -> Option<String> {
         self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.token.clone()
@@ -680,7 +680,7 @@ async fn sdk_managed_tokens_are_left_to_the_gateway_issuer() {
     let client = host_managed_client(3, refresher.clone()).await;
     // SDK 托管：续期只走 Core API（这里没有接入运行时，换不到），宿主回调也不该被问到。
     client.inner.write().await.sdk_config = Some(SdkConfigOverlay {
-        auth: Some(crate::api::config::SdkAuthConfig::default()),
+        auth: Some(crate::domain::config::SdkAuthConfig::default()),
         ..Default::default()
     });
 
@@ -723,7 +723,7 @@ struct PushingRefresher {
 }
 
 #[async_trait::async_trait]
-impl crate::api::token_provider::ConnectTokenRefresher for PushingRefresher {
+impl crate::domain::ConnectTokenRefresher for PushingRefresher {
     async fn refresh_connect_token(&self) -> Option<String> {
         let client = self.client.lock().unwrap().clone()?;
         // 没配 HTTP 上下文时同步那一步会报错，但令牌已先写入，正是要模拟的情形。
@@ -759,8 +759,8 @@ async fn a_token_pushed_in_by_the_host_first_still_counts_as_a_swap() {
 /// 构建期配好的接入配置在登录重建会话时不丢；接入运行时（健康簿、熔断）跨会话共用同一个。
 #[tokio::test]
 async fn the_build_time_endpoints_and_runtime_survive_the_login_rebuild() {
-    use crate::api::config::SdkConfig;
     use crate::api::lifecycle::LoginDbKind;
+    use crate::domain::config::SdkConfig;
     let client = IMClient::builder()
         .config(SdkConfig::with_endpoints(fixture_endpoints()))
         .stores(in_memory_empty_im_provider())
@@ -797,7 +797,7 @@ async fn the_build_time_endpoints_and_runtime_survive_the_login_rebuild() {
 
 #[test]
 fn an_overlay_still_overrides_the_build_time_config() {
-    use crate::api::config::SdkConfig;
+    use crate::domain::config::SdkConfig;
     let mut base = SdkConfig::with_endpoints(fixture_endpoints());
     base.tenant_id = Some("t-base".to_string());
     let other = crate::api::CoreEndpoints {
@@ -821,7 +821,7 @@ async fn the_same_user_keeps_the_outbox_across_prepare() {
     use crate::api::lifecycle::LoginDbKind;
     use crate::domain::PendingSendVo;
     let client = IMClient::builder()
-        .config(crate::api::config::SdkConfig::with_endpoints(
+        .config(crate::domain::config::SdkConfig::with_endpoints(
             fixture_endpoints(),
         ))
         .stores(in_memory_empty_im_provider())
@@ -958,7 +958,7 @@ enum SessionEnd {
 /// 会话结束（登出、断开、客户端销毁）时，状态快照与令牌刷新两个监视器都立刻收手。
 /// 此前令牌刷新监视器要睡到下一次刷新（这里约 55 分钟后）才发现会话已结束。
 async fn session_watchers_stop_when_the_session_ends(end: SessionEnd) {
-    use crate::api::config::{SdkAuthConfig, SdkConfig};
+    use crate::domain::config::{SdkAuthConfig, SdkConfig};
     use crate::infrastructure::util::generate_core_token;
 
     let logs = CapturedLogs::default();
@@ -1252,7 +1252,7 @@ impl crate::storage::AccountStoreOpener for ControlledAccountOpen {
 async fn superseded_open_for_same_account_cannot_replace_the_current_store() {
     use crate::api::LoginDbKind;
     let client = IMClient::builder()
-        .config(crate::api::config::SdkConfig::with_endpoints(
+        .config(crate::domain::config::SdkConfig::with_endpoints(
             fixture_endpoints(),
         ))
         .stores(in_memory_empty_im_provider())

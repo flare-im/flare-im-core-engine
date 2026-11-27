@@ -3,9 +3,7 @@
 //! 与「消息/会话领域逻辑」的分界：业务命令在 [`modules`] → `application`；此处只做句柄、连接与 `EventBus` 订阅入口。
 
 pub mod builder;
-pub mod config;
 pub mod connected_apis;
-pub mod endpoints;
 pub mod events;
 pub mod im_client;
 pub mod lifecycle;
@@ -17,6 +15,10 @@ pub(crate) mod push_receipts;
 pub mod token_broker;
 pub mod token_provider;
 
+pub use crate::domain::config::{
+    CoreEndpoints, EndpointUpdate, SdkAppConfig, SdkAuthConfig, SdkConfig, SdkConfigBuilder,
+    SdkResourceProfile, SdkRuntimeResources,
+};
 pub use crate::domain::{
     MediaAccessUrl, MediaCacheEntryVo, MediaCacheStatsVo, MediaResolvedAccess, UploadOptions,
     UploadedMedia,
@@ -24,19 +26,8 @@ pub use crate::domain::{
 pub use crate::extension::{
     ExtensionLifecycle, ExtensionLifecycleContext, ExtensionRegistry, SdkExtension,
 };
-pub use crate::infrastructure::platform::ports::media::{
-    MediaMetadata, MediaServicePort, MediaSourceDescriptor, MediaSourceKind,
-};
-pub use crate::infrastructure::platform::runtime::{
-    NativeRuntimeAssembler, RuntimeAssembler, RuntimeComponents,
-};
-pub use crate::infrastructure::util::CoreTokenConfig;
 pub use builder::IMClientBuilder;
-pub use config::{
-    SdkAppConfig, SdkConfig, SdkConfigBuilder, SdkResourceProfile, SdkRuntimeResources,
-};
 pub use connected_apis::ConnectedApis;
-pub use endpoints::{CoreEndpoints, EndpointUpdate};
 pub use flare_core::common::{HeartbeatAppState, TlsConfig};
 pub use im_client::{IMClient, NetworkChangeEvent, RuntimeHealthSnapshot, ServerClockEstimate};
 pub use lifecycle::{

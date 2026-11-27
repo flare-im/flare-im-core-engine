@@ -9,6 +9,7 @@
 
 /// L3 web bundles: delivery interface, bridge broker, storage and events.
 pub mod bundle;
+mod dispatch_result;
 mod manifest;
 mod plugin;
 /// Localized keys of plugin call failures.
@@ -20,6 +21,7 @@ pub mod ui;
 pub(crate) mod ui_page;
 pub use flare_im_plugin_protocol::ui as ui_contract;
 
+pub use dispatch_result::CapabilityDispatchResult;
 pub use manifest::{
     SdkPluginEventManifest, SdkPluginManifest, SdkPluginOperationManifest,
     SdkPluginPermissionManifest, SdkPluginUiKitManifest,

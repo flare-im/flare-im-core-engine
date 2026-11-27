@@ -7,10 +7,10 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, RwLock};
 
 use super::presence_wire::BatchGetUserPresenceHttpRequest;
-use crate::api::modules::session_guard::SessionGuard;
 use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 use crate::infrastructure::transport::http::{HttpApiResponse, HttpClient, unwrap_api_response};
+use crate::runtime::session_guard::SessionGuard;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -97,7 +97,7 @@ pub struct PresenceApi {
 }
 
 impl PresenceApi {
-    pub(crate) fn for_session(mut self, watch: crate::api::im_client::SessionEndWatch) -> Self {
+    pub(crate) fn for_session(mut self, watch: crate::runtime::session::SessionEndWatch) -> Self {
         self.session_guard.bind(watch);
         self
     }

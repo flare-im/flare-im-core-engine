@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use tokio::sync::oneshot;
 
-use crate::api::token_provider::ConnectTokenRefresher;
+use crate::domain::ConnectTokenRefresher;
 
 /// 同时挂起的续期请求上限。核心每代会话只会单飞一次续期，超过说明宿主一直不答，新请求直接按
 /// 「没换到」处理，避免挂起表无界增长。

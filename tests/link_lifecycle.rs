@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use flare_core::common::device::DevicePlatform;
 use flare_core::common::protocol::{Reliability, frame_with_system_command};
-use flare_im_core_sdk::client::config::SdkAuthConfig;
+use flare_im_core_sdk::client::SdkAuthConfig;
 use flare_im_core_sdk::prelude::*;
 
 use link_lab::*;

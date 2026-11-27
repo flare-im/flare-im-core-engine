@@ -18,10 +18,11 @@ use tonic::metadata::MetadataValue;
 #[cfg(not(target_arch = "wasm32"))]
 use tonic::transport::{Channel, Endpoint};
 
-use super::session_guard::SessionGuard;
 use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::extension::capability::CapabilityDispatchResult;
 use crate::infrastructure::transport::http::http_client::HttpRequestContext;
 use crate::infrastructure::transport::http::{HttpApiResponse, HttpClient, unwrap_api_response};
+use crate::runtime::session_guard::SessionGuard;
 
 /// The future of a plugin call the bindings await (not `Send` in the
 /// browser, where the storage futures are not).
@@ -200,7 +201,7 @@ pub struct CapabilityApi {
 }
 
 impl CapabilityApi {
-    pub(crate) fn for_session(mut self, watch: crate::api::im_client::SessionEndWatch) -> Self {
+    pub(crate) fn for_session(mut self, watch: crate::runtime::session::SessionEndWatch) -> Self {
         self.session_guard.bind(watch);
         self
     }
@@ -1544,34 +1545,6 @@ pub struct CapabilityDescriptorDto {
     pub message_types: Vec<String>,
     pub timeout_ms: u64,
     pub description: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CapabilityDispatchResult {
-    pub request_id: String,
-    pub success: bool,
-    pub plugin_id: String,
-    pub capability_id: String,
-    pub data: Value,
-    pub error: Option<String>,
-}
-
-impl CapabilityDispatchResult {
-    /// gRPC 已返回但业务层 `success == false`（SFU/插件不可用或拒绝）时转为 [`FlareError`]，便于宿主直接提示用户。
-    pub fn fail_if_unsuccessful(self) -> Result<Self> {
-        if self.success {
-            return Ok(self);
-        }
-        let msg = self
-            .error
-            .as_ref()
-            .map(|s| s.trim())
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned)
-            .unwrap_or_else(|| "capability service returned failure".to_string());
-        Err(FlareError::localized(ErrorCode::ServiceUnavailable, msg))
-    }
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

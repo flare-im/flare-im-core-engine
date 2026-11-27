@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::runtime::link::ProtocolMode;
 
-use crate::api::{CoreEndpoints, EndpointUpdate};
+use crate::domain::config::{CoreEndpoints, EndpointUpdate};
 use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::events::ConnectionStatus;
 use crate::runtime::link::ConnectionRuntime;

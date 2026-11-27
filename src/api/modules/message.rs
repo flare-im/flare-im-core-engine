@@ -32,7 +32,7 @@ pub struct MessageApi {
     send_use_case: Arc<MessageSendUseCase>,
     mutation_use_case: Arc<MessageMutationUseCase>,
     view_assembler: Arc<MessageViewAssembler>,
-    session_guard: super::session_guard::SessionGuard,
+    session_guard: crate::runtime::session_guard::SessionGuard,
     /// Plugin card rules that need the authorized catalog (forwardability).
     plugin_cards: Option<Arc<super::CapabilityApi>>,
     /// Group read receipts: summaries on view messages and the member lists.
@@ -40,7 +40,7 @@ pub struct MessageApi {
 }
 
 impl MessageApi {
-    pub(crate) fn for_session(mut self, watch: crate::api::im_client::SessionEndWatch) -> Self {
+    pub(crate) fn for_session(mut self, watch: crate::runtime::session::SessionEndWatch) -> Self {
         self.session_guard.bind(watch);
         self
     }
@@ -55,7 +55,10 @@ impl MessageApi {
             send_use_case,
             mutation_use_case,
             view_assembler,
-            session_guard: super::session_guard::SessionGuard::new(current_user_id, "message"),
+            session_guard: crate::runtime::session_guard::SessionGuard::new(
+                current_user_id,
+                "message",
+            ),
             plugin_cards: None,
             read_receipts: None,
         }

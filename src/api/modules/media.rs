@@ -8,7 +8,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use tokio::sync::RwLock;
 
-use super::session_guard::SessionGuard;
 #[cfg(not(target_arch = "wasm32"))]
 pub use crate::domain::UserFileDownloadRequest;
 use crate::domain::error::Result;
@@ -32,6 +31,7 @@ use crate::infrastructure::platform::ports::media::{
     UploadProgressSink,
 };
 use crate::infrastructure::transport::HttpClient;
+use crate::runtime::session_guard::SessionGuard;
 
 #[derive(Clone)]
 pub struct MediaApi {
@@ -165,7 +165,7 @@ impl MediaApi {
         .await
     }
 
-    pub(crate) fn for_session(mut self, watch: crate::api::im_client::SessionEndWatch) -> Self {
+    pub(crate) fn for_session(mut self, watch: crate::runtime::session::SessionEndWatch) -> Self {
         self.session_guard.bind(watch);
         self
     }

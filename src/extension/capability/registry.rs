@@ -5,11 +5,11 @@ use std::sync::{Arc, RwLock};
 
 use serde_json::Value;
 
-use crate::api::modules::CapabilityDispatchResult;
-use crate::api::modules::session_guard::SessionGuard;
 use crate::domain::CurrentUserIdStore;
 use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::extension::capability::CapabilityDispatchResult;
 use crate::extension::capability::{SdkCapabilityPlugin, SdkPluginManifest};
+use crate::runtime::session_guard::SessionGuard;
 
 struct RegisteredPlugin {
     plugin: Arc<dyn SdkCapabilityPlugin>,
@@ -53,7 +53,7 @@ impl SdkCapabilityRegistry {
             ..Self::new()
         }
     }
-    pub(crate) fn for_session(mut self, watch: crate::api::im_client::SessionEndWatch) -> Self {
+    pub(crate) fn for_session(mut self, watch: crate::runtime::session::SessionEndWatch) -> Self {
         self.session_guard.bind(watch);
         self
     }

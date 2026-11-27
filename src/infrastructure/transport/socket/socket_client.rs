@@ -10,7 +10,7 @@ use flare_core::common::{HeartbeatAppState, HeartbeatConfig};
 use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
 
-use crate::api::config::SdkConfig;
+use crate::domain::config::SdkConfig;
 use crate::domain::error::Result;
 use crate::domain::util::timeout;
 use crate::infrastructure::protocol::{Codec, PacketSender, ProtobufCodec};
@@ -505,7 +505,7 @@ mod tests {
     #[test]
     fn sdk_device_info_carries_the_configured_app_version() {
         let config = SdkConfig::builder()
-            .app(crate::api::config::SdkAppConfig {
+            .app(crate::domain::config::SdkAppConfig {
                 version: Some("3.2.1".into()),
                 build: Some(30201),
                 distribution: Some("appstore".into()),

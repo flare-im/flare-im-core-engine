@@ -45,7 +45,7 @@ pub(crate) struct PluginHostProfile {
 
 /// The application identity the descriptor carries: the build and
 /// distribution the update center already reports
-/// ([`crate::api::config::SdkConfig`] `app`).
+/// ([`crate::domain::config::SdkConfig`] `app`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct AppIdentity {
     pub build: Option<u64>,

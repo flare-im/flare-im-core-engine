@@ -47,7 +47,7 @@ const MAX_FETCHES_PER_PAGE: usize = 3;
 
 #[derive(Clone)]
 pub struct ViewApi {
-    session_guard: super::session_guard::SessionGuard,
+    session_guard: crate::runtime::session_guard::SessionGuard,
     inner: Arc<ViewApiInner>,
 }
 
@@ -222,7 +222,7 @@ impl PageRead {
 }
 
 impl ViewApi {
-    pub(crate) fn for_session(mut self, watch: crate::api::im_client::SessionEndWatch) -> Self {
+    pub(crate) fn for_session(mut self, watch: crate::runtime::session::SessionEndWatch) -> Self {
         self.session_guard.bind(watch);
         self
     }
@@ -234,7 +234,7 @@ impl ViewApi {
         attention: AttentionRegistry,
     ) -> Self {
         let api = Self {
-            session_guard: super::session_guard::SessionGuard::disabled("view"),
+            session_guard: crate::runtime::session_guard::SessionGuard::disabled("view"),
             inner: Arc::new(ViewApiInner {
                 conversation_api,
                 session_sync,
@@ -1311,7 +1311,9 @@ impl ViewApi {
                 };
                 let api = ViewApi {
                     inner,
-                    session_guard: super::session_guard::SessionGuard::disabled("view worker"),
+                    session_guard: crate::runtime::session_guard::SessionGuard::disabled(
+                        "view worker",
+                    ),
                 };
                 if bus
                     .lifetime()

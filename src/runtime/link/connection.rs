@@ -4,8 +4,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use flare_access_contract::network::NetPrint;
 
-use crate::api::endpoints::{CoreEndpoints, EndpointStore, EndpointUpdate};
+use crate::domain::config::{CoreEndpoints, EndpointUpdate};
 use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::runtime::link::endpoint_store::EndpointStore;
 
 use super::heartbeat_learning::HeartbeatLearning;
 

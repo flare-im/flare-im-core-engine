@@ -4,6 +4,7 @@
 //! 所有模型均包含展示用**显示名称（display_name）**与**头像（avatar_url）**，
 //! 由本地 UserProfile 缓存或同步填充，供 UI 列表与详情展示。
 
+pub mod config;
 pub mod content;
 pub mod conversation;
 pub mod conversation_user_settings;
@@ -101,7 +102,7 @@ pub use receipt::{MessageReadSummary, MessageReceiptStatus, MessageReceiptView};
 pub use references::{ConfirmationRequest, MemberRef, MessageKey, SendConfirmation, UserRef};
 pub use reliable_send_queue::ReliableSendQueuePort;
 pub use search::{ConversationListQuery, MessageSearchKind, MessageSearchQuery};
-pub use session_state::{CurrentUserIdStore, SdkState};
+pub use session_state::{ConnectTokenRefresher, CurrentUserIdStore, SdkState};
 pub use sync::model::{
     ConversationHistoryBackfillResponse, ConversationVersion, StartupHomeSyncRequest,
     StartupHomeSyncResponse, SyncConversationSummariesRequest, SyncConversationSummariesResponse,

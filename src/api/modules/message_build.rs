@@ -96,7 +96,7 @@ impl ForwardableCards for super::CapabilityApi {
 /// 多类型消息的构建入口（不负责发送）。
 #[derive(Clone)]
 pub struct MessageBuildApi {
-    session_guard: super::session_guard::SessionGuard,
+    session_guard: crate::runtime::session_guard::SessionGuard,
     conversations: Arc<dyn ConversationStore>,
     /// 身份缓存：转发记录给源消息的发送者补名字。
     profiles: Arc<dyn UserReader>,
@@ -105,7 +105,7 @@ pub struct MessageBuildApi {
 }
 
 impl MessageBuildApi {
-    pub(crate) fn for_session(mut self, watch: crate::api::im_client::SessionEndWatch) -> Self {
+    pub(crate) fn for_session(mut self, watch: crate::runtime::session::SessionEndWatch) -> Self {
         self.session_guard.bind(watch);
         self
     }
@@ -116,7 +116,7 @@ impl MessageBuildApi {
         profiles: Arc<dyn UserReader>,
     ) -> Self {
         Self {
-            session_guard: super::session_guard::SessionGuard::new(
+            session_guard: crate::runtime::session_guard::SessionGuard::new(
                 current_user_id,
                 "message builder",
             ),

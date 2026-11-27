@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
 use arc_swap::ArcSwapOption;
-use tokio::sync::{Notify, RwLock};
+use tokio::sync::RwLock;
 
 use crate::FlareError;
 use crate::api::builder::{IMClientBuilder, IMClientExtensionComponents};
@@ -28,6 +28,7 @@ use crate::extension::metrics::{MetricsRecorder, MetricsSnapshot};
 use crate::infrastructure::persistence::StoreProvider;
 use crate::infrastructure::transport::http::HttpRequestContext;
 use crate::runtime::SdkEngine;
+use crate::runtime::session::{SessionEndSignal, SessionEndWatch};
 use flare_core::common::HeartbeatAppState;
 use flare_proto::common::MessageStatus;
 use std::future::Future;
@@ -111,7 +112,7 @@ pub(crate) struct IMClientInner {
     pub sdk_config: Option<SdkConfigOverlay>,
     /// 构建期传入的完整配置。登录重建会话时以它为底叠 overlay，而不是以默认值为底——
     /// 否则宿主在构建期配好的接入配置等会在登录那一刻被默认值顶掉。
-    pub configured_config: Option<crate::api::config::SdkConfig>,
+    pub configured_config: Option<crate::domain::config::SdkConfig>,
     /// 接入运行时（目录、健康簿、选路）。跨会话共用：属于设备与网络，不属于某次登录。
     pub connection: Option<Arc<crate::runtime::link::ConnectionRuntime>>,
     /// 宿主最后一次报的网络状态（`notify_network_change` 的完整输入）。平台常在登录之前首报、之后对
@@ -127,8 +128,8 @@ pub(crate) struct IMClientInner {
     /// 刷新令牌在宿主安全存储里的保管处（以加密本地库登录时才有）：进程重启后无界面也能凭它
     /// 换出连接令牌。属于这一次 prepare 的用户。
     pub refresh_token_vault: Option<refresh_vault::RefreshTokenVault>,
-    /// 宿主托管令牌时的续期回调（见 [`crate::api::token_provider::ConnectTokenRefresher`]）。
-    pub connect_token_refresher: Option<Arc<dyn crate::api::token_provider::ConnectTokenRefresher>>,
+    /// 宿主托管令牌时的续期回调（见 [`crate::domain::ConnectTokenRefresher`]）。
+    pub connect_token_refresher: Option<Arc<dyn crate::domain::ConnectTokenRefresher>>,
     pub engine: Option<SdkEngine>,
     pub message_api: Option<MessageApi>,
     pub media_api: Option<Arc<MediaApi>>,
@@ -147,59 +148,6 @@ pub(crate) struct IMClientInner {
     pub plugin_host: Arc<crate::api::modules::PluginHostSlot>,
     pub session_generation: u64,
     pub metrics: MetricsRecorder,
-}
-
-/// 会话结束信号：会话世代每变一次（登出、断开、重新登录、终止会话）唤醒所有在等的会话监视器；
-/// 最后一个 [`IMClient`] 句柄释放（客户端销毁）时也唤醒一次。
-///
-/// 监视器只持有里面的 [`Notify`]，不持有本结构，所以句柄全部释放时 `Drop` 一定会跑到。
-struct SessionEndSignal(Arc<Notify>);
-
-impl SessionEndSignal {
-    fn new() -> Self {
-        Self(Arc::new(Notify::new()))
-    }
-
-    fn notify(&self) {
-        self.0.notify_waiters();
-    }
-}
-
-impl Drop for SessionEndSignal {
-    fn drop(&mut self) {
-        self.notify();
-    }
-}
-
-/// 会话监视器等待「本世代会话已结束」的句柄，见 [`IMClient::session_end_watch`]。
-#[derive(Clone)]
-pub(crate) struct SessionEndWatch {
-    notify: Arc<Notify>,
-    generation_snapshot: Weak<AtomicU64>,
-    generation: u64,
-}
-
-impl SessionEndWatch {
-    /// 会话世代已不是监视器所属的那一代，或客户端已销毁。
-    pub(crate) fn is_ended(&self) -> bool {
-        self.generation_snapshot
-            .upgrade()
-            .is_none_or(|snapshot| snapshot.load(Ordering::Acquire) != self.generation)
-    }
-
-    /// 本世代会话结束时返回；已结束则立即返回。
-    pub(crate) async fn ended(&self) {
-        loop {
-            let notified = self.notify.notified();
-            tokio::pin!(notified);
-            // 先登记再判断：判断与等待之间发生的结束不会被漏掉。
-            notified.as_mut().enable();
-            if self.is_ended() {
-                return;
-            }
-            notified.await;
-        }
-    }
 }
 
 /// 唯一 SDK 句柄：[`Self::init`] → [`Self::login`]，或 [`Self::builder`] → [`Self::connect`]。
@@ -362,11 +310,8 @@ impl IMClient {
 
     /// 给第 `generation` 代会话的监视器用：会话结束（世代变化或客户端销毁）时返回。
     fn session_end_watch(&self, generation: u64) -> SessionEndWatch {
-        SessionEndWatch {
-            notify: self.session_end.0.clone(),
-            generation_snapshot: Arc::downgrade(&self.session_generation_snapshot),
-            generation,
-        }
+        self.session_end
+            .watch(&self.session_generation_snapshot, generation)
     }
 
     fn load_session_generation_snapshot(&self) -> u64 {

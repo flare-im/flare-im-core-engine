@@ -1,3 +1,9 @@
+//! SDK configuration and the Core endpoint group: lower layers read these, `api` re-exports them.
+
+mod endpoints;
+
+pub use endpoints::{CoreEndpoints, EndpointUpdate};
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -189,7 +195,7 @@ impl SdkAuthConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SdkConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub endpoints: Option<super::CoreEndpoints>,
+    pub endpoints: Option<CoreEndpoints>,
     /// 宿主应用信息（版本、构建号、分发渠道、更新通道）。
     #[serde(default, skip_serializing_if = "SdkAppConfig::is_default")]
     pub app: SdkAppConfig,
@@ -232,7 +238,7 @@ pub struct SdkConfig {
 
 impl SdkConfig {
     /// Create a configuration with a host-selected deployment.
-    pub fn with_endpoints(endpoints: super::CoreEndpoints) -> Self {
+    pub fn with_endpoints(endpoints: CoreEndpoints) -> Self {
         Self {
             endpoints: Some(endpoints),
             ..Self::default()
@@ -545,7 +551,7 @@ mod tests {
     fn a_default_config_names_no_device() {
         for config in [
             SdkConfig::default(),
-            SdkConfig::with_endpoints(super::super::CoreEndpoints {
+            SdkConfig::with_endpoints(CoreEndpoints {
                 base_url: "https://h".into(),
                 websocket_url: "wss://h/ws".into(),
                 quic_url: None,
@@ -604,7 +610,7 @@ pub struct SdkConfigBuilder {
 }
 
 impl SdkConfigBuilder {
-    pub fn endpoints(mut self, endpoints: super::CoreEndpoints) -> Self {
+    pub fn endpoints(mut self, endpoints: CoreEndpoints) -> Self {
         self.config.endpoints = Some(endpoints);
         self
     }

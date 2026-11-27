@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use tokio::sync::RwLock;
 
-use crate::api::config::SdkConfig;
 use crate::api::im_client::{IMClient, IMClientInner};
 use crate::api::modules::{
     CapabilityApi, ConversationApi, MediaApi, MessageApi, MessageBuildApi, PresenceApi,
@@ -25,6 +24,7 @@ use crate::application::commands::{MessageMutationUseCase, MessageSendUseCase};
 use crate::application::commands::{SessionSyncRunner, SyncDomain, SyncResponseHandler, SyncTask};
 use crate::application::queries::ConversationViewAssembler;
 use crate::application::queries::MessageViewAssembler;
+use crate::domain::config::SdkConfig;
 use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::{CurrentUserIdStore, ReliableSendQueuePort};
 use crate::events::EventBus;

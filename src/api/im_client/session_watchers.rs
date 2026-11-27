@@ -12,7 +12,7 @@ use super::{IMClient, WeakIMClient, spawn_im_background};
 
 /// 建连前令牌在这么多秒内到期就先换新（按服务端时钟判断）。
 const CONNECT_TOKEN_REFRESH_LEAD_SECS: u64 = 30;
-/// 宿主续期回调（[`crate::api::token_provider::ConnectTokenRefresher`]）的最长等待。
+/// 宿主续期回调（[`crate::domain::ConnectTokenRefresher`]）的最长等待。
 const HOST_TOKEN_RENEWAL_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// 会话给链路状态机的令牌来源：只认自己那一代会话，会话结束后什么也不给。
@@ -318,7 +318,7 @@ impl IMClient {
     /// SDK 托管连接令牌的配置（构建期配置叠 init 覆盖项）；`None` 表示令牌由宿主给。
     pub(super) fn sdk_auth_from_inner(
         g: &super::IMClientInner,
-    ) -> Option<crate::api::config::SdkAuthConfig> {
+    ) -> Option<crate::domain::config::SdkAuthConfig> {
         match (g.sdk_config.as_ref(), g.configured_config.as_ref()) {
             (Some(overlay), _) if overlay.auth.is_some() => overlay.auth.clone(),
             (_, Some(configured)) => configured.auth.clone(),
@@ -449,7 +449,7 @@ impl IMClient {
                     let provider = Self::access_token_issuer_from_inner(&g);
                     let lead = Self::sdk_auth_from_inner(&g)
                         .map(|auth| auth.refresh_lead().as_secs())
-                        .unwrap_or(crate::api::config::SdkAuthConfig::DEFAULT_REFRESH_LEAD_SECS);
+                        .unwrap_or(crate::domain::config::SdkAuthConfig::DEFAULT_REFRESH_LEAD_SECS);
                     (provider, g.connect_token.clone(), lead, server_clock_of(&g))
                 };
                 let Some(provider) = provider else {

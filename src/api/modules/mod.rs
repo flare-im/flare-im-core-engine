@@ -15,19 +15,18 @@ mod plugin_command;
 mod presence;
 #[path = "presence/wire.rs"]
 mod presence_wire;
-pub(crate) mod session_guard;
 mod view;
 
+pub use crate::extension::capability::CapabilityDispatchResult;
 pub use crate::extension::capability::ui::PluginComposerAction;
 pub(crate) use capability::TenantNotices;
 pub(crate) use capability::host_profile::{AppIdentity, PluginHostSlot};
 pub use capability::{
-    CapabilityApi, CapabilityConsentPrompt, CapabilityDescriptorDto, CapabilityDispatchResult,
-    CapabilityHostAnswer, CapabilityHostRequests, CapturedFile, ConfirmationDriver,
-    ConfirmationExchange, ConfirmationStep, ConsentDecision, DocumentCapturePrompt, FilePickPrompt,
-    LocationFix, LocationPrompt, PaymentConfirmationError, PaymentConfirmationPrompt,
-    PaymentSettled, PluginCapabilityHost, PluginFileUploadPage, PluginFileUploadRequest,
-    manifest_major,
+    CapabilityApi, CapabilityConsentPrompt, CapabilityDescriptorDto, CapabilityHostAnswer,
+    CapabilityHostRequests, CapturedFile, ConfirmationDriver, ConfirmationExchange,
+    ConfirmationStep, ConsentDecision, DocumentCapturePrompt, FilePickPrompt, LocationFix,
+    LocationPrompt, PaymentConfirmationError, PaymentConfirmationPrompt, PaymentSettled,
+    PluginCapabilityHost, PluginFileUploadPage, PluginFileUploadRequest, manifest_major,
 };
 pub use conversation::ConversationApi;
 pub use media::{

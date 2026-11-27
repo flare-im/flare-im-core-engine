@@ -127,7 +127,6 @@ pub mod spi {
     pub use crate::domain::{PluginConsent, PluginConsentScope, PluginConsentStore};
 
     pub use crate::api::token_broker::HostTokenBroker;
-    pub use crate::api::token_provider::ConnectTokenRefresher;
     pub use crate::api::{connect_platform, merge_sdk_config};
     pub use crate::application::commands::{
         ApplyOutcome, ConvergencePriority, DomainCursor, DomainDelta, DomainId, DomainItem,
@@ -140,6 +139,7 @@ pub mod spi {
         NotificationHandler, NotificationPreviewProvider, NotificationPreviewText,
         ParticipantDisplayProjectionApplier,
     };
+    pub use crate::domain::ConnectTokenRefresher;
     pub use crate::domain::UserProfile;
     pub use crate::domain::conversation::id::{
         CidConversationType, extract_conversation_type, generate_ai_conversation_id,
@@ -313,9 +313,9 @@ pub use client::*;
 pub mod prelude {
     pub use crate::api::{
         CapabilityApi, CapabilityDescriptorDto, CapabilityDispatchResult, ConnectedApis,
-        ConversationApi, CoreEndpoints, CoreTokenConfig, CreateLocationRequest,
-        CreateRichDocRequest, CreateStickerRequest, EditRichDocRequest, EndpointUpdate, IMClient,
-        IMClientBuilder, LoginDbKind, MediaApi, MessageApi, MessageBuildApi, NetworkChangeEvent,
+        ConversationApi, CoreEndpoints, CreateLocationRequest, CreateRichDocRequest,
+        CreateStickerRequest, EditRichDocRequest, EndpointUpdate, IMClient, IMClientBuilder,
+        LoginDbKind, MediaApi, MessageApi, MessageBuildApi, NetworkChangeEvent,
         RuntimeHealthSnapshot, SdkAppConfig, SdkConfig, SdkConfigBuilder, SdkConfigOverlay,
         SdkResourceProfile, SdkRuntimeResources, ServerClockEstimate, TlsConfig,
     };
@@ -410,7 +410,9 @@ pub mod prelude {
     pub use crate::infrastructure::util::sqlite_security_config_from_secure_key_store;
     #[cfg(all(test, feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
     pub use crate::infrastructure::util::sqlite_store::ensure_core_sqlite_schema_registered;
-    pub use crate::infrastructure::util::{generate_core_token, local_storage_scope};
+    pub use crate::infrastructure::util::{
+        CoreTokenConfig, generate_core_token, local_storage_scope,
+    };
     pub use crate::plugin::{
         SdkCapabilityPlugin, SdkCapabilityRegistry, SdkPluginEventManifest, SdkPluginManifest,
         SdkPluginOperationManifest, SdkPluginPermissionManifest, SdkPluginUiKitManifest,

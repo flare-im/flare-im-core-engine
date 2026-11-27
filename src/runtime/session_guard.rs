@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use tokio::sync::RwLock;
 
-use crate::api::im_client::SessionEndWatch;
 use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::runtime::session::SessionEndWatch;
 
 const SESSION_CANCEL_POLL_MS: u64 = 100;
 

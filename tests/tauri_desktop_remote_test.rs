@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 use flare_im_core_sdk::SdkEvent;
 use flare_im_core_sdk::client::IMClient;
-use flare_im_core_sdk::client::config::SdkAuthConfig;
+use flare_im_core_sdk::client::SdkAuthConfig;
 use flare_im_core_sdk::client::lifecycle::SdkConfigOverlay;
 use flare_im_core_sdk::model::StartupHomeSyncRequest;
 use flare_im_core_sdk::prelude::CoreEndpoints;
