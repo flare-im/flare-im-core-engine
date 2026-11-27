@@ -102,7 +102,12 @@ pub fn classified_send_error(error: CoreSdkError) -> CoreSdkError {
                 timestamp,
             }
         }
-        other => other,
+        // System and IO errors carry no code; they travel as INTERNAL_ERROR anyway, so
+        // they become that localized error to carry the kind too.
+        other => classified_send_error(CoreSdkError::localized(
+            ErrorCode::InternalError,
+            other.reason().to_owned(),
+        )),
     }
 }
 

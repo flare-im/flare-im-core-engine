@@ -242,6 +242,7 @@ pub fn sdk_event_payload(ev: &SdkEvent) -> Option<(&'static str, Value)> {
             json!({
                 "conversationId": conversation_id,
                 "userId": event.user_id,
+                "display": flare_im_core_engine::event::PresenceDisplay::of_hint(&event.status),
                 "status": event.status,
                 "extra": event.attributes
             }),

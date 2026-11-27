@@ -1,4 +1,5 @@
 // GENERATED. Do not edit by hand.
+import { MessageSendFailureKind } from '../model/message_send_failure_kind';
 
 /**
  * The structured part of an SDK failure, as every binding hands it over
@@ -17,6 +18,8 @@ export interface FlareSdkErrorDetails {
   machineReason?: string;
   /** The messages the operation refused, by id (a forward whose sources cannot all be forwarded). */
   refusedMessageIds?: string[];
+  /** What a failed send means for the sender (message.send and its variants only). */
+  sendFailureKind?: MessageSendFailureKind;
 }
 
 /** Stable TypeScript error surfaced by platform bridges. */
@@ -31,6 +34,7 @@ export class FlareSdkException extends Error {
   readonly remoteCode?: number;
   readonly machineReason?: string;
   readonly refusedMessageIds?: string[];
+  readonly sendFailureKind?: MessageSendFailureKind;
 
   constructor(
     code: string,
@@ -50,6 +54,7 @@ export class FlareSdkException extends Error {
     this.remoteCode = sdk.remoteCode;
     this.machineReason = sdk.machineReason;
     this.refusedMessageIds = sdk.refusedMessageIds;
+    this.sendFailureKind = sdk.sendFailureKind;
   }
 
   /**
@@ -75,6 +80,7 @@ export class FlareSdkException extends Error {
         remoteCode: typeof value.remoteCode === 'number' ? value.remoteCode : undefined,
         machineReason: typeof value.machineReason === 'string' ? value.machineReason : undefined,
         refusedMessageIds: stringList(value.refusedMessageIds),
+        sendFailureKind: sendFailureKind(value.sendFailureKind),
       },
     );
   }
@@ -161,4 +167,9 @@ function stringList(value: unknown): string[] | undefined {
   return Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === 'string')
     ? [...value]
     : undefined;
+}
+
+/** `value` when it is a {@link MessageSendFailureKind} wire value, else undefined. */
+function sendFailureKind(value: unknown): MessageSendFailureKind | undefined {
+  return Object.values(MessageSendFailureKind).find((kind) => kind === value);
 }

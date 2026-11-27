@@ -1,5 +1,6 @@
 package com.flare.im.bridge
 
+import com.flare.im.model.entity.MessageSendFailureKind
 import org.json.JSONObject
 
 /**
@@ -9,7 +10,8 @@ import org.json.JSONObject
  * [code] is the core error code (`PERMISSION_DENIED`), [reason] the localized key
  * (`sdk.plugin.disabled`), [machineReason] Core's or the plugin's code (`PLUGIN_DISABLED`,
  * `CALL_FULL`), [httpStatus] and [remoteCode] Core's answer, [refusedMessageIds] the messages
- * the operation refused. Read these, never [message]. The failures a host handles by kind are
+ * the operation refused, [sendFailureKind] what a failed send means for the sender (sends only).
+ * Read these, never [message]. The failures a host handles by kind are
  * subclasses: [OverloadedException], [UpgradeRequiredException], [NetworkUncertainException].
  */
 open class FlareSdkException(
@@ -23,6 +25,7 @@ open class FlareSdkException(
     val remoteCode: Int? = null,
     val machineReason: String? = null,
     val refusedMessageIds: List<String>? = null,
+    val sendFailureKind: MessageSendFailureKind? = null,
 ) : RuntimeException(message) {
     companion object {
         /**
@@ -41,19 +44,23 @@ open class FlareSdkException(
             machineReason: String? = null,
             refusedMessageIds: List<String>? = null,
             retryAfterMs: Long? = null,
+            sendFailureKind: MessageSendFailureKind? = null,
         ): FlareSdkException = when (code) {
             "OVERLOADED", "overloaded" -> OverloadedException(
                 message, operation, details, reason, retryable, httpStatus, remoteCode, machineReason, retryAfterMs,
+                sendFailureKind,
             )
             "UPGRADE_REQUIRED", "upgradeRequired" -> UpgradeRequiredException(
                 message, operation, details, reason, retryable, httpStatus, remoteCode, machineReason,
+                sendFailureKind,
             )
             "NETWORK_UNCERTAIN", "networkUncertain" -> NetworkUncertainException(
                 message, operation, details, reason, retryable, httpStatus, remoteCode, machineReason,
+                sendFailureKind,
             )
             else -> FlareSdkException(
                 code, message, operation, details, reason, retryable, httpStatus, remoteCode, machineReason,
-                refusedMessageIds,
+                refusedMessageIds, sendFailureKind,
             )
         }
 
@@ -101,6 +108,12 @@ open class FlareSdkException(
                 refusedMessageIds = strings("refusedMessageIds"),
                 retryAfterMs = structured?.takeIf { it.has("retryAfterMs") }?.opt("retryAfterMs")
                     ?.let { it as? Number }?.toLong(),
+                sendFailureKind = when (string("sendFailureKind")) {
+                    "notConnected" -> MessageSendFailureKind.NOT_CONNECTED
+                    "rejected" -> MessageSendFailureKind.REJECTED
+                    "unknown" -> MessageSendFailureKind.UNKNOWN
+                    else -> null
+                },
             )
         }
     }
@@ -121,7 +134,11 @@ class OverloadedException(
     machineReason: String? = null,
     /** How long the server asked to wait, when it said. */
     val retryAfterMs: Long? = null,
-) : FlareSdkException("OVERLOADED", message, operation, details, reason, retryable, httpStatus, remoteCode, machineReason)
+    sendFailureKind: MessageSendFailureKind? = null,
+) : FlareSdkException(
+    "OVERLOADED", message, operation, details, reason, retryable, httpStatus, remoteCode, machineReason,
+    sendFailureKind = sendFailureKind,
+)
 
 /**
  * The app build is below the server minimum (C `FLARE_ERR_UPGRADE_REQUIRED`); the session stays
@@ -136,7 +153,11 @@ class UpgradeRequiredException(
     httpStatus: Int? = null,
     remoteCode: Int? = null,
     machineReason: String? = null,
-) : FlareSdkException("UPGRADE_REQUIRED", message, operation, details, reason, retryable, httpStatus, remoteCode, machineReason)
+    sendFailureKind: MessageSendFailureKind? = null,
+) : FlareSdkException(
+    "UPGRADE_REQUIRED", message, operation, details, reason, retryable, httpStatus, remoteCode, machineReason,
+    sendFailureKind = sendFailureKind,
+)
 
 /**
  * A non-idempotent request may or may not have reached the server (C `FLARE_ERR_NETWORK_UNCERTAIN`):
@@ -151,4 +172,8 @@ class NetworkUncertainException(
     httpStatus: Int? = null,
     remoteCode: Int? = null,
     machineReason: String? = null,
-) : FlareSdkException("NETWORK_UNCERTAIN", message, operation, details, reason, retryable, httpStatus, remoteCode, machineReason)
+    sendFailureKind: MessageSendFailureKind? = null,
+) : FlareSdkException(
+    "NETWORK_UNCERTAIN", message, operation, details, reason, retryable, httpStatus, remoteCode, machineReason,
+    sendFailureKind = sendFailureKind,
+)

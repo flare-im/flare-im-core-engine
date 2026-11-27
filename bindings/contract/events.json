@@ -201,7 +201,7 @@
       "core": "SdkEvent::Message(MessageEvent::PresenceChanged)",
       "cCode": 2019,
       "cCodeName": "FLARE_EVENT_MESSAGE_PRESENCE_CHANGED",
-      "cJson": { "type": "message", "event": "presence_changed", "fields": ["conversationId", "userId", "status", "extra"] },
+      "cJson": { "type": "message", "event": "presence_changed", "fields": ["conversationId", "userId", "status", "display", "extra"] },
       "tauri": "im://presence_changed"
     },
     {

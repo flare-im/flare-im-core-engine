@@ -70,6 +70,25 @@ impl PresenceDisplay {
             _ => None,
         }
     }
+
+    /// 在线用户按 `status` 的显示：忙碌、离开，其余（含自定义状态）为在线。
+    fn online_with(status: &str) -> Self {
+        match Self::from_status(status) {
+            Some(Self::Busy) => Self::Busy,
+            Some(Self::Away) => Self::Away,
+            _ => Self::Online,
+        }
+    }
+
+    /// 实时在线提示（`message.presence_changed`）的显示：`offline`、`invisible` 为离线，
+    /// 其余同在线用户的规则，与 `presence.get` 的投影一致。
+    pub fn of_hint(status: &str) -> Self {
+        if Self::from_status(status) == Some(Self::Offline) {
+            Self::Offline
+        } else {
+            Self::online_with(status)
+        }
+    }
 }
 
 impl UserPresenceDto {
@@ -77,11 +96,7 @@ impl UserPresenceDto {
     /// （有最后在线时间或设备）为离线；从没见过为 `None`。
     pub fn projected(mut self) -> Self {
         self.display = if self.is_online {
-            match PresenceDisplay::from_status(&self.status) {
-                Some(PresenceDisplay::Busy) => Some(PresenceDisplay::Busy),
-                Some(PresenceDisplay::Away) => Some(PresenceDisplay::Away),
-                _ => Some(PresenceDisplay::Online),
-            }
+            Some(PresenceDisplay::online_with(&self.status))
         } else if self.last_seen_ms > 0 || !self.devices.is_empty() {
             Some(PresenceDisplay::Offline)
         } else {
@@ -105,6 +120,13 @@ mod tests {
             display: None,
         }
         .projected()
+    }
+
+    #[test]
+    fn hint_display_matches_the_read_projection() {
+        assert_eq!(PresenceDisplay::of_hint("Busy"), PresenceDisplay::Busy);
+        assert_eq!(PresenceDisplay::of_hint("invisible"), PresenceDisplay::Offline);
+        assert_eq!(PresenceDisplay::of_hint("custom"), PresenceDisplay::Online);
     }
 
     #[test]

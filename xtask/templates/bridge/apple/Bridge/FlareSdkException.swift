@@ -6,7 +6,8 @@ import Foundation
 /// `code` is the core error code (`PERMISSION_DENIED`), `reason` the localized key
 /// (`sdk.plugin.disabled`), `machineReason` Core's or the plugin's code (`PLUGIN_DISABLED`,
 /// `CALL_FULL`), `httpStatus` and `remoteCode` Core's answer, `refusedMessageIds` the messages the
-/// operation refused. Read these, never `message`. The failures a host handles by kind
+/// operation refused, `sendFailureKind` what a failed send means for the sender (sends only).
+/// Read these, never `message`. The failures a host handles by kind
 /// (overloaded, upgrade required, network uncertain) also carry `kind`.
 public struct FlareSdkException: Error, LocalizedError, Sendable {
     public let code: String
@@ -21,6 +22,7 @@ public struct FlareSdkException: Error, LocalizedError, Sendable {
     public let refusedMessageIds: [String]?
     /// How long an overloaded server asked to wait, when it said.
     public let retryAfterMs: Int?
+    public let sendFailureKind: MessageSendFailureKind?
 
     public init(
         code: String,
@@ -33,7 +35,8 @@ public struct FlareSdkException: Error, LocalizedError, Sendable {
         remoteCode: Int? = nil,
         machineReason: String? = nil,
         refusedMessageIds: [String]? = nil,
-        retryAfterMs: Int? = nil
+        retryAfterMs: Int? = nil,
+        sendFailureKind: MessageSendFailureKind? = nil
     ) {
         self.code = code
         self.message = message
@@ -46,6 +49,7 @@ public struct FlareSdkException: Error, LocalizedError, Sendable {
         self.machineReason = machineReason
         self.refusedMessageIds = refusedMessageIds
         self.retryAfterMs = retryAfterMs
+        self.sendFailureKind = sendFailureKind
     }
 
     /// The typed failure behind `code`, when it is one a host handles by kind.
@@ -84,7 +88,8 @@ public struct FlareSdkException: Error, LocalizedError, Sendable {
             remoteCode: (structured["remoteCode"] as? NSNumber)?.intValue,
             machineReason: structured["machineReason"] as? String,
             refusedMessageIds: (structured["refusedMessageIds"] as? [String]).flatMap { $0.isEmpty ? nil : $0 },
-            retryAfterMs: (structured["retryAfterMs"] as? NSNumber)?.intValue
+            retryAfterMs: (structured["retryAfterMs"] as? NSNumber)?.intValue,
+            sendFailureKind: (structured["sendFailureKind"] as? String).flatMap(MessageSendFailureKind.init(rawValue:))
         )
     }
 

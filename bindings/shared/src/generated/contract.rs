@@ -2228,6 +2228,6 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ErrorCode {
         name: "FLARE_ERR_NETWORK_UNCERTAIN",
         code: 14,
-        meaning: "a non-idempotent request may or may not have reached the server; reconcile with the same Idempotency-Key before retrying",
+        meaning: "a non-idempotent request may or may not have reached the server; reconcile with the same Idempotency-Key before retrying; a send failing with it has sendFailureKind unknown: the server may have received it, sync and confirm before sending again",
     },
 ];

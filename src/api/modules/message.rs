@@ -144,7 +144,10 @@ impl MessageApi {
             ));
         }
         if let Some(expected) = expected_user_id {
-            let actual = self.current_user_id().await?;
+            let actual = self
+                .current_user_id()
+                .await
+                .map_err(crate::domain::classified_send_error)?;
             if actual != expected {
                 return Err(crate::domain::classified_send_error(
                     CoreSdkError::localized(ErrorCode::NotConnected, "sdk.message.session_changed"),

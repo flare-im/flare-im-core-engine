@@ -45,6 +45,7 @@ pub use serde;
 pub use serde_json;
 
 pub mod event {
+    pub use crate::application::queries::presence::PresenceDisplay;
     pub use crate::domain::{MessageSendFailureKind, SEND_FAILURE_KIND_PARAM, SendFailure};
     pub use crate::events::*;
 }
