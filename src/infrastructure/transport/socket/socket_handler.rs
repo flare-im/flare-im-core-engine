@@ -7,7 +7,7 @@ use crate::error::Result;
 use async_trait::async_trait;
 use flare_im_transport::client::builder::flare::MessageListener;
 use flare_im_transport::client::link::DisconnectReason;
-use flare_im_transport::compression::CompressionUtil;
+use flare_im_transport::compression;
 use flare_im_transport::protocol::Frame;
 use flare_im_transport::protocol::flare::core::commands::command::Type as CommandType;
 use flare_im_transport::protocol::flare::core::commands::payload_command::Type as PayloadType;
@@ -244,7 +244,7 @@ impl MessageListener for SocketHandler {
 
 /// 若 payload 为 Gzip 等压缩数据则解压，否则返回原数据（与 chatroom_client 一致，协商 Gzip 时服务端可能下发的压缩 payload）。
 fn ensure_decompressed_payload(payload: &[u8]) -> Vec<u8> {
-    match CompressionUtil::auto_decompress(payload) {
+    match compression::auto_decompress(payload) {
         Ok((decompressed, _)) => decompressed,
         Err(_) => payload.to_vec(),
     }

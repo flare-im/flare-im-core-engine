@@ -499,7 +499,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
         "transport active multi-device fanout",
         &[
             "async fn send_to_user",
-            "ConnectionManager::get_user_connections(self, owner)",
+            "ConnectionRegistry::get_user_connections(self, owner)",
             "self.connection_handles_for_ids",
             ".for_each_concurrent(",
             "self.fanout_concurrency",
