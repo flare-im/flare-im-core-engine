@@ -128,6 +128,7 @@ impl MessageApi {
         self.session_guard
             .run(async { self.send_use_case.send_with_media(message, None).await })
             .await
+            .map_err(crate::domain::classified_send_error)
     }
     /// Native compositions can fence the build/send boundary against account
     /// switches. The API holds the session's own current-user store; a retired
@@ -138,17 +139,15 @@ impl MessageApi {
         expected_user_id: Option<&str>,
     ) -> Result<SendAck> {
         if expected_user_id.is_some_and(|expected| expected.is_empty()) {
-            return Err(CoreSdkError::localized(
-                ErrorCode::NotConnected,
-                "sdk.message.session_changed",
+            return Err(crate::domain::classified_send_error(
+                CoreSdkError::localized(ErrorCode::NotConnected, "sdk.message.session_changed"),
             ));
         }
         if let Some(expected) = expected_user_id {
             let actual = self.current_user_id().await?;
             if actual != expected {
-                return Err(CoreSdkError::localized(
-                    ErrorCode::NotConnected,
-                    "sdk.message.session_changed",
+                return Err(crate::domain::classified_send_error(
+                    CoreSdkError::localized(ErrorCode::NotConnected, "sdk.message.session_changed"),
                 ));
             }
         }
@@ -168,6 +167,7 @@ impl MessageApi {
                     .await
             })
             .await
+            .map_err(crate::domain::classified_send_error)
     }
 
     /// 原样发送：不做 OSS 上传预处理。
@@ -175,6 +175,7 @@ impl MessageApi {
         self.session_guard
             .run(async { self.send_use_case.send(message).await })
             .await
+            .map_err(crate::domain::classified_send_error)
     }
 
     /// 撤回消息。message_id 为 client_msg_id。

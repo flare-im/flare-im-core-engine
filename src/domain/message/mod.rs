@@ -17,7 +17,8 @@ pub use delivery::{
     MessageDeliveryService, MessageSendFailureKind, PendingDispatchDecision,
     REASON_MAX_RETRIES_EXCEEDED, REASON_ORPHAN_RECOVERED, REASON_PENDING_ANOTHER_ACCOUNT,
     REASON_RECONCILED_FAILED, REASON_SEND_FAILED_BEFORE_ACK_MAX_RETRIES,
-    REASON_TIMEOUT_AFTER_RETRIES, RetryDecision, SEND_FAILURE_OPERATION, SendFailure,
+    REASON_TIMEOUT_AFTER_RETRIES, RetryDecision, SEND_FAILURE_KIND_PARAM, SEND_FAILURE_OPERATION,
+    SendFailure, classified_send_error,
 };
 pub use draft::MessageDraftService;
 pub(crate) use edit_policy::inbound_edit_allowed;

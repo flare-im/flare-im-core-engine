@@ -7,7 +7,7 @@ pub fn binding_invalid_parameter(message: impl Into<String>) -> CoreSdkError {
 
 /// The structured error every binding hands its host next to the human message
 /// (`bindings/contract/errors.json`): `{code, reason, retryable, retryAfterMs?, httpStatus?,
-/// remoteCode?, machineReason?, refusedMessageIds?}`. `code` is the core `ErrorCode`
+/// remoteCode?, machineReason?, refusedMessageIds?, sendFailureKind?}`. `code` is the core `ErrorCode`
 /// wire name, `INTERNAL_ERROR` for errors without one (system, IO); `reason` is the
 /// localized key or the reason text, for people. Of the error's params only these
 /// typed, validated facts travel, never the rest (headers, bodies, arbitrary values):
@@ -20,6 +20,9 @@ pub fn binding_invalid_parameter(message: impl Into<String>) -> CoreSdkError {
 /// - `refusedMessageIds`: the messages the operation refused, a list of 1 to 500
 ///   ids of 1 to 128 bytes of ASCII letters, digits, `.`, `_`, `:` or `-`
 ///   ([`refused_message_ids`]); a list that breaks any of this does not travel.
+///
+/// - `sendFailureKind`: on a failed send, what it means for the sender
+///   (`notConnected`, `rejected`, `unknown`), as `message.send_failed` gives it.
 ///
 /// `remoteCode` and `machineReason` only travel with a valid `httpStatus`:
 /// without the status they do not say who answered. `refusedMessageIds` and
@@ -43,6 +46,11 @@ pub fn sdk_error_details(err: &CoreSdkError) -> Value {
         details["retryAfterMs"] = json!(wait);
     }
     let param = |name: &str| params.and_then(|params| params.get(name));
+    if let Some(kind) = param(flare_im_core_engine::event::SEND_FAILURE_KIND_PARAM)
+        .and_then(|kind| flare_im_core_engine::event::MessageSendFailureKind::parse(kind))
+    {
+        details["sendFailureKind"] = json!(kind.as_str());
+    }
     let Some(status) = param("httpStatus")
         .and_then(|value| value.parse::<u16>().ok())
         .filter(|status| (100..=599).contains(status))

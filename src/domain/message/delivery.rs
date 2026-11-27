@@ -59,6 +59,51 @@ impl MessageSendFailureKind {
             _ => Self::Rejected,
         }
     }
+
+    /// The wire value (`notConnected`, `rejected`, `unknown`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NotConnected => "notConnected",
+            Self::Rejected => "rejected",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        [Self::NotConnected, Self::Rejected, Self::Unknown]
+            .into_iter()
+            .find(|kind| kind.as_str() == value)
+    }
+}
+
+/// Error param naming the [`MessageSendFailureKind`] of a failed send; the bindings
+/// hand it out as the error's `sendFailureKind`.
+pub const SEND_FAILURE_KIND_PARAM: &str = "sendFailureKind";
+
+/// `error` as a send returns it: tagged with its [`MessageSendFailureKind`], the same
+/// classification `message.send_failed` carries, so hosts never map codes themselves.
+pub fn classified_send_error(error: CoreSdkError) -> CoreSdkError {
+    let kind = MessageSendFailureKind::of(error.code().unwrap_or(ErrorCode::InternalError));
+    match error {
+        CoreSdkError::Localized {
+            code,
+            reason,
+            details,
+            params,
+            timestamp,
+        } => {
+            let mut params = params.unwrap_or_default();
+            params.insert(SEND_FAILURE_KIND_PARAM.to_owned(), kind.as_str().to_owned());
+            CoreSdkError::Localized {
+                code,
+                reason,
+                details,
+                params: Some(params),
+                timestamp,
+            }
+        }
+        other => other,
+    }
 }
 
 /// Why a message could not be sent, for hosts to act on without parsing text.

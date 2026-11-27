@@ -45,7 +45,7 @@ pub use serde;
 pub use serde_json;
 
 pub mod event {
-    pub use crate::domain::SendFailure;
+    pub use crate::domain::{MessageSendFailureKind, SEND_FAILURE_KIND_PARAM, SendFailure};
     pub use crate::events::*;
 }
 
