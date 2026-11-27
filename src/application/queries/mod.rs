@@ -34,6 +34,7 @@ pub(crate) mod names;
 pub mod participant_display;
 pub(crate) mod presence;
 pub(crate) mod timeline_reader;
+pub mod timeline_view_state;
 pub(crate) mod timeline_window;
 pub(crate) mod view_refresh;
 pub mod user_profile;

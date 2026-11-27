@@ -30,6 +30,9 @@ use crate::application::commands::{
     SessionSyncRunner, SyncReason, SyncRunContext, SyncScope, SyncTrigger, SyncVisibility,
 };
 use crate::application::queries::TimelineReader;
+pub(super) use crate::application::queries::timeline_view_state::{
+    TimelineApply, TimelineViewState,
+};
 use crate::application::queries::{ConversationViewAssembler, MessageViewAssembler};
 use crate::domain::CurrentUserIdStore;
 use crate::domain::conversation::model::ConversationType;
@@ -475,100 +478,6 @@ pub(super) struct Setup<'a> {
     pub coverage: &'a [[u64; 2]],
 }
 
-/// 宿主侧窗口：只按 `view.updated` 的应用规则维护（IM SDK 包应用器的参考实现）。
-#[derive(Clone, Debug, Default)]
-pub(super) struct HostTimeline {
-    pub revision: u64,
-    pub rows: Vec<IMMessage>,
-    pub has_older: bool,
-    pub has_newer: bool,
-    pub attached_to_latest: bool,
-    pub conversation: Option<Conversation>,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum ApplyOutcome {
-    Applied,
-    /// 版本号跳了：不应用，取快照整体替换。
-    SnapshotRequired,
-    /// 比已应用的版本旧（快照已经包含它）：丢弃。
-    Stale,
-}
-
-impl HostTimeline {
-    pub fn from_snapshot(revision: u64, snapshot: &TimelineViewSnapshot) -> Self {
-        Self {
-            revision,
-            rows: snapshot.messages.clone(),
-            has_older: snapshot.has_older,
-            has_newer: snapshot.has_newer,
-            attached_to_latest: snapshot.attached_to_latest,
-            conversation: snapshot.conversation.clone(),
-        }
-    }
-
-    /// 应用规则：版本号不连续时不应用；删 `remove`；原位替换 `upsert`；`prepend` 放最前、
-    /// `append` 放最后；`reorder` 非空时按它重排；最后更新三个状态字段与 `conversation`。
-    /// `kind = snapshot` 时整体替换。
-    pub fn apply(&mut self, update: &ViewUpdate) -> ApplyOutcome {
-        if update.revision <= self.revision {
-            return ApplyOutcome::Stale;
-        }
-        if update.revision != self.revision + 1 {
-            return ApplyOutcome::SnapshotRequired;
-        }
-        match (&update.kind, &update.snapshot, &update.delta) {
-            (ViewUpdateKind::Snapshot, Some(ViewSnapshot::Timeline(snapshot)), _) => {
-                *self = Self::from_snapshot(update.revision, snapshot);
-                return ApplyOutcome::Applied;
-            }
-            (
-                ViewUpdateKind::Delta,
-                _,
-                Some(ViewDelta::Timeline {
-                    prepend,
-                    append,
-                    upsert,
-                    remove,
-                    reorder,
-                    has_older,
-                    has_newer,
-                    attached_to_latest,
-                    conversation,
-                }),
-            ) => {
-                self.rows.retain(|row| !remove.contains(&row.row_key()));
-                for fresh in upsert {
-                    let key = fresh.row_key();
-                    if let Some(row) = self.rows.iter_mut().find(|row| row.row_key() == key) {
-                        *row = fresh.clone();
-                    }
-                }
-                let mut rows = prepend.clone();
-                rows.append(&mut self.rows);
-                rows.extend(append.iter().cloned());
-                if let Some(order) = reorder {
-                    let mut by_key = rows
-                        .into_iter()
-                        .map(|row| (row.row_key(), row))
-                        .collect::<HashMap<_, _>>();
-                    rows = order.iter().filter_map(|key| by_key.remove(key)).collect();
-                }
-                self.rows = rows;
-                self.has_older = *has_older;
-                self.has_newer = *has_newer;
-                self.attached_to_latest = *attached_to_latest;
-                if conversation.is_some() {
-                    self.conversation = conversation.clone();
-                }
-            }
-            other => panic!("not a timeline update: {other:?}"),
-        }
-        self.revision = update.revision;
-        ApplyOutcome::Applied
-    }
-}
-
 /// 视图当前窗口的可读形式。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct WindowState {
@@ -593,7 +502,7 @@ pub(super) struct Harness {
     view_id: StdMutex<String>,
     pub page_size: u32,
     events: tokio::sync::Mutex<EventReceiver>,
-    pub host: StdMutex<HostTimeline>,
+    pub host: StdMutex<TimelineViewState>,
     /// 本步推出的更新（每次 `settle` 清空）。
     pub updates: StdMutex<Vec<ViewUpdate>>,
 }
@@ -687,7 +596,7 @@ impl Harness {
             view_id: StdMutex::new(String::new()),
             page_size: setup.page_size,
             events: tokio::sync::Mutex::new(events),
-            host: StdMutex::new(HostTimeline::default()),
+            host: StdMutex::new(TimelineViewState::default()),
             updates: StdMutex::new(Vec::new()),
         }
     }
@@ -701,7 +610,8 @@ impl Harness {
         let ViewSnapshot::Timeline(snapshot) = &response.snapshot else {
             panic!("a timeline view opens with a timeline snapshot");
         };
-        *self.host.lock().unwrap() = HostTimeline::from_snapshot(response.revision, snapshot);
+        *self.host.lock().unwrap() =
+            TimelineViewState::from_snapshot(response.view_id.clone(), response.revision, snapshot);
         *self.view_id.lock().unwrap() = response.view_id;
         self.settle().await;
         Ok(())
@@ -849,7 +759,7 @@ impl Harness {
             let applied = self.host.lock().unwrap().apply(update);
             assert_eq!(
                 applied,
-                ApplyOutcome::Applied,
+                TimelineApply::Applied,
                 "revision {} must follow the applied one",
                 update.revision
             );

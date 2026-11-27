@@ -8,12 +8,12 @@ use flare_proto::common::{Message as ProtoMessage, MessageDeleteEvent};
 use serde_json::{Value, json};
 
 use super::harness::{
-    ApplyOutcome, CONVERSATION, Harness, HostTimeline, ReadCounts, Req, Setup, row, seqs,
+    CONVERSATION, Harness, ReadCounts, Req, Setup, TimelineApply, TimelineViewState, row, seqs,
 };
 use crate::domain::UserProfile;
 use crate::domain::{
-    IMMessage, TimelineViewPageResponse, TimelineViewRequest, ViewDelta, ViewSnapshot, ViewUpdate,
-    ViewUpdateKind,
+    IMMessage, TimelineViewPageResponse, TimelineViewRequest, TimelineViewSnapshot, ViewDelta,
+    ViewSnapshot, ViewUpdate, ViewUpdateKind,
 };
 use crate::events::{ConversationEvent, MessageEvent, NameChange, SdkEvent};
 
@@ -203,7 +203,7 @@ async fn a_skipped_revision_is_healed_with_the_snapshot() {
     );
 
     // 漏掉了版本 2。
-    assert_eq!(lagging.apply(&updates[1]), ApplyOutcome::SnapshotRequired);
+    assert_eq!(lagging.apply(&updates[1]), TimelineApply::SnapshotRequired);
     let response = h
         .view
         .timeline_snapshot(TimelineViewRequest {
@@ -215,13 +215,14 @@ async fn a_skipped_revision_is_healed_with_the_snapshot() {
     let ViewSnapshot::Timeline(snapshot) = &response.snapshot else {
         panic!("timeline snapshot");
     };
-    lagging = HostTimeline::from_snapshot(response.revision, snapshot);
+    lagging =
+        TimelineViewState::from_snapshot(response.view_id.clone(), response.revision, snapshot);
     assert_eq!(
         serde_json::to_value(&lagging.rows).unwrap(),
         serde_json::to_value(h.window_rows().await).unwrap()
     );
-    assert_eq!(lagging.apply(&updates[0]), ApplyOutcome::Stale);
-    assert_eq!(lagging.apply(&updates[1]), ApplyOutcome::Stale);
+    assert_eq!(lagging.apply(&updates[0]), TimelineApply::Stale);
+    assert_eq!(lagging.apply(&updates[1]), TimelineApply::Stale);
 
     let closed = h.view.timeline_snapshot(TimelineViewRequest {
         view_id: "timeline:missing".into(),
@@ -324,7 +325,7 @@ async fn the_default_page_is_forty_rows() {
 // ---- timeline-delta.json -------------------------------------------------------------------
 
 /// 一条向量：应用前的宿主窗口、一条更新、应用结果与应用后的窗口。
-fn vector_case(name: &str, before: &HostTimeline, update: &ViewUpdate) -> Value {
+fn vector_case(name: &str, before: &TimelineViewState, update: &ViewUpdate) -> Value {
     let mut after = before.clone();
     let applied = after.apply(update);
     let mut case = json!({
@@ -332,18 +333,18 @@ fn vector_case(name: &str, before: &HostTimeline, update: &ViewUpdate) -> Value 
         "before": host_json(before),
         "update": serde_json::to_value(update).unwrap(),
         "expect": match applied {
-            ApplyOutcome::Applied => "applied",
-            ApplyOutcome::SnapshotRequired => "snapshotRequired",
-            ApplyOutcome::Stale => "stale",
+            TimelineApply::Applied => "applied",
+            TimelineApply::SnapshotRequired => "snapshotRequired",
+            TimelineApply::Stale => "stale",
         },
     });
-    if applied == ApplyOutcome::Applied {
+    if applied == TimelineApply::Applied {
         case["after"] = host_json(&after);
     }
     case
 }
 
-fn host_json(host: &HostTimeline) -> Value {
+fn host_json(host: &TimelineViewState) -> Value {
     json!({
         "revision": host.revision,
         "rows": serde_json::to_value(&host.rows).unwrap(),
@@ -631,14 +632,14 @@ async fn timeline_delta_vectors_are_what_the_core_produces() {
         let applied = host.apply(&update);
         assert_eq!(
             json!(match applied {
-                ApplyOutcome::Applied => "applied",
-                ApplyOutcome::SnapshotRequired => "snapshotRequired",
-                ApplyOutcome::Stale => "stale",
+                TimelineApply::Applied => "applied",
+                TimelineApply::SnapshotRequired => "snapshotRequired",
+                TimelineApply::Stale => "stale",
             }),
             expected["expect"],
             "{name}"
         );
-        if applied == ApplyOutcome::Applied {
+        if applied == TimelineApply::Applied {
             assert_eq!(
                 normalized(&json!({ "after": host_json(&host), "update": expected["update"] }))["after"],
                 normalized(expected)["after"],
@@ -648,15 +649,19 @@ async fn timeline_delta_vectors_are_what_the_core_produces() {
     }
 }
 
-fn host_from_json(value: &Value) -> HostTimeline {
-    HostTimeline {
-        revision: value["revision"].as_u64().unwrap(),
-        rows: serde_json::from_value(value["rows"].clone()).unwrap(),
-        has_older: value["hasOlder"].as_bool().unwrap(),
-        has_newer: value["hasNewer"].as_bool().unwrap(),
-        attached_to_latest: value["attachedToLatest"].as_bool().unwrap(),
-        conversation: None,
-    }
+fn host_from_json(value: &Value) -> TimelineViewState {
+    TimelineViewState::from_snapshot(
+        "",
+        value["revision"].as_u64().unwrap(),
+        &TimelineViewSnapshot {
+            conversation: None,
+            messages: serde_json::from_value(value["rows"].clone()).unwrap(),
+            has_older: value["hasOlder"].as_bool().unwrap(),
+            has_newer: value["hasNewer"].as_bool().unwrap(),
+            attached_to_latest: value["attachedToLatest"].as_bool().unwrap(),
+            anchor_key: None,
+        },
+    )
 }
 
 #[test]
