@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use crate::application::queries::names::{NameBook, NameRequest};
 use crate::domain::CurrentUserIdStore;
+use crate::domain::conversation::ConversationUnreadState;
 use crate::domain::conversation::model::ConversationType;
 use crate::domain::{Conversation, ConversationListQuery, notify_all};
 use crate::domain::{ConversationStore, MessageReader, UserReader, real_name};
@@ -347,6 +348,7 @@ impl ConversationViewAssembler {
             book.project_conversation(conversation, &me);
             project_legacy_last_sender(conversation, &book);
             conversation.notify_all = notify_all(conversation);
+            conversation.unread_state = ConversationUnreadState::of(conversation);
         }
         conversations
     }

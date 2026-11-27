@@ -560,6 +560,7 @@ impl SqliteConversationRepo {
             draft,
             mention_count: mention_count.max(0) as u32,
             mention_me: mention_me != 0,
+            unread_state: Default::default(),
             badge,
             role,
             participants: Vec::new(),

@@ -136,6 +136,7 @@ impl PresenceEngine {
                             gateway_id: String::new(),
                             server_id: String::new(),
                         }],
+                        display: None,
                     };
                     cache_for_task.write().await.insert(user_id, dto);
                 }
@@ -161,6 +162,7 @@ impl PresenceEngine {
             status: "offline".to_string(),
             last_seen_ms: 0,
             devices: Vec::new(),
+            display: None,
         }
     }
 
@@ -218,12 +220,12 @@ impl PresenceEngine {
         }
         self.ensure_session_cache().await?;
         if let Some(cached) = self.cache.read().await.get(uid).cloned() {
-            return Ok(cached);
+            return Ok(cached.projected());
         }
         match self.fetch_user_presence(uid).await {
-            Ok(dto) => Ok(dto),
+            Ok(dto) => Ok(dto.projected()),
             Err(err) if err.code() == Some(ErrorCode::NotConnected) => Err(err),
-            Err(_) => Ok(Self::offline(uid)),
+            Err(_) => Ok(Self::offline(uid).projected()),
         }
     }
 
@@ -299,7 +301,10 @@ impl PresenceEngine {
         for id in ids {
             out.entry(id.clone()).or_insert_with(|| Self::offline(&id));
         }
-        Ok(out)
+        Ok(out
+            .into_iter()
+            .map(|(id, dto)| (id, dto.projected()))
+            .collect())
     }
 
     pub(crate) async fn list_current_user_devices(&self) -> Result<Vec<DevicePresenceDto>> {

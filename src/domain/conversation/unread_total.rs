@@ -1,6 +1,41 @@
 //! 未读总数：首页快照与 Tab 角标共用的唯一口径。宿主不再自己对会话列表求和。
 
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
 use crate::domain::Conversation;
+
+/// 会话行的未读状态：列表行的未读点、@ 标记与「需要处理」都读它，各端不再自己从
+/// 未读数、@ 数和 seq 推。读取会话时由核心投影（[`Conversation::unread_state`]），不落库。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationUnreadState {
+    pub unread_count: u32,
+    pub mention_count: u32,
+    /// 有人 @ 我：服务端的 `mention_me` 标记，或 @ 计数大于 0。
+    pub mention_me: bool,
+    pub last_read_seq: u64,
+    pub max_seq: u64,
+    pub has_unread: bool,
+    /// 还有未读且其中有人 @ 我。
+    pub needs_attention: bool,
+}
+
+impl ConversationUnreadState {
+    pub fn of(conversation: &Conversation) -> Self {
+        let mention_me = conversation.mention_me || conversation.mention_count > 0;
+        let has_unread = conversation.unread_count > 0;
+        Self {
+            unread_count: conversation.unread_count,
+            mention_count: conversation.mention_count,
+            mention_me,
+            last_read_seq: conversation.last_read_seq,
+            max_seq: conversation.max_seq,
+            has_unread,
+            needs_attention: has_unread && mention_me,
+        }
+    }
+}
 
 /// 一个会话计入未读总数的条数：
 ///
@@ -38,6 +73,20 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unread_state_needs_attention_only_with_unread_mentions() {
+        let mut conversation = Conversation {
+            unread_count: 3,
+            mention_count: 1,
+            ..Conversation::default()
+        };
+        let state = ConversationUnreadState::of(&conversation);
+        assert!(state.mention_me && state.has_unread && state.needs_attention);
+        conversation.unread_count = 0;
+        let state = ConversationUnreadState::of(&conversation);
+        assert!(state.mention_me && !state.has_unread && !state.needs_attention);
+    }
 
     fn conversation(unread: u32) -> Conversation {
         Conversation {

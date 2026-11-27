@@ -347,7 +347,7 @@ impl Serialize for IMMessage {
             state.serialize_field("attributes", &self.attributes)?;
         }
         state.serialize_field("extensions", &self.extensions)?;
-        state.serialize_field("reactions", &self.reactions)?;
+        state.serialize_field("reactions", &super::normalized_reactions(&self.reactions))?;
         state.serialize_field("version", &self.version)?;
         state.serialize_field("updatedAt", &self.updated_at)?;
         state.serialize_field("localState", &self.local_state)?;

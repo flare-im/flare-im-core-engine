@@ -23,9 +23,47 @@ pub(crate) const TENANT_UNAVAILABLE_REASON: &str = "TENANT_UNAVAILABLE";
 /// The operation a send failure belongs to.
 pub const SEND_FAILURE_OPERATION: &str = "message.send";
 
+/// What a failed send means for the person who sent it; the kit picks the words.
+///
+/// - `notConnected`: the link was down, nothing reached the server; sending again once
+///   connected is safe.
+/// - `unknown`: the server may or may not have it (timeouts, uncertain network); confirm
+///   through sync before sending again.
+/// - `rejected`: refused, by the server or by a local check.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum MessageSendFailureKind {
+    NotConnected,
+    Rejected,
+    #[default]
+    Unknown,
+}
+
+impl MessageSendFailureKind {
+    pub fn of(code: ErrorCode) -> Self {
+        match code {
+            ErrorCode::NotConnected
+            | ErrorCode::ConnectionClosed
+            | ErrorCode::ConnectionFailed
+            | ErrorCode::ConnectionReconnecting
+            | ErrorCode::ConnectionRefused
+            | ErrorCode::NetworkConnectionLost
+            | ErrorCode::NetworkError
+            | ErrorCode::NetworkUnreachable => Self::NotConnected,
+            ErrorCode::NetworkUncertain
+            | ErrorCode::OperationTimeout
+            | ErrorCode::NetworkTimeout
+            | ErrorCode::ConnectionTimeout => Self::Unknown,
+            _ => Self::Rejected,
+        }
+    }
+}
+
 /// Why a message could not be sent, for hosts to act on without parsing text.
 ///
-/// Wire (camelCase): `{code, machineReason, message, operation, retryable, details}`.
+/// Wire (camelCase): `{code, machineReason, message, operation, retryable, details, kind}`.
 /// - `code`: the core error code wire name; for a server rejection it is mapped from
 ///   `ErrorDetail.code` (`PERMISSION_DENIED`), for a local failure it says what went
 ///   wrong on this side (`OPERATION_TIMEOUT`, `MESSAGE_SEND_FAILED`).
@@ -44,6 +82,9 @@ pub struct SendFailure {
     pub retryable: bool,
     #[serde(default)]
     pub details: BTreeMap<String, String>,
+    /// [`MessageSendFailureKind`] of `code`.
+    #[serde(default)]
+    pub kind: MessageSendFailureKind,
 }
 
 impl SendFailure {
@@ -56,6 +97,7 @@ impl SendFailure {
             operation: SEND_FAILURE_OPERATION.to_owned(),
             retryable: false,
             details: BTreeMap::new(),
+            kind: MessageSendFailureKind::of(code),
         }
     }
 
