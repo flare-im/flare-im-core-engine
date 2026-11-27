@@ -347,8 +347,14 @@ impl Dispatcher {
                             && crate::domain::conversation::user_inbox_owner(&conversation_id)
                                 == Some(user_id.as_str())
                         {
-                            self.notification_pipeline
-                                .user_settings_changed(&data.payload);
+                            match crate::infrastructure::wire::notification::decode_user_settings_change(
+                                &data.payload,
+                            ) {
+                                Ok(change) => self.notification_pipeline.user_settings_changed(change),
+                                Err(error) => {
+                                    tracing::debug!(%error, "malformed user settings change signal")
+                                }
+                            }
                         }
                     }
                     Some(flare_proto::common::realtime_control_packet::Payload::Custom(data)) => {

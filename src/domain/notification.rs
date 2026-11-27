@@ -200,74 +200,10 @@ pub struct BackgroundRefreshResult {
     pub completed: bool,
 }
 
-impl UserNotificationSettings {
-    /// 由协议里的设置转换。未指明的预览按完整、未指明的多端策略按延迟（与服务端一致）；
-    /// 不认识的取值按最保守的一档：预览隐藏、多端延迟。
-    pub(crate) fn from_proto(settings: &flare_proto::common::UserNotificationSettings) -> Self {
-        use flare_proto::common::{
-            MultiDeviceAlertPolicy as WirePolicy, NotificationPreview as WirePreview,
-        };
-        let preview = match WirePreview::try_from(settings.preview) {
-            Ok(WirePreview::Unspecified | WirePreview::Full) => NotificationPreview::Full,
-            Ok(WirePreview::SenderOnly) => NotificationPreview::SenderOnly,
-            Ok(WirePreview::Hidden) | Err(_) => NotificationPreview::Hidden,
-        };
-        let multi_device = match WirePolicy::try_from(settings.multi_device) {
-            Ok(WirePolicy::Immediate) => MultiDeviceAlertPolicy::Immediate,
-            Ok(WirePolicy::BadgeOnly) => MultiDeviceAlertPolicy::BadgeOnly,
-            Ok(WirePolicy::Unspecified | WirePolicy::Delay) | Err(_) => {
-                MultiDeviceAlertPolicy::Delay
-            }
-        };
-        Self {
-            quiet_hours: settings.quiet_hours.as_ref().map(|quiet| QuietHours {
-                start_minute: quiet.start_minute,
-                end_minute: quiet.end_minute,
-                weekdays: quiet.weekdays,
-                allow_mentions: quiet.allow_mentions,
-            }),
-            preview,
-            multi_device,
-            settings_version: settings.settings_version,
-        }
-    }
-}
-
-impl NotificationPreview {
-    pub(crate) fn to_proto(self) -> flare_proto::common::NotificationPreview {
-        use flare_proto::common::NotificationPreview as Wire;
-        match self {
-            Self::Full => Wire::Full,
-            Self::SenderOnly => Wire::SenderOnly,
-            Self::Hidden => Wire::Hidden,
-        }
-    }
-}
-
-impl MultiDeviceAlertPolicy {
-    pub(crate) fn to_proto(self) -> flare_proto::common::MultiDeviceAlertPolicy {
-        use flare_proto::common::MultiDeviceAlertPolicy as Wire;
-        match self {
-            Self::Delay => Wire::Delay,
-            Self::Immediate => Wire::Immediate,
-            Self::BadgeOnly => Wire::BadgeOnly,
-        }
-    }
-}
-
 impl QuietHours {
     /// 分钟在一天之内、星期只用低 7 位。服务端同样校验，这里先挡住明显写错的请求。
     pub(crate) fn is_valid(&self) -> bool {
         self.start_minute < 1_440 && self.end_minute < 1_440 && self.weekdays <= 0x7f
-    }
-
-    pub(crate) fn to_proto(self) -> flare_proto::common::QuietHours {
-        flare_proto::common::QuietHours {
-            start_minute: self.start_minute,
-            end_minute: self.end_minute,
-            weekdays: self.weekdays,
-            allow_mentions: self.allow_mentions,
-        }
     }
 }
 
@@ -279,16 +215,27 @@ impl UpdateUserNotificationSettingsRequest {
             || self.preview.is_some()
             || self.multi_device.is_some()
     }
+}
 
-    pub(crate) fn to_proto(&self) -> flare_proto::common::UserNotificationSettingsSync {
-        flare_proto::common::UserNotificationSettingsSync {
-            quiet_hours: self.quiet_hours.map(QuietHours::to_proto),
-            clear_quiet_hours: self.clear_quiet_hours,
-            preview: self.preview.map(|preview| preview.to_proto() as i32),
-            multi_device: self.multi_device.map(|policy| policy.to_proto() as i32),
-            base_settings_version: self.base_settings_version,
-        }
-    }
+/// 别的设备改了设置的信号（用户收件箱上的 `UserSettingsChanged`）。`conversation_id` 为空时是
+/// 用户级设置变了，`settings_version` 是它的新版本；非空时是该会话的「全部消息通知」，新值在 `notify_all`。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct UserSettingsChange {
+    pub conversation_id: String,
+    pub settings_version: u64,
+    pub notify_all: bool,
+}
+
+/// 用户级通知设置的远端读写。实现走同步协议，在 runtime 装配时注入。
+#[async_trait::async_trait]
+pub(crate) trait NotificationSettingsRemote: Send + Sync {
+    /// 读服务端当前的设置。
+    async fn fetch(&self) -> crate::error::Result<UserNotificationSettings>;
+    /// 部分更新，返回写入后的完整设置。
+    async fn update(
+        &self,
+        request: &UpdateUserNotificationSettingsRequest,
+    ) -> crate::error::Result<UserNotificationSettings>;
 }
 
 #[cfg(test)]
@@ -365,46 +312,14 @@ mod tests {
         );
     }
 
-    /// 协议里未指明的取值按缺省，不认识的按最保守的一档。
+    /// 部分更新至少改一项，认不得的键拒绝。
     #[test]
-    fn wire_settings_map_onto_the_dto() {
-        let wire = flare_proto::common::UserNotificationSettings {
-            quiet_hours: None,
-            preview: 0,
-            multi_device: 0,
-            settings_version: 0,
-        };
-        assert_eq!(
-            UserNotificationSettings::from_proto(&wire),
-            UserNotificationSettings::default()
-        );
-        let odd = flare_proto::common::UserNotificationSettings {
-            preview: 99,
-            multi_device: 99,
-            ..wire
-        };
-        let settings = UserNotificationSettings::from_proto(&odd);
-        assert_eq!(settings.preview, NotificationPreview::Hidden);
-        assert_eq!(settings.multi_device, MultiDeviceAlertPolicy::Delay);
-    }
-
-    /// 部分更新：没带的项在协议里也不带，清除勿扰时段单独一个开关。
-    #[test]
-    fn an_update_carries_only_what_changes() {
+    fn an_update_must_change_something_known() {
         let request: UpdateUserNotificationSettingsRequest = serde_json::from_value(
             serde_json::json!({"preview": "hidden", "baseSettingsVersion": 4}),
         )
         .unwrap();
         assert!(request.changes_something());
-        let wire = request.to_proto();
-        assert_eq!(
-            wire.preview,
-            Some(flare_proto::common::NotificationPreview::Hidden as i32)
-        );
-        assert_eq!(wire.multi_device, None);
-        assert_eq!(wire.quiet_hours, None);
-        assert!(!wire.clear_quiet_hours);
-        assert_eq!(wire.base_settings_version, 4);
         assert!(!UpdateUserNotificationSettingsRequest::default().changes_something());
         assert!(
             serde_json::from_value::<UpdateUserNotificationSettingsRequest>(

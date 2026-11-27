@@ -11,12 +11,16 @@ use flare_proto::common::{
     sync_slice_item::Payload as SyncSliceItemPayload,
 };
 
+use crate::domain::notification::{
+    NotificationSettingsRemote, UpdateUserNotificationSettingsRequest, UserNotificationSettings,
+};
 use crate::domain::{
     CONVERSATIONS_SYNC_TIMEOUT_SECS, GET_SYNC_CURSOR_TIMEOUT_SECS, QUERY_EVENTS_TIMEOUT_SECS,
     UPDATE_CURSOR_TIMEOUT_SECS,
 };
 use crate::error::{CoreSdkError, Result};
 use crate::infrastructure::protocol::PacketSender;
+use crate::infrastructure::wire::notification::settings_of;
 
 const DEFAULT_TIMEOUT_SECS: u64 = 30;
 /// 用户级通知设置是一个小对象，读写都不该等太久：设置页上的开关要很快有结果。
@@ -328,4 +332,36 @@ mod tests {
         assert_eq!(message_at_seq(event.clone(), 9).unwrap().server_id, "m9");
         assert!(message_at_seq(event, 8).is_none());
     }
+}
+
+#[async_trait::async_trait]
+impl NotificationSettingsRemote for SyncRequestUseCase {
+    async fn fetch(&self) -> Result<UserNotificationSettings> {
+        match self.request_user_notification_settings().await?.payload {
+            Some(SyncResPayload::GetUserNotificationSettings(res)) => {
+                Ok(settings_of(res.settings.as_ref()))
+            }
+            _ => Err(unexpected_settings_response()),
+        }
+    }
+
+    async fn update(
+        &self,
+        request: &UpdateUserNotificationSettingsRequest,
+    ) -> Result<UserNotificationSettings> {
+        let wire = UserNotificationSettingsSync::from(request);
+        match self.update_user_notification_settings(wire).await?.payload {
+            Some(SyncResPayload::UserNotificationSettings(res)) => {
+                Ok(settings_of(res.settings.as_ref()))
+            }
+            _ => Err(unexpected_settings_response()),
+        }
+    }
+}
+
+fn unexpected_settings_response() -> CoreSdkError {
+    CoreSdkError::localized(
+        crate::error::ErrorCode::GeneralError,
+        "unexpected user notification settings sync response",
+    )
 }

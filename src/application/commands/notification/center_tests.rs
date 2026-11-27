@@ -4,7 +4,23 @@ use crate::domain::content::message_elem::TextElem;
 use crate::domain::notification::QuietHours;
 use crate::events::EventReceiver;
 use crate::infrastructure::persistence::memory_im::in_memory_im_provider;
-use crate::infrastructure::protocol::{PacketSender, ProtobufCodec};
+
+/// 没有连接：读写用户级设置一律失败，决策用默认设置。
+struct Offline;
+
+#[async_trait::async_trait]
+impl NotificationSettingsRemote for Offline {
+    async fn fetch(&self) -> Result<UserNotificationSettings> {
+        Err(CoreSdkError::localized(ErrorCode::NetworkError, "offline"))
+    }
+
+    async fn update(
+        &self,
+        _request: &UpdateUserNotificationSettingsRequest,
+    ) -> Result<UserNotificationSettings> {
+        Err(CoreSdkError::localized(ErrorCode::NetworkError, "offline"))
+    }
+}
 
 /// 由测试决定此刻在哪里提示。
 struct Reach(Mutex<Option<AlertSurface>>);
@@ -39,17 +55,12 @@ fn harness_with_stores(surface: Option<AlertSurface>, stores: StoreProvider) -> 
     let reach = Arc::new(Reach(Mutex::new(surface)));
     let alerts = Arc::new(AlertLedger::new());
     alerts.scope("0");
-    // 没有连接：读写用户级设置的同步请求一律失败，决策用默认设置。
-    let sender = Arc::new(PacketSender::new(
-        Arc::new(tokio::sync::Mutex::new(None)),
-        Arc::new(ProtobufCodec),
-    ));
     let center = NotifyCenter::start(NotifyCenterParts {
         bus,
         stores: stores.clone(),
         reach: reach.clone(),
         alerts: alerts.clone(),
-        sync: SyncRequestUseCase::new(sender, "device-1"),
+        settings_remote: Arc::new(Offline),
         locale: Some("zh-CN".to_owned()),
         previews: Arc::new(
             crate::application::commands::notification::NotificationHandlerRegistry::new(),

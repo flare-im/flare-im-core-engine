@@ -5,6 +5,7 @@ use std::sync::Arc;
 use crate::application::commands::MessageDeduper;
 use crate::domain::IMMessage;
 use crate::domain::content::message_elem::Elem;
+use crate::domain::notification::UserSettingsChange;
 use crate::events::{EventBus, MessageEvent, NotificationEvent, SdkEvent};
 
 use super::center::NotifyCenter;
@@ -69,9 +70,9 @@ impl NotificationInboundPipeline {
     }
 
     /// 服务端经用户收件箱 `inbox:<用户>` 发来「用户设置变了」：交给提示决策点去重新读。
-    pub(crate) fn user_settings_changed(&self, payload: &[u8]) {
+    pub(crate) fn user_settings_changed(&self, change: UserSettingsChange) {
         if let Some(notify) = &self.notify {
-            notify.on_user_settings_changed(payload);
+            notify.on_user_settings_changed(change);
         }
     }
 

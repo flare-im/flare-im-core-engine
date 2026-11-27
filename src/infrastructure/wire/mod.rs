@@ -2,3 +2,4 @@
 //! domain 与 application 只见转换后的类型。
 
 mod conversation;
+pub(crate) mod notification;

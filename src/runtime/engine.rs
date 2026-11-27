@@ -16,7 +16,6 @@ use crate::application::commands::{EventDeduper, MessageDeduper};
 use crate::application::commands::{
     SessionSyncRunner, StartupClass, SyncManager, SyncResponseHandler, SyncRunContext,
 };
-use crate::runtime::TenantNoticePort;
 use crate::domain::util::timeout;
 use crate::domain::util::{delay, now_millis};
 use crate::domain::{CurrentUserIdStore, SdkState};
@@ -33,6 +32,7 @@ use crate::infrastructure::transport::{SocketHandler, SocketTransport};
 use crate::infrastructure::util::BackgroundTask;
 use crate::infrastructure::util::{spawn_background, spawn_background_task};
 use crate::runtime::ServerClock;
+use crate::runtime::TenantNoticePort;
 use crate::runtime::link::{
     ConnectionRuntime, ConnectionStatus, DeviceLinkState, DeviceReach, LinkDriver, LinkFuture,
     LinkHandle, LinkSignals, LinkTokenSource, LinkUp, OpenRequest, ReachProfile, boxed,
@@ -174,7 +174,7 @@ impl SdkEngine {
             stores: stores.clone(),
             reach: reach.clone(),
             alerts: alerts.clone(),
-            sync: SyncRequestUseCase::new(sender.clone(), device_id),
+            settings_remote: Arc::new(SyncRequestUseCase::new(sender.clone(), device_id)),
             locale,
             previews: notification_pipeline.registry().clone(),
         });

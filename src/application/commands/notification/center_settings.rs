@@ -1,8 +1,6 @@
 //! NotifyCenter 手上的用户级通知设置：上线时读、本机改、别的设备改了收到信号再读；会话级的
 //! 「全部消息通知」随信号写进本地会话。
 
-use prost::Message as _;
-
 use super::*;
 
 impl NotifyCenter {
@@ -72,13 +70,7 @@ impl NotifyCenter {
     /// 向服务端读一次。手上的版本更新时（读的同时本机刚改过）保留手上的。
     pub(crate) async fn refresh_settings(&self) -> Result<UserNotificationSettings> {
         self.restore_settings().await;
-        let response = self.sync.request_user_notification_settings().await?;
-        let settings = match response.payload {
-            Some(SyncResPayload::GetUserNotificationSettings(res)) => {
-                settings_of(res.settings.as_ref())
-            }
-            _ => return Err(unexpected_response()),
-        };
+        let settings = self.settings_remote.fetch().await?;
         Ok(self.commit_settings(settings, false).await)
     }
 
@@ -108,16 +100,7 @@ impl NotifyCenter {
                 "quiet hours minutes must be below 1440 and weekdays within 0x7F",
             ));
         }
-        let response: SyncRes = self
-            .sync
-            .update_user_notification_settings(request.to_proto())
-            .await?;
-        let settings = match response.payload {
-            Some(SyncResPayload::UserNotificationSettings(res)) => {
-                settings_of(res.settings.as_ref())
-            }
-            _ => return Err(unexpected_response()),
-        };
+        let settings = self.settings_remote.update(&request).await?;
         Ok(self.commit_settings(settings, true).await)
     }
 
@@ -150,14 +133,7 @@ impl NotifyCenter {
 
     /// 别的设备改了设置（用户收件箱 `inbox:<用户>` 上的信号）：用户级的去重新读，会话级的「全部消息通知」
     /// 写进本地会话。信号只是提示，内容以读取结果为准。
-    pub(crate) fn on_user_settings_changed(&self, payload: &[u8]) {
-        let changed = match UserSettingsChanged::decode(payload) {
-            Ok(changed) => changed,
-            Err(error) => {
-                tracing::debug!(%error, "malformed user settings change signal");
-                return;
-            }
-        };
+    pub(crate) fn on_user_settings_changed(&self, changed: UserSettingsChange) {
         let center = self.me.clone();
         let conversation_id = changed.conversation_id.trim().to_owned();
         if conversation_id.is_empty() {
@@ -210,20 +186,4 @@ impl NotifyCenter {
                 conversation_id: conversation_id.to_owned(),
             }));
     }
-}
-
-fn unexpected_response() -> CoreSdkError {
-    CoreSdkError::localized(
-        ErrorCode::GeneralError,
-        "unexpected user notification settings sync response",
-    )
-}
-
-fn settings_of(
-    settings: Option<&flare_proto::common::UserNotificationSettings>,
-) -> UserNotificationSettings {
-    settings.map_or_else(
-        UserNotificationSettings::default,
-        UserNotificationSettings::from_proto,
-    )
 }

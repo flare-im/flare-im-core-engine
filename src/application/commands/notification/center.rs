@@ -28,19 +28,17 @@ use flare_im_notify_rules::{
     DueAction, Gate, GateInput, Mentioned, MultiDevicePolicy, PreviewMode,
     QuietHours as QuietWindow, SlotAction, SlotState, Tier, UserPrefs, decide,
 };
-use flare_proto::common::sync_res::Payload as SyncResPayload;
-use flare_proto::common::{SyncRes, UserSettingsChanged};
 
 use super::AlertLedger;
 use super::local_time::local_minute_of_week;
 use super::render::{AlertCopy, MessageFacts};
-use crate::application::commands::sync_request::SyncRequestUseCase;
 use crate::application::queries::names::{NameBook, NameRequest};
 use crate::domain::content::message_elem::Elem;
 use crate::domain::conversation::model::ConversationType;
 use crate::domain::notification::{
     MultiDeviceAlertPolicy, NotificationPresentation, NotificationPreview,
-    UpdateUserNotificationSettingsRequest, UserNotificationSettings,
+    NotificationSettingsRemote, UpdateUserNotificationSettingsRequest, UserNotificationSettings,
+    UserSettingsChange,
 };
 use crate::domain::util::timeout;
 use crate::domain::util::{delay, now_millis};
@@ -159,7 +157,8 @@ pub(crate) struct NotifyCenterParts {
     pub stores: StoreProvider,
     pub reach: Arc<dyn AlertReach>,
     pub alerts: Arc<AlertLedger>,
-    pub sync: SyncRequestUseCase,
+    /// 用户级通知设置的远端读写。
+    pub settings_remote: Arc<dyn NotificationSettingsRemote>,
     /// 应用的界面语言（BCP 47）；没给时用中文。
     pub locale: Option<String>,
     /// 扩展为自己的通知类型登记的提示文案。
@@ -268,7 +267,7 @@ pub(crate) struct NotifyCenter {
     stores: StoreProvider,
     reach: Arc<dyn AlertReach>,
     alerts: Arc<AlertLedger>,
-    sync: SyncRequestUseCase,
+    settings_remote: Arc<dyn NotificationSettingsRemote>,
     lang: Lang,
     previews: Arc<super::NotificationHandlerRegistry>,
     gate: Gate,
@@ -307,7 +306,7 @@ impl NotifyCenter {
             stores,
             reach,
             alerts,
-            sync,
+            settings_remote,
             locale,
             previews,
         } = parts;
@@ -317,7 +316,7 @@ impl NotifyCenter {
             stores,
             reach,
             alerts,
-            sync,
+            settings_remote,
             lang: Lang::from_locale(locale.as_deref().unwrap_or_default()),
             previews,
             gate: Gate::default(),
