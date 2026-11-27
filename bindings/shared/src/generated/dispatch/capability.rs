@@ -37,6 +37,15 @@ pub const CAPABILITY_DISPATCH_OPERATIONS: &[&str] = &[
     "plugin_bundle_host_event",
     "plugin_bundle_close",
     "plugin_bundle_prefetch",
+    "plugin_file_session_open",
+    "plugin_file_action",
+    "plugin_file_picked",
+    "plugin_file_send",
+    "plugin_file_session_close",
+    "plugin_bundle_open_request",
+    "plugin_bundle_fell_back",
+    "plugin_bundle_prefetch_when_idle",
+    "plugin_capability_requests",
     "plugin_account_entries",
     "plugin_scan_handlers",
     "plugin_catalog_invalidate",
@@ -256,6 +265,87 @@ pub async fn dispatch_capability(
         ),
         "plugin_bundle_prefetch" => json(
             api.plugin_bundle_prefetch(
+                params
+                    .get("payload")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null),
+            )
+            .await?,
+        ),
+        "plugin_file_session_open" => json(
+            api.plugin_file_session_open(
+                params
+                    .get("payload")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null),
+            )
+            .await?,
+        ),
+        "plugin_file_action" => json(
+            api.plugin_file_action(
+                params
+                    .get("payload")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null),
+            )
+            .await?,
+        ),
+        "plugin_file_picked" => json(
+            api.plugin_file_picked(
+                params
+                    .get("payload")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null),
+            )
+            .await?,
+        ),
+        "plugin_file_send" => json(
+            api.plugin_file_send(
+                params
+                    .get("payload")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null),
+            )
+            .await?,
+        ),
+        "plugin_file_session_close" => json(
+            api.plugin_file_session_close(
+                params
+                    .get("payload")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null),
+            )
+            .await?,
+        ),
+        "plugin_bundle_open_request" => json(
+            api.plugin_bundle_open_request(
+                params
+                    .get("payload")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null),
+            )
+            .await?,
+        ),
+        "plugin_bundle_fell_back" => json(
+            api.plugin_bundle_fell_back(
+                params
+                    .get("payload")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null),
+            )
+            .await?,
+        ),
+        "plugin_bundle_prefetch_when_idle" => json(
+            api.plugin_bundle_prefetch_when_idle(
+                params
+                    .get("payload")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null),
+            )
+            .await?,
+        ),
+        "plugin_capability_requests" => json(
+            api.plugin_capability_requests(
                 params
                     .get("payload")
                     .cloned()

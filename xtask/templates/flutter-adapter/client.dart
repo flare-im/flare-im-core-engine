@@ -1578,6 +1578,96 @@ final class _DefaultCapabilitiesApi implements CapabilitiesApi {
   }
 
   @override
+  Future<Map<String, Object?>> pluginFileSessionOpen(
+    PluginUiEvaluationRequest request,
+  ) {
+    return _bridge.invoke<Map<String, Object?>>(
+      NativeCallMap.capabilityPluginFileSessionOpen,
+      pluginUiEvaluationRequestToMap(request),
+    );
+  }
+
+  @override
+  Future<Map<String, Object?>> pluginFileAction(
+    PluginUiEvaluationRequest request,
+  ) {
+    return _bridge.invoke<Map<String, Object?>>(
+      NativeCallMap.capabilityPluginFileAction,
+      pluginUiEvaluationRequestToMap(request),
+    );
+  }
+
+  @override
+  Future<Map<String, Object?>> pluginFilePicked(
+    PluginUiEvaluationRequest request,
+  ) {
+    return _bridge.invoke<Map<String, Object?>>(
+      NativeCallMap.capabilityPluginFilePicked,
+      pluginUiEvaluationRequestToMap(request),
+    );
+  }
+
+  @override
+  Future<Map<String, Object?>> pluginFileSend(
+    PluginUiEvaluationRequest request,
+  ) {
+    return _bridge.invoke<Map<String, Object?>>(
+      NativeCallMap.capabilityPluginFileSend,
+      pluginUiEvaluationRequestToMap(request),
+    );
+  }
+
+  @override
+  Future<Map<String, Object?>> pluginFileSessionClose(
+    PluginUiEvaluationRequest request,
+  ) {
+    return _bridge.invoke<Map<String, Object?>>(
+      NativeCallMap.capabilityPluginFileSessionClose,
+      pluginUiEvaluationRequestToMap(request),
+    );
+  }
+
+  @override
+  Future<Map<String, Object?>> pluginBundleOpenRequest(
+    PluginUiEvaluationRequest request,
+  ) {
+    return _bridge.invoke<Map<String, Object?>>(
+      NativeCallMap.capabilityPluginBundleOpenRequest,
+      pluginUiEvaluationRequestToMap(request),
+    );
+  }
+
+  @override
+  Future<Map<String, Object?>> pluginBundleFellBack(
+    PluginUiEvaluationRequest request,
+  ) {
+    return _bridge.invoke<Map<String, Object?>>(
+      NativeCallMap.capabilityPluginBundleFellBack,
+      pluginUiEvaluationRequestToMap(request),
+    );
+  }
+
+  @override
+  Future<Map<String, Object?>> pluginBundlePrefetchWhenIdle(
+    PluginUiEvaluationRequest request,
+  ) {
+    return _bridge.invoke<Map<String, Object?>>(
+      NativeCallMap.capabilityPluginBundlePrefetchWhenIdle,
+      pluginUiEvaluationRequestToMap(request),
+    );
+  }
+
+  @override
+  Future<Map<String, Object?>> pluginCapabilityRequests(
+    PluginUiEvaluationRequest request,
+  ) {
+    return _bridge.invoke<Map<String, Object?>>(
+      NativeCallMap.capabilityPluginCapabilityRequests,
+      pluginUiEvaluationRequestToMap(request),
+    );
+  }
+
+  @override
   Future<Map<String, Object?>> pluginCapabilityConsents(
     PluginUiEvaluationRequest request,
   ) {

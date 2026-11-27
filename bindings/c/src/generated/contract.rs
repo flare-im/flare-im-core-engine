@@ -72,6 +72,10 @@ pub const C_DISPATCH_OPS: &[(&str, &str)] = &[
     ("capability.plugin_bundle_bridge", "plugin_bundle_bridge"),
     ("capability.plugin_bundle_close", "plugin_bundle_close"),
     (
+        "capability.plugin_bundle_fell_back",
+        "plugin_bundle_fell_back",
+    ),
+    (
         "capability.plugin_bundle_host_event",
         "plugin_bundle_host_event",
     ),
@@ -81,8 +85,16 @@ pub const C_DISPATCH_OPS: &[(&str, &str)] = &[
     ),
     ("capability.plugin_bundle_open", "plugin_bundle_open"),
     (
+        "capability.plugin_bundle_open_request",
+        "plugin_bundle_open_request",
+    ),
+    (
         "capability.plugin_bundle_prefetch",
         "plugin_bundle_prefetch",
+    ),
+    (
+        "capability.plugin_bundle_prefetch_when_idle",
+        "plugin_bundle_prefetch_when_idle",
     ),
     (
         "capability.plugin_capability_consent_revoke",
@@ -97,6 +109,10 @@ pub const C_DISPATCH_OPS: &[(&str, &str)] = &[
         "plugin_capability_invoke",
     ),
     (
+        "capability.plugin_capability_requests",
+        "plugin_capability_requests",
+    ),
+    (
         "capability.plugin_catalog_invalidate",
         "plugin_catalog_invalidate",
     ),
@@ -105,6 +121,17 @@ pub const C_DISPATCH_OPS: &[(&str, &str)] = &[
         "plugin_composer_actions",
     ),
     ("capability.plugin_detail", "plugin_detail"),
+    ("capability.plugin_file_action", "plugin_file_action"),
+    ("capability.plugin_file_picked", "plugin_file_picked"),
+    ("capability.plugin_file_send", "plugin_file_send"),
+    (
+        "capability.plugin_file_session_close",
+        "plugin_file_session_close",
+    ),
+    (
+        "capability.plugin_file_session_open",
+        "plugin_file_session_open",
+    ),
     ("capability.plugin_file_upload", "plugin_file_upload"),
     ("capability.plugin_native_invoke", "plugin_native_invoke"),
     ("capability.plugin_page", "plugin_page"),

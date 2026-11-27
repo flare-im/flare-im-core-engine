@@ -1999,6 +1999,105 @@
           "result": "json"
         },
         {
+          "op": "plugin_file_session_open",
+          "method": "plugin_file_session_open",
+          "args": [
+            [
+              "request",
+              "json_null_default"
+            ]
+          ],
+          "result": "json"
+        },
+        {
+          "op": "plugin_file_action",
+          "method": "plugin_file_action",
+          "args": [
+            [
+              "request",
+              "json_null_default"
+            ]
+          ],
+          "result": "json"
+        },
+        {
+          "op": "plugin_file_picked",
+          "method": "plugin_file_picked",
+          "args": [
+            [
+              "request",
+              "json_null_default"
+            ]
+          ],
+          "result": "json"
+        },
+        {
+          "op": "plugin_file_send",
+          "method": "plugin_file_send",
+          "args": [
+            [
+              "request",
+              "json_null_default"
+            ]
+          ],
+          "result": "json"
+        },
+        {
+          "op": "plugin_file_session_close",
+          "method": "plugin_file_session_close",
+          "args": [
+            [
+              "request",
+              "json_null_default"
+            ]
+          ],
+          "result": "json"
+        },
+        {
+          "op": "plugin_bundle_open_request",
+          "method": "plugin_bundle_open_request",
+          "args": [
+            [
+              "request",
+              "json_null_default"
+            ]
+          ],
+          "result": "json"
+        },
+        {
+          "op": "plugin_bundle_fell_back",
+          "method": "plugin_bundle_fell_back",
+          "args": [
+            [
+              "request",
+              "json_null_default"
+            ]
+          ],
+          "result": "json"
+        },
+        {
+          "op": "plugin_bundle_prefetch_when_idle",
+          "method": "plugin_bundle_prefetch_when_idle",
+          "args": [
+            [
+              "request",
+              "json_null_default"
+            ]
+          ],
+          "result": "json"
+        },
+        {
+          "op": "plugin_capability_requests",
+          "method": "plugin_capability_requests",
+          "args": [
+            [
+              "request",
+              "json_null_default"
+            ]
+          ],
+          "result": "json"
+        },
+        {
           "op": "plugin_account_entries",
           "method": "plugin_account_entries",
           "args": [

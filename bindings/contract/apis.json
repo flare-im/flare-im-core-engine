@@ -1176,6 +1176,60 @@
           "tauri": "sdk_message_dispatch_json"
         },
         {
+          "id": "capability.plugin_file_session_open",
+          "core": "CapabilityApi::plugin_file_session_open",
+          "c": "flare_capability_dispatch_json:plugin_file_session_open",
+          "tauri": "sdk_message_dispatch_json"
+        },
+        {
+          "id": "capability.plugin_file_action",
+          "core": "CapabilityApi::plugin_file_action",
+          "c": "flare_capability_dispatch_json:plugin_file_action",
+          "tauri": "sdk_message_dispatch_json"
+        },
+        {
+          "id": "capability.plugin_file_picked",
+          "core": "CapabilityApi::plugin_file_picked",
+          "c": "flare_capability_dispatch_json:plugin_file_picked",
+          "tauri": "sdk_message_dispatch_json"
+        },
+        {
+          "id": "capability.plugin_file_send",
+          "core": "CapabilityApi::plugin_file_send",
+          "c": "flare_capability_dispatch_json:plugin_file_send",
+          "tauri": "sdk_message_dispatch_json"
+        },
+        {
+          "id": "capability.plugin_file_session_close",
+          "core": "CapabilityApi::plugin_file_session_close",
+          "c": "flare_capability_dispatch_json:plugin_file_session_close",
+          "tauri": "sdk_message_dispatch_json"
+        },
+        {
+          "id": "capability.plugin_bundle_open_request",
+          "core": "CapabilityApi::plugin_bundle_open_request",
+          "c": "flare_capability_dispatch_json:plugin_bundle_open_request",
+          "tauri": "sdk_message_dispatch_json"
+        },
+        {
+          "id": "capability.plugin_bundle_fell_back",
+          "core": "CapabilityApi::plugin_bundle_fell_back",
+          "c": "flare_capability_dispatch_json:plugin_bundle_fell_back",
+          "tauri": "sdk_message_dispatch_json"
+        },
+        {
+          "id": "capability.plugin_bundle_prefetch_when_idle",
+          "core": "CapabilityApi::plugin_bundle_prefetch_when_idle",
+          "c": "flare_capability_dispatch_json:plugin_bundle_prefetch_when_idle",
+          "tauri": "sdk_message_dispatch_json"
+        },
+        {
+          "id": "capability.plugin_capability_requests",
+          "core": "CapabilityApi::plugin_capability_requests",
+          "c": "flare_capability_dispatch_json:plugin_capability_requests",
+          "tauri": "sdk_message_dispatch_json"
+        },
+        {
           "id": "capability.plugin_account_entries",
           "core": "CapabilityApi::plugin_account_entries",
           "c": "flare_capability_dispatch_json:plugin_account_entries",
