@@ -14,15 +14,13 @@ use flare_proto::common::{
 };
 use tokio::sync::Mutex as AsyncMutex;
 
+use super::{SyncRequestUseCase, SyncResponseHandler};
 use crate::application::commands::EventDeduper;
 use crate::application::commands::notification::{InboundDelivery, NotificationInboundPipeline};
-use crate::application::commands::sync_request::SyncRequestUseCase;
 use crate::application::commands::{
     ConversationSettingsSync, ConversationSummarySync, ConversationUserSettingsPatch,
 };
-use crate::application::commands::{
-    SessionSyncRunner, SyncResponseHandler, SyncRunContext, watermark_provably_clean,
-};
+use crate::application::commands::{SessionSyncRunner, SyncRunContext, watermark_provably_clean};
 use crate::application::commands::{SyncApplyUseCase, local_message_sync_start_seq};
 use crate::domain::ReliableSendQueuePort;
 use crate::domain::util::now_millis;
@@ -2583,5 +2581,5 @@ mod tests {
 }
 
 #[cfg(test)]
-#[path = "sync_protocol_adapter_coverage_tests.rs"]
+#[path = "adapter_coverage_tests.rs"]
 mod coverage_tests;

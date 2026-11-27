@@ -7,21 +7,15 @@ use crate::api::modules::{
     CapabilityApi, ConversationApi, MediaApi, MessageApi, MessageBuildApi, PresenceApi,
     TenantNotices, ViewApi,
 };
-use crate::application::SyncProtocolAdapter;
 use crate::application::commands::ConversationCommandUseCase;
 use crate::application::commands::ConversationSummarySync;
 use crate::application::commands::notification::{
     NotificationHandler, NotificationHandlerRegistry, NotificationInboundPipeline,
     NotificationPreviewProvider,
 };
-use crate::application::commands::sync_request::SyncRequestUseCase;
-use crate::application::commands::sync_task::{
-    ConversationSettingsSyncTask, ConversationsSyncTask, KeyEventsSyncTask, MessagesSyncTask,
-    ReadStatesSyncTask,
-};
 use crate::application::commands::{EventDeduper, MessageDeduper, PluginStateRefetch};
 use crate::application::commands::{MessageMutationUseCase, MessageSendUseCase};
-use crate::application::commands::{SessionSyncRunner, SyncDomain, SyncResponseHandler, SyncTask};
+use crate::application::commands::{SessionSyncRunner, SyncDomain, SyncTask};
 use crate::application::queries::ConversationViewAssembler;
 use crate::application::queries::MessageViewAssembler;
 use crate::domain::config::SdkConfig;
@@ -45,6 +39,11 @@ use crate::infrastructure::platform::ports::media::MediaServicePort;
 use crate::infrastructure::platform::runtime::RuntimeComponents;
 use crate::infrastructure::protocol::{Codec, ProtobufCodec};
 use crate::infrastructure::transport::{HttpClient, HttpRequestContext, SocketTransport};
+use crate::runtime::sync::tasks::{
+    ConversationSettingsSyncTask, ConversationsSyncTask, KeyEventsSyncTask, MessagesSyncTask,
+    ReadStatesSyncTask,
+};
+use crate::runtime::sync::{SyncProtocolAdapter, SyncRequestUseCase, SyncResponseHandler};
 use crate::runtime::{SdkEngine, SdkEngineConfig};
 
 #[derive(Clone, Default)]

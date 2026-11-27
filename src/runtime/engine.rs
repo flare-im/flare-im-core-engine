@@ -11,11 +11,8 @@ use crate::application::commands::ConversationSummarySync;
 use crate::application::commands::notification::{
     AlertLedger, NotificationHost, NotificationInboundPipeline, NotifyCenter, NotifyCenterParts,
 };
-use crate::application::commands::sync_request::SyncRequestUseCase;
 use crate::application::commands::{EventDeduper, MessageDeduper};
-use crate::application::commands::{
-    SessionSyncRunner, StartupClass, SyncManager, SyncResponseHandler, SyncRunContext,
-};
+use crate::application::commands::{SessionSyncRunner, StartupClass, SyncManager, SyncRunContext};
 use crate::domain::util::timeout;
 use crate::domain::util::{delay, now_millis};
 use crate::domain::{CurrentUserIdStore, SdkState};
@@ -38,6 +35,7 @@ use crate::runtime::link::{
     LinkHandle, LinkSignals, LinkTokenSource, LinkUp, OpenRequest, ReachProfile, boxed,
     device_state_report,
 };
+use crate::runtime::sync::{SyncRequestUseCase, SyncResponseHandler};
 use crate::runtime::{ReliableSendQueue, ReliableSendQueueConfig};
 
 /// 补同步就绪的等待上限：到点还没就绪也按上线处理（同步在后台继续），不让「正在同步」一直挂着。

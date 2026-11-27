@@ -22,9 +22,6 @@ mod recall_message;
 mod send_message;
 mod sync;
 pub mod sync_engine;
-mod sync_protocol_adapter;
-pub(crate) mod sync_request;
-pub mod sync_task;
 
 pub use conversation::ConversationCommandUseCase;
 pub use conversation_local::{
@@ -50,7 +47,6 @@ pub use sync_engine::{
     DeviceGlobalSyncPointStore, DomainCursor, DomainDelta, DomainId, DomainItem, DomainPhase,
     DrainReport, LaneSpec, RouteReport, SessionSyncRunner, StartupClass, SyncContext, SyncDomain,
     SyncDomainRegistry, SyncFailurePolicy, SyncManager, SyncMode, SyncPhase, SyncProgress,
-    SyncReason, SyncResponseHandler, SyncResult, SyncRunContext, SyncScope, SyncTask,
-    SyncTaskResult, SyncTrigger, SyncVisibility, watermark_provably_clean,
+    SyncReason, SyncResult, SyncRunContext, SyncScope, SyncTask, SyncTaskResult, SyncTrigger,
+    SyncVisibility, watermark_provably_clean,
 };
-pub use sync_protocol_adapter::SyncProtocolAdapter;

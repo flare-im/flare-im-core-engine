@@ -21,7 +21,6 @@ mod manager;
 mod media_warmup;
 mod orchestrator;
 mod progress;
-mod response_handler;
 mod scheduler;
 mod startup_timing;
 mod task;
@@ -45,7 +44,6 @@ pub use manager::SyncManager;
 pub use media_warmup::{MediaWarmupCandidate, MediaWarmupItem, MediaWarmupPlan};
 #[allow(unused_imports)]
 pub use progress::{EventBusProgressReporter, SyncProgress, SyncProgressReporter};
-pub use response_handler::SyncResponseHandler;
 pub use scheduler::{AttentionRegistry, AttentionState, ConvergenceScheduler, ConvergenceTarget};
 pub use startup_timing::{StartupSyncTiming, StartupSyncWaitReport};
 pub use task::{

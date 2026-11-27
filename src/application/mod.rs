@@ -12,13 +12,9 @@ pub use commands::notification::{
     NotificationHandler, NotificationHandlerRegistry, NotificationPreviewProvider,
     NotificationPreviewText,
 };
-pub use commands::sync_task::{
-    ConversationSettingsSyncTask, ConversationsSyncTask, KeyEventsSyncTask, MessagesSyncTask,
-    ReadStatesSyncTask,
-};
 pub use commands::{
     ConversationLocalLifecycle, LocalConversationClearResult, LocalConversationVisibility,
-    RecallMessageCommand, SendMessageCommand, SyncProtocolAdapter,
+    RecallMessageCommand, SendMessageCommand,
 };
 pub use queries::{
     ConversationDisplayProjectionApplier, ConversationDisplaySnapshot, GetConversationQuery,

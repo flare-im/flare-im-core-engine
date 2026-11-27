@@ -15,12 +15,12 @@ use tracing::warn;
 use self::applied_events::AppliedEventSeqs;
 use self::delivery::{DeliveryConfirmation, arrived_message};
 use self::typing_presence::TypingPresence;
+use crate::application::commands::SessionSyncRunner;
 use crate::application::commands::inbound::{ApplyInbound, InboundBatch};
 use crate::application::commands::notification::{
     AlertLedger, NotificationInboundPipeline, USER_SETTINGS_CHANGED_TYPE,
 };
 use crate::application::commands::{EventClaim, EventDeduper, EventReservation, MessageDeduper};
-use crate::application::commands::{SessionSyncRunner, SyncResponseHandler};
 use crate::domain::IMMessage;
 use crate::domain::ReliableSendQueuePort;
 use crate::domain::util::time::{delay, now_millis};
@@ -35,6 +35,7 @@ use crate::infrastructure::util::spawn_background;
 use crate::runtime::ReliableSendQueue;
 use crate::runtime::ServerClock;
 use crate::runtime::link::DeviceReach;
+use crate::runtime::sync::SyncResponseHandler;
 use flare_proto::common::TypingAggregatePacket;
 
 const SEQ_REPAIR_BASE_BACKOFF_MS: u64 = 1_000;
