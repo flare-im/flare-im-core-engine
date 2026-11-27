@@ -3,7 +3,7 @@
 use std::pin::Pin;
 
 use crate::application::commands::SyncRunContext;
-use crate::domain::error::Result;
+use crate::error::Result;
 
 pub trait ConversationSummarySync: Send + Sync {
     fn sync_conversation_summaries(

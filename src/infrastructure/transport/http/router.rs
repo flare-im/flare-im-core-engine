@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::IDEMPOTENCY_KEY_HEADER;
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::runtime::link::ConnectionRuntime;
 
 /// 502/503/504 后重试前的退避。
@@ -121,15 +121,15 @@ pub fn classify_status(
 
 /// 把过载（429 / `OVERLOADED`）交给调用方时的错误：错误码改为 `OVERLOADED`（宿主据此给出
 /// OverloadedException 等类型化错误），HTTP 元数据原样保留，服务端给了等待时间就带上 `retryAfterMs`。
-pub(crate) fn overloaded_error(error: FlareError, retry_after_ms: Option<u64>) -> FlareError {
+pub(crate) fn overloaded_error(error: CoreSdkError, retry_after_ms: Option<u64>) -> CoreSdkError {
     let error = match error {
-        FlareError::Localized {
+        CoreSdkError::Localized {
             reason,
             details,
             params,
             timestamp,
             ..
-        } => FlareError::Localized {
+        } => CoreSdkError::Localized {
             code: ErrorCode::Overloaded,
             reason,
             details,
@@ -139,7 +139,7 @@ pub(crate) fn overloaded_error(error: FlareError, retry_after_ms: Option<u64>) -
         other => other,
     };
     match retry_after_ms {
-        Some(retry_after_ms) => crate::domain::error::retrying_after(error, retry_after_ms),
+        Some(retry_after_ms) => crate::error::retrying_after(error, retry_after_ms),
         None => error,
     }
 }
@@ -154,8 +154,8 @@ pub fn parse_retry_after_ms(value: &str) -> Option<u64> {
 }
 
 /// 结果未知时给调用方的错误。
-pub fn network_uncertain(method: &str, url: &str) -> FlareError {
-    FlareError::localized(
+pub fn network_uncertain(method: &str, url: &str) -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::NetworkUncertain,
         format!(
             "{method} {url}: the request may have been processed but the response was lost; \
@@ -235,7 +235,7 @@ impl HttpRouter {
 
     pub fn route(&self, exclude: &[u32], pinned: Option<u32>) -> Result<Route> {
         if self.connection.network_unavailable() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::NetworkUnreachable,
                 "the platform reports no network connection",
             ));
@@ -243,7 +243,7 @@ impl HttpRouter {
         let snapshot = self.connection.endpoint_store()?.snapshot();
         let revision = snapshot.revision;
         if pinned.is_some_and(|pin| pin != revision) || exclude.contains(&revision) {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::NetworkUnreachable,
                 "the requested HTTP address revision is no longer available",
             ));
@@ -439,7 +439,7 @@ mod tests {
             Some(30_000),
         );
         assert_eq!(error.code(), Some(ErrorCode::Overloaded));
-        assert_eq!(crate::domain::error::retry_after_ms(&error), Some(30_000));
+        assert_eq!(crate::error::retry_after_ms(&error), Some(30_000));
         let params = error.as_localized().and_then(|error| error.params).unwrap();
         assert_eq!(params.get("httpStatus").map(String::as_str), Some("429"));
         assert_eq!(
@@ -450,7 +450,7 @@ mod tests {
             crate::infrastructure::transport::http::http_error_from_response_status(429, ""),
             None,
         );
-        assert_eq!(crate::domain::error::retry_after_ms(&without_wait), None);
+        assert_eq!(crate::error::retry_after_ms(&without_wait), None);
     }
 
     #[test]

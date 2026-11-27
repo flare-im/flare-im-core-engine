@@ -14,12 +14,12 @@ use models::{AppliedConversationIncremental, AppliedSingleConversationPage, Repl
 use crate::application::commands::notification::{InboundDelivery, NotificationInboundPipeline};
 use crate::domain::IMMessage;
 use crate::domain::ReliableSendQueuePort;
-use crate::domain::error::Result;
 use crate::domain::timeline::{contiguous_page_range, cursor_advance_range, snapshot_rows_range};
 use crate::domain::{
     ConversationIdRewrite, ConversationIdentityService, SeqRange, SyncCursorVo,
     local_cleared_through_seq,
 };
+use crate::error::Result;
 use crate::events::{ConversationEvent, EventBus, SdkEvent};
 use crate::infrastructure::persistence::StoreProvider;
 use flare_proto::common::{ConversationsSyncRes, SingleConversationSyncRes};

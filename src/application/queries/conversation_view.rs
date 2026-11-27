@@ -4,9 +4,9 @@ use std::sync::Arc;
 use crate::application::queries::names::{NameBook, NameRequest};
 use crate::domain::CurrentUserIdStore;
 use crate::domain::conversation::model::ConversationType;
-use crate::domain::error::Result;
 use crate::domain::{Conversation, ConversationListQuery, notify_all};
 use crate::domain::{ConversationStore, MessageReader, UserReader, real_name};
+use crate::error::Result;
 use tracing::warn;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

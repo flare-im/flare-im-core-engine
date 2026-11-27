@@ -31,7 +31,6 @@ use tokio::io::AsyncWriteExt;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, SeekFrom};
 use tokio::sync::RwLock;
 
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::{
     DirectUploadTransportKindVo, MediaCacheAdmin, MediaCacheEntryVo, MediaCacheStore,
     MediaUploadManifestVo, UploadManifestState, UploadManifestStore, UploadSourceKind,
@@ -39,6 +38,7 @@ use crate::domain::{
 };
 use crate::domain::{MediaAccessUrl, MediaResolvedAccess, UploadOptions, UploadedMedia};
 use crate::domain::{UploadPhase, UploadProgress, UploadProgressCallback, UserFileDownloadRequest};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::infrastructure::platform::ports::media::{
     MediaMetadata, MediaProcessorPort, MediaServicePort, MediaSourceDescriptor, MediaSourceKind,
     MediaUploaderPort, ProcessedMedia, UploadProgressSink,
@@ -127,13 +127,15 @@ impl MediaService {
         let file_name = path
             .file_name()
             .and_then(|s| s.to_str())
-            .ok_or_else(|| FlareError::localized(ErrorCode::InvalidParameter, "invalid file name"))?
+            .ok_or_else(|| {
+                CoreSdkError::localized(ErrorCode::InvalidParameter, "invalid file name")
+            })?
             .to_string();
         let metadata = tokio::fs::metadata(path)
             .await
-            .map_err(|e| FlareError::general_error(format!("read file metadata failed: {e}")))?;
+            .map_err(|e| CoreSdkError::general_error(format!("read file metadata failed: {e}")))?;
         let size = i64::try_from(metadata.len())
-            .map_err(|_| FlareError::general_error("file too large"))?;
+            .map_err(|_| CoreSdkError::general_error("file too large"))?;
         let mime = infer_mime_type(&file_name);
         let options = options.unwrap_or_default();
         let uploaded = self
@@ -249,7 +251,7 @@ impl MediaService {
     ) -> Result<MediaAccessUrl> {
         let fid = file_id.trim();
         if fid.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "get_temp_url_for_file_download: empty file_id",
             ));
@@ -279,7 +281,7 @@ impl MediaService {
     ) -> Result<MediaResolvedAccess> {
         let fid = file_id.trim();
         if fid.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "resolve_media_access: empty file_id",
             ));
@@ -311,7 +313,7 @@ impl MediaService {
         expires_in: i32,
     ) -> Result<MediaCacheEntryVo> {
         let cache = self.media_cache_store.as_ref().ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::ConfigurationError,
                 "media cache store is not configured",
             )
@@ -319,7 +321,7 @@ impl MediaService {
 
         let fid = file_id.trim();
         if fid.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "cache_remote_media: empty file_id",
             ));
@@ -332,7 +334,7 @@ impl MediaService {
         let access = self.get_file_url(fid, expires_in).await?;
         let url = pick_download_url(&access);
         if url.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::GeneralError,
                 "cache_remote_media: empty download url",
             ));
@@ -355,14 +357,14 @@ impl MediaService {
         _file_id: &str,
         _expires_in: i32,
     ) -> Result<MediaCacheEntryVo> {
-        Err(FlareError::system(
+        Err(CoreSdkError::system(
             "cache_remote_media is not supported on wasm",
         ))
     }
 
     pub async fn media_cache_stats(&self) -> Result<crate::domain::MediaCacheStatsVo> {
         let admin = self.media_cache_admin.as_ref().ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::ConfigurationError,
                 "media cache is not configured",
             )
@@ -372,7 +374,7 @@ impl MediaService {
 
     pub async fn set_media_cache_max_bytes(&self, max_bytes: u64) -> Result<()> {
         let admin = self.media_cache_admin.as_ref().ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::ConfigurationError,
                 "media cache is not configured",
             )
@@ -382,7 +384,7 @@ impl MediaService {
 
     pub async fn set_media_cache_root(&self, absolute_path: Option<&str>) -> Result<()> {
         let admin = self.media_cache_admin.as_ref().ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::ConfigurationError,
                 "media cache is not configured",
             )
@@ -392,7 +394,7 @@ impl MediaService {
 
     pub async fn clear_media_cache(&self) -> Result<()> {
         let admin = self.media_cache_admin.as_ref().ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::ConfigurationError,
                 "media cache is not configured",
             )
@@ -472,7 +474,7 @@ impl MediaService {
                     options.purpose,
                 ),
                 desired_part_size: i64::try_from(options.chunk_size)
-                    .map_err(|_| FlareError::general_error("invalid part size"))?,
+                    .map_err(|_| CoreSdkError::general_error("invalid part size"))?,
                 file_fingerprint: file_fingerprint.clone(),
                 head_tail_sha256: head_tail_sha256.clone(),
                 full_sha256: full_sha256.clone().unwrap_or_default(),
@@ -483,7 +485,7 @@ impl MediaService {
                 .await?;
             let init = unwrap_api_response(body, "initiate direct upload")?;
             if !init.success {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::GeneralError,
                     init.error_message
                         .unwrap_or_else(|| "initiate direct upload failed".to_string()),
@@ -523,7 +525,7 @@ impl MediaService {
         {
             DirectUploadTransportKindVo::SinglePut => {
                 let upload_url = manifest.upload_url.clone().ok_or_else(|| {
-                    FlareError::localized(
+                    CoreSdkError::localized(
                         ErrorCode::GeneralError,
                         "single put upload_url missing in upload manifest",
                     )
@@ -573,7 +575,7 @@ impl MediaService {
             }
             DirectUploadTransportKindVo::MultipartPut => {
                 let upload_id = manifest.remote_upload_id.clone().ok_or_else(|| {
-                    FlareError::localized(ErrorCode::GeneralError, "remote_upload_id missing")
+                    CoreSdkError::localized(ErrorCode::GeneralError, "remote_upload_id missing")
                 })?;
                 let headers = self.build_control_headers(&upload_id);
                 let status_body: HttpApiResponse<GetDirectUploadStatusHttpResponse> = self
@@ -656,7 +658,7 @@ impl MediaService {
                                 .get(&part.part_number)
                                 .cloned()
                                 .ok_or_else(|| {
-                                    FlareError::general_error(
+                                    CoreSdkError::general_error(
                                         "missing presigned url for upload part",
                                     )
                                 })?;
@@ -684,11 +686,11 @@ impl MediaService {
                                     .cloned()
                                     .or_else(|| headers_map.get("ETag").cloned())
                                     .ok_or_else(|| {
-                                        FlareError::general_error(
+                                        CoreSdkError::general_error(
                                             "object storage response missing ETag",
                                         )
                                     })?;
-                                Ok::<UploadedDirectPart, FlareError>(UploadedDirectPart {
+                                Ok::<UploadedDirectPart, CoreSdkError>(UploadedDirectPart {
                                     part_number: part.part_number,
                                     size: part.size,
                                     sha256,
@@ -763,7 +765,7 @@ impl MediaService {
         }
 
         let upload_id = manifest.remote_upload_id.clone().ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::GeneralError,
                 "remote_upload_id missing for complete",
             )
@@ -781,7 +783,7 @@ impl MediaService {
             .await?;
         let data = unwrap_api_response(complete_body, "complete direct upload")?;
         if !data.success {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::GeneralError,
                 data.error_message
                     .unwrap_or_else(|| "complete direct upload failed".to_string()),
@@ -819,20 +821,20 @@ impl MediaService {
         on_progress: Option<&UploadProgressCallback>,
     ) -> Result<UploadedMedia> {
         if file_name.trim().is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "upload_bytes requires file_name",
             ));
         }
         if mime_type.trim().is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "upload_bytes requires mime_type",
             ));
         }
         let user_id = self.current_user_id.read().await.clone();
         let size = i64::try_from(bytes.len())
-            .map_err(|_| FlareError::general_error("upload payload too large"))?;
+            .map_err(|_| CoreSdkError::general_error("upload payload too large"))?;
         let file_type = infer_file_type(&mime_type);
         let (file_fingerprint, head_tail_sha256, full_sha256) = compute_bytes_fingerprints(bytes);
         let file_fingerprint = bind_upload_purpose(file_fingerprint, options.purpose);
@@ -867,7 +869,7 @@ impl MediaService {
                         options.purpose,
                     ),
                     desired_part_size: i64::try_from(options.chunk_size)
-                        .map_err(|_| FlareError::general_error("invalid part size"))?,
+                        .map_err(|_| CoreSdkError::general_error("invalid part size"))?,
                     file_fingerprint,
                     head_tail_sha256,
                     full_sha256: full_sha256.unwrap_or_default(),
@@ -877,7 +879,7 @@ impl MediaService {
             .await?;
         let init = unwrap_api_response(body, "initiate direct upload")?;
         if !init.success {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::GeneralError,
                 init.error_message
                     .unwrap_or_else(|| "initiate direct upload failed".to_string()),
@@ -888,7 +890,10 @@ impl MediaService {
         match init.transport_kind {
             DirectUploadTransportKindHttp::SinglePut => {
                 let upload_url = init.upload_url.clone().ok_or_else(|| {
-                    FlareError::localized(ErrorCode::GeneralError, "single put upload_url missing")
+                    CoreSdkError::localized(
+                        ErrorCode::GeneralError,
+                        "single put upload_url missing",
+                    )
                 })?;
                 emit_progress(
                     on_progress,
@@ -948,7 +953,7 @@ impl MediaService {
             .await?;
         let data = unwrap_api_response(complete_body, "complete direct upload")?;
         if !data.success {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::GeneralError,
                 data.error_message
                     .unwrap_or_else(|| "complete direct upload failed".to_string()),
@@ -1048,7 +1053,7 @@ impl MediaService {
                         .get(&part.part_number)
                         .cloned()
                         .ok_or_else(|| {
-                            FlareError::general_error("missing presigned url for upload part")
+                            CoreSdkError::general_error("missing presigned url for upload part")
                         })?;
                 Ok((part.clone(), presigned_part))
             })
@@ -1071,9 +1076,9 @@ impl MediaService {
                         .cloned()
                         .or_else(|| headers_map.get("ETag").cloned())
                         .ok_or_else(|| {
-                            FlareError::general_error("object storage response missing ETag")
+                            CoreSdkError::general_error("object storage response missing ETag")
                         })?;
-                    Ok::<UploadedDirectPart, FlareError>(UploadedDirectPart {
+                    Ok::<UploadedDirectPart, CoreSdkError>(UploadedDirectPart {
                         part_number: part.part_number,
                         size: part.size,
                         sha256,
@@ -1178,11 +1183,13 @@ impl MediaProcessorPort for MediaService {
         let file_name = path
             .file_name()
             .and_then(|s| s.to_str())
-            .ok_or_else(|| FlareError::localized(ErrorCode::InvalidParameter, "invalid file name"))?
+            .ok_or_else(|| {
+                CoreSdkError::localized(ErrorCode::InvalidParameter, "invalid file name")
+            })?
             .to_string();
         let metadata = tokio::fs::metadata(path)
             .await
-            .map_err(|e| FlareError::general_error(format!("read file metadata failed: {e}")))?;
+            .map_err(|e| CoreSdkError::general_error(format!("read file metadata failed: {e}")))?;
 
         Ok(MediaMetadata {
             mime_type: infer_mime_type(&file_name),
@@ -1440,7 +1447,7 @@ fn local_path_from_media_source(source: &MediaSourceDescriptor) -> Result<String
             .strip_prefix("file://")
             .unwrap_or(&source.locator)
             .to_string()),
-        other => Err(FlareError::localized(
+        other => Err(CoreSdkError::localized(
             ErrorCode::OperationNotSupported,
             format!("media source kind is not supported by native MediaService: {other:?}"),
         )),
@@ -1450,18 +1457,18 @@ fn local_path_from_media_source(source: &MediaSourceDescriptor) -> Result<String
 async fn compute_file_fingerprints(path: &Path) -> Result<(String, String, Option<String>)> {
     let metadata = tokio::fs::metadata(path)
         .await
-        .map_err(|e| FlareError::general_error(format!("read file metadata failed: {e}")))?;
+        .map_err(|e| CoreSdkError::general_error(format!("read file metadata failed: {e}")))?;
     let file_size = metadata.len();
 
     let mut file = tokio::fs::File::open(path)
         .await
-        .map_err(|e| FlareError::general_error(format!("open file failed: {e}")))?;
+        .map_err(|e| CoreSdkError::general_error(format!("open file failed: {e}")))?;
 
     let mut head = vec![0_u8; usize::try_from(file_size.min(1024 * 1024)).unwrap_or(0)];
     if !head.is_empty() {
         file.read_exact(&mut head)
             .await
-            .map_err(|e| FlareError::general_error(format!("read file head failed: {e}")))?;
+            .map_err(|e| CoreSdkError::general_error(format!("read file head failed: {e}")))?;
     }
 
     let tail_len = usize::try_from(file_size.min(1024 * 1024)).unwrap_or(0);
@@ -1469,10 +1476,10 @@ async fn compute_file_fingerprints(path: &Path) -> Result<(String, String, Optio
     if tail_len > 0 {
         file.seek(SeekFrom::Start(file_size.saturating_sub(tail_len as u64)))
             .await
-            .map_err(|e| FlareError::general_error(format!("seek file tail failed: {e}")))?;
+            .map_err(|e| CoreSdkError::general_error(format!("seek file tail failed: {e}")))?;
         file.read_exact(&mut tail)
             .await
-            .map_err(|e| FlareError::general_error(format!("read file tail failed: {e}")))?;
+            .map_err(|e| CoreSdkError::general_error(format!("read file tail failed: {e}")))?;
     }
 
     let head_hash = hex::encode(Sha256::digest(&head));
@@ -1490,15 +1497,18 @@ async fn compute_file_fingerprints(path: &Path) -> Result<(String, String, Optio
 async fn read_part_bytes(path: &Path, offset: u64, size: u64) -> Result<Vec<u8>> {
     let mut file = tokio::fs::File::open(path)
         .await
-        .map_err(|e| FlareError::general_error(format!("open file failed: {e}")))?;
+        .map_err(|e| CoreSdkError::general_error(format!("open file failed: {e}")))?;
     file.seek(SeekFrom::Start(offset))
         .await
-        .map_err(|e| FlareError::general_error(format!("seek file failed: {e}")))?;
-    let mut data =
-        vec![0_u8; usize::try_from(size).map_err(|_| FlareError::general_error("part too large"))?];
+        .map_err(|e| CoreSdkError::general_error(format!("seek file failed: {e}")))?;
+    let mut data = vec![
+        0_u8;
+        usize::try_from(size)
+            .map_err(|_| CoreSdkError::general_error("part too large"))?
+    ];
     file.read_exact(&mut data)
         .await
-        .map_err(|e| FlareError::general_error(format!("read file part failed: {e}")))?;
+        .map_err(|e| CoreSdkError::general_error(format!("read file part failed: {e}")))?;
     Ok(data)
 }
 
@@ -1528,7 +1538,7 @@ impl MediaService {
 
     pub async fn user_download_get_subfolder(&self) -> Result<String> {
         let store = self.user_file_download_store.as_ref().ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::ConfigurationError,
                 "user file download store is not configured",
             )
@@ -1538,7 +1548,7 @@ impl MediaService {
 
     pub async fn user_download_set_subfolder(&self, name: &str) -> Result<()> {
         let store = self.user_file_download_store.as_ref().ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::ConfigurationError,
                 "user file download store is not configured",
             )
@@ -1563,7 +1573,7 @@ impl MediaService {
             }
         }
         let store = self.user_file_download_store.as_ref().ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::ConfigurationError,
                 "user file download store is not configured",
             )
@@ -1601,7 +1611,7 @@ impl MediaService {
 
     pub async fn user_download_delete_record(&self, download_key: &str) -> Result<()> {
         let store = self.user_file_download_store.as_ref().ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::ConfigurationError,
                 "user file download store is not configured",
             )
@@ -1611,7 +1621,7 @@ impl MediaService {
 
     fn download_store(&self) -> Result<&Arc<dyn UserFileDownloadStore>> {
         self.user_file_download_store.as_ref().ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::ConfigurationError,
                 "user file download store is not configured",
             )
@@ -1733,14 +1743,14 @@ impl MediaService {
                 || source_path.is_some()
                 || source_http_url.is_some()
             {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::InvalidParameter,
                     "invalid message-bound file download reference",
                 ));
             }
         }
         if source_path.is_none() && source_http_url.is_none() && remote_file_id.is_none() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "provide source_path, source_http_url, or remote_file_id",
             ));
@@ -1748,7 +1758,7 @@ impl MediaService {
         if let Some(url) = &source_http_url
             && !(url.starts_with("http://") || url.starts_with("https://"))
         {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "source_http_url must be http(s)",
             ));
@@ -1774,7 +1784,7 @@ impl MediaService {
         let run_flag = Arc::new(AtomicBool::new(true));
         {
             let mut m = self.download_cancel_flags.lock().map_err(|_| {
-                FlareError::localized(ErrorCode::InternalError, "download cancel map lock failed")
+                CoreSdkError::localized(ErrorCode::InternalError, "download cancel map lock failed")
             })?;
             m.insert(key.clone(), run_flag.clone());
         }
@@ -1820,7 +1830,7 @@ impl MediaService {
                             .await?;
                         let u = pick_download_url(&access).to_string();
                         if u.is_empty() {
-                            return Err(FlareError::localized(
+                            return Err(CoreSdkError::localized(
                                 ErrorCode::GeneralError,
                                 "empty download url from gateway",
                             ));
@@ -1868,7 +1878,7 @@ impl MediaService {
             }
             if let Err(e) = tokio::fs::rename(&tmp, &dest).await {
                 let _ = tokio::fs::remove_file(&tmp).await;
-                return Err(FlareError::general_error(format!(
+                return Err(CoreSdkError::general_error(format!(
                     "save downloaded file failed: {e}"
                 )));
             }
@@ -2122,7 +2132,7 @@ fn ensure_user_download_destination_in_dir(dir: &Path, dest: PathBuf) -> Result<
     if dest.starts_with(dir) && dest.parent().is_some_and(|parent| parent == dir) {
         Ok(dest)
     } else {
-        Err(FlareError::localized(
+        Err(CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "download destination escapes user download directory",
         ))
@@ -2317,10 +2327,10 @@ fn validate_path_mime_prefix(path: &Path, expected_prefix: &str) -> Result<()> {
     let file_name = path
         .file_name()
         .and_then(|s| s.to_str())
-        .ok_or_else(|| FlareError::localized(ErrorCode::InvalidParameter, "invalid file name"))?;
+        .ok_or_else(|| CoreSdkError::localized(ErrorCode::InvalidParameter, "invalid file name"))?;
     let mime = infer_mime_type(file_name);
     if !mime.starts_with(expected_prefix) {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             format!("expected {expected_prefix} mime type, got {mime}"),
         ));
@@ -3091,7 +3101,7 @@ mod download_and_cache_tests {
             _mime_type: &str,
         ) -> Result<MediaCacheEntryVo> {
             self.writes.fetch_add(1, Ordering::SeqCst);
-            Err(FlareError::system("media cache write: disk full"))
+            Err(CoreSdkError::system("media cache write: disk full"))
         }
 
         async fn remove(&self, _file_id: &str) -> Result<()> {
@@ -3099,7 +3109,7 @@ mod download_and_cache_tests {
         }
 
         async fn staging_dir(&self) -> Result<PathBuf> {
-            Err(FlareError::system("media cache mkdir: disk full"))
+            Err(CoreSdkError::system("media cache mkdir: disk full"))
         }
 
         async fn put_file(
@@ -3110,7 +3120,7 @@ mod download_and_cache_tests {
             _move_source: bool,
         ) -> Result<MediaCacheEntryVo> {
             self.writes.fetch_add(1, Ordering::SeqCst);
-            Err(FlareError::system("media cache write: disk full"))
+            Err(CoreSdkError::system("media cache write: disk full"))
         }
     }
 

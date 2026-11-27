@@ -7,7 +7,7 @@
 use async_trait::async_trait;
 use std::collections::HashMap;
 
-use crate::domain::error::Result;
+use crate::error::Result;
 
 #[derive(Debug, Clone, Default)]
 pub struct AuthContext {

@@ -6,7 +6,7 @@
 
 use crate::domain::Conversation;
 use crate::domain::conversation::model::ConversationType;
-use crate::domain::error::Result;
+use crate::error::Result;
 use crate::infrastructure::persistence::StoreProvider;
 
 #[derive(Clone, Debug)]

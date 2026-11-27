@@ -7,7 +7,7 @@ pub use crate::infrastructure::util::paths::{
 
 use crate::api::{SdkConfig, SdkResourceProfile};
 use crate::domain::config::SdkAppConfig;
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::infrastructure::platform::ports::storage::SecureKeyStore;
 use std::sync::Arc;
 
@@ -132,7 +132,7 @@ pub fn resolve_connect_token(user_id: &str, explicit_token: Option<&str>) -> Res
     let _ = user_id;
     // 不再有本地签发回退：token 要么显式传入，要么配 `auth` 由 SDK 向 Core API 签发，要么应用自己拿。
     // 客户端本地签发意味着签名密钥进客户端。
-    Err(FlareError::localized(
+    Err(CoreSdkError::localized(
         ErrorCode::ConfigurationError,
         "connect token required: pass an explicit token, or set sdk_config.auth so the SDK issues one from the Core API",
     ))

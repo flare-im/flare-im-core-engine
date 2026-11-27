@@ -2,8 +2,8 @@
 
 use crate::domain::content::message_elem::{decoded_content_to_elem, elem_plain_summary};
 use crate::domain::content::preview_storage;
-use crate::domain::error::Result;
 use crate::domain::message::model::Message;
+use crate::error::Result;
 use flare_proto::MessageContentExt;
 use flare_proto::common::MessageType;
 use flare_proto::common::message_content::Content as ProtoContent;
@@ -92,10 +92,7 @@ pub fn decode_content_bytes(bytes: &[u8]) -> Result<DecodedContent> {
         return Ok(DecodedContent::Unknown);
     }
     let mc = flare_proto::common::MessageContent::decode_from_bytes(bytes).map_err(|e| {
-        crate::domain::error::FlareError::deserialization_error(format!(
-            "decode MessageContent: {}",
-            e
-        ))
+        crate::error::CoreSdkError::deserialization_error(format!("decode MessageContent: {}", e))
     })?;
     Ok(match mc.content {
         Some(c) => DecodedContent::Content(Box::new(sanitize_inbound_content(c))),

@@ -213,7 +213,7 @@ impl MessageStore for SqliteMessageRepo {
             .map(i64::try_from)
             .transpose()
             .map_err(|_| {
-                FlareError::localized(
+                CoreSdkError::localized(
                     ErrorCode::InvalidParameter,
                     "reaction event sequence exceeds SQLite range",
                 )

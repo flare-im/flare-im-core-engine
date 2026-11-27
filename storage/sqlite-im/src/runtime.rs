@@ -6,7 +6,7 @@ use flare_im_core_sdk::prelude::{RuntimeConfig, StorageKind};
 use flare_im_core_sdk::storage::SecureKeyStore;
 use flare_im_core_sdk::storage::StoreProvider;
 use flare_im_core_sdk::storage::in_memory_im_provider;
-use flare_im_core_sdk::{ErrorCode, FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
 
 pub async fn open_store_from_runtime_config_with_secure_key_store(
     config: &RuntimeConfig,
@@ -15,11 +15,11 @@ pub async fn open_store_from_runtime_config_with_secure_key_store(
     match config.storage.kind {
         StorageKind::Memory => Ok(in_memory_im_provider()),
         StorageKind::Sqlite => open_sqlite_stores(config, secure_key_store).await,
-        StorageKind::IndexedDb => Err(FlareError::localized(
+        StorageKind::IndexedDb => Err(CoreSdkError::localized(
             ErrorCode::OperationNotSupported,
             "IndexedDB storage must be injected by the Web storage adapter",
         )),
-        StorageKind::Custom => Err(FlareError::localized(
+        StorageKind::Custom => Err(CoreSdkError::localized(
             ErrorCode::ConfigurationError,
             "custom storage requires an injected StoreProvider",
         )),
@@ -39,7 +39,7 @@ async fn open_sqlite_stores(
 
     let user_id = config.storage.user_id.trim();
     if user_id.is_empty() {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::ConfigurationError,
             "SQLite storage requires storage.user_id",
         ));
@@ -52,7 +52,7 @@ async fn open_sqlite_stores(
         .unwrap_or_else(default_sdk_data_root);
     if config.storage.encryption.is_enabled() {
         let secure_key_store = secure_key_store.ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::ConfigurationError,
                 "SQLite encryption requires a SecureKeyStore",
             )

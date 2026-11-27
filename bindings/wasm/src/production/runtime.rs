@@ -28,7 +28,7 @@ fn js_error(code: &str, operation: &str, error: impl ToString) -> JsValue {
 
 /// An SDK failure as an `Error` carrying the structured error (`code`, `reason`,
 /// `params`, `retryable`, `operation`).
-fn map_sdk_err(operation: &str, error: flare_im_core_sdk::FlareError) -> JsValue {
+fn map_sdk_err(operation: &str, error: flare_im_core_sdk::CoreSdkError) -> JsValue {
     sdk_error_js(&error, Some(operation))
 }
 

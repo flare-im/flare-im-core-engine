@@ -1,12 +1,12 @@
 //! SQLite 表结构初始化，供 `create_pool` 后调用。
 
-use flare_im_core_sdk::{ErrorCode, FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
 use sqlx::{Row, SqlitePool};
 
 const CURRENT_SCHEMA_VERSION: i64 = 7;
 
-fn db_err(e: sqlx::Error) -> FlareError {
-    FlareError::localized(ErrorCode::DatabaseError, e.to_string())
+fn db_err(e: sqlx::Error) -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string())
 }
 
 async fn current_user_version(pool: &SqlitePool) -> Result<i64> {
@@ -393,7 +393,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     ensure_current_message_columns(pool).await?;
 
@@ -404,7 +404,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE INDEX IF NOT EXISTS idx_messages_conv_seq
@@ -412,7 +412,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE INDEX IF NOT EXISTS idx_messages_client_msg_id
@@ -420,7 +420,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS message_reactions (
@@ -437,7 +437,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     ensure_column(
         pool,
@@ -462,7 +462,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE INDEX IF NOT EXISTS idx_message_reactions_conversation
@@ -470,7 +470,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS conversations (
@@ -513,7 +513,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     ensure_current_conversation_columns(pool).await?;
 
@@ -527,7 +527,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE INDEX IF NOT EXISTS idx_conversations_channel
@@ -535,7 +535,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE INDEX IF NOT EXISTS idx_conversations_last_message_id
@@ -543,7 +543,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS conversation_participants (
@@ -562,7 +562,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE INDEX IF NOT EXISTS idx_conversation_participants_list
@@ -570,7 +570,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS pending_sends (
@@ -582,7 +582,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE INDEX IF NOT EXISTS idx_pending_sends_enqueued_at_ms
@@ -590,7 +590,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     // 覆盖 (enqueued_at_ms, client_msg_id)，便于「队首」子查询尽量走索引、再按主键取 BLOB。
     sqlx::query(
@@ -599,12 +599,12 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query("ANALYZE pending_sends")
         .execute(pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS user_profiles (
@@ -616,7 +616,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
     ensure_column(
         pool,
         "user_profiles",
@@ -638,7 +638,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS sync_cursors (
@@ -649,7 +649,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS sync_conversation_cursors (
@@ -662,7 +662,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     // 时间线已证实连续区间：每行一段 [from_seq, to_seq]，同一会话的行互不重叠、互不相邻。
     sqlx::query(
@@ -675,7 +675,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS media_upload_manifest (
@@ -709,7 +709,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE INDEX IF NOT EXISTS idx_media_upload_manifest_active
@@ -717,7 +717,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS media_local_cache (
@@ -730,7 +730,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE INDEX IF NOT EXISTS idx_media_local_cache_updated
@@ -738,7 +738,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS media_cache_settings (
@@ -749,14 +749,14 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"INSERT OR IGNORE INTO media_cache_settings (singleton, max_bytes, cache_root) VALUES (1, 0, '')"#,
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS media_upload_part (
@@ -772,7 +772,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS user_file_download (
@@ -784,7 +784,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS file_download_settings (
@@ -795,7 +795,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
     // 用户自选的下载目录（'' = 平台默认）；早期库没有这一列。
     ensure_column(
         pool,
@@ -810,7 +810,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await
-    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
     run_migrations(pool).await?;
 

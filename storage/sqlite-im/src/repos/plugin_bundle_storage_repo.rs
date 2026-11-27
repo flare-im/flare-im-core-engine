@@ -9,7 +9,7 @@ use flare_im_core_sdk::storage::{
     PluginBundleStorage, PluginBundleStorageScope, bundle_storage_cost, bundle_storage_error,
     bundle_storage_fits, bundle_storage_quota_exceeded, valid_bundle_storage_key,
 };
-use flare_im_core_sdk::{FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, Result};
 
 #[derive(Clone)]
 pub struct SqlitePluginBundleStorageRepo {
@@ -22,8 +22,8 @@ impl SqlitePluginBundleStorageRepo {
     }
 }
 
-fn storage_error(_: sqlx::Error) -> FlareError {
-    FlareError::system("plugin bundle storage failure")
+fn storage_error(_: sqlx::Error) -> CoreSdkError {
+    CoreSdkError::system("plugin bundle storage failure")
 }
 
 /// The table, for schema migration v6. Idempotent. `cost` is the key's bytes

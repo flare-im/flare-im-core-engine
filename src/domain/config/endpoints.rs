@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -55,7 +55,7 @@ impl CoreEndpoints {
 
 fn endpoint(field: &str, value: &str, schemes: &[&str]) -> Result<String> {
     let error = || {
-        FlareError::localized(
+        CoreSdkError::localized(
             ErrorCode::ConfigurationError,
             format!(
                 "endpoints.{field} requires a {} URL without credentials, query or fragment",

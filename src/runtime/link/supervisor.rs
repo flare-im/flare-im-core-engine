@@ -27,9 +27,9 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::domain::SdkState;
 use crate::domain::config::{CoreEndpoints, EndpointUpdate};
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::util::delay;
 use crate::domain::util::timeout;
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{ConnectionEvent, EventBus, SdkEvent};
 use crate::infrastructure::util::BackgroundTask;
 use crate::infrastructure::util::{spawn_background, spawn_background_task};
@@ -301,7 +301,7 @@ impl LinkHandle {
 
     /// 开始（或继续）会话的链路。答复在两种时候到来：
     /// - `Ok`：已上线（收到 CONNECT_ACK），或首轮没连上但链路保留会话、自己按退避重试（没网、所有接入点
-    ///   都连不上、服务端限流、接入清单或令牌暂时拿不到——即 [`crate::domain::error::link_keeps_session`]
+    ///   都连不上、服务端限流、接入清单或令牌暂时拿不到——即 [`crate::error::link_keeps_session`]
     ///   那些）。在不在线只由 `connection://status` 表达。
     /// - `Err`：链路无法继续（鉴权失败且续期没换到、需要升级、配置错误、被踢、会话被停）。
     pub async fn start(&self, user_id: &str, tokens: Arc<dyn LinkTokenSource>) -> Result<()> {
@@ -313,7 +313,7 @@ impl LinkHandle {
         })
         .await;
         rx.await.unwrap_or_else(|_| {
-            Err(FlareError::localized(
+            Err(CoreSdkError::localized(
                 ErrorCode::NotConnected,
                 "link stopped before the connection was established",
             ))
@@ -339,7 +339,7 @@ impl LinkHandle {
         self.command(LinkCommand::ReplaceEndpoints { endpoints, reply })
             .await;
         response.await.unwrap_or_else(|_| {
-            Err(FlareError::localized(
+            Err(CoreSdkError::localized(
                 ErrorCode::NotConnected,
                 "link stopped while replacing endpoints",
             ))
@@ -454,7 +454,7 @@ struct LiveLink {
 struct Round {
     token: Option<String>,
     attempted: bool,
-    last_error: Option<FlareError>,
+    last_error: Option<CoreSdkError>,
 }
 
 struct Supervisor {
@@ -540,7 +540,7 @@ fn unit() -> f64 {
     rand::thread_rng().r#gen::<f64>()
 }
 
-fn action_error(reason: ActionRequiredReason) -> FlareError {
+fn action_error(reason: ActionRequiredReason) -> CoreSdkError {
     let (code, message) = match reason {
         ActionRequiredReason::Kicked => (
             ErrorCode::AuthenticationExpired,
@@ -556,10 +556,10 @@ fn action_error(reason: ActionRequiredReason) -> FlareError {
         ),
         ActionRequiredReason::TenantUnavailable => (
             ErrorCode::PermissionDenied,
-            crate::domain::error::TENANT_UNAVAILABLE,
+            crate::error::TENANT_UNAVAILABLE,
         ),
     };
-    FlareError::localized(code, message)
+    CoreSdkError::localized(code, message)
 }
 
 impl Supervisor {
@@ -748,7 +748,7 @@ impl Supervisor {
                 if online {
                     let _ = reply.send(Ok(()));
                 } else if let Some(previous) = session.start_reply.replace(reply) {
-                    let _ = previous.send(Err(FlareError::localized(
+                    let _ = previous.send(Err(CoreSdkError::localized(
                         ErrorCode::ConnectionReconnecting,
                         "superseded by a newer connect request",
                     )));
@@ -812,7 +812,7 @@ impl Supervisor {
         self.next_maintenance = None;
         self.live = None;
 
-        self.answer_start(Err(FlareError::localized(
+        self.answer_start(Err(CoreSdkError::localized(
             ErrorCode::NotConnected,
             "the session was disconnected",
         )));
@@ -1321,7 +1321,7 @@ impl Supervisor {
             .filter(|round| round.attempted)
             .map(|_| "transportUnavailable");
         let last_error = round.and_then(|round| round.last_error).unwrap_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::ConnectionFailed,
                 "the transport is currently unavailable",
             )
@@ -1329,7 +1329,7 @@ impl Supervisor {
         // 链路保留会话、按退避重试：首轮的失败不报给登录（它会自己恢复），只记日志与状态。
         tracing::info!(error = %last_error, "connect round failed; the link keeps the session and retries");
         debug_assert!(
-            crate::domain::error::link_keeps_session(&last_error),
+            crate::error::link_keeps_session(&last_error),
             "a failure the link retries must be in the recoverable set: {last_error}"
         );
         self.answer_start(Ok(()));
@@ -1772,8 +1772,10 @@ impl Supervisor {
 }
 
 /// 建连失败转成给宿主的错误：服务端明确拒绝的类别原样保留，其余是连不上。
-fn connect_error(failure: &ConnectFailure) -> FlareError {
-    let error = FlareError::from(failure.clone());
+fn connect_error(failure: &ConnectFailure) -> CoreSdkError {
+    let error = CoreSdkError::from(flare_core::common::error::TransportError::from(
+        failure.clone(),
+    ));
     let code = match error.code() {
         Some(
             code @ (ErrorCode::AuthenticationFailed
@@ -1790,14 +1792,14 @@ fn connect_error(failure: &ConnectFailure) -> FlareError {
         ) => code,
         _ => ErrorCode::ConnectionFailed,
     };
-    let error = FlareError::localized(code, error.to_string());
+    let error = CoreSdkError::localized(code, error.to_string());
     // 过载拒绝带着网关给的等待时间：宿主（OverloadedException 等）据此安排重试提示。
     match failure
         .rejection()
         .filter(|rejection| rejection.is_overloaded())
         .and_then(|rejection| rejection.retry_after_ms)
     {
-        Some(retry_after_ms) => crate::domain::error::retrying_after(error, retry_after_ms),
+        Some(retry_after_ms) => crate::error::retrying_after(error, retry_after_ms),
         None => error,
     }
 }

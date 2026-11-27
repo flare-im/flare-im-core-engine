@@ -1,6 +1,6 @@
 use crate::domain::MessageStore;
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::message::model::IMMessage;
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 pub struct MessageLocatorService;
 
@@ -24,7 +24,7 @@ impl MessageLocatorService {
         self.find_by_any_id(store, message_id)
             .await?
             .ok_or_else(|| {
-                FlareError::localized(
+                CoreSdkError::localized(
                     ErrorCode::MessageNotFound,
                     format!("message not found: {}", message_id),
                 )

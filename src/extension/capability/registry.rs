@@ -6,7 +6,7 @@ use std::sync::{Arc, RwLock};
 use serde_json::Value;
 
 use crate::domain::CurrentUserIdStore;
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::extension::capability::CapabilityDispatchResult;
 use crate::extension::capability::{SdkCapabilityPlugin, SdkPluginManifest};
 use crate::runtime::session_guard::SessionGuard;
@@ -72,7 +72,7 @@ impl SdkCapabilityRegistry {
         manifest.validate(&plugin_id, &namespaces)?;
         let mut catalog = self.writable()?;
         if catalog.plugins.contains_key(&plugin_id) {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::OperationNotSupported,
                 format!("sdk.capability.plugin_already_registered:{plugin_id}"),
             ));
@@ -83,7 +83,7 @@ impl SdkCapabilityRegistry {
                     || crate::domain::util::is_under_namespace(key, ns)
                     || crate::domain::util::is_under_namespace(ns, key)
             }) {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::OperationNotSupported,
                     format!("sdk.capability.namespace_already_registered:{ns}"),
                 ));
@@ -173,7 +173,7 @@ impl SdkCapabilityRegistry {
                 let (plugin, mut revoked) = {
                     let catalog = self.catalog.read().map_err(|_| registry_lock_failed())?;
                     let owner = catalog.owner(capability_id).ok_or_else(|| {
-                        FlareError::localized(
+                        CoreSdkError::localized(
                             ErrorCode::OperationNotSupported,
                             format!("sdk.capability.no_plugin_for:{capability_id}"),
                         )
@@ -186,7 +186,7 @@ impl SdkCapabilityRegistry {
                         return Err(disabled(owner));
                     }
                     if !entry.manifest.owns_capability(capability_id) {
-                        return Err(FlareError::localized(
+                        return Err(CoreSdkError::localized(
                             ErrorCode::OperationNotSupported,
                             format!("sdk.capability.operation_not_declared:{capability_id}"),
                         ));
@@ -208,7 +208,7 @@ impl SdkCapabilityRegistry {
                 };
                 match outcome {
                     Some(result) if !*revoked.borrow() => result.map_err(|_| {
-                        FlareError::localized(
+                        CoreSdkError::localized(
                             ErrorCode::InternalError,
                             "capability plugin panicked",
                         )
@@ -227,7 +227,7 @@ impl SdkCapabilityRegistry {
     fn set_enabled(&self, plugin_id: &str, enabled: bool) -> Result<()> {
         let mut catalog = self.writable()?;
         let entry = catalog.plugins.get_mut(plugin_id).ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::OperationNotSupported,
                 format!("sdk.capability.plugin_not_registered:{plugin_id}"),
             )
@@ -241,8 +241,8 @@ impl SdkCapabilityRegistry {
     }
 }
 
-fn disabled(plugin_id: &str) -> FlareError {
-    FlareError::localized(
+fn disabled(plugin_id: &str) -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::OperationNotSupported,
         format!("sdk.capability.plugin_disabled:{plugin_id}"),
     )
@@ -262,8 +262,8 @@ fn plugin_namespaces(plugin: &dyn SdkCapabilityPlugin) -> Vec<String> {
         .collect()
 }
 
-fn registry_lock_failed() -> FlareError {
-    FlareError::localized(
+fn registry_lock_failed() -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::InternalError,
         "sdk.capability.registry_lock_failed",
     )

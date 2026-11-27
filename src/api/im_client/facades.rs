@@ -2,14 +2,14 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use crate::FlareError;
+use crate::CoreSdkError;
 use crate::api::modules::{
     CapabilityApi, CapabilityDispatchResult, ConversationApi, MediaApi, MessageApi,
     MessageBuildApi, PresenceApi, ViewApi,
 };
 use crate::application::commands::notification::NotificationHandlerRegistry;
 use crate::domain::SdkState;
-use crate::domain::error::{ErrorCode, Result};
+use crate::error::{ErrorCode, Result};
 use crate::events::EventBus;
 use crate::extension::capability::SdkCapabilityRegistry;
 use crate::infrastructure::transport::http::HttpRequestContext;
@@ -83,7 +83,7 @@ impl IMClient {
             .unwrap_or_else(|| Self::resolve_tenant_id(g));
         let tenant = crate::domain::util::normalize_tenant_id(tenant);
         let http = g.http_request_context.clone().ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "http_request_context not configured",
             )
@@ -123,7 +123,7 @@ impl IMClient {
     ) -> Result<()> {
         let token = access_token.into();
         if token.trim().is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "access_token must not be empty",
             ));
@@ -244,7 +244,7 @@ impl IMClient {
         let g = self.read_inner_async().await?;
         g.notification_registry
             .clone()
-            .ok_or_else(|| FlareError::localized(ErrorCode::InternalError, "IMClient not built"))
+            .ok_or_else(|| CoreSdkError::localized(ErrorCode::InternalError, "IMClient not built"))
     }
 
     /// 同步获取事件总线：仅用于非 async 上下文；热路径请用 [`Self::bus`].

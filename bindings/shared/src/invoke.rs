@@ -446,7 +446,7 @@ mod tests {
                     }))
                 }
                 "invoke-test.item.nothing" => Ok(serde_json::Value::Null),
-                _ => Err(flare_im_core_sdk::FlareError::localized(
+                _ => Err(flare_im_core_sdk::CoreSdkError::localized(
                     flare_im_core_sdk::ErrorCode::PermissionDenied,
                     "denied by the extension",
                 )),

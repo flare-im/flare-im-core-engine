@@ -21,8 +21,8 @@ pub enum UniFfiSdkError {
     Sdk { message: String },
 }
 
-impl From<flare_im_core_sdk::FlareError> for UniFfiSdkError {
-    fn from(value: flare_im_core_sdk::FlareError) -> Self {
+impl From<flare_im_core_sdk::CoreSdkError> for UniFfiSdkError {
+    fn from(value: flare_im_core_sdk::CoreSdkError) -> Self {
         Self::Sdk {
             message: value.to_string(),
         }

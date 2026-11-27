@@ -7,12 +7,12 @@ use std::collections::{BTreeSet, HashMap};
 use flare_im_plugin_protocol::state::{SharedState, SharedStateOrder};
 use flare_im_plugin_protocol::ui::PluginMessageState;
 
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::message::model::{
     PLUGIN_SHARED_ENTITY_KEY, PLUGIN_SHARED_STATE_JSON_KEY, PLUGIN_SHARED_STATE_VERSION_KEY,
     PLUGIN_STATE_BASED_ON_KEY, PLUGIN_STATE_JSON_KEY, PLUGIN_STATE_VERSION_KEY, ReactionEntry,
 };
 use crate::domain::{IMMessage, MessageSearchQuery};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditApplyResult {
@@ -369,7 +369,7 @@ fn carry_plugin_message_state(
 /// 序列化一份待写入的插件卡片状态；不满足协议边界时拒绝。
 pub fn encode_plugin_message_state(state: &PluginMessageState) -> Result<String> {
     let invalid = || {
-        FlareError::localized(
+        CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "sdk.plugin.invalid_message_state",
         )
@@ -466,7 +466,7 @@ pub fn write_plugin_shared_state(
 /// 校验一份待写入的共享层；不满足协议边界时拒绝。
 pub fn validate_plugin_shared_state(state: &SharedState) -> Result<()> {
     state.validate().map_err(|_| {
-        FlareError::localized(
+        CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "sdk.plugin.invalid_shared_state",
         )
@@ -678,8 +678,8 @@ pub trait MessageReader: Send + Sync {
     async fn search(&self, keyword: &str, limit: u32) -> Result<Vec<IMMessage>>;
     /// Stores must implement the complete query contract; never silently discard filters.
     async fn search_by_query(&self, _query: &MessageSearchQuery) -> Result<Vec<IMMessage>> {
-        Err(crate::domain::error::FlareError::localized(
-            crate::domain::error::ErrorCode::OperationNotSupported,
+        Err(crate::error::CoreSdkError::localized(
+            crate::error::ErrorCode::OperationNotSupported,
             "Message store does not implement full search queries",
         ))
     }
@@ -724,7 +724,7 @@ pub trait MessageStore: MessageReader + MessageWriter {
         _new_content: Vec<u8>,
         _event_seq: Option<u64>,
     ) -> Result<EditApplyResult> {
-        Err(FlareError::localized(
+        Err(CoreSdkError::localized(
             ErrorCode::OperationNotSupported,
             "Message store does not implement apply_edit_event",
         ))
@@ -760,7 +760,7 @@ pub trait MessageStore: MessageReader + MessageWriter {
         _set_mark: bool,
         _event_seq: Option<u64>,
     ) -> Result<OperationApplyResult> {
-        Err(FlareError::localized(
+        Err(CoreSdkError::localized(
             ErrorCode::OperationNotSupported,
             "Message store does not implement apply_mark_event",
         ))
@@ -798,7 +798,7 @@ pub trait MessageStore: MessageReader + MessageWriter {
         _scheduled_at: i64,
         _event_seq: Option<u64>,
     ) -> Result<OperationApplyResult> {
-        Err(FlareError::localized(
+        Err(CoreSdkError::localized(
             ErrorCode::OperationNotSupported,
             "Message store does not implement retention events",
         ))
@@ -812,7 +812,7 @@ pub trait MessageStore: MessageReader + MessageWriter {
         _expired_at: i64,
         _event_seq: Option<u64>,
     ) -> Result<OperationApplyResult> {
-        Err(FlareError::localized(
+        Err(CoreSdkError::localized(
             ErrorCode::OperationNotSupported,
             "Message store does not implement retention events",
         ))
@@ -826,7 +826,7 @@ pub trait MessageStore: MessageReader + MessageWriter {
         _purged_at: i64,
         _event_seq: Option<u64>,
     ) -> Result<OperationApplyResult> {
-        Err(FlareError::localized(
+        Err(CoreSdkError::localized(
             ErrorCode::OperationNotSupported,
             "Message store does not implement retention events",
         ))
@@ -882,7 +882,7 @@ pub trait MessageStore: MessageReader + MessageWriter {
         _action: i32,
         _event_seq: Option<u64>,
     ) -> Result<OperationApplyResult> {
-        Err(FlareError::localized(
+        Err(CoreSdkError::localized(
             ErrorCode::OperationNotSupported,
             "Message store does not implement apply_reaction_event",
         ))
@@ -913,7 +913,7 @@ pub trait MessageStore: MessageReader + MessageWriter {
         _mark_type: i32,
         _color: Option<&str>,
     ) -> Result<()> {
-        Err(FlareError::localized(
+        Err(CoreSdkError::localized(
             ErrorCode::OperationNotSupported,
             "Message store does not implement set_message_mark",
         ))
@@ -921,7 +921,7 @@ pub trait MessageStore: MessageReader + MessageWriter {
 
     /// 取消消息标记（清理 extra.markType / extra.markColor）。
     async fn clear_message_mark(&self, _message_id: &str, _mark_type: i32) -> Result<()> {
-        Err(FlareError::localized(
+        Err(CoreSdkError::localized(
             ErrorCode::OperationNotSupported,
             "Message store does not implement clear_message_mark",
         ))

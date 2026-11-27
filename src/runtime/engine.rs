@@ -301,7 +301,7 @@ impl SdkEngine {
         &self,
         user_id: &str,
         tokens: Arc<dyn LinkTokenSource>,
-    ) -> crate::domain::error::Result<()> {
+    ) -> crate::error::Result<()> {
         *self.current_user_id.write().await = user_id.to_string();
         self.link.start(user_id, tokens).await
     }
@@ -325,7 +325,7 @@ impl SdkEngine {
         *self.current_user_id.write().await = String::new();
     }
 
-    pub async fn disconnect(&mut self) -> crate::domain::error::Result<()> {
+    pub async fn disconnect(&mut self) -> crate::error::Result<()> {
         self.link.stop().await;
         self.deactivate_local_session().await;
         Ok(())

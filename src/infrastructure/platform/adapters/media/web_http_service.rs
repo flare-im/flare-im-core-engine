@@ -23,12 +23,12 @@ use super::upload_shared::{
     single_put_progress, upload_file_to_uploaded_media,
 };
 use super::web_file_range::{MAX_WEB_FILE_SIZE, WEB_FILE_PART_SIZE, WebFileRange};
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::util::delay;
 use crate::domain::{
     DirectUploadTransportKindVo, UploadPhase, UploadProgress, UploadProgressCallback,
 };
 use crate::domain::{MediaAccessUrl, MediaResolvedAccess, UploadOptions, UploadedMedia};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::infrastructure::platform::ports::media::{
     MediaMetadata, MediaProcessorPort, MediaServicePort, MediaSourceDescriptor, MediaSourceKind,
     MediaUploaderPort, ProcessedMedia, UploadProgressSink,
@@ -60,7 +60,7 @@ struct BrowserFileUpload {
 }
 
 impl BrowserFileUpload {
-    fn forget_expired(&mut self, error: &FlareError) {
+    fn forget_expired(&mut self, error: &CoreSdkError) {
         if upload_http_status(error) == Some(404) {
             self.session = None;
             self.completing = false;
@@ -68,7 +68,7 @@ impl BrowserFileUpload {
     }
 }
 
-fn upload_http_status(error: &FlareError) -> Option<u16> {
+fn upload_http_status(error: &CoreSdkError) -> Option<u16> {
     error
         .as_localized()?
         .params?
@@ -77,14 +77,14 @@ fn upload_http_status(error: &FlareError) -> Option<u16> {
         .ok()
 }
 
-fn retryable_upload_error(error: &FlareError) -> bool {
+fn retryable_upload_error(error: &CoreSdkError) -> bool {
     if let Some(status) = upload_http_status(error) {
         return matches!(
             status,
             408 | 429 | 500 | 502 | 503 | 504 | 520 | 522 | 523 | 524
         ) || is_core_bearer_expired(error);
     }
-    matches!(error, FlareError::System(_))
+    matches!(error, CoreSdkError::System(_))
         || matches!(
             error.code(),
             Some(
@@ -133,7 +133,7 @@ impl WebUploadSource<'_> {
                 range
                     .and_then(|range| bytes.get(range))
                     .map(Cow::Borrowed)
-                    .ok_or_else(|| FlareError::general_error("upload part slice out of bounds"))
+                    .ok_or_else(|| CoreSdkError::general_error("upload part slice out of bounds"))
             }
             Self::Blob { locator, size } => read_blob_range(locator, offset, len, *size)
                 .await
@@ -159,9 +159,9 @@ impl WebUploadSource<'_> {
 
 async fn read_blob_range(locator: &str, offset: u64, len: u64, size: u64) -> Result<Vec<u8>> {
     let invalid =
-        || FlareError::localized(ErrorCode::InvalidParameter, "invalid browser file range");
+        || CoreSdkError::localized(ErrorCode::InvalidParameter, "invalid browser file range");
     let unavailable = || {
-        FlareError::localized(
+        CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "browser file is no longer available",
         )
@@ -257,7 +257,7 @@ impl MediaService {
     ) -> Result<MediaAccessUrl> {
         let fid = file_id.trim();
         if fid.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "get_temp_url_for_file_download: empty file_id",
             ));
@@ -316,7 +316,7 @@ impl MediaService {
         let user_id = self.current_user_id.read().await.clone();
         let total_bytes = source.size();
         let size = i64::try_from(total_bytes)
-            .map_err(|_| FlareError::general_error("upload payload too large"))?;
+            .map_err(|_| CoreSdkError::general_error("upload payload too large"))?;
         // The object URL identifies an immutable browser File. Each new send gets its own URL;
         // resend of the retained message keeps that URL and can recover the same signed session.
         let browser_key = match &source {
@@ -384,7 +384,7 @@ impl MediaService {
                     BROWSER_FILE_DESIRED_PART_SIZE
                 } else {
                     i64::try_from(options.chunk_size)
-                        .map_err(|_| FlareError::general_error("invalid part size"))?
+                        .map_err(|_| CoreSdkError::general_error("invalid part size"))?
                 },
                 file_fingerprint,
                 head_tail_sha256,
@@ -415,7 +415,7 @@ impl MediaService {
             };
             let init = unwrap_api_response(body, "initiate direct upload")?;
             if !init.success {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::GeneralError,
                     init.error_message
                         .unwrap_or_else(|| "initiate direct upload failed".to_string()),
@@ -443,7 +443,10 @@ impl MediaService {
         match transport {
             DirectUploadTransportKindVo::SinglePut => {
                 let upload_url = init.upload_url.as_deref().ok_or_else(|| {
-                    FlareError::localized(ErrorCode::GeneralError, "single put upload_url missing")
+                    CoreSdkError::localized(
+                        ErrorCode::GeneralError,
+                        "single put upload_url missing",
+                    )
                 })?;
                 emit_progress(
                     on_progress,
@@ -522,7 +525,7 @@ impl MediaService {
             }
         };
         if !data.success {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::GeneralError,
                 data.error_message
                     .unwrap_or_else(|| "complete direct upload failed".to_string()),
@@ -532,7 +535,7 @@ impl MediaService {
             && (data.file_id != init.file_id
                 || data.info.as_ref().is_some_and(|info| info.size != size))
         {
-            return Err(FlareError::general_error(
+            return Err(CoreSdkError::general_error(
                 "completed upload metadata does not match the upload session",
             ));
         }
@@ -564,7 +567,7 @@ impl MediaService {
         if self.current_user_id.read().await.as_str() == user_id {
             Ok(())
         } else {
-            Err(FlareError::localized(
+            Err(CoreSdkError::localized(
                 ErrorCode::NotConnected,
                 "upload belongs to a different session",
             ))
@@ -614,7 +617,7 @@ impl MediaService {
                     .await?;
                 let info = unwrap_api_response(body, "confirm previously completed direct upload")?;
                 if info.file_id != init.file_id || info.size != size {
-                    return Err(FlareError::general_error(
+                    return Err(CoreSdkError::general_error(
                         "recovered file does not match the upload session",
                     ));
                 }
@@ -649,7 +652,7 @@ async fn upload_multipart_bytes(
         || total_bytes.div_ceil(part_size) != u64::from(total_parts)
         || (browser_file && part_size > WEB_FILE_PART_SIZE)
     {
-        return Err(FlareError::general_error(
+        return Err(CoreSdkError::general_error(
             "invalid direct upload part layout",
         ));
     }
@@ -680,7 +683,7 @@ async fn upload_multipart_bytes(
                 DirectUploadTransportKindHttp::MultipartPut
             ))
     {
-        return Err(FlareError::general_error(
+        return Err(CoreSdkError::general_error(
             "saved browser upload does not match the server session",
         ));
     }
@@ -698,14 +701,14 @@ async fn upload_multipart_bytes(
                         digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
                     }))
             {
-                return Err(FlareError::general_error(
+                return Err(CoreSdkError::general_error(
                     "invalid committed browser file part",
                 ));
             }
             part.uploaded = true;
             part.etag = Some(server_part.etag);
         } else if browser_file {
-            return Err(FlareError::general_error(
+            return Err(CoreSdkError::general_error(
                 "invalid committed browser file part number",
             ));
         }
@@ -747,7 +750,8 @@ async fn upload_multipart_bytes(
             );
             let data = source.read_part(part.offset, part.size).await?;
             let sha256 = hex::encode(Sha256::digest(&data));
-            let missing_url = || FlareError::general_error("missing presigned url for upload part");
+            let missing_url =
+                || CoreSdkError::general_error("missing presigned url for upload part");
             let headers_map = if browser_file {
                 retry_upload(true, async || {
                     service.ensure_upload_user(user_id).await?;
@@ -774,7 +778,9 @@ async fn upload_multipart_bytes(
                 .get("etag")
                 .cloned()
                 .or_else(|| headers_map.get("ETag").cloned())
-                .ok_or_else(|| FlareError::general_error("object storage response missing ETag"))?;
+                .ok_or_else(|| {
+                    CoreSdkError::general_error("object storage response missing ETag")
+                })?;
             let mut commit_headers = headers.clone();
             if browser_file {
                 let etag_key = hex::encode(Sha256::digest(etag.as_bytes()));
@@ -807,7 +813,7 @@ async fn upload_multipart_bytes(
             if browser_file
                 && (!committed.success || !committed.committed_parts.contains(&part.part_number))
             {
-                return Err(FlareError::general_error(
+                return Err(CoreSdkError::general_error(
                     "server did not commit the browser file part",
                 ));
             }
@@ -848,7 +854,7 @@ impl MediaProcessorPort for MediaService {
         if let Some(metadata) = &source.metadata {
             return Ok(metadata.clone());
         }
-        Err(FlareError::localized(
+        Err(CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "web media source requires metadata",
         ))
@@ -887,7 +893,7 @@ impl MediaUploaderPort for MediaService {
                 size: media.metadata.size,
             }
         } else {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "web media upload requires bytes or a browser file of up to 10 GiB",
             ));
@@ -967,35 +973,35 @@ impl MediaServicePort for MediaService {
         _file_id: &str,
         _expires_in: i32,
     ) -> Result<crate::domain::MediaCacheEntryVo> {
-        Err(FlareError::localized(
+        Err(CoreSdkError::localized(
             ErrorCode::OperationNotSupported,
             "media cache is disabled on web/wasm; use resolve_media_access with gateway URLs",
         ))
     }
 
     async fn media_cache_stats(&self) -> Result<crate::domain::MediaCacheStatsVo> {
-        Err(FlareError::localized(
+        Err(CoreSdkError::localized(
             ErrorCode::OperationNotSupported,
             "media cache is disabled on web/wasm",
         ))
     }
 
     async fn set_media_cache_max_bytes(&self, _max_bytes: u64) -> Result<()> {
-        Err(FlareError::localized(
+        Err(CoreSdkError::localized(
             ErrorCode::OperationNotSupported,
             "media cache is disabled on web/wasm",
         ))
     }
 
     async fn set_media_cache_root(&self, _absolute_path: Option<&str>) -> Result<()> {
-        Err(FlareError::localized(
+        Err(CoreSdkError::localized(
             ErrorCode::OperationNotSupported,
             "media cache is disabled on web/wasm",
         ))
     }
 
     async fn clear_media_cache(&self) -> Result<()> {
-        Err(FlareError::localized(
+        Err(CoreSdkError::localized(
             ErrorCode::OperationNotSupported,
             "media cache is disabled on web/wasm",
         ))
@@ -1030,9 +1036,11 @@ mod tests {
             ErrorCode::NetworkUncertain,
             ErrorCode::OperationTimeout,
         ] {
-            assert!(retryable_upload_error(&FlareError::localized(code, "test")));
+            assert!(retryable_upload_error(&CoreSdkError::localized(
+                code, "test"
+            )));
         }
-        assert!(!retryable_upload_error(&FlareError::localized(
+        assert!(!retryable_upload_error(&CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "test"
         )));

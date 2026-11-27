@@ -1,7 +1,7 @@
 //! Account-owned, namespaced records. The host chooses a backend and hands an
 //! extension only a partition handle. Field and index declarations stay in its package.
 use crate::runtime::session::SessionEndWatch;
-use crate::{ErrorCode, FlareError, Result};
+use crate::{CoreSdkError, ErrorCode, Result};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -135,8 +135,8 @@ pub struct ExtensionPartition {
     access: RecordAccess,
     grant: super::ProjectionGrant,
 }
-fn invalid(message: &str) -> FlareError {
-    FlareError::localized(ErrorCode::InvalidParameter, message.to_string())
+fn invalid(message: &str) -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::InvalidParameter, message.to_string())
 }
 fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 256 && id.trim() == id && !id.chars().any(char::is_control)
@@ -251,7 +251,7 @@ impl ExtensionPartition {
     }
     fn active(&self) -> Result<()> {
         if self.session.is_ended() || *self.grant.revoked.borrow() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::NotConnected,
                 "extension grant revoked",
             ));
@@ -415,7 +415,7 @@ impl ExtensionPartition {
         });
         result
             .await
-            .map_err(|_| FlareError::system("extension commit interrupted"))?
+            .map_err(|_| CoreSdkError::system("extension commit interrupted"))?
     }
 }
 

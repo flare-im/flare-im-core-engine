@@ -675,11 +675,11 @@ async fn stop_returns_to_idle_and_ignores_the_old_connection() {
 fn an_overload_rejection_carries_the_retry_wait() {
     let error = connect_error(&rejected(ErrorCode::Overloaded, "OVERLOADED", Some(600)));
     assert_eq!(error.code(), Some(ErrorCode::Overloaded));
-    assert_eq!(crate::domain::error::retry_after_ms(&error), Some(600));
+    assert_eq!(crate::error::retry_after_ms(&error), Some(600));
     let other = connect_error(&rejected(
         ErrorCode::ServiceUnavailable,
         "SERVICE_UNAVAILABLE",
         Some(600),
     ));
-    assert_eq!(crate::domain::error::retry_after_ms(&other), None);
+    assert_eq!(crate::error::retry_after_ms(&other), None);
 }

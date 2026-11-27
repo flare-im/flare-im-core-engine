@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use rand::RngCore;
 use tokio::sync::RwLock;
 
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 pub use crate::domain::{
     ConversationParticipantStore, ConversationReader, ConversationStore, ConversationWriter,
@@ -118,7 +118,7 @@ impl fmt::Debug for SecureSecret {
 impl SecureSecret {
     pub fn new(bytes: Vec<u8>) -> Result<Self> {
         if bytes.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "secure secret must not be empty",
             ));
@@ -222,7 +222,7 @@ pub async fn load_or_create_local_database_key(
 pub fn validate_local_database_key(secret: &SecureSecret) -> Result<()> {
     let len = secret.expose_secret().len();
     if len != LOCAL_DATABASE_KEY_BYTES {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::ConfigurationError,
             format!(
                 "local database key must be {} bytes, got {}",

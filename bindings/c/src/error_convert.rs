@@ -5,9 +5,9 @@
 pub use crate::generated::errors::*;
 
 use crate::types::{FlareError, FlareString};
-use flare_im_core_sdk::FlareError as SdkError;
+use flare_im_core_sdk::CoreSdkError as SdkError;
 
-/// 从 SDK FlareError 创建 C ABI FlareError；`details_json` 是结构化错误
+/// 从 SDK 的 CoreSdkError 创建 C ABI FlareError；`details_json` 是结构化错误
 /// `{code, reason, retryable, retryAfterMs?, httpStatus?, remoteCode?, machineReason?, refusedMessageIds?}`
 /// （`contract/errors.json`），宿主据此识别错误，不解析 `message`。
 #[inline]

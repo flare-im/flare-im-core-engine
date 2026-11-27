@@ -14,7 +14,7 @@ use crate::application::commands::notification::{
     NotificationHandlerRegistry, NotificationInboundPipeline,
 };
 use crate::application::commands::{EventDeduper, MessageDeduper};
-use crate::domain::error::{ErrorCode, Result};
+use crate::error::{ErrorCode, Result};
 use crate::events::EventBus;
 use crate::infrastructure::persistence::in_memory_im_provider;
 
@@ -144,7 +144,7 @@ async fn disconnected_paging_shows_a_detached_cached_segment_and_keeps_the_gap()
         .backfill_pages
         .lock()
         .unwrap()
-        .push_back(Err(crate::FlareError::localized(
+        .push_back(Err(crate::CoreSdkError::localized(
             ErrorCode::NotConnected,
             "fixture is offline",
         )));

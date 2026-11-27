@@ -181,7 +181,7 @@ impl SessionSlot {
         let apis = client.connected_apis().await?;
         let generation = apis.session_generation();
         if generation != client.session_generation_snapshot() {
-            return Err(flare_im_core_sdk::FlareError::localized(
+            return Err(flare_im_core_sdk::CoreSdkError::localized(
                 flare_im_core_sdk::ErrorCode::NotConnected,
                 "Session changed during API acquisition",
             ));

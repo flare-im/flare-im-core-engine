@@ -1,7 +1,7 @@
 //! 用户资料变更 → 本地 IM 视图投影（user_profiles / 会话参与者 / 会话展示字段）。
 
 use crate::domain::UserProfile;
-use crate::domain::error::Result;
+use crate::error::Result;
 use crate::infrastructure::persistence::StoreProvider;
 
 /// 将用户资料写入本地 IM store，并同步关联的会话参与者与会话展示字段。

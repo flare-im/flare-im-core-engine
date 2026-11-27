@@ -1,5 +1,5 @@
 use crate::domain::UserProfile;
-use crate::domain::error::Result;
+use crate::error::Result;
 use async_trait::async_trait;
 
 /// 用户资料查询（只读）

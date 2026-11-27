@@ -9,7 +9,7 @@ use hmac::{Hmac, Mac};
 use serde::Serialize;
 use sha2::Sha256;
 
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -75,8 +75,8 @@ pub(crate) fn now_unix_secs() -> Result<u64> {
             .duration_since(UNIX_EPOCH)
             .map(|duration| duration.as_secs())
             .map_err(|e| {
-                crate::domain::error::FlareError::localized(
-                    crate::domain::error::ErrorCode::ConfigurationError,
+                crate::error::CoreSdkError::localized(
+                    crate::error::ErrorCode::ConfigurationError,
                     format!("system time error: {e}"),
                 )
             })
@@ -85,8 +85,8 @@ pub(crate) fn now_unix_secs() -> Result<u64> {
 
 fn base64url_json<T: Serialize>(value: &T) -> Result<String> {
     let bytes = serde_json::to_vec(value).map_err(|e| {
-        crate::domain::error::FlareError::localized(
-            crate::domain::error::ErrorCode::ConfigurationError,
+        crate::error::CoreSdkError::localized(
+            crate::error::ErrorCode::ConfigurationError,
             format!("token json encode failed: {e}"),
         )
     })?;
@@ -95,8 +95,8 @@ fn base64url_json<T: Serialize>(value: &T) -> Result<String> {
 
 fn sign_hs256(secret: &str, signing_input: &str) -> Result<String> {
     let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).map_err(|e| {
-        crate::domain::error::FlareError::localized(
-            crate::domain::error::ErrorCode::ConfigurationError,
+        crate::error::CoreSdkError::localized(
+            crate::error::ErrorCode::ConfigurationError,
             format!("token hmac key error: {e}"),
         )
     })?;
@@ -107,7 +107,7 @@ fn sign_hs256(secret: &str, signing_input: &str) -> Result<String> {
 fn require_non_empty<'a>(field: &str, value: &'a str) -> Result<&'a str> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::ConfigurationError,
             format!("core token {field} is required"),
         ));
@@ -127,7 +127,7 @@ pub fn generate_core_token(config: &CoreTokenConfig) -> Result<String> {
     let issuer = require_non_empty("issuer", &config.issuer)?;
     let user_id = require_non_empty("user_id", &config.user_id)?;
     if config.ttl_secs == 0 {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::ConfigurationError,
             "core token ttl_secs must be greater than zero",
         ));
@@ -237,7 +237,7 @@ mod tests {
 
         assert_eq!(
             err.code(),
-            Some(crate::domain::error::ErrorCode::ConfigurationError)
+            Some(crate::error::ErrorCode::ConfigurationError)
         );
     }
 }

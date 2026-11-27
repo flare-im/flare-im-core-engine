@@ -3,7 +3,7 @@
 //! Middleware is a platform-neutral extension seam for business SDKs and
 //! plugins. Platform differences still belong to `platform::ports` and
 //! adapters; middleware only sees stable core contracts such as `IMMessage`,
-//! `SdkEvent`, and `FlareError`.
+//! `SdkEvent`, and `CoreSdkError`.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -12,8 +12,8 @@ use async_trait::async_trait;
 use futures::FutureExt;
 use tracing::warn;
 
-use crate::domain::error::{FlareError, Result};
 use crate::domain::message::model::{IMMessage, SendAck};
+use crate::error::{CoreSdkError, Result};
 use crate::events::SdkEvent;
 
 /// Outbound message operation currently passing through middleware.
@@ -84,7 +84,7 @@ pub trait MessageInterceptor: Send + Sync {
     async fn on_send_error(
         &self,
         _message: &IMMessage,
-        _error: &FlareError,
+        _error: &CoreSdkError,
         _ctx: &MessageMiddlewareContext,
     ) {
     }
@@ -102,7 +102,7 @@ pub trait EventInterceptor: Send + Sync {
 
     fn on_publish(&self, _event: &SdkEvent) {}
 
-    fn on_publish_error(&self, _event: &SdkEvent, _error: &FlareError) {}
+    fn on_publish_error(&self, _event: &SdkEvent, _error: &CoreSdkError) {}
 }
 
 /// 拦截器链（可扩展）
@@ -153,7 +153,7 @@ impl MiddlewareChain {
             match crate::domain::util::time::timeout(std::time::Duration::from_secs(3), work)
                 .await
                 .map_err(|_| {
-                    FlareError::localized(
+                    CoreSdkError::localized(
                         crate::ErrorCode::OperationTimeout,
                         "message middleware timed out before send",
                     )
@@ -161,7 +161,7 @@ impl MiddlewareChain {
                 Ok(Ok(())) => {}
                 Ok(Err(error)) => return Err(error),
                 Err(_) => {
-                    return Err(FlareError::general_error(
+                    return Err(CoreSdkError::general_error(
                         "message middleware panicked before send",
                     ));
                 }
@@ -190,7 +190,7 @@ impl MiddlewareChain {
     pub async fn notify_send_error(
         &self,
         message: &IMMessage,
-        error: &FlareError,
+        error: &CoreSdkError,
         ctx: &MessageMiddlewareContext,
     ) {
         for interceptor in &self.message {
@@ -234,7 +234,7 @@ impl MiddlewareChain {
         }
     }
 
-    pub fn notify_publish_error(&self, event: &SdkEvent, error: &FlareError) {
+    pub fn notify_publish_error(&self, event: &SdkEvent, error: &CoreSdkError) {
         for interceptor in &self.event {
             if catch_unwind(AssertUnwindSafe(|| {
                 interceptor.on_publish_error(event, error)

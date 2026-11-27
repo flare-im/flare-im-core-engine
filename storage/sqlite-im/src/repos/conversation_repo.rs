@@ -17,7 +17,7 @@ use flare_im_core_sdk::storage::{
     ConversationReader, ConversationWriter, MemberKey, ParticipantDisplaySnapshot, business_name,
     set_local_cleared_through_seq,
 };
-use flare_im_core_sdk::{ErrorCode, FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
 
 use super::identity_repair;
 
@@ -33,7 +33,9 @@ async fn retention_hides_preview_tx(
     };
     let state =
         <flare_proto::common::MessageRetentionState as prost::Message>::decode(bytes.as_slice())
-            .map_err(|error| FlareError::localized(ErrorCode::DatabaseError, error.to_string()))?;
+            .map_err(|error| {
+                CoreSdkError::localized(ErrorCode::DatabaseError, error.to_string())
+            })?;
     Ok(flare_im_core_sdk::storage::retention_hides_content(&state))
 }
 
@@ -46,8 +48,8 @@ fn i32_to_conversation_type(v: i32) -> ConversationType {
     ConversationType::from_proto_int(v)
 }
 
-fn sqlx_err(e: sqlx::Error) -> FlareError {
-    FlareError::localized(ErrorCode::DatabaseError, e.to_string())
+fn sqlx_err(e: sqlx::Error) -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string())
 }
 
 fn parse_ext(s: Option<&str>) -> HashMap<String, String> {
@@ -589,7 +591,7 @@ impl ConversationReader for SqliteConversationRepo {
             .bind(conversation_id)
             .fetch_optional(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         row.map(|r| self.row_to_conversation(&r)).transpose()
     }
 
@@ -600,7 +602,7 @@ impl ConversationReader for SqliteConversationRepo {
         )
         .fetch_one(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(row.0 != 0)
     }
 
@@ -623,7 +625,7 @@ impl ConversationReader for SqliteConversationRepo {
         let rows = sqlx::query(&sql)
             .fetch_all(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
             out.push(self.row_to_conversation(&row)?);
@@ -701,7 +703,7 @@ impl ConversationReader for SqliteConversationRepo {
             .build()
             .fetch_all(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
             out.push(self.row_to_conversation(&row)?);
@@ -769,7 +771,7 @@ impl ConversationWriter for SqliteConversationRepo {
             return Ok(false);
         }
         let ext = serde_json::to_string(&projected.ext)
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         let preview = if retention_hides_preview_tx(
             &mut tx,
             &projected.conversation_id,
@@ -808,7 +810,7 @@ impl ConversationWriter for SqliteConversationRepo {
     async fn save_batch(&self, conversations: &[Conversation]) -> Result<()> {
         for conversation in conversations {
             if conversation.conversation_id.trim().is_empty() {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::InvalidParameter,
                     "conversationId 不能为空",
                 ));
@@ -819,7 +821,7 @@ impl ConversationWriter for SqliteConversationRepo {
             .pool
             .begin()
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         for c in conversations {
             let existing = sqlx::query(
                 r#"SELECT *
@@ -829,7 +831,7 @@ impl ConversationWriter for SqliteConversationRepo {
             .bind(&c.conversation_id)
             .fetch_optional(&mut *tx)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
             let local = existing
                 .as_ref()
@@ -849,7 +851,7 @@ impl ConversationWriter for SqliteConversationRepo {
             }
             let ext_json = serde_json::to_string(&merged.ext).unwrap_or_default();
             let member_preview_json = serde_json::to_string(&merged.member_preview)
-                .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+                .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
             sqlx::query(
                 r#"INSERT OR REPLACE INTO conversations (
                    conversation_id, conversation_type, business_type, channel_id, members_count,
@@ -897,11 +899,11 @@ impl ConversationWriter for SqliteConversationRepo {
             .bind(merged.participant_version as i64)
             .execute(&mut *tx)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         }
         tx.commit()
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 
@@ -933,7 +935,7 @@ impl ConversationWriter for SqliteConversationRepo {
         .bind(conversation_id)
         .execute(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 
@@ -943,7 +945,7 @@ impl ConversationWriter for SqliteConversationRepo {
             .bind(conversation_id)
             .execute(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 
@@ -953,7 +955,7 @@ impl ConversationWriter for SqliteConversationRepo {
             .bind(conversation_id)
             .execute(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 
@@ -962,29 +964,29 @@ impl ConversationWriter for SqliteConversationRepo {
             .pool
             .begin()
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         let ext_row: Option<(Option<String>,)> =
             sqlx::query_as("SELECT ext FROM conversations WHERE conversation_id = ?")
                 .bind(conversation_id)
                 .fetch_optional(&mut *tx)
                 .await
-                .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+                .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         let Some((raw_ext,)) = ext_row else {
             return Ok(());
         };
         let mut ext = parse_ext(raw_ext.as_deref());
         flare_im_core_sdk::model::set_notify_all_in(&mut ext, enabled);
         let ext_json = serde_json::to_string(&ext)
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         sqlx::query("UPDATE conversations SET ext = ? WHERE conversation_id = ?")
             .bind(ext_json)
             .bind(conversation_id)
             .execute(&mut *tx)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         tx.commit()
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 
@@ -994,7 +996,7 @@ impl ConversationWriter for SqliteConversationRepo {
             .bind(conversation_id)
             .execute(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 
@@ -1008,13 +1010,13 @@ impl ConversationWriter for SqliteConversationRepo {
         .bind(conversation_id)
         .execute(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         let row =
             sqlx::query(r#"SELECT unread_count FROM conversations WHERE conversation_id = ?"#)
                 .bind(conversation_id)
                 .fetch_optional(&self.pool)
                 .await
-                .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+                .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(row
             .and_then(|r| r.try_get::<i64, _>("unread_count").ok())
             .unwrap_or(1)
@@ -1027,7 +1029,7 @@ impl ConversationWriter for SqliteConversationRepo {
             .bind(conversation_id)
             .execute(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 
@@ -1067,7 +1069,7 @@ impl ConversationWriter for SqliteConversationRepo {
         .bind(last_message_at as i64)
         .execute(&mut *tx)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         tx.commit().await.map_err(sqlx_err)?;
         Ok(())
     }
@@ -1093,7 +1095,7 @@ impl ConversationWriter for SqliteConversationRepo {
         .bind(conversation_id)
         .execute(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 
@@ -1106,7 +1108,7 @@ impl ConversationWriter for SqliteConversationRepo {
             .pool
             .begin()
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
         if cleared_through_seq > 0 {
             let ext_row: Option<(Option<String>,)> =
@@ -1114,34 +1116,36 @@ impl ConversationWriter for SqliteConversationRepo {
                     .bind(conversation_id)
                     .fetch_optional(&mut *tx)
                     .await
-                    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+                    .map_err(|e| {
+                        CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string())
+                    })?;
             let mut ext = parse_ext(ext_row.and_then(|(e,)| e).as_deref());
             set_local_cleared_through_seq(&mut ext, cleared_through_seq);
             let ext_json = serde_json::to_string(&ext)
-                .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+                .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
             sqlx::query("UPDATE conversations SET ext = ? WHERE conversation_id = ?")
                 .bind(ext_json)
                 .bind(conversation_id)
                 .execute(&mut *tx)
                 .await
-                .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+                .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         }
 
         sqlx::query("DELETE FROM message_reactions WHERE conversation_id = ?")
             .bind(conversation_id)
             .execute(&mut *tx)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         sqlx::query("DELETE FROM messages WHERE conversation_id = ?")
             .bind(conversation_id)
             .execute(&mut *tx)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         sqlx::query("DELETE FROM pending_sends WHERE conversation_id = ?")
             .bind(conversation_id)
             .execute(&mut *tx)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         sqlx::query(
             r#"UPDATE conversations SET
                last_message_id = NULL,
@@ -1160,11 +1164,11 @@ impl ConversationWriter for SqliteConversationRepo {
         .bind(conversation_id)
         .execute(&mut *tx)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
         tx.commit()
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 
@@ -1173,53 +1177,53 @@ impl ConversationWriter for SqliteConversationRepo {
             .pool
             .begin()
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
         sqlx::query("DELETE FROM message_reactions WHERE conversation_id = ?")
             .bind(conversation_id)
             .execute(&mut *tx)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         sqlx::query("DELETE FROM messages WHERE conversation_id = ?")
             .bind(conversation_id)
             .execute(&mut *tx)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         sqlx::query("DELETE FROM pending_sends WHERE conversation_id = ?")
             .bind(conversation_id)
             .execute(&mut *tx)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         sqlx::query("DELETE FROM conversation_participants WHERE conversation_id = ?")
             .bind(conversation_id)
             .execute(&mut *tx)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         sqlx::query("DELETE FROM conversation_member_nicknames WHERE conversation_id = ?")
             .bind(conversation_id)
             .execute(&mut *tx)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         sqlx::query("DELETE FROM sync_conversation_cursors WHERE conversation_id = ?")
             .bind(conversation_id)
             .execute(&mut *tx)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         // 消息删掉了，证明这段历史完整的区间也要删掉。
         sqlx::query("DELETE FROM timeline_coverage WHERE conversation_id = ?")
             .bind(conversation_id)
             .execute(&mut *tx)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         sqlx::query("DELETE FROM conversations WHERE conversation_id = ?")
             .bind(conversation_id)
             .execute(&mut *tx)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
         tx.commit()
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 
@@ -1280,7 +1284,7 @@ impl ConversationWriter for SqliteConversationRepo {
         .bind(conversation_id)
         .fetch_one(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         let max_seq = row.try_get::<i64, _>("max_seq").unwrap_or(0).max(0) as u64;
         Ok(max_seq)
     }
@@ -1309,7 +1313,7 @@ impl ConversationWriter for SqliteConversationRepo {
             let rows = query
                 .fetch_all(&self.pool)
                 .await
-                .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+                .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
             for row in rows {
                 let conversation_id: String = row.try_get("conversation_id").unwrap_or_default();
                 let max_seq = row.try_get::<i64, _>("max_seq").unwrap_or(0).max(0) as u64;

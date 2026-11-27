@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 
-use crate::domain::error::Result;
 use crate::domain::message::model::{IMMessage, SendAck};
+use crate::error::Result;
 
 /// Domain port for reliable outbound delivery.
 ///

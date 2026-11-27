@@ -15,12 +15,12 @@ use crate::application::commands::notification::{
 use crate::application::commands::{EventDeduper, MessageDeduper, SyncApplyUseCase};
 use crate::domain::CurrentUserIdStore;
 use crate::domain::IMMessage;
-use crate::domain::error::Result;
 use crate::domain::{
     ConversationReader, ConversationWriter, MessageReader, MessageStore, MessageWriter,
     PendingSendReader, PendingSendVo, PendingSendWriter, SyncCursorReader, SyncCursorVo,
     SyncCursorWriter,
 };
+use crate::error::Result;
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 use crate::extension::metrics::MetricsRecorder;
 use crate::infrastructure::persistence::StoreProvider;
@@ -357,7 +357,7 @@ impl MessageReader for MemoryMessageStore {
 impl MessageWriter for MemoryMessageStore {
     async fn save_batch(&self, messages: &[IMMessage]) -> Result<()> {
         if self.fail_saves {
-            return Err(crate::domain::error::FlareError::general_error(
+            return Err(crate::error::CoreSdkError::general_error(
                 "simulated persist failure",
             ));
         }

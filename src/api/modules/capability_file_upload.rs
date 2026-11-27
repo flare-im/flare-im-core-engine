@@ -1,7 +1,7 @@
 //! Private plugin form uploads. Grants stay in memory and never enter the
 //! durable plugin command journal; business ownership remains with the plugin.
 use super::{CapabilityApi, PluginCallFuture};
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use flare_im_plugin_protocol::manifest::{ClientPlatform, UiContributionKind};
 use flare_im_plugin_protocol::ui::{UiFileReference, UiInput, UiRenderContext};
 use serde::{Deserialize, Serialize};
@@ -94,11 +94,11 @@ impl PluginUploads {
     }
 }
 
-fn invalid() -> FlareError {
-    FlareError::localized(ErrorCode::InvalidParameter, "invalid plugin file upload")
+fn invalid() -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::InvalidParameter, "invalid plugin file upload")
 }
-fn unavailable() -> FlareError {
-    FlareError::localized(
+fn unavailable() -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::PermissionDenied,
         "plugin file upload unavailable",
     )

@@ -9,9 +9,9 @@ use flare_proto::common::{
 };
 
 use super::harness::{CONVERSATION, Harness, Req, Setup, proto, row, seqs};
-use crate::domain::error::{ErrorCode, FlareError};
 use crate::domain::{CloseViewRequest, OpenTimelineViewRequest};
 use crate::domain::{SeqRange, SyncCursorVo};
+use crate::error::{CoreSdkError, ErrorCode};
 use crate::events::{MessageEvent, SdkEvent};
 
 async fn cached_gap() -> Harness {
@@ -239,7 +239,7 @@ async fn an_older_gap_failure_keeps_a_materialized_latest_row_in_the_first_snaps
     .await;
     h.server.backfill_pages.lock().unwrap().extend([
         Ok(message_page(17)),
-        Err(FlareError::localized(ErrorCode::NetworkError, "offline")),
+        Err(CoreSdkError::localized(ErrorCode::NetworkError, "offline")),
     ]);
     h.open().await;
     wait_attached(&h).await;

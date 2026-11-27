@@ -3,13 +3,13 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::application::commands::SendMessageCommand;
 use crate::domain::content::message_elem::{AudioInfoElem, Elem, ImageInfoElem, VideoInfoElem};
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::message::model::{IMMessage, MessageLocalState, MessageStatus, SendAck};
 use crate::domain::{
     ConversationIdentityService, ConversationStore, MessageActor, MessageDraftService, MessageStore,
 };
 use crate::domain::{CurrentUserIdStore, ReliableSendQueuePort, UploadedMedia};
 use crate::domain::{UploadPhase, UploadProgress, UploadProgressCallback};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 use crate::extension::middleware::MiddlewareChain;
 use crate::infrastructure::platform::ports::media::{
@@ -61,7 +61,7 @@ impl MessageSendUseCase {
     pub async fn current_user_id(&self) -> Result<String> {
         let uid = self.current_user_id.read().await.clone();
         if uid.is_empty() {
-            return Err(FlareError::localized(ErrorCode::NotConnected, "未连接"));
+            return Err(CoreSdkError::localized(ErrorCode::NotConnected, "未连接"));
         }
         Ok(uid)
     }
@@ -94,7 +94,7 @@ impl MessageSendUseCase {
             }
             loop {
                 let event = events.recv().await.map_err(|_| {
-                    FlareError::localized(ErrorCode::NotConnected, "sdk.message.session_changed")
+                    CoreSdkError::localized(ErrorCode::NotConnected, "sdk.message.session_changed")
                 })?;
                 match event {
                     SdkEvent::Message(MessageEvent::SendFailed {
@@ -118,7 +118,7 @@ impl MessageSendUseCase {
         crate::domain::util::time::timeout(timeout, wait)
             .await
             .map_err(|_| {
-                FlareError::localized(ErrorCode::OperationTimeout, "sdk.message.confirm_timeout")
+                CoreSdkError::localized(ErrorCode::OperationTimeout, "sdk.message.confirm_timeout")
             })?
     }
 
@@ -128,7 +128,7 @@ impl MessageSendUseCase {
     ) -> Result<Option<crate::domain::SendConfirmation>> {
         use crate::domain::SendConfirmation;
         let Some(message) = self.store.get_by_message_key(key).await? else {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "sdk.message.not_found",
             ));
@@ -1135,7 +1135,7 @@ fn decode_data_media_source(
     fallback: MediaMetadata,
 ) -> Result<(Vec<u8>, MediaMetadata)> {
     let Some((header, body)) = locator.split_once(',') else {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "invalid data media source",
         ));
@@ -1169,7 +1169,7 @@ fn decode_data_media_source(
     }
 
     if !base64_encoded {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "data media source must be base64 encoded",
         ));
@@ -1177,7 +1177,7 @@ fn decode_data_media_source(
     let payload = base64::engine::general_purpose::STANDARD
         .decode(body)
         .map_err(|error| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 format!("invalid data media payload: {error}"),
             )
@@ -1260,13 +1260,13 @@ mod tests {
     use tokio::sync::{Mutex, RwLock, oneshot, watch};
 
     use crate::domain::content::{ContentBuilder, Elem, MessageBuilder};
-    use crate::domain::error::{ErrorCode, FlareError, Result};
     use crate::domain::message::model::{IMMessage, MessageStatus, SendAck};
     use crate::domain::{ConversationStore, MessageStore};
     use crate::domain::{CurrentUserIdStore, ReliableSendQueuePort};
     use crate::domain::{
         MediaAccessUrl, MediaCacheEntryVo, MediaResolvedAccess, UploadOptions, UploadedMedia,
     };
+    use crate::error::{CoreSdkError, ErrorCode, Result};
     use crate::events::{EventBus, MessageEvent, SdkEvent};
     use crate::extension::middleware::MiddlewareChain;
     use crate::infrastructure::platform::ports::media::{
@@ -1404,7 +1404,7 @@ mod tests {
                     }
                     Ok(uploaded.clone())
                 }
-                MediaResult::Failed => Err(FlareError::localized(
+                MediaResult::Failed => Err(CoreSdkError::localized(
                     ErrorCode::GeneralError,
                     "controlled upload failed",
                 )),

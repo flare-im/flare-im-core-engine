@@ -81,7 +81,7 @@ impl CapabilityApi {
     pub(super) async fn admitted_composer_actions(
         &self,
         actions: Vec<PluginComposerAction>,
-    ) -> crate::domain::error::Result<Vec<PluginComposerAction>> {
+    ) -> crate::error::Result<Vec<PluginComposerAction>> {
         if actions.iter().all(|a| a.availability.is_none()) {
             return Ok(actions);
         }

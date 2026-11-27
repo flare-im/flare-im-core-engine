@@ -5,7 +5,7 @@ use crate::{
         ResolveNotificationTapRequest,
     },
     api::push_lifecycle::{PushLifecycleStatus, PushTokenInput},
-    domain::error::Result,
+    error::Result,
 };
 impl IMClient {
     /// 远程推送的无界面入口：平台推送包收到推送（APNs、FCM、个推）时调用，150 ms 内答复该怎么展示，

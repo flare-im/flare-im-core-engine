@@ -498,15 +498,15 @@ fn subscriptions_follow_events_subscribe() {
 fn engine_errors_map_to_fixed_codes_without_text() {
     let cases = [
         (
-            FlareError::localized(ErrorCode::PermissionDenied, "internal detail"),
+            CoreSdkError::localized(ErrorCode::PermissionDenied, "internal detail"),
             BridgeErrorCode::PermissionDenied,
         ),
         (
-            FlareError::localized(ErrorCode::ServiceUnavailable, "sdk.plugin.outcome_unknown"),
+            CoreSdkError::localized(ErrorCode::ServiceUnavailable, "sdk.plugin.outcome_unknown"),
             BridgeErrorCode::Unavailable,
         ),
         (
-            FlareError::system("database path /data/x.db failed"),
+            CoreSdkError::system("database path /data/x.db failed"),
             BridgeErrorCode::Internal,
         ),
     ];

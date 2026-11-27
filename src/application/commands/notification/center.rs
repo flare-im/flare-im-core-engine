@@ -38,7 +38,6 @@ use crate::application::commands::sync_request::SyncRequestUseCase;
 use crate::application::queries::names::{NameBook, NameRequest};
 use crate::domain::content::message_elem::Elem;
 use crate::domain::conversation::model::ConversationType;
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::notification::{
     MultiDeviceAlertPolicy, NotificationPresentation, NotificationPreview,
     UpdateUserNotificationSettingsRequest, UserNotificationSettings,
@@ -47,6 +46,7 @@ use crate::domain::util::timeout;
 use crate::domain::util::{delay, now_millis};
 use crate::domain::{Conversation, IMMessage, notify_all, total_unread};
 use crate::domain::{DisplayName, member_nicknames_apply, resolve_person_name};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{
     ConversationEvent, EventBus, EventFilter, MessageEvent, MessageEventType, NotificationEvent,
     SdkEvent, SdkEventKind, SdkEventType, SyncNotify,

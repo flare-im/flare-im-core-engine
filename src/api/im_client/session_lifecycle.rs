@@ -3,15 +3,15 @@ use std::time::Duration;
 
 use flare_core::common::HeartbeatAppState;
 
-use crate::FlareError;
+use crate::CoreSdkError;
 use crate::api::builder::IMClientBuilder;
 use crate::api::connected_apis::ConnectedApis;
 use crate::api::lifecycle::{
     LoginDbKind, merge_sdk_config, resolve_connect_token, resolve_sdk_data_root,
 };
 use crate::domain::SdkState;
-use crate::domain::error::{ErrorCode, Result};
 use crate::domain::util::timeout;
+use crate::error::{ErrorCode, Result};
 use crate::infrastructure::util::{
     CoreTokenConfig, generate_core_token as util_generate_core_token,
 };
@@ -376,7 +376,7 @@ impl IMClient {
 
     async fn prepare_session(&self, user_id: &str, db: LoginDbKind) -> Result<u64> {
         if user_id.is_empty() || user_id.trim() != user_id {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "invalid account id",
             ));
@@ -412,7 +412,7 @@ impl IMClient {
                     resolve_sdk_data_root(snap.1.as_ref().and_then(|cfg| cfg.data_url.as_deref()))?;
                 #[cfg(not(target_arch = "wasm32"))]
                 std::fs::create_dir_all(&path).map_err(|e| {
-                    FlareError::localized(
+                    CoreSdkError::localized(
                         ErrorCode::InvalidParameter,
                         format!("sdk data root create_dir_all failed: {}", e),
                     )
@@ -619,7 +619,7 @@ impl IMClient {
                 return Err(Self::not_connected());
             }
             let Some(engine) = g.engine.as_ref() else {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::NotConnected,
                     "no engine; use builder or login",
                 ));
@@ -633,7 +633,7 @@ impl IMClient {
                 .as_ref()
                 .is_none_or(|runtime| !Arc::ptr_eq(runtime, link.connection()))
             {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::NotConnected,
                     "prepare or log in after initialising Core endpoints",
                 ));

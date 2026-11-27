@@ -8,9 +8,9 @@ use super::media::UploadProgressCallback;
 use crate::application::commands::{MessageMutationUseCase, MessageSendUseCase};
 use crate::application::queries::MessageViewAssembler;
 use crate::domain::content::{BuiltContent, ContentBuilder};
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::message::model::{IMMessage, MarkType, SendAck};
 use crate::domain::{CurrentUserIdStore, MessageSearchQuery};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 #[derive(Clone, Debug)]
 pub struct EditRichDocRequest {
@@ -89,20 +89,20 @@ impl MessageApi {
     ) -> Result<serde_json::Value> {
         self.session_guard.run(async {
             let read_receipts = self.read_receipts.as_ref().ok_or_else(|| {
-                FlareError::localized(
+                CoreSdkError::localized(
                     ErrorCode::OperationNotSupported,
                     "sdk.read_receipt.unavailable",
                 )
             })?;
             let request: crate::application::commands::read_summaries::ReadReceiptMembersRequest =
                 crate::domain::util::json::from_value(request).map_err(|_| {
-                    FlareError::localized(
+                    CoreSdkError::localized(
                         ErrorCode::InvalidParameter,
                         "sdk.read_receipt.invalid_request",
                     )
                 })?;
             let page = read_receipts.members(request).await?;
-            serde_json::to_value(page).map_err(|error| FlareError::system(error.to_string()))
+            serde_json::to_value(page).map_err(|error| CoreSdkError::system(error.to_string()))
         }).await
     }
 
@@ -138,7 +138,7 @@ impl MessageApi {
         expected_user_id: Option<&str>,
     ) -> Result<SendAck> {
         if expected_user_id.is_some_and(|expected| expected.is_empty()) {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::NotConnected,
                 "sdk.message.session_changed",
             ));
@@ -146,7 +146,7 @@ impl MessageApi {
         if let Some(expected) = expected_user_id {
             let actual = self.current_user_id().await?;
             if actual != expected {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::NotConnected,
                     "sdk.message.session_changed",
                 ));
@@ -248,7 +248,7 @@ impl MessageApi {
                     request.plain_text,
                 )
                 .map_err(|e| {
-                    FlareError::localized(
+                    CoreSdkError::localized(
                         ErrorCode::InvalidParameter,
                         format!("sdk.message.rich_doc_v2.invalid: {e}"),
                     )
@@ -530,7 +530,7 @@ impl MessageApi {
             .any(|id| id.trim().is_empty())
             || request.timeout_ms == 0
         {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "incomplete confirmation request",
             ));
@@ -547,7 +547,7 @@ impl MessageApi {
             .iter()
             .any(|id| id.trim().is_empty())
         {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "incomplete message key",
             ));

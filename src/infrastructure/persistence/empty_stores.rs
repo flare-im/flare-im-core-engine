@@ -6,11 +6,11 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use tokio::sync::RwLock;
 
-use crate::domain::error::Result;
 use crate::domain::{Conversation, IMMessage};
 use crate::domain::{
     ConversationReader, ConversationWriter, MessageReader, MessageStore, MessageWriter,
 };
+use crate::error::Result;
 
 pub struct EmptyMessageStore;
 

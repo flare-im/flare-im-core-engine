@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use crate::domain::config::{CoreEndpoints, EndpointUpdate};
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 #[derive(Debug, Clone)]
 pub(crate) struct EndpointSnapshot {
@@ -46,7 +46,7 @@ impl EndpointStore {
         if changed {
             *current = Arc::new(EndpointSnapshot {
                 revision: current.revision.checked_add(1).ok_or_else(|| {
-                    FlareError::localized(
+                    CoreSdkError::localized(
                         ErrorCode::ConfigurationError,
                         "the Core endpoint revision is exhausted",
                     )

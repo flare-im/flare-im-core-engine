@@ -18,7 +18,7 @@ use tonic::metadata::MetadataValue;
 #[cfg(not(target_arch = "wasm32"))]
 use tonic::transport::{Channel, Endpoint};
 
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::extension::capability::CapabilityDispatchResult;
 use crate::infrastructure::transport::http::http_client::HttpRequestContext;
 use crate::infrastructure::transport::http::{HttpApiResponse, HttpClient, unwrap_api_response};
@@ -392,7 +392,7 @@ impl CapabilityApi {
         let request_id = uuid::Uuid::new_v4().to_string();
         let expected_request_id = request_id.clone();
         let http = self.http.as_ref().ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::OperationNotSupported,
                 "sdk.capability.http_unavailable",
             )
@@ -401,7 +401,7 @@ impl CapabilityApi {
             .session_guard
             .run_with_user(|identity| async move {
                 let user = identity.ok_or_else(|| {
-                    FlareError::localized(
+                    CoreSdkError::localized(
                         ErrorCode::NotConnected,
                         "sdk.capability.session_required",
                     )
@@ -409,7 +409,7 @@ impl CapabilityApi {
                 if tenant_id.is_some_and(|tenant| tenant != self.default_tenant_id)
                     || user_id.is_some_and(|expected| expected != user)
                 {
-                    return Err(FlareError::localized(
+                    return Err(CoreSdkError::localized(
                         ErrorCode::InvalidParameter,
                         "sdk.capability.identity_override_denied",
                     ));
@@ -430,7 +430,9 @@ impl CapabilityApi {
             })
             .await?;
         if result.request_id != expected_request_id || result.capability_id != capability_id {
-            return Err(FlareError::system("capability response identity mismatch"));
+            return Err(CoreSdkError::system(
+                "capability response identity mismatch",
+            ));
         }
         Ok(result)
     }
@@ -440,15 +442,15 @@ impl CapabilityApi {
         let mut g = self.channel.lock().await;
         if g.is_none() {
             let ch = Endpoint::from_shared(self.endpoint.clone())
-                .map_err(|e| FlareError::system(format!("capability endpoint: {e}")))?
+                .map_err(|e| CoreSdkError::system(format!("capability endpoint: {e}")))?
                 .connect()
                 .await
-                .map_err(|e| FlareError::system(format!("capability connect: {e}")))?;
+                .map_err(|e| CoreSdkError::system(format!("capability connect: {e}")))?;
             *g = Some(ch);
         }
         g.as_ref()
             .cloned()
-            .ok_or_else(|| FlareError::system("capability channel unavailable"))
+            .ok_or_else(|| CoreSdkError::system("capability channel unavailable"))
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -457,13 +459,13 @@ impl CapabilityApi {
         let user_id = self.current_user_id.read().await.clone();
         if !user_id.trim().is_empty() {
             let v = MetadataValue::try_from(user_id.trim())
-                .map_err(|e| FlareError::system(format!("x-user-id metadata: {e}")))?;
+                .map_err(|e| CoreSdkError::system(format!("x-user-id metadata: {e}")))?;
             req.metadata_mut().insert("x-user-id", v);
         }
         let tenant = crate::domain::util::normalize_tenant_id(self.default_tenant_id.trim());
         if !tenant.is_empty() {
             let v = MetadataValue::try_from(tenant.as_str())
-                .map_err(|e| FlareError::system(format!("x-tenant-id metadata: {e}")))?;
+                .map_err(|e| CoreSdkError::system(format!("x-tenant-id metadata: {e}")))?;
             req.metadata_mut().insert("x-tenant-id", v);
         }
         let trace = uuid::Uuid::new_v4().to_string();
@@ -680,7 +682,7 @@ impl CapabilityApi {
     /// After a failed plugin call: an answer that means the catalog is out of
     /// date invalidates in-flight reads and re-announces that plugin's recent
     /// cards.
-    async fn after_plugin_error(&self, error: &FlareError, plugin_id: &str) {
+    async fn after_plugin_error(&self, error: &CoreSdkError, plugin_id: &str) {
         if crate::extension::capability::plugin_errors::invalidates_catalog(error) {
             self.catalog_flight.invalidate();
             if let Some(driver) = &self.viewer_state {
@@ -908,7 +910,7 @@ impl CapabilityApi {
                     .as_ref()
                     .is_some_and(crate::domain::IMMessage::plugin_card_unbound)
                 {
-                    return Err(FlareError::localized(
+                    return Err(CoreSdkError::localized(
                         ErrorCode::PermissionDenied,
                         "sdk.plugin.card_unbound",
                     ));
@@ -1032,7 +1034,7 @@ impl CapabilityApi {
                     .as_ref()
                     .is_some_and(crate::domain::IMMessage::plugin_card_unbound)
                 {
-                    return Err(FlareError::localized(
+                    return Err(CoreSdkError::localized(
                         ErrorCode::PermissionDenied,
                         "sdk.plugin.card_unbound",
                     ));
@@ -1279,7 +1281,7 @@ impl CapabilityApi {
     ) -> Result<(Value, flare_im_plugin_protocol::ui::UiCatalog)> {
         use crate::extension::capability::plugin_errors::PLUGIN_CATALOG_UNREACHABLE_KEY;
         let unreachable = || {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::ServiceUnavailable,
                 PLUGIN_CATALOG_UNREACHABLE_KEY,
             )
@@ -1314,7 +1316,7 @@ impl CapabilityApi {
         // Evaluated against the device clock from here on: move the server's deadline onto it.
         crate::extension::capability::ui::localize_validity(&mut catalog, &self.server_clock);
         if catalog.plugins.len() > 128 {
-            return Err(FlareError::system("plugin UI catalog limit"));
+            return Err(CoreSdkError::system("plugin UI catalog limit"));
         }
         self.catalog_flight
             .completed(user, generation, catalog.clone());
@@ -1335,7 +1337,7 @@ impl CapabilityApi {
                     tonic::Request::new(flare_grpc_proto::capability::ListCapabilitiesRequest {});
                 api.enrich_metadata(&mut req, epoch).await?;
                 let resp = client.list_capabilities(req).await.map_err(|s| {
-                    FlareError::system(format!("ListCapabilities: {}", s.message()))
+                    CoreSdkError::system(format!("ListCapabilities: {}", s.message()))
                 })?;
                 api.http_request_context.ensure_core_epoch(epoch).await?;
                 let out = resp
@@ -1361,7 +1363,7 @@ impl CapabilityApi {
 
     #[cfg(target_arch = "wasm32")]
     pub async fn list_capabilities(&self) -> Result<Vec<CapabilityDescriptorDto>> {
-        Err(FlareError::localized(
+        Err(CoreSdkError::localized(
             ErrorCode::OperationNotSupported,
             "sdk.capability.wasm_not_supported",
         ))
@@ -1422,13 +1424,13 @@ impl CapabilityApi {
         self.session_guard
             .run_with_user(move |session_user_id| async move {
                 let user = session_user_id
-                    .ok_or_else(|| FlareError::localized(ErrorCode::NotConnected, "未连接"))?;
+                    .ok_or_else(|| CoreSdkError::localized(ErrorCode::NotConnected, "未连接"))?;
                 if tenant_id
                     .as_deref()
                     .is_some_and(|id| id != api.default_tenant_id)
                     || user_id.as_deref().is_some_and(|id| id != user)
                 {
-                    return Err(FlareError::localized(
+                    return Err(CoreSdkError::localized(
                         ErrorCode::InvalidParameter,
                         "sdk.capability.identity_override_denied",
                     ));
@@ -1437,8 +1439,9 @@ impl CapabilityApi {
                 let payload_json = if payload.is_null() {
                     String::new()
                 } else {
-                    serde_json::to_string(&payload)
-                        .map_err(|e| FlareError::system(format!("capability payload json: {e}")))?
+                    serde_json::to_string(&payload).map_err(|e| {
+                        CoreSdkError::system(format!("capability payload json: {e}"))
+                    })?
                 };
                 let ch = api.connect().await?;
                 let mut client = CapabilityServiceClient::new(ch);
@@ -1455,12 +1458,12 @@ impl CapabilityApi {
                 let resp = client
                     .dispatch(req)
                     .await
-                    .map_err(|s| FlareError::system(format!("Dispatch: {}", s.message())))?;
+                    .map_err(|s| CoreSdkError::system(format!("Dispatch: {}", s.message())))?;
                 api.http_request_context.ensure_core_epoch(epoch).await?;
                 let r = resp
                     .into_inner()
                     .result
-                    .ok_or_else(|| FlareError::system("Dispatch: empty result"))?;
+                    .ok_or_else(|| CoreSdkError::system("Dispatch: empty result"))?;
                 let data = if r.result_json.trim().is_empty() {
                     Value::Null
                 } else {
@@ -1529,7 +1532,7 @@ fn card_view(
     state: &crate::extension::capability::ui::CardState,
 ) -> Result<Value> {
     card_view_value(
-        serde_json::to_value(view).map_err(|_| FlareError::system("plugin view encoding"))?,
+        serde_json::to_value(view).map_err(|_| CoreSdkError::system("plugin view encoding"))?,
         state,
     )
 }

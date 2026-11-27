@@ -10,6 +10,6 @@ pub use lifecycle::*;
 pub type CommandError = flare_im_core_sdk::serde_json::Value;
 
 #[inline]
-pub(crate) fn map_sdk_err(e: flare_im_core_sdk::FlareError) -> CommandError {
+pub(crate) fn map_sdk_err(e: flare_im_core_sdk::CoreSdkError) -> CommandError {
     flare_im_core_sdk_bindings_runtime::sdk_error_value(&e, None)
 }

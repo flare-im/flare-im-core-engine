@@ -6,7 +6,7 @@ use sqlx::{Row, SqlitePool};
 use flare_im_core_sdk::storage::{
     PluginConsent, PluginConsentScope, PluginConsentStore, consent_error, valid_consent_key,
 };
-use flare_im_core_sdk::{FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, Result};
 
 #[derive(Clone)]
 pub struct SqlitePluginConsentRepo {
@@ -19,8 +19,8 @@ impl SqlitePluginConsentRepo {
     }
 }
 
-fn storage_error(_: sqlx::Error) -> FlareError {
-    FlareError::system("plugin consent storage failure")
+fn storage_error(_: sqlx::Error) -> CoreSdkError {
+    CoreSdkError::system("plugin consent storage failure")
 }
 
 /// The table, for schema migration v5. Idempotent.

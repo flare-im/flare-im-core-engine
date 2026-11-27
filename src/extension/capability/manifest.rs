@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -215,7 +215,7 @@ impl SdkPluginPermissionManifest {
 }
 
 fn invalid_manifest<T>(plugin_id: &str, reason: &str) -> Result<T> {
-    Err(FlareError::localized(
+    Err(CoreSdkError::localized(
         ErrorCode::ConfigurationError,
         format!("sdk.capability.invalid_plugin_manifest:{plugin_id}:{reason}"),
     ))

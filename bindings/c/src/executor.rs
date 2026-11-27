@@ -109,7 +109,7 @@ pub fn execute_async<T, F, G>(
     to_json: G,
 ) where
     T: Send + 'static,
-    F: std::future::Future<Output = Result<T, flare_im_core_sdk::FlareError>> + Send + 'static,
+    F: std::future::Future<Output = Result<T, flare_im_core_sdk::CoreSdkError>> + Send + 'static,
     G: FnOnce(T) -> Result<String, i32> + Send + 'static,
 {
     ctx.enabled = Some(instance.callbacks_enabled.clone());
@@ -121,11 +121,11 @@ pub fn execute_async<T, F, G>(
         let result = if cancellable {
             tokio::select! {
                 biased;
-                _ = invocation.cancelled() => Err(flare_im_core_sdk::FlareError::localized(
+                _ = invocation.cancelled() => Err(flare_im_core_sdk::CoreSdkError::localized(
                     flare_im_core_sdk::ErrorCode::NotConnected, "SDK instance released; operation cancelled",
                 )),
                 result = tokio::time::timeout(std::time::Duration::from_secs(120), op) => {
-                    result.unwrap_or_else(|_| Err(flare_im_core_sdk::FlareError::localized(
+                    result.unwrap_or_else(|_| Err(flare_im_core_sdk::CoreSdkError::localized(
                         flare_im_core_sdk::ErrorCode::OperationTimeout,
                         "Native operation timed out; remote writes may already have committed",
                     )))
@@ -137,7 +137,7 @@ pub fn execute_async<T, F, G>(
             return;
         }
         let result = if cancellable && generation != instance.client.session_generation_snapshot() {
-            Err(flare_im_core_sdk::FlareError::localized(
+            Err(flare_im_core_sdk::CoreSdkError::localized(
                 flare_im_core_sdk::ErrorCode::NotConnected, "Session changed before operation completed",
             ))
         } else { result };
@@ -174,7 +174,7 @@ pub fn execute_async<T, F, G>(
 /// * `op` - 异步操作,返回 Result<(), SdkError>
 pub fn execute_async_unit<F>(instance: Arc<SdkInstance>, mut ctx: CallbackContext, op: F)
 where
-    F: std::future::Future<Output = Result<(), flare_im_core_sdk::FlareError>> + Send + 'static,
+    F: std::future::Future<Output = Result<(), flare_im_core_sdk::CoreSdkError>> + Send + 'static,
 {
     ctx.enabled = Some(instance.callbacks_enabled.clone());
     let runtime = instance.runtime.clone();
@@ -250,7 +250,7 @@ mod tests {
             instance.clone(),
             "message.search",
             ctx,
-            std::future::pending::<Result<(), flare_im_core_sdk::FlareError>>(),
+            std::future::pending::<Result<(), flare_im_core_sdk::CoreSdkError>>(),
             |_| Ok("{}".into()),
         );
         tokio::task::yield_now().await;
@@ -275,7 +275,7 @@ mod tests {
             instance,
             "message.search",
             ctx,
-            std::future::pending::<Result<(), flare_im_core_sdk::FlareError>>(),
+            std::future::pending::<Result<(), flare_im_core_sdk::CoreSdkError>>(),
             |_| Ok("{}".into()),
         );
         release_instance(handle);

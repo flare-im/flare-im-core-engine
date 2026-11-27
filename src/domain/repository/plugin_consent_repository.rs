@@ -9,7 +9,7 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-use crate::{ErrorCode, FlareError, Result};
+use crate::{CoreSdkError, ErrorCode, Result};
 
 /// Whose consents: the signed-in user of a tenant.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,8 +71,8 @@ pub fn valid_consent_key(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))
 }
 
-pub fn consent_error(reason: &str) -> FlareError {
-    FlareError::localized(
+pub fn consent_error(reason: &str) -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::InvalidParameter,
         format!("sdk.plugin_consent.{reason}"),
     )

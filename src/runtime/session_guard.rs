@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use tokio::sync::RwLock;
 
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::runtime::session::SessionEndWatch;
 
 const SESSION_CANCEL_POLL_MS: u64 = 100;
@@ -82,7 +82,7 @@ impl SessionGuard {
             return Err(self.session_changed_error());
         }
         if user_id.is_empty() {
-            return Err(FlareError::localized(ErrorCode::NotConnected, "未连接"));
+            return Err(CoreSdkError::localized(ErrorCode::NotConnected, "未连接"));
         }
         Ok(Some(user_id))
     }
@@ -109,8 +109,8 @@ impl SessionGuard {
         Ok(())
     }
 
-    pub(crate) fn session_changed_error(&self) -> FlareError {
-        FlareError::localized(
+    pub(crate) fn session_changed_error(&self) -> CoreSdkError {
+        CoreSdkError::localized(
             ErrorCode::NotConnected,
             format!(
                 "{} operation cancelled: session changed",
@@ -179,7 +179,7 @@ mod tests {
         let operation = async move {
             op_started.notify_one();
             op_release.notified().await;
-            Ok::<_, FlareError>("stale")
+            Ok::<_, CoreSdkError>("stale")
         };
 
         let task = tokio::spawn(async move { guard.run(operation).await });

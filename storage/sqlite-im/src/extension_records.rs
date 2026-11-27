@@ -4,13 +4,13 @@ use async_trait::async_trait;
 use flare_im_core_sdk::spi::{
     CheckpointWrite, ExtensionRecord, PartitionState, RecordBackend, RecordScope, RecordWrite,
 };
-use flare_im_core_sdk::{ErrorCode, FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
 use sqlx::SqlitePool;
 
 pub struct SqliteExtensionRecords(SqlitePool);
 
-fn db(error: impl std::fmt::Display) -> FlareError {
-    FlareError::localized(ErrorCode::DatabaseError, error.to_string())
+fn db(error: impl std::fmt::Display) -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::DatabaseError, error.to_string())
 }
 fn partition(scope: &RecordScope) -> Result<String> {
     serde_json::to_string(&[
@@ -82,7 +82,7 @@ impl RecordBackend for SqliteExtensionRecords {
                 .transpose()?;
             if installed.is_some_and(|state| state.schema_version != record.schema_version) {
                 tx.rollback().await.map_err(db)?;
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::InvalidParameter,
                     "extension handle schema is not the installed schema",
                 ));

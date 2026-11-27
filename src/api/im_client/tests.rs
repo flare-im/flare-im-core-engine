@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::{HeartbeatAppState, IMClient, NetworkChangeEvent, SdkConfigOverlay, SdkState};
-use crate::domain::error::ErrorCode;
+use crate::error::ErrorCode;
 use crate::infrastructure::persistence::in_memory_empty_im_provider;
 use crate::infrastructure::transport::http::HttpRequestContext;
 use crate::infrastructure::util::CoreTokenConfig;
@@ -39,7 +39,7 @@ fn generate_core_token_requires_explicit_signing_config() {
 
     assert_eq!(
         err.code(),
-        Some(crate::domain::error::ErrorCode::ConfigurationError)
+        Some(crate::error::ErrorCode::ConfigurationError)
     );
 }
 
@@ -116,7 +116,7 @@ async fn session_active_sync_is_false_for_prepared_but_disconnected_user() {
 #[tokio::test]
 async fn prepare_preserves_network_recovery_reported_during_session_replacement() {
     use crate::api::LoginDbKind;
-    use crate::domain::error::Result;
+    use crate::error::Result;
     use crate::extension::{ExtensionLifecycle, ExtensionLifecycleContext};
     use tokio::sync::Notify;
 

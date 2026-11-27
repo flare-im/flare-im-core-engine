@@ -25,8 +25,8 @@ use crate::application::commands::{SessionSyncRunner, SyncDomain, SyncResponseHa
 use crate::application::queries::ConversationViewAssembler;
 use crate::application::queries::MessageViewAssembler;
 use crate::domain::config::SdkConfig;
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::{CurrentUserIdStore, ReliableSendQueuePort};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::EventBus;
 use crate::extension::capability::{SdkCapabilityPlugin, SdkCapabilityRegistry};
 use crate::extension::encryption::{
@@ -192,7 +192,7 @@ pub struct IMClientBuilder {
     /// 宿主的插件界面资料槽（登录重建时沿用上一个会话的）；没有时新建一个空的。
     plugin_host: Option<Arc<crate::api::modules::PluginHostSlot>>,
     plugin_file_http: Option<HttpClient>,
-    builder_errors: Vec<FlareError>,
+    builder_errors: Vec<CoreSdkError>,
 }
 
 impl IMClientBuilder {
@@ -412,7 +412,7 @@ impl IMClientBuilder {
                 .iter()
                 .any(|installed| overlaps(&installed.namespace, &descriptor.namespace))
             {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::InvalidParameter,
                     format!("overlapping extension namespace: {}", descriptor.namespace),
                 ));
@@ -432,7 +432,7 @@ impl IMClientBuilder {
                 .chain(registry.realtime_handlers.iter().map(|(ns, _)| ns.as_str()))
                 .find(|name| !owned(name));
             if let Some(name) = foreign {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::InvalidParameter,
                     format!(
                         "extension {} registered outside its namespace: {name}",
@@ -446,7 +446,7 @@ impl IMClientBuilder {
                 !crate::extension::records::valid_partition(&p.name, &p.schema)
                     || !names.insert(p.name.as_str())
             }) {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::InvalidParameter,
                     format!(
                         "extension {} declared an invalid or duplicate partition: {}",
@@ -523,7 +523,7 @@ impl IMClientBuilder {
             if codec.content_type().trim().is_empty()
                 || !codecs.insert((codec.namespace(), codec.content_type()))
             {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::InvalidParameter,
                     "duplicate or empty extension codec",
                 ));
@@ -534,7 +534,7 @@ impl IMClientBuilder {
             if migration.version() == 0
                 || !migrations.insert((migration.namespace(), migration.version()))
             {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::InvalidParameter,
                     "duplicate or zero extension migration version",
                 ));
@@ -565,7 +565,7 @@ impl IMClientBuilder {
             }
             None => {
                 let stores = self.stores.ok_or_else(|| {
-                    FlareError::localized(
+                    CoreSdkError::localized(
                         ErrorCode::ConfigurationError,
                         "StoreProvider is required",
                     )

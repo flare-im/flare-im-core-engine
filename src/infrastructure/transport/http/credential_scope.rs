@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 /// The producer's opaque session generation, not an identity inferred from a JWT.
 #[derive(Clone, PartialEq, Eq)]
@@ -74,8 +74,8 @@ fn validate(credentials: &HttpCredentials) -> Result<()> {
     Ok(())
 }
 
-fn scope_changed() -> FlareError {
-    FlareError::localized(
+fn scope_changed() -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::NotConnected,
         "HTTP request cancelled: credential owner changed",
     )

@@ -3,7 +3,7 @@ use prost::Message as ProstMessage;
 use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
 use flare_im_core_sdk::storage::{PendingSendReader, PendingSendVo, PendingSendWriter};
-use flare_im_core_sdk::{ErrorCode, FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
 
 /// 待发队列（SQLite）。
 ///
@@ -25,7 +25,7 @@ fn encode_entry(vo: &PendingSendVo) -> Vec<u8> {
 
 fn decode_entry(data: &[u8], enqueued_at_ms: u64) -> Result<PendingSendVo> {
     let proto = flare_im_core_sdk::model::Message::decode(data).map_err(|e| {
-        FlareError::localized(flare_im_core_sdk::ErrorCode::DatabaseError, e.to_string())
+        CoreSdkError::localized(flare_im_core_sdk::ErrorCode::DatabaseError, e.to_string())
     })?;
     let message = flare_im_core_sdk::model::IMMessage::from(proto);
     Ok(PendingSendVo {
@@ -45,7 +45,7 @@ impl PendingSendReader for SqlitePendingSendRepo {
         .bind(client_msg_id)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         match row {
             Some((data, enqueued_at_ms)) => Ok(Some(decode_entry(&data, enqueued_at_ms as u64)?)),
             None => Ok(None),
@@ -58,7 +58,7 @@ impl PendingSendReader for SqlitePendingSendRepo {
         )
         .fetch_all(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         let mut out = Vec::with_capacity(rows.len());
         for (data, enqueued_at_ms) in rows {
             out.push(decode_entry(&data, enqueued_at_ms as u64)?);
@@ -77,7 +77,7 @@ impl PendingSendReader for SqlitePendingSendRepo {
         )
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(row
             .map(|(data, enqueued_at_ms)| decode_entry(&data, enqueued_at_ms as u64))
             .transpose()?)
@@ -113,7 +113,7 @@ impl PendingSendReader for SqlitePendingSendRepo {
             .build_query_as()
             .fetch_all(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         let mut out = Vec::with_capacity(rows.len());
         for (data, enqueued_at_ms) in rows {
             out.push(decode_entry(&data, enqueued_at_ms as u64)?);
@@ -137,7 +137,7 @@ pub(super) async fn insert_pending<'a>(
         .bind(&data)
         .execute(executor)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
     Ok(())
 }
 
@@ -149,7 +149,7 @@ impl PendingSendWriter for SqlitePendingSendRepo {
 
     async fn pop(&self, client_msg_id: &str) -> Result<Option<PendingSendVo>> {
         let db_err =
-            |e: sqlx::Error| FlareError::localized(ErrorCode::DatabaseError, e.to_string());
+            |e: sqlx::Error| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string());
         let mut tx = self.pool.begin().await.map_err(db_err)?;
         let row: Option<(Vec<u8>, i64)> = sqlx::query_as(
             "DELETE FROM pending_sends WHERE client_msg_id = ? RETURNING data, enqueued_at_ms",

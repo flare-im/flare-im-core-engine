@@ -7,7 +7,7 @@ use flare_im_core_sdk::storage::{
     MAX_PLUGIN_BUNDLE_STORAGE_BYTES, PluginBundleStorage, PluginBundleStorageScope,
     bundle_storage_cost, valid_bundle_storage_key,
 };
-use flare_im_core_sdk::{ErrorCode, FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
@@ -17,16 +17,16 @@ extern "C" {
     fn storage_call(encoded: &str) -> js_sys::Promise;
 }
 
-fn invalid(reason: &str) -> FlareError {
-    FlareError::localized(
+fn invalid(reason: &str) -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::InvalidParameter,
         format!("sdk.plugin_bundle_storage.{reason}"),
     )
 }
 
 /// The engine maps this code to the bridge's `quota_exceeded`.
-fn quota_exceeded() -> FlareError {
-    FlareError::localized(
+fn quota_exceeded() -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::ResourceExhausted,
         "sdk.plugin_bundle_storage.quota_exceeded",
     )
@@ -45,7 +45,7 @@ impl IndexedDbPluginBundleStorage {
         wasm_bindgen_futures::spawn_local(async move {
             let result = wasm_bindgen_futures::JsFuture::from(storage_call(&encoded))
                 .await
-                .map_err(|_| FlareError::system("plugin bundle storage failure"))
+                .map_err(|_| CoreSdkError::system("plugin bundle storage failure"))
                 .and_then(|value| value.as_string().ok_or_else(|| invalid("corrupt_value")))
                 .and_then(|text| {
                     serde_json::from_slice::<Value>(text.as_bytes())
@@ -55,7 +55,7 @@ impl IndexedDbPluginBundleStorage {
         });
         let value = recv
             .await
-            .map_err(|_| FlareError::system("plugin bundle storage task cancelled"))??;
+            .map_err(|_| CoreSdkError::system("plugin bundle storage task cancelled"))??;
         match value.get("error").and_then(Value::as_str) {
             Some("quota_exceeded") => Err(quota_exceeded()),
             Some(reason) => Err(invalid(reason)),

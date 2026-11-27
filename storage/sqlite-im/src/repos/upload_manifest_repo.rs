@@ -5,7 +5,7 @@ use flare_im_core_sdk::storage::{
     MediaUploadManifestVo, MediaUploadPartVo, UploadManifestState, UploadManifestStore,
     UploadSourceKind,
 };
-use flare_im_core_sdk::{ErrorCode, FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
 
 pub struct SqliteUploadManifestRepo {
     pool: SqlitePool,
@@ -39,7 +39,7 @@ fn parse_source_kind(value: &str) -> Result<UploadSourceKind> {
     match value {
         "stable_file" => Ok(UploadSourceKind::StableFile),
         "spool_file" => Ok(UploadSourceKind::SpoolFile),
-        other => Err(FlareError::localized(
+        other => Err(CoreSdkError::localized(
             ErrorCode::DatabaseError,
             format!("unknown upload source kind: {other}"),
         )),
@@ -54,7 +54,7 @@ fn parse_state(value: &str) -> Result<UploadManifestState> {
         "completed" => Ok(UploadManifestState::Completed),
         "failed" => Ok(UploadManifestState::Failed),
         "aborted" => Ok(UploadManifestState::Aborted),
-        other => Err(FlareError::localized(
+        other => Err(CoreSdkError::localized(
             ErrorCode::DatabaseError,
             format!("unknown upload manifest state: {other}"),
         )),
@@ -116,7 +116,7 @@ impl UploadManifestStore for SqliteUploadManifestRepo {
             .bind(local_upload_id)
             .fetch_optional(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         row.map(|row| row_to_manifest(&row)).transpose()
     }
 
@@ -137,7 +137,7 @@ impl UploadManifestStore for SqliteUploadManifestRepo {
         .bind(file_fingerprint)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         row.map(|row| row_to_manifest(&row)).transpose()
     }
 
@@ -182,7 +182,7 @@ impl UploadManifestStore for SqliteUploadManifestRepo {
         .bind(manifest.updated_at_ms)
         .execute(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 
@@ -191,7 +191,7 @@ impl UploadManifestStore for SqliteUploadManifestRepo {
             .bind(local_upload_id)
             .execute(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         self.delete_parts(local_upload_id).await
     }
 
@@ -204,7 +204,7 @@ impl UploadManifestStore for SqliteUploadManifestRepo {
         .bind(local_upload_id)
         .fetch_all(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(rows.into_iter().map(|row| row_to_part(&row)).collect())
     }
 
@@ -217,12 +217,12 @@ impl UploadManifestStore for SqliteUploadManifestRepo {
             .pool
             .begin()
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         sqlx::query("DELETE FROM media_upload_part WHERE local_upload_id = ?")
             .bind(local_upload_id)
             .execute(&mut *tx)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         for part in parts {
             sqlx::query(
                 r#"INSERT OR REPLACE INTO media_upload_part (
@@ -238,11 +238,11 @@ impl UploadManifestStore for SqliteUploadManifestRepo {
             .bind(if part.uploaded { 1_i64 } else { 0_i64 })
             .execute(&mut *tx)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         }
         tx.commit()
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 
@@ -261,7 +261,7 @@ impl UploadManifestStore for SqliteUploadManifestRepo {
         .bind(if part.uploaded { 1_i64 } else { 0_i64 })
         .execute(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 
@@ -270,7 +270,7 @@ impl UploadManifestStore for SqliteUploadManifestRepo {
             .bind(local_upload_id)
             .execute(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 }

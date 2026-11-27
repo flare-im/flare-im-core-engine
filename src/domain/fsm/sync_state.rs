@@ -1,6 +1,6 @@
 //! 同步状态机 — 控制单会话/会话列表同步流程（飞书级 IM 基线：Idle ↔ Syncing ↔ CatchingUp/Error）
 
-use crate::domain::error::{FlareError, Result};
+use crate::error::{CoreSdkError, Result};
 
 /// 同步状态（与 [crate::events] 的 SyncStateChanged 回调一致，供 UI 展示）
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,7 +52,7 @@ impl SyncFsm {
             (S::Error, E::Reset) | (S::Error, E::SyncRequested) => S::Syncing,
             (S::Idle, E::Reset) => S::Idle,
             _ => {
-                return Err(FlareError::system(format!(
+                return Err(CoreSdkError::system(format!(
                     "invalid sync transition: {:?} + {:?}",
                     from, event
                 )));

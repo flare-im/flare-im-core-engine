@@ -35,7 +35,7 @@ use rand::RngCore;
 use sha2::Sha256;
 use x25519_dalek::{PublicKey, StaticSecret};
 
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::extension::{ContentCodec, ExtensionContent};
 
 /// 本 codec 的命名空间与内容类型 —— 收端据此找到对应实现。
@@ -72,10 +72,10 @@ impl X25519AeadCodec {
         let hk = Hkdf::<Sha256>::new(None, shared);
         let mut okm = [0u8; 32];
         hk.expand(HKDF_INFO, &mut okm).map_err(|_| {
-            FlareError::localized(ErrorCode::InternalError, "E2EE HKDF expand failed")
+            CoreSdkError::localized(ErrorCode::InternalError, "E2EE HKDF expand failed")
         })?;
         let key = XChaCha20Poly1305::new_from_slice(&okm).map_err(|_| {
-            FlareError::localized(ErrorCode::InternalError, "E2EE invalid AEAD key length")
+            CoreSdkError::localized(ErrorCode::InternalError, "E2EE invalid AEAD key length")
         })?;
         Ok(Self { key })
     }
@@ -147,8 +147,8 @@ fn take_str(buf: &mut &[u8]) -> Result<String> {
     String::from_utf8(head.to_vec()).map_err(|_| malformed())
 }
 
-fn malformed() -> FlareError {
-    FlareError::localized(ErrorCode::InvalidParameter, "E2EE malformed payload")
+fn malformed() -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::InvalidParameter, "E2EE malformed payload")
 }
 
 impl ContentCodec for X25519AeadCodec {
@@ -174,7 +174,9 @@ impl ContentCodec for X25519AeadCodec {
                     aad: &header,
                 },
             )
-            .map_err(|_| FlareError::localized(ErrorCode::InternalError, "E2EE encrypt failed"))?;
+            .map_err(|_| {
+                CoreSdkError::localized(ErrorCode::InternalError, "E2EE encrypt failed")
+            })?;
 
         // 布局：nonce(24) || header_len(4) || header || ciphertext
         // nonce 与 header 都是明文 —— 前者不是秘密，后者收端必须先读到；
@@ -189,7 +191,7 @@ impl ContentCodec for X25519AeadCodec {
 
     fn decode(&self, payload: &[u8]) -> Result<ExtensionContent> {
         if payload.len() <= NONCE_LEN + 4 {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "E2EE ciphertext too short",
             ));
@@ -212,7 +214,7 @@ impl ContentCodec for X25519AeadCodec {
                 },
             )
             .map_err(|_| {
-                FlareError::localized(
+                CoreSdkError::localized(
                     ErrorCode::InvalidParameter,
                     "E2EE decrypt failed (wrong key or tampered payload)",
                 )

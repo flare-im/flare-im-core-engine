@@ -5,7 +5,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use crate::domain::error::Result;
+use crate::error::Result;
 use crate::events::EventBus;
 use crate::infrastructure::persistence::StoreProvider;
 

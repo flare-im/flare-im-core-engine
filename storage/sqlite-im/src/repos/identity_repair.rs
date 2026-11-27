@@ -1,10 +1,10 @@
 use sqlx::{Row, SqlitePool};
 
 use flare_im_core_sdk::model::conversation::ConversationType;
-use flare_im_core_sdk::{ErrorCode, FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
 
-fn sqlx_err(error: sqlx::Error) -> FlareError {
-    FlareError::localized(ErrorCode::DatabaseError, error.to_string())
+fn sqlx_err(error: sqlx::Error) -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::DatabaseError, error.to_string())
 }
 
 pub(super) async fn repair_single_chat_message_aliases(pool: &SqlitePool) -> Result<u64> {

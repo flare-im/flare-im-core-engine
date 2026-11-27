@@ -26,7 +26,7 @@ use flare_im_plugin_protocol::bridge::{
 };
 use serde_json::{Value, json};
 
-use crate::domain::error::{ErrorCode, FlareError};
+use crate::error::{CoreSdkError, ErrorCode};
 
 /// Live bundle pages: one in front and one suspended (design 8.8); opening a
 /// third ends the oldest.
@@ -244,7 +244,7 @@ pub fn failure(id: Option<String>, code: BridgeErrorCode) -> BridgeEnvelope {
 /// The fixed bridge error of an engine error: the plugin's own rejection code
 /// when it is one (`operation_failed` with `pluginCode`), otherwise a code by
 /// the error's kind. No message text is passed on.
-pub fn bridge_error_of(error: &FlareError) -> BridgeError {
+pub fn bridge_error_of(error: &CoreSdkError) -> BridgeError {
     if let Some(code) = crate::extension::capability::plugin_errors::plugin_rejection_code(error) {
         return BridgeError::operation_failed(Some(code));
     }

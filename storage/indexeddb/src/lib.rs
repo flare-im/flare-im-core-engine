@@ -28,6 +28,6 @@ impl flare_im_core_sdk::storage::AccountStoreOpener for IndexedDbAccountStore {
             let _ = tx.send(build_web_store_provider("flare-im-core-sdk", &tenant, &user).await);
         });
         rx.await
-            .map_err(|_| flare_im_core_sdk::FlareError::system("IndexedDB open cancelled"))?
+            .map_err(|_| flare_im_core_sdk::CoreSdkError::system("IndexedDB open cancelled"))?
     }
 }

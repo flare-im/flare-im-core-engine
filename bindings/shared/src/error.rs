@@ -1,8 +1,8 @@
 use flare_im_core_sdk::serde_json::{Value, json};
-use flare_im_core_sdk::{ErrorCode, FlareError, refused_message_ids, retry_after_ms};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode, refused_message_ids, retry_after_ms};
 
-pub fn binding_invalid_parameter(message: impl Into<String>) -> FlareError {
-    FlareError::localized(ErrorCode::InvalidParameter, message.into())
+pub fn binding_invalid_parameter(message: impl Into<String>) -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::InvalidParameter, message.into())
 }
 
 /// The structured error every binding hands its host next to the human message
@@ -24,9 +24,9 @@ pub fn binding_invalid_parameter(message: impl Into<String>) -> FlareError {
 /// `remoteCode` and `machineReason` only travel with a valid `httpStatus`:
 /// without the status they do not say who answered. `refusedMessageIds` and
 /// `retryAfterMs` need none: an IM gateway's overload has no HTTP status.
-pub fn sdk_error_details(err: &FlareError) -> Value {
+pub fn sdk_error_details(err: &CoreSdkError) -> Value {
     let (code, params) = match err {
-        FlareError::Localized { code, params, .. } => (code.as_str(), params.as_ref()),
+        CoreSdkError::Localized { code, params, .. } => (code.as_str(), params.as_ref()),
         _ => (ErrorCode::InternalError.as_str(), None),
     };
     let mut details = json!({
@@ -71,7 +71,7 @@ fn is_machine_reason(value: &str) -> bool {
 /// [`sdk_error_details`] plus the human `message` and, when known, the binding
 /// `operation`: the rejection value of the Tauri commands and the properties of
 /// the wasm runtime's thrown `Error`.
-pub fn sdk_error_value(err: &FlareError, operation: Option<&str>) -> Value {
+pub fn sdk_error_value(err: &CoreSdkError, operation: Option<&str>) -> Value {
     let mut value = sdk_error_details(err);
     value["message"] = json!(err.to_string());
     if let Some(operation) = operation {
@@ -80,8 +80,8 @@ pub fn sdk_error_value(err: &FlareError, operation: Option<&str>) -> Value {
     value
 }
 
-pub fn binding_operation_not_supported(operation: impl AsRef<str>) -> FlareError {
-    FlareError::localized(
+pub fn binding_operation_not_supported(operation: impl AsRef<str>) -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::OperationNotSupported,
         format!(
             "binding operation is not implemented: {}",
@@ -138,8 +138,8 @@ mod tests {
 
     use super::*;
 
-    fn localized(code: ErrorCode, reason: &str, params: &[(&str, &str)]) -> FlareError {
-        FlareError::Localized {
+    fn localized(code: ErrorCode, reason: &str, params: &[(&str, &str)]) -> CoreSdkError {
+        CoreSdkError::Localized {
             code,
             reason: reason.into(),
             details: None,
@@ -236,7 +236,7 @@ mod tests {
     #[test]
     fn the_messages_an_operation_refused_travel_as_a_typed_list() {
         let refusal = flare_im_core_sdk::refusing_messages(
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "sdk.message.forward.not_forwardable: s-2, s-3",
             ),
@@ -254,7 +254,7 @@ mod tests {
         );
         // It is the SDK's own finding: no HTTP status needed, and one does not drop it.
         let mut answered = refusal.clone();
-        if let FlareError::Localized {
+        if let CoreSdkError::Localized {
             params: Some(params),
             ..
         } = &mut answered
@@ -308,12 +308,14 @@ mod tests {
 
     #[test]
     fn errors_without_a_code_read_as_internal_and_retryability_is_cores() {
-        let system = sdk_error_details(&FlareError::system("boom"));
+        let system = sdk_error_details(&CoreSdkError::system("boom"));
         assert_eq!(system["code"], "INTERNAL_ERROR");
         assert_eq!(system["reason"], "boom");
         assert!(system.get("machineReason").is_none());
-        let timeout =
-            sdk_error_details(&FlareError::localized(ErrorCode::OperationTimeout, "late"));
+        let timeout = sdk_error_details(&CoreSdkError::localized(
+            ErrorCode::OperationTimeout,
+            "late",
+        ));
         assert_eq!(timeout["code"], "OPERATION_TIMEOUT");
         assert_eq!(
             timeout["retryable"],

@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use sqlx::SqlitePool;
 
 use flare_im_core_sdk::storage::{UserProfile, UserReader, UserWriter};
-use flare_im_core_sdk::{ErrorCode, FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
 
 pub struct SqliteUserProfileRepo {
     pool: SqlitePool,
@@ -23,7 +23,7 @@ impl UserReader for SqliteUserProfileRepo {
         .bind(user_id)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(row.map(|(nickname, avatar_url, alias)| UserProfile {
             user_id: user_id.to_string(),
             nickname,
@@ -62,7 +62,7 @@ impl UserReader for SqliteUserProfileRepo {
             let rows = query
                 .fetch_all(&self.pool)
                 .await
-                .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+                .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
             for (user_id, nickname, avatar_url, alias) in rows {
                 out.insert(
                     user_id.clone(),
@@ -86,7 +86,7 @@ impl UserWriter for SqliteUserProfileRepo {
             .pool
             .begin()
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         for p in profiles {
             sqlx::query(
                 r#"INSERT OR REPLACE INTO user_profiles (user_id, nickname, avatar_url, alias)
@@ -98,11 +98,11 @@ impl UserWriter for SqliteUserProfileRepo {
             .bind(&p.alias)
             .execute(&mut *tx)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         }
         tx.commit()
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 }

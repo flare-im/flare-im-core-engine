@@ -7,7 +7,7 @@ use sqlx::SqlitePool;
 
 use flare_im_core_sdk::storage::UserFileDownloadStore;
 use flare_im_core_sdk::storage::now_millis;
-use flare_im_core_sdk::{ErrorCode, FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
 
 const DEFAULT_SUBFOLDER: &str = "flare";
 
@@ -71,7 +71,7 @@ impl UserFileDownloadStore for SqliteUserFileDownloadRepo {
         .bind(k)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(row.map(|r| r.0))
     }
 
@@ -83,14 +83,14 @@ impl UserFileDownloadStore for SqliteUserFileDownloadRepo {
     ) -> Result<()> {
         let k = download_key.trim();
         if k.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "empty download_key",
             ));
         }
         let p = local_path.trim();
         if p.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "empty local_path",
             ));
@@ -110,7 +110,7 @@ impl UserFileDownloadStore for SqliteUserFileDownloadRepo {
         .bind(t)
         .execute(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 
@@ -120,7 +120,7 @@ impl UserFileDownloadStore for SqliteUserFileDownloadRepo {
         )
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(row
             .map(|r| sanitize_subfolder(&r.0))
             .unwrap_or_else(|| DEFAULT_SUBFOLDER.to_string()))
@@ -136,7 +136,7 @@ impl UserFileDownloadStore for SqliteUserFileDownloadRepo {
             .bind(&s)
             .execute(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 
@@ -146,7 +146,7 @@ impl UserFileDownloadStore for SqliteUserFileDownloadRepo {
         )
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(row
             .map(|r| r.0.trim().to_string())
             .filter(|dir| !dir.is_empty()))
@@ -158,7 +158,7 @@ impl UserFileDownloadStore for SqliteUserFileDownloadRepo {
             .bind(value)
             .execute(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 
@@ -175,7 +175,7 @@ impl UserFileDownloadStore for SqliteUserFileDownloadRepo {
             .bind(k)
             .execute(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 }

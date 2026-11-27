@@ -7,8 +7,8 @@ use crate::domain::content::{
     BuiltContent, ContentBuilder, DEFAULT_STICKER_DISPLAY_SIDE, MentionCandidate, TextMention,
     resolve_mentions,
 };
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::message::model::IMMessage;
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use flare_proto::common::{ForwardItem, ForwardMode, ImageInfo};
 use std::collections::HashMap;
 
@@ -91,13 +91,13 @@ impl MessageBuilderService {
     ) -> Result<IMMessage> {
         let quoted_message_id = quoted_message_id.into();
         if quoted_message_id.trim().is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "sdk.message.quote.invalid_quoted_message_id",
             ));
         }
         let Some(quoted_content) = quoted_content else {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "sdk.message.quote.missing_quoted_content",
             ));
@@ -130,7 +130,7 @@ impl MessageBuilderService {
     ) -> Result<IMMessage> {
         let thread_id = thread_id.into();
         if thread_id.trim().is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "sdk.message.thread.invalid_thread_id",
             ));
@@ -166,7 +166,7 @@ impl MessageBuilderService {
         sources: &[IMMessage],
     ) -> Result<IMMessage> {
         if sources.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "sdk.message.forward.empty_sources",
             ));
@@ -176,7 +176,7 @@ impl MessageBuilderService {
         } else if sources.len() == 1 {
             ForwardMode::Single
         } else {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "sdk.message.forward.single_requires_one",
             ));
@@ -249,7 +249,7 @@ impl MessageBuilderService {
         channel_id: Option<&str>,
     ) -> Result<IMMessage> {
         if images.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "sdk.message.image_group.empty_images",
             ));
@@ -503,7 +503,7 @@ impl MessageBuilderService {
             request.plain_text,
         )
         .map_err(|e| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 format!("sdk.message.rich_doc_v2.invalid: {e}"),
             )
@@ -651,7 +651,7 @@ impl MessageBuilderService {
 
 fn forward_item_from_source(source: &IMMessage) -> Result<ForwardItem> {
     let elem = source.content.as_ref().ok_or_else(|| {
-        FlareError::localized(
+        CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "sdk.message.forward.missing_content",
         )

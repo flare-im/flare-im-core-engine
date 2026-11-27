@@ -1078,7 +1078,7 @@ impl crate::application::commands::RemoteMessageLookup for ServedCard {
         seq: u64,
     ) -> crate::application::commands::plugin_state_refetch::BoxFuture<
         'a,
-        crate::domain::error::Result<Option<crate::domain::IMMessage>>,
+        crate::error::Result<Option<crate::domain::IMMessage>>,
     > {
         self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Box::pin(

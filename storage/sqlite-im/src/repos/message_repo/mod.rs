@@ -31,7 +31,7 @@ use flare_im_core_sdk::storage::{
     retention_hides_content, validate_plugin_shared_state, write_message_mark,
     write_plugin_message_state, write_plugin_shared_state,
 };
-use flare_im_core_sdk::{ErrorCode, FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
 use flare_im_plugin_protocol::state::{SharedState, SharedStateOrder};
 use flare_im_plugin_protocol::ui::PluginMessageState;
 use flare_proto::common::{MessageStatus, MessageType};
@@ -100,8 +100,8 @@ fn parse_mention_users(s: Option<&str>) -> Vec<String> {
     serde_json::from_str(s).unwrap_or_default()
 }
 
-fn sqlx_err(e: sqlx::Error) -> FlareError {
-    FlareError::localized(ErrorCode::DatabaseError, e.to_string())
+fn sqlx_err(e: sqlx::Error) -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string())
 }
 
 /// 将分页游标 `before_seq` 绑定为 SQLite INTEGER（`conversation_seq < ?`）。
@@ -268,7 +268,10 @@ async fn merge_orphan_reactions_tx(
         let user: String = row.try_get("user_id").map_err(sqlx_err)?;
         let seq =
             u64::try_from(row.try_get::<i64, _>("event_seq").map_err(sqlx_err)?).map_err(|_| {
-                FlareError::localized(ErrorCode::DatabaseError, "negative reaction event sequence")
+                CoreSdkError::localized(
+                    ErrorCode::DatabaseError,
+                    "negative reaction event sequence",
+                )
             })?;
         let key = format!("lastReactionEventSeq:{user}:{emoji}");
         if (seq > 0 && seq > message_attribute_seq(&message.attributes, &key))
@@ -632,7 +635,7 @@ impl SqliteMessageRepo {
                 .bind(conversation_id)
                 .fetch_optional(&self.pool)
                 .await
-                .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+                .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         let Some((ext, visible_after_seq)) = row else {
             return Ok(0);
         };

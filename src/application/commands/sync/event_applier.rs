@@ -2,8 +2,8 @@ use flare_proto::common::{MessageStatus, event::Payload as DomainEventPayload};
 use prost::Message;
 
 use crate::application::commands::{EventClaim, EventDeduper};
-use crate::domain::error::Result;
 use crate::domain::{EditApplyResult, OperationApplyResult, SyncPolicy, local_cleared_through_seq};
+use crate::error::Result;
 use crate::events::{ConversationEvent, EventBus, ExtensionEvent, MessageEvent, SdkEvent};
 use crate::infrastructure::persistence::StoreProvider;
 
@@ -636,11 +636,11 @@ impl SyncEventApplier {
 mod tests {
     use super::{ReplayMode, SyncEventApplier};
     use crate::application::commands::{EventClaim, EventDeduper};
-    use crate::domain::error::Result;
     use crate::domain::{
         ConversationReader, ConversationWriter, MessageReader, MessageWriter, SyncCursorReader,
         SyncCursorVo, SyncCursorWriter,
     };
+    use crate::error::Result;
     use crate::events::EventBus;
     use crate::infrastructure::persistence::StoreProvider;
     use crate::infrastructure::persistence::{SqliteMessageRepo, sqlite_init_schema};

@@ -2,7 +2,7 @@
 use serde_json::Value;
 
 use super::{CapabilityApi, CapabilityDispatchResult, PluginCallFuture};
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::extension::capability::ui_page;
 use flare_im_plugin_protocol::{
     manifest::UiContributionKind,
@@ -107,7 +107,7 @@ impl CapabilityApi {
                     }
                     Err(reason) if request.degrades() => return inert(reason),
                     Err(_) => {
-                        return Err(FlareError::localized(
+                        return Err(CoreSdkError::localized(
                             ErrorCode::OperationNotSupported,
                             "sdk.plugin.ui_action_unavailable",
                         ));
@@ -130,7 +130,7 @@ impl CapabilityApi {
                     contribution
                         .resolve_page(data, &request.locale, &viewer)
                         .ok_or_else(|| {
-                            FlareError::localized(
+                            CoreSdkError::localized(
                                 ErrorCode::OperationNotSupported,
                                 "sdk.plugin.ui_action_unavailable",
                             )
@@ -214,7 +214,7 @@ impl CapabilityApi {
                         .await?;
                     let object = data
                         .as_object_mut()
-                        .ok_or_else(|| FlareError::system("page source must be an object"))?;
+                        .ok_or_else(|| CoreSdkError::system("page source must be an object"))?;
                     object.insert("journal".into(), journal);
                 }
                 Ok(data)
@@ -256,13 +256,13 @@ impl CapabilityApi {
                     .iter()
                     .find(|a| a.id == request.action_id)
                     .cloned()
-                    .ok_or_else(|| FlareError::system("page action missing"))?;
+                    .ok_or_else(|| CoreSdkError::system("page action missing"))?;
                 let has_password = declaration.schema.inputs.iter().any(|i| {
                     action.form.contains(&i.id)
                         && i.kind == flare_im_plugin_protocol::ui::UiInputKind::Password
                 });
                 if has_password && action.command.is_some() {
-                    return Err(FlareError::system(
+                    return Err(CoreSdkError::system(
                         "password inputs cannot enter durable commands",
                     ));
                 }
@@ -272,7 +272,7 @@ impl CapabilityApi {
                             || d["_session"]["userId"].as_str() != user_id.as_deref()
                     })
                 {
-                    return Err(FlareError::localized(
+                    return Err(CoreSdkError::localized(
                         ErrorCode::NotConnected,
                         "sdk.plugin_command.session_changed",
                     ));
@@ -483,13 +483,13 @@ impl CapabilityApi {
         {
             let next = transition
                 .resolve(&response.data)
-                .map_err(|_| FlareError::system("invalid operation continuation"))?
-                .ok_or_else(|| FlareError::system("continuation unavailable"))?;
+                .map_err(|_| CoreSdkError::system("invalid operation continuation"))?
+                .ok_or_else(|| CoreSdkError::system("continuation unavailable"))?;
             let plugin = transition.plugin_id.as_deref().unwrap_or(&origin.plugin_id);
             let (_, target) = catalog
                 .page(plugin, &transition.page, &context)
                 .map_err(|_| {
-                    FlareError::localized(
+                    CoreSdkError::localized(
                         ErrorCode::OperationNotSupported,
                         "sdk.plugin.ui_action_unavailable",
                     )
@@ -499,13 +499,15 @@ impl CapabilityApi {
                 .actions
                 .iter()
                 .find(|a| a.id == action_id)
-                .ok_or_else(|| FlareError::system("continuation action missing"))?;
+                .ok_or_else(|| CoreSdkError::system("continuation action missing"))?;
             let Some(policy) = follow
                 .command
                 .as_ref()
                 .filter(|p| p.mode == flare_im_plugin_protocol::ui::UiPageCommandMode::Submit)
             else {
-                return Err(FlareError::system("continuation must be a durable submit"));
+                return Err(CoreSdkError::system(
+                    "continuation must be a durable submit",
+                ));
             };
             if !follow.form.is_empty()
                 || follow.confirm.is_some()
@@ -514,7 +516,7 @@ impl CapabilityApi {
                     .as_ref()
                     .is_some_and(|t| t.action_id.is_some())
             {
-                return Err(FlareError::system(
+                return Err(CoreSdkError::system(
                     "continuation cannot collect consent or chain",
                 ));
             }
@@ -532,9 +534,9 @@ impl CapabilityApi {
             // merely because a source plugin named them.
             let view = target
                 .resolve_page(&data, "", viewer)
-                .ok_or_else(|| FlareError::system("continuation page unavailable"))?;
+                .ok_or_else(|| CoreSdkError::system("continuation page unavailable"))?;
             if !view.actions.iter().any(|a| a.id == action_id) {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::OperationNotSupported,
                     "sdk.plugin.ui_action_unavailable",
                 ));
@@ -555,7 +557,7 @@ impl CapabilityApi {
                 &self.plugin_client().native,
             )?
             else {
-                return Err(FlareError::system("invalid continuation action"));
+                return Err(CoreSdkError::system("invalid continuation action"));
             };
             // A declared continuation may carry the stable identity of
             // its accepted source result. Repeated password submissions
@@ -563,7 +565,9 @@ impl CapabilityApi {
             // calls race before either observes a pending journal row.
             if let Some(command) = next["payload"].get("commandId") {
                 if payload.get("commandId").is_some_and(|old| old != command) {
-                    return Err(FlareError::system("continuation command identity changed"));
+                    return Err(CoreSdkError::system(
+                        "continuation command identity changed",
+                    ));
                 }
                 payload["commandId"] = command.clone();
             }

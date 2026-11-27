@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::api::modules::{ConversationApi, MessageApi, UserPresenceDto, ViewApi};
-use crate::domain::error::Result;
+use crate::error::Result;
 
 use super::IMClient;
 

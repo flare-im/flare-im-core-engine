@@ -6,7 +6,7 @@ use flare_im_core_sdk::storage::{
     PluginCommand, PluginCommandRecord, PluginCommandScope, PluginCommandStore,
 };
 use flare_im_core_sdk::storage::{command_error, valid_key};
-use flare_im_core_sdk::{FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, Result};
 
 #[derive(Clone)]
 pub struct SqlitePluginCommandRepo {
@@ -17,8 +17,8 @@ impl SqlitePluginCommandRepo {
         Self { pool }
     }
 }
-fn storage_error(_: sqlx::Error) -> FlareError {
-    FlareError::system("plugin command journal storage failure")
+fn storage_error(_: sqlx::Error) -> CoreSdkError {
+    CoreSdkError::system("plugin command journal storage failure")
 }
 fn decode(row: &sqlx::sqlite::SqliteRow) -> Result<PluginCommandRecord> {
     let command: PluginCommand = serde_json::from_str(&row.get::<String, _>("command_json"))

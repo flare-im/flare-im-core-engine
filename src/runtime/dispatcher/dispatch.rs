@@ -95,7 +95,9 @@ impl Dispatcher {
                 let batch = self
                     .prepare_inbound(&current_user_id, messages)
                     .await
-                    .map_err(|e| flare_core::common::error::FlareError::system(e.to_string()))?;
+                    .map_err(|e| {
+                        flare_core::common::error::TransportError::system(e.to_string())
+                    })?;
                 let durable_for_persist = batch.durable.clone();
                 let inbound = batch.into_notifications();
                 if !inbound.is_empty() {

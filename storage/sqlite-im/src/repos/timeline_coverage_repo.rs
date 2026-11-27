@@ -2,10 +2,10 @@ use async_trait::async_trait;
 use sqlx::SqlitePool;
 
 use flare_im_core_sdk::storage::{SeqRange, TimelineCoverage, TimelineCoverageStore};
-use flare_im_core_sdk::{ErrorCode, FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
 
-fn db_err(error: sqlx::Error) -> FlareError {
-    FlareError::localized(ErrorCode::DatabaseError, error.to_string())
+fn db_err(error: sqlx::Error) -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::DatabaseError, error.to_string())
 }
 
 fn seq_value(seq: u64) -> i64 {

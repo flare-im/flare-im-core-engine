@@ -1,7 +1,7 @@
 //! Business-neutral, explicit page commands over the authenticated journal.
 use super::{CapabilityApi, CapabilityDispatchResult};
 use crate::{
-    ErrorCode, FlareError, Result,
+    CoreSdkError, ErrorCode, Result,
     domain::{PluginCommand, PluginCommandRecord, PluginCommandScope},
 };
 use flare_im_plugin_protocol::{
@@ -35,13 +35,13 @@ impl CapabilityApi {
         pending: Option<PluginCommandRecord>,
     ) -> Result<(CapabilityDispatchResult, Option<UiPageTransition>)> {
         let denied = || {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::PermissionDenied,
                 "sdk.plugin_command.invalid_scope",
             )
         };
         let unknown =
-            || FlareError::localized(ErrorCode::ServiceUnavailable, "sdk.plugin.outcome_unknown");
+            || CoreSdkError::localized(ErrorCode::ServiceUnavailable, "sdk.plugin.outcome_unknown");
         if catalog.tenant_id != scope.tenant_id
             || catalog.valid_until_ms <= chrono::Utc::now().timestamp_millis()
             || !catalog.plugins.iter().any(|p| {
@@ -54,7 +54,7 @@ impl CapabilityApi {
             return Err(denied());
         }
         let record = pending.ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "sdk.plugin_command.command_changed",
             )
@@ -65,7 +65,7 @@ impl CapabilityApi {
         }
         if let Some(response) = record.response {
             let response = crate::domain::util::json::from_value(response)
-                .map_err(|_| FlareError::system("invalid journal response"))?;
+                .map_err(|_| CoreSdkError::system("invalid journal response"))?;
             return Ok((response, record.command.continuation));
         }
         let request = CommandObservationRequest {
@@ -77,7 +77,7 @@ impl CapabilityApi {
             .dispatch_with(
                 operation,
                 serde_json::to_value(request)
-                    .map_err(|_| FlareError::system("observation encoding"))?,
+                    .map_err(|_| CoreSdkError::system("observation encoding"))?,
                 command.conversation_id.as_deref(),
                 Some(&scope.tenant_id),
                 Some(&scope.user_id),
@@ -91,7 +91,7 @@ impl CapabilityApi {
         let observation: CommandObservation<ObservedCommandResult> =
             crate::domain::util::json::from_value(response.data).map_err(|_| unknown())?;
         let digest = flare_im_plugin_protocol::runtime::configuration_digest(&command.payload)
-            .map_err(|_| FlareError::system("plugin command digest"))?;
+            .map_err(|_| CoreSdkError::system("plugin command digest"))?;
         if observation.command_id != command.command_id
             || observation.capability_id != command.capability_id
             || observation.request_digest != digest
@@ -113,7 +113,7 @@ impl CapabilityApi {
             error: None,
         };
         let raw = serde_json::to_value(&observed)
-            .map_err(|_| FlareError::system("page response encoding"))?;
+            .map_err(|_| CoreSdkError::system("page response encoding"))?;
         if !command.accepts_response(&raw) {
             return Err(unknown());
         }
@@ -123,15 +123,15 @@ impl CapabilityApi {
         let saved = self
             .plugin_commands
             .as_deref()
-            .ok_or_else(|| FlareError::system("page command store missing"))?
+            .ok_or_else(|| CoreSdkError::system("page command store missing"))?
             .complete(scope, command, raw)
             .await?;
         let response = crate::domain::util::json::from_value(
             saved
                 .response
-                .ok_or_else(|| FlareError::system("page response missing"))?,
+                .ok_or_else(|| CoreSdkError::system("page response missing"))?,
         )
-        .map_err(|_| FlareError::system("invalid journal response"))?;
+        .map_err(|_| CoreSdkError::system("invalid journal response"))?;
         Ok((response, saved.command.continuation))
     }
 
@@ -143,7 +143,7 @@ impl CapabilityApi {
     ) -> Result<Value> {
         let scope = self.page_command_scope(plugin, slot, viewer)?;
         let store = self.plugin_commands.as_deref().ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::OperationNotSupported,
                 "sdk.plugin_command.durable_store_required",
             )
@@ -162,7 +162,7 @@ impl CapabilityApi {
         viewer: &str,
     ) -> Result<PluginCommandScope> {
         if viewer.is_empty() || !crate::domain::util::is_under_namespace(slot, plugin) {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "sdk.plugin_command.invalid_scope",
             ));
@@ -191,14 +191,14 @@ impl CapabilityApi {
             continuation,
         } = call;
         if !crate::domain::util::is_under_namespace(operation, plugin) {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::PermissionDenied,
                 "sdk.plugin_command.invalid_scope",
             ));
         }
         let scope = self.page_command_scope(plugin, &policy.slot, viewer)?;
         let store = self.plugin_commands.as_deref().ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::OperationNotSupported,
                 "sdk.plugin_command.durable_store_required",
             )
@@ -208,7 +208,7 @@ impl CapabilityApi {
             .as_ref()
             .is_some_and(|record| record.command.message_id.as_deref() != message_id)
         {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::PermissionDenied,
                 "sdk.plugin_command.invalid_scope",
             ));
@@ -221,20 +221,20 @@ impl CapabilityApi {
             }
             UiPageCommandMode::Retry | UiPageCommandMode::Acknowledge => {
                 let r = pending.ok_or_else(|| {
-                    FlareError::localized(
+                    CoreSdkError::localized(
                         ErrorCode::InvalidParameter,
                         "sdk.plugin_command.command_changed",
                     )
                 })?;
                 if policy.mode == UiPageCommandMode::Retry && r.command.capability_id != operation {
-                    return Err(FlareError::localized(
+                    return Err(CoreSdkError::localized(
                         ErrorCode::PermissionDenied,
                         "sdk.plugin_command.invalid_scope",
                     ));
                 }
                 if policy.mode == UiPageCommandMode::Acknowledge {
                     let original = r.response.ok_or_else(|| {
-                        FlareError::system("unknown command cannot be acknowledged")
+                        CoreSdkError::system("unknown command cannot be acknowledged")
                     })?;
                     store.acknowledge(&scope, &r.command.command_id).await?;
                     return Ok((
@@ -270,7 +270,7 @@ impl CapabilityApi {
                     && old.command != command
                 {
                     if old.response.is_none() {
-                        return Err(FlareError::localized(
+                        return Err(CoreSdkError::localized(
                             ErrorCode::InvalidParameter,
                             "sdk.plugin.outcome_unknown",
                         ));
@@ -296,10 +296,10 @@ impl CapabilityApi {
             .pending(&scope)
             .await?
             .filter(|record| record.command == command)
-            .ok_or_else(|| FlareError::system("page command missing"))?;
+            .ok_or_else(|| CoreSdkError::system("page command missing"))?;
         let response = if let Some(v) = existing.response {
             crate::domain::util::json::from_value(v)
-                .map_err(|_| FlareError::system("invalid journal response"))?
+                .map_err(|_| CoreSdkError::system("invalid journal response"))?
         } else {
             let response = match self
                 .dispatch_with(
@@ -328,7 +328,7 @@ impl CapabilityApi {
                         }
                         _ => {
                             tracing::warn!(operation=%command.capability_id,code=?error.code(),"plugin page command remains pending");
-                            return Err(FlareError::localized(
+                            return Err(CoreSdkError::localized(
                                 ErrorCode::ServiceUnavailable,
                                 "sdk.plugin.outcome_unknown",
                             ));
@@ -337,9 +337,9 @@ impl CapabilityApi {
                 }
             };
             let raw = serde_json::to_value(&response)
-                .map_err(|_| FlareError::system("page response encoding"))?;
+                .map_err(|_| CoreSdkError::system("page response encoding"))?;
             if !command.accepts_response(&raw) {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::ServiceUnavailable,
                     "sdk.plugin.outcome_unknown",
                 ));
@@ -348,9 +348,9 @@ impl CapabilityApi {
             crate::domain::util::json::from_value(
                 saved
                     .response
-                    .ok_or_else(|| FlareError::system("page response missing"))?,
+                    .ok_or_else(|| CoreSdkError::system("page response missing"))?,
             )
-            .map_err(|_| FlareError::system("invalid journal response"))?
+            .map_err(|_| CoreSdkError::system("invalid journal response"))?
         };
         Ok((response, command.continuation))
     }

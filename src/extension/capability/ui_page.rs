@@ -8,7 +8,7 @@
 //! resolved against the result of its source, a declared `query`
 //! ([`UiPageSource`]), or against its arguments when it has none. A page
 //! belongs to no message and no entity: its calls carry no `messageId`.
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use flare_im_plugin_protocol::{
     manifest::{ClientPlatform, UiContribution, UiContributionKind},
     ui::{
@@ -22,16 +22,16 @@ use std::collections::BTreeSet;
 
 use super::ui::PreparedAction;
 
-fn invalid() -> FlareError {
-    FlareError::localized(ErrorCode::InvalidParameter, "sdk.plugin.invalid_ui_request")
+fn invalid() -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::InvalidParameter, "sdk.plugin.invalid_ui_request")
 }
-fn unavailable() -> FlareError {
-    FlareError::localized(
+fn unavailable() -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::OperationNotSupported,
         "sdk.plugin.ui_action_unavailable",
     )
 }
-fn admission_unavailable(stage: &'static str, reason: &'static str) -> FlareError {
+fn admission_unavailable(stage: &'static str, reason: &'static str) -> CoreSdkError {
     tracing::warn!(target: "flare_sdk.plugin", stage, reason, "plugin_ui_admission");
     // Native debug hosts may have no tracing subscriber. These two values are
     // local allowlisted tags, never a protocol error's arbitrary contents.
@@ -39,7 +39,7 @@ fn admission_unavailable(stage: &'static str, reason: &'static str) -> FlareErro
     eprintln!("plugin_ui_admission stage={stage} reason={reason}");
     unavailable()
 }
-pub(crate) fn page_admission_unavailable(reason: UiUnavailableReason) -> FlareError {
+pub(crate) fn page_admission_unavailable(reason: UiUnavailableReason) -> CoreSdkError {
     let reason = match reason {
         UiUnavailableReason::Disabled => "disabled",
         UiUnavailableReason::NotInstalled => "not_installed",
@@ -314,8 +314,8 @@ pub(crate) fn page_navigation(mut result: Value, conversation: Option<&str>) -> 
 
 /// Why a page whose source call failed with `error` is inert, when the
 /// failure means the plugin is not available to the viewer any more.
-pub(crate) fn inert_reason(error: &FlareError) -> Option<UiUnavailableReason> {
-    let FlareError::Localized { reason, .. } = error else {
+pub(crate) fn inert_reason(error: &CoreSdkError) -> Option<UiUnavailableReason> {
+    let CoreSdkError::Localized { reason, .. } = error else {
         return None;
     };
     Some(match reason.as_str() {

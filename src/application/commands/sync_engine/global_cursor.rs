@@ -4,7 +4,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::domain::SyncCursorStore;
-use crate::domain::error::{FlareError, Result};
+use crate::error::{CoreSdkError, Result};
 
 use super::{DomainCursor, DomainId};
 
@@ -77,14 +77,14 @@ impl DeviceGlobalSyncPointStore {
         crate::domain::util::json::from_str(&raw)
             .map(Some)
             .map_err(|error| {
-                FlareError::general_error(format!("invalid global sync point: {error}"))
+                CoreSdkError::general_error(format!("invalid global sync point: {error}"))
             })
     }
 
     pub async fn save(&self, point: &DeviceGlobalSyncPoint) -> Result<()> {
         let key = DeviceGlobalSyncPoint::key_for_user(&point.user_id);
         let raw = serde_json::to_string(point).map_err(|error| {
-            FlareError::general_error(format!("encode global sync point: {error}"))
+            CoreSdkError::general_error(format!("encode global sync point: {error}"))
         })?;
         self.cursors.save_raw(&key, &raw).await
     }

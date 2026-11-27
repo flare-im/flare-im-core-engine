@@ -32,7 +32,6 @@ use crate::application::commands::{
 use crate::application::queries::{ConversationViewAssembler, MessageViewAssembler};
 use crate::domain::CurrentUserIdStore;
 use crate::domain::conversation::model::ConversationType;
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::message::model::ReactionEntry;
 use crate::domain::{
     Conversation, ConversationParticipant, IMMessage, LoadNewerTimelineViewRequest,
@@ -41,6 +40,7 @@ use crate::domain::{
     ViewUpdate, ViewUpdateKind,
 };
 use crate::domain::{MessageReader, MessageStore, MessageWriter, SeqRange};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{
     EventBus, EventReceiver, MessageEvent, NameChange, SdkEvent, SyncNotify, SyncPhase,
 };
@@ -151,7 +151,7 @@ impl ScriptedServer {
 
     fn check_online(&self) -> Result<()> {
         if self.offline.load(Ordering::SeqCst) {
-            return Err(FlareError::localized(ErrorCode::NetworkError, "offline"));
+            return Err(CoreSdkError::localized(ErrorCode::NetworkError, "offline"));
         }
         Ok(())
     }

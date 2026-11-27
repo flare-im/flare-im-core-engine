@@ -1,4 +1,4 @@
-use crate::domain::error::{FlareError, Result};
+use crate::error::{CoreSdkError, Result};
 use crate::infrastructure::protocol::DownlinkPayload;
 use flare_core::common::protocol::flare::core::commands::payload_command::Type as PayloadType;
 use flare_proto::common::data_packet::Payload as DataPacketPayload;
@@ -58,7 +58,7 @@ impl Codec for ProtobufCodec {
         if let Ok(resp) = SyncRes::decode(payload) {
             return Ok(DownlinkPayload::SyncResp(resp));
         }
-        Err(FlareError::deserialization_error(
+        Err(CoreSdkError::deserialization_error(
             "payload is not MessagePush, Event, EventEnvelope, DataPacket, CustomData, or SyncRes"
                 .to_string(),
         ))
@@ -75,7 +75,7 @@ impl Codec for ProtobufCodec {
         if payload_type == PayloadType::Data as i32 {
             return decode_data_payload(payload);
         }
-        Err(FlareError::deserialization_error(format!(
+        Err(CoreSdkError::deserialization_error(format!(
             "unsupported payload type {payload_type}"
         )))
     }
@@ -83,7 +83,7 @@ impl Codec for ProtobufCodec {
 
 fn ensure_payload_budget(payload: &[u8]) -> Result<()> {
     if payload.len() > MAX_DOWNLINK_PAYLOAD_BYTES {
-        return Err(FlareError::deserialization_error(format!(
+        return Err(CoreSdkError::deserialization_error(format!(
             "downlink payload exceeds {MAX_DOWNLINK_PAYLOAD_BYTES} bytes"
         )));
     }
@@ -101,7 +101,7 @@ fn decode_message_payload(payload: &[u8]) -> Result<DownlinkPayload> {
     {
         return Ok(DownlinkPayload::EventEnvelope(env));
     }
-    Err(FlareError::deserialization_error(
+    Err(CoreSdkError::deserialization_error(
         "payload type Message is not MessagePush or EventEnvelope".to_string(),
     ))
 }
@@ -117,7 +117,7 @@ fn decode_event_payload(payload: &[u8]) -> Result<DownlinkPayload> {
     {
         return Ok(DownlinkPayload::Event(ev));
     }
-    Err(FlareError::deserialization_error(
+    Err(CoreSdkError::deserialization_error(
         "payload type Event is not EventEnvelope or Event".to_string(),
     ))
 }
@@ -149,7 +149,7 @@ fn decode_data_payload(payload: &[u8]) -> Result<DownlinkPayload> {
     if let Ok(resp) = SyncRes::decode(payload) {
         return Ok(DownlinkPayload::SyncResp(resp));
     }
-    Err(FlareError::deserialization_error(
+    Err(CoreSdkError::deserialization_error(
         "payload type Data is not DataPacket, CustomData, or SyncRes".to_string(),
     ))
 }

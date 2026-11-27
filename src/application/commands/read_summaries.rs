@@ -24,10 +24,10 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::domain::CurrentUserIdStore;
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::message::model::{ConversationType, MessageStatus};
 use crate::domain::util::{delay, now_millis};
 use crate::domain::{IMMessage, MessageReadSummary};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 use crate::infrastructure::util::spawn_background;
 
@@ -239,9 +239,9 @@ fn wants_summary(message: &IMMessage, user: &str) -> bool {
         && message.status != MessageStatus::Deleted as i32
 }
 
-fn http_status(error: &FlareError) -> Option<u16> {
+fn http_status(error: &CoreSdkError) -> Option<u16> {
     match error {
-        FlareError::Localized {
+        CoreSdkError::Localized {
             params: Some(params),
             ..
         } => params.get("httpStatus").and_then(|s| s.parse().ok()),
@@ -249,7 +249,7 @@ fn http_status(error: &FlareError) -> Option<u16> {
     }
 }
 /// 暂时性失败：传输失败（无 HTTP 状态）、限流、5xx。
-fn is_transient(error: &FlareError) -> bool {
+fn is_transient(error: &CoreSdkError) -> bool {
     match http_status(error) {
         Some(status) => status == 429 || status >= 500,
         None => !matches!(
@@ -384,7 +384,7 @@ impl ReadSummaryService {
             pass
         };
         let mut changed: Vec<String> = Vec::new();
-        let mut outcome: std::result::Result<(), FlareError> = Ok(());
+        let mut outcome: std::result::Result<(), CoreSdkError> = Ok(());
         let mut unavailable = false;
         for batch in pass.chunks(MAX_SUMMARY_BATCH) {
             let ids: Vec<String> = batch.iter().map(|(id, _)| id.clone()).collect();
@@ -560,7 +560,7 @@ impl ReadSummaryService {
     ) -> Result<ReadReceiptMembersPage> {
         let user = self.current_user.read().await.trim().to_owned();
         if user.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::NotConnected,
                 "sdk.read_receipt.session_required",
             ));
@@ -577,7 +577,7 @@ impl ReadSummaryService {
                 .as_deref()
                 .is_some_and(|c| c.len() > 512 || c.chars().any(char::is_control))
         {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "sdk.read_receipt.invalid_request",
             ));
@@ -630,7 +630,7 @@ mod tests {
         calls: Mutex<Vec<(String, Vec<String>)>>,
         available: std::sync::atomic::AtomicBool,
         unread: AtomicUsize,
-        fail_with: Mutex<Option<FlareError>>,
+        fail_with: Mutex<Option<CoreSdkError>>,
     }
     #[async_trait]
     impl ReadReceiptTransport for FakeTransport {
@@ -840,7 +840,7 @@ mod tests {
     async fn transient_failures_back_off_and_refusals_skip_the_conversation() {
         let transport = Arc::new(FakeTransport::default());
         transport.available.store(true, Ordering::SeqCst);
-        *transport.fail_with.lock().unwrap() = Some(FlareError::localized(
+        *transport.fail_with.lock().unwrap() = Some(CoreSdkError::localized(
             ErrorCode::ServiceUnavailable,
             "unavailable",
         ));
@@ -858,7 +858,7 @@ mod tests {
         }
         let mut params = HashMap::new();
         params.insert("httpStatus".to_string(), "403".to_string());
-        let refused = FlareError::Localized {
+        let refused = CoreSdkError::Localized {
             code: ErrorCode::PermissionDenied,
             reason: "denied".into(),
             details: None,
@@ -866,7 +866,7 @@ mod tests {
             timestamp: chrono::Utc::now(),
         };
         assert!(!is_transient(&refused));
-        assert!(is_transient(&FlareError::localized(
+        assert!(is_transient(&CoreSdkError::localized(
             ErrorCode::ServiceUnavailable,
             "x"
         )));

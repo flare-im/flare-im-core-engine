@@ -1,8 +1,8 @@
 use crate::domain::Conversation;
 use crate::domain::conversation::id as conversation_id;
 use crate::domain::conversation::model::ConversationType;
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::message::model::IMMessage;
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 pub struct ConversationIdentityService;
 
@@ -56,13 +56,13 @@ impl ConversationIdentityService {
         let current_user_id = current_user_id.trim();
         let source_id = source_id.trim();
         if requires_current_user(conversation_type) && current_user_id.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "当前用户不能为空",
             ));
         }
         if requires_source_id(conversation_type) && source_id.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "会话来源不能为空",
             ));
@@ -90,20 +90,20 @@ impl ConversationIdentityService {
                 conversation_id::generate_broadcast_conversation_id(source_id)
             }
             _ => {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::InvalidParameter,
                     "不支持的会话类型",
                 ));
             }
         };
         if conversation_id.trim().is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "生成的 conversationId 为空",
             ));
         }
         if let Err(error) = conversation_id::validate_conversation_id(&conversation_id) {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 format!("生成的 conversationId 非法: {error}"),
             ));

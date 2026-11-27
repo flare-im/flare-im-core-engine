@@ -20,7 +20,7 @@ pub use media_dto::{
     PresignedUploadPartHttp, UploadFileHttpResponse, UploadFileMetadataHttp, UploadedPartInfoHttp,
 };
 
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 /// Header carrying the idempotency key for a write request.
 pub const IDEMPOTENCY_KEY_HEADER: &str = "Idempotency-Key";
@@ -41,8 +41,12 @@ pub(crate) const HTTP_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration
 /// 与原生一致归为系统错误、不带 `NetworkUnreachable`：超时分不清服务端是否已经处理，调用方
 /// 不能把它当成「肯定没发出去」去重发一次性请求（刷新令牌重放会吊销该用户全部会话）。
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-pub(crate) fn request_timed_out(method: &str, url: &str, after: std::time::Duration) -> FlareError {
-    FlareError::system(format!(
+pub(crate) fn request_timed_out(
+    method: &str,
+    url: &str,
+    after: std::time::Duration,
+) -> CoreSdkError {
+    CoreSdkError::system(format!(
         "http request failed: {method} {url}: timed out after {after:?}"
     ))
 }
@@ -67,7 +71,7 @@ impl<T> HttpApiResponse<T> {
 ///
 /// 机器元数据仅包含状态码、远端数字码和有界的 reason 标识，不携带响应正文、
 /// message 或 HTTP headers。跨语言调用方不能凭“发生了异常”推断权限拒绝。
-pub fn http_error_from_response_status(status: u16, body: &str) -> FlareError {
+pub fn http_error_from_response_status(status: u16, body: &str) -> CoreSdkError {
     let parsed =
         crate::domain::util::json::from_str::<HttpApiResponse<serde_json::Value>>(body).ok();
     let mut metadata = std::collections::HashMap::new();
@@ -88,12 +92,12 @@ pub fn http_error_from_response_status(status: u16, body: &str) -> FlareError {
     } else {
         String::new()
     };
-    let mut error = FlareError::general_error(if detail.is_empty() {
+    let mut error = CoreSdkError::general_error(if detail.is_empty() {
         format!("http status not success: {status}")
     } else {
         format!("http status not success: {status} ({detail})")
     });
-    if let FlareError::Localized { params, .. } = &mut error {
+    if let CoreSdkError::Localized { params, .. } = &mut error {
         *params = Some(metadata);
     }
     error
@@ -108,10 +112,10 @@ fn is_machine_reason(reason: &str) -> bool {
             .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
 }
 
-/// 解析标准 HttpApiResponse：非 0 code 返回 FlareError，成功返回 data。
+/// 解析标准 HttpApiResponse：非 0 code 返回 CoreSdkError，成功返回 data。
 pub fn unwrap_api_response<T>(body: HttpApiResponse<T>, action: &str) -> Result<T> {
     if !body.is_success() {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::GeneralError,
             format!(
                 "{action} failed: {} {}",
@@ -123,7 +127,7 @@ pub fn unwrap_api_response<T>(body: HttpApiResponse<T>, action: &str) -> Result<
         ));
     }
     body.data
-        .ok_or_else(|| FlareError::general_error(format!("{action} response missing data")))
+        .ok_or_else(|| CoreSdkError::general_error(format!("{action} response missing data")))
 }
 
 /// 解析“成功但业务对象可以不存在”的标准响应。
@@ -135,7 +139,7 @@ pub fn unwrap_optional_api_response<T>(
     action: &str,
 ) -> Result<Option<T>> {
     if !body.is_success() {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::GeneralError,
             format!(
                 "{action} failed: {} {}",
@@ -154,7 +158,7 @@ pub fn unwrap_optional_api_response<T>(
 /// Gateway 对 `()` 成功响应通常序列化为 `"data": null`，不能走 [`unwrap_api_response`]。
 pub fn unwrap_void_api_response(body: HttpApiResponse<()>, action: &str) -> Result<()> {
     if !body.is_success() {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::GeneralError,
             format!(
                 "{action} failed: {} {}",
@@ -171,7 +175,7 @@ pub fn unwrap_void_api_response(body: HttpApiResponse<()>, action: &str) -> Resu
 #[cfg(test)]
 mod tests {
     use super::{HttpApiResponse, http_error_from_response_status, unwrap_optional_api_response};
-    use crate::domain::error::ErrorCode;
+    use crate::error::ErrorCode;
 
     #[test]
     fn http_error_preserves_typed_status_code_and_machine_reason() {
@@ -255,7 +259,7 @@ mod tests {
     async fn wasm_request_timeout_maps_like_a_native_timeout() {
         use super::http_client::send_failure;
         use super::{HTTP_REQUEST_TIMEOUT, request_timed_out};
-        use crate::domain::error::FlareError;
+        use crate::error::CoreSdkError;
 
         let silent = std::net::TcpListener::bind("127.0.0.1:0").expect("bind silent listener");
         let url = format!("http://{}/api/v1/ping", silent.local_addr().unwrap());
@@ -270,8 +274,8 @@ mod tests {
 
         let wasm = request_timed_out("GET", &url, HTTP_REQUEST_TIMEOUT);
 
-        assert!(matches!(native, FlareError::System(_)), "{native:?}");
-        assert!(matches!(wasm, FlareError::System(_)), "{wasm:?}");
+        assert!(matches!(native, CoreSdkError::System(_)), "{native:?}");
+        assert!(matches!(wasm, CoreSdkError::System(_)), "{wasm:?}");
         assert_eq!(wasm.code(), native.code());
         assert_ne!(wasm.code(), Some(ErrorCode::NetworkUnreachable));
         assert!(wasm.reason().contains("timed out"), "{}", wasm.reason());

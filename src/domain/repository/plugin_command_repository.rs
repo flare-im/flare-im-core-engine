@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{ErrorCode, FlareError, Result};
+use crate::{CoreSdkError, ErrorCode, Result};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -100,8 +100,8 @@ pub fn valid_key(s: &str) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))
 }
-pub fn command_error(reason: &str) -> FlareError {
-    FlareError::localized(
+pub fn command_error(reason: &str) -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::InvalidParameter,
         format!("sdk.plugin_command.{reason}"),
     )

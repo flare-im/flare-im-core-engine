@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use crate::domain::error::Result;
 use crate::domain::{ConversationIdentityService, ConversationStore, MessageStore};
+use crate::error::Result;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct LocalIdentityRepairReport {

@@ -14,7 +14,7 @@ pub async fn run_storage(
     scope: &PluginBundleStorageScope,
     request: &BridgeRequest,
 ) -> Result<Value, BridgeErrorCode> {
-    let failed = |error: crate::FlareError| super::broker::bridge_error_of(&error).code;
+    let failed = |error: crate::CoreSdkError| super::broker::bridge_error_of(&error).code;
     match request {
         BridgeRequest::StorageGet(params) => {
             let value = store.get(scope, &params.key).await.map_err(failed)?;

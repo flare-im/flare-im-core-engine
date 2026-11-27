@@ -1,5 +1,5 @@
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::message::model::IMMessage;
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 #[derive(Debug, Clone)]
 pub struct MessageActor {
@@ -9,7 +9,7 @@ pub struct MessageActor {
 impl MessageActor {
     pub fn require(user_id: String) -> Result<Self> {
         if user_id.trim().is_empty() {
-            return Err(FlareError::localized(ErrorCode::NotConnected, "未连接"));
+            return Err(CoreSdkError::localized(ErrorCode::NotConnected, "未连接"));
         }
         Ok(Self { user_id })
     }

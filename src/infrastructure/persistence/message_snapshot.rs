@@ -1,5 +1,5 @@
 use crate::domain::{IMMessage, PendingSendVo};
-use crate::{ErrorCode, FlareError, Result};
+use crate::{CoreSdkError, ErrorCode, Result};
 use flare_proto::common::{MessageRetentionPolicy, MessageRetentionState};
 use prost::Message;
 use serde::{Deserialize, Serialize};
@@ -36,7 +36,7 @@ impl From<IMMessage> for StoredMessage {
 }
 
 impl TryFrom<StoredMessage> for IMMessage {
-    type Error = FlareError;
+    type Error = CoreSdkError;
     fn try_from(stored: StoredMessage) -> Result<Self> {
         let mut message = stored.message;
         message.encoded_content = stored.encoded_content;
@@ -44,12 +44,16 @@ impl TryFrom<StoredMessage> for IMMessage {
             .retention_policy
             .map(|bytes| MessageRetentionPolicy::decode(bytes.as_slice()))
             .transpose()
-            .map_err(|error| FlareError::localized(ErrorCode::DatabaseError, error.to_string()))?;
+            .map_err(|error| {
+                CoreSdkError::localized(ErrorCode::DatabaseError, error.to_string())
+            })?;
         message.retention_state = stored
             .retention_state
             .map(|bytes| MessageRetentionState::decode(bytes.as_slice()))
             .transpose()
-            .map_err(|error| FlareError::localized(ErrorCode::DatabaseError, error.to_string()))?;
+            .map_err(|error| {
+                CoreSdkError::localized(ErrorCode::DatabaseError, error.to_string())
+            })?;
         message.materialize_encoded_content_from_elem();
         Ok(message)
     }
@@ -75,7 +79,7 @@ impl From<PendingSendVo> for StoredPendingSend {
 }
 
 impl TryFrom<StoredPendingSend> for PendingSendVo {
-    type Error = FlareError;
+    type Error = CoreSdkError;
     fn try_from(entry: StoredPendingSend) -> Result<Self> {
         Ok(Self {
             client_msg_id: entry.client_msg_id,

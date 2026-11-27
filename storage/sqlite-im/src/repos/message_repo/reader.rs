@@ -10,7 +10,7 @@ impl MessageReader for SqliteMessageRepo {
         .bind(message_id)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         row.map(|r| self.row_to_immessage(&r)).transpose()
     }
 
@@ -35,7 +35,7 @@ impl MessageReader for SqliteMessageRepo {
             let rows = query
                 .fetch_all(&self.pool)
                 .await
-                .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+                .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
             for row in &rows {
                 let message = self.row_to_immessage(row)?;
                 if seen.insert(message.server_id.clone()) {
@@ -60,7 +60,7 @@ impl MessageReader for SqliteMessageRepo {
             .bind(&key.client_msg_id)
             .fetch_all(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         match rows.as_slice() {
             [row] => self.row_to_immessage(row).map(Some),
             _ => Ok(None),
@@ -97,7 +97,7 @@ impl MessageReader for SqliteMessageRepo {
             let rows = query
                 .fetch_all(&self.pool)
                 .await
-                .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+                .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
             for row in &rows {
                 let message = self.row_to_immessage(row)?;
                 if seen.insert(message.client_msg_id.clone()) {
@@ -185,7 +185,7 @@ impl MessageReader for SqliteMessageRepo {
             }
             q.bind(i64::from(limit)).fetch_all(&self.pool).await
         }
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
             out.push(self.row_to_immessage(&row)?);
@@ -221,7 +221,7 @@ impl MessageReader for SqliteMessageRepo {
             .bind(i64::from(limit))
             .fetch_all(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
             out.push(self.row_to_immessage(&row)?);
@@ -237,7 +237,7 @@ impl MessageReader for SqliteMessageRepo {
         .bind(conversation_id)
         .fetch_one(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(row
             .and_then(|seq| u64::try_from(seq).ok())
             .filter(|seq| *seq > 0))
@@ -330,7 +330,7 @@ impl MessageReader for SqliteMessageRepo {
             .build()
             .fetch_all(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
             out.push(self.row_to_immessage(&row)?);

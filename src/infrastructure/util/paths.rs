@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use sha2::{Digest, Sha256};
 
-use crate::FlareError;
-use crate::domain::error::{ErrorCode, Result};
+use crate::CoreSdkError;
+use crate::error::{ErrorCode, Result};
 
 /// 将 `user_id` 转为可安全用作目录名的片段。
 pub fn sanitize_user_id_for_dir(user_id: &str) -> String {
@@ -63,7 +63,7 @@ fn default_system_data_dir() -> PathBuf {
 pub fn parse_data_url_to_path(data_url: &str) -> Result<PathBuf> {
     let t = data_url.trim();
     if t.is_empty() {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "data_url is empty",
         ));

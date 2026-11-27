@@ -4,7 +4,7 @@ use super::CapabilityDispatchResult;
 use super::capability::{CapabilityApi, PluginCallFuture};
 use crate::domain::{PluginCommand, PluginCommandScope};
 use crate::extension::capability::plugin_errors::plugin_rejection_code;
-use crate::{ErrorCode, FlareError, Result};
+use crate::{CoreSdkError, ErrorCode, Result};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -33,7 +33,7 @@ struct Submit {
 }
 fn parse<T: serde::de::DeserializeOwned>(v: Value) -> Result<T> {
     crate::domain::util::json::from_value(v).map_err(|_| {
-        FlareError::localized(
+        CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "sdk.plugin_command.invalid_request",
         )
@@ -48,7 +48,7 @@ impl CapabilityApi {
         user_id: Option<String>,
     ) -> Result<PluginCommandScope> {
         let user_id = user_id.ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::NotConnected,
                 "sdk.plugin_command.session_required",
             )
@@ -56,7 +56,7 @@ impl CapabilityApi {
         if expected_tenant_id.is_some_and(|t| t != self.default_tenant_id)
             || expected_user_id.is_some_and(|expected| expected != user_id)
         {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::NotConnected,
                 "sdk.plugin_command.session_changed",
             ));
@@ -71,7 +71,7 @@ impl CapabilityApi {
     }
     fn command_store(&self) -> Result<&dyn crate::domain::PluginCommandStore> {
         self.plugin_commands.as_deref().ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::OperationNotSupported,
                 "sdk.plugin_command.durable_store_required",
             )
@@ -86,7 +86,7 @@ impl CapabilityApi {
     async fn prepare_plugin_command_now(&self, request: Value) -> Result<Value> {
         let request: Prepare = parse(request)?;
         if request.command.message_id.is_some() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "sdk.plugin_command.invalid_command",
             ));
@@ -104,7 +104,7 @@ impl CapabilityApi {
                     .prepare(&scope, &request.command)
                     .await?;
                 serde_json::to_value(record)
-                    .map_err(|_| FlareError::system("plugin command encoding"))
+                    .map_err(|_| CoreSdkError::system("plugin command encoding"))
             })
             .await
     }
@@ -158,7 +158,7 @@ impl CapabilityApi {
                     .await?
                     .filter(|r| r.command.command_id == request.command_id)
                     .ok_or_else(|| {
-                        FlareError::localized(
+                        CoreSdkError::localized(
                             ErrorCode::InvalidParameter,
                             "sdk.plugin_command.command_changed",
                         )
@@ -171,7 +171,7 @@ impl CapabilityApi {
                     .reconciliation_capability_id
                     .as_deref()
                     .ok_or_else(|| {
-                        FlareError::localized(
+                        CoreSdkError::localized(
                             ErrorCode::OperationNotSupported,
                             "sdk.plugin_command.reconciliation_unavailable",
                         )
@@ -186,25 +186,25 @@ impl CapabilityApi {
                     )
                     .await?;
                 if !response.success {
-                    return Err(FlareError::localized(
+                    return Err(CoreSdkError::localized(
                         ErrorCode::ServiceUnavailable,
                         "sdk.plugin_command.outcome_unconfirmed",
                     ));
                 }
                 let observation: CommandObservation =
                     crate::domain::util::json::from_value(response.data).map_err(|_| {
-                        FlareError::localized(
+                        CoreSdkError::localized(
                             ErrorCode::ServiceUnavailable,
                             "sdk.plugin_command.invalid_observation",
                         )
                     })?;
                 let digest = configuration_digest(&command.payload)
-                    .map_err(|_| FlareError::system("plugin command digest"))?;
+                    .map_err(|_| CoreSdkError::system("plugin command digest"))?;
                 if observation.command_id != command.command_id
                     || observation.capability_id != command.capability_id
                     || observation.request_digest != digest
                 {
-                    return Err(FlareError::localized(
+                    return Err(CoreSdkError::localized(
                         ErrorCode::ServiceUnavailable,
                         "sdk.plugin_command.invalid_observation",
                     ));
@@ -227,13 +227,13 @@ impl CapabilityApi {
                                 &scope,
                                 command,
                                 serde_json::to_value(result).map_err(|_| {
-                                    FlareError::system("plugin observation encoding")
+                                    CoreSdkError::system("plugin observation encoding")
                                 })?,
                             )
                             .await?;
                         Ok(serde_json::json!({"outcome":"committed","record":saved}))
                     }
-                    _ => Err(FlareError::localized(
+                    _ => Err(CoreSdkError::localized(
                         ErrorCode::ServiceUnavailable,
                         "sdk.plugin_command.invalid_observation",
                     )),
@@ -263,14 +263,14 @@ impl CapabilityApi {
                     .await?
                     .filter(|r| r.command.command_id == request.command_id)
                     .ok_or_else(|| {
-                        FlareError::localized(
+                        CoreSdkError::localized(
                             ErrorCode::InvalidParameter,
                             "sdk.plugin_command.command_changed",
                         )
                     })?;
                 if record.response.is_some() {
                     return serde_json::to_value(record)
-                        .map_err(|_| FlareError::system("plugin command encoding"));
+                        .map_err(|_| CoreSdkError::system("plugin command encoding"));
                 }
                 let c = &record.command;
                 let response = match self
@@ -304,16 +304,16 @@ impl CapabilityApi {
                     },
                 };
                 let response = serde_json::to_value(response)
-                    .map_err(|_| FlareError::system("plugin response encoding"))?;
+                    .map_err(|_| CoreSdkError::system("plugin response encoding"))?;
                 if !c.accepts_response(&response) {
-                    return Err(FlareError::localized(
+                    return Err(CoreSdkError::localized(
                         ErrorCode::ServiceUnavailable,
                         "sdk.plugin_command.outcome_unconfirmed",
                     ));
                 }
                 let record = store.complete(&scope, c, response).await?;
                 serde_json::to_value(record)
-                    .map_err(|_| FlareError::system("plugin command encoding"))
+                    .map_err(|_| CoreSdkError::system("plugin command encoding"))
             })
             .await
     }

@@ -88,13 +88,13 @@ impl NotifyCenter {
         request: UpdateUserNotificationSettingsRequest,
     ) -> Result<UserNotificationSettings> {
         if !request.changes_something() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "the update changes nothing",
             ));
         }
         if request.quiet_hours.is_some() && request.clear_quiet_hours {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "quietHours and clearQuietHours cannot be combined",
             ));
@@ -103,7 +103,7 @@ impl NotifyCenter {
             .quiet_hours
             .is_some_and(|quiet_hours| !quiet_hours.is_valid())
         {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "quiet hours minutes must be below 1440 and weekdays within 0x7F",
             ));
@@ -212,8 +212,8 @@ impl NotifyCenter {
     }
 }
 
-fn unexpected_response() -> FlareError {
-    FlareError::localized(
+fn unexpected_response() -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::GeneralError,
         "unexpected user notification settings sync response",
     )

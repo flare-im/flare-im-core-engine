@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use async_trait::async_trait;
 use flare_im_core_sdk::client::IMClient;
 use flare_im_core_sdk::serde_json::Value;
-use flare_im_core_sdk::{ErrorCode, FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
 
 use crate::BindingResponse;
 
@@ -31,7 +31,7 @@ pub struct ExtensionCall<'a> {
 
 /// Answers the operations of one namespace. The returned JSON travels to the host as is
 /// (`null` as a unit result); an error travels as the binding's structured error
-/// ([`crate::sdk_error_details`]), so extensions report failures as [`FlareError`]s with a
+/// ([`crate::sdk_error_details`]), so extensions report failures as [`CoreSdkError`]s with a
 /// code, never as text inside a success.
 #[async_trait]
 pub trait ExtensionDispatcher: Send + Sync {
@@ -107,7 +107,7 @@ pub fn register_extension_dispatcher(
     dispatcher: Arc<dyn ExtensionDispatcher>,
 ) -> Result<()> {
     let invalid = |reason: &str| {
-        FlareError::localized(
+        CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             format!("extension dispatcher {namespace}: {reason}"),
         )

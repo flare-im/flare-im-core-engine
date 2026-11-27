@@ -9,8 +9,8 @@ use super::http_client_wasm as wasm_http;
 #[cfg(not(target_arch = "wasm32"))]
 use super::http_error_from_response_status;
 #[cfg(not(target_arch = "wasm32"))]
-use crate::domain::error::ErrorCode;
-use crate::domain::error::{FlareError, Result};
+use crate::error::ErrorCode;
+use crate::error::{CoreSdkError, Result};
 use base64::Engine as _;
 #[cfg(not(target_arch = "wasm32"))]
 use flare_core::common::TlsConfig as CoreTlsConfig;
@@ -140,8 +140,8 @@ impl HttpRequestContext {
 
     pub(crate) async fn ensure_core_epoch(&self, expected: u64) -> Result<()> {
         if self.core_auth.read().await.epoch != expected {
-            return Err(FlareError::localized(
-                crate::domain::error::ErrorCode::NotConnected,
+            return Err(CoreSdkError::localized(
+                crate::error::ErrorCode::NotConnected,
                 "Core request cancelled: credential owner changed",
             ));
         }
@@ -311,8 +311,8 @@ impl HttpRequestContext {
     ) -> Result<HashMap<String, String>> {
         let core = self.core_auth.read().await.clone();
         if expected.is_some_and(|epoch| epoch != core.epoch) {
-            return Err(FlareError::localized(
-                crate::domain::error::ErrorCode::NotConnected,
+            return Err(CoreSdkError::localized(
+                crate::error::ErrorCode::NotConnected,
                 "Core request cancelled: credential owner changed",
             ));
         }
@@ -391,7 +391,7 @@ impl HttpRequestContext {
 
 /// Core rejected the bearer as expired (401 with the typed reason `TOKEN_EXPIRED`): the only rejection that
 /// permits one renewal and retry. A revoked or otherwise refused bearer is final.
-pub(crate) fn is_core_bearer_expired(error: &FlareError) -> bool {
+pub(crate) fn is_core_bearer_expired(error: &CoreSdkError) -> bool {
     error
         .as_localized()
         .and_then(|error| error.params)
@@ -410,12 +410,12 @@ pub(crate) fn is_core_bearer_expired(error: &FlareError) -> bool {
 /// 网络还没起来，会话续期就被永久卡死。连接中途断开、超时等分不清服务端是否已处理，
 /// 仍按系统错误。
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn send_failure(error: reqwest::Error) -> FlareError {
+pub(crate) fn send_failure(error: reqwest::Error) -> CoreSdkError {
     let reason = format!("http request failed: {error}");
     if error.is_connect() {
-        FlareError::localized(crate::domain::error::ErrorCode::NetworkUnreachable, reason)
+        CoreSdkError::localized(crate::error::ErrorCode::NetworkUnreachable, reason)
     } else {
-        FlareError::system(reason)
+        CoreSdkError::system(reason)
     }
 }
 
@@ -602,7 +602,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             error.code(),
-            Some(crate::domain::error::ErrorCode::InvalidParameter)
+            Some(crate::error::ErrorCode::InvalidParameter)
         );
     }
 
@@ -741,7 +741,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             error.code(),
-            Some(crate::domain::error::ErrorCode::InvalidParameter)
+            Some(crate::error::ErrorCode::InvalidParameter)
         );
         assert!(!format!("{error:?}").contains("synthetic"));
     }
@@ -766,7 +766,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             error.code(),
-            Some(crate::domain::error::ErrorCode::ServiceUnavailable)
+            Some(crate::error::ErrorCode::ServiceUnavailable)
         );
         assert!(!format!("{error:?}").contains("synthetic"));
         server.await.unwrap();
@@ -783,7 +783,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             error.code(),
-            Some(crate::domain::error::ErrorCode::PermissionDenied)
+            Some(crate::error::ErrorCode::PermissionDenied)
         );
         assert!(!format!("{error:?}").contains("synthetic"));
         server.await.unwrap();
@@ -799,7 +799,7 @@ mod tests {
         ] {
             let (url, server) = private_get_server(response).await;
             let error = client.get_private_bytes_full_url(&url, &std::collections::HashMap::new(), 4).await.unwrap_err();
-            assert_eq!(error.code(), Some(crate::domain::error::ErrorCode::ResourceExhausted));
+            assert_eq!(error.code(), Some(crate::error::ErrorCode::ResourceExhausted));
             assert!(!format!("{error:?}").contains("synthetic"));
             server.await.unwrap();
         }
@@ -849,7 +849,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             error.code(),
-            Some(crate::domain::error::ErrorCode::OperationTimeout)
+            Some(crate::error::ErrorCode::OperationTimeout)
         );
         assert!(!format!("{error:?}").contains("synthetic"));
         server.abort();
@@ -1281,7 +1281,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             error.code(),
-            Some(crate::domain::error::ErrorCode::NetworkUnreachable),
+            Some(crate::error::ErrorCode::NetworkUnreachable),
             "{error}"
         );
     }
@@ -1304,7 +1304,7 @@ mod tests {
             .unwrap_err();
         assert_ne!(
             error.code(),
-            Some(crate::domain::error::ErrorCode::NetworkUnreachable),
+            Some(crate::error::ErrorCode::NetworkUnreachable),
             "{error}"
         );
     }
@@ -1332,7 +1332,7 @@ mod tests {
             .expect_err("an invalid pin must not fall back to an unpinned client");
         assert_eq!(
             error.code(),
-            Some(crate::domain::error::ErrorCode::ConfigurationError)
+            Some(crate::error::ErrorCode::ConfigurationError)
         );
     }
 }
@@ -1676,8 +1676,8 @@ impl HttpClient {
     #[cfg(not(target_arch = "wasm32"))]
     fn ensure_tls_ready(&self) -> Result<()> {
         if let Some(error) = &self.tls_config_error {
-            return Err(FlareError::localized(
-                crate::domain::error::ErrorCode::ConfigurationError,
+            return Err(CoreSdkError::localized(
+                crate::error::ErrorCode::ConfigurationError,
                 error.clone(),
             ));
         }
@@ -1710,8 +1710,8 @@ impl HttpClient {
         }
         match &cache[&key] {
             Ok(client) => Ok(client.clone()),
-            Err(error) => Err(FlareError::localized(
-                crate::domain::error::ErrorCode::ConfigurationError,
+            Err(error) => Err(CoreSdkError::localized(
+                crate::error::ErrorCode::ConfigurationError,
                 error.clone(),
             )),
         }
@@ -1750,8 +1750,8 @@ impl HttpClient {
             })
             .clone()
             .map_err(|_| {
-                FlareError::localized(
-                    crate::domain::error::ErrorCode::ConfigurationError,
+                CoreSdkError::localized(
+                    crate::error::ErrorCode::ConfigurationError,
                     "private HTTP transport unavailable",
                 )
             })
@@ -1791,16 +1791,16 @@ impl HttpClient {
     ) -> Result<()> {
         if !explicit_headers.is_empty() {
             super::private_download::validate(url, explicit_headers, max_bytes).map_err(|_| {
-                FlareError::localized(
-                    crate::domain::error::ErrorCode::InvalidParameter,
+                CoreSdkError::localized(
+                    crate::error::ErrorCode::InvalidParameter,
                     "invalid private upload input",
                 )
             })?;
         }
         // 带 userinfo 的地址在解析时就被拒绝。
         let target = flare_access_contract::ParsedUrl::parse(url).map_err(|_| {
-            FlareError::localized(
-                crate::domain::error::ErrorCode::InvalidParameter,
+            CoreSdkError::localized(
+                crate::error::ErrorCode::InvalidParameter,
                 "invalid private upload URL",
             )
         })?;
@@ -1812,8 +1812,8 @@ impl HttpClient {
             || content_type.len() > 256
             || content_type.chars().any(char::is_control)
         {
-            return Err(FlareError::localized(
-                crate::domain::error::ErrorCode::InvalidParameter,
+            return Err(CoreSdkError::localized(
+                crate::error::ErrorCode::InvalidParameter,
                 "invalid private upload input",
             ));
         }
@@ -1827,18 +1827,18 @@ impl HttpClient {
                 request = request.header(name.as_str(), value.as_str());
             }
             let response = request.body(data.to_vec()).send().await.map_err(|error| {
-                FlareError::localized(
+                CoreSdkError::localized(
                     if error.is_timeout() {
-                        crate::domain::error::ErrorCode::OperationTimeout
+                        crate::error::ErrorCode::OperationTimeout
                     } else {
-                        crate::domain::error::ErrorCode::ServiceUnavailable
+                        crate::error::ErrorCode::ServiceUnavailable
                     },
                     "private upload transport failed",
                 )
             })?;
             if !response.status().is_success() {
-                return Err(FlareError::localized(
-                    crate::domain::error::ErrorCode::ServiceUnavailable,
+                return Err(CoreSdkError::localized(
+                    crate::error::ErrorCode::ServiceUnavailable,
                     "private upload rejected",
                 ));
             }
@@ -1979,7 +1979,7 @@ impl HttpClient {
     ) -> Result<T> {
         self.ensure_request_scope(core_epoch).await?;
         crate::domain::util::json::from_slice(bytes)
-            .map_err(|error| FlareError::system(format!("parse http json failed: {error}")))
+            .map_err(|error| CoreSdkError::system(format!("parse http json failed: {error}")))
     }
 
     async fn ensure_credential_scope(&self) -> Result<()> {
@@ -1998,8 +1998,8 @@ impl HttpClient {
                 )
             })
         {
-            return Err(FlareError::localized(
-                crate::domain::error::ErrorCode::InvalidParameter,
+            return Err(CoreSdkError::localized(
+                crate::error::ErrorCode::InvalidParameter,
                 "request headers cannot override the credential owner",
             ));
         }
@@ -2207,10 +2207,10 @@ impl HttpClient {
         let resp = req
             .send()
             .await
-            .map_err(|e| FlareError::system(format!("http put bytes failed: {e}")))?;
+            .map_err(|e| CoreSdkError::system(format!("http put bytes failed: {e}")))?;
         let status = resp.status();
         if !status.is_success() {
-            return Err(FlareError::general_error(format!(
+            return Err(CoreSdkError::general_error(format!(
                 "http put bytes status not success: {status}"
             )));
         }
@@ -2252,7 +2252,7 @@ impl HttpClient {
         let client = self.client_for_url(url)?;
         let file = tokio::fs::File::open(path)
             .await
-            .map_err(|e| FlareError::general_error(format!("open upload file failed: {e}")))?;
+            .map_err(|e| CoreSdkError::general_error(format!("open upload file failed: {e}")))?;
         let mut req = client.put(url.to_string()).body(match on_sent.clone() {
             Some(on_sent) => counted_file_body(file, on_sent),
             None => reqwest::Body::from(file),
@@ -2266,10 +2266,10 @@ impl HttpClient {
         let resp = req
             .send()
             .await
-            .map_err(|e| FlareError::system(format!("http put file failed: {e}")))?;
+            .map_err(|e| CoreSdkError::system(format!("http put file failed: {e}")))?;
         let status = resp.status();
         if !status.is_success() {
-            return Err(FlareError::general_error(format!(
+            return Err(CoreSdkError::general_error(format!(
                 "http put file status not success: {status}"
             )));
         }
@@ -2382,17 +2382,17 @@ impl HttpClient {
             .get(url)
             .send()
             .await
-            .map_err(|e| FlareError::system(format!("http get bytes failed: {e}")))?;
+            .map_err(|e| CoreSdkError::system(format!("http get bytes failed: {e}")))?;
         let status = resp.status();
         if !status.is_success() {
-            return Err(FlareError::general_error(format!(
+            return Err(CoreSdkError::general_error(format!(
                 "http get bytes status not success: {status}"
             )));
         }
         resp.bytes()
             .await
             .map(|b| b.to_vec())
-            .map_err(|e| FlareError::system(format!("http read body failed: {e}")))
+            .map_err(|e| CoreSdkError::system(format!("http read body failed: {e}")))
     }
 
     /// GET 任意 http(s) URL，返回成功响应体流（不附加鉴权头，适用于预签名直链）；调用方负责消费 `bytes_stream`。
@@ -2403,10 +2403,10 @@ impl HttpClient {
             .get(url)
             .send()
             .await
-            .map_err(|e| FlareError::system(format!("http get stream failed: {e}")))?;
+            .map_err(|e| CoreSdkError::system(format!("http get stream failed: {e}")))?;
         let status = resp.status();
         if !status.is_success() {
-            return Err(FlareError::general_error(format!(
+            return Err(CoreSdkError::general_error(format!(
                 "http get stream status not success: {status}"
             )));
         }
@@ -2422,17 +2422,17 @@ impl HttpClient {
             .body(data.to_vec())
             .send()
             .await
-            .map_err(|e| FlareError::system(format!("http send_bytes failed: {e}")))?;
+            .map_err(|e| CoreSdkError::system(format!("http send_bytes failed: {e}")))?;
         let status = resp.status();
         if !status.is_success() {
-            return Err(FlareError::general_error(format!(
+            return Err(CoreSdkError::general_error(format!(
                 "http send_bytes status={status}"
             )));
         }
         resp.bytes()
             .await
             .map(|b| b.to_vec())
-            .map_err(|e| FlareError::system(format!("http read bytes failed: {e}")))
+            .map_err(|e| CoreSdkError::system(format!("http read bytes failed: {e}")))
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -2506,7 +2506,7 @@ impl HttpClient {
         T: serde::de::DeserializeOwned,
     {
         let body_json = serde_json::to_string(body)
-            .map_err(|e| FlareError::system(format!("encode http json body failed: {e}")))?;
+            .map_err(|e| CoreSdkError::system(format!("encode http json body failed: {e}")))?;
         self.request_wasm_json(
             "POST",
             RequestTarget::path(path),
@@ -2529,7 +2529,7 @@ impl HttpClient {
         T: serde::de::DeserializeOwned,
     {
         let body_json = serde_json::to_string(body)
-            .map_err(|e| FlareError::system(format!("encode http json body failed: {e}")))?;
+            .map_err(|e| CoreSdkError::system(format!("encode http json body failed: {e}")))?;
         self.request_wasm_json(
             "POST",
             RequestTarget::path(path),
@@ -2547,7 +2547,7 @@ impl HttpClient {
         T: serde::de::DeserializeOwned,
     {
         let body_json = serde_json::to_string(body)
-            .map_err(|e| FlareError::system(format!("encode http json body failed: {e}")))?;
+            .map_err(|e| CoreSdkError::system(format!("encode http json body failed: {e}")))?;
         wasm_http::fetch_json(
             "POST",
             url.to_string(),
@@ -2566,7 +2566,7 @@ impl HttpClient {
         T: serde::de::DeserializeOwned,
     {
         let body_json = serde_json::to_string(body)
-            .map_err(|e| FlareError::system(format!("encode http json body failed: {e}")))?;
+            .map_err(|e| CoreSdkError::system(format!("encode http json body failed: {e}")))?;
         self.request_wasm_json(
             "PUT",
             RequestTarget::path(path),
@@ -2590,7 +2590,7 @@ impl HttpClient {
         T: serde::de::DeserializeOwned,
     {
         let body_json = serde_json::to_string(body)
-            .map_err(|e| FlareError::system(format!("encode http json body failed: {e}")))?;
+            .map_err(|e| CoreSdkError::system(format!("encode http json body failed: {e}")))?;
         self.request_wasm_json(
             "PUT",
             RequestTarget::path(path),
@@ -2608,7 +2608,7 @@ impl HttpClient {
         T: serde::de::DeserializeOwned,
     {
         let body_json = serde_json::to_string(body)
-            .map_err(|e| FlareError::system(format!("encode http json body failed: {e}")))?;
+            .map_err(|e| CoreSdkError::system(format!("encode http json body failed: {e}")))?;
         wasm_http::fetch_json(
             "PUT",
             url.to_string(),
@@ -2711,7 +2711,7 @@ impl HttpClient {
         T: serde::de::DeserializeOwned,
     {
         let body_json = serde_json::to_string(body)
-            .map_err(|e| FlareError::system(format!("encode http json body failed: {e}")))?;
+            .map_err(|e| CoreSdkError::system(format!("encode http json body failed: {e}")))?;
         self.request_wasm_json(
             "DELETE",
             RequestTarget::path(path),
@@ -2734,7 +2734,7 @@ impl HttpClient {
         T: serde::de::DeserializeOwned,
     {
         let body_json = serde_json::to_string(body)
-            .map_err(|e| FlareError::system(format!("encode http json body failed: {e}")))?;
+            .map_err(|e| CoreSdkError::system(format!("encode http json body failed: {e}")))?;
         self.request_wasm_json(
             "DELETE",
             RequestTarget::path(path),
@@ -2785,7 +2785,7 @@ impl HttpClient {
         });
         let bytes = rx
             .await
-            .map_err(|_| FlareError::system("http renewal task dropped"))??;
+            .map_err(|_| CoreSdkError::system("http renewal task dropped"))??;
         self.decode_scoped_json(&bytes, core_epoch).await
     }
 
@@ -2853,7 +2853,7 @@ impl HttpClient {
                         params.get("machineReason").map(String::as_str),
                     )
                 }
-                _ if error.code() == Some(crate::domain::error::ErrorCode::NetworkUnreachable) => {
+                _ if error.code() == Some(crate::error::ErrorCode::NetworkUnreachable) => {
                     Some(HttpFailure::ConnectPhase)
                 }
                 _ => Some(HttpFailure::Uncertain),
@@ -2894,7 +2894,7 @@ impl HttpClient {
     /// Only an exact typed expiry reason from a Core request permits one retry.
     async fn renew_after_core_expiry(
         &self,
-        error: &FlareError,
+        error: &CoreSdkError,
         sent: Option<&str>,
         core_epoch: Option<u64>,
     ) -> bool {
@@ -3031,7 +3031,7 @@ impl HttpClient {
                     let result = resp
                         .json()
                         .await
-                        .map_err(|e| FlareError::system(format!("parse http json failed: {e}")));
+                        .map_err(|e| CoreSdkError::system(format!("parse http json failed: {e}")));
                     self.ensure_request_scope(core_epoch).await?;
                     return result;
                 }

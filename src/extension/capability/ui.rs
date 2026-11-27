@@ -3,7 +3,7 @@
 #[cfg(test)]
 #[path = "ui_scan_tests.rs"]
 mod scan_tests;
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use flare_im_plugin_protocol::{
     manifest::{
         ClientPlatform, UiContribution, UiContributionKind, is_ui_client_action, is_ui_icon_name,
@@ -47,8 +47,8 @@ struct ActionRequest {
     user_gesture: bool,
     payload: Value,
 }
-pub(crate) fn invalid() -> FlareError {
-    FlareError::localized(ErrorCode::InvalidParameter, "sdk.plugin.invalid_ui_request")
+pub(crate) fn invalid() -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::InvalidParameter, "sdk.plugin.invalid_ui_request")
 }
 /// The device clock. Every catalog evaluated here has had its validity moved
 /// onto it first ([`localize_validity`]).
@@ -655,7 +655,7 @@ pub(crate) fn action(
             now_ms(),
         )
         .map_err(|_| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::OperationNotSupported,
                 "sdk.plugin.ui_action_unavailable",
             )
@@ -821,7 +821,7 @@ pub(crate) fn prepare_action(
             now_ms(),
         )
         .map_err(|_| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::OperationNotSupported,
                 "sdk.plugin.ui_action_unavailable",
             )
@@ -949,7 +949,7 @@ pub(crate) fn prepare_detail(
             now_ms(),
         )
         .map_err(|_| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::OperationNotSupported,
                 "sdk.plugin.ui_action_unavailable",
             )

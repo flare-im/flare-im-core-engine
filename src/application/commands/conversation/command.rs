@@ -6,7 +6,6 @@ use crate::application::commands::sync_task::ConversationUserSettingsPatch;
 use crate::application::{ConversationLocalLifecycle, LocalConversationVisibility};
 use crate::domain::CurrentUserIdStore;
 use crate::domain::conversation::model::ConversationType;
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::{
     Conversation, ConversationParticipant, mark_settings_dirty, notify_all, user_settings_version,
 };
@@ -14,6 +13,7 @@ use crate::domain::{
     ConversationIdentityService, ConversationReadService, ConversationStore, SyncCursorStore,
     TimelineCoverageStore,
 };
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 pub struct ConversationCommandUseCase {
     store: Arc<dyn ConversationStore>,
@@ -142,7 +142,7 @@ impl ConversationCommandUseCase {
     pub async fn current_user_id(&self) -> Result<String> {
         let uid = self.current_user_id.read().await.trim().to_string();
         if uid.is_empty() {
-            return Err(FlareError::localized(ErrorCode::NotConnected, "未连接"));
+            return Err(CoreSdkError::localized(ErrorCode::NotConnected, "未连接"));
         }
         Ok(uid)
     }
@@ -232,7 +232,7 @@ impl ConversationCommandUseCase {
         members.sort();
         members.dedup();
         if members.len() < 2 {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "群聊至少需要 2 个成员",
             ));
@@ -332,7 +332,7 @@ impl ConversationCommandUseCase {
 
     pub async fn mark_read(&self, conversation_id: &str, read_seq: u64) -> Result<u32> {
         if read_seq == 0 {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "read_seq must be greater than 0",
             ));
@@ -488,7 +488,7 @@ impl ConversationCommandUseCase {
     pub async fn clear_chat_history_for_self(&self, conversation_id: &str) -> Result<()> {
         self.current_user_id().await?;
         let sync = self.settings_sync.as_ref().ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::NotConnected,
                 "history clear requires a server connection",
             )
@@ -497,7 +497,7 @@ impl ConversationCommandUseCase {
             .store
             .get(conversation_id)
             .await?
-            .ok_or_else(|| FlareError::general_error("conversation not found"))?;
+            .ok_or_else(|| CoreSdkError::general_error("conversation not found"))?;
         let cutoff = conversation
             .max_seq
             .max(self.store.get_local_max_seq(conversation_id).await?);
@@ -525,7 +525,7 @@ impl ConversationCommandUseCase {
         )
         .await?;
         if cleared.is_none() {
-            return Err(FlareError::general_error("conversation not found"));
+            return Err(CoreSdkError::general_error("conversation not found"));
         }
         Ok(())
     }
@@ -594,7 +594,7 @@ mod tests {
         ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
             Box::pin(async move {
                 if self.fail_read_ack {
-                    Err(FlareError::localized(
+                    Err(CoreSdkError::localized(
                         ErrorCode::NetworkConnectionLost,
                         "read ack failed",
                     ))

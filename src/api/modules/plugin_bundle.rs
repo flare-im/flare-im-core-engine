@@ -51,7 +51,7 @@ use flare_im_plugin_protocol::ui::{
 use serde_json::{Map, Value, json};
 
 use super::{CapabilityApi, PluginCallFuture};
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::extension::capability::bundle::provider::{BundleDeliveryError, BundleLease};
 use crate::extension::capability::bundle::{
@@ -83,15 +83,15 @@ struct BundleRosterMember {
     attributes: HashMap<String, String>,
 }
 
-fn bundle_error(reason: &str) -> FlareError {
-    FlareError::localized(
+fn bundle_error(reason: &str) -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::OperationNotSupported,
         format!("sdk.plugin_bundle.{reason}"),
     )
 }
 
-fn invalid() -> FlareError {
-    FlareError::localized(
+fn invalid() -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::InvalidParameter,
         "sdk.plugin_bundle.invalid_request",
     )
@@ -320,7 +320,7 @@ impl CapabilityApi {
             return Err(invalid());
         }
         let viewer = self.session_guard.capture_user().await?.ok_or_else(|| {
-            FlareError::localized(ErrorCode::NotConnected, "sdk.capability.session_required")
+            CoreSdkError::localized(ErrorCode::NotConnected, "sdk.capability.session_required")
         })?;
         let client = self.plugin_client();
         let runtime = client

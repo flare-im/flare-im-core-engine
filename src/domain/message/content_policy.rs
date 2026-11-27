@@ -3,8 +3,8 @@ use crate::domain::content::message_elem::{Elem, elem_to_message_content};
 use crate::domain::content::rich_doc_v2::pipeline::CONTENT_SCHEMA_RICH_DOC;
 use crate::domain::content::rich_doc_v2::validate_doc_json;
 use crate::domain::content::url_safety::is_safe_remote_url;
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::message::model::IMMessage;
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use flare_proto::common::message_content::Content as ProtoContent;
 use flare_proto::common::{AudioInfo, ImageInfo, MessageContent, QuoteContent, VideoInfo};
 
@@ -16,7 +16,7 @@ pub struct MessageContentPolicy;
 impl MessageContentPolicy {
     pub fn validate_outbound_message(&self, message: &IMMessage) -> Result<()> {
         if message.attributes.len() > MAX_OUTBOUND_ATTRIBUTES {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::ResourceExhausted,
                 format!("sdk.message.attributes.exceeds_{MAX_OUTBOUND_ATTRIBUTES}"),
             ));
@@ -31,7 +31,7 @@ impl MessageContentPolicy {
 
         if message.encoded_content.is_empty() {
             if is_quote_message && message.content.is_none() {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::InvalidParameter,
                     "sdk.message.quote.missing_content",
                 ));
@@ -40,14 +40,14 @@ impl MessageContentPolicy {
         }
 
         if message.encoded_content.len() > MAX_OUTBOUND_ENCODED_CONTENT_BYTES {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::ResourceExhausted,
                 format!("sdk.message.content.exceeds_{MAX_OUTBOUND_ENCODED_CONTENT_BYTES}_bytes"),
             ));
         }
 
         let decoded = decode_content_bytes(&message.encoded_content).map_err(|_| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "sdk.message.invalid_content_encoding",
             )
@@ -68,7 +68,7 @@ fn validate_proto_content_contract(
         Some(ProtoContent::Quote(quote)) => validate_quote_content(quote),
         Some(content) => {
             if is_quote_message {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::InvalidParameter,
                     "sdk.message.quote.content_type_mismatch",
                 ));
@@ -77,7 +77,7 @@ fn validate_proto_content_contract(
         }
         None => {
             if is_quote_message {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::InvalidParameter,
                     "sdk.message.quote.missing_content",
                 ));
@@ -89,7 +89,7 @@ fn validate_proto_content_contract(
 
 fn validate_quote_content(quote: &QuoteContent) -> Result<()> {
     if quote.quoted_message_id.trim().is_empty() {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "sdk.message.quote.missing_quoted_message_id",
         ));
@@ -103,7 +103,7 @@ fn validate_quote_content(quote: &QuoteContent) -> Result<()> {
         "sdk.message.quote.missing_current_content",
     )?;
     if matches!(current_content, ProtoContent::Quote(_)) {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "sdk.message.quote.current_content_quote_not_allowed",
         ));
@@ -118,7 +118,7 @@ fn required_nested_content<'a>(
 ) -> Result<&'a ProtoContent> {
     content
         .and_then(|content| content.content.as_ref())
-        .ok_or_else(|| FlareError::localized(ErrorCode::InvalidParameter, message))
+        .ok_or_else(|| CoreSdkError::localized(ErrorCode::InvalidParameter, message))
 }
 
 fn validate_content_urls(content: &ProtoContent) -> Result<()> {
@@ -174,7 +174,7 @@ fn validate_content_urls(content: &ProtoContent) -> Result<()> {
         ProtoContent::RichText(rich_text) => {
             if rich_text.content_schema == CONTENT_SCHEMA_RICH_DOC {
                 validate_doc_json(&rich_text.doc_json).map_err(|e| {
-                    FlareError::localized(
+                    CoreSdkError::localized(
                         ErrorCode::InvalidParameter,
                         format!("sdk.message.rich_doc.invalid_doc_json: {e}"),
                     )
@@ -224,7 +224,7 @@ fn validate_required_remote_url(field: &'static str, url: &str) -> Result<()> {
     if is_safe_remote_url(url) {
         return Ok(());
     }
-    Err(FlareError::localized(
+    Err(CoreSdkError::localized(
         ErrorCode::InvalidParameter,
         format!("{field}.invalid_url"),
     ))

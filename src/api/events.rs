@@ -14,7 +14,7 @@ use crate::api::IMClient;
 use crate::application::commands::notification::NotificationHandler;
 use crate::domain::IMMessage;
 use crate::domain::SyncState;
-use crate::domain::error::Result;
+use crate::error::Result;
 use crate::events::{
     ConnectionStatus, CustomEventSelector, EventFilter, FilteredEventReceiver, PluginRealtime,
     SdkEventKind, SdkEventType, SharedEvent, Subscription, SyncPhase,

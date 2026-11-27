@@ -22,28 +22,26 @@ pub trait SessionSyncRunner: Send + Sync {
     fn request_history_visibility_sync(
         &self,
         _user_id: &str,
-    ) -> Pin<Box<dyn std::future::Future<Output = crate::domain::error::Result<()>> + Send + '_>>
-    {
+    ) -> Pin<Box<dyn std::future::Future<Output = crate::error::Result<()>> + Send + '_>> {
         Box::pin(async { Ok(()) })
     }
 
     fn request_message_sync(
         &self,
         conversation_id: &str,
-    ) -> Pin<Box<dyn std::future::Future<Output = crate::domain::error::Result<()>> + Send + '_>>;
+    ) -> Pin<Box<dyn std::future::Future<Output = crate::error::Result<()>> + Send + '_>>;
     fn request_message_sync_from_seq(
         &self,
         conversation_id: &str,
         last_seq: u64,
         limit: i32,
-    ) -> Pin<Box<dyn std::future::Future<Output = crate::domain::error::Result<()>> + Send + '_>>;
+    ) -> Pin<Box<dyn std::future::Future<Output = crate::error::Result<()>> + Send + '_>>;
     fn request_message_backfill_before_seq(
         &self,
         _conversation_id: &str,
         _before_seq: u64,
         _limit: i32,
-    ) -> Pin<Box<dyn std::future::Future<Output = crate::domain::error::Result<bool>> + Send + '_>>
-    {
+    ) -> Pin<Box<dyn std::future::Future<Output = crate::error::Result<bool>> + Send + '_>> {
         Box::pin(async { Ok(false) })
     }
     /// 取 `after_seq` 之后的一页并写入它证明的区间，不推进同步游标（围绕某条消息打开时间线用）。
@@ -53,15 +51,14 @@ pub trait SessionSyncRunner: Send + Sync {
         _conversation_id: &str,
         _after_seq: u64,
         _limit: i32,
-    ) -> Pin<Box<dyn std::future::Future<Output = crate::domain::error::Result<bool>> + Send + '_>>
-    {
+    ) -> Pin<Box<dyn std::future::Future<Output = crate::error::Result<bool>> + Send + '_>> {
         Box::pin(async { Ok(false) })
     }
     fn send_read_ack(
         &self,
         conversation_id: &str,
         read_seq: u64,
-    ) -> Pin<Box<dyn std::future::Future<Output = crate::domain::error::Result<()>> + Send + '_>>;
+    ) -> Pin<Box<dyn std::future::Future<Output = crate::error::Result<()>> + Send + '_>>;
     fn request_participants_sync(
         &self,
         conversation_id: &str,
@@ -69,9 +66,7 @@ pub trait SessionSyncRunner: Send + Sync {
     ) -> Pin<
         Box<
             dyn std::future::Future<
-                    Output = crate::domain::error::Result<
-                        Vec<crate::domain::ConversationParticipant>,
-                    >,
+                    Output = crate::error::Result<Vec<crate::domain::ConversationParticipant>>,
                 > + Send
                 + '_,
         >,
@@ -423,7 +418,7 @@ impl SharedConversationsSnapshot {
     pub async fn load(
         &self,
         store: &StoreProvider,
-    ) -> crate::domain::error::Result<Arc<Vec<crate::domain::Conversation>>> {
+    ) -> crate::error::Result<Arc<Vec<crate::domain::Conversation>>> {
         self.cell
             .get_or_try_init(|| async { store.conversations.list().await.map(Arc::new) })
             .await
@@ -454,11 +449,11 @@ impl SyncContext {
     /// 取本 phase 共享的会话列表快照（首个调用者触发一次 `conversations.list()`）。
     pub async fn conversations_snapshot(
         &self,
-    ) -> crate::domain::error::Result<Arc<Vec<crate::domain::Conversation>>> {
+    ) -> crate::error::Result<Arc<Vec<crate::domain::Conversation>>> {
         self.conversations.load(&self.store).await
     }
 
-    pub async fn load_checkpoint(&self) -> crate::domain::error::Result<Option<SyncCheckpoint>> {
+    pub async fn load_checkpoint(&self) -> crate::error::Result<Option<SyncCheckpoint>> {
         let Some(ref store) = self.checkpoint_store else {
             return Ok(None);
         };
@@ -469,7 +464,7 @@ impl SyncContext {
     pub async fn save_checkpoint(
         &self,
         cursor: Option<impl AsRef<str>>,
-    ) -> crate::domain::error::Result<()> {
+    ) -> crate::error::Result<()> {
         let Some(ref store) = self.checkpoint_store else {
             return Ok(());
         };

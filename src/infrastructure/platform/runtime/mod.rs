@@ -11,7 +11,7 @@ mod native;
 pub use native::NativeRuntimeAssembler;
 
 use crate::domain::config::SdkConfig;
-use crate::domain::error::Result;
+use crate::error::Result;
 use crate::infrastructure::persistence::StoreProvider;
 use crate::infrastructure::platform::ports::crypto::CryptoPort;
 use crate::infrastructure::platform::ports::media::{

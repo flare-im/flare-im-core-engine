@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, RwLock};
 
 use super::presence_wire::BatchGetUserPresenceHttpRequest;
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 use crate::infrastructure::transport::http::{HttpApiResponse, HttpClient, unwrap_api_response};
 use crate::runtime::session_guard::SessionGuard;
@@ -200,7 +200,7 @@ impl PresenceApi {
             .session_guard
             .capture_user()
             .await?
-            .ok_or_else(|| FlareError::localized(ErrorCode::NotConnected, "未连接"))?;
+            .ok_or_else(|| CoreSdkError::localized(ErrorCode::NotConnected, "未连接"))?;
         let should_clear = {
             let mut owner = self.cache_owner_user_id.write().await;
             if owner.as_deref() == Some(user_id.as_str()) {
@@ -228,7 +228,7 @@ impl PresenceApi {
         self.session_guard
             .run_with_user(move |session_user_id| async move {
                 let session_user_id = session_user_id
-                    .ok_or_else(|| FlareError::localized(ErrorCode::NotConnected, "未连接"))?;
+                    .ok_or_else(|| CoreSdkError::localized(ErrorCode::NotConnected, "未连接"))?;
                 let dto = api.fetch_user_presence_unbound(&user_id).await?;
                 api.session_guard
                     .ensure_unchanged(Some(&session_user_id))
@@ -242,7 +242,7 @@ impl PresenceApi {
     pub async fn get_user_presence(&self, user_id: &str) -> Result<UserPresenceDto> {
         let uid = user_id.trim();
         if uid.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "sdk.presence.user_id_required",
             ));
@@ -293,8 +293,9 @@ impl PresenceApi {
             let fetch_result = self
                 .session_guard
                 .run_with_user(move |session_user_id| async move {
-                    let session_user_id = session_user_id
-                        .ok_or_else(|| FlareError::localized(ErrorCode::NotConnected, "未连接"))?;
+                    let session_user_id = session_user_id.ok_or_else(|| {
+                        CoreSdkError::localized(ErrorCode::NotConnected, "未连接")
+                    })?;
                     let body = api
                         .http
                         .post::<_, HttpApiResponse<BatchGetUserPresenceHttpResponse>>(
@@ -337,7 +338,7 @@ impl PresenceApi {
         self.session_guard
             .run_with_user(move |session_user_id| async move {
                 let user_id = session_user_id
-                    .ok_or_else(|| FlareError::localized(ErrorCode::NotConnected, "未连接"))?;
+                    .ok_or_else(|| CoreSdkError::localized(ErrorCode::NotConnected, "未连接"))?;
                 let path = format!("/api/v1/presence/users/{user_id}/devices");
                 let body: HttpApiResponse<ListUserDevicesHttpResponse> =
                     api.http.get(&path, None).await?;
@@ -350,7 +351,7 @@ impl PresenceApi {
     pub async fn get_device(&self, device_id: &str) -> Result<DevicePresenceDto> {
         let device_id = device_id.trim();
         if device_id.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "sdk.presence.device_id_required",
             ));
@@ -363,7 +364,7 @@ impl PresenceApi {
     pub async fn kick_device(&self, device_id: &str, reason: &str) -> Result<bool> {
         let device_id = device_id.trim();
         if device_id.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "sdk.presence.device_id_required",
             ));
@@ -408,7 +409,7 @@ impl PresenceApi {
             self.http.post("/api/v1/presence/logout", &req).await?;
         let logout = unwrap_api_response(body, "logout presence")?;
         if !logout.success {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::GeneralError,
                 "logout presence failed: the online service did not end the session",
             ));

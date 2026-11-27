@@ -63,7 +63,7 @@ use tokio::sync::oneshot;
 
 use super::{CapabilityApi, CapabilityDispatchResult, PluginCallFuture, PluginFileUploadPage};
 use crate::api::IMClient;
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, PluginEvent, PublishOutcome, SdkEvent};
 use crate::extension::capability::plugin_errors::{PLUGIN_REJECTED_KEY, plugin_rejection_code};
 
@@ -214,8 +214,8 @@ impl PaymentConfirmationError {
 
 /// A plugin's own refusal (`sdk.plugin.rejected`), not a platform or
 /// transport failure.
-fn is_rejection(error: &FlareError) -> bool {
-    matches!(error, FlareError::Localized { reason, .. } if reason == PLUGIN_REJECTED_KEY)
+fn is_rejection(error: &CoreSdkError) -> bool {
+    matches!(error, CoreSdkError::Localized { reason, .. } if reason == PLUGIN_REJECTED_KEY)
 }
 
 /// One scoped credential exchange. Proof, ticket and the authorized provider
@@ -721,29 +721,29 @@ struct CapabilityInvokeRequest {
     user_gesture: bool,
 }
 
-fn invalid() -> FlareError {
-    FlareError::localized(ErrorCode::InvalidParameter, "sdk.plugin.invalid_ui_request")
+fn invalid() -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::InvalidParameter, "sdk.plugin.invalid_ui_request")
 }
-fn unavailable() -> FlareError {
-    FlareError::localized(
+fn unavailable() -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::OperationNotSupported,
         "sdk.plugin.ui_action_unavailable",
     )
 }
-fn capability_unavailable() -> FlareError {
-    FlareError::localized(
+fn capability_unavailable() -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::PermissionDenied,
         "sdk.plugin.native_capability_unavailable",
     )
 }
-fn order_expired() -> FlareError {
-    FlareError::localized(
+fn order_expired() -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::InvalidParameter,
         "sdk.plugin.payment_order_expired",
     )
 }
-fn session_required() -> FlareError {
-    FlareError::localized(ErrorCode::NotConnected, "sdk.capability.session_required")
+fn session_required() -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::NotConnected, "sdk.capability.session_required")
 }
 fn valid_id(value: &str) -> bool {
     !value.is_empty()
@@ -1599,7 +1599,7 @@ impl IMClient {
         {
             Ok(())
         } else {
-            Err(FlareError::localized(
+            Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "sdk.plugin.capability_request_unknown",
             ))
@@ -1643,8 +1643,8 @@ struct NativeInvokeRequest {
     payload: Value,
     conversation_id: Option<String>,
 }
-fn denied() -> FlareError {
-    FlareError::localized(
+fn denied() -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::PermissionDenied,
         "sdk.plugin.native_action_unavailable",
     )

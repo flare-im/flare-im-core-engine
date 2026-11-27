@@ -78,14 +78,14 @@ fn token_secret() -> Result<String> {
         }
     }
 
-    Err(FlareError::localized(
+    Err(CoreSdkError::localized(
         ErrorCode::InvalidParameter,
         "missing TOKEN_SECRET / FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET and flare-im-core-server/logs/.dev-token-secret",
     ))
 }
 
-fn io_err(context: &str, error: io::Error) -> FlareError {
-    FlareError::localized(ErrorCode::InvalidParameter, format!("{context}: {error}"))
+fn io_err(context: &str, error: io::Error) -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::InvalidParameter, format!("{context}: {error}"))
 }
 
 fn non_empty_env(keys: &[&str]) -> Option<String> {
@@ -115,7 +115,7 @@ fn resolve_chat_accounts() -> Result<ChatAccounts> {
             "--user" | "-u" => user = Some(next_arg_value(&mut args, "--user")?),
             "--peer" | "-p" => peer = Some(next_arg_value(&mut args, "--peer")?),
             other if other.starts_with('-') => {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::InvalidParameter,
                     format!("未知参数: {other}（使用 --help 查看用法）"),
                 ));
@@ -131,7 +131,7 @@ fn resolve_chat_accounts() -> Result<ChatAccounts> {
         peer = Some(positional.remove(0));
     }
     if !positional.is_empty() {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             format!("多余 positional 参数: {}", positional.join(" ")),
         ));
@@ -154,7 +154,7 @@ fn resolve_chat_accounts() -> Result<ChatAccounts> {
     };
 
     if user == peer {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "当前用户与对方账号不能相同",
         ));
@@ -168,11 +168,11 @@ where
     I: Iterator<Item = String>,
 {
     let value = args.next().ok_or_else(|| {
-        FlareError::localized(ErrorCode::InvalidParameter, format!("{flag} 需要账号参数"))
+        CoreSdkError::localized(ErrorCode::InvalidParameter, format!("{flag} 需要账号参数"))
     })?;
     let trimmed = value.trim();
     if trimmed.is_empty() {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             format!("{flag} 账号不能为空"),
         ));
@@ -213,7 +213,7 @@ fn prompt_account(label: &str) -> Result<String> {
         .map_err(|e| io_err("stdin read", e))?;
     let account = line.trim().to_string();
     if account.is_empty() {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "账号不能为空",
         ));

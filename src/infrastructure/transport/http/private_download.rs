@@ -2,7 +2,7 @@
 //! knows no product, tenant, user or material semantics.
 use std::collections::{HashMap, HashSet};
 
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 const MAX_PRIVATE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -78,14 +78,14 @@ pub(super) fn validate(
     Ok(())
 }
 
-pub(super) fn invalid() -> FlareError {
-    FlareError::localized(
+pub(super) fn invalid() -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::InvalidParameter,
         "invalid private download input",
     )
 }
-pub(super) fn rejected(status: u16) -> FlareError {
-    FlareError::localized(
+pub(super) fn rejected(status: u16) -> CoreSdkError {
+    CoreSdkError::localized(
         if status == 403 {
             ErrorCode::PermissionDenied
         } else {
@@ -94,8 +94,8 @@ pub(super) fn rejected(status: u16) -> FlareError {
         "private download rejected",
     )
 }
-pub(super) fn transport(timed_out: bool) -> FlareError {
-    FlareError::localized(
+pub(super) fn transport(timed_out: bool) -> CoreSdkError {
+    CoreSdkError::localized(
         if timed_out {
             ErrorCode::OperationTimeout
         } else {
@@ -104,20 +104,20 @@ pub(super) fn transport(timed_out: bool) -> FlareError {
         "private download transport failed",
     )
 }
-pub(super) fn configuration() -> FlareError {
-    FlareError::localized(
+pub(super) fn configuration() -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::ConfigurationError,
         "private download transport unavailable",
     )
 }
-pub(super) fn response() -> FlareError {
-    FlareError::localized(
+pub(super) fn response() -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::ServiceUnavailable,
         "private download response invalid",
     )
 }
-pub(super) fn too_large() -> FlareError {
-    FlareError::localized(
+pub(super) fn too_large() -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::ResourceExhausted,
         "private download byte limit exceeded",
     )

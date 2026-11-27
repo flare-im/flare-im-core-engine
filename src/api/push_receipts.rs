@@ -32,9 +32,9 @@ mod native {
 
     use serde::{Deserialize, Serialize};
 
-    use crate::domain::error::FlareError;
     use crate::domain::util::timeout;
     use crate::domain::util::{delay, normalize_tenant_id, now_millis};
+    use crate::error::CoreSdkError;
     use crate::infrastructure::transport::http::http_client::is_core_bearer_expired;
     use crate::infrastructure::transport::http::{HttpApiResponse, HttpClient};
     use crate::infrastructure::util::atomic_file::{remove_if_present, write_atomic};
@@ -518,7 +518,7 @@ mod native {
 
     /// 4xx 是这批回执本身的问题，丢掉；凭据过期（401，续期也没换到新的）、超时（408）、限流（429）、5xx 与
     /// 网络错误下次再报。
-    fn classify_error(error: &FlareError) -> Sent {
+    fn classify_error(error: &CoreSdkError) -> Sent {
         let status = error
             .as_localized()
             .and_then(|error| error.params)
@@ -909,7 +909,7 @@ mod native {
             assert_eq!(classify_error(&status(429)), Sent::Retry);
             assert_eq!(classify_error(&status(503)), Sent::Retry);
             assert_eq!(
-                classify_error(&FlareError::general_error("connection refused")),
+                classify_error(&CoreSdkError::general_error("connection refused")),
                 Sent::Retry
             );
         }

@@ -3,12 +3,12 @@ use std::sync::Arc;
 
 use crate::application::queries::names::NameRequest;
 use crate::domain::conversation::model::ConversationType;
-use crate::domain::error::Result;
 use crate::domain::{Conversation, IMMessage, MessageSearchQuery};
 use crate::domain::{
     ConversationStore, MessageStore, UserReader, member_nicknames_apply,
     message_visible_after_clear, real_name, sync_visibility_floor,
 };
+use crate::error::Result;
 
 pub struct MessageViewAssembler {
     store: Arc<dyn MessageStore>,

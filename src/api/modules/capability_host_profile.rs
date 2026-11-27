@@ -23,7 +23,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::api::IMClient;
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 /// `plugin.set_host_profile` input.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -197,8 +197,8 @@ fn distribution(configured: Option<&str>) -> String {
     }
 }
 
-fn invalid_profile() -> FlareError {
-    FlareError::localized(ErrorCode::InvalidParameter, "sdk.plugin.invalid_ui_request")
+fn invalid_profile() -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::InvalidParameter, "sdk.plugin.invalid_ui_request")
 }
 
 /// Read and check a `plugin.set_host_profile` input: a valid kit vocabulary

@@ -35,7 +35,7 @@ pub struct StoreProvider {
 impl StoreProvider {
     pub fn require_reliable_outbox(&self) -> crate::Result<()> {
         if self.pending_sends().is_none() || self.outgoing.is_none() {
-            return Err(crate::FlareError::localized(
+            return Err(crate::CoreSdkError::localized(
                 crate::ErrorCode::ConfigurationError,
                 "account backend requires an atomic outgoing store and both outbox ports",
             ));

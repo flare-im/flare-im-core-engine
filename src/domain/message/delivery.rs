@@ -3,7 +3,7 @@ use flare_proto::common::{ErrorCode as ProtoErrorCode, SendAccepted, SendAckDura
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use crate::domain::error::{ErrorCode, FlareError};
+use crate::error::{CoreSdkError, ErrorCode};
 
 pub const REASON_PENDING_ANOTHER_ACCOUNT: &str = "pending message belongs to another account";
 pub const REASON_MAX_RETRIES_EXCEEDED: &str = "max retries exceeded";
@@ -73,11 +73,11 @@ impl SendFailure {
 
     /// The failure an SDK error stands for. A server code the error carries in its
     /// params (`machineReason`) travels as the machine reason.
-    pub fn from_error(error: &FlareError) -> Self {
+    pub fn from_error(error: &CoreSdkError) -> Self {
         let code = error.code().unwrap_or(ErrorCode::InternalError);
         let mut failure = Self::local(code, error.to_string());
         failure.retryable = error.is_retryable();
-        if let FlareError::Localized {
+        if let CoreSdkError::Localized {
             params: Some(params),
             ..
         } = error
@@ -398,7 +398,7 @@ impl MessageDeliveryService {
             return None;
         };
         let message = Self::error_message_from_ack(ack).unwrap_or_default();
-        let code = crate::domain::error::from_rpc_status(error.code, message.clone())
+        let code = crate::error::from_rpc_status(error.code, message.clone())
             .code()
             .unwrap_or(ErrorCode::GeneralError);
         let mut failure = SendFailure::local(code, message);

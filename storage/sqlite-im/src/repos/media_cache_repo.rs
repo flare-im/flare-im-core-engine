@@ -10,7 +10,7 @@ use flare_im_core_sdk::storage::{
     DEFAULT_MEDIA_CACHE_MAX_BYTES, MediaCacheAdmin, MediaCacheEntryVo, MediaCacheStatsVo,
     MediaCacheStore,
 };
-use flare_im_core_sdk::{ErrorCode, FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
 
 /// 读命中时刷新最近使用时间的最小间隔：列表滚动会反复读同一批图，不必每次都写库。
 const TOUCH_INTERVAL_MS: i64 = 60_000;
@@ -49,14 +49,14 @@ impl SqliteMediaCacheRepo {
         )
         .execute(&pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
         let row = sqlx::query(
             "SELECT max_bytes, cache_root FROM media_cache_settings WHERE singleton = 1",
         )
         .fetch_optional(&pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
         let (max_bytes, root_override) = if let Some(row) = row {
             let mb: i64 = row.get("max_bytes");
@@ -152,7 +152,9 @@ impl SqliteMediaCacheRepo {
                 sqlx::query_scalar("SELECT COALESCE(SUM(size_bytes), 0) FROM media_local_cache")
                     .fetch_one(&self.pool)
                     .await
-                    .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+                    .map_err(|e| {
+                        CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string())
+                    })?;
             if sum <= max_i64 {
                 break;
             }
@@ -168,7 +170,7 @@ impl SqliteMediaCacheRepo {
             sqlx::query("SELECT file_id FROM media_local_cache ORDER BY updated_at_ms ASC LIMIT 1")
                 .fetch_optional(&self.pool)
                 .await
-                .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+                .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         let Some(row) = row else {
             return Ok(false);
         };
@@ -181,11 +183,11 @@ impl SqliteMediaCacheRepo {
         let rows = sqlx::query("SELECT local_path FROM media_local_cache")
             .fetch_all(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         sqlx::query("DELETE FROM media_local_cache")
             .execute(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         for row in rows {
             let p: String = row.get("local_path");
             let _ = tokio::fs::remove_file(Path::new(&p)).await;
@@ -207,7 +209,7 @@ impl MediaCacheStore for SqliteMediaCacheRepo {
         .bind(path)
         .execute(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 
@@ -216,7 +218,7 @@ impl MediaCacheStore for SqliteMediaCacheRepo {
             .bind(file_id)
             .fetch_optional(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))
     }
 
     async fn get_cached(&self, file_id: &str) -> Result<Option<MediaCacheEntryVo>> {
@@ -232,7 +234,7 @@ impl MediaCacheStore for SqliteMediaCacheRepo {
         .bind(fid)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
         let Some(row) = row else {
             return Ok(None);
@@ -258,7 +260,7 @@ impl MediaCacheStore for SqliteMediaCacheRepo {
             // untouched. An open POSIX descriptor remains valid.
             tokio::fs::rename(cached, &playable)
                 .await
-                .map_err(|_| FlareError::system("media cache format path unavailable"))?;
+                .map_err(|_| CoreSdkError::system("media cache format path unavailable"))?;
             let next = playable.to_string_lossy().to_string();
             let updated = sqlx::query(
                 "UPDATE media_local_cache SET local_path = ? WHERE file_id = ? AND local_path = ?",
@@ -270,7 +272,7 @@ impl MediaCacheStore for SqliteMediaCacheRepo {
             .await;
             if let Err(error) = updated {
                 let _ = tokio::fs::rename(&playable, cached).await;
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::DatabaseError,
                     error.to_string(),
                 ));
@@ -311,7 +313,7 @@ impl MediaCacheStore for SqliteMediaCacheRepo {
             .join(format!("{}.part", uuid::Uuid::new_v4().simple()));
         tokio::fs::write(&staged, data)
             .await
-            .map_err(|e| FlareError::system(format!("media cache write: {e}")))?;
+            .map_err(|e| CoreSdkError::system(format!("media cache write: {e}")))?;
         let result = self.put_file(file_id, &staged, mime_type, true).await;
         if result.is_err() {
             let _ = tokio::fs::remove_file(&staged).await;
@@ -323,7 +325,7 @@ impl MediaCacheStore for SqliteMediaCacheRepo {
         let dir = self.effective_root().await.join(".staging");
         tokio::fs::create_dir_all(&dir)
             .await
-            .map_err(|e| FlareError::system(format!("media cache mkdir: {e}")))?;
+            .map_err(|e| CoreSdkError::system(format!("media cache mkdir: {e}")))?;
         Ok(dir)
     }
 
@@ -336,7 +338,7 @@ impl MediaCacheStore for SqliteMediaCacheRepo {
     ) -> Result<MediaCacheEntryVo> {
         let fid = file_id.trim();
         if fid.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "media cache: empty file_id",
             ));
@@ -347,7 +349,7 @@ impl MediaCacheStore for SqliteMediaCacheRepo {
         if let Some(parent) = dest.parent() {
             tokio::fs::create_dir_all(parent)
                 .await
-                .map_err(|e| FlareError::system(format!("media cache mkdir: {e}")))?;
+                .map_err(|e| CoreSdkError::system(format!("media cache mkdir: {e}")))?;
         }
 
         // 先到同目录的临时名再改名：读者要么看到旧文件，要么看到完整的新文件。
@@ -363,19 +365,19 @@ impl MediaCacheStore for SqliteMediaCacheRepo {
         } else {
             tokio::fs::copy(source, &tmp).await.map(|_| ())
         };
-        placed.map_err(|e| FlareError::system(format!("media cache write: {e}")))?;
+        placed.map_err(|e| CoreSdkError::system(format!("media cache write: {e}")))?;
         if let Err(e) = tokio::fs::rename(&tmp, &dest).await {
             let _ = tokio::fs::remove_file(&tmp).await;
-            return Err(FlareError::system(format!("media cache rename: {e}")));
+            return Err(CoreSdkError::system(format!("media cache rename: {e}")));
         }
 
         let size = tokio::fs::metadata(&dest)
             .await
-            .map_err(|e| FlareError::system(format!("media cache stat: {e}")))?
+            .map_err(|e| CoreSdkError::system(format!("media cache stat: {e}")))?
             .len();
         let local_path = dest.to_string_lossy().to_string();
         let size_bytes = i64::try_from(size)
-            .map_err(|_| FlareError::general_error("media cache: payload too large"))?;
+            .map_err(|_| CoreSdkError::general_error("media cache: payload too large"))?;
         let now = chrono::Utc::now().timestamp_millis();
 
         sqlx::query(
@@ -394,7 +396,7 @@ impl MediaCacheStore for SqliteMediaCacheRepo {
         .bind(now)
         .execute(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
         self.trim_to_max_bytes().await?;
 
@@ -416,7 +418,7 @@ impl MediaCacheStore for SqliteMediaCacheRepo {
             .bind(fid)
             .fetch_optional(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         if let Some(row) = row {
             let path: String = row.get("local_path");
             let _ = tokio::fs::remove_file(Path::new(&path)).await;
@@ -425,7 +427,7 @@ impl MediaCacheStore for SqliteMediaCacheRepo {
             .bind(fid)
             .execute(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 }
@@ -443,11 +445,11 @@ impl MediaCacheAdmin for SqliteMediaCacheRepo {
             sqlx::query_scalar("SELECT COALESCE(SUM(size_bytes), 0) FROM media_local_cache")
                 .fetch_one(&self.pool)
                 .await
-                .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+                .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         let entry_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM media_local_cache")
             .fetch_one(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(MediaCacheStatsVo {
             effective_root: effective.to_string_lossy().to_string(),
             default_root: default_s,
@@ -464,7 +466,7 @@ impl MediaCacheAdmin for SqliteMediaCacheRepo {
             .bind(mb_i64)
             .execute(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         self.state.write().await.max_bytes = max_bytes;
         self.trim_to_max_bytes().await
     }
@@ -477,14 +479,14 @@ impl MediaCacheAdmin for SqliteMediaCacheRepo {
             Some(p) => {
                 let pb = PathBuf::from(p);
                 if !pb.is_absolute() {
-                    return Err(FlareError::localized(
+                    return Err(CoreSdkError::localized(
                         ErrorCode::InvalidParameter,
                         "media cache root must be an absolute path",
                     ));
                 }
-                let _ = tokio::fs::create_dir_all(&pb)
-                    .await
-                    .map_err(|e| FlareError::system(format!("media cache root not usable: {e}")))?;
+                let _ = tokio::fs::create_dir_all(&pb).await.map_err(|e| {
+                    CoreSdkError::system(format!("media cache root not usable: {e}"))
+                })?;
                 p.to_string()
             }
         };
@@ -493,7 +495,7 @@ impl MediaCacheAdmin for SqliteMediaCacheRepo {
             .bind(&stored)
             .execute(&self.pool)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
 
         let mut w = self.state.write().await;
         w.root_override = if stored.is_empty() {

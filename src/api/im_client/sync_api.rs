@@ -1,13 +1,13 @@
 use std::sync::atomic::Ordering;
 
-use crate::FlareError;
+use crate::CoreSdkError;
 use crate::application::commands::SyncRunContext;
-use crate::domain::error::{ErrorCode, Result};
 use crate::domain::{
     BootstrapHomeTimelineRequest, ConversationHistoryBackfillResponse, ConversationVersion,
     StartupHomeSyncRequest, StartupHomeSyncResponse, SyncConversationSummariesRequest,
     SyncConversationSummariesResponse, TimelineSyncState,
 };
+use crate::error::{ErrorCode, Result};
 
 use super::{IMClient, spawn_im_background};
 
@@ -215,7 +215,7 @@ impl IMClient {
         let runner = self
             .with_engine_async(|e| e.session_sync_runner())
             .await?
-            .ok_or_else(|| FlareError::localized(ErrorCode::NotConnected, "未配置同步"))?;
+            .ok_or_else(|| CoreSdkError::localized(ErrorCode::NotConnected, "未配置同步"))?;
         runner.request_message_sync(conversation_id).await
     }
 
@@ -224,10 +224,10 @@ impl IMClient {
         let sync = self
             .with_engine_async(|engine| engine.conversation_summary_sync())
             .await?
-            .ok_or_else(|| FlareError::localized(ErrorCode::NotConnected, "未配置同步"))?;
+            .ok_or_else(|| CoreSdkError::localized(ErrorCode::NotConnected, "未配置同步"))?;
         let user_id = self.current_user_id().await.unwrap_or_default();
         if user_id.is_empty() {
-            return Err(FlareError::localized(ErrorCode::NotConnected, "未连接"));
+            return Err(CoreSdkError::localized(ErrorCode::NotConnected, "未连接"));
         }
         sync.sync_conversation_summaries(
             &user_id,
@@ -300,7 +300,7 @@ impl IMClient {
             .await?;
         let user_id = self.current_user_id().await.unwrap_or_default();
         if user_id.is_empty() {
-            return Err(FlareError::localized(ErrorCode::NotConnected, "未连接"));
+            return Err(CoreSdkError::localized(ErrorCode::NotConnected, "未连接"));
         }
         sync_manager.spawn_background_tasks_by_ids(&user_id, task_ids, store, bus);
         Ok(())
@@ -314,7 +314,7 @@ impl IMClient {
         let runner = self
             .with_engine_async(|e| e.session_sync_runner())
             .await?
-            .ok_or_else(|| FlareError::localized(ErrorCode::NotConnected, "未配置同步"))?;
+            .ok_or_else(|| CoreSdkError::localized(ErrorCode::NotConnected, "未配置同步"))?;
         runner
             .request_participants_sync(conversation_id, limit)
             .await
@@ -333,7 +333,7 @@ impl IMClient {
         let runner = self
             .with_engine_async(|e| e.session_sync_runner())
             .await?
-            .ok_or_else(|| FlareError::localized(ErrorCode::NotConnected, "未配置同步"))?;
+            .ok_or_else(|| CoreSdkError::localized(ErrorCode::NotConnected, "未配置同步"))?;
         runner
             .request_message_sync_from_seq(conversation_id, last_seq, limit)
             .await
@@ -355,7 +355,7 @@ impl IMClient {
     ) -> Result<ConversationHistoryBackfillResponse> {
         let conversation_id = conversation_id.trim();
         if conversation_id.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "conversationId must not be empty",
             ));
@@ -367,7 +367,7 @@ impl IMClient {
             .with_engine_async(|engine| (engine.session_sync_runner(), engine.stores().clone()))
             .await?;
         let runner =
-            runner.ok_or_else(|| FlareError::localized(ErrorCode::NotConnected, "未配置同步"))?;
+            runner.ok_or_else(|| CoreSdkError::localized(ErrorCode::NotConnected, "未配置同步"))?;
 
         let latest_sync_result = runner.request_message_sync(conversation_id).await;
 

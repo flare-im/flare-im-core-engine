@@ -2,7 +2,7 @@
 //! objects whose properties carry the structured error, so hosts never parse the
 //! message.
 
-use flare_im_core_sdk::FlareError;
+use flare_im_core_sdk::CoreSdkError;
 use flare_im_core_sdk::serde_json::{Value, json};
 use serde::Serialize;
 use wasm_bindgen::JsValue;
@@ -17,7 +17,7 @@ pub fn boundary_error_js(code: &str, operation: &str, message: &str) -> JsValue 
 
 /// An SDK failure: the structured error (`code`, `reason`, `retryable` and the
 /// typed facts) and, when known, `operation` ([`sdk_error_value`]).
-pub fn sdk_error_js(error: &FlareError, operation: Option<&str>) -> JsValue {
+pub fn sdk_error_js(error: &CoreSdkError, operation: Option<&str>) -> JsValue {
     error_with(&error.to_string(), &sdk_error_value(error, operation))
 }
 

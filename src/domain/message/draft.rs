@@ -1,7 +1,7 @@
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::message::model::IMMessage;
 use crate::domain::util::id;
 use crate::domain::{MessageActor, MessageContentPolicy};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 pub struct MessageDraftService {
     content_policy: MessageContentPolicy,
@@ -22,7 +22,7 @@ impl MessageDraftService {
         mut message: IMMessage,
     ) -> Result<IMMessage> {
         if message.conversation_id.trim().is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "conversation_id is empty",
             ));

@@ -12,9 +12,9 @@ use crate::domain::content::{
     MessageBuilderService,
 };
 use crate::domain::conversation::id as conversation_id;
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::message::model::IMMessage;
 use crate::domain::{ConversationIdentityService, ConversationStore, UserReader};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use flare_proto::common::ImageInfo;
 
 #[derive(Clone, Debug)]
@@ -162,14 +162,14 @@ impl MessageBuildApi {
         if refused.is_empty() {
             return Ok(());
         }
-        let refusal = FlareError::localized(
+        let refusal = CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             format!(
                 "sdk.message.forward.not_forwardable: {}",
                 refused.join(", ")
             ),
         );
-        Err(crate::domain::error::refusing_messages(refusal, &refused))
+        Err(crate::error::refusing_messages(refusal, &refused))
     }
 
     /// 宿主交来的源消息缺发送者名时（没经过时间线读取的身份填充，或读取时缓存里还没有这个人），按 sender_id
@@ -210,7 +210,7 @@ impl MessageBuildApi {
         self.session_guard
             .capture_user()
             .await?
-            .ok_or_else(|| FlareError::localized(ErrorCode::NotConnected, "未连接"))
+            .ok_or_else(|| CoreSdkError::localized(ErrorCode::NotConnected, "未连接"))
     }
 
     /// 用本地会话行的 `channel_id`、`conversation_type` 覆盖消息对应字段（SDK 类型映射为 proto）。
@@ -978,7 +978,7 @@ mod forward_sender_tests {
                 .expect_err("refused");
             assert_eq!(
                 error.code(),
-                Some(crate::domain::error::ErrorCode::InvalidParameter)
+                Some(crate::error::ErrorCode::InvalidParameter)
             );
             assert_eq!(
                 crate::refused_message_ids(&error),

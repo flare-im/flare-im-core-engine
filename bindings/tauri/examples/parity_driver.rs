@@ -23,7 +23,7 @@ struct InitArgs {
 }
 
 async fn handle(state: &SdkState, operation: &str, body: &str) -> Result<Value, Value> {
-    let fail = |error: &flare_im_core_sdk::FlareError| sdk_error_value(error, Some(operation));
+    let fail = |error: &flare_im_core_sdk::CoreSdkError| sdk_error_value(error, Some(operation));
     match operation {
         "sdk.init" => {
             let args: InitArgs = serde_json::from_str(body).map_err(

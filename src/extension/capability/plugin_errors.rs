@@ -3,7 +3,7 @@
 //! Core answers a failed plugin call with an HTTP status and a machine reason
 //! (`PLUGIN_DISABLED`, …; see `http_error_from_response_status`). Hosts never
 //! show those codes: the SDK turns each into one `sdk.plugin.*` key, the
-//! `reason` of the returned [`FlareError::Localized`], and keeps the metadata
+//! `reason` of the returned [`CoreSdkError::Localized`], and keeps the metadata
 //! (`httpStatus`, `remoteCode`, `machineReason`) in its params. A plugin's own
 //! business rejection (HTTP 422, reason = the plugin's error code) becomes
 //! `sdk.plugin.rejected` with the plugin code in `machineReason`, for the
@@ -16,7 +16,7 @@
 //! it is a plain rejection whose `machineReason` becomes `PLUGIN_REJECTED`, so
 //! a plugin cannot make a client say the card was rolled back or drop its
 //! catalog; under any other status it is not interpreted at all.
-use crate::domain::error::{ErrorCode, FlareError};
+use crate::error::{CoreSdkError, ErrorCode};
 
 /// Localized keys of plugin failures, by machine reason and the HTTP status
 /// Core answers it with. Apps translate the keys; the list is part of the
@@ -121,9 +121,9 @@ pub fn plugin_error_keys() -> Vec<&'static str> {
 }
 
 /// The machine reason Core gave for a failed call, if any.
-pub fn machine_reason(error: &FlareError) -> Option<&str> {
+pub fn machine_reason(error: &CoreSdkError) -> Option<&str> {
     match error {
-        FlareError::Localized {
+        CoreSdkError::Localized {
             params: Some(params),
             ..
         } => params.get("machineReason").map(String::as_str),
@@ -135,18 +135,18 @@ pub fn machine_reason(error: &FlareError) -> Option<&str> {
 /// the plugin's code in `machineReason`. `None` for anything else, including a
 /// rejection Core rewrote to `PLUGIN_REJECTED` (a code in the platform's
 /// namespace).
-pub fn plugin_rejection_code(error: &FlareError) -> Option<&str> {
+pub fn plugin_rejection_code(error: &CoreSdkError) -> Option<&str> {
     match error {
-        FlareError::Localized { reason, .. } if reason == PLUGIN_REJECTED_KEY => {
+        CoreSdkError::Localized { reason, .. } if reason == PLUGIN_REJECTED_KEY => {
             machine_reason(error).filter(|code| *code != PLUGIN_REJECTED)
         }
         _ => None,
     }
 }
 
-fn http_status(error: &FlareError) -> Option<u16> {
+fn http_status(error: &CoreSdkError) -> Option<u16> {
     match error {
-        FlareError::Localized {
+        CoreSdkError::Localized {
             params: Some(params),
             ..
         } => params.get("httpStatus").and_then(|s| s.parse().ok()),
@@ -162,7 +162,7 @@ fn is_platform_namespace(code: &str) -> bool {
 /// The platform answer of `error`: its row of [`PLUGIN_ERROR_KEYS`] when the
 /// machine reason came with the HTTP status Core answers it with.
 fn platform_answer(
-    error: &FlareError,
+    error: &CoreSdkError,
 ) -> Option<&'static (&'static str, u16, ErrorCode, &'static str)> {
     let reason = machine_reason(error)?;
     let status = http_status(error)?;
@@ -173,7 +173,7 @@ fn platform_answer(
 
 /// `error` with a plugin failure turned into its localized key; any other
 /// error unchanged.
-pub fn localize_plugin_error(error: FlareError) -> FlareError {
+pub fn localize_plugin_error(error: CoreSdkError) -> CoreSdkError {
     let (code, key, rejected_as_platform) = match platform_answer(&error) {
         Some((_, _, code, key)) => (*code, *key, false),
         None => match (machine_reason(&error), http_status(&error)) {
@@ -186,7 +186,7 @@ pub fn localize_plugin_error(error: FlareError) -> FlareError {
         },
     };
     match error {
-        FlareError::Localized {
+        CoreSdkError::Localized {
             reason,
             details,
             mut params,
@@ -196,7 +196,7 @@ pub fn localize_plugin_error(error: FlareError) -> FlareError {
             if rejected_as_platform && let Some(params) = params.as_mut() {
                 params.insert("machineReason".to_owned(), PLUGIN_REJECTED.to_owned());
             }
-            FlareError::Localized {
+            CoreSdkError::Localized {
                 code,
                 reason: key.to_owned(),
                 // The transport's diagnostic text stays available, never as the shown text.
@@ -212,7 +212,7 @@ pub fn localize_plugin_error(error: FlareError) -> FlareError {
 /// Failures that mean the viewer's catalog is out of date: the plugin or the
 /// feature the call belongs to was disabled, the plugin was uninstalled, or is
 /// no longer allowed here.
-pub fn invalidates_catalog(error: &FlareError) -> bool {
+pub fn invalidates_catalog(error: &CoreSdkError) -> bool {
     matches!(
         platform_answer(error).map(|(code, _, _, _)| *code),
         Some(
@@ -230,7 +230,7 @@ pub fn invalidates_catalog(error: &FlareError) -> bool {
 /// limits and server errors. A plugin's or Core's definite answer (a disabled
 /// plugin or feature, not installed, no permission, unbound card, a business
 /// rejection) is not.
-pub fn is_retryable(error: &FlareError) -> bool {
+pub fn is_retryable(error: &CoreSdkError) -> bool {
     match platform_answer(error).map(|(code, _, _, _)| *code) {
         Some("CAPABILITY_OUTCOME_UNKNOWN" | "CAPABILITY_RATE_LIMITED") => true,
         Some(_) => false,
@@ -243,9 +243,9 @@ mod tests {
     use super::*;
     use crate::infrastructure::transport::http::http_error_from_response_status;
 
-    fn reason_of(error: &FlareError) -> (Option<ErrorCode>, String) {
+    fn reason_of(error: &CoreSdkError) -> (Option<ErrorCode>, String) {
         match error {
-            FlareError::Localized { code, reason, .. } => (Some(*code), reason.clone()),
+            CoreSdkError::Localized { code, reason, .. } => (Some(*code), reason.clone()),
             other => (None, other.to_string()),
         }
     }
@@ -304,7 +304,7 @@ mod tests {
         let other = http_error_from_response_status(500, r#"{"code":500,"reason":"BOOM"}"#);
         let text = other.to_string();
         assert_eq!(localize_plugin_error(other).to_string(), text);
-        let plain = FlareError::system("offline");
+        let plain = CoreSdkError::system("offline");
         assert_eq!(
             localize_plugin_error(plain).to_string(),
             "系统错误: offline"
@@ -331,7 +331,7 @@ mod tests {
         assert!(!invalidates_catalog(&error(422, "POLL_CLOSED")));
         assert!(is_retryable(&error(503, "CAPABILITY_OUTCOME_UNKNOWN")));
         assert!(is_retryable(&error(429, "CAPABILITY_RATE_LIMITED")));
-        assert!(is_retryable(&FlareError::system("offline")));
+        assert!(is_retryable(&CoreSdkError::system("offline")));
         assert!(is_retryable(&http_error_from_response_status(502, "")));
         assert!(!is_retryable(&error(409, "PLUGIN_CARD_UNBOUND")));
         assert!(!is_retryable(&error(403, "PLUGIN_DISABLED")));

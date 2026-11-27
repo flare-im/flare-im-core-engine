@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use flare_im_core_sdk::spi::{
     CheckpointWrite, ExtensionRecord, PartitionState, RecordBackend, RecordScope, RecordWrite,
 };
-use flare_im_core_sdk::{FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, Result};
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
@@ -24,17 +24,17 @@ async fn call<T: serde::de::DeserializeOwned>(
     wasm_bindgen_futures::spawn_local(async move {
         let reply = wasm_bindgen_futures::JsFuture::from(invoke(&encoded))
             .await
-            .map_err(|e| FlareError::system(format!("extension storage: {e:?}")))
+            .map_err(|e| CoreSdkError::system(format!("extension storage: {e:?}")))
             .and_then(|v| {
                 v.as_string()
-                    .ok_or_else(|| FlareError::system("invalid extension storage response"))
+                    .ok_or_else(|| CoreSdkError::system("invalid extension storage response"))
             });
         let _ = tx.send(reply);
     });
     let encoded = rx
         .await
-        .map_err(|_| FlareError::system("extension storage closed"))??;
-    serde_json::from_str(&encoded).map_err(|e| FlareError::system(e.to_string()))
+        .map_err(|_| CoreSdkError::system("extension storage closed"))??;
+    serde_json::from_str(&encoded).map_err(|e| CoreSdkError::system(e.to_string()))
 }
 
 #[async_trait]
@@ -55,8 +55,8 @@ impl RecordBackend for IndexedDbExtensionRecords {
         };
         let mut encoded = Vec::with_capacity(rows.len());
         for w in rows {
-            let record =
-                serde_json::to_string(&w.record).map_err(|e| FlareError::system(e.to_string()))?;
+            let record = serde_json::to_string(&w.record)
+                .map_err(|e| CoreSdkError::system(e.to_string()))?;
             encoded.push(json!({"scope":w.scope,"id":w.record.id,"recordJson":record,"indexes":w.indexes,"expected":w.expected,"schemaVersion":w.record.schema_version}));
         }
         let checkpoints: Vec<_> = checkpoints

@@ -9,7 +9,7 @@ use std::sync::{Arc, Weak};
 use arc_swap::ArcSwapOption;
 use tokio::sync::RwLock;
 
-use crate::FlareError;
+use crate::CoreSdkError;
 use crate::api::builder::{IMClientBuilder, IMClientExtensionComponents};
 use crate::api::connected_apis::ConnectedApis;
 use crate::api::lifecycle::{SdkConfigOverlay, resolve_sdk_data_root};
@@ -19,8 +19,8 @@ use crate::api::modules::{
 use crate::application::commands::LocalIdentityRepairService;
 use crate::application::commands::notification::NotificationHandlerRegistry;
 use crate::domain::SdkState;
-use crate::domain::error::{ErrorCode, Result};
 use crate::domain::message::model::MessageLocalState;
+use crate::error::{ErrorCode, Result};
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 use crate::extension::ExtensionRuntime;
 use crate::extension::capability::SdkCapabilityRegistry;
@@ -263,19 +263,19 @@ impl IMClient {
     pub(crate) fn into_inner(self) -> Result<IMClientInner> {
         match Arc::try_unwrap(self.inner) {
             Ok(rw) => Ok(rw.into_inner()),
-            Err(_) => Err(FlareError::localized(
+            Err(_) => Err(CoreSdkError::localized(
                 ErrorCode::InternalError,
                 "IMClient must be uniquely owned",
             )),
         }
     }
 
-    fn not_connected() -> FlareError {
-        FlareError::localized(ErrorCode::NotConnected, "SDK not connected")
+    fn not_connected() -> CoreSdkError {
+        CoreSdkError::localized(ErrorCode::NotConnected, "SDK not connected")
     }
 
-    fn lock_busy() -> FlareError {
-        FlareError::localized(ErrorCode::InternalError, "IMClient lock busy")
+    fn lock_busy() -> CoreSdkError {
+        CoreSdkError::localized(ErrorCode::InternalError, "IMClient lock busy")
     }
 
     fn resolve_tenant_id(g: &IMClientInner) -> String {
@@ -519,7 +519,7 @@ impl IMClient {
             .map(|value| value.validate(allow_cleartext))
             .transpose()?;
         if self.session_active_sync() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "end the active session before reinitialising; use connection.replaceEndpoints to change addresses",
             ));
@@ -536,7 +536,7 @@ impl IMClient {
         // mkdir needs no async anyway.
         #[cfg(not(target_arch = "wasm32"))]
         std::fs::create_dir_all(&data_root).map_err(|e| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 format!("sdk data root create_dir_all failed: {}", e),
             )
@@ -589,7 +589,7 @@ impl IMClient {
     ) -> Result<()> {
         let inner = self.inner.write().await;
         if self.session_active_sync() || !inner.plugin_host.bundles.install_delivery(delivery) {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "install bundle delivery once, before opening a session",
             ));
@@ -611,7 +611,7 @@ impl IMClient {
                 .set(driver)
                 .is_err()
         {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "install confirmation driver once before login",
             ));
@@ -671,7 +671,7 @@ impl IMClient {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(parent) = p.parent() {
             std::fs::create_dir_all(parent).map_err(|e| {
-                FlareError::localized(
+                CoreSdkError::localized(
                     ErrorCode::InvalidParameter,
                     format!("resolve_data_subpath create_dir_all failed: {}", e),
                 )

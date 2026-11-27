@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::domain::error::Result;
+use crate::error::Result;
 use async_trait::async_trait;
 use flare_core::client::builder::flare::MessageListener;
 use flare_core::client::link::DisconnectReason;
@@ -72,7 +72,7 @@ impl SocketHandler {
 
 #[async_trait]
 impl MessageListener for SocketHandler {
-    async fn on_message(&self, frame: &Frame) -> Result<Option<Frame>> {
+    async fn on_message(&self, frame: &Frame) -> flare_core::common::error::Result<Option<Frame>> {
         if !self.is_current() {
             debug!(
                 frame_id = %frame.message_id,
@@ -226,7 +226,10 @@ impl MessageListener for SocketHandler {
 
     /// flare-core 以类型化原因报连接结束（对端关闭、读写出错、心跳判死、被踢、计划性关闭、主动断开），
     /// 恰好一次。原样交给链路状态机：怎么恢复（换入口、窗口内重连、终止）由它按原因决定，这里不做判断。
-    async fn on_disconnect(&self, reason: &DisconnectReason) -> Result<()> {
+    async fn on_disconnect(
+        &self,
+        reason: &DisconnectReason,
+    ) -> flare_core::common::error::Result<()> {
         if !self.is_current() {
             debug!(epoch = self.epoch, %reason, "ignored the end of a superseded connection");
             return Ok(());

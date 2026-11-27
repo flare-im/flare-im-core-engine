@@ -11,7 +11,6 @@ use super::empty_stores::MemorySyncCursorStore;
 use super::memory::{MemoryPendingSendStore, MemoryUserProfileStore};
 #[path = "memory_message_rows.rs"]
 mod memory_message_rows;
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::message::model::ReactionEntry;
 use crate::domain::{Conversation, IMMessage};
 use crate::domain::{
@@ -23,6 +22,7 @@ use crate::domain::{
     write_message_mark, write_plugin_message_state, write_plugin_shared_state,
 };
 use crate::domain::{decode_content_bytes, decoded_content_to_elem};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use flare_im_plugin_protocol::state::{SharedState, SharedStateOrder};
 use flare_im_plugin_protocol::ui::PluginMessageState;
 use flare_proto::common::{MessageRetentionPolicy, MessageRetentionState, MessageStatus};
@@ -1005,7 +1005,7 @@ impl MemoryConversationStore {
             return self.delete(id).await;
         };
         if row.conversation_id != id {
-            return Err(FlareError::system(
+            return Err(CoreSdkError::system(
                 "projection reply changed conversation identity",
             ));
         }
@@ -1126,7 +1126,7 @@ impl ConversationWriter for MemoryConversationStore {
     async fn save_batch(&self, conversations: &[Conversation]) -> Result<()> {
         for conversation in conversations {
             if conversation.conversation_id.trim().is_empty() {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::InvalidParameter,
                     "conversationId 不能为空",
                 ));
@@ -1499,7 +1499,7 @@ impl MemoryOutgoingStore {
                     && row.conversation_seq > 0
             });
         if entry.is_some() && confirmed.is_some() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "message already confirmed",
             ));
@@ -1629,12 +1629,12 @@ pub fn in_memory_im_provider() -> StoreProvider {
 #[cfg(test)]
 mod tests {
     use super::{MemoryConversationStore, MemoryMessageStore};
-    use crate::domain::error::ErrorCode;
     use crate::domain::{Conversation, IMMessage};
     use crate::domain::{
         ConversationReader, ConversationWriter, MessageReader, MessageStore, MessageWriter,
         OperationApplyResult,
     };
+    use crate::error::ErrorCode;
     use flare_proto::common::{MessageRetentionPolicy, MessageRetentionState, MessageStatus};
 
     fn local_message(server_id: &str, client_msg_id: &str) -> IMMessage {
@@ -1661,7 +1661,7 @@ mod tests {
             message: local.clone(),
             enqueued_at_ms: 1,
         };
-        let fail = |_, _| async { Err(crate::FlareError::system("write failed")) };
+        let fail = |_, _| async { Err(crate::CoreSdkError::system("write failed")) };
         assert!(store.commit_with(&local, Some(&entry), fail).await.is_err());
         assert!(messages.get("client").await.unwrap().is_none());
         assert!(

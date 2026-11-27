@@ -32,11 +32,11 @@ impl MessageWriter for SqliteMessageRepo {
             .pool
             .begin()
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         let deferred_fts_rows = self.save_persistable_tx(&mut tx, &persistable).await?;
         tx.commit()
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         if !deferred_fts_rows.is_empty() {
             schedule_message_fts_backfill(self.pool.clone(), deferred_fts_rows);
         }
@@ -69,7 +69,7 @@ impl MessageWriter for SqliteMessageRepo {
             .execute(&self.pool)
             .await
         }
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(result.rows_affected())
     }
 
@@ -82,7 +82,7 @@ impl MessageWriter for SqliteMessageRepo {
             .pool
             .begin()
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         let deleted_conversation_id = sqlx::query(&format!(
             r#"SELECT conversation_id
                FROM messages
@@ -93,7 +93,7 @@ impl MessageWriter for SqliteMessageRepo {
         .bind(message_id)
         .fetch_optional(&mut *tx)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?
         .and_then(|row| row.try_get::<String, _>("conversation_id").ok());
         delete_message_fts_by_message_id_tx(&mut tx, message_id).await?;
         sqlx::query(&format!(
@@ -110,20 +110,20 @@ impl MessageWriter for SqliteMessageRepo {
         .bind(message_id)
         .execute(&mut *tx)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         sqlx::query(&format!("DELETE FROM messages WHERE {MESSAGE_ID_MATCH}"))
             .bind(message_id)
             .bind(message_id)
             .execute(&mut *tx)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         if let Some(conversation_id) = deleted_conversation_id {
             refresh_conversation_snapshot_after_message_delete_tx(&mut tx, &conversation_id)
                 .await?;
         }
         tx.commit()
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 
@@ -170,7 +170,7 @@ impl MessageWriter for SqliteMessageRepo {
         self.apply_ack_tx(&mut tx, client_msg_id, message).await?;
         tx.commit()
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 }
@@ -334,7 +334,7 @@ impl flare_im_core_sdk::storage::OutgoingSendStore for SqliteMessageRepo {
             .map_err(sqlx_err)?;
         entry.validate_message(message)?;
         if outgoing_confirmed_seq(&mut tx, message).await?.is_some() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "message already confirmed",
             ));

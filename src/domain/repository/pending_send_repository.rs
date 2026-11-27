@@ -1,5 +1,5 @@
 use crate::domain::PendingSendVo;
-use crate::domain::error::Result;
+use crate::error::Result;
 use async_trait::async_trait;
 
 /// 待发送队列查询（只读）
@@ -58,8 +58,8 @@ impl PendingSendVo {
             || self.conversation_id != self.message.conversation_id
             || self.message.sender_id != message.sender_id
         {
-            return Err(crate::domain::error::FlareError::localized(
-                crate::domain::error::ErrorCode::InvalidParameter,
+            return Err(crate::error::CoreSdkError::localized(
+                crate::error::ErrorCode::InvalidParameter,
                 "outbox and message identity differ",
             ));
         }

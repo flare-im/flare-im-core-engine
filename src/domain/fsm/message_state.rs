@@ -3,7 +3,7 @@
 //! 状态：Pending → Sending → Sent → Delivered → Read；及 Failed / Recalled / Deleted。
 //! 供 UI 展示「✔ / ✔✔ / 已读」等；转移由 SendAck、已读回执等事件驱动。
 
-use crate::domain::error::{FlareError, Result};
+use crate::error::{CoreSdkError, Result};
 
 /// 消息状态（与 proto MessageStatus 对齐，并增加 Pending/Sending 本地态）
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,7 +71,7 @@ impl MessageStateFsm {
             | (S::Recalled, E::Deleted) => S::Deleted,
             (_, E::Enqueued) if from == S::Pending => S::Pending,
             _ => {
-                return Err(FlareError::system(format!(
+                return Err(CoreSdkError::system(format!(
                     "invalid message state transition: {:?} + {:?}",
                     from, event
                 )));

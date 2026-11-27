@@ -6,7 +6,7 @@
 
 use async_trait::async_trait;
 
-use crate::domain::error::Result;
+use crate::error::Result;
 
 #[async_trait]
 pub trait CryptoPort: Send + Sync {

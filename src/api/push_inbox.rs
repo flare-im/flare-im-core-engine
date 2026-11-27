@@ -18,10 +18,10 @@ use serde::{Deserialize, Serialize};
 use crate::api::push_receipts::PushReceipts;
 use crate::application::commands::notification::{AlertLedger, AlertSkip};
 use crate::domain::ConversationStore;
-use crate::domain::error::{ErrorCode, FlareError, Result};
 pub use crate::domain::notification::NotificationPresentation;
 use crate::domain::util::normalize_tenant_id;
 use crate::domain::util::timeout;
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::infrastructure::util::spawn_background;
 use crate::runtime::link::{LinkHandle, WakeSource};
 
@@ -272,8 +272,8 @@ fn plain_key(value: &str) -> bool {
     value.len() <= MAX_KEY_LEN && !value.chars().any(|c| c.is_control() || c.is_whitespace())
 }
 
-fn not_supported() -> FlareError {
-    FlareError::localized(
+fn not_supported() -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::OperationNotSupported,
         "remote push handling requires a native host",
     )
@@ -494,7 +494,7 @@ impl PushInbox {
             request.provider.as_str(),
             "apns" | "fcm" | "getui" | "jpush"
         ) {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "unknown push provider",
             ));

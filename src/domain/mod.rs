@@ -10,7 +10,6 @@ pub mod conversation;
 pub mod conversation_user_settings;
 pub mod display_name;
 mod download_manifest;
-pub mod error;
 pub mod event;
 pub mod fsm;
 pub mod media;

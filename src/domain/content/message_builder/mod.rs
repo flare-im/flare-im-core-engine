@@ -2,9 +2,9 @@
 //! 校验输入并产出 `IMMessage`。
 
 use crate::domain::content::BuiltContent;
-use crate::domain::error::Result;
 use crate::domain::message::model::{ConversationType, Message};
 use crate::domain::util::id::now_millis;
+use crate::error::Result;
 use flare_proto::common::{MessageSource, OfflinePushInfo};
 
 mod requests;
@@ -117,8 +117,8 @@ impl MessageBuilder {
 
     pub fn build(self) -> Result<Message> {
         let content = self.content.ok_or_else(|| {
-            crate::domain::error::FlareError::localized(
-                crate::domain::error::ErrorCode::InvalidParameter,
+            crate::error::CoreSdkError::localized(
+                crate::error::ErrorCode::InvalidParameter,
                 "message content required",
             )
         })?;

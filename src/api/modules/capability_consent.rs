@@ -19,8 +19,8 @@ use serde_json::{Value, json};
 
 use super::native::{CapabilityConsentPrompt, ConsentDecision, PluginCapabilityHost};
 use super::{CapabilityApi, PluginCallFuture};
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::{PluginConsent, PluginConsentScope};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 /// The compatibility class of a plugin version, the `manifestMajor` a
 /// consent is kept under: the major for `1.0.0` and later (`"2"` for
@@ -79,12 +79,12 @@ pub(crate) fn consent_level(capability: NativeCapability, params: Option<&Native
     }
 }
 
-fn invalid() -> FlareError {
-    FlareError::localized(ErrorCode::InvalidParameter, "sdk.plugin.invalid_ui_request")
+fn invalid() -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::InvalidParameter, "sdk.plugin.invalid_ui_request")
 }
 
-fn session_required() -> FlareError {
-    FlareError::localized(ErrorCode::NotConnected, "sdk.capability.session_required")
+fn session_required() -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::NotConnected, "sdk.capability.session_required")
 }
 
 /// `plugin_capability_consents` input.

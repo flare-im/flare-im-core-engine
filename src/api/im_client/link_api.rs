@@ -5,7 +5,7 @@ use std::sync::Arc;
 use crate::runtime::link::ProtocolMode;
 
 use crate::domain::config::{CoreEndpoints, EndpointUpdate};
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::ConnectionStatus;
 use crate::runtime::link::ConnectionRuntime;
 
@@ -68,7 +68,7 @@ impl IMClient {
             g.engine.as_ref().map(|engine| engine.link().clone())
         };
         let link = link.ok_or_else(|| {
-            FlareError::localized(ErrorCode::NotConnected, "no session to reconnect")
+            CoreSdkError::localized(ErrorCode::NotConnected, "no session to reconnect")
         })?;
         link.reconnect_now().await;
         Ok(())
@@ -83,13 +83,13 @@ impl IMClient {
                 ProtocolMode::Quic
             }
             "quic" => {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::OperationNotSupported,
                     "QUIC is unavailable in this build",
                 ));
             }
             _ => {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::InvalidParameter,
                     "protocol mode must be ws, quic, or race",
                 ));
@@ -107,7 +107,7 @@ impl IMClient {
                     .as_ref()
                     .is_some_and(|store| store.snapshot().endpoints.quic_url.is_none())
             {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::ConfigurationError,
                     "QUIC requires sdkConfig.endpoints.quicUrl",
                 ));
@@ -157,7 +157,7 @@ impl IMClient {
             )
         };
         let context = context.ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::ConfigurationError,
                 "the HTTP context is not initialised; call init first",
             )
@@ -179,8 +179,8 @@ impl IMClient {
         )
     }
 
-    fn uninitialised_connection() -> FlareError {
-        FlareError::localized(
+    fn uninitialised_connection() -> CoreSdkError {
+        CoreSdkError::localized(
             ErrorCode::ConfigurationError,
             "connection is not initialised; call init with sdkConfig.endpoints",
         )

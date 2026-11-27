@@ -1,6 +1,6 @@
 //! WASM platform helpers shared with `flare-core::common::platform`.
 
-use flare_core::common::error::FlareError;
+use flare_core::common::error::TransportError;
 use flare_core::common::platform::{
     AES256_KEY_LEN, clear_runtime_encryption_key, format_now_rfc3339, has_runtime_encryption_key,
     parse_encryption_key_hex, parse_encryption_key_utf8, register_aes256_encryption,
@@ -11,8 +11,8 @@ use wasm_bindgen::prelude::*;
 /// Demo key matching `flare_chat_server` when no runtime key is injected.
 const DEMO_ENCRYPTION_KEY: &[u8; AES256_KEY_LEN] = b"01234567890123456789012345678901";
 
-fn map_err(err: FlareError) -> JsValue {
-    flare_im_core_sdk_bindings_runtime::sdk_error_js(&err, None)
+fn map_err(err: TransportError) -> JsValue {
+    flare_im_core_sdk_bindings_runtime::sdk_error_js(&err.into(), None)
 }
 
 #[wasm_bindgen(js_name = flareEncryptionKeyLen)]

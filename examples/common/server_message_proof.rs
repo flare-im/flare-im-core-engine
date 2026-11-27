@@ -281,7 +281,7 @@ pub enum State {
     InvalidInput,
 }
 
-pub fn classify_sdk_error(error: &flare_im_core_sdk::FlareError) -> State {
+pub fn classify_sdk_error(error: &flare_im_core_sdk::CoreSdkError) -> State {
     use flare_im_core_sdk::ErrorCode;
     match error.code() {
         Some(ErrorCode::PermissionDenied) => State::PermissionDenied,
@@ -841,7 +841,7 @@ mod tests {
 
     #[test]
     fn psp_022_typed_permission_denied_is_terminal_without_helper_retry() {
-        let error = flare_im_core_sdk::FlareError::localized(
+        let error = flare_im_core_sdk::CoreSdkError::localized(
             flare_im_core_sdk::ErrorCode::PermissionDenied,
             "not parsed",
         );

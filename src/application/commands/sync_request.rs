@@ -11,11 +11,11 @@ use flare_proto::common::{
     sync_slice_item::Payload as SyncSliceItemPayload,
 };
 
-use crate::domain::error::{FlareError, Result};
 use crate::domain::{
     CONVERSATIONS_SYNC_TIMEOUT_SECS, GET_SYNC_CURSOR_TIMEOUT_SECS, QUERY_EVENTS_TIMEOUT_SECS,
     UPDATE_CURSOR_TIMEOUT_SECS,
 };
+use crate::error::{CoreSdkError, Result};
 use crate::infrastructure::protocol::PacketSender;
 
 const DEFAULT_TIMEOUT_SECS: u64 = 30;
@@ -208,7 +208,7 @@ impl SyncRequestUseCase {
             .await?;
         match resp.payload {
             Some(SyncResPayload::SyncSnapshotRes(response)) => Ok(response),
-            _ => Err(FlareError::general_error(
+            _ => Err(CoreSdkError::general_error(
                 "unexpected sync snapshot response".to_string(),
             )),
         }
@@ -236,7 +236,7 @@ impl SyncRequestUseCase {
             .await?;
         match resp.payload {
             Some(SyncResPayload::Conversations(response)) => Ok(response),
-            _ => Err(FlareError::general_error(
+            _ => Err(CoreSdkError::general_error(
                 "unexpected conversations sync response".to_string(),
             )),
         }

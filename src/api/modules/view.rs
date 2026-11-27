@@ -16,7 +16,6 @@ use tokio::sync::{RwLock, mpsc::error::TryRecvError};
 
 use crate::api::modules::ConversationApi;
 use crate::application::commands::{AttentionRegistry, SessionSyncRunner};
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::util::delay;
 use crate::domain::{
     BootstrapHomeTimelineRequest, CloseViewRequest, CloseViewResponse, Conversation,
@@ -26,6 +25,7 @@ use crate::domain::{
     ViewDeltaOp, ViewOpenResponse, ViewSnapshot, ViewUpdate, ViewUpdateKind,
     normalized_conversation_limit, normalized_message_limit,
 };
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{ConversationEvent, EventBus, MessageEvent, NameChange, SdkEvent, SyncNotify};
 use crate::infrastructure::util::BackgroundTask;
 use crate::infrastructure::util::{spawn_background, spawn_background_task};
@@ -189,7 +189,7 @@ struct PageRead {
     /// 往新：接上了最新（`messages` 之后再并入 `head` 里的头部未证实行与待发送行）。
     reached_latest: bool,
     head: Vec<IMMessage>,
-    error: Option<FlareError>,
+    error: Option<CoreSdkError>,
 }
 
 impl PageRead {
@@ -215,7 +215,7 @@ impl PageRead {
         }
     }
 
-    fn failed(mut self, error: FlareError) -> Self {
+    fn failed(mut self, error: CoreSdkError) -> Self {
         self.error = Some(error);
         self
     }
@@ -400,7 +400,7 @@ impl ViewApi {
         .await
         {
             Ok(page) => page?,
-            Err(_) => PageRead::older(Vec::new(), true).failed(FlareError::localized(
+            Err(_) => PageRead::older(Vec::new(), true).failed(CoreSdkError::localized(
                 ErrorCode::NetworkTimeout,
                 "sdk.view.timeline_timeout",
             )),
@@ -412,7 +412,7 @@ impl ViewApi {
             if let Some(error) = page.error {
                 return Err(error);
             }
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::ServiceUnavailable,
                 "sdk.view.timeline_incomplete",
             ));
@@ -574,7 +574,7 @@ impl ViewApi {
             None => match anchor.seq.filter(|seq| *seq > 0) {
                 Some(seq) => seq,
                 None => {
-                    return Err(FlareError::localized(
+                    return Err(CoreSdkError::localized(
                         ErrorCode::MessageNotFound,
                         "sdk.view.anchor_not_found",
                     ));
@@ -591,7 +591,10 @@ impl ViewApi {
         });
         if !covered {
             let Some(sync) = self.inner.session_sync.as_ref() else {
-                return Err(FlareError::localized(ErrorCode::NotConnected, "未配置同步"));
+                return Err(CoreSdkError::localized(
+                    ErrorCode::NotConnected,
+                    "未配置同步",
+                ));
             };
             let limit = i32::try_from(half).unwrap_or(i32::MAX);
             let (older, newer) = futures::future::join(
@@ -917,7 +920,10 @@ impl ViewApi {
         limit: usize,
     ) -> Result<()> {
         let Some(sync) = &self.inner.session_sync else {
-            return Err(FlareError::localized(ErrorCode::NotConnected, "未配置同步"));
+            return Err(CoreSdkError::localized(
+                ErrorCode::NotConnected,
+                "未配置同步",
+            ));
         };
         sync.request_message_backfill_before_seq(conversation_id, before_seq, limit.max(1) as i32)
             .await
@@ -1081,7 +1087,10 @@ impl ViewApi {
 
     async fn fetch_after(&self, conversation_id: &str, after_seq: u64, limit: usize) -> Result<()> {
         let Some(sync) = &self.inner.session_sync else {
-            return Err(FlareError::localized(ErrorCode::NotConnected, "未配置同步"));
+            return Err(CoreSdkError::localized(
+                ErrorCode::NotConnected,
+                "未配置同步",
+            ));
         };
         sync.request_message_page_after_seq_detached(
             conversation_id,
@@ -1164,7 +1173,7 @@ impl ViewApi {
             snapshot: ViewSnapshot::Timeline(view.window.snapshot()),
         })
         .await
-        .ok_or_else(|| FlareError::localized(ErrorCode::InvalidParameter, "sdk.view.not_open"))
+        .ok_or_else(|| CoreSdkError::localized(ErrorCode::InvalidParameter, "sdk.view.not_open"))
     }
 
     pub async fn open_conversation_list(
@@ -1978,7 +1987,7 @@ fn anchor_is_set(anchor: &TimelineAnchor) -> bool {
 fn required_view_id(view_id: &str) -> Result<String> {
     let view_id = view_id.trim();
     if view_id.is_empty() {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "viewId is required",
         ));
@@ -2047,7 +2056,7 @@ fn is_local_pending_send(message: &IMMessage) -> bool {
     message.conversation_seq == 0 && message.local_state.is_local
 }
 
-fn warn_refresh(view_id: &str, error: &FlareError) {
+fn warn_refresh(view_id: &str, error: &CoreSdkError) {
     tracing::warn!(
         target = "flare_sdk.view",
         view_id,

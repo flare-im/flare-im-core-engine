@@ -11,8 +11,8 @@ use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
 
 use crate::domain::config::SdkConfig;
-use crate::domain::error::Result;
 use crate::domain::util::timeout;
+use crate::error::Result;
 use crate::infrastructure::protocol::{Codec, PacketSender, ProtobufCodec};
 use crate::runtime::link::{DeviceLinkState, OpenRequest};
 

@@ -13,8 +13,8 @@ use super::repos::{
     SqliteUploadManifestRepo, SqliteUserFileDownloadRepo, SqliteUserProfileRepo,
     init_schema as sqlite_init_schema,
 };
+use flare_im_core_sdk::CoreSdkError;
 use flare_im_core_sdk::ErrorCode;
-use flare_im_core_sdk::FlareError;
 use flare_im_core_sdk::Result;
 use flare_im_core_sdk::prelude::local_storage_scope;
 use flare_im_core_sdk::storage::{MediaCacheAdmin, MediaCacheStore, UserFileDownloadStore};
@@ -94,7 +94,7 @@ pub async fn open_sqlite_store_provider_with_security(
         open_pool(database_url).await
     }
     .map_err(|e| {
-        FlareError::localized(
+        CoreSdkError::localized(
             ErrorCode::ConfigurationError,
             format!("open_pool failed: {}", e),
         )
@@ -185,7 +185,7 @@ pub async fn open_sqlite_store_for_user_with_security(
     let cache_dir = resolve_media_cache_dir_next_to_db(&db_path);
     if let Some(parent) = db_path.parent() {
         tokio::fs::create_dir_all(parent).await.map_err(|e| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::ConfigurationError,
                 format!(
                     "sqlite database directory create_dir_all failed: path={}, error={}",
@@ -196,7 +196,7 @@ pub async fn open_sqlite_store_for_user_with_security(
         })?;
     }
     tokio::fs::create_dir_all(&cache_dir).await.map_err(|e| {
-        FlareError::localized(
+        CoreSdkError::localized(
             ErrorCode::ConfigurationError,
             format!(
                 "media cache directory create_dir_all failed: path={}, error={}",
@@ -220,7 +220,7 @@ pub async fn open_sqlite_store_for_user_with_security(
     let records = create_pool_with_security(&records_url, security)
         .await
         .map_err(|e| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::ConfigurationError,
                 format!("extension records pool failed: {e}"),
             )

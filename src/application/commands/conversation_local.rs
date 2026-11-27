@@ -3,13 +3,13 @@
 //! 该能力只处理 IM core 通用语义：本地历史清理水位、单会话同步游标、会话可见性。
 //! 好友删除、重新加好友、业务重置等上层动作只负责选择目标会话 ID。
 
-use crate::domain::error::Result;
 use crate::domain::timeline::cleared_history_range;
 use crate::domain::util::now_millis;
 use crate::domain::{
     ConversationStore, SyncCursorStore, SyncCursorVo, TimelineCoverageStore,
     local_cleared_through_seq,
 };
+use crate::error::Result;
 use crate::infrastructure::persistence::StoreProvider;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

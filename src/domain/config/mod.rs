@@ -164,7 +164,7 @@ impl SdkAuthConfig {
 
     /// 签发路径：配置的相对路径（去掉末尾斜杠），没配用标准路径。绝对地址或不以 `/` 开头的写法是
     /// 配置错误——签发只走 Core API。
-    pub fn token_path(&self) -> crate::domain::error::Result<String> {
+    pub fn token_path(&self) -> crate::error::Result<String> {
         let Some(path) = self
             .token_endpoint
             .as_deref()
@@ -174,8 +174,8 @@ impl SdkAuthConfig {
             return Ok(Self::DEFAULT_TOKEN_PATH.to_owned());
         };
         if !path.starts_with('/') || path.starts_with("//") || path.contains("://") {
-            return Err(crate::domain::error::FlareError::localized(
-                crate::domain::error::ErrorCode::ConfigurationError,
+            return Err(crate::error::CoreSdkError::localized(
+                crate::error::ErrorCode::ConfigurationError,
                 format!(
                     "auth.tokenEndpoint must be a path on the Core API such as {} (got {path}); \
                      the address comes from the access configuration",
@@ -702,7 +702,7 @@ impl SdkConfigBuilder {
 }
 
 /// 内联 CA：PEM 文本原样交给 flare-core 转 DER；否则按 base64 DER 解码。
-pub(crate) fn inline_ca_cert_der(value: &str) -> crate::domain::error::Result<Vec<u8>> {
+pub(crate) fn inline_ca_cert_der(value: &str) -> crate::error::Result<Vec<u8>> {
     use base64::Engine as _;
     let trimmed = value.trim();
     if trimmed.starts_with("-----BEGIN") {
@@ -710,12 +710,14 @@ pub(crate) fn inline_ca_cert_der(value: &str) -> crate::domain::error::Result<Ve
         // （浏览器走自身信任链、且 wasm 端不用 QUIC，本就不需要内联 CA）。
         #[cfg(not(target_arch = "wasm32"))]
         {
-            return flare_core::common::cert::cert_bytes_to_der(trimmed.as_bytes().to_vec());
+            return Ok(flare_core::common::cert::cert_bytes_to_der(
+                trimmed.as_bytes().to_vec(),
+            )?);
         }
         #[cfg(target_arch = "wasm32")]
         {
-            return Err(crate::domain::error::FlareError::localized(
-                crate::domain::error::ErrorCode::ConfigurationError,
+            return Err(crate::error::CoreSdkError::localized(
+                crate::error::ErrorCode::ConfigurationError,
                 "PEM CA 证书在 wasm 端不支持内联转换；浏览器使用自身信任库，请勿在 web 端配置 tls_ca_cert",
             ));
         }
@@ -724,8 +726,8 @@ pub(crate) fn inline_ca_cert_der(value: &str) -> crate::domain::error::Result<Ve
     base64::engine::general_purpose::STANDARD
         .decode(compact.as_bytes())
         .map_err(|e| {
-            crate::domain::error::FlareError::localized(
-                crate::domain::error::ErrorCode::ConfigurationError,
+            crate::error::CoreSdkError::localized(
+                crate::error::ErrorCode::ConfigurationError,
                 format!("tls_ca_cert is neither PEM nor base64 DER: {e}"),
             )
         })

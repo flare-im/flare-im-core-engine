@@ -8,10 +8,10 @@
 use std::time::Duration;
 
 use super::IMClient;
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::notification::{
     BackgroundRefreshResult, UpdateUserNotificationSettingsRequest, UserNotificationSettings,
 };
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 impl IMClient {
     /// 宿主当前在看的会话（`None`：没有打开任何会话）。前台在看的会话来消息不提示；打开一个会话时它的
@@ -79,7 +79,7 @@ impl IMClient {
                 Some(directory) => {
                     let path = std::path::PathBuf::from(directory);
                     if !path.is_absolute() {
-                        return Err(FlareError::localized(
+                        return Err(CoreSdkError::localized(
                             ErrorCode::InvalidParameter,
                             "the snapshot directory must be an absolute path",
                         ));
@@ -155,8 +155,8 @@ impl IMClient {
 const BACKGROUND_REFRESH_CAP_MS: u32 = 25_000;
 
 #[cfg(target_arch = "wasm32")]
-fn native_only(message: &'static str) -> FlareError {
-    FlareError::localized(ErrorCode::OperationNotSupported, message)
+fn native_only(message: &'static str) -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::OperationNotSupported, message)
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

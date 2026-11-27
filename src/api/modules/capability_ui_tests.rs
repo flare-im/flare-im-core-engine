@@ -417,7 +417,7 @@ async fn plugin_command_keeps_captured_identity_across_a_storage_await() {
             _: &PluginCommandScope,
             _: &PluginCommand,
         ) -> Result<PluginCommandRecord> {
-            Err(FlareError::system("unexpected prepare"))
+            Err(CoreSdkError::system("unexpected prepare"))
         }
         async fn pending(&self, scope: &PluginCommandScope) -> Result<Option<PluginCommandRecord>> {
             assert_eq!(scope.user_id, "u1");
@@ -442,10 +442,10 @@ async fn plugin_command_keeps_captured_identity_across_a_storage_await() {
             _: &PluginCommand,
             _: Value,
         ) -> Result<PluginCommandRecord> {
-            Err(FlareError::system("unexpected completion"))
+            Err(CoreSdkError::system("unexpected completion"))
         }
         async fn acknowledge(&self, _: &PluginCommandScope, _: &str) -> Result<()> {
-            Err(FlareError::system("unexpected acknowledgement"))
+            Err(CoreSdkError::system("unexpected acknowledgement"))
         }
     }
     let mut f = Fixture::new().await;
@@ -732,7 +732,7 @@ async fn plugin_command_refused_with_a_terminal_code_ends_and_any_other_refusal_
         .await
         .unwrap_err();
     match &error {
-        FlareError::Localized { reason, .. } => assert_eq!(reason, "sdk.plugin.rejected"),
+        CoreSdkError::Localized { reason, .. } => assert_eq!(reason, "sdk.plugin.rejected"),
         other => panic!("{other:?}"),
     }
     assert_eq!(

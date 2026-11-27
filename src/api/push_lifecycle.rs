@@ -6,7 +6,7 @@
 //! paths return before any journal, URL or HTTP work, which keeps that code out of the
 //! web bundle.
 use crate::{
-    domain::error::{ErrorCode, FlareError, Result},
+    error::{CoreSdkError, ErrorCode, Result},
     infrastructure::transport::http::{HttpApiResponse, HttpClient, unwrap_api_response},
 };
 use serde::{Deserialize, Serialize};
@@ -150,8 +150,8 @@ struct Registered {
 struct Revoked {
     success: bool,
 }
-fn failure(code: ErrorCode) -> FlareError {
-    FlareError::localized(code, "push lifecycle unavailable; reconcile pending intent")
+fn failure(code: ErrorCode) -> CoreSdkError {
+    CoreSdkError::localized(code, "push lifecycle unavailable; reconcile pending intent")
 }
 fn digest(value: &str) -> String {
     format!("{:x}", Sha256::digest(value.as_bytes()))
@@ -264,7 +264,7 @@ fn valid_metadata(input: &PushTokenInput) -> bool {
 }
 fn validate(input: &PushTokenInput) -> Result<()> {
     if cfg!(target_arch = "wasm32") {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::OperationNotSupported,
             "native OS push registration requires a native host",
         ));

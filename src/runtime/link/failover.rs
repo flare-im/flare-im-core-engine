@@ -96,13 +96,11 @@ pub fn classify_loss(reason: &DisconnectReason) -> LinkLoss {
         DisconnectReason::Kicked {
             reason,
             ends_session: true,
-        } => LinkLoss::SessionEnded(
-            if reason.trim() == crate::domain::error::TENANT_UNAVAILABLE {
-                ActionRequiredReason::TenantUnavailable
-            } else {
-                ActionRequiredReason::Kicked
-            },
-        ),
+        } => LinkLoss::SessionEnded(if reason.trim() == crate::error::TENANT_UNAVAILABLE {
+            ActionRequiredReason::TenantUnavailable
+        } else {
+            ActionRequiredReason::Kicked
+        }),
         DisconnectReason::Kicked { .. } => LinkLoss::Kicked,
         DisconnectReason::HeartbeatTimeout => LinkLoss::Failed,
         DisconnectReason::PeerClosed { .. } | DisconnectReason::TransportError { .. } => {

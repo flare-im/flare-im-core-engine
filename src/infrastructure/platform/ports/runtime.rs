@@ -5,7 +5,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
-use crate::domain::error::Result;
+use crate::error::Result;
 
 pub type BoxFutureResult = Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>>;
 

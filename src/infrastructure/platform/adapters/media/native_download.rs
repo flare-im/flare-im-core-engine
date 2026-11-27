@@ -8,9 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use futures_util::StreamExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::{FileDownloadProgress, FileDownloadProgressCallback};
 use crate::domain::{MediaCacheEntryVo, MediaCacheStore};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::infrastructure::transport::HttpClient;
 
 /// 显示时自动缓存的单个文件上限：图片与缩略图都远小于它，超过的（大视频）只在显式保存时落盘。
@@ -43,13 +43,13 @@ pub(super) fn platform_default_download_root() -> Option<PathBuf> {
 /// 创建目录并实际写一次探测文件：目录存在不代表可写（Android 共享存储、只读卷、沙盒外路径）。
 pub(super) async fn ensure_writable_dir(dir: &Path) -> Result<()> {
     if !dir.is_absolute() {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "download directory must be an absolute path",
         ));
     }
     tokio::fs::create_dir_all(dir).await.map_err(|e| {
-        FlareError::localized(
+        CoreSdkError::localized(
             ErrorCode::PermissionDenied,
             format!("download directory is not usable: {e}"),
         )
@@ -59,7 +59,7 @@ pub(super) async fn ensure_writable_dir(dir: &Path) -> Result<()> {
         uuid::Uuid::new_v4().simple()
     ));
     tokio::fs::write(&probe, b"").await.map_err(|e| {
-        FlareError::localized(
+        CoreSdkError::localized(
             ErrorCode::PermissionDenied,
             format!("download directory is not writable: {e}"),
         )
@@ -131,7 +131,7 @@ pub(super) fn check_budget(
     max_bytes: u64,
 ) -> Result<()> {
     if total.is_some_and(|t| t > max_bytes) || downloaded.saturating_add(incoming) > max_bytes {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::ResourceExhausted,
             format!("download exceeds {max_bytes} bytes"),
         ));
@@ -139,8 +139,8 @@ pub(super) fn check_budget(
     Ok(())
 }
 
-fn cancelled_error() -> FlareError {
-    FlareError::localized(ErrorCode::OperationFailed, "download cancelled")
+fn cancelled_error() -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::OperationFailed, "download cancelled")
 }
 
 /// 把 `url` 流式写到 `dest`（通常是 [`temp_sibling`]）。任何失败或取消都删掉 `dest`。
@@ -172,25 +172,25 @@ pub(super) async fn stream_http_to_file(
         let mut stream = resp.bytes_stream();
         let mut file = tokio::fs::File::create(dest)
             .await
-            .map_err(|e| FlareError::general_error(format!("create dest: {e}")))?;
+            .map_err(|e| CoreSdkError::general_error(format!("create dest: {e}")))?;
         let mut downloaded: u64 = 0;
         while let Some(item) = stream.next().await {
             if run_flag.is_some_and(|f| !f.load(Ordering::Relaxed)) {
                 return Err(cancelled_error());
             }
-            let chunk = item.map_err(|e| FlareError::system(format!("http chunk: {e}")))?;
+            let chunk = item.map_err(|e| CoreSdkError::system(format!("http chunk: {e}")))?;
             check_budget(total, downloaded, chunk.len() as u64, max_bytes)?;
             file.write_all(&chunk)
                 .await
-                .map_err(|e| FlareError::general_error(format!("write: {e}")))?;
+                .map_err(|e| CoreSdkError::general_error(format!("write: {e}")))?;
             downloaded += chunk.len() as u64;
             emit_progress(on_progress, downloaded, total);
         }
         file.flush()
             .await
-            .map_err(|e| FlareError::general_error(format!("flush: {e}")))?;
+            .map_err(|e| CoreSdkError::general_error(format!("flush: {e}")))?;
         if total.is_some_and(|t| t != downloaded) {
-            return Err(FlareError::system(format!(
+            return Err(CoreSdkError::system(format!(
                 "download truncated: {downloaded} of {} bytes",
                 total.unwrap_or_default()
             )));
@@ -217,23 +217,23 @@ pub(super) async fn copy_file_to(
 ) -> Result<WrittenFile> {
     let result = async {
         if !src.is_file() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "source file does not exist",
             ));
         }
         let total = tokio::fs::metadata(src)
             .await
-            .map_err(|e| FlareError::general_error(format!("metadata: {e}")))?
+            .map_err(|e| CoreSdkError::general_error(format!("metadata: {e}")))?
             .len();
         check_budget(Some(total), 0, 0, max_bytes)?;
         emit_progress(on_progress, 0, Some(total));
         let mut reader = tokio::fs::File::open(src)
             .await
-            .map_err(|e| FlareError::general_error(format!("open source: {e}")))?;
+            .map_err(|e| CoreSdkError::general_error(format!("open source: {e}")))?;
         let mut writer = tokio::fs::File::create(dest)
             .await
-            .map_err(|e| FlareError::general_error(format!("create dest: {e}")))?;
+            .map_err(|e| CoreSdkError::general_error(format!("create dest: {e}")))?;
         let mut buf = vec![0u8; 256 * 1024];
         let mut copied: u64 = 0;
         loop {
@@ -243,21 +243,21 @@ pub(super) async fn copy_file_to(
             let n = reader
                 .read(&mut buf)
                 .await
-                .map_err(|e| FlareError::general_error(format!("read: {e}")))?;
+                .map_err(|e| CoreSdkError::general_error(format!("read: {e}")))?;
             if n == 0 {
                 break;
             }
             writer
                 .write_all(&buf[..n])
                 .await
-                .map_err(|e| FlareError::general_error(format!("write: {e}")))?;
+                .map_err(|e| CoreSdkError::general_error(format!("write: {e}")))?;
             copied += n as u64;
             emit_progress(on_progress, copied, Some(total));
         }
         writer
             .flush()
             .await
-            .map_err(|e| FlareError::general_error(format!("flush: {e}")))?;
+            .map_err(|e| CoreSdkError::general_error(format!("flush: {e}")))?;
         Ok(WrittenFile {
             size: copied,
             content_type: None,

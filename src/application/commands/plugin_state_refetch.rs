@@ -23,8 +23,8 @@ use std::sync::{Arc, Mutex};
 
 use crate::domain::CurrentUserIdStore;
 use crate::domain::IMMessage;
-use crate::domain::error::Result;
 use crate::domain::{MessageStore, OperationApplyResult};
+use crate::error::Result;
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 
 /// 同时在途的补读。
@@ -261,7 +261,7 @@ mod tests {
                 let _permit = self.gate.acquire().await.unwrap();
                 self.in_flight.fetch_sub(1, Ordering::SeqCst);
                 if self.fail {
-                    return Err(crate::domain::error::FlareError::system("offline"));
+                    return Err(crate::error::CoreSdkError::system("offline"));
                 }
                 Ok(self.remote.lock().unwrap().clone().map(|mut remote| {
                     remote.conversation_seq = seq;

@@ -1,7 +1,7 @@
 //! Plugin capability consents in the browser's IndexedDB, per signed-in user.
 use async_trait::async_trait;
 use flare_im_core_sdk::spi::{PluginConsent, PluginConsentScope, PluginConsentStore};
-use flare_im_core_sdk::{ErrorCode, FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
@@ -11,8 +11,8 @@ extern "C" {
     fn consent_call(encoded: &str) -> js_sys::Promise;
 }
 
-fn invalid(reason: &str) -> FlareError {
-    FlareError::localized(
+fn invalid(reason: &str) -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::InvalidParameter,
         format!("sdk.plugin_consent.{reason}"),
     )
@@ -45,7 +45,7 @@ impl IndexedDbPluginConsentStore {
         wasm_bindgen_futures::spawn_local(async move {
             let result = wasm_bindgen_futures::JsFuture::from(consent_call(&encoded))
                 .await
-                .map_err(|_| FlareError::system("plugin consent storage failure"))
+                .map_err(|_| CoreSdkError::system("plugin consent storage failure"))
                 .and_then(|value| value.as_string().ok_or_else(|| invalid("corrupt_consent")))
                 .and_then(|text| {
                     serde_json::from_slice::<Value>(text.as_bytes())
@@ -55,7 +55,7 @@ impl IndexedDbPluginConsentStore {
         });
         let value = recv
             .await
-            .map_err(|_| FlareError::system("plugin consent storage task cancelled"))??;
+            .map_err(|_| CoreSdkError::system("plugin consent storage task cancelled"))??;
         if let Some(reason) = value.get("error").and_then(Value::as_str) {
             return Err(invalid(reason));
         }

@@ -12,7 +12,7 @@ use wasm_bindgen_futures::JsFuture;
 use web_sys::{AbortController, Headers, Request, RequestInit, RequestMode, Response, Window};
 
 use super::{HTTP_REQUEST_TIMEOUT, http_error_from_response_status, request_timed_out};
-use crate::domain::error::{FlareError, Result};
+use crate::error::{CoreSdkError, Result};
 
 /// An object PUT can take longer than a control request on a slow uplink.
 const OBJECT_UPLOAD_TIMEOUT: Duration = Duration::from_secs(5 * 60);
@@ -32,8 +32,9 @@ struct FetchDeadline {
 
 impl FetchDeadline {
     fn arm(window: &Window, init: &RequestInit, after: Duration) -> Result<Self> {
-        let controller = AbortController::new()
-            .map_err(|e| FlareError::system(format!("http abort controller init failed: {e:?}")))?;
+        let controller = AbortController::new().map_err(|e| {
+            CoreSdkError::system(format!("http abort controller init failed: {e:?}"))
+        })?;
         init.set_signal(Some(&controller.signal()));
         let fired = Rc::new(Cell::new(false));
         let on_timeout = {
@@ -50,7 +51,7 @@ impl FetchDeadline {
                 on_timeout.as_ref().unchecked_ref(),
                 millis,
             )
-            .map_err(|e| FlareError::system(format!("http request timer failed: {e:?}")))?;
+            .map_err(|e| CoreSdkError::system(format!("http request timer failed: {e:?}")))?;
         Ok(Self {
             controller,
             window: window.clone(),
@@ -81,11 +82,11 @@ pub async fn put_private_bytes(
     let (mut sender, receiver) = futures::channel::oneshot::channel();
     wasm_bindgen_futures::spawn_local(async move {
         let result=async {
-            let window=web_sys::window().ok_or_else(||FlareError::system("browser window unavailable"))?;
-            let headers=Headers::new().map_err(|_|FlareError::system("private upload headers unavailable"))?;
-            headers.set("Content-Type",&content_type).map_err(|_|FlareError::system("private upload content type invalid"))?;
+            let window=web_sys::window().ok_or_else(||CoreSdkError::system("browser window unavailable"))?;
+            let headers=Headers::new().map_err(|_|CoreSdkError::system("private upload headers unavailable"))?;
+            headers.set("Content-Type",&content_type).map_err(|_|CoreSdkError::system("private upload content type invalid"))?;
             for (key, value) in &explicit_headers {
-                headers.set(key, value).map_err(|_|FlareError::system("private upload header invalid"))?;
+                headers.set(key, value).map_err(|_|CoreSdkError::system("private upload header invalid"))?;
             }
             let init=RequestInit::new();
             init.set_method("PUT");init.set_mode(RequestMode::Cors);init.set_headers(&headers);
@@ -95,24 +96,24 @@ pub async fn put_private_bytes(
             init.set_referrer_policy(web_sys::ReferrerPolicy::NoReferrer);
             init.set_body(Uint8Array::from(body.as_slice()).as_ref());
             let deadline=FetchDeadline::arm(&window,&init,HTTP_REQUEST_TIMEOUT)?;
-            let request=Request::new_with_str_and_init(&url,&init).map_err(|_|FlareError::system("private upload request invalid"))?;
+            let request=Request::new_with_str_and_init(&url,&init).map_err(|_|CoreSdkError::system("private upload request invalid"))?;
             let fetch=JsFuture::from(window.fetch_with_request(&request)).fuse();
             let canceled=sender.cancellation().fuse();
             futures::pin_mut!(fetch,canceled);
             let response=futures::select_biased! {
-                _=canceled=> {deadline.abort();return Err(FlareError::system("private upload canceled"))},
+                _=canceled=> {deadline.abort();return Err(CoreSdkError::system("private upload canceled"))},
                 response=fetch=>response,
             };
-            let response=response.map_err(|_|FlareError::localized(if deadline.fired() {crate::domain::error::ErrorCode::OperationTimeout}else{crate::domain::error::ErrorCode::ServiceUnavailable},"private upload transport failed"))?;
-            let response:Response=response.dyn_into().map_err(|_|FlareError::system("private upload response invalid"))?;
-            if !response.ok() {return Err(FlareError::localized(crate::domain::error::ErrorCode::ServiceUnavailable,"private upload rejected"))}
+            let response=response.map_err(|_|CoreSdkError::localized(if deadline.fired() {crate::error::ErrorCode::OperationTimeout}else{crate::error::ErrorCode::ServiceUnavailable},"private upload transport failed"))?;
+            let response:Response=response.dyn_into().map_err(|_|CoreSdkError::system("private upload response invalid"))?;
+            if !response.ok() {return Err(CoreSdkError::localized(crate::error::ErrorCode::ServiceUnavailable,"private upload rejected"))}
             Ok(())
         }.await;
         let _ = sender.send(result);
     });
     receiver
         .await
-        .map_err(|_| FlareError::system("private upload task unavailable"))?
+        .map_err(|_| CoreSdkError::system("private upload task unavailable"))?
 }
 
 /// Keeps cancellation/timeout attached until the complete bounded body is read.
@@ -323,13 +324,13 @@ fn apply_headers(
     for (key, value) in context_headers {
         headers
             .set(key, value)
-            .map_err(|e| FlareError::system(format!("http set header failed: {e:?}")))?;
+            .map_err(|e| CoreSdkError::system(format!("http set header failed: {e:?}")))?;
     }
     if let Some(extra) = extra_headers {
         for (key, value) in extra {
             headers
                 .set(key, value)
-                .map_err(|e| FlareError::system(format!("http set header failed: {e:?}")))?;
+                .map_err(|e| CoreSdkError::system(format!("http set header failed: {e:?}")))?;
         }
     }
     Ok(())
@@ -393,7 +394,7 @@ async fn fetch_bytes_with_headers(
     // 浏览器 `fetch` 全程持有 `JsFuture`/`web_sys` 句柄，其 future 本质 `!Send`。
     // 若让它直接冒泡到 SyncTask::execute，会连带把 IMClient（`Arc<RwLock<Inner>>`，
     // 内含 `Vec<Arc<dyn SyncTask>>`）去 Send/Sync 化，波及全栈。这里把 `!Send` 工作
-    // 搬进 `spawn_local`，对外只等待 oneshot 接收端（`Result<_, FlareError>` 是 Send），
+    // 搬进 `spawn_local`，对外只等待 oneshot 接收端（`Result<_, CoreSdkError>` 是 Send），
     // 从而返回一个 Send future —— transport 边界一处收口，上层维持 Send + Sync。
     let method = method.to_string();
     let content_type = content_type.map(|s| s.to_string());
@@ -415,7 +416,7 @@ async fn fetch_bytes_with_headers(
         let _ = tx.send(result);
     });
     rx.await
-        .map_err(|_| FlareError::system("http fetch task dropped before completion"))?
+        .map_err(|_| CoreSdkError::system("http fetch task dropped before completion"))?
 }
 
 /// `!Send` 内部实现：真正执行浏览器 `fetch`。仅经 [`fetch_bytes_with_headers`]
@@ -430,14 +431,14 @@ async fn fetch_bytes_with_headers_local(
     timeout: Duration,
 ) -> Result<(Vec<u8>, HashMap<String, String>)> {
     let window =
-        web_sys::window().ok_or_else(|| FlareError::system("browser window unavailable"))?;
+        web_sys::window().ok_or_else(|| CoreSdkError::system("browser window unavailable"))?;
     let headers = Headers::new()
-        .map_err(|e| FlareError::system(format!("http headers init failed: {e:?}")))?;
+        .map_err(|e| CoreSdkError::system(format!("http headers init failed: {e:?}")))?;
     apply_headers(&headers, &context_headers, extra_headers)?;
     if let Some(content_type) = content_type {
         headers
             .set("Content-Type", content_type)
-            .map_err(|e| FlareError::system(format!("http set content-type failed: {e:?}")))?;
+            .map_err(|e| CoreSdkError::system(format!("http set content-type failed: {e:?}")))?;
     }
 
     let init = RequestInit::new();
@@ -466,11 +467,11 @@ async fn fetch_and_read(
     url: &str,
 ) -> Result<(Vec<u8>, HashMap<String, String>)> {
     let request = Request::new_with_str_and_init(url, init)
-        .map_err(|e| FlareError::system(format!("http request init failed: {e:?}")))?;
+        .map_err(|e| CoreSdkError::system(format!("http request init failed: {e:?}")))?;
     // Only an explicit return before fetch proves this request was not sent.
     if !window.navigator().on_line() {
-        return Err(FlareError::localized(
-            crate::domain::error::ErrorCode::NetworkUnreachable,
+        return Err(CoreSdkError::localized(
+            crate::error::ErrorCode::NetworkUnreachable,
             format!("http fetch not dispatched while offline: {method} {url}"),
         ));
     }
@@ -479,24 +480,24 @@ async fn fetch_and_read(
         .map_err(|e| {
             // A rejected fetch (including redirects and a later offline event)
             // cannot tell us whether the server already consumed the request.
-            FlareError::system(format!("http fetch failed: {method} {url}: {e:?}"))
+            CoreSdkError::system(format!("http fetch failed: {method} {url}: {e:?}"))
         })?;
     let resp: Response = resp_value
         .dyn_into()
-        .map_err(|e| FlareError::system(format!("http response cast failed: {e:?}")))?;
+        .map_err(|e| CoreSdkError::system(format!("http response cast failed: {e:?}")))?;
     let status = resp.status();
     // 浏览器里 Rust 侧的 HTTP 结果原本完全不可见（fetch 在 devtools 网络面板能看到状态，
     // 但看不出核心把它当成了什么）。非 2xx 记 warn 带响应体 —— 网关的错误体只有
     // code/reason/message，不含凭据；2xx 记 debug，方便对账「请求发了、也成功了」。
     if !(200..300).contains(&status) {
-        let body = JsFuture::from(
-            resp.text()
-                .map_err(|e| FlareError::system(format!("http read error body failed: {e:?}")))?,
-        )
-        .await
-        .ok()
-        .and_then(|v| v.as_string())
-        .unwrap_or_default();
+        let body =
+            JsFuture::from(resp.text().map_err(|e| {
+                CoreSdkError::system(format!("http read error body failed: {e:?}"))
+            })?)
+            .await
+            .ok()
+            .and_then(|v| v.as_string())
+            .unwrap_or_default();
         tracing::warn!(
             method = %method,
             url = %url,
@@ -508,7 +509,7 @@ async fn fetch_and_read(
         // 过载时的等待（秒）：路由层据此原地等或把等待时间交给调用方。跨域时要 Edge 在
         // Access-Control-Expose-Headers 里放出 Retry-After，否则读不到，按没给处理。
         if let Some(retry_after) = resp.headers().get("retry-after").ok().flatten()
-            && let FlareError::Localized {
+            && let CoreSdkError::Localized {
                 params: Some(params),
                 ..
             } = &mut error
@@ -521,10 +522,10 @@ async fn fetch_and_read(
     let response_headers = collect_response_headers(resp.headers())?;
     let buffer = JsFuture::from(
         resp.array_buffer()
-            .map_err(|e| FlareError::system(format!("http read body failed: {e:?}")))?,
+            .map_err(|e| CoreSdkError::system(format!("http read body failed: {e:?}")))?,
     )
     .await
-    .map_err(|e| FlareError::system(format!("http read body failed: {e:?}")))?;
+    .map_err(|e| CoreSdkError::system(format!("http read body failed: {e:?}")))?;
     let array = Uint8Array::new(&buffer);
     Ok((array.to_vec(), response_headers))
 }
@@ -544,7 +545,7 @@ pub async fn put_bytes_with_progress(
         let _ = tx.send(result);
     });
     rx.await
-        .map_err(|_| FlareError::system("http upload task dropped before completion"))?
+        .map_err(|_| CoreSdkError::system("http upload task dropped before completion"))?
 }
 
 async fn put_bytes_with_progress_local(
@@ -559,17 +560,17 @@ async fn put_bytes_with_progress_local(
     use web_sys::{ProgressEvent, XmlHttpRequest};
 
     let total = body.len() as u64;
-    let xhr =
-        XmlHttpRequest::new().map_err(|e| FlareError::system(format!("xhr init failed: {e:?}")))?;
+    let xhr = XmlHttpRequest::new()
+        .map_err(|e| CoreSdkError::system(format!("xhr init failed: {e:?}")))?;
     xhr.open_with_async("PUT", &url, true)
-        .map_err(|e| FlareError::system(format!("xhr open failed: {e:?}")))?;
+        .map_err(|e| CoreSdkError::system(format!("xhr open failed: {e:?}")))?;
     for (key, value) in &extra_headers {
         // 浏览器自己算 Content-Length，手动设会被拒（unsafe header）。
         if key.eq_ignore_ascii_case("content-length") {
             continue;
         }
         xhr.set_request_header(key, value)
-            .map_err(|e| FlareError::system(format!("xhr set header failed: {e:?}")))?;
+            .map_err(|e| CoreSdkError::system(format!("xhr set header failed: {e:?}")))?;
     }
 
     // 0 = 成功（load 事件），其余是失败原因；只取第一次结果。
@@ -608,12 +609,12 @@ async fn put_bytes_with_progress_local(
     xhr.set_ontimeout(Some(on_error.as_ref().unchecked_ref()));
     let upload = xhr
         .upload()
-        .map_err(|e| FlareError::system(format!("xhr upload handle failed: {e:?}")))?;
+        .map_err(|e| CoreSdkError::system(format!("xhr upload handle failed: {e:?}")))?;
     upload.set_onprogress(Some(on_progress.as_ref().unchecked_ref()));
 
     let array = Uint8Array::from(body.as_slice());
     xhr.send_with_opt_buffer_source(Some(array.as_ref()))
-        .map_err(|e| FlareError::system(format!("xhr send failed: {e:?}")))?;
+        .map_err(|e| CoreSdkError::system(format!("xhr send failed: {e:?}")))?;
     let outcome = done_rx
         .await
         .unwrap_or_else(|_| Err("upload callback dropped".to_string()));
@@ -629,14 +630,14 @@ async fn put_bytes_with_progress_local(
         let reason = format!("http upload failed: PUT {url}: {reason}");
         let offline = web_sys::window().is_some_and(|w| !w.navigator().on_line());
         return Err(if offline {
-            FlareError::localized(crate::domain::error::ErrorCode::NetworkUnreachable, reason)
+            CoreSdkError::localized(crate::error::ErrorCode::NetworkUnreachable, reason)
         } else {
-            FlareError::system(reason)
+            CoreSdkError::system(reason)
         });
     }
     let status = xhr
         .status()
-        .map_err(|e| FlareError::system(format!("xhr status failed: {e:?}")))?;
+        .map_err(|e| CoreSdkError::system(format!("xhr status failed: {e:?}")))?;
     if !(200..300).contains(&status) {
         let body = xhr.response_text().ok().flatten().unwrap_or_default();
         tracing::warn!(url = %url, status, body = %body, "http upload failed");
@@ -660,11 +661,12 @@ async fn put_bytes_with_progress_local(
 fn collect_response_headers(headers: Headers) -> Result<HashMap<String, String>> {
     let mut out = HashMap::new();
     let iterator = js_sys::try_iter(headers.as_ref())
-        .map_err(|e| FlareError::system(format!("http response headers iter failed: {e:?}")))?
-        .ok_or_else(|| FlareError::system("http response headers are not iterable"))?;
+        .map_err(|e| CoreSdkError::system(format!("http response headers iter failed: {e:?}")))?
+        .ok_or_else(|| CoreSdkError::system("http response headers are not iterable"))?;
     for item in iterator {
-        let entry = item
-            .map_err(|e| FlareError::system(format!("http response header item failed: {e:?}")))?;
+        let entry = item.map_err(|e| {
+            CoreSdkError::system(format!("http response header item failed: {e:?}"))
+        })?;
         let pair = js_sys::Array::from(&entry);
         if pair.length() < 2 {
             continue;
@@ -701,5 +703,5 @@ where
     )
     .await?;
     crate::domain::util::json::from_slice(&bytes)
-        .map_err(|e| FlareError::system(format!("parse http json failed: {e}")))
+        .map_err(|e| CoreSdkError::system(format!("parse http json failed: {e}")))
 }

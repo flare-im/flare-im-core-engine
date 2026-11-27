@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use sqlx::SqlitePool;
 
 use flare_im_core_sdk::storage::{SyncCursorReader, SyncCursorVo, SyncCursorWriter};
-use flare_im_core_sdk::{ErrorCode, FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
 
 pub struct SqliteSyncCursorRepo {
     pool: SqlitePool,
@@ -22,7 +22,7 @@ impl SyncCursorReader for SqliteSyncCursorRepo {
                 .bind(key)
                 .fetch_optional(&self.pool)
                 .await
-                .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+                .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(row.map(|(c,)| c))
     }
 
@@ -40,7 +40,7 @@ impl SyncCursorReader for SqliteSyncCursorRepo {
         .bind(conversation_id)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(row.map(|(uid, cid, seq, synced_at)| SyncCursorVo {
             user_id: uid,
             conversation_id: cid,
@@ -65,7 +65,7 @@ impl SyncCursorReader for SqliteSyncCursorRepo {
             let rows = query
                 .fetch_all(&self.pool)
                 .await
-                .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+                .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
             out.extend(rows);
         }
         Ok(out)
@@ -95,7 +95,7 @@ impl SyncCursorReader for SqliteSyncCursorRepo {
             let rows = query
                 .fetch_all(&self.pool)
                 .await
-                .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+                .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
             for (uid, cid, seq, synced_at) in rows {
                 out.insert(
                     cid.clone(),
@@ -123,7 +123,7 @@ impl SyncCursorWriter for SqliteSyncCursorRepo {
         .bind(cursor)
         .execute(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 
@@ -142,7 +142,7 @@ impl SyncCursorWriter for SqliteSyncCursorRepo {
         .bind(cursor.synced_at as i64)
         .execute(&self.pool)
         .await
-        .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 
@@ -154,7 +154,7 @@ impl SyncCursorWriter for SqliteSyncCursorRepo {
             .pool
             .begin()
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         for cursor in cursors {
             sqlx::query(
                 r#"INSERT INTO sync_conversation_cursors
@@ -170,11 +170,11 @@ impl SyncCursorWriter for SqliteSyncCursorRepo {
             .bind(cursor.synced_at as i64)
             .execute(&mut *tx)
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         }
         tx.commit()
             .await
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
 }

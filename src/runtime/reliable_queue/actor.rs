@@ -9,7 +9,6 @@ use rand::Rng;
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{debug, warn};
 
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::message::model::{MessageLocalState, MessageStatus};
 use crate::domain::util::id;
 use crate::domain::util::time::{deadline_after, delay, is_deadline_elapsed};
@@ -22,6 +21,7 @@ use crate::domain::{
     REASON_ORPHAN_RECOVERED, RetryDecision,
 };
 use crate::domain::{CurrentUserIdStore, IMMessage, ReliableSendQueuePort};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 use crate::extension::metrics::{MetricLabel, MetricsRecorder};
 use crate::infrastructure::protocol::PacketSender;
@@ -410,10 +410,11 @@ impl ReliableSendQueue {
             })
             .await
             .map_err(|_| {
-                FlareError::localized(ErrorCode::InternalError, "reliable queue closed")
+                CoreSdkError::localized(ErrorCode::InternalError, "reliable queue closed")
             })?;
-        rx.await
-            .map_err(|_| FlareError::localized(ErrorCode::InternalError, "reliable queue closed"))?
+        rx.await.map_err(|_| {
+            CoreSdkError::localized(ErrorCode::InternalError, "reliable queue closed")
+        })?
     }
 
     /// 将收到的 SendAck 注入队列（由 Dispatcher 或 Engine 在收到下行 ack 时调用）
@@ -421,7 +422,7 @@ impl ReliableSendQueue {
         self.tx
             .send(QueueCommand::AckReceived(Box::new(ack)))
             .await
-            .map_err(|_| FlareError::localized(ErrorCode::InternalError, "reliable queue closed"))
+            .map_err(|_| CoreSdkError::localized(ErrorCode::InternalError, "reliable queue closed"))
     }
 
     /// 登录专用：原子清空 in_flight + pending，避免会话切换时脏队列阻塞新消息。
@@ -431,10 +432,10 @@ impl ReliableSendQueue {
             .send(QueueCommand::ResetPendingOnLogin { resp: tx })
             .await
             .map_err(|_| {
-                FlareError::localized(ErrorCode::InternalError, "reliable queue closed")
+                CoreSdkError::localized(ErrorCode::InternalError, "reliable queue closed")
             })?;
         rx.await.map_err(|_| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::InternalError,
                 "reliable queue reset response dropped",
             )
@@ -448,10 +449,10 @@ impl ReliableSendQueue {
             .send(QueueCommand::Pause { resp: tx })
             .await
             .map_err(|_| {
-                FlareError::localized(ErrorCode::InternalError, "reliable queue closed")
+                CoreSdkError::localized(ErrorCode::InternalError, "reliable queue closed")
             })?;
         rx.await
-            .map_err(|_| FlareError::localized(ErrorCode::InternalError, "reliable queue closed"))
+            .map_err(|_| CoreSdkError::localized(ErrorCode::InternalError, "reliable queue closed"))
     }
 
     /// 链路恢复：解除暂停并立即派发；新连接（`resend_in_flight`）上在途条目以原 `client_msg_id`
@@ -465,10 +466,10 @@ impl ReliableSendQueue {
             })
             .await
             .map_err(|_| {
-                FlareError::localized(ErrorCode::InternalError, "reliable queue closed")
+                CoreSdkError::localized(ErrorCode::InternalError, "reliable queue closed")
             })?;
         rx.await.map_err(|_| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::InternalError,
                 "reliable queue resume response dropped",
             )
@@ -485,10 +486,10 @@ impl ReliableSendQueue {
             })
             .await
             .map_err(|_| {
-                FlareError::localized(ErrorCode::InternalError, "reliable queue closed")
+                CoreSdkError::localized(ErrorCode::InternalError, "reliable queue closed")
             })?;
         rx.await.map_err(|_| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::InternalError,
                 "reliable queue expire response dropped",
             )
@@ -965,7 +966,7 @@ async fn reset_pending_on_login(st: &mut QueueState) -> Result<Vec<String>> {
     // 退避中的条目仍在 pending 里，下面按 pending 一并判失败；这里只撤掉它们的重发排期。
     retry_pending_commits(st).await;
     if !st.pending_commits.is_empty() {
-        return Err(crate::domain::error::FlareError::system(
+        return Err(crate::error::CoreSdkError::system(
             "outgoing terminal commit is pending",
         ));
     }

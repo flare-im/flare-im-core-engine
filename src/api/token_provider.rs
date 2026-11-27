@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::domain::ConnectTokenRefresher;
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::infrastructure::transport::http::HttpClient;
 
 /// The same host refresher renews the Core HTTP bearer after Core reports it expired.
@@ -106,7 +106,7 @@ impl AccessTokenIssuer {
     pub async fn issue(&self, user_id: &str) -> Result<IssuedAccessToken> {
         let user_id = user_id.trim();
         if user_id.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "user_id is required",
             ));
@@ -140,7 +140,7 @@ impl AccessTokenIssuer {
     }
 }
 
-fn token_endpoint_error(action: &str, path: &str, err: FlareError) -> FlareError {
+fn token_endpoint_error(action: &str, path: &str, err: CoreSdkError) -> CoreSdkError {
     // 网关 401/403 是鉴权问题（联调开关没开 / 凭据不对 / 旧 token 超宽限）；网关答了别的是服务不可用；
     // 没有答复（连不上、结果未知）是网络问题——链路按网络失败退避，`connect` 报 NETWORK_UNREACHABLE。
     let status = err
@@ -160,7 +160,7 @@ fn token_endpoint_error(action: &str, path: &str, err: FlareError) -> FlareError
     } else {
         ErrorCode::NetworkUnreachable
     };
-    FlareError::localized(
+    CoreSdkError::localized(
         code,
         format!("token {action} via the Core API failed ({path}): {err}"),
     )
@@ -171,7 +171,7 @@ fn unwrap_envelope(
     envelope: Envelope<IssuedAccessToken>,
 ) -> Result<IssuedAccessToken> {
     if envelope.code != 0 {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::AuthenticationFailed,
             format!(
                 "token {action} rejected by gateway: {} {}",
@@ -181,13 +181,13 @@ fn unwrap_envelope(
         ));
     }
     let issued = envelope.data.ok_or_else(|| {
-        FlareError::localized(
+        CoreSdkError::localized(
             ErrorCode::ServiceUnavailable,
             format!("token {action}: gateway returned no data"),
         )
     })?;
     if issued.token.trim().is_empty() {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::ServiceUnavailable,
             format!("token {action}: gateway returned an empty token"),
         ));

@@ -4,11 +4,11 @@ use std::sync::{Arc, RwLock};
 
 use crate::domain::IMMessage;
 use crate::domain::ReliableSendQueuePort;
-use crate::domain::error::Result;
 use crate::domain::{
     ConversationIdRewrite, ConversationIdentityService, ConversationStore,
     IncomingMessageConvergenceDecision, MessageDeliveryService, MessageStore,
 };
+use crate::error::Result;
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 
 #[derive(Clone)]

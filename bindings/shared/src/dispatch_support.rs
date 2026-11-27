@@ -56,7 +56,7 @@ use flare_im_core_sdk::model::message::{
     IMMessage, ImageFormat, ImageInfo, MarkType, MessageType, SendAck, SendAckDurability, send_ack,
 };
 #[cfg(not(target_arch = "wasm32"))]
-use flare_im_core_sdk::{ErrorCode, FlareError};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode};
 
 #[derive(Debug, flare_im_core_sdk::serde::Deserialize)]
 #[serde(crate = "flare_im_core_sdk::serde", rename_all = "camelCase")]
@@ -123,7 +123,7 @@ where
     F: FnOnce() -> Result<T> + Send + 'static,
 {
     tokio::task::spawn_blocking(work).await.map_err(|error| {
-        FlareError::localized(
+        CoreSdkError::localized(
             ErrorCode::InternalError,
             format!("{label} blocking worker failed: {error}"),
         )

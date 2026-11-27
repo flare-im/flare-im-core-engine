@@ -1,10 +1,10 @@
 use std::time::Duration;
 
-use crate::FlareError;
+use crate::CoreSdkError;
 use crate::api::token_provider::{AccessTokenIssuer, jwt_exp_secs};
 use crate::application::commands::SyncRunContext;
-use crate::domain::error::{ErrorCode, Result};
 use crate::domain::util::delay;
+use crate::error::{ErrorCode, Result};
 use crate::events::{ConnectionEvent, ConnectionEventType, EventBus, SdkEvent, SdkEventType};
 use crate::runtime::link::{ConnectToken, LinkTokenSource};
 
@@ -87,10 +87,10 @@ impl IMClient {
         let sync = self
             .with_engine_async(|engine| engine.conversation_summary_sync())
             .await?
-            .ok_or_else(|| FlareError::localized(ErrorCode::NotConnected, "未配置同步"))?;
+            .ok_or_else(|| CoreSdkError::localized(ErrorCode::NotConnected, "未配置同步"))?;
         let user_id = self.current_user_id().await.unwrap_or_default();
         if user_id.is_empty() {
-            return Err(FlareError::localized(ErrorCode::NotConnected, "未连接"));
+            return Err(CoreSdkError::localized(ErrorCode::NotConnected, "未连接"));
         }
         sync.sync_foreground_convergence(
             &user_id,
@@ -382,7 +382,7 @@ impl IMClient {
         let bearer = {
             let g = self.inner.read().await;
             if g.session_generation != generation {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::NotConnected,
                     "session generation changed",
                 ));
@@ -392,7 +392,7 @@ impl IMClient {
                 .clone()
                 .or_else(|| g.connect_token.clone())
                 .ok_or_else(|| {
-                    FlareError::localized(ErrorCode::NotConnected, "no token to refresh")
+                    CoreSdkError::localized(ErrorCode::NotConnected, "no token to refresh")
                 })?
         };
         let issued = provider.refresh(&bearer).await?;
@@ -545,16 +545,16 @@ fn token_refresh_wait_secs(
 }
 
 /// 网关明确拒绝（401/403、签发被拒）：重试无益，需要用户动作。
-fn is_auth_failure(error: &FlareError) -> bool {
+fn is_auth_failure(error: &CoreSdkError) -> bool {
     error.code() == Some(ErrorCode::AuthenticationFailed)
 }
 
 /// 拿令牌没走通，交给链路当一次网络失败：网关根本没答复时就是 `NETWORK_UNREACHABLE`，
 /// 网关答了（服务不可用等）保留原样。
-fn as_network_failure(error: FlareError) -> FlareError {
+fn as_network_failure(error: CoreSdkError) -> CoreSdkError {
     match error.code() {
         Some(ErrorCode::ServiceUnavailable | ErrorCode::NetworkUnreachable) => error,
-        _ => FlareError::localized(ErrorCode::NetworkUnreachable, error.to_string()),
+        _ => CoreSdkError::localized(ErrorCode::NetworkUnreachable, error.to_string()),
     }
 }
 

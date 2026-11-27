@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -17,7 +17,7 @@ pub struct CapabilityDispatchResult {
 }
 
 impl CapabilityDispatchResult {
-    /// gRPC 已返回但业务层 `success == false`（SFU/插件不可用或拒绝）时转为 [`FlareError`]，便于宿主直接提示用户。
+    /// gRPC 已返回但业务层 `success == false`（SFU/插件不可用或拒绝）时转为 [`CoreSdkError`]，便于宿主直接提示用户。
     pub fn fail_if_unsuccessful(self) -> Result<Self> {
         if self.success {
             return Ok(self);
@@ -29,6 +29,6 @@ impl CapabilityDispatchResult {
             .filter(|s| !s.is_empty())
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| "capability service returned failure".to_string());
-        Err(FlareError::localized(ErrorCode::ServiceUnavailable, msg))
+        Err(CoreSdkError::localized(ErrorCode::ServiceUnavailable, msg))
     }
 }

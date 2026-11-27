@@ -746,10 +746,7 @@ async fn media_read_answers_only_the_plugins_own_uploads_of_this_viewer() {
 struct Profiles;
 #[async_trait::async_trait]
 impl crate::domain::UserReader for Profiles {
-    async fn get(
-        &self,
-        user_id: &str,
-    ) -> crate::domain::error::Result<Option<crate::domain::UserProfile>> {
+    async fn get(&self, user_id: &str) -> crate::error::Result<Option<crate::domain::UserProfile>> {
         let mut profile =
             crate::domain::UserProfile::new(user_id).with_nickname(format!("{user_id} nick"));
         profile.alias = format!("{user_id} private remark");

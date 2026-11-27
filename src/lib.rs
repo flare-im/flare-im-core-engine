@@ -26,6 +26,7 @@ pub(crate) mod api;
 pub(crate) mod application;
 #[allow(dead_code, unused_imports)]
 pub(crate) mod domain;
+pub(crate) mod error;
 #[allow(dead_code, unused_imports, hidden_glob_reexports)]
 pub(crate) mod events;
 #[allow(dead_code, unused_imports)]
@@ -153,12 +154,12 @@ pub mod spi {
         ParticipantDisplaySnapshot, PersonNameCandidates, id_tail, resolve_conversation_title,
         resolve_person_name,
     };
-    /// Connect failures the link recovers from by itself.
-    pub use crate::domain::error::link_keeps_session;
     /// Cross-platform async delay (JS timers on wasm, tokio on native) for
     /// bounded backoff in extensions.
     pub use crate::domain::util::time::delay;
     pub use crate::domain::{Conversation, IMMessage};
+    /// Connect failures the link recovers from by itself.
+    pub use crate::error::link_keeps_session;
     /// Event bus and payloads for business SDKs.
     pub use crate::event;
     #[cfg(not(target_arch = "wasm32"))]
@@ -289,19 +290,17 @@ pub mod storage {
 }
 
 pub use crate::domain::SdkState;
+/// 跨平台异步延时（wasm 用 JS 定时器，native 用 tokio）。供 SDK 上层做有界重试等。
+pub use crate::domain::util::time::delay;
 /// Connect failures the link recovers from by itself: `login` / `connect` succeed and the session stays.
-pub use crate::domain::error::{ErrorCode, FlareError, Result, link_keeps_session};
+pub use crate::error::{CoreSdkError, ErrorCode, Result, link_keeps_session};
 /// An error naming the messages an operation refused (`refusedMessageIds` in the binding error).
-pub use crate::domain::error::{
+pub use crate::error::{
     MAX_REFUSED_MESSAGE_ID_BYTES, MAX_REFUSED_MESSAGE_IDS, REFUSED_MESSAGE_IDS,
     refused_message_ids, refusing_messages,
 };
 /// An overload error carrying the server's retry wait (`retryAfterMs` in the binding error).
-pub use crate::domain::error::{
-    MAX_RETRY_AFTER_MS, RETRY_AFTER_MS, retry_after_ms, retrying_after,
-};
-/// 跨平台异步延时（wasm 用 JS 定时器，native 用 tokio）。供 SDK 上层做有界重试等。
-pub use crate::domain::util::time::delay;
+pub use crate::error::{MAX_RETRY_AFTER_MS, RETRY_AFTER_MS, retry_after_ms, retrying_after};
 pub use crate::events::{
     CustomEventDefinition, CustomEventSelector, EventBus, EventFilter, EventReceiver,
     FilteredEventReceiver, PublishOutcome, RawSdkEvent, SdkEvent, SdkEventKind, SdkEventType,
@@ -328,7 +327,6 @@ pub mod prelude {
         NotificationPreviewText,
     };
     pub use crate::domain::SdkState;
-    pub use crate::domain::error::{ErrorCode, FlareError, Result};
     pub use crate::domain::{
         Conversation, ConversationSummary, IMMessage, MediaDestinationDescriptor,
         MediaDestinationKind, MessageStatus, MessageType, RenderableMedia, RenderableMediaKind,
@@ -343,6 +341,7 @@ pub mod prelude {
     pub use crate::domain::{
         UploadPhase, UploadProgress, UploadProgressCallback, UserFileDownloadRequest,
     };
+    pub use crate::error::{CoreSdkError, ErrorCode, Result};
     pub use crate::events::{
         ActionRequiredReason, ConnectionEvent, ConnectionEventType, ConnectionPhase,
         ConnectionStatus, ConversationEvent, ConversationEventType, CustomEventDefinition,

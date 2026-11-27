@@ -1,7 +1,7 @@
 //! 构建请求：位置 / 卡片 / 贴纸 / 链接卡片 / 小程序 / 富文档 / 日程，以及字段校验。
 
 use crate::domain::content::url_safety::is_safe_remote_url;
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use std::collections::HashMap;
 
 pub(super) fn validate_optional_remote_url(field: &'static str, value: Option<&str>) -> Result<()> {
@@ -15,7 +15,7 @@ pub(super) fn validate_required_remote_url(field: &'static str, value: &str) -> 
     if is_safe_remote_url(value) {
         return Ok(());
     }
-    Err(FlareError::localized(
+    Err(CoreSdkError::localized(
         ErrorCode::InvalidParameter,
         format!("{field}.invalid_url"),
     ))
@@ -34,7 +34,7 @@ pub fn validate_coordinate(latitude: f64, longitude: f64) -> Result<()> {
     if valid {
         Ok(())
     } else {
-        Err(FlareError::localized(
+        Err(CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "sdk.message.location.invalid_coordinate",
         ))

@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use flare_im_core_sdk::spi::{
     PluginCommand, PluginCommandRecord, PluginCommandScope, PluginCommandStore,
 };
-use flare_im_core_sdk::{ErrorCode, FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
@@ -13,8 +13,8 @@ extern "C" {
     #[wasm_bindgen(js_name = pluginCommandJournal)]
     fn journal_call(encoded: &str) -> js_sys::Promise;
 }
-fn invalid(reason: &str) -> FlareError {
-    FlareError::localized(
+fn invalid(reason: &str) -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::InvalidParameter,
         format!("sdk.plugin_command.{reason}"),
     )
@@ -45,7 +45,7 @@ impl IndexedDbPluginCommandStore {
         wasm_bindgen_futures::spawn_local(async move {
             let result = wasm_bindgen_futures::JsFuture::from(journal_call(&encoded))
                 .await
-                .map_err(|_| FlareError::system("plugin command journal storage failure"))
+                .map_err(|_| CoreSdkError::system("plugin command journal storage failure"))
                 .and_then(|value| value.as_string().ok_or_else(|| invalid("corrupt_journal")))
                 .and_then(|text| {
                     serde_json::from_slice::<Value>(text.as_bytes())
@@ -55,7 +55,7 @@ impl IndexedDbPluginCommandStore {
         });
         let value = recv
             .await
-            .map_err(|_| FlareError::system("plugin command journal task cancelled"))??;
+            .map_err(|_| CoreSdkError::system("plugin command journal task cancelled"))??;
         if let Some(reason) = value.get("error").and_then(Value::as_str) {
             return Err(invalid(reason));
         }

@@ -7,8 +7,8 @@
 use flare_im_plugin_protocol::state::SharedState;
 use flare_proto::common::PluginStateEvent;
 
-use crate::domain::error::Result;
 use crate::domain::{MessageStore, OperationApplyResult};
+use crate::error::Result;
 
 /// 一次共享层应用的结果。
 #[derive(Debug, Clone, PartialEq, Eq)]

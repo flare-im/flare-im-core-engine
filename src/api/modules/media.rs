@@ -10,7 +10,6 @@ use tokio::sync::RwLock;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use crate::domain::UserFileDownloadRequest;
-use crate::domain::error::Result;
 pub use crate::domain::{
     FileDownloadProgress, FileDownloadProgressCallback, UploadPhase, UploadProgress,
     UploadProgressCallback,
@@ -24,6 +23,7 @@ use crate::domain::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use crate::domain::{UserDownloadDirectoryVo, UserFileDownloadResultVo};
+use crate::error::Result;
 use crate::infrastructure::platform::adapters::media::MediaService;
 pub use crate::infrastructure::platform::ports::media::MessageMediaReference;
 use crate::infrastructure::platform::ports::media::{
@@ -78,7 +78,7 @@ impl MediaApi {
         let media = &request.media;
         // The port and the wire carry seq as int64.
         let seq = i64::try_from(media.message_seq).map_err(|_| {
-            crate::FlareError::localized(
+            crate::CoreSdkError::localized(
                 crate::ErrorCode::InvalidParameter,
                 "message seq out of range",
             )
@@ -133,7 +133,7 @@ impl MediaApi {
                 return upload.await;
             };
             if id.trim() != id || id.is_empty() || id.len() > 128 {
-                return Err(crate::FlareError::localized(
+                return Err(crate::CoreSdkError::localized(
                     crate::ErrorCode::InvalidParameter,
                     "invalid transfer id",
                 ));
@@ -147,7 +147,7 @@ impl MediaApi {
                         slot.insert(handle);
                     }
                     Entry::Occupied(_) => {
-                        return Err(crate::FlareError::localized(
+                        return Err(crate::CoreSdkError::localized(
                             crate::ErrorCode::InvalidParameter,
                             "upload already active",
                         ));
@@ -159,7 +159,10 @@ impl MediaApi {
                 id,
             };
             Abortable::new(upload, cancel).await.map_err(|_| {
-                crate::FlareError::localized(crate::ErrorCode::OperationFailed, "upload cancelled")
+                crate::CoreSdkError::localized(
+                    crate::ErrorCode::OperationFailed,
+                    "upload cancelled",
+                )
             })?
         })
         .await
@@ -555,8 +558,8 @@ impl MediaApi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::error::ErrorCode;
     use crate::domain::{MediaDestinationKind, RenderableMediaKind};
+    use crate::error::ErrorCode;
     use std::time::Duration;
     use tokio::sync::Notify;
     use tokio::time::timeout;

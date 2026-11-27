@@ -3,10 +3,10 @@ use sqlx::{Row, SqlitePool};
 
 use flare_im_core_sdk::model::ConversationParticipant;
 use flare_im_core_sdk::storage::ConversationParticipantStore;
-use flare_im_core_sdk::{ErrorCode, FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
 
-fn sqlx_err(e: sqlx::Error) -> FlareError {
-    FlareError::localized(ErrorCode::DatabaseError, e.to_string())
+fn sqlx_err(e: sqlx::Error) -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string())
 }
 
 fn parse_roles(raw: &str) -> Vec<String> {

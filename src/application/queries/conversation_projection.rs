@@ -2,9 +2,9 @@ use crate::application::InboundSource;
 use crate::domain::content::message_elem::MessagePreviewElem;
 use crate::domain::conversation::id as conversation_id;
 use crate::domain::conversation::model::ConversationType;
-use crate::domain::error::Result;
 use crate::domain::{Conversation, IMMessage};
 use crate::domain::{ConversationIdentityService, ReadPosition};
+use crate::error::Result;
 use crate::events::{ConversationEvent, EventBus, SdkEvent};
 use crate::infrastructure::persistence::StoreProvider;
 
@@ -200,8 +200,8 @@ impl ConversationProjectionApplier {
                         ),
                     })
                     .map_err(|e| {
-                        crate::domain::error::FlareError::localized(
-                            crate::domain::error::ErrorCode::DatabaseError,
+                        crate::error::CoreSdkError::localized(
+                            crate::error::ErrorCode::DatabaseError,
                             e.to_string(),
                         )
                     })?,
@@ -225,8 +225,8 @@ impl ConversationProjectionApplier {
                 }
             }
             if !committed {
-                return Err(crate::domain::error::FlareError::localized(
-                    crate::domain::error::ErrorCode::DatabaseError,
+                return Err(crate::error::CoreSdkError::localized(
+                    crate::error::ErrorCode::DatabaseError,
                     "conversation projection changed; retry message application",
                 ));
             }
@@ -435,13 +435,13 @@ impl ConversationProjectionApplier {
 #[cfg(test)]
 mod tests {
     use super::ConversationProjectionApplier;
-    use crate::domain::error::Result;
     use crate::domain::message::model::MessageLocalState;
     use crate::domain::{Conversation, ConversationListQuery, IMMessage};
     use crate::domain::{
         ConversationReader, ConversationWriter, MessageReader, MessageStore, MessageWriter,
         SyncCursorReader, SyncCursorVo, SyncCursorWriter,
     };
+    use crate::error::Result;
     use crate::events::{ConversationEvent, EventBus, SdkEvent};
     use crate::infrastructure::persistence::StoreProvider;
     use async_trait::async_trait;

@@ -8,7 +8,7 @@ use std::pin::Pin;
 
 use futures::stream::{self, StreamExt};
 
-use crate::domain::error::Result;
+use crate::error::Result;
 
 use super::scheduler::{ConvergenceScheduler, ConvergenceTarget};
 
@@ -93,7 +93,7 @@ mod tests {
             Box::pin(async move {
                 self.order.lock().unwrap().push(target.clone());
                 if self.fail_on.as_ref() == Some(&target) {
-                    return Err(crate::domain::error::FlareError::system("boom"));
+                    return Err(crate::error::CoreSdkError::system("boom"));
                 }
                 Ok(())
             })

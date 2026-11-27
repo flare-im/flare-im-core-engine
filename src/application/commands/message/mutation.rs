@@ -5,7 +5,6 @@ use std::time::Duration;
 use super::transport_mapper::event_from_transport_action;
 use crate::domain::CurrentUserIdStore;
 use crate::domain::IMMessage;
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::message::model::{MarkType, ReactionAction};
 use crate::domain::{
     ConversationStore, DELETE_SCOPE_CONVERSATION_GLOBAL, DELETE_SCOPE_USER_PRIVATE,
@@ -13,6 +12,7 @@ use crate::domain::{
     MessageMutationService, MessageStore, MessageTransportAction, OperationApplyResult,
     ResolvedMessage,
 };
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 use crate::infrastructure::protocol::PacketSender;
 use flare_proto::common::{
@@ -69,7 +69,7 @@ impl MessageMutationUseCase {
     pub async fn current_user_id(&self) -> Result<String> {
         let uid = self.current_user_id.read().await.clone();
         if uid.is_empty() {
-            return Err(FlareError::localized(ErrorCode::NotConnected, "未连接"));
+            return Err(CoreSdkError::localized(ErrorCode::NotConnected, "未连接"));
         }
         Ok(uid)
     }
@@ -101,7 +101,7 @@ impl MessageMutationUseCase {
             }
         }
         if message.server_id.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::OperationTimeout,
                 format!(
                     "message server id not ready yet: {} (try again shortly)",
@@ -118,14 +118,14 @@ impl MessageMutationUseCase {
     ) -> Result<&'a str> {
         let requested = conversation_id.trim();
         if requested.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "conversation_id must not be empty",
             ));
         }
         let actual = resolved.conversation_id();
         if requested != actual {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 format!(
                     "conversation_id does not match message: requested={}, actual={}",
@@ -459,7 +459,7 @@ impl MessageMutationUseCase {
                     .apply_pin_event(&message_id, pinned, None)
                     .await?;
                 if !matches!(applied, OperationApplyResult::Applied) {
-                    return Err(FlareError::localized(
+                    return Err(CoreSdkError::localized(
                         ErrorCode::InvalidParameter,
                         format!("message pin target not found: {message_id}"),
                     ));
@@ -548,14 +548,14 @@ fn typing_realtime_control_packet(
 ) -> Result<RealtimeControlPacket> {
     let conversation_id = conversation_id.trim();
     if conversation_id.is_empty() {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "conversation_id must not be empty",
         ));
     }
     let device_id = device_id.trim();
     if device_id.is_empty() {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "typing device_id must not be empty",
         ));
@@ -578,20 +578,20 @@ fn typing_realtime_control_packet(
 fn read_ack_packet(device_id: &str, conversation_id: &str, read_seq: u64) -> Result<Ack> {
     let conversation_id = conversation_id.trim();
     if conversation_id.is_empty() {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "conversation_id must not be empty",
         ));
     }
     if read_seq == 0 {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "read_seq must be greater than 0",
         ));
     }
     let device_id = device_id.trim();
     if device_id.is_empty() {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "read ack device_id must not be empty",
         ));
@@ -645,12 +645,12 @@ mod tests {
     use crate::domain::Conversation;
     use crate::domain::CurrentUserIdStore;
     use crate::domain::content::ContentBuilder;
-    use crate::domain::error::ErrorCode;
     use crate::domain::message::model::IMMessage;
     use crate::domain::{
         ConversationReader, ConversationStore, ConversationWriter, MessageActor,
         MessageLocalUpdate, MessageReader, MessageStore, MessageWriter, ResolvedMessage,
     };
+    use crate::error::ErrorCode;
     use crate::events::EventBus;
     use crate::infrastructure::protocol::{PacketSender, ProtobufCodec};
     use crate::storage::{MemoryConversationStore, MemoryMessageStore};

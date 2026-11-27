@@ -19,8 +19,8 @@ use flare_proto::common::{
 use prost::Message;
 use tokio::sync::Mutex;
 
-use crate::domain::error::{ErrorCode, FlareError, Result, from_rpc_status};
 use crate::domain::util::{now_millis, timeout};
+use crate::error::{CoreSdkError, ErrorCode, Result, from_rpc_status};
 use crate::infrastructure::protocol::Codec;
 
 const CONTROL_SEND_TIMEOUT: Duration = Duration::from_secs(10);
@@ -38,13 +38,13 @@ const REACH_SIGNAL_SEND_TIMEOUT: Duration = Duration::from_secs(3);
 ///   超时一致。
 /// - 其余（写入失败、连接在写入时断开、编码失败等）：`fallback`（直发为 `CONNECTION_FAILED`，
 ///   同步请求为 `GENERAL_ERROR`，与此前一致）。
-fn frame_send_error(error: FlareError, fallback: ErrorCode) -> FlareError {
+fn frame_send_error(error: CoreSdkError, fallback: ErrorCode) -> CoreSdkError {
     match error.code() {
         Some(ErrorCode::NotConnected) => error,
         Some(
             ErrorCode::ConnectionTimeout | ErrorCode::NetworkTimeout | ErrorCode::OperationTimeout,
-        ) => FlareError::localized(ErrorCode::OperationTimeout, error.to_string()),
-        _ => FlareError::localized(fallback, error.to_string()),
+        ) => CoreSdkError::localized(ErrorCode::OperationTimeout, error.to_string()),
+        _ => CoreSdkError::localized(fallback, error.to_string()),
     }
 }
 
@@ -126,7 +126,7 @@ impl PacketSender {
             .await
             .as_ref()
             .cloned()
-            .ok_or_else(|| FlareError::localized(ErrorCode::NotConnected, "未连接"))
+            .ok_or_else(|| CoreSdkError::localized(ErrorCode::NotConnected, "未连接"))
     }
 
     async fn send_frame_with_timeout(
@@ -154,8 +154,8 @@ impl PacketSender {
         }
         timeout(timeout_duration, client.send_frame(frame))
             .await
-            .map_err(|_| FlareError::localized(ErrorCode::OperationTimeout, timeout_message))?
-            .map_err(|e| frame_send_error(e, ErrorCode::ConnectionFailed))?;
+            .map_err(|_| CoreSdkError::localized(ErrorCode::OperationTimeout, timeout_message))?
+            .map_err(|e| frame_send_error(e.into(), ErrorCode::ConnectionFailed))?;
         Ok(())
     }
 
@@ -342,7 +342,7 @@ impl PacketSender {
         let response = client
             .send_frame_and_wait(&frame, timeout)
             .await
-            .map_err(|e| frame_send_error(e, ErrorCode::GeneralError))?;
+            .map_err(|e| frame_send_error(e.into(), ErrorCode::GeneralError))?;
         Self::decode_sync_response_frame(&response)
     }
 
@@ -372,25 +372,25 @@ fn decode_sync_response_frame(frame: &Frame) -> Result<SyncRes> {
             _ => None,
         })
         .ok_or_else(|| {
-            FlareError::deserialization_error(
+            CoreSdkError::deserialization_error(
                 "sync response frame has no payload command".to_string(),
             )
         })?;
     let packet = DataPacket::decode(payload).map_err(|e| {
-        FlareError::deserialization_error(format!("decode sync DataPacket response: {e}"))
+        CoreSdkError::deserialization_error(format!("decode sync DataPacket response: {e}"))
     })?;
     match packet.payload {
         Some(DataPacketPayload::SyncResponse(res)) => Ok(res),
         Some(DataPacketPayload::UserCustom(data)) if data.r#type == "error" => {
             Err(decode_sync_error(&data))
         }
-        _ => Err(FlareError::general_error(
+        _ => Err(CoreSdkError::general_error(
             "unexpected sync response payload".to_string(),
         )),
     }
 }
 
-fn decode_sync_error(data: &CustomData) -> FlareError {
+fn decode_sync_error(data: &CustomData) -> CoreSdkError {
     let text = String::from_utf8_lossy(&data.payload).into_owned();
     let code = data
         .attributes
@@ -407,10 +407,10 @@ fn decode_sync_error(data: &CustomData) -> FlareError {
     let Some(code) = code else {
         // Old servers have only Display text, and unknown custom business codes have no
         // official SDK mapping. Neither permits guessing authorization from a substring.
-        return FlareError::general_error(text);
+        return CoreSdkError::general_error(text);
     };
     let mut error = from_rpc_status(code as i32, &text);
-    if let FlareError::Localized {
+    if let CoreSdkError::Localized {
         reason,
         details,
         params,
@@ -546,7 +546,7 @@ mod tests {
     #[test]
     fn not_connected_is_kept_for_direct_sends_and_sync_requests() {
         let not_connected = || {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::NotConnected,
                 "not connected; reconnect_on_send is off, reconnecting is left to the caller",
             )
@@ -560,7 +560,7 @@ mod tests {
             );
         }
         // 被服务端以结束会话的原因踢掉之后同样是 NOT_CONNECTED，原因在文本开头
-        let ended = FlareError::localized(
+        let ended = CoreSdkError::localized(
             ErrorCode::NotConnected,
             "DEVICE_CONFLICT: the server ended this session; not reconnecting",
         );
@@ -573,19 +573,19 @@ mod tests {
     #[test]
     fn other_send_errors_map_by_cause() {
         let timeout = frame_send_error(
-            FlareError::connection_timeout("Negotiation timeout"),
+            CoreSdkError::connection_timeout("Negotiation timeout"),
             ErrorCode::ConnectionFailed,
         );
         assert_eq!(timeout.code(), Some(ErrorCode::OperationTimeout));
         assert!(timeout.to_string().contains("Negotiation timeout"));
 
         let write_failed =
-            frame_send_error(FlareError::io("broken pipe"), ErrorCode::ConnectionFailed);
+            frame_send_error(CoreSdkError::io("broken pipe"), ErrorCode::ConnectionFailed);
         assert_eq!(write_failed.code(), Some(ErrorCode::ConnectionFailed));
         assert!(write_failed.to_string().contains("broken pipe"));
 
         let sync_failed = frame_send_error(
-            FlareError::protocol_error("Response channel closed"),
+            CoreSdkError::protocol_error("Response channel closed"),
             ErrorCode::GeneralError,
         );
         assert_eq!(sync_failed.code(), Some(ErrorCode::GeneralError));

@@ -13,7 +13,7 @@ use crate::application::commands::read_summaries::{
     ReadReceiptMembersPage, ReadReceiptMembersRequest, ReadReceiptTransport, SummaryPage,
 };
 use crate::domain::MessageReadSummary;
-use crate::domain::error::Result;
+use crate::error::Result;
 
 pub(crate) struct HttpReadReceiptTransport {
     http: HttpClient,

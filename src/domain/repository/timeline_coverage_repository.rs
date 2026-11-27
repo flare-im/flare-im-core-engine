@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 
-use crate::domain::error::Result;
 use crate::domain::timeline::{SeqRange, TimelineCoverage};
+use crate::error::Result;
 
 /// 时间线已证实连续区间的存储（`timeline_coverage(conversation_id, from_seq, to_seq)`）。
 #[async_trait]

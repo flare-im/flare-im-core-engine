@@ -1,6 +1,6 @@
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::message::model::{MarkType, ReactionAction};
 use crate::domain::{MessageActor, MessageTransportAction, ResolvedMessage};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 pub(crate) const DELETE_TYPE_SOFT: i32 = 1;
 pub(crate) const DELETE_SCOPE_USER_PRIVATE: i32 = 1;
@@ -57,7 +57,7 @@ impl MessageMutationService {
         target: &ResolvedMessage,
     ) -> Result<MessageMutationPlan> {
         if target.sender_id() != actor.user_id {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::PermissionDenied,
                 "sdk.message.recall.not_allowed",
             ));
@@ -79,7 +79,7 @@ impl MessageMutationService {
         new_content: Vec<u8>,
     ) -> Result<MessageMutationPlan> {
         if target.sender_id() != actor.user_id {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::PermissionDenied,
                 "sdk.message.edit.not_allowed",
             ));
@@ -128,7 +128,7 @@ impl MessageMutationService {
         reason: Option<String>,
     ) -> Result<MessageMutationPlan> {
         if target.sender_id() != actor.user_id {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::PermissionDenied,
                 "sdk.message.delete.for_everyone.not_allowed",
             ));

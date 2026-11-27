@@ -23,7 +23,6 @@ use crate::application::commands::{
 };
 use crate::application::commands::{SyncApplyUseCase, local_message_sync_start_seq};
 use crate::domain::ReliableSendQueuePort;
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::util::now_millis;
 use crate::domain::{
     CONVERSATION_CURSOR_KEY, CRITICAL_EVENT_CURSOR_KEY, DEFAULT_SYNC_LIMIT, ReadPosition,
@@ -32,6 +31,7 @@ use crate::domain::{
 use crate::domain::{
     SyncFsm, SyncState, SyncTransition, apply_remote_settings_version, set_notify_all,
 };
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, SdkEvent, SyncNotify};
 use crate::extension::metrics::{MetricLabel, MetricsRecorder};
 use crate::infrastructure::persistence::StoreProvider;
@@ -122,8 +122,8 @@ fn non_empty(value: &str) -> Option<String> {
 /// require a caller/session/state change, not another identical request. GeneralError is
 /// retained in the bounded legacy transport path: older DATA error envelopes and frame
 /// send failures do not carry a distinguishable typed code. Never infer denial from text.
-fn sync_request_can_retry(error: &FlareError) -> bool {
-    if let FlareError::Localized {
+fn sync_request_can_retry(error: &CoreSdkError) -> bool {
+    if let CoreSdkError::Localized {
         params: Some(params),
         ..
     } = error
@@ -162,7 +162,7 @@ fn sync_request_can_retry(error: &FlareError) -> bool {
                     | ErrorCode::UnknownError
             )
         )
-        || matches!(error, FlareError::Io(_))
+        || matches!(error, CoreSdkError::Io(_))
 }
 
 /// The production request boundary; a double can exercise retries without opening a socket.
@@ -644,7 +644,7 @@ impl SyncProtocolAdapter {
     ) -> Result<bool> {
         let conversation_id = conversation_id.trim();
         if conversation_id.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "conversation_id is required",
             ));
@@ -661,7 +661,7 @@ impl SyncProtocolAdapter {
             .await?;
         match resp.payload {
             Some(SyncResPayload::EnsureConversation(res)) => Ok(res.ok),
-            _ => Err(FlareError::localized(
+            _ => Err(CoreSdkError::localized(
                 ErrorCode::GeneralError,
                 "unexpected ensure conversation sync response",
             )),
@@ -677,7 +677,7 @@ impl SyncProtocolAdapter {
     ) -> Result<()> {
         let conversation_id = conversation_id.trim();
         if conversation_id.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "conversation_id is required",
             ));
@@ -696,13 +696,13 @@ impl SyncProtocolAdapter {
             })
             .await?;
         let Some(SyncResPayload::ConversationUserSettings(res)) = resp.payload else {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::GeneralError,
                 "unexpected conversation user settings sync response",
             ));
         };
         let Some(settings) = res.settings else {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::GeneralError,
                 "conversation user settings sync response missing settings",
             ));
@@ -710,7 +710,7 @@ impl SyncProtocolAdapter {
         if patch.clear_history_through_seq.is_some()
             && settings.history_cleared_through_seq.is_none()
         {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::GeneralError,
                 "server did not confirm the conversation history cutoff",
             ));
@@ -1736,7 +1736,7 @@ impl SyncProtocolAdapter {
                 .await?;
             let Some(SyncResPayload::MultiConversation(multi)) = resp.payload else {
                 self.transition_sync(&run, SyncTransition::SyncFailed);
-                return Err(FlareError::general_error(
+                return Err(CoreSdkError::general_error(
                     "unexpected multi conversation sync response".to_string(),
                 ));
             };
@@ -1953,7 +1953,7 @@ impl SyncProtocolAdapter {
                 })
                 .await?;
             let Some(SyncResPayload::ConversationParticipants(page)) = resp.payload else {
-                return Err(FlareError::general_error(
+                return Err(CoreSdkError::general_error(
                     "unexpected conversation participants response".to_string(),
                 ));
             };
@@ -2178,7 +2178,7 @@ mod tests {
         request_sync_page_with_retry, should_repair_operation_only_gap,
         single_response_from_multi_slice,
     };
-    use crate::domain::error::{ErrorCode, FlareError};
+    use crate::error::{CoreSdkError, ErrorCode};
     use flare_proto::common::ack::Payload as AckPayload;
     use flare_proto::common::{ConversationSyncSlice, SyncSliceItem};
 
@@ -2207,7 +2207,7 @@ mod tests {
         builder::frame_with_payload_command(command, Reliability::AtLeastOnce)
     }
 
-    fn assert_original_error(actual: &FlareError, expected: &FlareError) {
+    fn assert_original_error(actual: &CoreSdkError, expected: &CoreSdkError) {
         assert_eq!(actual.code(), expected.code());
         assert_eq!(actual.reason(), expected.reason());
         let actual = actual.as_localized().unwrap();
@@ -2219,8 +2219,9 @@ mod tests {
 
     #[tokio::test]
     async fn sync_page_permission_denied_is_not_retried_and_keeps_the_original_error() {
-        let mut original = FlareError::localized(ErrorCode::PermissionDenied, "not a group member");
-        if let FlareError::Localized {
+        let mut original =
+            CoreSdkError::localized(ErrorCode::PermissionDenied, "not a group member");
+        if let CoreSdkError::Localized {
             details, params, ..
         } = &mut original
         {
@@ -2258,7 +2259,7 @@ mod tests {
             ErrorCode::UserNotFound,
             ErrorCode::UserBlocked,
         ] {
-            let original = FlareError::localized(code, "permanent request refusal");
+            let original = CoreSdkError::localized(code, "permanent request refusal");
             let mut requests = 0;
             let error = request_sync_page_with_retry("5Agroup", || {
                 requests += 1;
@@ -2280,7 +2281,7 @@ mod tests {
             ErrorCode::ServiceUnavailable,
             ErrorCode::GeneralError,
         ] {
-            let original = FlareError::localized(code, "transport did not return a page");
+            let original = CoreSdkError::localized(code, "transport did not return a page");
             let mut requests = 0;
             let error = request_sync_page_with_retry("5Agroup", || {
                 requests += 1;
@@ -2300,7 +2301,7 @@ mod tests {
         let response = request_sync_page_with_retry("5Agroup", || {
             requests += 1;
             std::future::ready(if requests < 3 {
-                Err(FlareError::timeout("temporary timeout"))
+                Err(CoreSdkError::timeout("temporary timeout"))
             } else {
                 Ok(flare_proto::common::SyncRes::default())
             })
@@ -2313,12 +2314,12 @@ mod tests {
 
     #[tokio::test]
     async fn sync_page_denial_after_a_temporary_failure_stops_and_is_not_hidden() {
-        let original = FlareError::localized(ErrorCode::PermissionDenied, "membership ended");
+        let original = CoreSdkError::localized(ErrorCode::PermissionDenied, "membership ended");
         let mut requests = 0;
         let error = request_sync_page_with_retry("5Agroup", || {
             requests += 1;
             std::future::ready(Err(if requests == 1 {
-                FlareError::timeout("temporary timeout")
+                CoreSdkError::timeout("temporary timeout")
             } else {
                 original.clone()
             }))

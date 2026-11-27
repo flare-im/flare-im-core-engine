@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::domain::error::Result;
+use crate::error::Result;
 use crate::extension::{AccountRecords, ExtensionContext, ExtensionRuntime, LifecycleScope};
 
 use super::IMClient;

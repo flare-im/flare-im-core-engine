@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::RwLock;
 
 use crate::domain::IMMessage;
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::extension::middleware::{
     MessageInterceptor, MessageMiddlewareContext, MessageOperation,
 };
@@ -169,7 +169,7 @@ impl E2eeKeyManager for VolatileE2eeKeyManager {
         if let Some(session) = self.session_for_conversation(&conversation_id).await? {
             return Ok(session);
         }
-        Err(FlareError::localized(
+        Err(CoreSdkError::localized(
             ErrorCode::ConfigurationError,
             "E2EE session establishment requires a concrete crypto provider",
         ))
@@ -392,7 +392,7 @@ impl KeyManagedConversationEncryptionPolicyResolver {
         let session_conversation_id =
             required_policy_value("E2EE session conversation_id", session.conversation_id)?;
         if session_conversation_id != requested_conversation_id {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "E2EE session conversation_id mismatch",
             ));
@@ -402,7 +402,7 @@ impl KeyManagedConversationEncryptionPolicyResolver {
         let key_id = non_empty_opt(session.key_id);
         let sender_key_id = non_empty_opt(session.sender_key_id);
         if key_id.is_none() && sender_key_id.is_none() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "E2EE session requires key_id or sender_key_id",
             ));
@@ -439,7 +439,7 @@ impl ConversationEncryptionPolicyResolver for KeyManagedConversationEncryptionPo
             .session_for_conversation(&conversation_id)
             .await?
         else {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "E2EE session is not established for conversation",
             ));
@@ -487,7 +487,7 @@ impl ContentEncryptionInterceptor {
         if let Some(expected) = policy.codec_namespace.as_deref()
             && expected != self.codec.namespace()
         {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::ConfigurationError,
                 format!(
                     "E2EE codec namespace mismatch: expected {}, got {}",
@@ -511,7 +511,7 @@ impl ContentEncryptionInterceptor {
         self.validate_codec(policy)?;
         message.materialize_encoded_content_from_elem();
         if message.encoded_content.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "E2EE requires non-empty MessageContent plaintext",
             ));
@@ -530,7 +530,7 @@ impl ContentEncryptionInterceptor {
         };
         let ciphertext = self.codec.encode(&plaintext)?;
         if ciphertext.is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "E2EE content codec returned empty ciphertext",
             ));
@@ -636,7 +636,7 @@ fn insert_optional(map: &mut HashMap<String, String>, key: &str, value: &Option<
 
 fn required_policy_value(field: &'static str, value: String) -> Result<String> {
     non_empty(value).ok_or_else(|| {
-        FlareError::localized(
+        CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             format!("{field} must not be empty"),
         )
@@ -723,8 +723,8 @@ fn pre_key_bundle_key(user_id: &str, device_id: &str, signed_pre_key_id: &str) -
     ))
 }
 
-fn e2ee_invalid(message: impl Into<String>) -> FlareError {
-    FlareError::localized(ErrorCode::InvalidParameter, message.into())
+fn e2ee_invalid(message: impl Into<String>) -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::InvalidParameter, message.into())
 }
 
 fn non_empty_opt(value: Option<String>) -> Option<String> {

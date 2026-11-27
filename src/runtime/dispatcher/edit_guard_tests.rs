@@ -19,8 +19,8 @@ use crate::application::commands::notification::{
 };
 use crate::application::commands::{EventDeduper, MessageDeduper};
 use crate::domain::IMMessage;
-use crate::domain::error::{FlareError, Result};
 use crate::domain::{EditApplyResult, MessageReader, MessageStore, MessageWriter};
+use crate::error::{CoreSdkError, Result};
 use crate::events::{EventBus, EventReceiver, MessageEvent, SdkEvent};
 use crate::extension::metrics::MetricsRecorder;
 use crate::infrastructure::persistence::memory_im::in_memory_im_provider;
@@ -37,7 +37,7 @@ struct UnreadableWhileFailing {
 impl MessageReader for UnreadableWhileFailing {
     async fn get(&self, message_id: &str) -> Result<Option<IMMessage>> {
         if self.failing.load(Ordering::SeqCst) {
-            return Err(FlareError::general_error("simulated read failure"));
+            return Err(CoreSdkError::general_error("simulated read failure"));
         }
         self.inner.get(message_id).await
     }

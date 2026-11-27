@@ -3,7 +3,7 @@
 //! and uses it when it projects names.
 
 use crate::domain::ParticipantDisplaySnapshot;
-use crate::domain::error::Result;
+use crate::error::Result;
 use crate::infrastructure::persistence::StoreProvider;
 
 pub struct ParticipantDisplayProjectionApplier;

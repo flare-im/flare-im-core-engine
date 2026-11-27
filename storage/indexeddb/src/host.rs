@@ -6,7 +6,7 @@ use std::rc::Rc;
 use flare_im_core_sdk::model::Conversation;
 use flare_im_core_sdk::model::IMMessage;
 use flare_im_core_sdk::storage::{PendingSendVo, StoredMessage, StoredPendingSend};
-use flare_im_core_sdk::{ErrorCode, FlareError, Result};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
 use js_sys::Function;
 use serde::{Deserialize, Serialize};
 use serde_wasm_bindgen::Serializer;
@@ -130,11 +130,11 @@ struct DeleteIdArgs<'a> {
 async fn call_host_void(function: &Function, payload: &JsValue) -> Result<()> {
     let promise = function
         .call1(&JsValue::NULL, payload)
-        .map_err(|e| FlareError::system(format!("storage host call failed: {e:?}")))?;
+        .map_err(|e| CoreSdkError::system(format!("storage host call failed: {e:?}")))?;
     if promise.is_instance_of::<js_sys::Promise>() {
         JsFuture::from(js_sys::Promise::from(promise))
             .await
-            .map_err(|e| FlareError::system(format!("storage host promise failed: {e:?}")))?;
+            .map_err(|e| CoreSdkError::system(format!("storage host promise failed: {e:?}")))?;
     }
     Ok(())
 }
@@ -142,11 +142,11 @@ async fn call_host_void(function: &Function, payload: &JsValue) -> Result<()> {
 async fn call_host_string(function: &Function, payload: &JsValue) -> Result<String> {
     let promise = function
         .call1(&JsValue::NULL, payload)
-        .map_err(|e| FlareError::system(format!("storage host call failed: {e:?}")))?;
+        .map_err(|e| CoreSdkError::system(format!("storage host call failed: {e:?}")))?;
     let value = if promise.is_instance_of::<js_sys::Promise>() {
         JsFuture::from(js_sys::Promise::from(promise))
             .await
-            .map_err(|e| FlareError::system(format!("storage host promise failed: {e:?}")))?
+            .map_err(|e| CoreSdkError::system(format!("storage host promise failed: {e:?}")))?
     } else {
         promise
     };
@@ -155,13 +155,13 @@ async fn call_host_string(function: &Function, payload: &JsValue) -> Result<Stri
     }
     value
         .as_string()
-        .ok_or_else(|| FlareError::system("storage host returned non-string payload"))
+        .ok_or_else(|| CoreSdkError::system("storage host returned non-string payload"))
 }
 
 fn to_host_value<T: Serialize>(payload: &T, operation: &str) -> Result<JsValue> {
     payload
         .serialize(&Serializer::json_compatible())
-        .map_err(|e| FlareError::system(format!("encode {operation} payload failed: {e}")))
+        .map_err(|e| CoreSdkError::system(format!("encode {operation} payload failed: {e}")))
 }
 
 impl StorageHost {
@@ -186,7 +186,7 @@ impl StorageHost {
 /// `host[name]` bound to `host`; an invalid parameter when the host lacks it.
 fn host_method(host: &JsValue, name: &str) -> Result<Function> {
     optional_host_method(host, name).ok_or_else(|| {
-        FlareError::localized(
+        CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             format!("storage host has no {name} method"),
         )
@@ -247,7 +247,7 @@ pub async fn load_snapshot(user_id: &str) -> Result<SnapshotPayload> {
         return Ok(SnapshotPayload::default());
     }
     flare_im_core_sdk::json::from_str(&raw)
-        .map_err(|e| FlareError::system(format!("decode storage snapshot failed: {e}")))
+        .map_err(|e| CoreSdkError::system(format!("decode storage snapshot failed: {e}")))
 }
 
 pub(crate) async fn read_messages(user_id: &str, query: MessageRead) -> Result<Vec<IMMessage>> {
@@ -258,7 +258,7 @@ pub(crate) async fn read_messages(user_id: &str, query: MessageRead) -> Result<V
     let payload = to_host_value(&ReadMessagesArgs { user_id, query }, "read messages")?;
     let raw = call_host_string(read, &payload).await?;
     let rows: Vec<StoredMessage> = flare_im_core_sdk::json::from_str(&raw)
-        .map_err(|e| FlareError::system(format!("decode stored message rows failed: {e}")))?;
+        .map_err(|e| CoreSdkError::system(format!("decode stored message rows failed: {e}")))?;
     rows.into_iter().map(TryInto::try_into).collect()
 }
 
@@ -296,7 +296,7 @@ pub(crate) async fn commit_outgoing(
     let host = STORAGE_HOST
         .with(|slot| slot.borrow().clone())
         .ok_or_else(|| {
-            flare_im_core_sdk::FlareError::system("storage host removed during outgoing commit")
+            flare_im_core_sdk::CoreSdkError::system("storage host removed during outgoing commit")
         })?;
     let payload = to_host_value(
         &OutgoingArgs {
@@ -354,7 +354,7 @@ pub(crate) async fn persist_messages(
         }
         return serde_json::from_str(&committed)
             .map(Some)
-            .map_err(|e| FlareError::system(format!("decode staged conversations: {e}")));
+            .map_err(|e| CoreSdkError::system(format!("decode staged conversations: {e}")));
     }
     for message in &messages {
         persist_message(user_id, message).await?;
@@ -395,7 +395,7 @@ pub(crate) async fn commit_projection(
     let response = call_host_string(method, &request).await?;
     serde_json::from_str(&response)
         .map(Some)
-        .map_err(|e| FlareError::system(format!("invalid projection reply: {e}")))
+        .map_err(|e| CoreSdkError::system(format!("invalid projection reply: {e}")))
 }
 
 pub async fn persist_conversation(user_id: &str, conversation: &Conversation) -> Result<()> {

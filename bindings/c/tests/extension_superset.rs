@@ -11,7 +11,7 @@ use std::sync::mpsc;
 use async_trait::async_trait;
 use flare_im_core_sdk::serde_json::{self, Value, json};
 use flare_im_core_sdk::spi::{ExtensionRegistry, SdkExtension};
-use flare_im_core_sdk::{ErrorCode, FlareError, IMClient};
+use flare_im_core_sdk::{CoreSdkError, ErrorCode, IMClient};
 use flare_im_core_sdk_ffi::{
     ExtensionCall, ExtensionDispatcher, FlareError as CError, FlareHandle, FlareString,
     instance_client, instance_extensions, register_extension_dispatcher,
@@ -97,7 +97,7 @@ impl ExtensionDispatcher for Pack {
                 "calls": calls,
                 "connected": call.client.is_connected().await,
             })),
-            _ => Err(FlareError::localized(
+            _ => Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "unknown item operation",
             )),

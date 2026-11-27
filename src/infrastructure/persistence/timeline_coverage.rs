@@ -6,8 +6,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use tokio::sync::{Mutex, RwLock};
 
-use crate::domain::error::Result;
 use crate::domain::{SeqRange, SyncCursorStore, TimelineCoverage, TimelineCoverageStore};
+use crate::error::Result;
 
 /// 纯内存实现（内存仓储与测试）。
 #[derive(Default)]
@@ -140,10 +140,10 @@ mod tests {
     use async_trait::async_trait;
 
     use super::{CursorBackedTimelineCoverageStore, MemoryTimelineCoverageStore, contract};
-    use crate::domain::error::Result;
     use crate::domain::{
         SeqRange, SyncCursorReader, SyncCursorVo, SyncCursorWriter, TimelineCoverageStore,
     };
+    use crate::error::Result;
     use crate::infrastructure::persistence::MemorySyncCursorStore;
 
     #[tokio::test]

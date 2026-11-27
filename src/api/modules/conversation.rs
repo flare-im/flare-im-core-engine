@@ -9,13 +9,13 @@ use crate::application::commands::ConversationCommandUseCase;
 use crate::application::queries::{ConversationViewAssembler, MessageViewAssembler};
 use crate::domain::CurrentUserIdStore;
 use crate::domain::conversation::model::ConversationType;
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::{
     BootstrapHomeTimelineRequest, Conversation, ConversationListQuery,
     ConversationTimelineSnapshot, HomeTimelineSnapshot, IMMessage, OpenConversationTimelineRequest,
     TimelineSyncState, normalized_conversation_limit, normalized_message_limit,
 };
 use crate::domain::{TimelineCoverage, TimelineCoverageStore};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{ConversationEvent, EventBus, SdkEvent};
 
 /// 会话命令与查询入口（直接委托 application usecases；部分写操作经 `EventBus` 推事件）。
@@ -130,7 +130,7 @@ impl ConversationApi {
         member: crate::domain::MemberRef,
     ) -> Result<Option<crate::domain::ConversationParticipant>> {
         if member.conversation_id.trim().is_empty() || member.user.user_id.trim().is_empty() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "incomplete member reference",
             ));

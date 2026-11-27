@@ -8,13 +8,13 @@
 use async_trait::async_trait;
 use std::{collections::HashMap, sync::Arc};
 
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::{
     MediaAccessUrl, MediaCacheEntryVo, MediaDestinationDescriptor, MediaDestinationKind,
     MediaResolvedAccess, RenderableMedia, UploadOptions, UploadedMedia,
 };
 use crate::domain::{MediaCacheStatsVo, UserDownloadDirectoryVo, UserFileDownloadResultVo};
 use crate::domain::{UploadProgress, UserFileDownloadRequest};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 /// A stored message attachment read; authorization remains with the server.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,7 +30,7 @@ impl MessageMediaReference {
             || conversation_id.len() > 128
             || message_seq <= 0
         {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "invalid message media reference",
             ));
@@ -456,8 +456,8 @@ pub trait MediaServicePort: Send + Sync {
     }
 }
 
-pub fn unsupported_media_operation(operation: &str) -> FlareError {
-    FlareError::localized(
+pub fn unsupported_media_operation(operation: &str) -> CoreSdkError {
+    CoreSdkError::localized(
         ErrorCode::OperationNotSupported,
         format!("{operation} is not supported by the configured media adapter"),
     )

@@ -62,7 +62,7 @@ async fn reserve_write(
         .acquire_owned()
         .await
         .map(Arc::new)
-        .map_err(|_| flare_im_core_sdk::FlareError::system("storage closed"))
+        .map_err(|_| flare_im_core_sdk::CoreSdkError::system("storage closed"))
 }
 
 fn await_storage_write<T, F>(
@@ -81,7 +81,7 @@ where
     });
     async move {
         rx.await
-            .map_err(|_| flare_im_core_sdk::FlareError::system("storage persistence cancelled"))?
+            .map_err(|_| flare_im_core_sdk::CoreSdkError::system("storage persistence cancelled"))?
     }
 }
 

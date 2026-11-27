@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use crate::domain::error::Result;
 use crate::domain::{UploadOptions, UploadedMedia};
+use crate::error::Result;
 use crate::infrastructure::platform::ports::media::{
     MediaProcessorPort, MediaServicePort, MediaUploaderPort, ProcessedMedia, UploadProgressSink,
 };

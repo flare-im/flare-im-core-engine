@@ -16,9 +16,9 @@ use crate::application::commands::notification::{
 use crate::application::{
     ConversationLocalLifecycle, LocalConversationClearResult, LocalConversationVisibility,
 };
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::{Conversation, IMMessage};
 use crate::domain::{ConversationIdentityService, UserProfile};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{ConversationEvent, EventBus, NameChange, SdkEvent};
 use crate::infrastructure::persistence::StoreProvider;
 
@@ -146,13 +146,13 @@ impl ExtensionDescriptor {
                         .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
             })
         {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "invalid extension namespace",
             ));
         }
         if extension.contract_version() != 1 {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "unsupported extension descriptor version",
             ));
@@ -278,11 +278,11 @@ impl ExtensionRuntime {
 
     pub(crate) fn projection_grant(&self, namespace: &str) -> Result<ProjectionGrant> {
         let slot = self.projection_grants.get(namespace).ok_or_else(|| {
-            FlareError::localized(ErrorCode::InvalidParameter, "unknown extension")
+            CoreSdkError::localized(ErrorCode::InvalidParameter, "unknown extension")
         })?;
         let grant = slot.revoked.lock().unwrap_or_else(|p| p.into_inner());
         if *grant.borrow() {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "extension projection is disabled",
             ));
@@ -297,7 +297,7 @@ impl ExtensionRuntime {
     /// grant is issued only after the previous transition finishes.
     pub async fn set_projection_enabled(&self, namespace: &str, enabled: bool) -> Result<()> {
         let slot = self.projection_grants.get(namespace).ok_or_else(|| {
-            FlareError::localized(ErrorCode::InvalidParameter, "unknown extension")
+            CoreSdkError::localized(ErrorCode::InvalidParameter, "unknown extension")
         })?;
         let _transition = slot.transitions.lock().await;
         if enabled {
@@ -390,13 +390,13 @@ impl ExtensionRuntime {
                 crate::domain::util::time::timeout(std::time::Duration::from_secs(3), work)
                     .await
                     .map_err(|_| {
-                        FlareError::localized(
+                        CoreSdkError::localized(
                             ErrorCode::OperationTimeout,
                             format!("extension lifecycle timed out: {}", hook.namespace()),
                         )
                     })?;
             result.map_err(|_| {
-                FlareError::localized(
+                CoreSdkError::localized(
                     ErrorCode::InternalError,
                     format!("extension lifecycle panicked: {}", hook.namespace()),
                 )
@@ -483,7 +483,7 @@ impl ExtensionRuntime {
                 let work = async {
                     let partition = context.partition(&decl.name).await?;
                     while !partition.migrate_step(256).await? {}
-                    Ok::<_, FlareError>(())
+                    Ok::<_, CoreSdkError>(())
                 };
                 if let Some(reason) = guarded(work, std::time::Duration::from_secs(30)).await {
                     tracing::warn!(target = "flare_sdk.extension", namespace, partition = %decl.name, reason = %reason, "extension partition rewrite stopped");
@@ -667,7 +667,7 @@ impl ExtensionContext {
         payload: &serde_json::Value,
     ) -> Result<()> {
         let namespace = self.namespace.as_deref().ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "extension events need a granted context",
             )
@@ -675,13 +675,13 @@ impl ExtensionContext {
         if let Some(grant) = self.records.as_ref().map(|r| &r.grant)
             && *grant.revoked.borrow()
         {
-            return Err(FlareError::localized(
+            return Err(CoreSdkError::localized(
                 ErrorCode::NotConnected,
                 "extension grant revoked",
             ));
         }
         let payload = serde_json::to_vec(payload).map_err(|e| {
-            FlareError::localized(ErrorCode::InvalidParameter, format!("event payload: {e}"))
+            CoreSdkError::localized(ErrorCode::InvalidParameter, format!("event payload: {e}"))
         })?;
         self.bus
             .publish(SdkEvent::custom_extension(namespace, event_type, payload));
@@ -694,7 +694,7 @@ impl ExtensionContext {
     /// finishes at login.
     pub async fn partition(&self, name: &str) -> Result<records::ExtensionPartition> {
         let source = self.records.as_ref().ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::NotConnected,
                 "no account for extension partitions",
             )
@@ -704,13 +704,13 @@ impl ExtensionContext {
             .iter()
             .find(|d| d.name == name)
             .ok_or_else(|| {
-                FlareError::localized(
+                CoreSdkError::localized(
                     ErrorCode::InvalidParameter,
                     "undeclared extension partition",
                 )
             })?;
         let backend = source.backend.clone().ok_or_else(|| {
-            FlareError::localized(
+            CoreSdkError::localized(
                 ErrorCode::ConfigurationError,
                 "account store has no extension record backend",
             )
@@ -872,7 +872,8 @@ impl CoreExtensionStore {
         let Some(grant) = &self.grant else {
             return self.in_account(operation).await;
         };
-        let revoked = || FlareError::localized(ErrorCode::NotConnected, "extension grant revoked");
+        let revoked =
+            || CoreSdkError::localized(ErrorCode::NotConnected, "extension grant revoked");
         if *grant.revoked.borrow() {
             return Err(revoked());
         }
@@ -892,7 +893,7 @@ impl CoreExtensionStore {
             .until_retired(operation)
             .await
             .ok_or_else(|| {
-                FlareError::localized(ErrorCode::NotConnected, "extension account retired")
+                CoreSdkError::localized(ErrorCode::NotConnected, "extension account retired")
             })?
     }
 }

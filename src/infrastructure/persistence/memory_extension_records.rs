@@ -5,7 +5,7 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 
-use crate::domain::error::{ErrorCode, FlareError, Result};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::extension::records::{
     CheckpointWrite, ExtensionRecord, PartitionState, RecordBackend, RecordScope, RecordWrite,
 };
@@ -57,7 +57,7 @@ impl RecordBackend for MemoryExtensionRecords {
                 .as_ref()
                 .is_some_and(|s| s.schema_version != write.record.schema_version)
             {
-                return Err(FlareError::localized(
+                return Err(CoreSdkError::localized(
                     ErrorCode::InvalidParameter,
                     "extension handle schema is not the installed schema",
                 ));

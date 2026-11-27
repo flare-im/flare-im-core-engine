@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use crate::domain::MessageStore;
 use crate::domain::ReliableSendQueuePort;
-use crate::domain::error::Result;
 use crate::domain::message::model::{IMMessage, SendAck};
+use crate::error::Result;
 use crate::extension::middleware::{MessageMiddlewareContext, MessageOperation, MiddlewareChain};
 use crate::infrastructure::protocol::PacketSender;
 

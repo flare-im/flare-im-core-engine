@@ -1,6 +1,6 @@
 use crate::domain::Conversation;
-use crate::domain::error::{ErrorCode, FlareError, Result};
 use crate::domain::{SeqRange, TimelineCoverage};
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 /// Business label for a locally materialized conversation shell.
 pub fn projected_business_type(message: &crate::domain::IMMessage) -> &str {
@@ -35,7 +35,7 @@ pub struct MessageProjectionReceipt {
 pub fn message_projection_receipt(conversation: &Conversation) -> Result<MessageProjectionReceipt> {
     let receipt: MessageProjectionReceipt = match conversation.ext.get(EXT_MESSAGE_PROJECTION) {
         Some(value) => serde_json::from_str(value)
-            .map_err(|e| FlareError::localized(ErrorCode::DatabaseError, e.to_string()))?,
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?,
         None => MessageProjectionReceipt::default(),
     };
     if receipt
@@ -43,7 +43,7 @@ pub fn message_projection_receipt(conversation: &Conversation) -> Result<Message
         .iter()
         .any(|range| range.from == 0 || range.from > range.to)
     {
-        return Err(FlareError::localized(
+        return Err(CoreSdkError::localized(
             ErrorCode::DatabaseError,
             "invalid message projection receipt",
         ));

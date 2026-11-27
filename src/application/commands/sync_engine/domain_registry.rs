@@ -228,7 +228,7 @@ mod tests {
         ConvergencePriority, DomainCursor, DomainDelta, DomainPhase, LaneSpec, SyncTrigger,
         SyncVisibility,
     };
-    use crate::domain::error::Result;
+    use crate::error::Result;
     use std::future::Future;
     use std::pin::Pin;
     use std::sync::Mutex;
