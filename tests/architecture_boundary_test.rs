@@ -889,8 +889,11 @@ fn sdk_crates_do_not_enable_tokio_full() {
 #[test]
 fn view_refresh_worker_does_not_self_retain_view_api() {
     let source =
-        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/api/modules/view.rs"))
-            .expect("read view api source");
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime/view/refresh.rs"))
+            .expect("read view refresh source");
+    let engine =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime/view/mod.rs"))
+            .expect("read view engine source");
     let body = extract_braced_body_after(&source, "fn spawn_refresh_worker");
 
     assert!(
@@ -906,8 +909,8 @@ fn view_refresh_worker_does_not_self_retain_view_api() {
         "ViewApi refresh worker must not clone self, or the background task retains the view API forever"
     );
     assert!(
-        source.contains("impl Drop for ViewApiInner") && source.contains("worker.abort()"),
-        "ViewApiInner must abort its refresh worker when the API is released"
+        engine.contains("impl Drop for ViewEngineInner") && engine.contains("worker.abort()"),
+        "ViewEngineInner must abort its refresh worker when the API is released"
     );
 }
 

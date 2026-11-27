@@ -18,17 +18,18 @@ use flare_proto::common::{
 };
 use tokio::sync::RwLock;
 
-use super::{ViewApi, ViewRefreshPlan, view_refresh_plan};
-use crate::api::modules::ConversationApi;
+use super::TimelineReads;
+use super::{ViewEngine, ViewRefreshPlan, view_refresh_plan};
 use crate::application::commands::AttentionRegistry;
 use crate::application::commands::SyncApplyUseCase;
 use crate::application::commands::notification::{
     NotificationHandlerRegistry, NotificationInboundPipeline,
 };
-use crate::application::commands::{ConversationCommandUseCase, EventDeduper, MessageDeduper};
+use crate::application::commands::{EventDeduper, MessageDeduper};
 use crate::application::commands::{
     SessionSyncRunner, SyncReason, SyncRunContext, SyncScope, SyncTrigger, SyncVisibility,
 };
+use crate::application::queries::TimelineReader;
 use crate::application::queries::{ConversationViewAssembler, MessageViewAssembler};
 use crate::domain::CurrentUserIdStore;
 use crate::domain::conversation::model::ConversationType;
@@ -45,6 +46,7 @@ use crate::events::{
     EventBus, EventReceiver, MessageEvent, NameChange, SdkEvent, SyncNotify, SyncPhase,
 };
 use crate::infrastructure::persistence::{StoreProvider, in_memory_im_provider};
+use crate::runtime::session_guard::SessionGuard;
 
 pub(super) const CONVERSATION: &str = "c1";
 
@@ -578,7 +580,7 @@ pub(super) struct WindowState {
 }
 
 pub(super) struct Harness {
-    pub view: ViewApi,
+    pub view: ViewEngine,
     pub stores: StoreProvider,
     /// 视图所在的事件总线（端到端用例经它把名字变化送到视图的刷新任务）。
     pub bus: EventBus,
@@ -628,27 +630,19 @@ impl Harness {
             counts: ReadCounts::default(),
             after_read: StdMutex::new(None),
         });
-        let conversation_api = ConversationApi::new(
-            Arc::new(
-                ConversationCommandUseCase::new(
+        let timeline = TimelineReads::new(
+            Arc::new(TimelineReader::new(
+                Arc::new(ConversationViewAssembler::new(
                     stores.conversations.clone(),
-                    user.clone(),
-                    None,
-                    Some(stores.cursors.clone()),
-                )
-                .with_timeline_coverage(stores.timeline_coverage.clone()),
-            ),
-            Arc::new(ConversationViewAssembler::new(
-                stores.conversations.clone(),
-                profiles.clone(),
+                    profiles.clone(),
+                )),
+                Arc::new(
+                    MessageViewAssembler::new(reads.clone(), profiles)
+                        .with_member_names(stores.conversations.clone()),
+                ),
+                stores.timeline_coverage.clone(),
             )),
-            Arc::new(
-                MessageViewAssembler::new(reads.clone(), profiles)
-                    .with_member_names(stores.conversations.clone()),
-            ),
-            stores.timeline_coverage.clone(),
-            bus.clone(),
-            user,
+            SessionGuard::new(user, "conversation"),
         );
         let sync_apply = SyncApplyUseCase::new(
             stores.clone(),
@@ -674,8 +668,8 @@ impl Harness {
             sync_apply,
         });
         let events = bus.subscribe_raw();
-        let view = ViewApi::new(
-            conversation_api,
+        let view = ViewEngine::new(
+            timeline,
             Some(server.clone() as Arc<dyn SessionSyncRunner>),
             bus.clone(),
             AttentionRegistry::new(),

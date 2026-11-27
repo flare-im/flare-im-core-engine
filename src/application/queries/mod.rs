@@ -32,6 +32,9 @@ pub(crate) mod conversation_view;
 pub(crate) mod message_view;
 pub(crate) mod names;
 pub mod participant_display;
+pub(crate) mod timeline_reader;
+pub(crate) mod timeline_window;
+pub(crate) mod view_refresh;
 pub mod user_profile;
 
 pub use conversation_display::{
@@ -40,5 +43,6 @@ pub use conversation_display::{
 pub(crate) use conversation_projection::ConversationProjectionApplier;
 pub use conversation_view::ConversationViewAssembler;
 pub use message_view::MessageViewAssembler;
+pub(crate) use timeline_reader::TimelineReader;
 pub use participant_display::ParticipantDisplayProjectionApplier;
 pub use user_profile::UserProfileProjectionApplier;

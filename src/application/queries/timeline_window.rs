@@ -11,10 +11,10 @@ use crate::domain::{Conversation, IMMessage, TimelineViewSnapshot, ViewDelta};
 
 /// 滑动窗口上限：往旧翻超过时从新的一端裁掉（窗口随之脱离最新），往新翻或实时追加超过时
 /// 从旧的一端裁掉。
-pub(super) const MAX_TIMELINE_WINDOW_MESSAGES: usize = 2_000;
+pub(crate) const MAX_TIMELINE_WINDOW_MESSAGES: usize = 2_000;
 
 #[derive(Clone, Debug)]
-pub(super) struct TimelineWindow {
+pub(crate) struct TimelineWindow {
     pub conversation_id: String,
     pub conversation: Option<Conversation>,
     /// 时间线顺序（旧在前）。
@@ -93,7 +93,7 @@ impl TimelineWindow {
 
 /// 两版窗口之间的变化。
 #[derive(Debug)]
-pub(super) enum TimelineChange {
+pub(crate) enum TimelineChange {
     /// 没有任何变化：不推更新，版本号不动。
     None,
     Delta(Box<ViewDelta>),
@@ -103,13 +103,13 @@ pub(super) enum TimelineChange {
 
 /// 哪些保留下来的行要比较内容。窗口只在一头增减行时（往旧、往新、实时追加）保留的行没有变，
 /// 不必逐行序列化比较；按 id 重读与范围重读才需要。
-pub(super) enum CompareRows<'a> {
+pub(crate) enum CompareRows<'a> {
     None,
     Keys(&'a HashSet<String>),
     All,
 }
 
-pub(super) fn timeline_change(
+pub(crate) fn timeline_change(
     old: &TimelineWindow,
     new: &TimelineWindow,
     compare: CompareRows<'_>,
@@ -222,7 +222,7 @@ pub(super) fn timeline_change(
 }
 
 /// 并入窗口之下的一页（由新到旧）。已在窗口里的行跳过；返回并入了几行。
-pub(super) fn prepend_older(window: &mut TimelineWindow, older: &[IMMessage]) -> u32 {
+pub(crate) fn prepend_older(window: &mut TimelineWindow, older: &[IMMessage]) -> u32 {
     let keys = window.keys();
     let mut rows = older
         .iter()
@@ -240,7 +240,7 @@ pub(super) fn prepend_older(window: &mut TimelineWindow, older: &[IMMessage]) ->
 }
 
 /// 并入窗口之上的一页（由旧到新）。已在窗口里的行跳过；返回并入了几行。
-pub(super) fn append_newer(window: &mut TimelineWindow, newer: &[IMMessage]) -> u32 {
+pub(crate) fn append_newer(window: &mut TimelineWindow, newer: &[IMMessage]) -> u32 {
     let keys = window.keys();
     let mut loaded = 0;
     for message in newer {
@@ -258,7 +258,7 @@ pub(super) fn append_newer(window: &mut TimelineWindow, newer: &[IMMessage]) -> 
 /// 实时消息并入窗口：已在窗口里的行原位更新；接在最新时，不比窗口最旧一行更旧的新行
 /// （含待发送行）按时间线顺序并入。脱离最新时只更新已在窗口里的行，新行一律不进。
 /// 返回窗口是否变化。
-pub(super) fn merge_live(window: &mut TimelineWindow, incoming: &[IMMessage]) -> bool {
+pub(crate) fn merge_live(window: &mut TimelineWindow, incoming: &[IMMessage]) -> bool {
     let mut index_by_key = window
         .messages
         .iter()
@@ -308,7 +308,7 @@ pub(super) fn merge_live(window: &mut TimelineWindow, incoming: &[IMMessage]) ->
 
 /// 用按 id 重读到的行更新窗口：重读到的行原位替换，`targets` 里没读到的行（已删除或不再可见）
 /// 移出窗口。行键之外的排序字段可能变了（发送确认分配了 seq），必要时重排。
-pub(super) fn apply_reread_rows(
+pub(crate) fn apply_reread_rows(
     window: &mut TimelineWindow,
     targets: &HashSet<String>,
     rows: &[IMMessage],
@@ -348,7 +348,7 @@ fn row_changed(left: &IMMessage, right: &IMMessage) -> bool {
     json_changed(left, right)
 }
 
-pub(super) fn json_changed<T: serde::Serialize>(left: &T, right: &T) -> bool {
+pub(crate) fn json_changed<T: serde::Serialize>(left: &T, right: &T) -> bool {
     serde_json::to_value(left).ok() != serde_json::to_value(right).ok()
 }
 
