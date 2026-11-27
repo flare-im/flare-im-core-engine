@@ -257,13 +257,6 @@ pub async fn dispatch_media_json(
                 )?;
             json(api.resolve_attachment(bound_value).await?)
         }
-        "save_message_media" => {
-            let bound_value: flare_im_core_engine::model::SaveMessageMediaRequest = from_json_str(
-                params_json,
-                "flare_im_core_engine::model::SaveMessageMediaRequest",
-            )?;
-            json(api.save_message_media(bound_value).await?)
-        }
         "saved_key" => {
             let bound_value: flare_im_core_engine::model::MediaSavedKeyRequest = from_json_str(
                 params_json,

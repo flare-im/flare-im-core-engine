@@ -767,7 +767,8 @@ fn render_dispatch_group_json_fn(group: &DispatchGroup) -> Result<Vec<String>> {
         ));
     }
     let mut json_arms = Vec::new();
-    for op in &group.operations {
+    // A cfg-gated op takes the generic path below, which honours its cfg.
+    for op in group.operations.iter().filter(|op| op.cfg.is_none()) {
         if let Some(body) = render_operation_body_json(op, group)? {
             json_arms.push(format!("        {} => {{", op_patterns(op)));
             json_arms.extend(body);
