@@ -71,9 +71,9 @@ use crate::application::commands::capability_host::{
     valid_plugin_qr_text,
 };
 use crate::error::{CoreSdkError, ErrorCode, Result};
-use crate::runtime::plugin_host::{EventCapabilityHost, HeldPaymentKey, PageContinuationOrigin};
 use crate::events::{EventBus, PluginEvent, PublishOutcome, SdkEvent};
 use crate::extension::capability::plugin_errors::{PLUGIN_REJECTED_KEY, plugin_rejection_code};
+use crate::runtime::plugin_host::{EventCapabilityHost, HeldPaymentKey, PageContinuationOrigin};
 
 /// Largest payment proof the host may hand back (serialized).
 const MAX_PAYMENT_PROOF_BYTES: usize = 4096;
@@ -177,7 +177,8 @@ impl CapabilityApi {
     }
 
     /// The outcome of a plugin operation an action ran: `{kind: "operation",
-    /// response}`, plus `confirmation` when the successful result asks the
+    /// response}`, plus `posted` ([`crate::extension::capability::posted::PostedCard`]) when the successful result
+    /// says Core posted a card, plus `confirmation` when the successful result asks the
     /// host to confirm a payment; the order is recorded for `user`
     /// ([`Self::record_payment_order`], with `page` when a page action ran
     /// it) and the host passes its `orderId` to `plugin_capability_invoke`.
@@ -189,6 +190,12 @@ impl CapabilityApi {
         response: &CapabilityDispatchResult,
     ) -> Value {
         let mut outcome = json!({"kind": "operation", "response": response});
+        if response.success
+            && let Some(posted) =
+                crate::extension::capability::posted::PostedCard::from_result(&response.data)
+        {
+            outcome["posted"] = json!(posted);
+        }
         if response.success
             && let Some(order) = self.record_payment_order(user, plugin_id, page, &response.data)
         {

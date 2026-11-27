@@ -635,6 +635,8 @@ pub struct ExtensionContext {
     namespace: Option<String>,
     /// HTTP bound to the route of `namespace`.
     http: Option<crate::infrastructure::transport::http::ServiceHttp>,
+    /// The app's foreground state as the host reports it.
+    app_foreground: Option<tokio::sync::watch::Receiver<bool>>,
 }
 
 /// What a granted context needs to open its extension's declared partitions.
@@ -656,7 +658,23 @@ impl ExtensionContext {
             records: None,
             namespace: None,
             http: None,
+            app_foreground: None,
         }
+    }
+
+    pub(crate) fn with_app_foreground(
+        mut self,
+        app_foreground: tokio::sync::watch::Receiver<bool>,
+    ) -> Self {
+        self.app_foreground = Some(app_foreground);
+        self
+    }
+
+    /// The app's foreground state (true in the foreground) as the host reports it through
+    /// `lifecycle.set_app_state`; foreground until it reports otherwise. `changed().await`
+    /// waits for the next change. `None` on a context not handed out by a client.
+    pub fn app_foreground(&self) -> Option<tokio::sync::watch::Receiver<bool>> {
+        self.app_foreground.clone()
     }
 
     pub(crate) fn with_http(

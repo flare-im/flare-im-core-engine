@@ -36,9 +36,6 @@ use std::future::Future;
 use crate::infrastructure::util::spawn_background;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
-const HEARTBEAT_APP_STATE_FOREGROUND: u8 = 0;
-const HEARTBEAT_APP_STATE_BACKGROUND: u8 = 1;
-
 mod async_accessors;
 mod extension_lifecycle;
 mod facades;
@@ -157,7 +154,8 @@ pub struct IMClient {
     session_snapshot: Arc<ArcSwapOption<ConnectedApis>>,
     state_snapshot: Arc<AtomicU8>,
     session_generation_snapshot: Arc<AtomicU64>,
-    heartbeat_app_state_snapshot: Arc<AtomicU8>,
+    /// 宿主最近报的前后台（true 为前台），跨会话保留；扩展经 [`IMClient::app_foreground`] 观察。
+    app_foreground: Arc<tokio::sync::watch::Sender<bool>>,
     startup_convergence_in_flight: Arc<AtomicBool>,
     session_end: Arc<SessionEndSignal>,
     push_lifecycle: Arc<crate::runtime::push::lifecycle::PushLifecycle>,
@@ -175,7 +173,7 @@ pub(crate) struct WeakIMClient {
     session_snapshot: Weak<ArcSwapOption<ConnectedApis>>,
     state_snapshot: Weak<AtomicU8>,
     session_generation_snapshot: Weak<AtomicU64>,
-    heartbeat_app_state_snapshot: Weak<AtomicU8>,
+    app_foreground: Weak<tokio::sync::watch::Sender<bool>>,
     startup_convergence_in_flight: Weak<AtomicBool>,
     session_end: Weak<SessionEndSignal>,
     push_lifecycle: Weak<crate::runtime::push::lifecycle::PushLifecycle>,
@@ -191,7 +189,7 @@ impl WeakIMClient {
             session_snapshot: self.session_snapshot.upgrade()?,
             state_snapshot: self.state_snapshot.upgrade()?,
             session_generation_snapshot: self.session_generation_snapshot.upgrade()?,
-            heartbeat_app_state_snapshot: self.heartbeat_app_state_snapshot.upgrade()?,
+            app_foreground: self.app_foreground.upgrade()?,
             startup_convergence_in_flight: self.startup_convergence_in_flight.upgrade()?,
             session_end: self.session_end.upgrade()?,
             push_lifecycle: self.push_lifecycle.upgrade()?,
@@ -214,7 +212,7 @@ impl IMClient {
             session_snapshot: Arc::new(ArcSwapOption::empty()),
             state_snapshot: Arc::new(AtomicU8::new(SdkState::Disconnected.as_u8())),
             session_generation_snapshot: Arc::new(AtomicU64::new(0)),
-            heartbeat_app_state_snapshot: Arc::new(AtomicU8::new(HEARTBEAT_APP_STATE_FOREGROUND)),
+            app_foreground: Arc::new(tokio::sync::watch::Sender::new(true)),
             startup_convergence_in_flight: Arc::new(AtomicBool::new(false)),
             session_end: Arc::new(SessionEndSignal::new()),
             push_lifecycle: Arc::new(crate::runtime::push::lifecycle::PushLifecycle::default()),
@@ -255,7 +253,7 @@ impl IMClient {
             session_snapshot: Arc::new(ArcSwapOption::empty()),
             state_snapshot: Arc::new(AtomicU8::new(state.as_u8())),
             session_generation_snapshot: Arc::new(AtomicU64::new(generation)),
-            heartbeat_app_state_snapshot: Arc::new(AtomicU8::new(HEARTBEAT_APP_STATE_FOREGROUND)),
+            app_foreground: Arc::new(tokio::sync::watch::Sender::new(true)),
             startup_convergence_in_flight: Arc::new(AtomicBool::new(false)),
             session_end: Arc::new(SessionEndSignal::new()),
             push_lifecycle: Arc::new(crate::runtime::push::lifecycle::PushLifecycle::default()),
@@ -271,7 +269,7 @@ impl IMClient {
             session_snapshot: Arc::downgrade(&self.session_snapshot),
             state_snapshot: Arc::downgrade(&self.state_snapshot),
             session_generation_snapshot: Arc::downgrade(&self.session_generation_snapshot),
-            heartbeat_app_state_snapshot: Arc::downgrade(&self.heartbeat_app_state_snapshot),
+            app_foreground: Arc::downgrade(&self.app_foreground),
             startup_convergence_in_flight: Arc::downgrade(&self.startup_convergence_in_flight),
             session_end: Arc::downgrade(&self.session_end),
             push_lifecycle: Arc::downgrade(&self.push_lifecycle),
@@ -340,17 +338,19 @@ impl IMClient {
     }
 
     fn store_heartbeat_app_state_snapshot(&self, state: HeartbeatAppState) {
-        self.heartbeat_app_state_snapshot.store(
-            match state {
-                HeartbeatAppState::Foreground => HEARTBEAT_APP_STATE_FOREGROUND,
-                HeartbeatAppState::Background => HEARTBEAT_APP_STATE_BACKGROUND,
-            },
-            Ordering::Release,
-        );
+        self.app_foreground
+            .send_replace(matches!(state, HeartbeatAppState::Foreground));
     }
 
     fn is_app_foreground_snapshot(&self) -> bool {
-        self.heartbeat_app_state_snapshot.load(Ordering::Acquire) == HEARTBEAT_APP_STATE_FOREGROUND
+        *self.app_foreground.borrow()
+    }
+
+    /// 应用前后台（true 为前台），宿主经 `lifecycle.set_app_state` 报来；没报过时为前台。
+    /// 扩展据此决定只在前台做的事（如活动轮询）：`changed().await` 等下一次变化，
+    /// 不用再让宿主把前后台另传一遍。
+    pub fn app_foreground(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.app_foreground.subscribe()
     }
 
     fn clear_session_snapshot(&self) {
@@ -947,7 +947,7 @@ impl Default for IMClient {
     }
 }
 
-#[cfg(test)]
-mod tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod push_journal_tests;
+#[cfg(test)]
+mod tests;

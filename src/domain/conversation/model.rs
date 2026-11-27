@@ -507,8 +507,7 @@ pub struct Conversation {
     pub draft: Option<String>,
     pub mention_count: u32,
     pub mention_me: bool,
-    /// 列表行的未读状态（[`super::ConversationUnreadState`]）。读取时由核心投影，不落库。
-    #[serde(skip_deserializing)]
+    /// 列表行的未读状态（[`super::ConversationUnreadState`]）。读取时由核心投影；存下的值不作数。
     pub unread_state: super::ConversationUnreadState,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub badge: Option<String>,

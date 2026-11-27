@@ -232,7 +232,9 @@ impl IMClient {
             let scope = self
                 .lifecycle_scope(&g, None)
                 .ok_or_else(Self::not_connected)?;
-            runtime.granted_context(namespace, &scope)?
+            runtime
+                .granted_context(namespace, &scope)?
+                .with_app_foreground(self.app_foreground())
         };
         Ok(match self.service_http().await {
             Ok(http) => context.with_http(http.bound_to(namespace)),

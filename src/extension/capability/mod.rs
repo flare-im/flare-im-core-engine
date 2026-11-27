@@ -14,6 +14,7 @@ mod manifest;
 mod plugin;
 /// Localized keys of plugin call failures.
 pub mod plugin_errors;
+pub(crate) mod posted;
 mod registry;
 /// Shared safe data-only UI evaluation; every binding uses the same contract.
 pub mod ui;
