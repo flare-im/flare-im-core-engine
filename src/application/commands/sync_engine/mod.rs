@@ -10,6 +10,7 @@
 //! 自定义任务：实现 [SyncTask]（id、mode、weight、execute），通过 [SyncManager::register_task_arc] 或 [crate::api::IMClientBuilder::add_sync_task] 注册。会话/消息/已读等业务任务由 application sync task 模块提供。
 
 mod checkpoint;
+mod conversation_settings_sync;
 mod conversation_summary_sync;
 mod domain;
 mod domain_registry;
@@ -27,6 +28,7 @@ mod task;
 
 #[allow(unused_imports)]
 pub use checkpoint::{CheckpointStore, SyncCheckpoint};
+pub use conversation_settings_sync::{ConversationSettingsSync, ConversationUserSettingsPatch};
 pub use conversation_summary_sync::ConversationSummarySync;
 pub use domain::{
     ApplyOutcome, ConvergencePriority, DomainCursor, DomainDelta, DomainId, DomainItem,

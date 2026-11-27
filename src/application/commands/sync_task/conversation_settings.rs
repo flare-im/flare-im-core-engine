@@ -65,15 +65,3 @@ impl SyncTask for ConversationSettingsSyncTask {
         })
     }
 }
-
-/// 单次设置 patch（optional 表示是否修改该字段）
-#[derive(Debug, Clone, Default)]
-pub struct ConversationUserSettingsPatch {
-    pub is_pinned: Option<bool>,
-    pub is_muted: Option<bool>,
-    pub is_archived: Option<bool>,
-    pub draft: Option<String>,
-    pub clear_history_through_seq: Option<u64>,
-    /// 大群里显式开启「全部消息通知」。
-    pub notify_all: Option<bool>,
-}

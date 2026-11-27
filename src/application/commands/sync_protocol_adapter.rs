@@ -14,10 +14,12 @@ use flare_proto::common::{
 };
 use tokio::sync::Mutex as AsyncMutex;
 
-use crate::application::commands::ConversationSummarySync;
 use crate::application::commands::EventDeduper;
 use crate::application::commands::notification::{InboundDelivery, NotificationInboundPipeline};
 use crate::application::commands::sync_request::SyncRequestUseCase;
+use crate::application::commands::{
+    ConversationSettingsSync, ConversationSummarySync, ConversationUserSettingsPatch,
+};
 use crate::application::commands::{
     SessionSyncRunner, SyncResponseHandler, SyncRunContext, watermark_provably_clean,
 };
@@ -673,7 +675,7 @@ impl SyncProtocolAdapter {
         &self,
         conversation_id: &str,
         base_settings_version: u64,
-        patch: crate::application::commands::sync_task::ConversationUserSettingsPatch,
+        patch: ConversationUserSettingsPatch,
     ) -> Result<()> {
         let conversation_id = conversation_id.trim();
         if conversation_id.is_empty() {
@@ -759,7 +761,7 @@ impl SyncProtocolAdapter {
         self.push_conversation_user_settings(
             conversation_id,
             base_settings_version,
-            crate::application::commands::sync_task::ConversationUserSettingsPatch {
+            ConversationUserSettingsPatch {
                 is_pinned: Some(conversation.is_pinned),
                 is_muted: Some(conversation.is_muted),
                 is_archived: Some(conversation.is_archived),
@@ -1177,6 +1179,40 @@ impl SessionSyncRunner for SyncProtocolAdapter {
     > {
         let id = conversation_id.to_string();
         Box::pin(async move { self.sync_conversation_participants(&id, limit).await })
+    }
+}
+
+impl ConversationSettingsSync for SyncProtocolAdapter {
+    fn push_conversation_user_settings<'a>(
+        &'a self,
+        conversation_id: &'a str,
+        base_settings_version: u64,
+        patch: ConversationUserSettingsPatch,
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
+        Box::pin(SyncProtocolAdapter::push_conversation_user_settings(
+            self,
+            conversation_id,
+            base_settings_version,
+            patch,
+        ))
+    }
+
+    fn ensure_conversation<'a>(
+        &'a self,
+        conversation_id: &'a str,
+        conversation_type: i32,
+        business_type: &'a str,
+        channel_id: &'a str,
+        member_ids: Vec<String>,
+    ) -> Pin<Box<dyn Future<Output = Result<bool>> + Send + 'a>> {
+        Box::pin(SyncProtocolAdapter::ensure_conversation(
+            self,
+            conversation_id,
+            conversation_type,
+            business_type,
+            channel_id,
+            member_ids,
+        ))
     }
 }
 

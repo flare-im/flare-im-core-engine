@@ -8,7 +8,7 @@ mod key_events;
 mod messages;
 mod read_states;
 
-pub use conversation_settings::{ConversationSettingsSyncTask, ConversationUserSettingsPatch};
+pub use conversation_settings::ConversationSettingsSyncTask;
 pub use conversations::ConversationsSyncTask;
 pub use key_events::KeyEventsSyncTask;
 pub use messages::MessagesSyncTask;

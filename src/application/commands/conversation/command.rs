@@ -1,8 +1,7 @@
 use std::sync::Arc;
 
 use crate::application::commands::SessionSyncRunner;
-use crate::application::commands::SyncProtocolAdapter;
-use crate::application::commands::sync_task::ConversationUserSettingsPatch;
+use crate::application::commands::{ConversationSettingsSync, ConversationUserSettingsPatch};
 use crate::application::{ConversationLocalLifecycle, LocalConversationVisibility};
 use crate::domain::CurrentUserIdStore;
 use crate::domain::conversation::model::ConversationType;
@@ -23,7 +22,7 @@ pub struct ConversationCommandUseCase {
     current_user_id: CurrentUserIdStore,
     identity_service: ConversationIdentityService,
     read_service: ConversationReadService,
-    settings_sync: Option<Arc<SyncProtocolAdapter>>,
+    settings_sync: Option<Arc<dyn ConversationSettingsSync>>,
     read_ack_sync: Option<Arc<dyn SessionSyncRunner>>,
 }
 
@@ -31,7 +30,7 @@ impl ConversationCommandUseCase {
     pub fn new(
         store: Arc<dyn ConversationStore>,
         current_user_id: CurrentUserIdStore,
-        settings_sync: Option<Arc<SyncProtocolAdapter>>,
+        settings_sync: Option<Arc<dyn ConversationSettingsSync>>,
         cursors: Option<Arc<dyn SyncCursorStore>>,
     ) -> Self {
         Self {
