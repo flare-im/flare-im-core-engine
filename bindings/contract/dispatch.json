@@ -490,6 +490,17 @@
             ]
           ],
           "result": "json"
+        },
+        {
+          "op": "forward",
+          "method": "forward",
+          "args": [
+            [
+              "@value",
+              "deserialize:flare_im_core_engine::model::ForwardMessagesRequest"
+            ]
+          ],
+          "result": "json"
         }
       ]
     },

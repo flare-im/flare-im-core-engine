@@ -43,6 +43,7 @@ pub const MESSAGE_DISPATCH_OPERATIONS: &[&str] = &[
     "unmark_by_message_id",
     "action_availability",
     "read_receipt_members",
+    "forward",
 ];
 
 pub fn is_message_operation(operation: &str) -> bool {
@@ -258,6 +259,13 @@ pub async fn dispatch_message(
             )
             .await?,
         ),
+        "forward" => {
+            let bound_value: flare_im_core_engine::model::ForwardMessagesRequest = from_value(
+                params.clone(),
+                "flare_im_core_engine::model::ForwardMessagesRequest",
+            )?;
+            json(api.forward(bound_value).await?)
+        }
         _ => Err(binding_operation_not_supported(operation)),
     }
 }
@@ -303,6 +311,13 @@ pub async fn dispatch_message_json(
             )
             .await?;
             Ok(BindingResponse::unit())
+        }
+        "forward" => {
+            let bound_value: flare_im_core_engine::model::ForwardMessagesRequest = from_json_str(
+                params_json,
+                "flare_im_core_engine::model::ForwardMessagesRequest",
+            )?;
+            json(api.forward(bound_value).await?)
         }
         _ => {
             let params = dispatch_params_from_json(params_json)?;

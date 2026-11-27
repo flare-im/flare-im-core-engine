@@ -37,6 +37,7 @@ pub struct MessageApi {
     plugin_cards: Option<Arc<super::CapabilityApi>>,
     /// Group read receipts: summaries on view messages and the member lists.
     read_receipts: Option<Arc<crate::application::commands::ReadSummaryService>>,
+    forward_builder: Option<Arc<super::MessageBuildApi>>,
 }
 
 impl MessageApi {
@@ -61,7 +62,42 @@ impl MessageApi {
             ),
             plugin_cards: None,
             read_receipts: None,
+            forward_builder: None,
         }
+    }
+
+    /// Enables [`Self::forward`]: its records are built by this builder's `create_forward`.
+    pub(crate) fn with_forward_builder(mut self, builder: Arc<super::MessageBuildApi>) -> Self {
+        self.forward_builder = Some(builder);
+        self
+    }
+
+    /// `message.forward`: sends the picked messages to each target, merged into one record per
+    /// target or one record per message, and answers what did not go
+    /// ([`crate::domain::message::ForwardMessagesResponse`]). Nothing is sent when Core refuses
+    /// any source; a retry passes the answer's `deliveredKeys` back and skips what went.
+    pub async fn forward(
+        &self,
+        request: crate::domain::message::ForwardMessagesRequest,
+    ) -> Result<crate::domain::message::ForwardMessagesResponse> {
+        let builder = self.forward_builder.as_ref().ok_or_else(|| {
+            CoreSdkError::localized(ErrorCode::OperationNotSupported, "sdk.message.forward.unavailable")
+        })?;
+        let mut sources = Vec::with_capacity(request.source_message_ids.len());
+        for id in &request.source_message_ids {
+            sources.push((id.clone(), self.get(id).await?));
+        }
+        let (merge, title) = (request.merge, request.forward_title.as_str());
+        let answer = crate::application::commands::run_forward(
+            &request,
+            sources,
+            |target, sources| async move {
+                builder.create_forward(&target, merge, title, sources).await
+            },
+            |message| async move { self.send(message).await.map(|_| ()) },
+        )
+        .await;
+        Ok(answer)
     }
 
     /// Enables [`Self::read_receipt_members`] (the group read receipt sheet).

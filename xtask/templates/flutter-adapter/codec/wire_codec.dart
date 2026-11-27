@@ -656,6 +656,7 @@ Conversation conversationFromJson(Map<dynamic, dynamic> rawJson) {
     lastSender: displayNameFromJson(json['lastSender']),
     lastSenderAvatarUrl: stringFieldOrEmpty(json, 'lastSenderAvatarUrl'),
     unreadCount: intValue(json['unreadCount']),
+    unreadState: conversationUnreadStateFromJson(json['unreadState']),
     lastReadSeq: intValue(json['lastReadSeq']),
     peerReadSeq: intValue(json['peerReadSeq']),
     maxSeq: intValue(json['maxSeq']),
@@ -1645,6 +1646,101 @@ MediaTransferCancellation mediaTransferCancellationFromJson(Object? value) {
 MessageByKeyResponse messageByKeyResponseFromJson(Object? value) {
   final message = mapValue(value)['message'];
   return MessageByKeyResponse(message: message == null ? null : messageFromJson(message));
+}
+
+Map<String, Object?> forwardMessagesRequestToMap(ForwardMessagesRequest request) => {
+      'targetIds': request.targetIds,
+      'sourceMessageIds': request.sourceMessageIds,
+      if (request.merge != null) 'merge': request.merge,
+      if (request.forwardTitle != null) 'forwardTitle': request.forwardTitle,
+      if (request.deliveredKeys != null) 'deliveredKeys': request.deliveredKeys,
+    };
+
+ForwardMessagesResponse forwardMessagesResponseFromJson(Object? value) {
+  final json = mapValue(value);
+  final refusal = json['refusal'];
+  return ForwardMessagesResponse(
+    failedTargetIds: stringList(json['failedTargetIds']),
+    deliveredKeys: stringList(json['deliveredKeys']),
+    refusal: refusal is Map
+        ? ForwardRefusal(
+            scope: mapValue(refusal)['scope'] == 'some'
+                ? ForwardRefusalScope.some
+                : ForwardRefusalScope.all,
+            messageIds: stringList(mapValue(refusal)['messageIds']),
+          )
+        : null,
+  );
+}
+
+/// The core projects it on every read; a row without one reads as nothing unread.
+ConversationUnreadState conversationUnreadStateFromJson(Object? value) {
+  final json = mapValue(value);
+  return ConversationUnreadState(
+    unreadCount: intValue(json['unreadCount']),
+    mentionCount: intValue(json['mentionCount']),
+    mentionMe: json['mentionMe'] == true,
+    lastReadSeq: intValue(json['lastReadSeq']),
+    maxSeq: intValue(json['maxSeq']),
+    hasUnread: json['hasUnread'] == true,
+    needsAttention: json['needsAttention'] == true,
+  );
+}
+
+String _wireText(Map<String, Object?> json, String key) {
+  final value = json[key];
+  return value is String ? value : '';
+}
+
+DeviceConnectionQuality deviceConnectionQualityFromJson(Object? value) {
+  final json = mapValue(value);
+  final loss = json['packetLossRate'];
+  return DeviceConnectionQuality(
+    rttMs: intValue(json['rttMs']),
+    packetLossRate: loss is num ? loss.toDouble() : 0.0,
+    lastMeasuredAt: intValue(json['lastMeasuredAt']),
+    networkType: _wireText(json, 'networkType'),
+    signalStrength: intValue(json['signalStrength']),
+  );
+}
+
+DevicePresence devicePresenceFromJson(Object? value) {
+  final json = mapValue(value);
+  final quality = json['connectionQuality'];
+  return DevicePresence(
+    deviceId: _wireText(json, 'deviceId'),
+    platform: _wireText(json, 'platform'),
+    model: _wireText(json, 'model'),
+    osVersion: _wireText(json, 'osVersion'),
+    lastActiveTimeMs: intValue(json['lastActiveTimeMs']),
+    priority: intValue(json['priority']),
+    tokenVersion: intValue(json['tokenVersion']),
+    connectionQuality: quality is Map ? deviceConnectionQualityFromJson(quality) : null,
+    conversationId: _wireText(json, 'conversationId'),
+    gatewayId: _wireText(json, 'gatewayId'),
+    serverId: _wireText(json, 'serverId'),
+  );
+}
+
+UserPresence userPresenceFromJson(Object? value) {
+  final json = mapValue(value);
+  final devices = json['devices'];
+  final display = json['display'];
+  return UserPresence(
+    userId: _wireText(json, 'userId'),
+    isOnline: json['isOnline'] == true,
+    status: _wireText(json, 'status'),
+    lastSeenMs: intValue(json['lastSeenMs']),
+    devices: devices is List ? devices.map(devicePresenceFromJson).toList() : const [],
+    display: PresenceDisplay.values.where((item) => item.name == display).firstOrNull,
+  );
+}
+
+BatchGetUserPresenceResponse batchGetUserPresenceResponseFromJson(Object? value) {
+  final presences = mapValue(value)['presences'];
+  return BatchGetUserPresenceResponse(
+    presences: presences is List ? presences.map(userPresenceFromJson).toList() : const [],
+  );
 }
 
 // RUST-OWNED WIRE BOUNDARY: BEGIN

@@ -715,6 +715,12 @@
           "core": "MessageApi::read_receipt_members",
           "c": "flare_message_dispatch_json:read_receipt_members",
           "tauri": "sdk_message_dispatch_json"
+        },
+        {
+          "id": "message.forward",
+          "core": "MessageApi::forward",
+          "c": "flare_message_dispatch_json:forward",
+          "tauri": "sdk_message_dispatch_json"
         }
       ]
     },

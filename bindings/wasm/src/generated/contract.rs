@@ -118,6 +118,7 @@ pub const WASM_CANONICAL_OPERATIONS: &[&str] = &[
     "message.search_by_query",
     "message.search_in_conversation",
     "message.read_receipt_members",
+    "message.forward",
     "conversation.list",
     "conversation.list_by_query",
     "conversation.list_including_archived",

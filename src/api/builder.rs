@@ -929,7 +929,8 @@ impl IMClientBuilder {
                     current_user_id,
                 )
                 .with_plugin_cards(capability_api.clone())
-                .with_read_receipts(read_summaries),
+                .with_read_receipts(read_summaries)
+                .with_forward_builder(message_build_api.clone()),
             ),
             media_api: Some(media_api),
             capability_api: Some(capability_api),

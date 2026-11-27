@@ -120,6 +120,9 @@ pub mod model {
         normalized_message_limit, notify_all, set_notify_all, set_notify_all_in, total_unread,
         unread_counted_in_total, user_settings_version, validate_doc_json,
     };
+    pub use crate::domain::message::{
+        ForwardMessagesRequest, ForwardMessagesResponse, ForwardRefusal, ForwardRefusalScope,
+    };
     pub use flare_proto::common::SendAckDurability;
 }
 

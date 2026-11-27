@@ -961,6 +961,17 @@ final class _DefaultMessagesApi implements MessagesApi {
   }
 
   @override
+  Future<ForwardMessagesResponse> forwardMessages(
+    ForwardMessagesRequest request,
+  ) async {
+    final raw = await _dispatchMap(
+      NativeCallMap.messageForward,
+      forwardMessagesRequestToMap(request),
+    );
+    return forwardMessagesResponseFromJson(raw);
+  }
+
+  @override
   Future<ListMessagesResponse> searchMessagesInConversation(
     MessageSearchQuery request,
   ) async {
@@ -1043,20 +1054,18 @@ final class _DefaultPresenceApi implements PresenceApi {
   final NativeBridge _bridge;
 
   @override
-  Future<Map<String, Object?>> getUserPresence(Map<String, Object?> request) {
-    return _bridge.invoke<Map<String, Object?>>(
-      NativeCallMap.presenceGet,
-      request,
+  Future<UserPresence> getUserPresence(Map<String, Object?> request) async {
+    return userPresenceFromJson(
+      await _bridge.invoke<Map<String, Object?>>(NativeCallMap.presenceGet, request),
     );
   }
 
   @override
-  Future<Map<String, Object?>> batchGetUserPresence(
+  Future<BatchGetUserPresenceResponse> batchGetUserPresence(
     Map<String, Object?> request,
-  ) {
-    return _bridge.invoke<Map<String, Object?>>(
-      NativeCallMap.presenceBatchGet,
-      request,
+  ) async {
+    return batchGetUserPresenceResponseFromJson(
+      await _bridge.invoke<Map<String, Object?>>(NativeCallMap.presenceBatchGet, request),
     );
   }
 

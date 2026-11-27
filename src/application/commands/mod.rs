@@ -30,7 +30,7 @@ pub use conversation_local::{
 pub(crate) use event_deduper::{EventClaim, EventDeduper, EventReservation};
 pub(crate) use incoming_message_converger::IncomingMessageConverger;
 pub(crate) use local_identity_repair::LocalIdentityRepairService;
-pub(crate) use message::{ForwardableCards, MessageDraftRouting};
+pub(crate) use message::{ForwardableCards, MessageDraftRouting, run_forward};
 pub use message::{MessageMutationUseCase, MessageSendUseCase};
 pub(crate) use message_deduper::MessageDeduper;
 pub(crate) use plugin_shared_state::{PluginSharedStateOutcome, apply_plugin_shared_state};

@@ -157,6 +157,7 @@ pub const C_DISPATCH_OPS: &[(&str, &str)] = &[
     ("message.delete_for_everyone", "delete_for_everyone"),
     ("message.delete_for_self", "delete_for_self"),
     ("message.edit_text_by_message_id", "edit_text_by_message_id"),
+    ("message.forward", "forward"),
     ("message.get", "get"),
     ("message.get_by_key", "get_by_key"),
     ("message.get_raw", "get_raw"),

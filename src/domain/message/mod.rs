@@ -3,6 +3,7 @@ mod content_policy;
 mod delivery;
 mod draft;
 mod edit_policy;
+mod forward;
 mod locator;
 pub mod model;
 mod mutation;
@@ -21,6 +22,10 @@ pub use delivery::{
     SendFailure, classified_send_error,
 };
 pub use draft::MessageDraftService;
+pub use forward::{
+    ForwardMessagesRequest, ForwardMessagesResponse, ForwardRefusal, ForwardRefusalScope,
+    ForwardUnit, forward_refusal_scope, plan_forward_units,
+};
 pub(crate) use edit_policy::inbound_edit_allowed;
 pub use locator::MessageLocatorService;
 pub(crate) use mutation::{

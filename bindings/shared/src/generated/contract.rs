@@ -1031,6 +1031,15 @@ pub const API_OPERATIONS: &[ApiOperation] = &[
         dev_only: false,
     },
     ApiOperation {
+        id: "message.forward",
+        module: "message",
+        core: Some("MessageApi::forward"),
+        c_symbol: Some("flare_message_dispatch_json"),
+        c_dispatch_op: Some("forward"),
+        tauri: Some("sdk_message_dispatch_json"),
+        dev_only: false,
+    },
+    ApiOperation {
         id: "conversation.list",
         module: "conversation",
         core: Some("ConversationApi::list"),

@@ -1751,6 +1751,7 @@ fun conversationFromJson(json: Map<String, Any?>): Conversation {
         role = field(json, "role")?.toString(),
         title = requiredDisplayNameField(json, "title", "Conversation"),
         unreadCount = requiredLongField(json, "unreadCount", "Conversation").toInt(),
+        unreadState = conversationUnreadStateFromJson(field(json, "unreadState")),
         updatedAt = requiredLongField(json, "updatedAt", "Conversation"),
         updatedAtTs = field(json, "updatedAtTs")?.let { intValue(it) },
         version = requiredLongField(json, "version", "Conversation"),
@@ -1973,6 +1974,102 @@ fun mediaTransferCancellationFromJson(value: Any?): MediaTransferCancellation {
 }
 
 fun messageByKeyResponseFromJson(value: Any?) = MessageByKeyResponse(message = mapValue(value)["message"]?.let { messageFromJson(it) })
+
+fun forwardMessagesRequestToMap(request: ForwardMessagesRequest): Map<String, Any?> = buildMap {
+    put("targetIds", request.targetIds)
+    put("sourceMessageIds", request.sourceMessageIds)
+    request.merge?.let { put("merge", it) }
+    request.forwardTitle?.let { put("forwardTitle", it) }
+    request.deliveredKeys?.let { put("deliveredKeys", it) }
+}
+
+fun forwardMessagesResponseFromJson(value: Any?): ForwardMessagesResponse {
+    val json = mapValue(value)
+    val refusal = json["refusal"]?.let { raw ->
+        val refusal = requiredWireObject(raw, "ForwardMessagesResponse.refusal")
+        ForwardRefusal(
+            scope = when (requiredStringField(refusal, "scope", "ForwardRefusal")) {
+                "some" -> ForwardRefusalScope.SOME
+                else -> ForwardRefusalScope.ALL
+            },
+            messageIds = requiredStringList(refusal["messageIds"], "messageIds", "ForwardRefusal"),
+        )
+    }
+    return ForwardMessagesResponse(
+        failedTargetIds = requiredStringList(json["failedTargetIds"], "failedTargetIds", "ForwardMessagesResponse"),
+        deliveredKeys = requiredStringList(json["deliveredKeys"], "deliveredKeys", "ForwardMessagesResponse"),
+        refusal = refusal,
+    )
+}
+
+private fun wireLong(json: Map<String, Any?>, key: String): Long = (json[key] as? Number)?.toLong() ?: 0L
+
+private fun wireText(json: Map<String, Any?>, key: String): String = json[key] as? String ?: ""
+
+/** The core projects it on every read; a row without one reads as nothing unread. */
+fun conversationUnreadStateFromJson(value: Any?): ConversationUnreadState {
+    val json = mapValue(value)
+    return ConversationUnreadState(
+        unreadCount = wireLong(json, "unreadCount").toInt(),
+        mentionCount = wireLong(json, "mentionCount").toInt(),
+        mentionMe = json["mentionMe"] == true,
+        lastReadSeq = wireLong(json, "lastReadSeq"),
+        maxSeq = wireLong(json, "maxSeq"),
+        hasUnread = json["hasUnread"] == true,
+        needsAttention = json["needsAttention"] == true,
+    )
+}
+
+fun deviceConnectionQualityFromJson(value: Any?): DeviceConnectionQuality {
+    val json = mapValue(value)
+    return DeviceConnectionQuality(
+        rttMs = wireLong(json, "rttMs"),
+        packetLossRate = (json["packetLossRate"] as? Number)?.toDouble() ?: 0.0,
+        lastMeasuredAt = wireLong(json, "lastMeasuredAt"),
+        networkType = wireText(json, "networkType"),
+        signalStrength = wireLong(json, "signalStrength").toInt(),
+    )
+}
+
+fun devicePresenceFromJson(value: Any?): DevicePresence {
+    val json = mapValue(value)
+    return DevicePresence(
+        deviceId = wireText(json, "deviceId"),
+        platform = wireText(json, "platform"),
+        model = wireText(json, "model"),
+        osVersion = wireText(json, "osVersion"),
+        lastActiveTimeMs = wireLong(json, "lastActiveTimeMs"),
+        priority = wireLong(json, "priority").toInt(),
+        tokenVersion = wireLong(json, "tokenVersion"),
+        connectionQuality = json["connectionQuality"]?.let(::deviceConnectionQualityFromJson),
+        conversationId = wireText(json, "conversationId"),
+        gatewayId = wireText(json, "gatewayId"),
+        serverId = wireText(json, "serverId"),
+    )
+}
+
+fun userPresenceFromJson(value: Any?): UserPresence {
+    val json = mapValue(value)
+    return UserPresence(
+        userId = wireText(json, "userId"),
+        isOnline = json["isOnline"] == true,
+        status = wireText(json, "status"),
+        lastSeenMs = wireLong(json, "lastSeenMs"),
+        devices = (json["devices"] as? List<*>)?.map(::devicePresenceFromJson) ?: emptyList(),
+        display = when (json["display"]) {
+            "online" -> PresenceDisplay.ONLINE
+            "busy" -> PresenceDisplay.BUSY
+            "away" -> PresenceDisplay.AWAY
+            "offline" -> PresenceDisplay.OFFLINE
+            else -> null
+        },
+    )
+}
+
+fun batchGetUserPresenceResponseFromJson(value: Any?): BatchGetUserPresenceResponse =
+    BatchGetUserPresenceResponse(
+        presences = (mapValue(value)["presences"] as? List<*>)?.map(::userPresenceFromJson) ?: emptyList(),
+    )
 
 // RUST-OWNED WIRE BOUNDARY: BEGIN
 /** The FFI wire contract is canonical camelCase SDK JSON. */

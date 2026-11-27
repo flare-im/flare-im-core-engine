@@ -2162,6 +2162,7 @@ public func conversationFromJson(_ json: [String: Any]) throws -> Conversation {
         role: json["role"] as? String,
         title: try requiredDisplayNameField(json, "title", "Conversation"),
         unreadCount: UInt32(try requiredUInt64Field(json, "unreadCount", "Conversation")),
+        unreadState: conversationUnreadStateFromJson(json["unreadState"]),
         updatedAt: try requiredUInt64Field(json, "updatedAt", "Conversation"),
         updatedAtTs: try optionalUInt64Value(json["updatedAtTs"]),
         version: try requiredUInt64Field(json, "version", "Conversation"),
@@ -2225,3 +2226,98 @@ func messageByKeyResponseFromJson(_ value: [String: AnySendable]) throws -> Mess
     guard let raw = plainMap(value)["message"], !(raw is NSNull) else { return MessageByKeyResponse(message: nil) }
     return MessageByKeyResponse(message: try messageFromJson(raw))
 }
+
+func forwardMessagesRequestToMap(_ request: ForwardMessagesRequest) -> [String: AnySendable] {
+    var map = ["targetIds": wrapSendable(request.targetIds), "sourceMessageIds": wrapSendable(request.sourceMessageIds)]
+    if let value = request.merge { map["merge"] = wrapSendable(value) }
+    if let value = request.forwardTitle { map["forwardTitle"] = wrapSendable(value) }
+    if let value = request.deliveredKeys { map["deliveredKeys"] = wrapSendable(value) }
+    return map
+}
+
+func forwardMessagesResponseFromJson(_ value: [String: AnySendable]) throws -> ForwardMessagesResponse {
+    let json = plainMap(value)
+    var refusal: ForwardRefusal?
+    if let raw = json["refusal"] as? [String: Any] {
+        refusal = ForwardRefusal(
+            scope: ForwardRefusalScope(rawValue: try requiredStringField(raw, "scope", "ForwardRefusal")) ?? .all,
+            messageIds: try requiredStringList(raw["messageIds"], "messageIds", "ForwardRefusal")
+        )
+    }
+    return ForwardMessagesResponse(
+        failedTargetIds: try requiredStringList(json["failedTargetIds"], "failedTargetIds", "ForwardMessagesResponse"),
+        deliveredKeys: try requiredStringList(json["deliveredKeys"], "deliveredKeys", "ForwardMessagesResponse"),
+        refusal: refusal
+    )
+}
+private func wireObject(_ value: Any?) -> [String: Any] {
+    if let map = value as? [String: AnySendable] { return plainMap(map) }
+    return value as? [String: Any] ?? [:]
+}
+
+private func wireNumber(_ json: [String: Any], _ key: String) -> NSNumber {
+    json[key] as? NSNumber ?? 0
+}
+
+private func wireText(_ json: [String: Any], _ key: String) -> String {
+    json[key] as? String ?? ""
+}
+
+/// The core projects it on every read; a row without one reads as nothing unread.
+func conversationUnreadStateFromJson(_ value: Any?) -> ConversationUnreadState {
+    let json = wireObject(value)
+    return ConversationUnreadState(
+        unreadCount: wireNumber(json, "unreadCount").uint32Value,
+        mentionCount: wireNumber(json, "mentionCount").uint32Value,
+        mentionMe: json["mentionMe"] as? Bool ?? false,
+        lastReadSeq: wireNumber(json, "lastReadSeq").uint64Value,
+        maxSeq: wireNumber(json, "maxSeq").uint64Value,
+        hasUnread: json["hasUnread"] as? Bool ?? false,
+        needsAttention: json["needsAttention"] as? Bool ?? false
+    )
+}
+
+func deviceConnectionQualityFromJson(_ value: Any?) -> DeviceConnectionQuality {
+    let json = wireObject(value)
+    return DeviceConnectionQuality(
+        rttMs: wireNumber(json, "rttMs").int64Value,
+        packetLossRate: wireNumber(json, "packetLossRate").doubleValue,
+        lastMeasuredAt: wireNumber(json, "lastMeasuredAt").int64Value,
+        networkType: wireText(json, "networkType"),
+        signalStrength: wireNumber(json, "signalStrength").int32Value
+    )
+}
+
+func devicePresenceFromJson(_ value: Any?) -> DevicePresence {
+    let json = wireObject(value)
+    return DevicePresence(
+        deviceId: wireText(json, "deviceId"),
+        platform: wireText(json, "platform"),
+        model: wireText(json, "model"),
+        osVersion: wireText(json, "osVersion"),
+        lastActiveTimeMs: wireNumber(json, "lastActiveTimeMs").int64Value,
+        priority: wireNumber(json, "priority").int32Value,
+        tokenVersion: wireNumber(json, "tokenVersion").int64Value,
+        connectionQuality: json["connectionQuality"].map(deviceConnectionQualityFromJson),
+        conversationId: wireText(json, "conversationId"),
+        gatewayId: wireText(json, "gatewayId"),
+        serverId: wireText(json, "serverId")
+    )
+}
+
+func userPresenceFromJson(_ value: Any?) -> UserPresence {
+    let json = wireObject(value)
+    return UserPresence(
+        userId: wireText(json, "userId"),
+        isOnline: json["isOnline"] as? Bool ?? false,
+        status: wireText(json, "status"),
+        lastSeenMs: wireNumber(json, "lastSeenMs").int64Value,
+        devices: (json["devices"] as? [Any] ?? []).map(devicePresenceFromJson),
+        display: (json["display"] as? String).flatMap(PresenceDisplay.init(rawValue:))
+    )
+}
+
+func batchGetUserPresenceResponseFromJson(_ value: Any?) -> BatchGetUserPresenceResponse {
+    BatchGetUserPresenceResponse(presences: (wireObject(value)["presences"] as? [Any] ?? []).map(userPresenceFromJson))
+}
+
