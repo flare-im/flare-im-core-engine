@@ -106,8 +106,8 @@ pub mod model {
         MessageSource, MessageStatus, MessageType, NormalizeOutput,
         OpenConversationListViewRequest, OpenConversationTimelineRequest, OpenTimelineViewRequest,
         PreviewStoragePayload, ReactionAction, RenderableMedia, RenderableMediaKind,
-        RichDocDerived, RichDocV2Error, SendAck, SendAckDurability, SendConfirmation,
-        StartupHomeSyncRequest, StartupHomeSyncResponse, SyncConversationSummariesRequest,
+        RichDocDerived, RichDocV2Error, SendAck, SendConfirmation, StartupHomeSyncRequest,
+        StartupHomeSyncResponse, SyncConversationSummariesRequest,
         SyncConversationSummariesResponse, TimelineAnchor, TimelineSyncState,
         TimelineViewPageResponse, TimelineViewRequest, TimelineViewSnapshot, UploadOptions,
         UploadPurpose, UploadedMedia, UserRef, ViewDelta, ViewDeltaKind, ViewDeltaOp,
@@ -118,6 +118,7 @@ pub mod model {
         normalized_message_limit, notify_all, set_notify_all, set_notify_all_in, total_unread,
         unread_counted_in_total, user_settings_version, validate_doc_json,
     };
+    pub use flare_proto::common::SendAckDurability;
 }
 
 /// Stable extension SPI for business SDKs and optional plugins.

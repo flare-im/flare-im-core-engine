@@ -19,6 +19,7 @@ pub mod codec;
 mod control_packets;
 pub(crate) mod delivery_acks;
 pub mod downlink;
+pub(crate) mod send_ack;
 pub use codec::{Codec, MAX_DOWNLINK_PAYLOAD_BYTES, ProtobufCodec};
 pub(crate) use delivery_acks::DeliveryAcks;
 pub use downlink::DownlinkPayload;

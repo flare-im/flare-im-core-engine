@@ -10,6 +10,7 @@ mod transport;
 
 pub use actor::{MessageActor, ResolvedMessage};
 pub use content_policy::MessageContentPolicy;
+pub(crate) use delivery::TENANT_UNAVAILABLE_REASON;
 pub use delivery::{
     DeliveryLocalSnapshot, InFlightReconcileDecision, IncomingMessageConvergenceDecision,
     MessageDeliveryService, PendingDispatchDecision, REASON_MAX_RETRIES_EXCEEDED,

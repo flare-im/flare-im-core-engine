@@ -197,7 +197,7 @@ impl Dispatcher {
                     1,
                 );
                 if ack.conversation_id.trim().is_empty()
-                    && crate::domain::MessageDeliveryService::accepted_from_ack(&ack).is_some()
+                    && crate::infrastructure::protocol::send_ack::accepted_from_ack(&ack).is_some()
                 {
                     warn!(client_msg_id = %ack.client_msg_id, "discarding unscoped send acceptance");
                     return Ok(());

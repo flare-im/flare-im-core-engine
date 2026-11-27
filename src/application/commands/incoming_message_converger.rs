@@ -100,7 +100,10 @@ impl IncomingMessageConverger {
                     if source == InboundSource::RealtimePush {
                         continue;
                     }
-                    let ack = MessageDeliveryService::synthetic_ack_from_incoming(&message);
+                    let ack =
+                        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming(
+                            &message,
+                        );
                     let reliable_queue = self
                         .reliable_queue
                         .read()

@@ -927,10 +927,9 @@ impl From<ProtoMessage> for IMMessage {
 
 // Re-export proto 消息相关类型（供上层使用）
 pub use flare_proto::common::MessageType;
-pub use flare_proto::common::send_ack;
 pub use flare_proto::common::{
     AudioInfo, ConversationType, DeleteScope, DeleteType, ImageFormat, ImageInfo, MarkType,
-    Message, MessageSource, MessageStatus, ReactionAction, SendAck, SendAckDurability, VideoInfo,
+    Message, MessageSource, MessageStatus, ReactionAction, SendAck, VideoInfo,
 };
 
 #[cfg(test)]

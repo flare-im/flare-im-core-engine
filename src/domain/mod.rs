@@ -90,7 +90,7 @@ pub use media::{
 };
 pub use message::model::{
     ConversationType, DeleteScope, DeleteType, IMMessage, MarkType, Message, MessageSource,
-    MessageStatus, MessageType, ReactionAction, SendAck, SendAckDurability,
+    MessageStatus, MessageType, ReactionAction, SendAck,
 };
 pub use progress::{
     FileDownloadProgress, FileDownloadProgressCallback, UploadPhase, UploadProgress,

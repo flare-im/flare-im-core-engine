@@ -598,7 +598,8 @@ async fn handle_command(st: &mut QueueState, cmd: QueueCommand) -> Result<()> {
             }
             if let Some((message, _)) = st.pending_commits.get(&ack.client_msg_id)
                 && (!message.local_state.failed
-                    || MessageDeliveryService::durable_accepted_from_ack(&ack).is_none())
+                    || crate::infrastructure::protocol::send_ack::durable_accepted_from_ack(&ack)
+                        .is_none())
             {
                 return Ok(());
             }
@@ -670,8 +671,8 @@ async fn handle_command(st: &mut QueueState, cmd: QueueCommand) -> Result<()> {
                         );
                     }
                 }
-            } else if MessageDeliveryService::accepted_from_ack(&ack).is_some()
-                || MessageDeliveryService::error_message_from_ack(&ack).is_some()
+            } else if crate::infrastructure::protocol::send_ack::accepted_from_ack(&ack).is_some()
+                || crate::infrastructure::protocol::send_ack::error_message_from_ack(&ack).is_some()
             {
                 match apply_orphan_durable_ack(st, &ack).await {
                     Ok(false) => return Ok(()),
@@ -1407,7 +1408,7 @@ async fn reconcile_in_flight_terminal_states(st: &mut QueueState) -> Result<bool
                 let _ = st.pending_writer.pop(&entry.client_msg_id).await?;
                 st.retry_count.remove(&entry.client_msg_id);
                 st.bus.publish(SdkEvent::Message(MessageEvent::SendAck {
-                    ack: Box::new(MessageDeliveryService::synthetic_ack(
+                    ack: Box::new(crate::infrastructure::protocol::send_ack::synthetic_ack(
                         &entry.client_msg_id,
                         &snapshot,
                     )),
@@ -1472,7 +1473,7 @@ async fn reconcile_awaiting_durable_terminal_states(st: &mut QueueState) -> Resu
                 let _ = st.pending_writer.pop(&entry.client_msg_id).await?;
                 st.retry_count.remove(&entry.client_msg_id);
                 st.bus.publish(SdkEvent::Message(MessageEvent::SendAck {
-                    ack: Box::new(MessageDeliveryService::synthetic_ack(
+                    ack: Box::new(crate::infrastructure::protocol::send_ack::synthetic_ack(
                         &entry.client_msg_id,
                         &snapshot,
                     )),
@@ -1666,13 +1667,14 @@ async fn apply_ack_and_publish(
     entry: &PendingSendVo,
     ack: SendAck,
 ) -> AckApplyResult {
-    if MessageDeliveryService::durable_accepted_from_ack(&ack).is_some() {
+    if crate::infrastructure::protocol::send_ack::durable_accepted_from_ack(&ack).is_some() {
         let latency_ms = id::now_millis().saturating_sub(entry.enqueued_at_ms);
         st.metrics
             .histogram("reliable_queue.send_ack_latency_ms", latency_ms as f64);
         log_send_latency(&ack.client_msg_id, latency_ms, "durable");
         note_send_success(st);
-        let msg = MessageDeliveryService::mark_sent_from_ack(&entry.message, &ack);
+        let msg =
+            crate::infrastructure::protocol::send_ack::mark_sent_from_ack(&entry.message, &ack);
         let _ = persist_terminal(
             st,
             msg,
@@ -1683,7 +1685,7 @@ async fn apply_ack_and_publish(
         .await;
         return AckApplyResult::Terminal;
     }
-    if MessageDeliveryService::accepted_from_ack(&ack).is_some() {
+    if crate::infrastructure::protocol::send_ack::accepted_from_ack(&ack).is_some() {
         let latency_ms = id::now_millis().saturating_sub(entry.enqueued_at_ms);
         st.metrics.histogram(
             "reliable_queue.server_accepted_latency_ms",
@@ -1696,7 +1698,7 @@ async fn apply_ack_and_publish(
         }));
         return AckApplyResult::AwaitDurable;
     }
-    if MessageDeliveryService::is_retryable_ack_error(&ack) {
+    if crate::infrastructure::protocol::send_ack::is_retryable_ack_error(&ack) {
         let retries = st.retry_count.get(&ack.client_msg_id).copied().unwrap_or(0);
         if let RetryDecision::Retry { next_retry_count } =
             MessageDeliveryService::decide_retryable_ack_error(retries, st.max_retries)
@@ -1706,9 +1708,9 @@ async fn apply_ack_and_publish(
         }
     }
     let failed_msg = MessageDeliveryService::mark_failed(&entry.message);
-    let reason = MessageDeliveryService::error_message_from_ack(&ack)
+    let reason = crate::infrastructure::protocol::send_ack::error_message_from_ack(&ack)
         .unwrap_or_else(|| "send ack missing accepted result".to_string());
-    let error = MessageDeliveryService::send_failure_from_ack(&ack)
+    let error = crate::infrastructure::protocol::send_ack::send_failure_from_ack(&ack)
         .unwrap_or_else(|| crate::domain::SendFailure::local_reason(&reason));
     let client_msg_id = ack.client_msg_id.clone();
     let events = vec![
@@ -1723,7 +1725,7 @@ async fn apply_ack_and_publish(
     AckApplyResult::Terminal
 }
 
-/// 服务端暂时性拒绝（见 [`MessageDeliveryService::is_retryable_ack_error`]）：消息保持发送中、
+/// 服务端暂时性拒绝（见 [`crate::infrastructure::protocol::send_ack::is_retryable_ack_error`]）：消息保持发送中、
 /// 留在 pending 里，退避后用同一个 `client_msg_id` 重发。不发 SendAck/SendFailed 事件——
 /// 对应用来说这条消息还在发送中，没有失败。
 fn schedule_retry_after_backoff(
@@ -1777,7 +1779,7 @@ fn schedule_retry_after_backoff(
 fn ack_matches_conversation(ack: &SendAck, conversation: &str) -> bool {
     ack.conversation_id == conversation
         || (ack.conversation_id.is_empty()
-            && MessageDeliveryService::error_message_from_ack(ack).is_some())
+            && crate::infrastructure::protocol::send_ack::error_message_from_ack(ack).is_some())
 }
 
 // A false result suppresses publication of a receipt for another conversation.
@@ -1792,13 +1794,14 @@ async fn apply_orphan_durable_ack(st: &mut QueueState, ack: &SendAck) -> Result<
     if !ack_matches_conversation(ack, &local.conversation_id) {
         return Ok(false);
     }
-    let Some(accepted) = MessageDeliveryService::durable_accepted_from_ack(ack) else {
+    let Some(accepted) = crate::infrastructure::protocol::send_ack::durable_accepted_from_ack(ack)
+    else {
         return Ok(true);
     };
     if !orphan_durable_ack_should_update(&local, client_msg_id, accepted.conversation_seq) {
         return Ok(true);
     }
-    let msg = MessageDeliveryService::mark_sent_from_ack(&local, ack);
+    let msg = crate::infrastructure::protocol::send_ack::mark_sent_from_ack(&local, ack);
     if let Err(error) = st.outgoing.complete_send(&msg).await {
         st.pending_commits.insert(
             client_msg_id.to_owned(),
