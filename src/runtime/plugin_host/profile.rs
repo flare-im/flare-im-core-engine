@@ -62,6 +62,8 @@ pub(crate) struct PluginHostSlot {
     pub bundles: crate::extension::capability::bundle::BundleSlot,
     /// The private files plugins uploaded through this engine.
     pub uploads: super::PluginUploads,
+    /// The upload session of each displayed plugin page.
+    pub file_sessions: crate::application::commands::PluginFileSessions,
     file_http: RwLock<Option<crate::infrastructure::transport::HttpClient>>,
 }
 

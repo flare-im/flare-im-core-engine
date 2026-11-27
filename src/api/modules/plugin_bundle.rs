@@ -48,7 +48,24 @@ use crate::runtime::bundle_bridge::{
 };
 use crate::runtime::plugin_host::PluginClient;
 
+use crate::extension::capability::bundle::choices;
+use serde::Deserialize;
+use serde_json::json;
 use std::sync::Arc;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BundleFallback {
+    plugin_id: String,
+    contribution_id: String,
+    reason: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct IdlePrefetch {
+    unmetered: bool,
+}
 
 impl CapabilityApi {
     fn bundles(&self) -> BundleBridge {
@@ -117,8 +134,71 @@ impl CapabilityApi {
         self.bundles().refresh(self).await;
     }
 
+    /// The session ended: its bundle pages, what it learned about bundles
+    /// and its pages' uploads go with it.
     pub(crate) async fn end_bundle_sessions(&self, user: Option<&str>) {
         self.bundles().end(user).await;
+        self.plugin_host.bundles.choices.forget();
+        self.plugin_host.file_sessions.end();
+    }
+
+    /// `{presentation, pluginId, contributionId, route?, arguments?,
+    /// conversationId?, conversationType?, locale, messageId?, payload?}` →
+    /// `{request}` to open as a bundle (add `theme`, then
+    /// `plugin_bundle_open`), or `{}`: draw the declarative variant.
+    pub fn plugin_bundle_open_request(&self, request: Value) -> PluginCallFuture<'_> {
+        Box::pin(async move {
+            let place: choices::BundlePlace = crate::domain::util::json::from_value(request)
+                .map_err(|_| crate::extension::capability::ui::invalid())?;
+            let offered = CapabilityApi::plugin_client(self).descriptor.bundle.is_some()
+                && !place.plugin_id.trim().is_empty()
+                && !place.contribution_id.trim().is_empty()
+                && !self
+                    .plugin_host
+                    .bundles
+                    .choices
+                    .is_declarative(&place.plugin_id, &place.contribution_id);
+            Ok(if offered { json!({ "request": choices::open_request(&place) }) } else { json!({}) })
+        })
+    }
+
+    /// `{pluginId, contributionId, reason}` → `{declarative}`: the kit host
+    /// fell back; a plain refusal (`not_offered`, `unsupported`) opens
+    /// declaratively from now on, until the catalog may have changed.
+    pub fn plugin_bundle_fell_back(&self, request: Value) -> PluginCallFuture<'_> {
+        Box::pin(async move {
+            let fallback: BundleFallback = crate::domain::util::json::from_value(request)
+                .map_err(|_| crate::extension::capability::ui::invalid())?;
+            let declarative = self.plugin_host.bundles.choices.fell_back(
+                &fallback.plugin_id,
+                &fallback.contribution_id,
+                &fallback.reason,
+            );
+            Ok(json!({ "declarative": declarative }))
+        })
+    }
+
+    /// `{unmetered}` → `{fetched, superseded?}`: after the app stayed idle
+    /// for [`choices::BUNDLE_PREFETCH_IDLE`] on an unmetered network, fetch
+    /// the entry bundles ahead. Call it on sign-in, on a catalog invalidation
+    /// and whenever the network changes; a later call supersedes one still
+    /// idling, and `unmetered: false` only cancels.
+    #[inline(never)]
+    pub fn plugin_bundle_prefetch_when_idle(&self, request: Value) -> PluginCallFuture<'_> {
+        Box::pin(async move {
+            let idle: IdlePrefetch = crate::domain::util::json::from_value(request)
+                .map_err(|_| crate::extension::capability::ui::invalid())?;
+            let choices = &self.plugin_host.bundles.choices;
+            let round = choices.next_prefetch_round();
+            if !idle.unmetered {
+                return Ok(json!({ "fetched": 0 }));
+            }
+            crate::domain::util::time::delay(choices::BUNDLE_PREFETCH_IDLE).await;
+            if !choices.is_prefetch_round(round) {
+                return Ok(json!({ "fetched": 0, "superseded": true }));
+            }
+            self.bundles().prefetch(self, json!({ "wifi": true, "idle": true })).await
+        })
     }
 }
 

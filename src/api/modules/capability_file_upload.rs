@@ -488,3 +488,38 @@ mod tests {
         );
     }
 }
+
+/// A displayed page's file inputs ([`crate::application::commands::PluginFileSessions`]):
+/// the host maps the kit's file actions here and sends each `uploading` input.
+impl CapabilityApi {
+    pub fn plugin_file_session_open(&self, request: Value) -> PluginCallFuture<'_> {
+        Box::pin(async move { self.plugin_host.file_sessions.open(request) })
+    }
+
+    pub fn plugin_file_action(&self, request: Value) -> PluginCallFuture<'_> {
+        Box::pin(async move { self.plugin_host.file_sessions.action(request) })
+    }
+
+    pub fn plugin_file_picked(&self, request: Value) -> PluginCallFuture<'_> {
+        Box::pin(async move { self.plugin_host.file_sessions.picked(request) })
+    }
+
+    /// Upload an `uploading` input once and answer its settled `{state}`.
+    #[inline(never)]
+    pub fn plugin_file_send(&self, request: Value) -> PluginCallFuture<'_> {
+        Box::pin(async move {
+            let sessions = &self.plugin_host.file_sessions;
+            match sessions.take_upload(request)? {
+                Err(state) => Ok(state),
+                Ok((session_id, upload, body)) => {
+                    let answer = self.plugin_file_upload(body).await;
+                    sessions.settle(&session_id, &upload, answer)
+                }
+            }
+        })
+    }
+
+    pub fn plugin_file_session_close(&self, request: Value) -> PluginCallFuture<'_> {
+        Box::pin(async move { self.plugin_host.file_sessions.close(request) })
+    }
+}

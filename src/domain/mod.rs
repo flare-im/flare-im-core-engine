@@ -21,6 +21,7 @@ pub mod message_actions;
 pub mod notification;
 mod notification_alert;
 mod pending_send;
+pub mod plugin_file;
 pub mod progress;
 pub mod receipt;
 pub mod references;

@@ -272,3 +272,44 @@ mod tests {
         assert_eq!(consent_level(NativeCapability::DocumentCapture, None), 0);
     }
 }
+
+impl CapabilityApi {
+    /// `{locale?}` → `{requests: [{requestId, method, request, pluginName}]}`:
+    /// the `plugin.capability_request`s still waiting for this host, oldest
+    /// first. The host shows the first and answers it with
+    /// `plugin.capability_complete`, which takes each request once. Notices
+    /// (`paymentSettled`) never wait, so they are not listed.
+    pub fn plugin_capability_requests(&self, request: Value) -> PluginCallFuture<'_> {
+        Box::pin(async move {
+            #[derive(serde::Deserialize)]
+            #[serde(rename_all = "camelCase", deny_unknown_fields)]
+            struct Listing {
+                #[serde(default)]
+                locale: String,
+            }
+            let listing: Listing = crate::domain::util::json::from_value(request)
+                .map_err(|_| crate::extension::capability::ui::invalid())?;
+            let waiting = self.plugin_host.capability_host.requests.waiting();
+            // Offline the names fall back to the ids; the prompts still show.
+            let catalog = if waiting.is_empty() { None } else { self.presentation_catalog().await.ok() };
+            let requests: Vec<Value> = waiting
+                .into_iter()
+                .map(|(request_id, method, request)| {
+                    let plugin_id = request.get("pluginId").and_then(Value::as_str).unwrap_or_default();
+                    let plugin_name = crate::extension::capability::ui::plugin_display_name(
+                        catalog.as_ref(),
+                        plugin_id,
+                        &listing.locale,
+                    );
+                    serde_json::json!({
+                        "requestId": request_id,
+                        "method": method,
+                        "request": request,
+                        "pluginName": plugin_name,
+                    })
+                })
+                .collect();
+            Ok(serde_json::json!({ "requests": requests }))
+        })
+    }
+}

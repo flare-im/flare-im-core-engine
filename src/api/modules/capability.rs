@@ -600,6 +600,7 @@ impl CapabilityApi {
     /// platform.
     pub async fn invalidate_plugin_catalog(&self) -> Result<()> {
         self.catalog_flight.invalidate();
+        self.plugin_host.bundles.choices.forget();
         if let Some(driver) = &self.viewer_state {
             driver.announce_recent(None).await;
         }

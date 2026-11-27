@@ -413,6 +413,21 @@ pub(crate) fn scan_handlers(
 /// documents, an entry whose page is not in the catalog, a summary operation
 /// the catalog does not offer). An upgrade placeholder is listed with
 /// `upgrade` set and no page.
+/// What a host prompt calls `plugin_id` in `locale`: the title of its "Me"
+/// entry, else of its first page, else the id itself.
+pub(crate) fn plugin_display_name(catalog: Option<&UiCatalog>, plugin_id: &str, locale: &str) -> String {
+    let contributions = catalog
+        .and_then(|catalog| catalog.plugins.iter().find(|p| p.plugin_id == plugin_id))
+        .map(|plugin| plugin.extensions.contributions.as_slice())
+        .unwrap_or_default();
+    [UiContributionKind::AccountEntry, UiContributionKind::Page]
+        .iter()
+        .find_map(|kind| contributions.iter().find(|c| &c.kind == kind))
+        .map(|c| c.schema.localized_title(locale).trim().to_owned())
+        .filter(|title| !title.is_empty())
+        .unwrap_or_else(|| plugin_id.to_owned())
+}
+
 pub(crate) fn account_entries(
     tenant: &str,
     catalog: &UiCatalog,

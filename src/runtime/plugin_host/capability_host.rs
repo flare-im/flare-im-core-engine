@@ -36,7 +36,14 @@ const HELD_CONTINUATION_GRACE_MS: i64 = 10 * 60 * 1000;
 #[derive(Default)]
 pub struct CapabilityHostRequests {
     next_request_id: AtomicU64,
-    pending: Mutex<HashMap<u64, oneshot::Sender<Value>>>,
+    pending: Mutex<HashMap<u64, Waiting>>,
+}
+
+/// A request the host has not answered yet, as its event carried it.
+struct Waiting {
+    sender: oneshot::Sender<Value>,
+    method: String,
+    request: Value,
 }
 
 impl CapabilityHostRequests {
@@ -48,7 +55,19 @@ impl CapabilityHostRequests {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&request_id);
-        sender.is_some_and(|sender| sender.send(result).is_ok())
+        sender.is_some_and(|waiting| waiting.sender.send(result).is_ok())
+    }
+
+    /// The requests still waiting for the host, oldest first, as
+    /// `(requestId, method, request)`: each leaves once answered.
+    pub fn waiting(&self) -> Vec<(u64, String, Value)> {
+        let pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut waiting: Vec<_> = pending
+            .iter()
+            .map(|(id, w)| (*id, w.method.clone(), w.request.clone()))
+            .collect();
+        waiting.sort_by_key(|(id, ..)| *id);
+        waiting
     }
 
     /// Publish a notice the host does not answer: its id is one nothing waits
@@ -77,7 +96,10 @@ impl CapabilityHostRequests {
                 );
                 return None;
             }
-            pending.insert(request_id, tx);
+            pending.insert(
+                request_id,
+                Waiting { sender: tx, method: method.to_owned(), request: request.clone() },
+            );
         }
         let _guard = PendingRequest {
             requests: Arc::clone(self),

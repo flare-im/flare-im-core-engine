@@ -8,6 +8,7 @@
 //! of the bridge happens here once, for every platform.
 
 pub mod broker;
+pub mod choices;
 pub mod events;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod provider;
@@ -20,6 +21,8 @@ use sha2::{Digest, Sha256};
 #[derive(Default)]
 pub struct BundleSlot {
     pub sessions: broker::BundleSessions,
+    /// Contributions that open declaratively, and the idle prefetch round.
+    pub choices: choices::BundleChoices,
     /// Forwards shared entity state to open pages while any is open.
     pub(crate) entity_watch: std::sync::Mutex<Option<crate::events::Subscription>>,
     #[cfg(not(target_arch = "wasm32"))]
