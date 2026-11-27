@@ -111,7 +111,6 @@ IM_SERVICES = {
     # bridge) can sign in against this stack. The worker serves no port (None).
     "im-relation": ("flare-relation", "im-relation", port(41202)),
     "im-group": ("flare-group", "im-group", port(41203)),
-    "im-moments": ("flare-moments", "im-moments", port(41204)),
     "im-moderation": ("flare-moderation", "im-moderation", port(41205)),
     "im-control": ("flare-control", "im-control", port(41206)),
     "im-hook": ("flare-hook", "im-hook", port(41210)),
@@ -593,7 +592,7 @@ def im_environment(keys):
     return {
         # Each service connects with its own login; the manifest binds it to FLARE_IM_POSTGRES_URL.
         **{f"FLARE_IM_{service.upper()}_POSTGRES_URL": keys.db_url("im", f"im_{service}_runtime")
-           for service in ("user", "relation", "group", "moments", "moderation", "control", "hook", "worker",
+           for service in ("user", "relation", "group", "moderation", "control", "hook", "worker",
                            "gateway")},
         "FLARE_IM_POSTGRES_MAX_CONNECTIONS": "6",
         "FLARE_IM_CONSUL_ENDPOINT": f"http://127.0.0.1:{CONSUL_PORT}", "FLARE_CORE_SERVICE_ADVERTISE_HOST": "127.0.0.1",
