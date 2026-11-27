@@ -67,7 +67,7 @@ pub enum MediaSaveKind {
 }
 
 /// 「保存到本机」的一项：原生端交给 `media.download_to_user_directory`，浏览器按
-/// `sourceUrl`（或用 `fileId` 换来的地址）下载。
+/// `url`（或用 `fileId` 换来的地址）下载。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaSavePlanItem {
@@ -76,7 +76,7 @@ pub struct MediaSavePlanItem {
     pub file_id: Option<String>,
     /// 没有存储 id 时通过校验的 http(s) 地址。
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_url: Option<String>,
+    pub url: Option<String>,
     pub file_name: String,
     /// 记下这次保存用的键：存储 id，没有就是地址。
     pub download_key: String,
@@ -180,7 +180,7 @@ fn target(
     if let Some(id) = ids.iter().map(|id| id.trim()).find(|id| !id.is_empty()) {
         return Some(MediaSavePlanItem {
             file_id: Some(id.to_string()),
-            source_url: None,
+            url: None,
             file_name,
             download_key: id.to_string(),
             kind,
@@ -189,7 +189,7 @@ fn target(
     let url = url.trim();
     is_web_address(url).then(|| MediaSavePlanItem {
         file_id: None,
-        source_url: Some(url.to_string()),
+        url: Some(url.to_string()),
         file_name,
         download_key: url.to_string(),
         kind,

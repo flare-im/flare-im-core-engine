@@ -514,7 +514,7 @@ impl MediaApi {
                     download_key: item.download_key,
                     display_file_name: item.file_name,
                     source_path: None,
-                    source_http_url: item.source_url,
+                    source_http_url: item.url,
                     remote_file_id: item.file_id,
                     message_conversation_id: Some(conversation.conversation_id.clone()),
                     message_seq: i64::try_from(conversation.conversation_seq).ok(),
