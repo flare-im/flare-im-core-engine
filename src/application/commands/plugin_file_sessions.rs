@@ -12,7 +12,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::domain::plugin_file::{
+use super::plugin_file_inputs::{
     PickedFile, PluginFileAction, PluginFileInputs, PluginFileOutcome, PluginFileState,
     PluginFileUpload,
 };

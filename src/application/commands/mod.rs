@@ -13,6 +13,7 @@ pub(crate) mod local_identity_repair;
 mod message;
 pub(crate) mod message_deduper;
 pub mod notification;
+pub mod plugin_file_inputs;
 mod plugin_file_sessions;
 pub(crate) mod plugin_shared_state;
 pub(crate) mod plugin_state_refetch;
