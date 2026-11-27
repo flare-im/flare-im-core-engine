@@ -95,7 +95,6 @@ pub(crate) fn verify_spec(root: &Path) -> Result<()> {
         "LoginRequest",
         "MessageDispatchRequest",
         "Subscription",
-        "BatchGetUserPresenceResponse",
         "DispatchCapabilityResponse",
         "FfiContractVersion",
         "ListCapabilitiesResponse",
@@ -111,7 +110,6 @@ pub(crate) fn verify_spec(root: &Path) -> Result<()> {
         "UserDownloadDirectory",
         "UserFileDownloadResult",
         "SdkVersion",
-        "UserPresence",
     ]
     .into_iter()
     .map(str::to_string)

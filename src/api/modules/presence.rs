@@ -53,7 +53,7 @@ impl PresenceApi {
     pub async fn batch_get_user_presence(
         &self,
         user_ids: &[String],
-    ) -> Result<HashMap<String, UserPresenceDto>> {
+    ) -> Result<crate::application::queries::presence::BatchGetUserPresenceResponse> {
         self.engine.batch_get_user_presence(user_ids).await
     }
 

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, RwLock};
 
 use crate::application::queries::presence::{
-    ConnectionQualityDto, DevicePresenceDto, UserPresenceDto,
+    BatchGetUserPresenceResponse, ConnectionQualityDto, DevicePresenceDto, UserPresenceDto,
 };
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, MessageEvent, SdkEvent};
@@ -232,14 +232,14 @@ impl PresenceEngine {
     pub(crate) async fn batch_get_user_presence(
         &self,
         user_ids: &[String],
-    ) -> Result<HashMap<String, UserPresenceDto>> {
+    ) -> Result<BatchGetUserPresenceResponse> {
         let ids: Vec<String> = user_ids
             .iter()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect();
         if ids.is_empty() {
-            return Ok(HashMap::new());
+            return Ok(BatchGetUserPresenceResponse::default());
         }
         self.ensure_session_cache().await?;
 
@@ -298,13 +298,19 @@ impl PresenceEngine {
             }
         }
 
+        // One entry per distinct requested id, in request order.
+        let mut presences = Vec::with_capacity(ids.len());
         for id in ids {
-            out.entry(id.clone()).or_insert_with(|| Self::offline(&id));
+            if let Some(mut dto) = out.remove(&id) {
+                if dto.user_id.is_empty() {
+                    dto.user_id = id;
+                }
+                presences.push(dto.projected());
+            } else if !presences.iter().any(|p: &UserPresenceDto| p.user_id == id) {
+                presences.push(Self::offline(&id).projected());
+            }
         }
-        Ok(out
-            .into_iter()
-            .map(|(id, dto)| (id, dto.projected()))
-            .collect())
+        Ok(BatchGetUserPresenceResponse { presences })
     }
 
     pub(crate) async fn list_current_user_devices(&self) -> Result<Vec<DevicePresenceDto>> {

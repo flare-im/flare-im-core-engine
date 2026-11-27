@@ -41,6 +41,13 @@ pub struct UserPresenceDto {
     pub display: Option<PresenceDisplay>,
 }
 
+/// `presence.batch_get` 的结果：每个不同的请求 id 一条，按请求顺序。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchGetUserPresenceResponse {
+    pub presences: Vec<UserPresenceDto>,
+}
+
 /// 聊天头、头像角标上的在线状态，各端不再自己从 `isOnline`、`status` 推。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]

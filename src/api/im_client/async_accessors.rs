@@ -53,7 +53,7 @@ impl IMClient {
     pub async fn batch_get_user_presence(
         &self,
         user_ids: &[String],
-    ) -> Result<HashMap<String, UserPresenceDto>> {
+    ) -> Result<crate::application::queries::presence::BatchGetUserPresenceResponse> {
         let g = self.read_inner_async().await?;
         let api = g
             .presence_api
