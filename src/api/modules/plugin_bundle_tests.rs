@@ -653,8 +653,8 @@ async fn rolling_back_opens_the_older_delivered_bundle() {
 
 #[test]
 fn every_command_has_its_own_journal_slot() {
-    let a = plugin_bundle::command_slot("example.poll", "board", "cmd-1");
-    let b = plugin_bundle::command_slot("example.poll", "board", "cmd-2");
+    let a = crate::runtime::bundle_bridge::command_slot("example.poll", "board", "cmd-1");
+    let b = crate::runtime::bundle_bridge::command_slot("example.poll", "board", "cmd-2");
     assert_ne!(a, b);
     assert!(a.starts_with("example.poll.bundle."));
     assert!(crate::domain::valid_key(&a));

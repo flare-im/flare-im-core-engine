@@ -1,3 +1,7 @@
+use std::collections::{BTreeSet, HashMap};
+
+use serde_json::json;
+
 use super::*;
 use crate::infrastructure::transport::http::{HttpClient, http_client::HttpRequestContext};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -112,6 +116,7 @@ async fn roster_fallback_follows_pages_and_returns_only_requested_members() {
     let stranger = "stranger".to_owned();
     let wanted = BTreeSet::from([&member, &stranger]);
     let people = api
+        .bundles()
         .bundle_roster_names(&context, "group", &wanted)
         .await
         .unwrap();
@@ -192,32 +197,32 @@ async fn roster_cache_miss_filters_profiles_and_preserves_authorization_failures
     let ids = ["local", "member", "profile", "stranger"].map(str::to_owned);
     let local = json!({"userId":"local","displayName":"Local member"});
     assert_eq!(
-        api.bundle_people(&context, &ids[..1]).await.unwrap(),
+        api.bundles().bundle_people(&context, &ids[..1]).await.unwrap(),
         json!({"people":[local.clone()]})
     );
     context.tenant_id = "202".into();
-    assert!(api.bundle_people(&context, &ids).await.is_err());
+    assert!(api.bundles().bundle_people(&context, &ids).await.is_err());
     context.tenant_id = "201".into();
     context.viewer = "different-viewer".into();
-    assert!(api.bundle_people(&context, &ids).await.is_err());
+    assert!(api.bundles().bundle_people(&context, &ids).await.is_err());
     context.viewer = "viewer".into();
     assert_eq!(
-        api.bundle_people(&context, &ids).await.unwrap(),
+        api.bundles().bundle_people(&context, &ids).await.unwrap(),
         json!({"people":[local.clone(),
             {"userId":"member","displayName":"Remote member"},
             {"userId":"profile","displayName":"profile profile"}
         ]})
     );
     assert_eq!(
-        api.bundle_people(&context, &ids).await.unwrap_err().code,
+        api.bundles().bundle_people(&context, &ids).await.unwrap_err().code,
         BridgeErrorCode::PermissionDenied
     );
     assert_eq!(
-        api.bundle_people(&context, &ids).await.unwrap_err().code,
+        api.bundles().bundle_people(&context, &ids).await.unwrap_err().code,
         BridgeErrorCode::Internal
     );
     assert_eq!(
-        api.bundle_people(&context, &ids).await.unwrap(),
+        api.bundles().bundle_people(&context, &ids).await.unwrap(),
         json!({"people":[local]})
     );
     server.await.unwrap();

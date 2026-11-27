@@ -166,7 +166,7 @@ pub struct CapabilityApi {
     plugin_bundle_storage: Arc<dyn crate::domain::PluginBundleStorage>,
     /// Who `people.resolve` may name: local profiles, and the members of the
     /// page's conversation when it has one.
-    bundle_people: Option<plugin_bundle::BundlePeople>,
+    bundle_people: Option<crate::runtime::bundle_bridge::BundlePeople>,
     /// Where `media.read` reads a plugin's private file: the same path hosts
     /// read image blocks' files with (`resolve_media_access`).
     bundle_media: Option<Arc<super::MediaApi>>,
@@ -324,7 +324,7 @@ impl CapabilityApi {
         profiles: Arc<dyn crate::domain::UserReader>,
         participants: Option<Arc<dyn crate::domain::ConversationParticipantStore>>,
     ) -> Self {
-        self.bundle_people = Some(plugin_bundle::BundlePeople {
+        self.bundle_people = Some(crate::runtime::bundle_bridge::BundlePeople {
             profiles,
             participants,
         });

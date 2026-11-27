@@ -13,6 +13,7 @@ mod reliable_queue;
 pub mod server_clock;
 pub(crate) mod session;
 pub(crate) mod session_guard;
+pub(crate) mod bundle_bridge;
 pub(crate) mod plugin_host;
 pub(crate) mod view;
 pub mod token_provider;
