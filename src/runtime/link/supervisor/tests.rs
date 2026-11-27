@@ -295,6 +295,7 @@ fn harness_on(platform: &str) -> Harness {
             websocket_url: "wss://fixture.example/ws".into(),
             quic_url: None,
             media_base_url: None,
+            service_base_urls: Default::default(),
         }),
         false,
     ));

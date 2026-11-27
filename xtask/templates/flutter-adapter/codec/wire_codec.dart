@@ -273,6 +273,7 @@ Map<String, Object?> coreEndpointsToMap(CoreEndpoints request) => {
   'websocketUrl': request.websocketUrl,
   if (request.quicUrl != null) 'quicUrl': request.quicUrl,
   if (request.mediaBaseUrl != null) 'mediaBaseUrl': request.mediaBaseUrl,
+  if (request.serviceBaseUrls.isNotEmpty) 'serviceBaseUrls': request.serviceBaseUrls,
 };
 
 EndpointUpdate endpointUpdateFromJson(Object? value) {

@@ -166,6 +166,7 @@ func coreEndpointsToMap(_ request: CoreEndpoints) -> [String: AnySendable] {
     var map = ["baseUrl": wrapSendable(request.baseUrl), "websocketUrl": wrapSendable(request.websocketUrl)]
     if let value = request.quicUrl { map["quicUrl"] = wrapSendable(value) }
     if let value = request.mediaBaseUrl { map["mediaBaseUrl"] = wrapSendable(value) }
+    if !request.serviceBaseUrls.isEmpty { map["serviceBaseUrls"] = wrapSendable(request.serviceBaseUrls) }
     return map
 }
 

@@ -1673,8 +1673,12 @@ impl HttpClient {
         &self.base_url
     }
 
+    pub(super) fn request_context(&self) -> Option<Arc<HttpRequestContext>> {
+        self.context.clone()
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
-    fn ensure_tls_ready(&self) -> Result<()> {
+    pub(super) fn ensure_tls_ready(&self) -> Result<()> {
         if let Some(error) = &self.tls_config_error {
             return Err(CoreSdkError::localized(
                 crate::error::ErrorCode::ConfigurationError,
@@ -1687,7 +1691,7 @@ impl HttpClient {
     /// 带这组 SPKI 钉扎的客户端；没有钉扎时就是只做 CA 校验的基础客户端。钉扎无效时返回错误，
     /// 绝不退回不校验钉扎的客户端。
     #[cfg(not(target_arch = "wasm32"))]
-    fn client_for(&self, spki_pins: &[String]) -> Result<reqwest::Client> {
+    pub(super) fn client_for(&self, spki_pins: &[String]) -> Result<reqwest::Client> {
         if spki_pins.is_empty() {
             return Ok(self.client.clone());
         }

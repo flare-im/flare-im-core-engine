@@ -705,3 +705,74 @@ where
     crate::domain::util::json::from_slice(&bytes)
         .map_err(|e| CoreSdkError::system(format!("parse http json failed: {e}")))
 }
+
+/// A raw exchange for namespace service routes: any status comes back with its headers and body.
+/// Redirects fail the request (`RequestRedirect::Error`): fetch hides the target origin.
+pub(crate) async fn fetch_raw(
+    method: &str,
+    url: String,
+    headers: HashMap<String, String>,
+    body: Option<Vec<u8>>,
+    timeout: Duration,
+) -> Result<(u16, HashMap<String, String>, Vec<u8>)> {
+    let method = method.to_string();
+    let (tx, rx) = futures::channel::oneshot::channel();
+    wasm_bindgen_futures::spawn_local(async move {
+        let _ = tx.send(fetch_raw_local(&method, url, headers, body, timeout).await);
+    });
+    rx.await
+        .map_err(|_| CoreSdkError::system("http fetch task dropped before completion"))?
+}
+
+async fn fetch_raw_local(
+    method: &str,
+    url: String,
+    headers: HashMap<String, String>,
+    body: Option<Vec<u8>>,
+    timeout: Duration,
+) -> Result<(u16, HashMap<String, String>, Vec<u8>)> {
+    let window =
+        web_sys::window().ok_or_else(|| CoreSdkError::system("browser window unavailable"))?;
+    let request_headers = Headers::new()
+        .map_err(|e| CoreSdkError::system(format!("http headers init failed: {e:?}")))?;
+    apply_headers(&request_headers, &headers, None)?;
+    let init = RequestInit::new();
+    init.set_method(method);
+    init.set_mode(RequestMode::Cors);
+    init.set_redirect(web_sys::RequestRedirect::Error);
+    init.set_headers(&request_headers);
+    if let Some(body) = body {
+        init.set_body(Uint8Array::from(body.as_slice()).as_ref());
+    }
+    let deadline = FetchDeadline::arm(&window, &init, timeout)?;
+    let unavailable = |e: wasm_bindgen::JsValue| {
+        CoreSdkError::localized(
+            crate::error::ErrorCode::ServiceUnavailable,
+            format!("http fetch failed: {method} {url}: {e:?}"),
+        )
+    };
+    let outcome = async {
+        let request = Request::new_with_str_and_init(&url, &init)
+            .map_err(|e| CoreSdkError::system(format!("http request init failed: {e:?}")))?;
+        let response: Response = JsFuture::from(window.fetch_with_request(&request))
+            .await
+            .map_err(unavailable)?
+            .dyn_into()
+            .map_err(|e| CoreSdkError::system(format!("http response cast failed: {e:?}")))?;
+        let status = response.status();
+        let response_headers = collect_response_headers(response.headers())?;
+        let buffer = JsFuture::from(
+            response
+                .array_buffer()
+                .map_err(|e| CoreSdkError::system(format!("http read body failed: {e:?}")))?,
+        )
+        .await
+        .map_err(|e| CoreSdkError::system(format!("http read body failed: {e:?}")))?;
+        Ok((status, response_headers, Uint8Array::new(&buffer).to_vec()))
+    }
+    .await;
+    match outcome {
+        Err(_) if deadline.fired() => Err(request_timed_out(method, &url, timeout)),
+        outcome => outcome,
+    }
+}

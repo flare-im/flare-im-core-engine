@@ -130,6 +130,7 @@ async fn run() -> i32 {
             websocket_url: config.ws_url.clone(),
             base_url: config.http_url.clone(),
             media_base_url: None,
+            service_base_urls: Default::default(),
             quic_url: None,
         }),
         tenant_id: Some(config.app_id.clone()),

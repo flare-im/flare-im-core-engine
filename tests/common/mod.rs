@@ -579,6 +579,7 @@ pub async fn create_test_client_no_connect() -> IMClient {
         websocket_url: get_ws_url(),
         quic_url: None,
         media_base_url: None,
+        service_base_urls: Default::default(),
     });
     IMClient::builder()
         .config(config)

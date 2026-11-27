@@ -81,6 +81,7 @@ async fn fixed_endpoints_initialize_direct_connection() {
         base_url: "https://127.0.0.1:9".into(),
         quic_url: None,
         media_base_url: None,
+        service_base_urls: Default::default(),
     };
     client
         .init(
@@ -903,6 +904,7 @@ fn fixture_endpoints() -> crate::api::CoreEndpoints {
         base_url: "https://127.0.0.1:9".into(),
         quic_url: None,
         media_base_url: None,
+        service_base_urls: Default::default(),
     }
 }
 

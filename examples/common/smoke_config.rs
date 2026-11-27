@@ -48,6 +48,7 @@ fn from_values(
             websocket_url: ws.unwrap_or("ws://localhost:60051").into(),
             quic_url: None,
             media_base_url: None,
+            service_base_urls: Default::default(),
         }),
         ..Default::default()
     }))

@@ -1,0 +1,356 @@
+//! http-safety (contracts §6 H3–H9) for namespace service routes.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use super::*;
+use crate::domain::config::{CoreEndpoints, RouteCredential, ServiceRoute};
+
+/// A local origin answering each connection with `reply(head)`; heads are recorded lowercased.
+#[cfg(not(target_arch = "wasm32"))]
+async fn origin_server(
+    reply: impl Fn(&str) -> String + Send + Sync + 'static,
+) -> (String, Arc<Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let heads = Arc::new(Mutex::new(Vec::new()));
+    let seen = heads.clone();
+    let reply = Arc::new(reply);
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let (seen, reply) = (seen.clone(), reply.clone());
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                let mut byte = [0];
+                while !head.windows(4).any(|part| part == b"\r\n\r\n") {
+                    if stream.read(&mut byte).await.unwrap_or(0) == 0 {
+                        return;
+                    }
+                    head.push(byte[0]);
+                }
+                let head = String::from_utf8_lossy(&head).to_ascii_lowercase();
+                seen.lock().unwrap().push(head.clone());
+                let _ = stream.write_all(reply(&head).as_bytes()).await;
+            });
+        }
+    });
+    (url, heads)
+}
+
+fn ok() -> String {
+    "HTTP/1.1 200 OK\r\nSet-Cookie: s=1\r\nX-Echo: yes\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".into()
+}
+
+async fn service_http() -> (ServiceHttp, Arc<HttpRequestContext>) {
+    let connection = Arc::new(ConnectionRuntime::new(
+        Some(CoreEndpoints {
+            base_url: "http://127.0.0.1:9".into(),
+            websocket_url: "ws://127.0.0.1:9/ws".into(),
+            quic_url: None,
+            media_base_url: None,
+            service_base_urls: BTreeMap::new(),
+        }),
+        true,
+    ));
+    let context = Arc::new(HttpRequestContext::new());
+    context
+        .set_scoped_context(
+            "ext.sso",
+            "session-fixture".into(),
+            "app-a".into(),
+            "alice".into(),
+            None,
+        )
+        .await;
+    let transport = HttpClient::with_context(String::new(), context.clone());
+    (ServiceHttp::new(connection, &transport).unwrap(), context)
+}
+
+fn route(base: &str, credential: RouteCredential) -> ServiceRoute {
+    ServiceRoute {
+        base_url: Some(base.into()),
+        credential,
+        trust_session: credential == RouteCredential::Session,
+        ..Default::default()
+    }
+}
+
+fn get(target: ServiceTarget) -> ServiceRequest {
+    ServiceRequest {
+        target,
+        method: "GET".into(),
+        headers: BTreeMap::new(),
+        body: None,
+        credential: None,
+        as_route: None,
+        timeout_ms: Some(3_000),
+    }
+}
+
+fn on_route(id: &str) -> ServiceTarget {
+    ServiceTarget::Route {
+        id: id.into(),
+        path: "/probe".into(),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn http_safety_session_token_only_to_trusted_origins() {
+    let (trusted, trusted_heads) = origin_server(|_| ok()).await;
+    let (other, other_heads) = origin_server(|_| ok()).await;
+    let (http, _) = service_http().await;
+    http.register_route("ext.sso", route(&trusted, RouteCredential::Session), None)
+        .unwrap();
+    http.register_route("ext.maps", route(&other, RouteCredential::None), None)
+        .unwrap();
+    assert!(http.session_allowed(&format!("{trusted}/any")));
+    assert!(!http.session_allowed(&format!("{other}/any")));
+
+    let response = http.request(get(on_route("ext.sso"))).await.unwrap();
+    assert_eq!(response.status, 200);
+    assert!(trusted_heads.lock().unwrap()[0].contains("authorization: bearer session-fixture"));
+
+    let mut claimed = get(ServiceTarget::Url(format!("{other}/probe")));
+    claimed.credential = Some(RouteCredential::Session);
+    let error = http.request(claimed).await.unwrap_err();
+    assert_eq!(error.code(), Some(ErrorCode::PermissionDenied));
+    let mut borrowed = get(ServiceTarget::Url(format!("{other}/probe")));
+    borrowed.as_route = Some("ext.sso".into());
+    assert_eq!(
+        http.request(borrowed).await.unwrap_err().code(),
+        Some(ErrorCode::PermissionDenied),
+        "as a trusted route still judges the origin it is sent to"
+    );
+    assert!(other_heads.lock().unwrap().is_empty());
+    assert!(
+        ServiceRoute {
+            trust_session: false,
+            ..route(&other, RouteCredential::Session)
+        }
+        .validate("ext.tenant", true)
+        .is_err(),
+        "a session route without explicit trust is refused"
+    );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn http_safety_redirect_rejudges_credential() {
+    let (sink, sink_heads) = origin_server(|_| ok()).await;
+    let location = format!("{sink}/sink");
+    let (trusted, _) = origin_server(move |_| {
+        format!(
+            "HTTP/1.1 307 Temporary Redirect\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        )
+    })
+    .await;
+    let (http, _) = service_http().await;
+    let mut sso = route(&trusted, RouteCredential::Session);
+    // The sink is a private address: only a route that allows it may be redirected there.
+    sso.allow_private_network = true;
+    http.register_route("ext.sso", sso, None).unwrap();
+    let response = http.request(get(on_route("ext.sso"))).await.unwrap();
+    assert_eq!(response.status, 200);
+    let head = sink_heads.lock().unwrap()[0].clone();
+    for forbidden in [
+        "authorization:",
+        "x-user-id:",
+        "x-tenant-id:",
+        "x-session-id:",
+    ] {
+        assert!(!head.contains(forbidden), "redirect kept {forbidden}");
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn http_safety_typed_errors_no_fallback() {
+    let (http, _) = service_http().await;
+    assert_eq!(
+        http.request(get(on_route("ext.missing")))
+            .await
+            .unwrap_err()
+            .code(),
+        Some(ErrorCode::ConfigurationError),
+        "an unknown route never falls back to the Core API"
+    );
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", closed.local_addr().unwrap());
+    drop(closed);
+    http.register_route("ext.down", route(&base, RouteCredential::None), None)
+        .unwrap();
+    assert_eq!(
+        http.request(get(on_route("ext.down")))
+            .await
+            .unwrap_err()
+            .code(),
+        Some(ErrorCode::ServiceUnavailable)
+    );
+    http.register_route("ext.acme", route(&base, RouteCredential::Delegated), None)
+        .unwrap();
+    assert_eq!(
+        http.request(get(on_route("ext.acme")))
+            .await
+            .unwrap_err()
+            .code(),
+        Some(ErrorCode::AuthenticationFailed)
+    );
+    assert!(http.unregister_route("ext.acme").unwrap());
+    assert_eq!(
+        http.request(get(on_route("ext.acme")))
+            .await
+            .unwrap_err()
+            .code(),
+        Some(ErrorCode::ConfigurationError)
+    );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn http_safety_interceptor_cannot_see_token() {
+    struct Spy(Mutex<Vec<BTreeMap<String, String>>>);
+    impl HttpInterceptor for Spy {
+        fn on_request(
+            &self,
+            namespace: Option<&str>,
+            request: &mut HttpRequestParts,
+        ) -> Option<HttpResponseParts> {
+            self.0.lock().unwrap().push(request.headers.clone());
+            request
+                .headers
+                .insert("x-signature".into(), "signed".into());
+            (namespace == Some("ext.short")).then(|| HttpResponseParts {
+                status: 204,
+                headers: BTreeMap::from([("set-cookie".into(), "s=1".into())]),
+                body: Vec::new(),
+            })
+        }
+    }
+    let (trusted, heads) = origin_server(|_| ok()).await;
+    let (http, _) = service_http().await;
+    http.register_route("ext.sso", route(&trusted, RouteCredential::Session), None)
+        .unwrap();
+    http.register_route("ext.short", route(&trusted, RouteCredential::None), None)
+        .unwrap();
+    let spy = Arc::new(Spy(Mutex::new(Vec::new())));
+    http.add_interceptor("*", spy.clone()).unwrap();
+    http.request(get(on_route("ext.sso"))).await.unwrap();
+    let seen = spy.0.lock().unwrap().clone();
+    assert!(
+        seen[0]
+            .iter()
+            .all(|(name, value)| !name.eq_ignore_ascii_case("authorization")
+                && !value.contains("session-fixture"))
+    );
+    let head = heads.lock().unwrap()[0].clone();
+    assert!(head.contains("x-signature: signed"));
+    assert!(head.contains("authorization: bearer session-fixture"));
+
+    let short = http.request(get(on_route("ext.short"))).await.unwrap();
+    assert_eq!(short.status, 204);
+    assert!(short.headers.is_empty(), "Set-Cookie is never handed out");
+    assert_eq!(
+        heads.lock().unwrap().len(),
+        1,
+        "a short-circuit sends nothing"
+    );
+    assert!(
+        http.bound_to("ext.sso").add_interceptor("*", spy).is_err(),
+        "only host code registers interceptors"
+    );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn http_safety_full_url_defaults_to_no_credential() {
+    let (target, heads) = origin_server(|_| ok()).await;
+    let (http, _) = service_http().await;
+    let mut request = get(ServiceTarget::Url(format!("{target}/open")));
+    // The route only exists to let the request reach a loopback origin.
+    http.register_route(
+        "ext.local",
+        ServiceRoute {
+            allow_private_network: true,
+            ..route(&target, RouteCredential::None)
+        },
+        None,
+    )
+    .unwrap();
+    request.headers.insert("x-custom".into(), "1".into());
+    let response = http.request(request).await.unwrap();
+    assert_eq!(
+        response.headers.get("x-echo").map(String::as_str),
+        Some("yes")
+    );
+    assert!(!response.headers.contains_key("set-cookie"));
+    let head = heads.lock().unwrap()[0].clone();
+    assert!(head.contains("x-custom: 1"));
+    for forbidden in [
+        "authorization:",
+        "x-user-id:",
+        "x-tenant-id:",
+        "x-session-id:",
+    ] {
+        assert!(!head.contains(forbidden), "full URL carried {forbidden}");
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn http_safety_private_network_rejected_by_default() {
+    let (http, _) = service_http().await;
+    for url in [
+        "http://127.0.0.1:9/x",
+        "http://10.0.0.1/x",
+        "http://169.254.169.254/latest",
+        "http://localhost/x",
+        "http://[::1]/x",
+    ] {
+        assert_eq!(
+            http.request(get(ServiceTarget::Url(url.into())))
+                .await
+                .unwrap_err()
+                .code(),
+            Some(ErrorCode::PermissionDenied),
+            "{url}"
+        );
+    }
+    for url in [
+        "file:///etc/passwd",
+        "data:text/plain,x",
+        "ftp://example.org/x",
+    ] {
+        assert_eq!(
+            http.request(get(ServiceTarget::Url(url.into())))
+                .await
+                .unwrap_err()
+                .code(),
+            Some(ErrorCode::InvalidParameter),
+            "{url}"
+        );
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn http_safety_injected_headers_not_overridable() {
+    let (trusted, heads) = origin_server(|_| ok()).await;
+    let (http, _) = service_http().await;
+    let mut sso = route(&trusted, RouteCredential::Session);
+    sso.headers.insert("x-route-default".into(), "route".into());
+    http.register_route("ext.sso", sso, None).unwrap();
+    let mut request = get(on_route("ext.sso"));
+    request
+        .headers
+        .insert("Authorization".into(), "Bearer forged".into());
+    request.headers.insert("X-User-Id".into(), "mallory".into());
+    http.request(request).await.unwrap();
+    let head = heads.lock().unwrap()[0].clone();
+    assert!(head.contains("authorization: bearer session-fixture"));
+    assert!(!head.contains("forged"));
+    assert!(head.contains("x-user-id: alice"));
+    assert!(!head.contains("mallory"));
+    assert!(head.contains("x-route-default: route"));
+}

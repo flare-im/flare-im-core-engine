@@ -194,13 +194,15 @@ pub struct Route {
     pub base: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CoreHttpService {
     CoreApi,
     Media,
+    /// A service route: the registered route's base, else `endpoints.serviceBaseUrls[namespace]`.
+    Namespace(String),
 }
 
-/// Core and Media resolve the latest address group.。
+/// Core, Media and namespace routes resolve the latest address group.
 #[derive(Clone)]
 pub struct HttpRouter {
     connection: Arc<ConnectionRuntime>,
@@ -208,15 +210,15 @@ pub struct HttpRouter {
 }
 
 impl HttpRouter {
-    pub fn new(connection: Arc<ConnectionRuntime>, service: CoreHttpService) -> Self {
+    pub(crate) fn new(connection: Arc<ConnectionRuntime>, service: CoreHttpService) -> Self {
         Self {
             connection,
             service,
         }
     }
 
-    /// Share the current endpoint snapshot with another Core service.。
-    pub fn for_service(&self, service: CoreHttpService) -> Self {
+    /// Share the current endpoint snapshot with another Core service.
+    pub(crate) fn for_service(&self, service: CoreHttpService) -> Self {
         Self {
             connection: self.connection.clone(),
             service,
@@ -248,18 +250,45 @@ impl HttpRouter {
                 "the requested HTTP address revision is no longer available",
             ));
         }
-        let base = match self.service {
-            CoreHttpService::CoreApi => &snapshot.endpoints.base_url,
+        let base = match &self.service {
+            CoreHttpService::CoreApi => snapshot.endpoints.base_url.clone(),
             CoreHttpService::Media => snapshot
                 .endpoints
                 .media_base_url
                 .as_ref()
-                .unwrap_or(&snapshot.endpoints.base_url),
+                .unwrap_or(&snapshot.endpoints.base_url)
+                .clone(),
+            // Never falls back to the Core API: an unaddressed route is a configuration error.
+            CoreHttpService::Namespace(namespace) => self
+                .connection
+                .service_routes
+                .base_url(namespace, &snapshot.endpoints)
+                .ok_or_else(|| {
+                    CoreSdkError::localized(
+                        ErrorCode::ConfigurationError,
+                        format!("service route {namespace} has no address"),
+                    )
+                })?,
         };
-        Ok(Route {
-            revision,
-            base: base.clone(),
-        })
+        Ok(Route { revision, base })
+    }
+
+    /// Register or replace the route of `namespace` (replace semantics).
+    pub(crate) fn register_route(
+        &self,
+        namespace: &str,
+        route: crate::domain::config::ServiceRoute,
+        tokens: Option<Arc<dyn super::service_http::RouteTokenProvider>>,
+    ) -> Result<()> {
+        let route = route.validate(namespace, self.connection.development_mode())?;
+        self.connection
+            .service_routes
+            .register(namespace, route, tokens);
+        Ok(())
+    }
+
+    pub(crate) fn unregister_route(&self, namespace: &str) -> bool {
+        self.connection.service_routes.unregister(namespace)
     }
 }
 

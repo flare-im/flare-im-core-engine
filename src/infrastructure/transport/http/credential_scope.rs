@@ -418,6 +418,7 @@ mod tests {
                 base_url: url,
                 quic_url: None,
                 media_base_url: None,
+                service_base_urls: Default::default(),
             });
             config.tenant_id = Some("701".into());
             let im = IMClient::builder()

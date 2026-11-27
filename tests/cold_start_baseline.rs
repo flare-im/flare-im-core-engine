@@ -61,6 +61,7 @@ fn overlay(root: &std::path::Path) -> SdkConfigOverlay {
         websocket_url: "ws://127.0.0.1:9".into(),
         quic_url: None,
         media_base_url: None,
+        service_base_urls: Default::default(),
     });
     SdkConfigOverlay {
         data_url: Some(root.display().to_string()),

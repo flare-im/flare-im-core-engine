@@ -1,8 +1,11 @@
 //! SDK configuration and the Core endpoint group: lower layers read these, `api` re-exports them.
 
 mod endpoints;
+mod service_route;
 
+pub(crate) use endpoints::is_route_id;
 pub use endpoints::{CoreEndpoints, EndpointUpdate};
+pub use service_route::{RouteCredential, ServiceRoute};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -556,6 +559,7 @@ mod tests {
                 websocket_url: "wss://h/ws".into(),
                 quic_url: None,
                 media_base_url: None,
+                service_base_urls: Default::default(),
             }),
             SdkConfig::builder().tenant_id("0").build(),
         ] {

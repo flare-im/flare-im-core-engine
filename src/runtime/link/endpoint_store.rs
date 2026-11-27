@@ -71,6 +71,7 @@ mod tests {
             websocket_url: "wss://IM.example.org:443/gateway".into(),
             quic_url: Some("quic://IM.example.org:8443".into()),
             media_base_url: None,
+            service_base_urls: Default::default(),
         }
     }
 

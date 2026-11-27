@@ -16,8 +16,8 @@ pub mod token_broker;
 pub mod token_provider;
 
 pub use crate::domain::config::{
-    CoreEndpoints, EndpointUpdate, SdkAppConfig, SdkAuthConfig, SdkConfig, SdkConfigBuilder,
-    SdkResourceProfile, SdkRuntimeResources,
+    CoreEndpoints, EndpointUpdate, RouteCredential, SdkAppConfig, SdkAuthConfig, SdkConfig,
+    SdkConfigBuilder, SdkResourceProfile, SdkRuntimeResources, ServiceRoute,
 };
 pub use crate::domain::{
     MediaAccessUrl, MediaCacheEntryVo, MediaCacheStatsVo, MediaResolvedAccess, UploadOptions,

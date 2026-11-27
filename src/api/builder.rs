@@ -157,6 +157,7 @@ fn development_capability_grpc_url(config: &SdkConfig) -> String {
 ///         websocket_url: "wss://im.example.com/ws".into(),
 ///         quic_url: None,
 ///         media_base_url: None,
+///         service_base_urls: Default::default(),
 ///     }).build())
 ///     .stores(stores)
 ///     .add_sync_task(MyBusinessSync::new())    // 扩展：业务同步任务

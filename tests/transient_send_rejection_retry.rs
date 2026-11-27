@@ -170,6 +170,7 @@ fn development_endpoints(ws_url: &str) -> CoreEndpoints {
         websocket_url: ws_url.to_string(),
         quic_url: None,
         media_base_url: None,
+        service_base_urls: Default::default(),
     }
 }
 

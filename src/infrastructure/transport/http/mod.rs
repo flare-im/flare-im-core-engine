@@ -6,6 +6,7 @@ pub mod media_dto;
 mod private_download;
 pub(crate) mod read_receipt_api;
 pub mod router;
+pub mod service_http;
 pub use credential_scope::{
     HttpCredentialLease, HttpCredentialOwner, HttpCredentialSource, HttpCredentials,
 };
@@ -18,6 +19,10 @@ pub use media_dto::{
     InitiateDirectUploadHttpRequest, InitiateDirectUploadHttpResponse,
     PresignDirectUploadPartsHttpRequest, PresignDirectUploadPartsHttpResponse,
     PresignedUploadPartHttp, UploadFileHttpResponse, UploadFileMetadataHttp, UploadedPartInfoHttp,
+};
+pub use service_http::{
+    HttpInterceptor, HttpRequestParts, HttpResponseParts, RouteTokenProvider, ServiceHttp,
+    ServiceRequest, ServiceTarget,
 };
 
 use crate::error::{CoreSdkError, ErrorCode, Result};

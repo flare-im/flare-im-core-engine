@@ -220,16 +220,23 @@ impl IMClient {
     }
 
     /// 按扩展 namespace 授权的上下文：停用后写入被拒，停用会等已放行的写入完成。
+    /// The context carries [`ExtensionContext::http`] bound to the `namespace` route.
     pub async fn extension_context_for(&self, namespace: &str) -> Result<ExtensionContext> {
-        let g = self.inner.read().await;
-        let runtime = g
-            .extension_runtime
-            .as_ref()
-            .filter(|_| g.current_user_id.is_some())
-            .ok_or_else(Self::not_connected)?;
-        let scope = self
-            .lifecycle_scope(&g, None)
-            .ok_or_else(Self::not_connected)?;
-        runtime.granted_context(namespace, &scope)
+        let context = {
+            let g = self.inner.read().await;
+            let runtime = g
+                .extension_runtime
+                .as_ref()
+                .filter(|_| g.current_user_id.is_some())
+                .ok_or_else(Self::not_connected)?;
+            let scope = self
+                .lifecycle_scope(&g, None)
+                .ok_or_else(Self::not_connected)?;
+            runtime.granted_context(namespace, &scope)?
+        };
+        Ok(match self.service_http().await {
+            Ok(http) => context.with_http(http.bound_to(namespace)),
+            Err(_) => context,
+        })
     }
 }

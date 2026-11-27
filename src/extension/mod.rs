@@ -630,6 +630,8 @@ pub struct ExtensionContext {
     records: Option<PartitionSource>,
     /// The namespace this context is granted to; `None` for an ungranted context.
     namespace: Option<String>,
+    /// HTTP bound to the route of `namespace`.
+    http: Option<crate::infrastructure::transport::http::ServiceHttp>,
 }
 
 /// What a granted context needs to open its extension's declared partitions.
@@ -650,7 +652,26 @@ impl ExtensionContext {
             bus,
             records: None,
             namespace: None,
+            http: None,
         }
+    }
+
+    pub(crate) fn with_http(
+        mut self,
+        http: crate::infrastructure::transport::http::ServiceHttp,
+    ) -> Self {
+        self.http = Some(http);
+        self
+    }
+
+    /// HTTP bound to this extension's namespace route; Err before the client is initialised.
+    pub fn http(&self) -> Result<&crate::infrastructure::transport::http::ServiceHttp> {
+        self.http.as_ref().ok_or_else(|| {
+            CoreSdkError::localized(
+                ErrorCode::ConfigurationError,
+                "no HTTP route for this extension context",
+            )
+        })
     }
 
     /// The namespace this context was granted to.

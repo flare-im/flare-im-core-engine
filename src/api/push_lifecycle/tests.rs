@@ -190,6 +190,7 @@ fn fixture_endpoints(base: &str) -> crate::api::CoreEndpoints {
         base_url: base.into(),
         quic_url: None,
         media_base_url: None,
+        service_base_urls: Default::default(),
     }
 }
 

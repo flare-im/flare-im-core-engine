@@ -41,9 +41,10 @@
         "baseUrl": { "type": "string", "optional": false },
         "websocketUrl": { "type": "string", "optional": false },
         "quicUrl": { "type": "string", "optional": true },
-        "mediaBaseUrl": { "type": "string", "optional": true }
+        "mediaBaseUrl": { "type": "string", "optional": true },
+        "serviceBaseUrls": { "type": "map<string,string>", "optional": true }
       },
-      "description": "宿主提供同一 Core 部署的整组地址。baseUrl 与 websocketUrl 必填。mediaBaseUrl 省略时使用 baseUrl。HTTP 和 WS 仅在 development 环境可用。"
+      "description": "宿主提供同一 Core 部署的整组地址。baseUrl 与 websocketUrl 必填。mediaBaseUrl 省略时使用 baseUrl。serviceBaseUrls 按 namespace 给服务路由的地址，凭据策略由该 namespace 注册的路由决定。HTTP 和 WS 仅在 development 环境可用。"
     },
     "app": {
       "type": "object",

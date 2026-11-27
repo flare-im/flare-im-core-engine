@@ -136,6 +136,7 @@ fun coreEndpointsToMap(request: CoreEndpoints): Map<String, Any?> = buildMap {
     put("websocketUrl", request.websocketUrl)
     request.quicUrl?.let { put("quicUrl", it) }
     request.mediaBaseUrl?.let { put("mediaBaseUrl", it) }
+    if (request.serviceBaseUrls.isNotEmpty()) put("serviceBaseUrls", request.serviceBaseUrls)
 }
 
 fun endpointUpdateFromJson(value: Any?): EndpointUpdate {

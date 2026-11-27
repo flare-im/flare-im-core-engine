@@ -28,6 +28,8 @@ struct Network {
 pub(crate) struct ConnectionRuntime {
     pub endpoints: Option<EndpointStore>,
     pub heartbeat_learning: HeartbeatLearning,
+    /// Namespace HTTP routes registered by host code; live for this initialized client.
+    pub service_routes: crate::infrastructure::transport::http::service_http::ServiceRoutes,
     network: Mutex<Network>,
     protocol_mode: Mutex<ProtocolMode>,
 }

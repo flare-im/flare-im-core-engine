@@ -82,6 +82,7 @@ async fn desktop_stack_logs_in_and_receives_realtime_push() {
                     websocket_url: ws_url,
                     quic_url: env_var("FLARE_E2E_QUIC_URL"),
                     media_base_url: None,
+                    service_base_urls: Default::default(),
                 }),
                 tls_ca_cert: env_var("FLARE_E2E_TLS_CA_CERT"),
                 tenant_id: Some("0".to_string()),

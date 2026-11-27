@@ -301,6 +301,7 @@ fn endpoints(ws: String) -> CoreEndpoints {
         websocket_url: ws,
         quic_url: None,
         media_base_url: None,
+        service_base_urls: Default::default(),
     }
 }
 

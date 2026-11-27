@@ -162,6 +162,8 @@ impl IMClient {
                 "the HTTP context is not initialised; call init first",
             )
         })?;
+        let core_api =
+            service == crate::infrastructure::transport::http::router::CoreHttpService::CoreApi;
         let router = HttpRouter::new(access, service);
         #[cfg(not(target_arch = "wasm32"))]
         let http = HttpClient::routed(router, context, config.core_tls_config());
@@ -170,12 +172,23 @@ impl IMClient {
             let _ = &config;
             HttpClient::routed(router, context)
         };
-        Ok(
-            if service == crate::infrastructure::transport::http::router::CoreHttpService::CoreApi {
-                http.with_core_bearer()
-            } else {
-                http.anonymous_clone()
-            },
+        Ok(if core_api {
+            http.with_core_bearer()
+        } else {
+            http.anonymous_clone()
+        })
+    }
+
+    /// Generic HTTP over namespace service routes (host handle: may register routes and interceptors).
+    pub async fn service_http(
+        &self,
+    ) -> Result<crate::infrastructure::transport::http::ServiceHttp> {
+        let transport = self
+            .http_client(crate::infrastructure::transport::http::router::CoreHttpService::CoreApi)
+            .await?;
+        crate::infrastructure::transport::http::ServiceHttp::new(
+            self.require_connection().await?,
+            &transport,
         )
     }
 

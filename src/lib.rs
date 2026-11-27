@@ -314,9 +314,9 @@ pub mod prelude {
         CapabilityApi, CapabilityDescriptorDto, CapabilityDispatchResult, ConnectedApis,
         ConversationApi, CoreEndpoints, CreateLocationRequest, CreateRichDocRequest,
         CreateStickerRequest, EditRichDocRequest, EndpointUpdate, IMClient, IMClientBuilder,
-        LoginDbKind, MediaApi, MessageApi, MessageBuildApi, NetworkChangeEvent,
+        LoginDbKind, MediaApi, MessageApi, MessageBuildApi, NetworkChangeEvent, RouteCredential,
         RuntimeHealthSnapshot, SdkAppConfig, SdkConfig, SdkConfigBuilder, SdkConfigOverlay,
-        SdkResourceProfile, SdkRuntimeResources, ServerClockEstimate, TlsConfig,
+        SdkResourceProfile, SdkRuntimeResources, ServerClockEstimate, ServiceRoute, TlsConfig,
     };
     pub use crate::application::commands::{
         SyncRunContext, SyncScope, SyncTrigger, SyncVisibility,
@@ -400,8 +400,9 @@ pub mod prelude {
     };
     pub use crate::infrastructure::transport::{
         HttpApiResponse, HttpClient, HttpCredentialLease, HttpCredentialOwner,
-        HttpCredentialSource, HttpCredentials, HttpRequestContext, unwrap_api_response,
-        unwrap_optional_api_response, unwrap_void_api_response,
+        HttpCredentialSource, HttpCredentials, HttpInterceptor, HttpRequestContext,
+        HttpRequestParts, HttpResponseParts, RouteTokenProvider, ServiceHttp, ServiceRequest,
+        ServiceTarget, unwrap_api_response, unwrap_optional_api_response, unwrap_void_api_response,
     };
     #[cfg(all(test, feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
     pub use crate::infrastructure::util::open_sqlite_store_for_user_with_secure_key_store;
