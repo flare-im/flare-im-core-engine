@@ -1300,13 +1300,11 @@ mod tests {
             InboundDelivery, NotificationHandlerRegistry, NotificationInboundPipeline,
         };
         use crate::application::commands::{EventDeduper, MessageDeduper, SyncApplyUseCase};
+        use crate::domain::sync::{SyncPage, SyncPageEntry, SyncPageItem};
         use crate::infrastructure::persistence::{
             SqliteConversationRepo, SqliteMessageRepo, in_memory_im_provider, sqlite_init_schema,
         };
-        use flare_proto::common::{
-            Message, MessageContent, SingleConversationSyncRes, SyncSliceItem, TextContent,
-            message_content::Content, sync_slice_item::Payload,
-        };
+        use flare_proto::common::{Message, MessageContent, TextContent, message_content::Content};
         let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
         sqlite_init_schema(&pool).await.unwrap();
         let mut stores = in_memory_im_provider();
@@ -1325,12 +1323,12 @@ mod tests {
                 ),
             )
         };
-        let response = SingleConversationSyncRes {
+        let response = SyncPage {
             conversation_id: "conv-1".into(),
             max_conversation_seq: 1,
-            items: vec![SyncSliceItem {
+            entries: vec![SyncPageEntry {
                 conversation_seq: 1,
-                payload: Some(Payload::Message(Message {
+                item: SyncPageItem::Message(Message {
                     server_id: "server-1".into(),
                     client_msg_id: "client-1".into(),
                     conversation_id: "conv-1".into(),
@@ -1349,8 +1347,7 @@ mod tests {
                         })),
                     }),
                     ..Default::default()
-                })),
-                ..Default::default()
+                }),
             }],
             ..Default::default()
         };

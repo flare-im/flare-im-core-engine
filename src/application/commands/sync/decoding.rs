@@ -1,12 +1,11 @@
-use flare_proto::common::{
-    SingleConversationSyncRes, event::Payload as DomainEventPayload,
-    sync_slice_item::Payload as SyncSliceItemPayload,
-};
+use flare_proto::common::event::Payload as DomainEventPayload;
+
+use crate::domain::sync::{SyncPage, SyncPageItem};
 
 use super::models::DecodedSingleConversationItems;
 
 pub(crate) fn decode_single_conversation_items(
-    response: &SingleConversationSyncRes,
+    response: &SyncPage,
     known_seq: u64,
 ) -> DecodedSingleConversationItems {
     let mut events = Vec::new();
@@ -16,9 +15,9 @@ pub(crate) fn decode_single_conversation_items(
     let mut absent_item_seqs = Vec::new();
     let mut has_decoded_items = false;
 
-    for item in &response.items {
-        match &item.payload {
-            Some(SyncSliceItemPayload::Skip(_)) | Some(SyncSliceItemPayload::Tombstone(_)) => {
+    for item in &response.entries {
+        match &item.item {
+            SyncPageItem::Absent => {
                 if item.conversation_seq > known_seq {
                     covered_item_seqs.push(item.conversation_seq);
                     // 服务端已证明这个 seq 上没有消息行，本地永远不会有对应记录。
@@ -26,7 +25,7 @@ pub(crate) fn decode_single_conversation_items(
                     has_decoded_items = true;
                 }
             }
-            Some(SyncSliceItemPayload::Event(event)) => {
+            SyncPageItem::Event(event) => {
                 if !is_valid_sync_event(event) {
                     continue;
                 }
@@ -42,7 +41,7 @@ pub(crate) fn decode_single_conversation_items(
                     event_item_seqs.push(if item_seq > known_seq { item_seq } else { 0 });
                 }
             }
-            Some(SyncSliceItemPayload::Message(message)) => {
+            SyncPageItem::Message(message) => {
                 if !is_valid_sync_message(message) {
                     continue;
                 }
@@ -53,7 +52,7 @@ pub(crate) fn decode_single_conversation_items(
                     messages.push(crate::domain::IMMessage::new(message.clone()));
                 }
             }
-            None => {
+            SyncPageItem::Missing => {
                 tracing::warn!(
                     seq = item.conversation_seq,
                     "同步切片 item 缺少 payload，已拒绝猜测式解码"
@@ -89,21 +88,16 @@ fn is_valid_sync_message(message: &flare_proto::common::Message) -> bool {
 #[cfg(test)]
 mod tests {
     use super::decode_single_conversation_items;
-    use flare_proto::common::{
-        SingleConversationSyncRes, SyncSkipItem, SyncSliceItem, sync_slice_item,
-    };
+    use crate::domain::sync::{SyncPage, SyncPageEntry, SyncPageItem};
 
     #[test]
     fn typed_skip_item_advances_seq_without_message() {
         let decoded = decode_single_conversation_items(
-            &SingleConversationSyncRes {
+            &SyncPage {
                 conversation_id: "conv-1".to_string(),
-                items: vec![SyncSliceItem {
+                entries: vec![SyncPageEntry {
                     conversation_seq: 42,
-                    created_at: 0,
-                    payload: Some(sync_slice_item::Payload::Skip(SyncSkipItem {
-                        reason: "visibility_filtered".to_string(),
-                    })),
+                    item: SyncPageItem::Absent,
                 }],
                 max_conversation_seq: 42,
                 ..Default::default()
@@ -120,12 +114,11 @@ mod tests {
     #[test]
     fn unspecified_item_is_not_guessed_from_payload() {
         let decoded = decode_single_conversation_items(
-            &SingleConversationSyncRes {
+            &SyncPage {
                 conversation_id: "conv-1".to_string(),
-                items: vec![SyncSliceItem {
+                entries: vec![SyncPageEntry {
                     conversation_seq: 43,
-                    created_at: 0,
-                    payload: None,
+                    item: SyncPageItem::Missing,
                 }],
                 max_conversation_seq: 43,
                 ..Default::default()

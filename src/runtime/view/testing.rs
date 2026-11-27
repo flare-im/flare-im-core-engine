@@ -232,7 +232,11 @@ impl SessionSyncRunner for ScriptedServer {
                     self.stores.messages.save_batch(&rows).await?;
                 }
                 self.sync_apply
-                    .record_backfill_coverage(&conversation_id, before_seq, &page)
+                    .record_backfill_coverage(
+                        &conversation_id,
+                        before_seq,
+                        &crate::domain::sync::SyncPage::from(&page),
+                    )
                     .await;
                 Ok(page.has_more)
             }

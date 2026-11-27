@@ -1,8 +1,10 @@
 pub mod model;
 mod models;
+mod page;
 mod policy;
 
 pub use models::{ConversationCursorSelection, CriticalEventQueryPlan, DeleteVisibilityDecision};
+pub use page::{ConversationsPage, SnapshotRow, SyncPage, SyncPageEntry, SyncPageItem};
 pub use policy::SyncPolicy;
 
 pub const DEFAULT_SYNC_LIMIT: i32 = 100;

@@ -23,6 +23,7 @@ use crate::application::commands::{
 use crate::application::commands::{SessionSyncRunner, SyncRunContext, watermark_provably_clean};
 use crate::application::commands::{SyncApplyUseCase, local_message_sync_start_seq};
 use crate::domain::ReliableSendQueuePort;
+use crate::domain::sync::{ConversationsPage, SnapshotRow, SyncPage};
 use crate::domain::util::now_millis;
 use crate::domain::{
     CONVERSATION_CURSOR_KEY, CRITICAL_EVENT_CURSOR_KEY, DEFAULT_SYNC_LIMIT, ReadPosition,
@@ -486,7 +487,7 @@ impl SyncProtocolAdapter {
             }
             let last_seq = self
                 .sync_apply_use_case
-                .apply_snapshot_row(&user_id, row)
+                .apply_snapshot_row(&user_id, SnapshotRow::from(row))
                 .await?;
             if last_seq > 0 && !user_id.is_empty() {
                 self.establish_snapshot_cursors(&user_id, conversation_id, last_seq)
@@ -855,7 +856,7 @@ impl SyncProtocolAdapter {
                 conversation_id,
                 &user_id,
                 decode_after_seq,
-                sc,
+                &SyncPage::from(sc),
                 if run.reason == crate::application::commands::SyncReason::Startup {
                     InboundDelivery::HistoryReplay
                 } else {
@@ -1402,7 +1403,7 @@ impl SyncProtocolAdapter {
 
             let applied = self
                 .sync_apply_use_case
-                .apply_conversations(user_id, &resp)
+                .apply_conversations(user_id, &ConversationsPage::from(&resp))
                 .await?;
             total_synced += resp.conversations.len();
             let server_cursor_ms = snapshot_cursor_watermark_ms(&resp.next_cursor);
@@ -1634,7 +1635,7 @@ impl SyncProtocolAdapter {
                 hints: None,
             };
             self.sync_apply_use_case
-                .apply_conversations(user_id, &synthesized)
+                .apply_conversations(user_id, &ConversationsPage::from(&synthesized))
                 .await?;
         }
         let mut watermark_ms: u64 = 0;
@@ -1649,7 +1650,7 @@ impl SyncProtocolAdapter {
             let conversation_id = row.conversation_id.clone();
             let last_seq = self
                 .sync_apply_use_case
-                .apply_snapshot_row(user_id, row)
+                .apply_snapshot_row(user_id, SnapshotRow::from(row))
                 .await?;
             if last_seq > 0 {
                 cursor_entries.push((conversation_id.clone(), last_seq));
@@ -2053,6 +2054,7 @@ impl SyncProtocolAdapter {
             return Ok(false);
         };
         let has_more = sc.has_more;
+        let page = SyncPage::from(&sc);
         let user_id = self.current_user_id().await;
         let applied = self
             .sync_apply_use_case
@@ -2060,7 +2062,7 @@ impl SyncProtocolAdapter {
                 conversation_id,
                 &user_id,
                 0,
-                &sc,
+                &page,
                 InboundDelivery::HistoryReplay,
             )
             .await?;
@@ -2069,7 +2071,7 @@ impl SyncProtocolAdapter {
         }
         // 落库之后才写它证明的区间：还有更早则 [页内最小 seq, before - 1]，否则 [1, before - 1]。
         self.sync_apply_use_case
-            .record_backfill_coverage(conversation_id, before_seq, &sc)
+            .record_backfill_coverage(conversation_id, before_seq, &page)
             .await;
         self.transition_sync(&run, SyncTransition::SyncDone);
         Ok(has_more)

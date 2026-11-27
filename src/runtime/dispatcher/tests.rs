@@ -985,7 +985,7 @@ async fn realtime_and_sync_message_replay_share_message_deduper() {
             "conv-1",
             "u1",
             0,
-            &flare_proto::common::SingleConversationSyncRes {
+            &crate::domain::sync::SyncPage::from(&flare_proto::common::SingleConversationSyncRes {
                 conversation_id: "conv-1".to_string(),
                 items: vec![flare_proto::common::SyncSliceItem {
                     conversation_seq: 10,
@@ -999,7 +999,7 @@ async fn realtime_and_sync_message_replay_share_message_deduper() {
                 has_more: false,
                 hints: None,
                 stale: None,
-            },
+            }),
             crate::application::commands::notification::InboundDelivery::CatchUp,
         )
         .await
@@ -1097,7 +1097,7 @@ async fn sync_page_cursor_stops_before_failed_event_seq() {
             "conv-1",
             "u1",
             0,
-            &flare_proto::common::SingleConversationSyncRes {
+            &crate::domain::sync::SyncPage::from(&flare_proto::common::SingleConversationSyncRes {
                 conversation_id: "conv-1".to_string(),
                 items: vec![
                     item(
@@ -1118,7 +1118,7 @@ async fn sync_page_cursor_stops_before_failed_event_seq() {
                 has_more: false,
                 hints: None,
                 stale: None,
-            },
+            }),
             crate::application::commands::notification::InboundDelivery::CatchUp,
         )
         .await
@@ -1481,7 +1481,10 @@ async fn snapshot_row_apply_persists_messages_and_returns_cutover_seq() {
         summary: None,
     };
 
-    let cutover_seq = sync_apply.apply_snapshot_row("u1", row).await.unwrap();
+    let cutover_seq = sync_apply
+        .apply_snapshot_row("u1", row.into())
+        .await
+        .unwrap();
 
     assert_eq!(cutover_seq, 9, "cutover seq must be the snapshot watermark");
     let persisted = message_store.get("snap-msg-9").await.unwrap();
@@ -3019,7 +3022,7 @@ async fn snapshot_projection_failure_does_not_return_a_cutover_watermark() {
         .execute(&pool).await.unwrap();
     assert!(
         sync_apply
-            .apply_snapshot_row("u1", row.clone())
+            .apply_snapshot_row("u1", row.clone().into())
             .await
             .is_err()
     );
@@ -3044,7 +3047,13 @@ async fn snapshot_projection_failure_does_not_return_a_cutover_watermark() {
         .execute(&pool)
         .await
         .unwrap();
-    assert_eq!(sync_apply.apply_snapshot_row("u1", row).await.unwrap(), 10);
+    assert_eq!(
+        sync_apply
+            .apply_snapshot_row("u1", row.into())
+            .await
+            .unwrap(),
+        10
+    );
     let conversation = stores
         .conversations
         .get("snapshot-retry")

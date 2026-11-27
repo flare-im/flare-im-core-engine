@@ -3,3 +3,4 @@
 
 mod conversation;
 pub(crate) mod notification;
+mod sync;

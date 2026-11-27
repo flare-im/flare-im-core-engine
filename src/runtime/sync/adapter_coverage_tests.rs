@@ -245,12 +245,12 @@ async fn a_snapshot_row_proves_between_its_oldest_and_newest_message() {
         .sync_apply_use_case
         .apply_snapshot_row(
             USER,
-            SnapshotConversationRow {
+            crate::domain::sync::SnapshotRow::from(SnapshotConversationRow {
                 conversation_id: CONVERSATION.into(),
                 messages: (970..=1000).map(message).collect(),
                 last_conversation_seq: 1005,
                 ..Default::default()
-            },
+            }),
         )
         .await
         .unwrap();
@@ -266,13 +266,13 @@ async fn a_backfill_page_proves_down_to_its_oldest_row_or_to_one() {
         .record_backfill_coverage(
             CONVERSATION,
             980,
-            &page((940..=979).map(message_item).collect(), 0, true),
+            &(&page((940..=979).map(message_item).collect(), 0, true)).into(),
         )
         .await;
     assert_eq!(ranges(&stores).await, vec![(940, 979)]);
 
     use_case
-        .record_backfill_coverage(CONVERSATION, 900, &page(Vec::new(), 0, true))
+        .record_backfill_coverage(CONVERSATION, 900, &(&page(Vec::new(), 0, true)).into())
         .await;
     assert_eq!(
         ranges(&stores).await,
@@ -284,7 +284,7 @@ async fn a_backfill_page_proves_down_to_its_oldest_row_or_to_one() {
         .record_backfill_coverage(
             CONVERSATION,
             940,
-            &page((3..=939).map(message_item).collect(), 0, false),
+            &(&page((3..=939).map(message_item).collect(), 0, false)).into(),
         )
         .await;
     assert_eq!(
@@ -294,7 +294,7 @@ async fn a_backfill_page_proves_down_to_its_oldest_row_or_to_one() {
     );
 
     use_case
-        .record_backfill_coverage("c2", 5000, &page(Vec::new(), 0, false))
+        .record_backfill_coverage("c2", 5000, &(&page(Vec::new(), 0, false)).into())
         .await;
     assert_eq!(
         stores

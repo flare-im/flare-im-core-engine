@@ -14,6 +14,7 @@ use models::{AppliedConversationIncremental, AppliedSingleConversationPage, Repl
 use crate::application::commands::notification::{InboundDelivery, NotificationInboundPipeline};
 use crate::domain::IMMessage;
 use crate::domain::ReliableSendQueuePort;
+use crate::domain::sync::{ConversationsPage, SnapshotRow, SyncPage};
 use crate::domain::timeline::{contiguous_page_range, cursor_advance_range, snapshot_rows_range};
 use crate::domain::{
     ConversationIdRewrite, ConversationIdentityService, SeqRange, SyncCursorVo,
@@ -22,7 +23,6 @@ use crate::domain::{
 use crate::error::Result;
 use crate::events::{ConversationEvent, EventBus, SdkEvent};
 use crate::infrastructure::persistence::StoreProvider;
-use flare_proto::common::{ConversationsSyncRes, SingleConversationSyncRes};
 
 pub struct SyncApplyUseCase {
     stores: StoreProvider,
@@ -93,7 +93,7 @@ impl SyncApplyUseCase {
         conversation_id: &str,
         user_id: &str,
         known_seq: u64,
-        response: &SingleConversationSyncRes,
+        response: &SyncPage,
         delivery: InboundDelivery,
     ) -> Result<AppliedSingleConversationPage> {
         let decoded = decode_single_conversation_items(response, known_seq);
@@ -134,7 +134,7 @@ impl SyncApplyUseCase {
                 known_seq,
                 safe_max_seq,
                 remote_max_seq = response.max_conversation_seq,
-                item_count = response.items.len(),
+                item_count = response.entries.len(),
                 "消息同步响应存在非连续 seq，游标只推进到已落库连续位点"
             );
         }
@@ -155,11 +155,7 @@ impl SyncApplyUseCase {
     /// I2 gap-too-large 快照切换：应用一行会话快照（最新页消息 + 服务端权威已读/未读），
     /// 返回快照水位 `last_conversation_seq` 供调用方在**落库成功后**推进游标（守 I1 顺序契约）。
     /// 更旧历史不在此拉取——由既有 backfill 按需补。
-    pub async fn apply_snapshot_row(
-        &self,
-        user_id: &str,
-        row: flare_proto::common::SnapshotConversationRow,
-    ) -> Result<u64> {
+    pub async fn apply_snapshot_row(&self, user_id: &str, row: SnapshotRow) -> Result<u64> {
         // 快照行是会话最新的若干条消息，证明它们之间没有别的消息（不延到水位）。
         let proven =
             snapshot_rows_range(row.messages.iter().map(|message| message.conversation_seq));
@@ -172,7 +168,7 @@ impl SyncApplyUseCase {
             user_id,
             &row.conversation_id,
             row.last_read_seq,
-            Some((row.last_conversation_seq, row.unread_count.max(0) as u32)),
+            Some((row.last_conversation_seq, row.unread_count)),
         )
         .await?;
         self.record_coverage(&row.conversation_id, proven).await;
@@ -272,19 +268,18 @@ impl SyncApplyUseCase {
     pub async fn apply_conversations(
         &self,
         user_id: &str,
-        response: &ConversationsSyncRes,
+        response: &ConversationsPage,
     ) -> Result<AppliedConversationIncremental> {
         let mut conversation_ids = Vec::new();
         let mut message_sync_conversation_ids = Vec::new();
         let mut conversations = Vec::new();
 
-        for summary in response
+        for mut conversation in response
             .conversations
             .iter()
-            .filter(|summary| !is_hidden_internal_conversation(&summary.conversation_id))
+            .filter(|conversation| !is_hidden_internal_conversation(&conversation.conversation_id))
             .cloned()
         {
-            let mut conversation = crate::domain::Conversation::from(summary);
             if let Some(rewrite) =
                 ConversationIdentityService::canonicalize_single_chat_conversation(
                     &mut conversation,
@@ -683,7 +678,7 @@ impl SyncApplyUseCase {
         &self,
         conversation_id: &str,
         before_seq: u64,
-        page: &SingleConversationSyncRes,
+        page: &SyncPage,
     ) {
         coverage::record_backfill_page(
             self.stores.timeline_coverage.as_ref(),
