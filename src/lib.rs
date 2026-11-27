@@ -81,6 +81,7 @@ pub mod model {
     }
     pub mod message {
         pub use crate::domain::message::model::*;
+        pub use flare_proto::common::{SendAckDurability, send_ack};
     }
     pub mod sync {
         pub use crate::domain::sync::model::*;
