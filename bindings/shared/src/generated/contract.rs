@@ -1427,6 +1427,15 @@ pub const API_OPERATIONS: &[ApiOperation] = &[
         dev_only: false,
     },
     ApiOperation {
+        id: "media.save_plan",
+        module: "media",
+        core: Some("MediaApi::save_plan"),
+        c_symbol: Some("flare_media_dispatch_json"),
+        c_dispatch_op: Some("save_plan"),
+        tauri: Some("sdk_media_dispatch_json"),
+        dev_only: false,
+    },
+    ApiOperation {
         id: "media.saved_key",
         module: "media",
         core: Some("MediaApi::saved_key"),

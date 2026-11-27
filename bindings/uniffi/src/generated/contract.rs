@@ -161,6 +161,7 @@ pub const UNIFFI_CANONICAL_OPERATIONS: &[&str] = &[
     "media.user_download_get_saved_path",
     "media.user_download_delete_record",
     "media.save_message_media",
+    "media.save_plan",
     "media.saved_key",
     "media.cancel_user_file_download",
     "media.download_file_to_downloads",

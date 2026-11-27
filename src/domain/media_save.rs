@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::domain::content::Elem;
 use crate::domain::content::message_elem::ImageInfoElem;
 
-/// `media.save_message_media` 请求。
+/// `media.save_message_media` 与 `media.save_plan` 的请求。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveMessageMediaRequest {
@@ -56,22 +56,38 @@ pub struct MediaSavedKeyResponse {
     pub download_key: Option<String>,
 }
 
-/// 一次保存向 `media.download_to_user_directory` 要什么。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MediaSaveTarget {
-    pub file_id: Option<String>,
-    pub source_url: Option<String>,
-    pub file_name: String,
+/// 一项要存的媒体是什么。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum MediaSaveKind {
+    Image,
+    Video,
+    Audio,
+    File,
 }
 
-impl MediaSaveTarget {
-    /// 存储 id，没有就用地址。
-    pub fn download_key(&self) -> String {
-        self.file_id
-            .clone()
-            .or_else(|| self.source_url.clone())
-            .unwrap_or_default()
-    }
+/// 「保存到本机」的一项：原生端交给 `media.download_to_user_directory`，浏览器按
+/// `sourceUrl`（或用 `fileId` 换来的地址）下载。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaSavePlanItem {
+    /// 存储 id；有它时不看地址。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<String>,
+    /// 没有存储 id 时通过校验的 http(s) 地址。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_url: Option<String>,
+    pub file_name: String,
+    /// 记下这次保存用的键：存储 id，没有就是地址。
+    pub download_key: String,
+    pub kind: MediaSaveKind,
+}
+
+/// `media.save_plan` 应答：按消息里的顺序；没有可存的内容时为空。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaSavePlanResponse {
+    pub items: Vec<MediaSavePlanItem>,
 }
 
 /// 消息内容 `content` 里要存的媒体：多图按 `image_index` 取一张或全部，其余消息最多一条。
@@ -80,7 +96,7 @@ pub fn media_save_targets(
     content: Option<&Elem>,
     image_index: Option<u32>,
     stamp: &str,
-) -> Vec<MediaSaveTarget> {
+) -> Vec<MediaSavePlanItem> {
     let image_name = format!("IMG_{stamp}");
     match content {
         Some(Elem::ImageGroup(group)) => group
@@ -88,12 +104,12 @@ pub fn media_save_targets(
             .iter()
             .enumerate()
             .filter(|(index, _)| image_index.is_none_or(|wanted| wanted as usize == *index))
-            .filter_map(|(_, info)| image_target(info, &image_name))
+            .filter_map(|(_, info)| image_target(info, &image_name, MediaSaveKind::Image))
             .collect(),
         Some(Elem::Image(image)) => image
             .source
             .as_ref()
-            .and_then(|info| image_target(info, &image_name))
+            .and_then(|info| image_target(info, &image_name, MediaSaveKind::Image))
             .into_iter()
             .collect(),
         Some(Elem::Video(video)) => {
@@ -105,6 +121,7 @@ pub fn media_save_targets(
                 ],
                 source.map_or("", |s| s.url.as_str()),
                 format!("VID_{stamp}"),
+                MediaSaveKind::Video,
             )
             .into_iter()
             .collect()
@@ -118,6 +135,7 @@ pub fn media_save_targets(
                 ],
                 source.map_or("", |s| s.url.as_str()),
                 format!("AUD_{stamp}"),
+                MediaSaveKind::Audio,
             )
             .into_iter()
             .collect()
@@ -126,6 +144,7 @@ pub fn media_save_targets(
             [file.file_id.as_str(), ""],
             &file.url,
             bare_file_name(&file.file_name),
+            MediaSaveKind::File,
         )
         .into_iter()
         .collect(),
@@ -138,33 +157,42 @@ pub fn media_saved_key(content: Option<&Elem>) -> Option<String> {
     match content {
         Some(Elem::Image(_) | Elem::Video(_) | Elem::File(_)) => media_save_targets(content, None, "")
             .first()
-            .map(MediaSaveTarget::download_key)
-            .filter(|key| !key.is_empty()),
+            .map(|item| item.download_key.clone()),
         _ => None,
     }
 }
 
-fn image_target(info: &ImageInfoElem, name: &str) -> Option<MediaSaveTarget> {
+fn image_target(info: &ImageInfoElem, name: &str, kind: MediaSaveKind) -> Option<MediaSavePlanItem> {
     target(
         [info.image_id.as_str(), info.uuid.as_str()],
         &info.url,
         name.to_string(),
+        kind,
     )
 }
 
-fn target(ids: [&str; 2], url: &str, file_name: String) -> Option<MediaSaveTarget> {
+fn target(
+    ids: [&str; 2],
+    url: &str,
+    file_name: String,
+    kind: MediaSaveKind,
+) -> Option<MediaSavePlanItem> {
     if let Some(id) = ids.iter().map(|id| id.trim()).find(|id| !id.is_empty()) {
-        return Some(MediaSaveTarget {
+        return Some(MediaSavePlanItem {
             file_id: Some(id.to_string()),
             source_url: None,
             file_name,
+            download_key: id.to_string(),
+            kind,
         });
     }
     let url = url.trim();
-    is_web_address(url).then(|| MediaSaveTarget {
+    is_web_address(url).then(|| MediaSavePlanItem {
         file_id: None,
         source_url: Some(url.to_string()),
         file_name,
+        download_key: url.to_string(),
+        kind,
     })
 }
 

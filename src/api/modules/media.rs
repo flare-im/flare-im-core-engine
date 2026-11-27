@@ -472,36 +472,52 @@ impl MediaApi {
             .await
     }
 
-    /// `media.save_message_media`: saves the media of one message to the download location
-    /// ([`crate::domain::media_save_targets`] picks the files and names), each picture of an album
-    /// or the one `image_index` names. Fails when the message is not on this device or carries
-    /// nothing to save; a failed file stops the rest.
+    /// `media.save_plan`: what saving this message's media takes — each picture of an album (or
+    /// the one `image_index` names), else its one body — as [`crate::domain::media_save_targets`]
+    /// picks them. Pure rules over the stored row, so the browser asks for it too and downloads
+    /// itself. Empty when the message carries nothing to save.
+    pub async fn save_plan(
+        &self,
+        request: crate::domain::SaveMessageMediaRequest,
+    ) -> Result<crate::domain::MediaSavePlanResponse> {
+        let message = self.local_message(&request.message_id).await?;
+        let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
+        Ok(crate::domain::MediaSavePlanResponse {
+            items: crate::domain::media_save_targets(
+                message.content.as_ref(),
+                request.image_index,
+                &stamp,
+            ),
+        })
+    }
+
+    /// `media.save_message_media`: saves every item of [`Self::save_plan`] to the download
+    /// location. Fails when the message is not on this device or carries nothing to save; a failed
+    /// file stops the rest.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn save_message_media(
         &self,
         request: crate::domain::SaveMessageMediaRequest,
     ) -> Result<crate::domain::SaveMessageMediaResponse> {
-        let message = self.local_message(&request.message_id).await?;
-        let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
-        let targets =
-            crate::domain::media_save_targets(message.content.as_ref(), request.image_index, &stamp);
-        if targets.is_empty() {
+        let conversation = self.local_message(&request.message_id).await?;
+        let plan = self.save_plan(request).await?;
+        if plan.items.is_empty() {
             return Err(crate::error::CoreSdkError::localized(
                 crate::error::ErrorCode::InvalidParameter,
                 "sdk.media.save.nothing_to_save",
             ));
         }
-        let mut saved = Vec::with_capacity(targets.len());
-        for target in targets {
+        let mut saved = Vec::with_capacity(plan.items.len());
+        for item in plan.items {
             let result = self
                 .download_to_user_directory(UserFileDownloadRequest {
-                    download_key: target.download_key(),
-                    display_file_name: target.file_name,
+                    download_key: item.download_key,
+                    display_file_name: item.file_name,
                     source_path: None,
-                    source_http_url: target.source_url,
-                    remote_file_id: target.file_id,
-                    message_conversation_id: Some(message.conversation_id.clone()),
-                    message_seq: i64::try_from(message.conversation_seq).ok(),
+                    source_http_url: item.source_url,
+                    remote_file_id: item.file_id,
+                    message_conversation_id: Some(conversation.conversation_id.clone()),
+                    message_seq: i64::try_from(conversation.conversation_seq).ok(),
                     expires_in: 3600,
                     on_progress: None,
                 })
@@ -521,7 +537,6 @@ impl MediaApi {
     /// `media.saved_key`: the download key the timeline checks this message's saved copy by
     /// (`media.user_download_get_saved_path`); none for an album, a voice message or a message
     /// without media.
-    #[cfg(not(target_arch = "wasm32"))]
     pub async fn saved_key(
         &self,
         request: crate::domain::MediaSavedKeyRequest,
@@ -532,7 +547,6 @@ impl MediaApi {
         })
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     async fn local_message(&self, message_id: &str) -> Result<crate::domain::IMMessage> {
         let messages = self.messages.as_ref().ok_or_else(|| {
             crate::error::CoreSdkError::localized(

@@ -132,6 +132,7 @@ pub const C_DISPATCH_OPS: &[(&str, &str)] = &[
     ("media.resolve_access", "resolve_access"),
     ("media.resolve_attachment", "resolve_attachment"),
     ("media.save_message_media", "save_message_media"),
+    ("media.save_plan", "save_plan"),
     ("media.saved_key", "saved_key"),
     ("media.set_cache_max_bytes", "set_cache_max_bytes"),
     ("media.set_cache_root", "set_cache_root"),

@@ -991,6 +991,12 @@
           "tauri": "sdk_media_dispatch_json"
         },
         {
+          "id": "media.save_plan",
+          "core": "MediaApi::save_plan",
+          "c": "flare_media_dispatch_json:save_plan",
+          "tauri": "sdk_media_dispatch_json"
+        },
+        {
           "id": "media.saved_key",
           "core": "MediaApi::saved_key",
           "c": "flare_media_dispatch_json:saved_key",

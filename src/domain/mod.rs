@@ -48,8 +48,9 @@ pub use media_cache::{
     UserFileDownloadResultVo,
 };
 pub use media_save::{
-    MediaSaveTarget, MediaSavedKeyRequest, MediaSavedKeyResponse, SaveMessageMediaRequest,
-    SaveMessageMediaResponse, SavedMediaFile, media_save_targets, media_saved_key,
+    MediaSaveKind, MediaSavePlanItem, MediaSavePlanResponse, MediaSavedKeyRequest,
+    MediaSavedKeyResponse, SaveMessageMediaRequest, SaveMessageMediaResponse, SavedMediaFile,
+    media_save_targets, media_saved_key,
 };
 pub use media_progressive::{MediaProgressiveEvent, MediaProgressiveStage, MediaProgressiveState};
 pub use message::*;

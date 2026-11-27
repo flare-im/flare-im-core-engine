@@ -1707,8 +1707,18 @@
               "deserialize:flare_im_core_engine::model::MediaSavedKeyRequest"
             ]
           ],
-          "result": "json",
-          "cfg": "not(target_arch = \"wasm32\")"
+          "result": "json"
+        },
+        {
+          "op": "save_plan",
+          "method": "save_plan",
+          "args": [
+            [
+              "@value",
+              "deserialize:flare_im_core_engine::model::SaveMessageMediaRequest"
+            ]
+          ],
+          "result": "json"
         }
       ]
     },
