@@ -67,7 +67,8 @@ use crate::application::commands::capability_host::{
     CapabilityConsentPrompt, CapabilityHostAnswer, CapturedFile, ConfirmationDriver,
     ConfirmationExchange, ConfirmationStep, ConsentDecision, DocumentCapturePrompt, FilePickPrompt,
     LocationFix, LocationPrompt, PaymentConfirmationError, PaymentConfirmationPrompt,
-    PaymentSettled, PluginCapabilityHost, is_rejection,
+    PaymentSettled, PluginCapabilityHost, is_rejection, jpeg_is_stripped, truncate_location,
+    valid_plugin_qr_text,
 };
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::runtime::plugin_host::{EventCapabilityHost, HeldPaymentKey, PageContinuationOrigin};
@@ -80,26 +81,6 @@ const MAX_PAYMENT_PROOF_BYTES: usize = 4096;
 /// again in the same panel, until the provider's refusal of the last one ends
 /// it (a provider locks its own credential sooner).
 const MAX_PAYMENT_ATTEMPTS: u32 = 5;
-
-/// Link QR codes go through the app's trusted scan router. This bridge returns
-/// a bounded text code, without making the host navigate or exposing a URL token.
-fn valid_plugin_qr_text(text: &str) -> bool {
-    let value = text.trim();
-    !value.is_empty()
-        && value.len() <= 2048
-        && !text.chars().any(char::is_control)
-        && !value.starts_with("//")
-        && !value.split_once(':').is_some_and(|(scheme, _)| {
-            scheme
-                .as_bytes()
-                .first()
-                .is_some_and(u8::is_ascii_alphabetic)
-                && scheme
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"+.-".contains(&b))
-        })
-}
-
 
 // ---------- Dispatch ----------
 
@@ -170,65 +151,6 @@ fn valid_id(value: &str) -> bool {
         && value
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"_.:-".contains(&b))
-}
-
-/// A location fix truncated to `precision` ([`UiLocationValue::truncate`]):
-/// a coarse fix to two decimals (about a kilometre) and an accuracy of at
-/// least 1 000 m, a fine one to five decimals (about a metre). `None` for a
-/// fix that is not one.
-pub(crate) fn truncate_location(
-    fix: &LocationFix,
-    precision: UiLocationPrecision,
-) -> Option<Value> {
-    UiLocationValue::truncate(fix.latitude, fix.longitude, fix.accuracy_m, precision)
-        .map(|value| json!(value))
-}
-
-/// Whether a JPEG carries nothing but image data before its scan: the JFIF
-/// header (APP0 `JFIF\0`), an ICC profile (APP2 `ICC_PROFILE\0`), the Adobe
-/// colour transform (APP14 `Adobe`), tables and the frame header, with 0xFF
-/// fill bytes allowed before a marker. Any other segment (Exif or XMP in APP1,
-/// MPF, IPTC, comments, ...), a truncated header or no scan at all is not a
-/// stripped JPEG. A document photo must reach the plugin stripped; the kits
-/// re-encode it and check it with the same rule (`flareJpegIsStripped`).
-pub(crate) fn jpeg_is_stripped(bytes: &[u8]) -> bool {
-    if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
-        return false;
-    }
-    let mut at = 2;
-    loop {
-        if bytes.get(at) != Some(&0xFF) {
-            return false;
-        }
-        while bytes.get(at + 1) == Some(&0xFF) {
-            at += 1;
-        }
-        let Some(&marker) = bytes.get(at + 1) else {
-            return false;
-        };
-        if marker == 0xDA {
-            return true;
-        }
-        let Some(head) = bytes.get(at + 2..at + 4) else {
-            return false;
-        };
-        let length = usize::from(head[0]) << 8 | usize::from(head[1]);
-        let Some(body) = bytes.get(at + 4..at + 2 + length).filter(|_| length >= 2) else {
-            return false;
-        };
-        let allowed = match marker {
-            0xE0 => body.starts_with(b"JFIF\0"),
-            0xE2 => body.starts_with(b"ICC_PROFILE\0"),
-            0xEE => body.starts_with(b"Adobe"),
-            0xDB | 0xC4 | 0xCC | 0xDD => true,
-            0xC0..=0xCF => !matches!(marker, 0xC4 | 0xC8 | 0xCC),
-            _ => false,
-        };
-        if !allowed {
-            return false;
-        }
-        at += 2 + length;
-    }
 }
 
 impl CapabilityApi {

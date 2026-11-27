@@ -80,81 +80,6 @@ pub(crate) use tenant_notices::TenantNotices;
 #[path = "capability_viewer.rs"]
 mod viewer;
 
-/// The last catalog read, kept only so presentations that were already
-/// waiting for a read can share it.
-struct CatalogRead {
-    user: String,
-    /// [`CatalogFlight::reads`] when it completed.
-    read: u64,
-    generation: u64,
-    catalog: flare_im_plugin_protocol::ui::UiCatalog,
-}
-/// Catalog reads for presentation are coalesced, never cached: a
-/// presentation reuses a read only when that read completed after the
-/// presentation started waiting (a screen of cards shares one read), so no
-/// positive grant is kept between calls. An invalidation
-/// ([`CapabilityApi::invalidate_plugin_catalog`], or a plugin answering
-/// disabled, not installed, no permission or unsupported platform) keeps a
-/// read that started before it from being shared.
-#[derive(Default)]
-struct CatalogFlight {
-    reads: std::sync::atomic::AtomicU64,
-    generation: std::sync::atomic::AtomicU64,
-    last: std::sync::Mutex<Option<CatalogRead>>,
-    /// One presentation read at a time; the ones waiting reuse its result.
-    lock: tokio::sync::Mutex<()>,
-}
-impl CatalogFlight {
-    fn generation(&self) -> u64 {
-        self.generation.load(std::sync::atomic::Ordering::SeqCst)
-    }
-    fn reads(&self) -> u64 {
-        self.reads.load(std::sync::atomic::Ordering::SeqCst)
-    }
-    /// The read that completed after `started` (a [`Self::reads`] value) for
-    /// `user`, if no invalidation came since.
-    fn shared_since(
-        &self,
-        user: &str,
-        started: u64,
-    ) -> Option<flare_im_plugin_protocol::ui::UiCatalog> {
-        let last = self
-            .last
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        last.as_ref()
-            .filter(|read| {
-                read.user == user && read.read > started && read.generation == self.generation()
-            })
-            .map(|read| read.catalog.clone())
-    }
-    fn completed(
-        &self,
-        user: String,
-        generation: u64,
-        catalog: flare_im_plugin_protocol::ui::UiCatalog,
-    ) {
-        let read = self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-        *self
-            .last
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(CatalogRead {
-            user,
-            read,
-            generation,
-            catalog,
-        });
-    }
-    fn invalidate(&self) {
-        self.generation
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        *self
-            .last
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-    }
-}
-
 #[derive(Clone)]
 pub struct CapabilityApi {
     pub(super) plugin_commands: Option<Arc<dyn crate::domain::PluginCommandStore>>,
@@ -177,7 +102,7 @@ pub struct CapabilityApi {
     plugin_state_refetch: Option<Arc<crate::application::commands::PluginStateRefetch>>,
     /// Background reads of presented cards' viewer layers (`viewerState`).
     viewer_state: Option<Arc<viewer::ViewerStateDriver>>,
-    catalog_flight: Arc<CatalogFlight>,
+    catalog_flight: Arc<crate::runtime::plugin_host::CatalogFlight>,
     /// The host's plugin UI profile, shared with the client across sessions:
     /// the vocabulary catalogs are read with, the descriptor sent with every
     /// catalog read and the native allowlist of every action.
@@ -229,7 +154,7 @@ impl CapabilityApi {
             bus: None,
             plugin_state_refetch: None,
             viewer_state: None,
-            catalog_flight: Arc::new(CatalogFlight::default()),
+            catalog_flight: Arc::new(crate::runtime::plugin_host::CatalogFlight::default()),
             plugin_host: Arc::default(),
             app_identity: crate::runtime::plugin_host::AppIdentity::default(),
             entry_availability: Arc::default(),
@@ -650,7 +575,7 @@ impl CapabilityApi {
     }
     /// The catalog to present with: a read that completed while this
     /// presentation waited for it (a screen of cards shares one read), else
-    /// one read now. Nothing is kept after the reads ([`CatalogFlight`]).
+    /// one read now. Nothing is kept after the reads ([`crate::runtime::plugin_host::CatalogFlight`]).
     async fn presentation_catalog(&self) -> Result<flare_im_plugin_protocol::ui::UiCatalog> {
         let user = self.session_guard.capture_user().await?.unwrap_or_default();
         let started = self.catalog_flight.reads();
@@ -1270,7 +1195,7 @@ impl CapabilityApi {
         Ok(self.fetch_plugin_ui_catalog().await?.0)
     }
     /// A fresh catalog read; presentations waiting meanwhile share it
-    /// ([`CatalogFlight`]). The request carries the descriptor of the host's
+    /// ([`crate::runtime::plugin_host::CatalogFlight`]). The request carries the descriptor of the host's
     /// profile (`{"descriptor": ...}`, [`Self::plugin_client`]) and the catalog
     /// is read plugin by plugin with the same vocabulary
     /// ([`crate::extension::capability::ui::parse_catalog`]): a contribution
