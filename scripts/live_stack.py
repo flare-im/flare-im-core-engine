@@ -599,11 +599,11 @@ def im_environment(keys):
         "FLARE_IM_CONSUL_ENDPOINT": f"http://127.0.0.1:{CONSUL_PORT}", "FLARE_CORE_SERVICE_ADVERTISE_HOST": "127.0.0.1",
         "FLARE_IM_APPLICATION_SIGNING_ROOT": keys.app_root, "FLARE_IM_VERIFICATION_HMAC_KEY": keys.verification,
         "FLARE_IM_CELL_CTX_PRIVATE_KEY": keys.cell.pem_b64(), "FLARE_IM_GATEWAY_CTX_PRIVATE_KEY": keys.gateway_ctx.pem_b64(),
-        "FLARE_INTERNAL_CTX_PUBLIC_KEYS": keys.ring(), "FLARE_PLATFORM_PUBLIC_KEY": keys.platform.public_pem_b64(),
-        "FLARE_CONNECT_INTROSPECTION_SECRET": keys.introspection, "FLARE_API_KEY_PEPPER": keys.pepper,
-        "FLARE_CONVERSATION_GRPC": f"http://127.0.0.1:{port(41090)}",
-        "FLARE_ORCHESTRATOR_GRPC": f"http://127.0.0.1:{port(41181)}",
-        "FLARE_MESSAGE_INGEST_GRPC": f"http://127.0.0.1:{port(41182)}",
+        "FLARE_IM_INTERNAL_CTX_PUBLIC_KEYS": keys.ring(), "FLARE_IM_PLATFORM_PUBLIC_KEY": keys.platform.public_pem_b64(),
+        "FLARE_CONNECT_INTROSPECTION_SECRET": keys.introspection, "FLARE_IM_API_KEY_PEPPER": keys.pepper,
+        "FLARE_IM_CORE_CONVERSATION_GRPC": f"http://127.0.0.1:{port(41090)}",
+        "FLARE_IM_CORE_ORCHESTRATOR_GRPC": f"http://127.0.0.1:{port(41181)}",
+        "FLARE_IM_CORE_MESSAGE_INGEST_GRPC": f"http://127.0.0.1:{port(41182)}",
         "RUST_LOG": "info,async_nats=warn",
     }
 

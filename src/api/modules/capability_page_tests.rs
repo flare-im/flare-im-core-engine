@@ -729,80 +729,80 @@ async fn checkin_and_task_group_menu_pages_keep_context_through_the_real_transpo
     let open_page = |plugin: &str, navigation: &Value| json!({"pluginId":plugin,"page":navigation["target"]["page"],"platform":"web","conversationId":navigation["conversationId"],"arguments":navigation["payload"]});
     let menu = f
         .api
-        .invoke_plugin_action(open_entry("flare.checkin", "flare.checkin.menu"))
+        .invoke_plugin_action(open_entry("plugin.checkin", "plugin.checkin.menu"))
         .await
         .unwrap();
     assert_eq!(menu["conversationId"], "group-1");
     assert_eq!(menu["payload"], json!({}));
-    f.answer("flare.checkin.plan.list",vec![json!({"items":[{"planId":"p1","title":"Daily","status":"open","kind":"daily"}],"nextCursor":null,"conversationId":"injected"})]);
+    f.answer("plugin.checkin.plan.list",vec![json!({"items":[{"planId":"p1","title":"Daily","status":"open","kind":"daily"}],"nextCursor":null,"conversationId":"injected"})]);
     let plans = f
         .api
-        .plugin_page(open_page("flare.checkin", &menu))
+        .plugin_page(open_page("plugin.checkin", &menu))
         .await
         .unwrap();
     assert_eq!(
-        f.calls_to("flare.checkin.plan.list")[0]["payload"],
+        f.calls_to("plugin.checkin.plan.list")[0]["payload"],
         json!({})
     );
-    let plan_navigation=f.api.invoke_plugin_action(json!({"page":{"pluginId":"flare.checkin","page":"flare.checkin.plans"},"platform":"web","conversationId":plans["conversationId"],"actionId":"open","userGesture":true,"row":{"key":"p1","input":{"planId":"p1"}}})).await.unwrap();
-    f.answer("flare.checkin.plan.get",vec![json!({"plan":{"planId":"p1","title":"Daily","kind":"daily","status":"open"},"occurrence":null,"conversationId":"injected"})]);
+    let plan_navigation=f.api.invoke_plugin_action(json!({"page":{"pluginId":"plugin.checkin","page":"plugin.checkin.plans"},"platform":"web","conversationId":plans["conversationId"],"actionId":"open","userGesture":true,"row":{"key":"p1","input":{"planId":"p1"}}})).await.unwrap();
+    f.answer("plugin.checkin.plan.get",vec![json!({"plan":{"planId":"p1","title":"Daily","kind":"daily","status":"open"},"occurrence":null,"conversationId":"injected"})]);
     let plan = f
         .api
-        .plugin_page(open_page("flare.checkin", &plan_navigation))
+        .plugin_page(open_page("plugin.checkin", &plan_navigation))
         .await
         .unwrap();
     assert_eq!(
-        f.calls_to("flare.checkin.plan.get")[0]["payload"],
+        f.calls_to("plugin.checkin.plan.get")[0]["payload"],
         json!({"planId":"p1"})
     );
-    let actions_navigation=f.api.invoke_plugin_action(json!({"page":{"pluginId":"flare.checkin","page":"flare.checkin.plan.page"},"platform":"web","conversationId":plan["conversationId"],"actionId":"myActions","userGesture":true,"data":plan["data"]})).await.unwrap();
-    f.answer("flare.checkin.my.actions",vec![json!({"items":[{"actionId":"a1","planId":"p1","status":"unavailable"}],"nextCursor":null,"conversationId":"injected"})]);
+    let actions_navigation=f.api.invoke_plugin_action(json!({"page":{"pluginId":"plugin.checkin","page":"plugin.checkin.plan.page"},"platform":"web","conversationId":plan["conversationId"],"actionId":"myActions","userGesture":true,"data":plan["data"]})).await.unwrap();
+    f.answer("plugin.checkin.my.actions",vec![json!({"items":[{"actionId":"a1","planId":"p1","status":"unavailable"}],"nextCursor":null,"conversationId":"injected"})]);
     let actions = f
         .api
-        .plugin_page(open_page("flare.checkin", &actions_navigation))
+        .plugin_page(open_page("plugin.checkin", &actions_navigation))
         .await
         .unwrap();
-    f.api.invoke_plugin_action(json!({"page":{"pluginId":"flare.checkin","page":"flare.checkin.my.actions.page"},"platform":"web","conversationId":actions["conversationId"],"actionId":"resume","userGesture":true,"row":{"key":"a1","input":{"actionId":"a1"}}})).await.unwrap();
+    f.api.invoke_plugin_action(json!({"page":{"pluginId":"plugin.checkin","page":"plugin.checkin.my.actions.page"},"platform":"web","conversationId":actions["conversationId"],"actionId":"resume","userGesture":true,"row":{"key":"a1","input":{"actionId":"a1"}}})).await.unwrap();
     assert_eq!(
-        f.calls_to("flare.checkin.action.resume")[0]["payload"],
+        f.calls_to("plugin.checkin.action.resume")[0]["payload"],
         json!({"actionId":"a1"})
     );
     let task_menu = f
         .api
-        .invoke_plugin_action(open_entry("flare.task", "flare.task.mine.menu"))
+        .invoke_plugin_action(open_entry("plugin.task", "plugin.task.mine.menu"))
         .await
         .unwrap();
-    f.answer("flare.task.mine",vec![json!({"items":[{"taskId":"t1","title":"Follow up","status":"open","doneUserIds":[]}],"nextCursor":null,"conversationId":"injected"})]);
+    f.answer("plugin.task.mine",vec![json!({"items":[{"taskId":"t1","title":"Follow up","status":"open","doneUserIds":[]}],"nextCursor":null,"conversationId":"injected"})]);
     let tasks = f
         .api
-        .plugin_page(open_page("flare.task", &task_menu))
+        .plugin_page(open_page("plugin.task", &task_menu))
         .await
         .unwrap();
-    assert_eq!(f.calls_to("flare.task.mine")[0]["payload"], json!({}));
-    f.api.invoke_plugin_action(json!({"page":{"pluginId":"flare.task","page":"flare.task.mine.page"},"platform":"web","conversationId":tasks["conversationId"],"actionId":"complete","userGesture":true,"row":{"key":"t1","input":{"taskId":"t1"}}})).await.unwrap();
+    assert_eq!(f.calls_to("plugin.task.mine")[0]["payload"], json!({}));
+    f.api.invoke_plugin_action(json!({"page":{"pluginId":"plugin.task","page":"plugin.task.mine.page"},"platform":"web","conversationId":tasks["conversationId"],"actionId":"complete","userGesture":true,"row":{"key":"t1","input":{"taskId":"t1"}}})).await.unwrap();
     assert_eq!(
-        f.calls_to("flare.task.complete")[0]["payload"],
+        f.calls_to("plugin.task.complete")[0]["payload"],
         json!({"taskId":"t1"})
     );
     // A foreign entity cannot cause fallback to another conversation: Core's
     // refusal is surfaced while the route context stays the original group.
     f.fail(
-        "flare.checkin.action.resume",
+        "plugin.checkin.action.resume",
         403,
         "NOT_CONVERSATION_MEMBER",
     );
-    assert!(f.api.invoke_plugin_action(json!({"page":{"pluginId":"flare.checkin","page":"flare.checkin.my.actions.page"},"platform":"web","conversationId":"group-1","actionId":"resume","userGesture":true,"data":{"conversationId":"other-group"},"row":{"key":"foreign","input":{"actionId":"foreign"}}})).await.is_err());
+    assert!(f.api.invoke_plugin_action(json!({"page":{"pluginId":"plugin.checkin","page":"plugin.checkin.my.actions.page"},"platform":"web","conversationId":"group-1","actionId":"resume","userGesture":true,"data":{"conversationId":"other-group"},"row":{"key":"foreign","input":{"actionId":"foreign"}}})).await.is_err());
     assert_eq!(
-        f.calls_to("flare.checkin.action.resume").last().unwrap()["conversationId"],
+        f.calls_to("plugin.checkin.action.resume").last().unwrap()["conversationId"],
         "group-1"
     );
     for operation in [
-        "flare.checkin.plan.list",
-        "flare.checkin.plan.get",
-        "flare.checkin.my.actions",
-        "flare.checkin.action.resume",
-        "flare.task.mine",
-        "flare.task.complete",
+        "plugin.checkin.plan.list",
+        "plugin.checkin.plan.get",
+        "plugin.checkin.my.actions",
+        "plugin.checkin.action.resume",
+        "plugin.task.mine",
+        "plugin.task.complete",
     ] {
         assert_eq!(
             f.calls_to(operation)[0]["conversationId"],

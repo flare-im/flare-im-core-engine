@@ -172,7 +172,7 @@ mod tests {
         assert!(handlers.claims("example"));
         assert!(handlers.claims("example.inner"));
         assert!(!handlers.claims("examples"));
-        assert!(!handlers.claims("flare.call"));
+        assert!(!handlers.claims("plugin.call"));
 
         assert_eq!(handlers.deliver(packet("example.inner", Some(100)), 100), 1);
         seen.1.notified().await;

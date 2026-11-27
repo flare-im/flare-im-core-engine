@@ -1110,7 +1110,7 @@ mod tests {
         };
         assert!(build(Subscribing("example.wake", false)).is_ok());
         assert!(build(Subscribing("example", false)).is_ok());
-        assert!(build(Subscribing("flare.call", false)).is_err());
+        assert!(build(Subscribing("plugin.call", false)).is_err());
         assert!(build(Subscribing("example.wake", true)).is_err());
     }
 }

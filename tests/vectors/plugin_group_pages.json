@@ -1,17 +1,17 @@
 {
   "plugins": [
     {
-      "pluginId": "flare.checkin",
+      "pluginId": "plugin.checkin",
       "version": "0.1.0",
       "manifestDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "grantRevision": 1,
       "extensions": {
         "contributions": [
           {
-            "id": "flare.checkin.plans",
+            "id": "plugin.checkin.plans",
             "kind": "page",
             "requiredPermissions": [
-              "flare.checkin.use"
+              "plugin.checkin.use"
             ],
             "schema": {
               "actions": [
@@ -23,7 +23,7 @@
                   "label": "本期签到",
                   "target": {
                     "kind": "page",
-                    "page": "flare.checkin.plan.page"
+                    "page": "plugin.checkin.plan.page"
                   }
                 },
                 {
@@ -44,7 +44,7 @@
                   "style": "danger",
                   "target": {
                     "kind": "operation",
-                    "operation": "flare.checkin.plan.close"
+                    "operation": "plugin.checkin.plan.close"
                   }
                 },
                 {
@@ -55,7 +55,7 @@
                   "label": "配置触发规则",
                   "target": {
                     "kind": "page",
-                    "page": "flare.checkin.plan.rules"
+                    "page": "plugin.checkin.plan.rules"
                   }
                 },
                 {
@@ -66,7 +66,7 @@
                   "label": "我的奖励与任务",
                   "target": {
                     "kind": "page",
-                    "page": "flare.checkin.my.actions.page"
+                    "page": "plugin.checkin.my.actions.page"
                   }
                 },
                 {
@@ -74,7 +74,7 @@
                   "label": "群签到设置",
                   "target": {
                     "kind": "page",
-                    "page": "flare.checkin.group.settings"
+                    "page": "plugin.checkin.group.settings"
                   }
                 }
               ],
@@ -108,7 +108,7 @@
                   "keyPath": "/planId",
                   "kind": "rows",
                   "path": "/items",
-                  "source": "flare.checkin.plan.list"
+                  "source": "plugin.checkin.plan.list"
                 }
               ],
               "title": "群签到"
@@ -116,14 +116,14 @@
             "schemaVersion": 1,
             "source": {
               "cursorPath": "/nextCursor",
-              "operation": "flare.checkin.plan.list"
+              "operation": "plugin.checkin.plan.list"
             }
           },
           {
-            "id": "flare.checkin.group.settings",
+            "id": "plugin.checkin.group.settings",
             "kind": "page",
             "requiredPermissions": [
-              "flare.checkin.use"
+              "plugin.checkin.use"
             ],
             "schema": {
               "actions": [
@@ -140,7 +140,7 @@
                   "style": "primary",
                   "target": {
                     "kind": "operation",
-                    "operation": "flare.checkin.group.configure"
+                    "operation": "plugin.checkin.group.configure"
                   }
                 }
               ],
@@ -200,14 +200,14 @@
             },
             "schemaVersion": 1,
             "source": {
-              "operation": "flare.checkin.group.get"
+              "operation": "plugin.checkin.group.get"
             }
           },
           {
-            "id": "flare.checkin.plan.rules",
+            "id": "plugin.checkin.plan.rules",
             "kind": "page",
             "requiredPermissions": [
-              "flare.checkin.use"
+              "plugin.checkin.use"
             ],
             "schema": {
               "actions": [
@@ -236,7 +236,7 @@
                   "style": "primary",
                   "target": {
                     "kind": "operation",
-                    "operation": "flare.checkin.plan.rule.configure"
+                    "operation": "plugin.checkin.plan.rule.configure"
                   }
                 }
               ],
@@ -391,14 +391,14 @@
               "input": {
                 "planId": "/planId"
               },
-              "operation": "flare.checkin.plan.get"
+              "operation": "plugin.checkin.plan.get"
             }
           },
           {
-            "id": "flare.checkin.my.actions.page",
+            "id": "plugin.checkin.my.actions.page",
             "kind": "page",
             "requiredPermissions": [
-              "flare.checkin.use"
+              "plugin.checkin.use"
             ],
             "schema": {
               "actions": [
@@ -426,7 +426,7 @@
                   "label": "恢复执行",
                   "target": {
                     "kind": "operation",
-                    "operation": "flare.checkin.action.resume"
+                    "operation": "plugin.checkin.action.resume"
                   }
                 }
               ],
@@ -462,7 +462,7 @@
                   "keyPath": "/actionId",
                   "kind": "rows",
                   "path": "/items",
-                  "source": "flare.checkin.my.actions"
+                  "source": "plugin.checkin.my.actions"
                 }
               ],
               "title": "我的奖励与任务"
@@ -473,14 +473,14 @@
               "input": {
                 "planId": "/planId"
               },
-              "operation": "flare.checkin.my.actions"
+              "operation": "plugin.checkin.my.actions"
             }
           },
           {
-            "id": "flare.checkin.plan.page",
+            "id": "plugin.checkin.plan.page",
             "kind": "page",
             "requiredPermissions": [
-              "flare.checkin.use"
+              "plugin.checkin.use"
             ],
             "schema": {
               "actions": [
@@ -510,7 +510,7 @@
                   "style": "primary",
                   "target": {
                     "kind": "operation",
-                    "operation": "flare.checkin.daily.submit"
+                    "operation": "plugin.checkin.daily.submit"
                   }
                 },
                 {
@@ -539,7 +539,7 @@
                   "style": "primary",
                   "target": {
                     "kind": "operation",
-                    "operation": "flare.checkin.event.submit"
+                    "operation": "plugin.checkin.event.submit"
                   }
                 },
                 {
@@ -568,7 +568,7 @@
                   "style": "primary",
                   "target": {
                     "kind": "operation",
-                    "operation": "flare.checkin.challenge.submit"
+                    "operation": "plugin.checkin.challenge.submit"
                   }
                 },
                 {
@@ -579,7 +579,7 @@
                   "label": "分享本期卡片",
                   "target": {
                     "kind": "operation",
-                    "operation": "flare.checkin.plan.share"
+                    "operation": "plugin.checkin.plan.share"
                   }
                 },
                 {
@@ -590,7 +590,7 @@
                   "label": "我的奖励与任务",
                   "target": {
                     "kind": "page",
-                    "page": "flare.checkin.my.actions.page"
+                    "page": "plugin.checkin.my.actions.page"
                   }
                 }
               ],
@@ -649,15 +649,15 @@
               "input": {
                 "planId": "/planId"
               },
-              "operation": "flare.checkin.plan.get"
+              "operation": "plugin.checkin.plan.get"
             }
           },
           {
             "icon": "calendar",
-            "id": "flare.checkin.menu",
+            "id": "plugin.checkin.menu",
             "kind": "conversation-menu",
             "requiredPermissions": [
-              "flare.checkin.use"
+              "plugin.checkin.use"
             ],
             "schema": {
               "actions": [
@@ -666,7 +666,7 @@
                   "label": "签到计划",
                   "target": {
                     "kind": "page",
-                    "page": "flare.checkin.plans"
+                    "page": "plugin.checkin.plans"
                   }
                 }
               ],
@@ -686,47 +686,47 @@
         ]
       },
       "operations": [
-        "flare.checkin.lifecycle.unbound",
-        "flare.checkin.daily.create",
-        "flare.checkin.event.create",
-        "flare.checkin.challenge.create",
-        "flare.checkin.daily.submit",
-        "flare.checkin.event.submit",
-        "flare.checkin.challenge.submit",
-        "flare.checkin.plan.list",
-        "flare.checkin.admin.list",
-        "flare.checkin.plan.get",
-        "flare.checkin.admin.get",
-        "flare.checkin.records",
-        "flare.checkin.admin.records",
-        "flare.checkin.plan.close",
-        "flare.checkin.admin.close",
-        "flare.checkin.on_message",
-        "flare.checkin.current",
-        "flare.checkin.view",
-        "flare.checkin.progress",
-        "flare.checkin.plan.rule.configure",
-        "flare.checkin.group.get",
-        "flare.checkin.group.configure",
-        "flare.checkin.plan.share",
-        "flare.checkin.my.actions",
-        "flare.checkin.action.resume",
-        "flare.checkin.admin.actions",
-        "flare.checkin.admin.action.retry"
+        "plugin.checkin.lifecycle.unbound",
+        "plugin.checkin.daily.create",
+        "plugin.checkin.event.create",
+        "plugin.checkin.challenge.create",
+        "plugin.checkin.daily.submit",
+        "plugin.checkin.event.submit",
+        "plugin.checkin.challenge.submit",
+        "plugin.checkin.plan.list",
+        "plugin.checkin.admin.list",
+        "plugin.checkin.plan.get",
+        "plugin.checkin.admin.get",
+        "plugin.checkin.records",
+        "plugin.checkin.admin.records",
+        "plugin.checkin.plan.close",
+        "plugin.checkin.admin.close",
+        "plugin.checkin.on_message",
+        "plugin.checkin.current",
+        "plugin.checkin.view",
+        "plugin.checkin.progress",
+        "plugin.checkin.plan.rule.configure",
+        "plugin.checkin.group.get",
+        "plugin.checkin.group.configure",
+        "plugin.checkin.plan.share",
+        "plugin.checkin.my.actions",
+        "plugin.checkin.action.resume",
+        "plugin.checkin.admin.actions",
+        "plugin.checkin.admin.action.retry"
       ]
     },
     {
-      "pluginId": "flare.task",
+      "pluginId": "plugin.task",
       "version": "0.1.1",
       "manifestDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "grantRevision": 1,
       "extensions": {
         "contributions": [
           {
-            "id": "flare.task.mine.page",
+            "id": "plugin.task.mine.page",
             "kind": "page",
             "requiredPermissions": [
-              "flare.task.use"
+              "plugin.task.use"
             ],
             "schema": {
               "actions": [
@@ -751,7 +751,7 @@
                   "style": "primary",
                   "target": {
                     "kind": "operation",
-                    "operation": "flare.task.complete"
+                    "operation": "plugin.task.complete"
                   }
                 },
                 {
@@ -775,7 +775,7 @@
                   "label": "撤销完成",
                   "target": {
                     "kind": "operation",
-                    "operation": "flare.task.reopen"
+                    "operation": "plugin.task.reopen"
                   }
                 }
               ],
@@ -811,7 +811,7 @@
                   "keyPath": "/taskId",
                   "kind": "rows",
                   "path": "/items",
-                  "source": "flare.task.mine"
+                  "source": "plugin.task.mine"
                 }
               ],
               "title": "我的群任务",
@@ -839,15 +839,15 @@
             "schemaVersion": 1,
             "source": {
               "cursorPath": "/nextCursor",
-              "operation": "flare.task.mine"
+              "operation": "plugin.task.mine"
             }
           },
           {
             "icon": "success",
-            "id": "flare.task.mine.menu",
+            "id": "plugin.task.mine.menu",
             "kind": "conversation-menu",
             "requiredPermissions": [
-              "flare.task.use"
+              "plugin.task.use"
             ],
             "schema": {
               "actions": [
@@ -856,7 +856,7 @@
                   "label": "我的任务",
                   "target": {
                     "kind": "page",
-                    "page": "flare.task.mine.page"
+                    "page": "plugin.task.mine.page"
                   }
                 }
               ],
@@ -886,19 +886,19 @@
         ]
       },
       "operations": [
-        "flare.task.service.automation.prepare",
-        "flare.task.service.automation.ensure",
-        "flare.task.service.automation.get",
-        "flare.task.create",
-        "flare.task.complete",
-        "flare.task.reopen",
-        "flare.task.cancel",
-        "flare.task.details",
-        "flare.task.mine",
-        "flare.task.admin.list",
-        "flare.task.admin.get",
-        "flare.task.admin.cancel",
-        "flare.task.admin.delete"
+        "plugin.task.service.automation.prepare",
+        "plugin.task.service.automation.ensure",
+        "plugin.task.service.automation.get",
+        "plugin.task.create",
+        "plugin.task.complete",
+        "plugin.task.reopen",
+        "plugin.task.cancel",
+        "plugin.task.details",
+        "plugin.task.mine",
+        "plugin.task.admin.list",
+        "plugin.task.admin.get",
+        "plugin.task.admin.cancel",
+        "plugin.task.admin.delete"
       ]
     }
   ]

@@ -82,13 +82,13 @@ mod tests {
 
     fn realtime_packet(payload: &[u8], expires_at_ms: u64) -> CapabilityPacket {
         CapabilityPacket {
-            capability_id: "flare.call".into(),
+            capability_id: "plugin.call".into(),
             packet_type: "call.snapshot".into(),
             version: "1".into(),
             payload: payload.to_vec(),
             attributes: HashMap::from([
                 ("conversation_id".into(), "conv-1".into()),
-                ("plugin_id".into(), "flare.call".into()),
+                ("plugin_id".into(), "plugin.call".into()),
                 ("delivery_id".into(), "d-1".into()),
                 ("expires_at_ms".into(), expires_at_ms.to_string()),
             ]),
@@ -105,7 +105,7 @@ mod tests {
         assert_eq!(
             *realtime,
             PluginRealtime {
-                plugin_id: "flare.call".into(),
+                plugin_id: "plugin.call".into(),
                 packet_type: "call.snapshot".into(),
                 conversation_id: "conv-1".into(),
                 payload: json!({"callId": "c-1", "version": 3})
@@ -224,13 +224,13 @@ mod dispatch_tests {
 
     fn realtime(payload: &[u8], expires_at_ms: u64) -> DownlinkPayload {
         DownlinkPayload::Capability(CapabilityPacket {
-            capability_id: "flare.call".into(),
+            capability_id: "plugin.call".into(),
             packet_type: "call.snapshot".into(),
             version: "1".into(),
             payload: payload.to_vec(),
             attributes: HashMap::from([
                 ("conversation_id".into(), "conv-1".into()),
-                ("plugin_id".into(), "flare.call".into()),
+                ("plugin_id".into(), "plugin.call".into()),
                 ("delivery_id".into(), "d-1".into()),
                 ("expires_at_ms".into(), expires_at_ms.to_string()),
             ]),
@@ -337,7 +337,7 @@ mod dispatch_tests {
                 plugin.push(realtime.plugin_id.clone());
             }
         }
-        assert_eq!(plugin, vec!["flare.call".to_string()]);
+        assert_eq!(plugin, vec!["plugin.call".to_string()]);
     }
 
     /// The packet's expiry is the server's clock. A device clock minutes ahead

@@ -625,7 +625,7 @@ mod tests {
     fn plugin_realtime_is_forwarded_with_the_wire_contract_fields() {
         let event = SdkEvent::Plugin(PluginEvent::Realtime(Box::new(
             flare_im_core_sdk::event::PluginRealtime {
-                plugin_id: "flare.call".to_string(),
+                plugin_id: "plugin.call".to_string(),
                 packet_type: "call.snapshot".to_string(),
                 conversation_id: "conversation-1".to_string(),
                 payload: json!({"callId": "c-1", "version": 2})
@@ -644,7 +644,7 @@ mod tests {
         assert_eq!(
             payload,
             json!({
-                "pluginId": "flare.call",
+                "pluginId": "plugin.call",
                 "packetType": "call.snapshot",
                 "conversationId": "conversation-1",
                 "payload": {"callId": "c-1", "version": 2},

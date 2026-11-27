@@ -277,7 +277,7 @@ pub struct ExtensionEvent {
 /// drops expired packets and packets whose payload is not a JSON object.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PluginRealtime {
-    /// The delivering plugin (`DataPacket.capability.capability_id`), e.g. `flare.call`.
+    /// The delivering plugin (`DataPacket.capability.capability_id`), e.g. `plugin.call`.
     pub plugin_id: String,
     /// The plugin's packet type, e.g. `call.snapshot`.
     pub packet_type: String,
