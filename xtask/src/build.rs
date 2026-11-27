@@ -7,9 +7,14 @@ use std::{
     process::Command,
 };
 
+mod source;
+
+use source::{BuiltCrate, PackageArgs};
+
 const FFI_PACKAGE: &str = "flare-im-core-engine-ffi";
 const FFI_LIB: &str = "flare_im_core_sdk_ffi";
 const WASM_PACKAGE: &str = "flare-im-core-engine-wasm";
+const WASM_LIB: &str = "flare_im_core_engine_wasm";
 // Keep distributed Rust/C objects compatible with FlareCoreAppleSDK's iOS 15
 // minimum. Without this, cc/openssl can inherit the installed SDK's version.
 const IOS_DEPLOYMENT_TARGET: &str = "15.0";
@@ -54,7 +59,8 @@ pub(crate) fn run(client_root: &Path, args: &[String]) -> Result<()> {
         fs::create_dir_all(dist)?;
         fs::write(dist.join(".commercial-sdk"), "Flare commercial SDK\n")?;
     }
-    let layout = ArtifactLayout::new(client_root, &core_root, product_dist);
+    let mut layout = ArtifactLayout::new(client_root, &core_root, product_dist);
+    layout.select(&plan)?;
     let mut built = BTreeSet::new();
     for step in &plan.steps {
         match step {
@@ -105,12 +111,19 @@ fn print_help() {
     eprintln!("       cargo xtask build macos-copy     # Flutter macOS build phase");
     eprintln!("       cargo xtask build ios-verify     # Flutter iOS build phase");
     eprintln!("       cargo xtask build android-verify # Flutter Android/Gradle build phase");
+    eprintln!(
+        "Options: --manifest-path <Cargo.toml> --package <name>  compile that crate instead of"
+    );
+    eprintln!(
+        "         Core's FFI (native modes) or wasm crate; artifacts keep Core's file names."
+    );
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct BuildPlan {
     steps: Vec<BuildStep>,
     help: bool,
+    source: PackageArgs,
 }
 
 impl BuildPlan {
@@ -122,13 +135,15 @@ impl BuildPlan {
             return Ok(Self {
                 steps: Vec::new(),
                 help: true,
+                source: PackageArgs::default(),
             });
         }
+        let (source, args) = PackageArgs::take(args)?;
 
         let requested = if args.is_empty() {
             vec!["default".to_string()]
         } else {
-            args.to_vec()
+            args
         };
 
         let mut steps = Vec::new();
@@ -170,7 +185,19 @@ impl BuildPlan {
         if add_verify && !steps.contains(&BuildStep::VerifyPlaced) {
             steps.push(BuildStep::VerifyPlaced);
         }
-        Ok(Self { steps, help: false })
+        if source.is_selected()
+            && steps.contains(&BuildStep::Wasm)
+            && steps.iter().any(BuildStep::compiles_ffi)
+        {
+            bail!(
+                "--package names one crate: build the native and the wasm modes in separate runs"
+            );
+        }
+        Ok(Self {
+            steps,
+            help: false,
+            source,
+        })
     }
 }
 
@@ -188,10 +215,25 @@ enum BuildStep {
     VerifyPlaced,
 }
 
+impl BuildStep {
+    fn compiles_ffi(&self) -> bool {
+        matches!(
+            self,
+            Self::HostFfi
+                | Self::IosSimulator
+                | Self::IosDevice
+                | Self::IosUniversal
+                | Self::Android
+        )
+    }
+}
+
 #[derive(Clone, Debug)]
 struct ArtifactLayout {
     core_root: PathBuf,
-    core_manifest: PathBuf,
+    /// The crates the native and the wasm steps compile (Core's unless `--package` names one).
+    ffi: BuiltCrate,
+    wasm: BuiltCrate,
     target_dir: PathBuf,
     flutter_example: PathBuf,
     flutter_macos_dylib: PathBuf,
@@ -222,7 +264,18 @@ impl ArtifactLayout {
             .unwrap_or_else(|| core_root.join("bindings/wasm/pkg"));
         Self {
             core_root: core_root.to_path_buf(),
-            core_manifest,
+            ffi: BuiltCrate {
+                manifest: core_manifest.clone(),
+                package: FFI_PACKAGE.into(),
+                lib: FFI_LIB.into(),
+                dir: core_root.join("bindings/c"),
+            },
+            wasm: BuiltCrate {
+                manifest: core_manifest,
+                package: WASM_PACKAGE.into(),
+                lib: WASM_LIB.into(),
+                dir: core_root.join("bindings/wasm"),
+            },
             target_dir,
             flutter_macos_dylib: flutter_example
                 .join("macos/Runner")
@@ -240,6 +293,28 @@ impl ArtifactLayout {
             wasm_pkg_dir,
             flutter_example,
         }
+    }
+
+    /// Points the step that `--package` / `--manifest-path` select at that crate.
+    fn select(&mut self, plan: &BuildPlan) -> Result<()> {
+        let Some(package) = &plan.source.package else {
+            return Ok(());
+        };
+        let manifest = plan
+            .source
+            .manifest
+            .clone()
+            .unwrap_or_else(|| self.ffi.manifest.clone());
+        let built = BuiltCrate::resolve(&manifest, package)?;
+        if env::var_os("CARGO_TARGET_DIR").is_none() {
+            self.target_dir = resolve_cargo_target_dir(&self.core_root, &manifest);
+        }
+        if plan.steps.contains(&BuildStep::Wasm) {
+            self.wasm = built;
+        } else {
+            self.ffi = built;
+        }
+        Ok(())
     }
 
     fn flutter_android_jni_lib(&self, target: AndroidTarget) -> PathBuf {
@@ -307,9 +382,9 @@ fn build_host_ffi(layout: &ArtifactLayout) -> Result<()> {
             "build",
             "--release",
             "--manifest-path",
-            path_str(&layout.core_manifest)?,
+            path_str(&layout.ffi.manifest)?,
             "-p",
-            FFI_PACKAGE,
+            layout.ffi.package.as_str(),
             "--features",
             "quic",
         ],
@@ -317,11 +392,11 @@ fn build_host_ffi(layout: &ArtifactLayout) -> Result<()> {
 
     let release_dir = layout.target_dir.join("release");
     copy_if_exists(
-        &release_dir.join(dynamic_lib_name()),
+        &release_dir.join(layout.ffi.dynamic_lib()),
         &layout.native_host_dir.join(dynamic_lib_name()),
     )?;
     copy_if_exists(
-        &release_dir.join(static_lib_name()),
+        &release_dir.join(layout.ffi.static_lib()),
         &layout.native_host_dir.join(static_lib_name()),
     )?;
 
@@ -351,9 +426,9 @@ fn build_macos_universal_ffi(layout: &ArtifactLayout) -> Result<()> {
                 "--target",
                 target.triple,
                 "--manifest-path",
-                path_str(&layout.core_manifest)?,
+                path_str(&layout.ffi.manifest)?,
                 "-p",
-                FFI_PACKAGE,
+                layout.ffi.package.as_str(),
                 "--features",
                 "quic",
             ],
@@ -367,7 +442,7 @@ fn build_macos_universal_ffi(layout: &ArtifactLayout) -> Result<()> {
                 .target_dir
                 .join(target.triple)
                 .join("release")
-                .join(dynamic_lib_name())
+                .join(layout.ffi.dynamic_lib())
         })
         .collect::<Vec<_>>();
     let staticlibs = MACOS_TARGETS
@@ -377,7 +452,7 @@ fn build_macos_universal_ffi(layout: &ArtifactLayout) -> Result<()> {
                 .target_dir
                 .join(target.triple)
                 .join("release")
-                .join(static_lib_name())
+                .join(layout.ffi.static_lib())
         })
         .collect::<Vec<_>>();
 
@@ -414,7 +489,7 @@ fn build_wasm(layout: &ArtifactLayout) -> Result<()> {
     )];
     if let Some(wasm_pack) = wasm_pack_command(&layout.core_root) {
         run_command_env(
-            &layout.core_root.join("bindings/wasm"),
+            &layout.wasm.dir,
             path_str(&wasm_pack)?,
             &[
                 "build",
@@ -437,9 +512,9 @@ fn build_wasm(layout: &ArtifactLayout) -> Result<()> {
                 "--target",
                 "wasm32-unknown-unknown",
                 "--manifest-path",
-                path_str(&layout.core_manifest)?,
+                path_str(&layout.wasm.manifest)?,
                 "-p",
-                WASM_PACKAGE,
+                layout.wasm.package.as_str(),
             ],
             &wasm_size_env,
         )?;
@@ -447,13 +522,12 @@ fn build_wasm(layout: &ArtifactLayout) -> Result<()> {
 
     let raw_wasm = layout
         .target_dir
-        .join("wasm32-unknown-unknown/release/flare_im_core_engine_wasm.wasm");
+        .join("wasm32-unknown-unknown/release")
+        .join(format!("{}.wasm", layout.wasm.lib));
     if raw_wasm.is_file() {
         copy_file(
             &raw_wasm,
-            &layout
-                .native_wasm_dir
-                .join("flare_im_core_engine_wasm.wasm"),
+            &layout.native_wasm_dir.join(format!("{WASM_LIB}.wasm")),
         )?;
     }
     if layout.wasm_pkg_dir.is_dir() {
@@ -509,9 +583,9 @@ fn build_ios_staticlib(layout: &ArtifactLayout, target: IosTarget) -> Result<()>
             "--target",
             target.triple(),
             "--manifest-path",
-            path_str(&layout.core_manifest)?,
+            path_str(&layout.ffi.manifest)?,
             "-p",
-            FFI_PACKAGE,
+            layout.ffi.package.as_str(),
             "--features",
             "quic",
         ],
@@ -610,7 +684,7 @@ fn ios_staticlib_artifact(layout: &ArtifactLayout, target: IosTarget) -> PathBuf
         .target_dir
         .join(target.triple())
         .join("release")
-        .join(static_lib_name())
+        .join(layout.ffi.static_lib())
 }
 
 fn create_ios_universal_staticlib(layout: &ArtifactLayout) -> Result<()> {
@@ -666,9 +740,9 @@ fn build_android_jni(layout: &ArtifactLayout) -> Result<bool> {
                 "--target",
                 target.triple,
                 "--manifest-path",
-                path_str(&layout.core_manifest)?,
+                path_str(&layout.ffi.manifest)?,
                 "-p",
-                FFI_PACKAGE,
+                layout.ffi.package.as_str(),
                 "--features",
                 "quic",
             ],
@@ -678,7 +752,7 @@ fn build_android_jni(layout: &ArtifactLayout) -> Result<bool> {
             .target_dir
             .join(target.triple)
             .join("release")
-            .join(format!("lib{FFI_LIB}.so"));
+            .join(format!("lib{}.so", layout.ffi.lib));
         copy_file(&source, &layout.native_android_lib(*target))?;
         copy_file(&source, &layout.flutter_android_jni_lib(*target))?;
     }
@@ -1149,7 +1223,7 @@ fn verify_placed_artifacts(layout: &ArtifactLayout, built: &BTreeSet<BuildStep>)
             BuildStep::Wasm => {
                 if !layout
                     .native_wasm_dir
-                    .join("flare_im_core_engine_wasm.wasm")
+                    .join(format!("{WASM_LIB}.wasm"))
                     .is_file()
                     && !layout
                         .native_wasm_dir
