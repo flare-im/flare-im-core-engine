@@ -2122,6 +2122,37 @@ fun mediaSavedKeyRequestToMap(request: MediaSavedKeyRequest): Map<String, Any?> 
     "messageId" to request.messageId,
 )
 
+fun mediaSavePlanItemFromJson(value: Any?): MediaSavePlanItem {
+    val context = "MediaSavePlanItem"
+    val json = requiredWireObject(value, context)
+    return MediaSavePlanItem(
+        fileId = optionalWireString(json, "fileId", context),
+        url = optionalWireString(json, "url", context),
+        fileName = requiredStringField(json, "fileName", context),
+        downloadKey = requiredStringField(json, "downloadKey", context),
+        kind = when (val kind = requiredStringField(json, "kind", context)) {
+            "image" -> MediaSaveKind.IMAGE
+            "video" -> MediaSaveKind.VIDEO
+            "audio" -> MediaSaveKind.AUDIO
+            "file" -> MediaSaveKind.FILE
+            else -> throw FlareSdkException(
+                SdkErrorCodes.INVALIDPARAMETER,
+                "$context.kind has an unknown value",
+                operation = "wire.decode",
+                details = mapOf("field" to "$context.kind", "expected" to "MediaSaveKind", "actual" to kind),
+            )
+        },
+    )
+}
+
+fun mediaSavePlanResponseFromJson(value: Any?): MediaSavePlanResponse {
+    val context = "MediaSavePlanResponse"
+    val json = requiredWireObject(value, context)
+    return MediaSavePlanResponse(
+        items = requiredListOfMaps(json["items"], "items", context).map(::mediaSavePlanItemFromJson),
+    )
+}
+
 fun savedMediaFileFromJson(value: Any?): SavedMediaFile {
     val context = "SavedMediaFile"
     val json = requiredWireObject(value, context)

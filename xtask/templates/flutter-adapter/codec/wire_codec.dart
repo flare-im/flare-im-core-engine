@@ -1784,6 +1784,33 @@ Map<String, Object?> mediaSavedKeyRequestToMap(MediaSavedKeyRequest request) => 
   'messageId': request.messageId,
 };
 
+MediaSavePlanItem mediaSavePlanItemFromJson(Object? value) {
+  const context = 'MediaSavePlanItem';
+  final json = _requiredWireObject(value, context);
+  return MediaSavePlanItem(
+    fileId: _optionalStringField(json, 'fileId', context),
+    url: _optionalStringField(json, 'url', context),
+    fileName: requiredStringField(json, 'fileName', context),
+    downloadKey: requiredStringField(json, 'downloadKey', context),
+    kind: _wireEnum(
+      MediaSaveKind.values,
+      requiredStringField(json, 'kind', context),
+      context,
+      'kind',
+    ),
+  );
+}
+
+MediaSavePlanResponse mediaSavePlanResponseFromJson(Object? value) {
+  const context = 'MediaSavePlanResponse';
+  final json = _requiredWireObject(value, context);
+  return MediaSavePlanResponse(
+    items: requiredWireListOfMaps(json['items'], 'items', context)
+        .map(mediaSavePlanItemFromJson)
+        .toList(),
+  );
+}
+
 SavedMediaFile savedMediaFileFromJson(Object? value) {
   const context = 'SavedMediaFile';
   final json = _requiredWireObject(value, context);

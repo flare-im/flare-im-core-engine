@@ -2436,3 +2436,35 @@ func mediaSavedKeyResponseFromJson(_ value: [String: AnySendable]) throws -> Med
     guard let raw = json["downloadKey"], !(raw is NSNull) else { return MediaSavedKeyResponse(downloadKey: nil) }
     return MediaSavedKeyResponse(downloadKey: try requiredStringField(json, "downloadKey", "MediaSavedKeyResponse"))
 }
+
+func mediaSavePlanItemFromJson(_ value: Any?) throws -> MediaSavePlanItem {
+    let context = "MediaSavePlanItem"
+    let json = try wireObject(value, context)
+    guard let kind: MediaSaveKind = try wireEnum(json, "kind", context) else {
+        throw FlareSdkException(
+            code: SdkErrorCodes.invalidParameter,
+            message: "\(context).kind is required",
+            operation: "wire.decode",
+            details: ["field": "\(context).kind", "expected": "MediaSaveKind"]
+        )
+    }
+    return MediaSavePlanItem(
+        fileId: try optionalWireText(json, "fileId", context),
+        url: try optionalWireText(json, "url", context),
+        fileName: try requiredStringField(json, "fileName", context),
+        downloadKey: try requiredStringField(json, "downloadKey", context),
+        kind: kind
+    )
+}
+
+func mediaSavePlanResponseFromJson(_ value: [String: AnySendable]) throws -> MediaSavePlanResponse {
+    let json = plainMap(value)
+    return MediaSavePlanResponse(
+        items: try requiredListOfMaps(json["items"], "items", "MediaSavePlanResponse").map(mediaSavePlanItemFromJson)
+    )
+}
+
+private func optionalWireText(_ json: [String: Any], _ key: String, _ context: String) throws -> String? {
+    guard let raw = json[key], !(raw is NSNull) else { return nil }
+    return try requiredStringField(json, key, context)
+}
