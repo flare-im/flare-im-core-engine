@@ -422,6 +422,7 @@ impl EventBus {
                             f(s);
                         });
                 }
+                ConnectionEvent::ServerClock { .. } => {}
             },
             SdkEvent::Message(me) => match me {
                 MessageEvent::Received { message } => {

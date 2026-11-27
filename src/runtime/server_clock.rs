@@ -10,9 +10,14 @@
 //! 偏差按本机墙钟记，设备休眠期间墙钟照走，醒来后估计仍然成立。
 //!
 //! 还没有样本（尚未连上）时偏差为 0，即退回本机时钟。
+//!
+//! 估计首次出现、或与上次发布的值相差 [`PUBLISH_STEP_MS`] 以上时，在 [`ServerClock::watch`] 上发布，
+//! 会话把它转成 `connection.server_clock` 事件，宿主不必轮询。
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+
+use tokio::sync::watch;
 
 use crate::domain::util::now_millis;
 
@@ -22,6 +27,8 @@ const MIN_PLAUSIBLE_SERVER_MS: u64 = 1_577_836_800_000;
 const SAMPLE_WINDOW_MS: i64 = 120_000;
 /// 最多保留的样本数。
 const MAX_SAMPLES: usize = 16;
+/// 估计变化不到这么多毫秒不重新发布：倒计时按秒显示，抖动不必惊动宿主。
+pub const PUBLISH_STEP_MS: i64 = 1_000;
 
 #[derive(Clone, Copy, Debug)]
 struct Sample {
@@ -32,14 +39,39 @@ struct Sample {
 }
 
 /// 本机与服务端时钟偏差的估计，多处共享同一份（克隆共享）。
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct ServerClock {
     samples: Arc<Mutex<VecDeque<Sample>>>,
+    published: Arc<watch::Sender<Option<i64>>>,
+}
+
+impl Default for ServerClock {
+    fn default() -> Self {
+        Self {
+            samples: Arc::default(),
+            published: Arc::new(watch::channel(None).0),
+        }
+    }
 }
 
 impl ServerClock {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// 已发布的估计（毫秒，`None` 为还没有估计）：首次估出、或变化达到 [`PUBLISH_STEP_MS`] 时更新。
+    pub fn watch(&self) -> watch::Receiver<Option<i64>> {
+        self.published.subscribe()
+    }
+
+    fn publish(&self, estimate: i64) {
+        self.published.send_if_modified(|current| match current {
+            Some(last) if (estimate - *last).abs() < PUBLISH_STEP_MS => false,
+            _ => {
+                *current = Some(estimate);
+                true
+            }
+        });
     }
 
     /// 记一个服务端时间戳（毫秒），视为此刻收到。
@@ -54,20 +86,26 @@ impl ServerClock {
         let (Ok(server), Ok(local)) = (i64::try_from(server_ms), i64::try_from(local_ms)) else {
             return;
         };
-        let Ok(mut samples) = self.samples.lock() else {
-            return;
+        let estimate = {
+            let Ok(mut samples) = self.samples.lock() else {
+                return;
+            };
+            samples.push_back(Sample {
+                offset_ms: server - local,
+                local_ms: local,
+            });
+            while samples.len() > MAX_SAMPLES
+                || (samples.len() > 1
+                    && samples
+                        .front()
+                        .is_some_and(|oldest| (local - oldest.local_ms).abs() > SAMPLE_WINDOW_MS))
+            {
+                samples.pop_front();
+            }
+            samples.iter().map(|sample| sample.offset_ms).max()
         };
-        samples.push_back(Sample {
-            offset_ms: server - local,
-            local_ms: local,
-        });
-        while samples.len() > MAX_SAMPLES
-            || (samples.len() > 1
-                && samples
-                    .front()
-                    .is_some_and(|oldest| (local - oldest.local_ms).abs() > SAMPLE_WINDOW_MS))
-        {
-            samples.pop_front();
+        if let Some(estimate) = estimate {
+            self.publish(estimate);
         }
     }
 
@@ -146,6 +184,19 @@ mod tests {
         assert_eq!(clock.offset_ms(), 0);
         assert_eq!(clock.estimate_ms(), None);
         assert_eq!(clock.to_local_ms(LOCAL as i64), LOCAL as i64);
+    }
+
+    #[test]
+    fn publishes_the_first_estimate_and_changes_of_a_second_or_more() {
+        let clock = ServerClock::new();
+        let rx = clock.watch();
+        assert_eq!(*rx.borrow(), None);
+        clock.observe_at(LOCAL + 2_000, LOCAL);
+        assert_eq!(*rx.borrow(), Some(2_000));
+        clock.observe_at(LOCAL + 2_600, LOCAL + 1);
+        assert_eq!(*rx.borrow(), Some(2_000));
+        clock.observe_at(LOCAL + 3_500, LOCAL + 2);
+        assert_eq!(*rx.borrow(), Some(3_498));
     }
 
     #[test]

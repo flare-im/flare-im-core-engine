@@ -53,6 +53,14 @@
       "tauri": "im://sync_state_changed"
     },
     {
+      "id": "connection.server_clock",
+      "core": "SdkEvent::Connection(ConnectionEvent::ServerClock)",
+      "cCode": 1011,
+      "cCodeName": "FLARE_EVENT_CONNECTION_SERVER_CLOCK",
+      "cJson": { "type": "connection", "event": "server_clock", "fields": ["offsetMs", "estimated"] },
+      "tauri": "connection://server_clock"
+    },
+    {
       "id": "message.received",
       "core": "SdkEvent::Message(MessageEvent::Received)",
       "cCode": 2001,

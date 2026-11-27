@@ -5,6 +5,7 @@
 pub const CONTRACT_EVENT_IDS: &[&str] = &[
     "connection.status",
     "connection.sync_state_changed",
+    "connection.server_clock",
     "message.received",
     "message.received_batch",
     "message.send_ack",
@@ -56,6 +57,7 @@ pub const CONTRACT_EVENT_IDS: &[&str] = &[
 pub const WEB_EVENT_ROUTES: &[(&str, &str)] = &[
     ("connection.status", "connection://status"),
     ("connection.sync_state_changed", "im://sync_state_changed"),
+    ("connection.server_clock", "connection://server_clock"),
     ("message.received", "im://message"),
     ("message.received_batch", "im://message_batch"),
     ("message.send_ack", "im://send_ack"),

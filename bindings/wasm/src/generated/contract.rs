@@ -199,6 +199,7 @@ pub const WASM_CANONICAL_OPERATIONS: &[&str] = &[
 pub const EVENT_CODES: &[(&str, i32)] = &[
     ("connection.status", 1010),
     ("connection.sync_state_changed", 1005),
+    ("connection.server_clock", 1011),
     ("message.received", 2001),
     ("message.received_batch", 2002),
     ("message.send_ack", 2003),

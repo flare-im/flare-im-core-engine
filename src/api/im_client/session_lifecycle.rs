@@ -675,6 +675,8 @@ impl IMClient {
             *user_store.write().await = user_id.to_string();
             self.store_state_snapshot(SdkState::Connecting);
         }
+        self.spawn_server_clock_watcher(link_generation, bus.clone())
+            .await;
         self.spawn_state_snapshot_watcher(link_generation, bus);
         self.spawn_token_refresh_watcher(link_generation);
         let tokens = Arc::new(super::session_watchers::SessionTokens::new(

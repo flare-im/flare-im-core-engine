@@ -190,6 +190,7 @@ impl From<PluginEventType> for SdkEventType {
 pub enum ConnectionEventType {
     Status,
     SyncStateChanged,
+    ServerClock,
 }
 
 impl ConnectionEventType {
@@ -201,6 +202,7 @@ impl ConnectionEventType {
                     Self::SyncStateChanged,
                     ConnectionEvent::SyncStateChanged { .. }
                 )
+                | (Self::ServerClock, ConnectionEvent::ServerClock { .. })
         )
     }
 }
@@ -551,6 +553,9 @@ impl SdkEvent {
             }
             Self::Connection(ConnectionEvent::SyncStateChanged { .. }) => {
                 SdkEventType::Connection(ConnectionEventType::SyncStateChanged)
+            }
+            Self::Connection(ConnectionEvent::ServerClock { .. }) => {
+                SdkEventType::Connection(ConnectionEventType::ServerClock)
             }
             Self::Message(MessageEvent::Received { .. }) => {
                 SdkEventType::Message(MessageEventType::Received)

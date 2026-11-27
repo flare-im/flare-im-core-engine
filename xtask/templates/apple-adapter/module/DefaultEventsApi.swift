@@ -216,6 +216,8 @@ private func nativeEventFromCode(eventType: Int, payload: Any?) throws -> Any {
         return try connectionStatusFromJson(json)
     case EventCode.connectionSyncStateChanged:
         return connectionSyncStateEventFromJson(json)
+    case EventCode.connectionServerClock:
+        return try serverClockResponseFromJson(json)
     case EventCode.messageSendAck:
         return MessageSendAckEvent(ack: try sendAckFromJson(jsonObjectMap(json["ack"]?.value)))
     case EventCode.messageSendFailed:

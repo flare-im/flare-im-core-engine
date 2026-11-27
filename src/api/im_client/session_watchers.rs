@@ -83,6 +83,29 @@ impl IMClient {
         });
     }
 
+    /// 会话期间把服务端时钟估计的发布（[`crate::runtime::ServerClock::watch`]）转成
+    /// `connection.server_clock` 事件：会话开始时已有估计就先发一次。会话结束时收手。
+    pub(super) async fn spawn_server_clock_watcher(&self, generation: u64, bus: EventBus) {
+        let mut rx = server_clock_of(&*self.inner.read().await).watch();
+        let session_end = self.session_end_watch(generation);
+        spawn_im_background(async move {
+            loop {
+                let offset = *rx.borrow_and_update();
+                if let Some(offset_ms) = offset {
+                    bus.publish(SdkEvent::Connection(ConnectionEvent::ServerClock { offset_ms }));
+                }
+                tokio::select! {
+                    changed = rx.changed() => if changed.is_err() { break },
+                    () = session_end.ended() => break,
+                }
+            }
+            tracing::debug!(
+                session_generation = generation,
+                "SDK server clock watcher stopped"
+            );
+        });
+    }
+
     pub(super) async fn sync_foreground_convergence_silent(&self) -> Result<()> {
         let sync = self
             .with_engine_async(|engine| engine.conversation_summary_sync())

@@ -1883,6 +1883,12 @@ pub const EVENT_DESCRIPTORS: &[EventDescriptor] = &[
         tauri: Some("im://sync_state_changed"),
     },
     EventDescriptor {
+        id: "connection.server_clock",
+        c_code: 1011,
+        c_code_name: "FLARE_EVENT_CONNECTION_SERVER_CLOCK",
+        tauri: Some("connection://server_clock"),
+    },
+    EventDescriptor {
         id: "message.received",
         c_code: 2001,
         c_code_name: "FLARE_EVENT_MESSAGE_RECEIVED",

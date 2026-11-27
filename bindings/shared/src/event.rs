@@ -110,6 +110,10 @@ pub fn sdk_event_payload(ev: &SdkEvent) -> Option<(&'static str, Value)> {
             "connection.sync_state_changed",
             json!({ "state": format!("{state:?}") }),
         ),
+        SdkEvent::Connection(ConnectionEvent::ServerClock { offset_ms }) => (
+            "connection.server_clock",
+            json!({ "offsetMs": offset_ms, "estimated": true }),
+        ),
         SdkEvent::Message(MessageEvent::Received { message }) => {
             ("message.received", message_json(message.as_ref()))
         }

@@ -28,6 +28,7 @@ pub enum BindingErrorCode {
 pub enum BindingEventId {
     ConnectionStatus,
     ConnectionSyncStateChanged,
+    ConnectionServerClock,
     MessageReceived,
     MessageReceivedBatch,
     MessageSendAck,
