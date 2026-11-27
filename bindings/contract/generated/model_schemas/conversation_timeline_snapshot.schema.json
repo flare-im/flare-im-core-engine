@@ -343,6 +343,19 @@
           "minimum": 0,
           "type": "integer"
         },
+        "unreadState": {
+          "$ref": "#/$defs/ConversationUnreadState",
+          "default": {
+            "hasUnread": false,
+            "lastReadSeq": 0,
+            "maxSeq": 0,
+            "mentionCount": 0,
+            "mentionMe": false,
+            "needsAttention": false,
+            "unreadCount": 0
+          },
+          "description": "列表行的未读状态（[`super::ConversationUnreadState`]）。读取时由核心投影；存下的值不作数。"
+        },
         "updatedAt": {
           "default": 0,
           "format": "uint64",
@@ -438,6 +451,52 @@
         "broadcast"
       ],
       "type": "string"
+    },
+    "ConversationUnreadState": {
+      "description": "会话行的未读状态：列表行的未读点、@ 标记与「需要处理」都读它，各端不再自己从\n未读数、@ 数和 seq 推。读取会话时由核心投影（[`Conversation::unread_state`]），不落库。",
+      "properties": {
+        "hasUnread": {
+          "type": "boolean"
+        },
+        "lastReadSeq": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxSeq": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mentionCount": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mentionMe": {
+          "description": "有人 @ 我：服务端的 `mention_me` 标记，或 @ 计数大于 0。",
+          "type": "boolean"
+        },
+        "needsAttention": {
+          "description": "还有未读且其中有人 @ 我。",
+          "type": "boolean"
+        },
+        "unreadCount": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "unreadCount",
+        "mentionCount",
+        "mentionMe",
+        "lastReadSeq",
+        "maxSeq",
+        "hasUnread",
+        "needsAttention"
+      ],
+      "type": "object"
     },
     "CustomElem": {
       "properties": {
