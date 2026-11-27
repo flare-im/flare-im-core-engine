@@ -488,10 +488,10 @@ def databases(state, keys):
         initialized = run([str(initializer)], env={"FLARE_IM_INITIAL_DATABASE_URL": keys.db_url("im", "im_initialize"),
                                                    "FLARE_IM_INITIAL_DATABASE": name})
         lines.append(f"$ flare-im-initialize\n{initialized.stdout}{initialized.stderr}")
-        psql(keys, f"""INSERT INTO im_control.flare_tenants (tenant_id, name, status, settings, quota, version)
+        psql(keys, f"""INSERT INTO im_control.tenants (tenant_id, name, status, settings, quota, version)
             VALUES ('{keys.tenant}', 'm1-live-smoke', 1, '{{"fixture":"m1-live-smoke"}}', '{{}}', 1)
             ON CONFLICT (tenant_id) DO NOTHING;""", DATABASES["im"])
-        lines.append(f"tenant {keys.tenant} inserted into Core tenants and IM Server im_control.flare_tenants")
+        lines.append(f"tenant {keys.tenant} inserted into Core tenants and IM Server im_control.tenants")
     else:
         lines.append(f"tenant {keys.tenant} inserted into Core tenants (IM Server not built: skipped)")
     write_private(evidence, "\n".join(lines) + "\n")
@@ -952,7 +952,7 @@ def command_prove_s5(_args):
                                           "reason": payload.get("reason") if isinstance(payload, dict) else payload}
 
     def profile_row():
-        return psql(keys, f"SELECT nickname || '|' || profile_version || '|' || updated_at FROM im_user.flare_user_profiles "
+        return psql(keys, f"SELECT nickname || '|' || profile_version || '|' || updated_at FROM im_user.user_profiles "
                           f"WHERE tenant_id = '{keys.tenant}' AND user_id = '{user}'", DATABASES["im"])
     before = profile_row()
     key = "m1-s5-" + run_id
