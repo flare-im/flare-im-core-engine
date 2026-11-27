@@ -2162,7 +2162,7 @@ public func conversationFromJson(_ json: [String: Any]) throws -> Conversation {
         role: json["role"] as? String,
         title: try requiredDisplayNameField(json, "title", "Conversation"),
         unreadCount: UInt32(try requiredUInt64Field(json, "unreadCount", "Conversation")),
-        unreadState: conversationUnreadStateFromJson(json["unreadState"]),
+        unreadState: try conversationUnreadStateFromJson(json["unreadState"]),
         updatedAt: try requiredUInt64Field(json, "updatedAt", "Conversation"),
         updatedAtTs: try optionalUInt64Value(json["updatedAtTs"]),
         version: try requiredUInt64Field(json, "version", "Conversation"),
@@ -2239,8 +2239,17 @@ func forwardMessagesResponseFromJson(_ value: [String: AnySendable]) throws -> F
     let json = plainMap(value)
     var refusal: ForwardRefusal?
     if let raw = json["refusal"] as? [String: Any] {
+        let scopeText = try requiredStringField(raw, "scope", "ForwardRefusal")
+        guard let scope = ForwardRefusalScope(rawValue: scopeText) else {
+            throw FlareSdkException(
+                code: SdkErrorCodes.invalidParameter,
+                message: "ForwardRefusal.scope has an unknown value",
+                operation: "wire.decode",
+                details: ["field": "ForwardRefusal.scope", "expected": "ForwardRefusalScope"]
+            )
+        }
         refusal = ForwardRefusal(
-            scope: ForwardRefusalScope(rawValue: try requiredStringField(raw, "scope", "ForwardRefusal")) ?? .all,
+            scope: scope,
             messageIds: try requiredStringList(raw["messageIds"], "messageIds", "ForwardRefusal")
         )
     }
@@ -2250,74 +2259,144 @@ func forwardMessagesResponseFromJson(_ value: [String: AnySendable]) throws -> F
         refusal: refusal
     )
 }
-private func wireObject(_ value: Any?) -> [String: Any] {
+private func wireObject(_ value: Any?, _ context: String) throws -> [String: Any] {
     if let map = value as? [String: AnySendable] { return plainMap(map) }
-    return value as? [String: Any] ?? [:]
+    if let map = value as? [String: Any] { return map }
+    throw FlareSdkException(
+        code: SdkErrorCodes.invalidParameter,
+        message: "\(context) must be an object",
+        operation: "wire.decode",
+        details: ["field": context, "expected": "object"]
+    )
 }
 
-private func wireNumber(_ json: [String: Any], _ key: String) -> NSNumber {
-    json[key] as? NSNumber ?? 0
+private func wireInt64(_ json: [String: Any], _ key: String, _ context: String) throws -> Int64 {
+    do { return try signedIntValue(json[key]) } catch {
+        throw FlareSdkException(
+            code: SdkErrorCodes.invalidParameter,
+            message: "\(context).\(key) must be an integer",
+            operation: "wire.decode",
+            details: ["field": "\(context).\(key)", "expected": "integer"]
+        )
+    }
 }
 
-private func wireText(_ json: [String: Any], _ key: String) -> String {
-    json[key] as? String ?? ""
+private func wireInt32(_ json: [String: Any], _ key: String, _ context: String) throws -> Int32 {
+    let value = try wireInt64(json, key, context)
+    guard let narrow = Int32(exactly: value) else {
+        throw FlareSdkException(
+            code: SdkErrorCodes.invalidParameter,
+            message: "\(context).\(key) is out of range",
+            operation: "wire.decode",
+            details: ["field": "\(context).\(key)", "expected": "int32"]
+        )
+    }
+    return narrow
 }
 
-/// The core projects it on every read; a row without one reads as nothing unread.
-func conversationUnreadStateFromJson(_ value: Any?) -> ConversationUnreadState {
-    let json = wireObject(value)
+private func wireUInt32(_ json: [String: Any], _ key: String, _ context: String) throws -> UInt32 {
+    let value = try requiredUInt64Field(json, key, context)
+    guard let narrow = UInt32(exactly: value) else {
+        throw FlareSdkException(
+            code: SdkErrorCodes.invalidParameter,
+            message: "\(context).\(key) is out of range",
+            operation: "wire.decode",
+            details: ["field": "\(context).\(key)", "expected": "uint32"]
+        )
+    }
+    return narrow
+}
+
+private func wireDouble(_ json: [String: Any], _ key: String, _ context: String) throws -> Double {
+    if let number = json[key] as? NSNumber, !(json[key] is Bool) { return number.doubleValue }
+    throw FlareSdkException(
+        code: SdkErrorCodes.invalidParameter,
+        message: "\(context).\(key) must be a number",
+        operation: "wire.decode",
+        details: ["field": "\(context).\(key)", "expected": "number"]
+    )
+}
+
+private func wireEnum<T: RawRepresentable>(_ json: [String: Any], _ key: String, _ context: String) throws -> T? where T.RawValue == String {
+    guard let raw = json[key], !(raw is NSNull) else { return nil }
+    guard let text = raw as? String, let value = T(rawValue: text) else {
+        throw FlareSdkException(
+            code: SdkErrorCodes.invalidParameter,
+            message: "\(context).\(key) has an unknown value",
+            operation: "wire.decode",
+            details: ["field": "\(context).\(key)", "expected": String(describing: T.self)]
+        )
+    }
+    return value
+}
+
+/// The core projects it on every conversation read, so a missing or malformed one is a wire error.
+func conversationUnreadStateFromJson(_ value: Any?) throws -> ConversationUnreadState {
+    let context = "ConversationUnreadState"
+    let json = try wireObject(value, context)
     return ConversationUnreadState(
-        unreadCount: wireNumber(json, "unreadCount").uint32Value,
-        mentionCount: wireNumber(json, "mentionCount").uint32Value,
-        mentionMe: json["mentionMe"] as? Bool ?? false,
-        lastReadSeq: wireNumber(json, "lastReadSeq").uint64Value,
-        maxSeq: wireNumber(json, "maxSeq").uint64Value,
-        hasUnread: json["hasUnread"] as? Bool ?? false,
-        needsAttention: json["needsAttention"] as? Bool ?? false
+        unreadCount: try wireUInt32(json, "unreadCount", context),
+        mentionCount: try wireUInt32(json, "mentionCount", context),
+        mentionMe: try requiredBoolField(json, "mentionMe", context),
+        lastReadSeq: try requiredUInt64Field(json, "lastReadSeq", context),
+        maxSeq: try requiredUInt64Field(json, "maxSeq", context),
+        hasUnread: try requiredBoolField(json, "hasUnread", context),
+        needsAttention: try requiredBoolField(json, "needsAttention", context)
     )
 }
 
-func deviceConnectionQualityFromJson(_ value: Any?) -> DeviceConnectionQuality {
-    let json = wireObject(value)
+func deviceConnectionQualityFromJson(_ value: Any?) throws -> DeviceConnectionQuality {
+    let context = "DeviceConnectionQuality"
+    let json = try wireObject(value, context)
     return DeviceConnectionQuality(
-        rttMs: wireNumber(json, "rttMs").int64Value,
-        packetLossRate: wireNumber(json, "packetLossRate").doubleValue,
-        lastMeasuredAt: wireNumber(json, "lastMeasuredAt").int64Value,
-        networkType: wireText(json, "networkType"),
-        signalStrength: wireNumber(json, "signalStrength").int32Value
+        rttMs: try wireInt64(json, "rttMs", context),
+        packetLossRate: try wireDouble(json, "packetLossRate", context),
+        lastMeasuredAt: try wireInt64(json, "lastMeasuredAt", context),
+        networkType: try requiredStringField(json, "networkType", context),
+        signalStrength: try wireInt32(json, "signalStrength", context)
     )
 }
 
-func devicePresenceFromJson(_ value: Any?) -> DevicePresence {
-    let json = wireObject(value)
+func devicePresenceFromJson(_ value: Any?) throws -> DevicePresence {
+    let context = "DevicePresence"
+    let json = try wireObject(value, context)
+    var quality: DeviceConnectionQuality?
+    if let raw = json["connectionQuality"], !(raw is NSNull) {
+        quality = try deviceConnectionQualityFromJson(raw)
+    }
     return DevicePresence(
-        deviceId: wireText(json, "deviceId"),
-        platform: wireText(json, "platform"),
-        model: wireText(json, "model"),
-        osVersion: wireText(json, "osVersion"),
-        lastActiveTimeMs: wireNumber(json, "lastActiveTimeMs").int64Value,
-        priority: wireNumber(json, "priority").int32Value,
-        tokenVersion: wireNumber(json, "tokenVersion").int64Value,
-        connectionQuality: json["connectionQuality"].map(deviceConnectionQualityFromJson),
-        conversationId: wireText(json, "conversationId"),
-        gatewayId: wireText(json, "gatewayId"),
-        serverId: wireText(json, "serverId")
+        deviceId: try requiredStringField(json, "deviceId", context),
+        platform: try requiredStringField(json, "platform", context),
+        model: try requiredStringField(json, "model", context),
+        osVersion: try requiredStringField(json, "osVersion", context),
+        lastActiveTimeMs: try wireInt64(json, "lastActiveTimeMs", context),
+        priority: try wireInt32(json, "priority", context),
+        tokenVersion: try wireInt64(json, "tokenVersion", context),
+        connectionQuality: quality,
+        conversationId: try requiredStringField(json, "conversationId", context),
+        gatewayId: try requiredStringField(json, "gatewayId", context),
+        serverId: try requiredStringField(json, "serverId", context)
     )
 }
 
-func userPresenceFromJson(_ value: Any?) -> UserPresence {
-    let json = wireObject(value)
+func userPresenceFromJson(_ value: Any?) throws -> UserPresence {
+    let context = "UserPresence"
+    let json = try wireObject(value, context)
     return UserPresence(
-        userId: wireText(json, "userId"),
-        isOnline: json["isOnline"] as? Bool ?? false,
-        status: wireText(json, "status"),
-        lastSeenMs: wireNumber(json, "lastSeenMs").int64Value,
-        devices: (json["devices"] as? [Any] ?? []).map(devicePresenceFromJson),
-        display: (json["display"] as? String).flatMap(PresenceDisplay.init(rawValue:))
+        userId: try requiredStringField(json, "userId", context),
+        isOnline: try requiredBoolField(json, "isOnline", context),
+        status: try requiredStringField(json, "status", context),
+        lastSeenMs: try wireInt64(json, "lastSeenMs", context),
+        devices: try requiredListOfMaps(json["devices"], "devices", context).map(devicePresenceFromJson),
+        display: try wireEnum(json, "display", context)
     )
 }
 
-func batchGetUserPresenceResponseFromJson(_ value: Any?) -> BatchGetUserPresenceResponse {
-    BatchGetUserPresenceResponse(presences: (wireObject(value)["presences"] as? [Any] ?? []).map(userPresenceFromJson))
+func batchGetUserPresenceResponseFromJson(_ value: Any?) throws -> BatchGetUserPresenceResponse {
+    let context = "BatchGetUserPresenceResponse"
+    let json = try wireObject(value, context)
+    return BatchGetUserPresenceResponse(
+        presences: try requiredListOfMaps(json["presences"], "presences", context).map(userPresenceFromJson)
+    )
 }
 

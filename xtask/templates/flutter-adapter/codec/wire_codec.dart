@@ -1664,82 +1664,114 @@ ForwardMessagesResponse forwardMessagesResponseFromJson(Object? value) {
     deliveredKeys: stringList(json['deliveredKeys']),
     refusal: refusal is Map
         ? ForwardRefusal(
-            scope: mapValue(refusal)['scope'] == 'some'
-                ? ForwardRefusalScope.some
-                : ForwardRefusalScope.all,
+            scope: _wireEnum(
+              ForwardRefusalScope.values,
+              requiredStringField(mapValue(refusal), 'scope', 'ForwardRefusal'),
+              'ForwardRefusal',
+              'scope',
+            ),
             messageIds: stringList(mapValue(refusal)['messageIds']),
           )
         : null,
   );
 }
 
-/// The core projects it on every read; a row without one reads as nothing unread.
-ConversationUnreadState conversationUnreadStateFromJson(Object? value) {
-  final json = mapValue(value);
-  return ConversationUnreadState(
-    unreadCount: intValue(json['unreadCount']),
-    mentionCount: intValue(json['mentionCount']),
-    mentionMe: json['mentionMe'] == true,
-    lastReadSeq: intValue(json['lastReadSeq']),
-    maxSeq: intValue(json['maxSeq']),
-    hasUnread: json['hasUnread'] == true,
-    needsAttention: json['needsAttention'] == true,
+Map<String, Object?> _requiredWireObject(Object? value, String context) {
+  if (value is Map) return mapValue(value);
+  throw ArgumentError.value(
+    value,
+    context,
+    value == null ? '$context is required' : '$context must be an object',
   );
 }
 
-String _wireText(Map<String, Object?> json, String key) {
+double _requiredDoubleField(
+  Map<String, Object?> json,
+  String key,
+  String context,
+) {
   final value = json[key];
-  return value is String ? value : '';
+  if (value is num) return value.toDouble();
+  throw ArgumentError.value(json, context, '$context.$key must be a number');
+}
+
+/// The core projects it on every conversation read, so a missing or malformed one is a wire error.
+ConversationUnreadState conversationUnreadStateFromJson(Object? value) {
+  const context = 'ConversationUnreadState';
+  final json = _requiredWireObject(value, context);
+  return ConversationUnreadState(
+    unreadCount: requiredIntField(json, 'unreadCount', context),
+    mentionCount: requiredIntField(json, 'mentionCount', context),
+    mentionMe: _requiredBoolField(json, 'mentionMe', context),
+    lastReadSeq: requiredIntField(json, 'lastReadSeq', context),
+    maxSeq: requiredIntField(json, 'maxSeq', context),
+    hasUnread: _requiredBoolField(json, 'hasUnread', context),
+    needsAttention: _requiredBoolField(json, 'needsAttention', context),
+  );
 }
 
 DeviceConnectionQuality deviceConnectionQualityFromJson(Object? value) {
-  final json = mapValue(value);
-  final loss = json['packetLossRate'];
+  const context = 'DeviceConnectionQuality';
+  final json = _requiredWireObject(value, context);
   return DeviceConnectionQuality(
-    rttMs: intValue(json['rttMs']),
-    packetLossRate: loss is num ? loss.toDouble() : 0.0,
-    lastMeasuredAt: intValue(json['lastMeasuredAt']),
-    networkType: _wireText(json, 'networkType'),
-    signalStrength: intValue(json['signalStrength']),
+    rttMs: _requiredSignedField(json, 'rttMs', context),
+    packetLossRate: _requiredDoubleField(json, 'packetLossRate', context),
+    lastMeasuredAt: _requiredSignedField(json, 'lastMeasuredAt', context),
+    networkType: requiredStringField(json, 'networkType', context),
+    signalStrength: _requiredSignedField(json, 'signalStrength', context),
   );
 }
 
 DevicePresence devicePresenceFromJson(Object? value) {
-  final json = mapValue(value);
+  const context = 'DevicePresence';
+  final json = _requiredWireObject(value, context);
   final quality = json['connectionQuality'];
   return DevicePresence(
-    deviceId: _wireText(json, 'deviceId'),
-    platform: _wireText(json, 'platform'),
-    model: _wireText(json, 'model'),
-    osVersion: _wireText(json, 'osVersion'),
-    lastActiveTimeMs: intValue(json['lastActiveTimeMs']),
-    priority: intValue(json['priority']),
-    tokenVersion: intValue(json['tokenVersion']),
-    connectionQuality: quality is Map ? deviceConnectionQualityFromJson(quality) : null,
-    conversationId: _wireText(json, 'conversationId'),
-    gatewayId: _wireText(json, 'gatewayId'),
-    serverId: _wireText(json, 'serverId'),
+    deviceId: requiredStringField(json, 'deviceId', context),
+    platform: requiredStringField(json, 'platform', context),
+    model: requiredStringField(json, 'model', context),
+    osVersion: requiredStringField(json, 'osVersion', context),
+    lastActiveTimeMs: _requiredSignedField(json, 'lastActiveTimeMs', context),
+    priority: _requiredSignedField(json, 'priority', context),
+    tokenVersion: _requiredSignedField(json, 'tokenVersion', context),
+    connectionQuality:
+        quality == null ? null : deviceConnectionQualityFromJson(quality),
+    conversationId: requiredStringField(json, 'conversationId', context),
+    gatewayId: requiredStringField(json, 'gatewayId', context),
+    serverId: requiredStringField(json, 'serverId', context),
   );
 }
 
 UserPresence userPresenceFromJson(Object? value) {
-  final json = mapValue(value);
-  final devices = json['devices'];
+  const context = 'UserPresence';
+  final json = _requiredWireObject(value, context);
   final display = json['display'];
   return UserPresence(
-    userId: _wireText(json, 'userId'),
-    isOnline: json['isOnline'] == true,
-    status: _wireText(json, 'status'),
-    lastSeenMs: intValue(json['lastSeenMs']),
-    devices: devices is List ? devices.map(devicePresenceFromJson).toList() : const [],
-    display: PresenceDisplay.values.where((item) => item.name == display).firstOrNull,
+    userId: requiredStringField(json, 'userId', context),
+    isOnline: _requiredBoolField(json, 'isOnline', context),
+    status: requiredStringField(json, 'status', context),
+    lastSeenMs: _requiredSignedField(json, 'lastSeenMs', context),
+    devices: requiredWireListOfMaps(json['devices'], 'devices', context)
+        .map(devicePresenceFromJson)
+        .toList(),
+    display: display == null
+        ? null
+        : _wireEnum(
+            PresenceDisplay.values,
+            display is String ? display : display.toString(),
+            context,
+            'display',
+          ),
   );
 }
 
 BatchGetUserPresenceResponse batchGetUserPresenceResponseFromJson(Object? value) {
-  final presences = mapValue(value)['presences'];
+  const context = 'BatchGetUserPresenceResponse';
+  final json = _requiredWireObject(value, context);
   return BatchGetUserPresenceResponse(
-    presences: presences is List ? presences.map(userPresenceFromJson).toList() : const [],
+    presences: requiredWireListOfMaps(json['presences'], 'presences', context)
+        .map(userPresenceFromJson)
+        .toList(),
   );
 }
 
