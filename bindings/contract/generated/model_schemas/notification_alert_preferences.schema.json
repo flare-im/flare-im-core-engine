@@ -1,0 +1,100 @@
+{
+  "$defs": {
+    "AlertQuietHours": {
+      "description": "勿扰一组显示的值：关着时也带着时间，再打开时从这份时间开始。",
+      "properties": {
+        "allowMentions": {
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "endMinute": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "startMinute": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "weekdays": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "startMinute",
+        "endMinute",
+        "weekdays",
+        "allowMentions"
+      ],
+      "type": "object"
+    },
+    "MultiDeviceAlertPolicy": {
+      "description": "What a phone does with an alert while another device of the same user is in use.",
+      "oneOf": [
+        {
+          "const": "delay",
+          "description": "Wait about 15 seconds; reading the conversation elsewhere in that time cancels the alert.",
+          "type": "string"
+        },
+        {
+          "const": "immediate",
+          "description": "Alert at once, as if no other device were in use.",
+          "type": "string"
+        },
+        {
+          "const": "badgeOnly",
+          "description": "Do not alert; only update the badge.",
+          "type": "string"
+        }
+      ]
+    },
+    "NotificationPreview": {
+      "description": "How much of a message a notification shows.",
+      "oneOf": [
+        {
+          "const": "full",
+          "description": "Sender and content.",
+          "type": "string"
+        },
+        {
+          "const": "senderOnly",
+          "description": "Only who sent it; the body says that a message arrived.",
+          "type": "string"
+        },
+        {
+          "const": "hidden",
+          "description": "Neither sender nor content: a generic title and body.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "设置页「提醒」三组显示的值。",
+  "properties": {
+    "multiDevice": {
+      "$ref": "#/$defs/MultiDeviceAlertPolicy"
+    },
+    "preview": {
+      "$ref": "#/$defs/NotificationPreview"
+    },
+    "quietHours": {
+      "$ref": "#/$defs/AlertQuietHours"
+    }
+  },
+  "required": [
+    "quietHours",
+    "preview",
+    "multiDevice"
+  ],
+  "title": "NotificationAlertPreferences",
+  "type": "object",
+  "xFlareGeneratedBy": "flare-im-core-sdk-xtask",
+  "xFlareRustType": "NotificationAlertPreferences"
+}

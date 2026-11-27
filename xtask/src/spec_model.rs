@@ -137,6 +137,21 @@ const CORE_SCHEMA_SPECS: &[CoreSchemaSpec] = &[
     },
     CoreSchemaSpec {
         group: "notification",
+        file_name: "alert_quiet_hours.schema.json",
+        sdk_name: "AlertQuietHours",
+    },
+    CoreSchemaSpec {
+        group: "notification",
+        file_name: "notification_alert_preferences.schema.json",
+        sdk_name: "NotificationAlertPreferences",
+    },
+    CoreSchemaSpec {
+        group: "notification",
+        file_name: "notification_alert_save_result.schema.json",
+        sdk_name: "NotificationAlertSaveResult",
+    },
+    CoreSchemaSpec {
+        group: "notification",
         file_name: "update_user_notification_settings_request.schema.json",
         sdk_name: "UpdateUserNotificationSettingsRequest",
     },

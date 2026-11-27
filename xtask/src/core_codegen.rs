@@ -2172,6 +2172,18 @@ impl SchemaCatalog {
                 "user_notification_settings.schema.json",
                 "UserNotificationSettings",
             ),
+            schema_artifact::<flare_im_core_engine::model::notification::AlertQuietHours>(
+                "alert_quiet_hours.schema.json",
+                "AlertQuietHours",
+            ),
+            schema_artifact::<flare_im_core_engine::model::notification::NotificationAlertPreferences>(
+                "notification_alert_preferences.schema.json",
+                "NotificationAlertPreferences",
+            ),
+            schema_artifact::<flare_im_core_engine::model::notification::NotificationAlertSaveResult>(
+                "notification_alert_save_result.schema.json",
+                "NotificationAlertSaveResult",
+            ),
             schema_artifact::<
                 flare_im_core_engine::model::notification::UpdateUserNotificationSettingsRequest,
             >(
