@@ -7,7 +7,7 @@ pub fn binding_invalid_parameter(message: impl Into<String>) -> CoreSdkError {
 
 /// The structured error every binding hands its host next to the human message
 /// (`bindings/contract/errors.json`): `{code, reason, retryable, retryAfterMs?, httpStatus?,
-/// remoteCode?, machineReason?, refusedMessageIds?, sendFailureKind?}`. `code` is the core `ErrorCode`
+/// remoteCode?, machineReason?, refusedMessageIds?, sendFailureKind?, unavailableExtension?}`. `code` is the core `ErrorCode`
 /// wire name, `INTERNAL_ERROR` for errors without one (system, IO); `reason` is the
 /// localized key or the reason text, for people. Of the error's params only these
 /// typed, validated facts travel, never the rest (headers, bodies, arbitrary values):
@@ -23,6 +23,8 @@ pub fn binding_invalid_parameter(message: impl Into<String>) -> CoreSdkError {
 ///
 /// - `sendFailureKind`: on a failed send, what it means for the sender
 ///   (`notConnected`, `rejected`, `unknown`), as `message.send_failed` gives it.
+/// - `unavailableExtension`: with `OPERATION_NOT_SUPPORTED`, the extension namespace no pack in
+///   this build answers ([`crate::extension_unavailable`]): hide the feature, do not retry.
 ///
 /// `remoteCode` and `machineReason` only travel with a valid `httpStatus`:
 /// without the status they do not say who answered. `refusedMessageIds` and
@@ -50,6 +52,11 @@ pub fn sdk_error_details(err: &CoreSdkError) -> Value {
         .and_then(|kind| flare_im_core_engine::event::MessageSendFailureKind::parse(kind))
     {
         details["sendFailureKind"] = json!(kind.as_str());
+    }
+    if err.code() == Some(ErrorCode::OperationNotSupported)
+        && let Some(namespace) = param(crate::extension::UNAVAILABLE_EXTENSION_PARAM)
+    {
+        details[crate::extension::UNAVAILABLE_EXTENSION_PARAM] = json!(namespace);
     }
     let Some(status) = param("httpStatus")
         .and_then(|value| value.parse::<u16>().ok())

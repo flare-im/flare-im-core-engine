@@ -150,6 +150,30 @@ pub fn extension_dispatcher_for(operation: &str) -> Option<Arc<dyn ExtensionDisp
         .map(|(_, dispatcher)| dispatcher.clone())
 }
 
+/// The `params` key, and the `details_json` field, naming the extension namespace that is not
+/// linked into this build ([`extension_unavailable`]).
+pub const UNAVAILABLE_EXTENSION_PARAM: &str = "unavailableExtension";
+
+/// The error for an operation outside every Core family whose namespace no extension
+/// registered: the pack is not linked into this build, so the capability is unavailable
+/// (`OPERATION_NOT_SUPPORTED` with `unavailableExtension` = the namespace), never a generic
+/// failure. `None` for Core operations, which the contract answers.
+pub fn extension_unavailable(operation: &str) -> Option<CoreSdkError> {
+    let namespace = operation.split('.').next().filter(|segment| valid_namespace(segment))?;
+    if is_core_family(namespace) {
+        return None;
+    }
+    let mut error = CoreSdkError::localized(ErrorCode::OperationNotSupported, "sdk.extension.unavailable");
+    if let CoreSdkError::Localized { details, params, .. } = &mut error {
+        *details = Some(format!("no extension answers {operation} in this build"));
+        *params = Some(HashMap::from([(
+            UNAVAILABLE_EXTENSION_PARAM.to_owned(),
+            namespace.to_owned(),
+        )]));
+    }
+    Some(error)
+}
+
 /// Whether `operation` is an extension operation that owns the session while it runs
 /// ([`ExtensionDispatcher::is_lifecycle`]).
 pub fn is_extension_lifecycle_operation(operation: &str) -> bool {

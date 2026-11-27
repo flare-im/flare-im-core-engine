@@ -52,6 +52,9 @@ pub async fn invoke_api_id_json(
         )
         .await;
     }
+    if let Some(unavailable) = crate::extension::extension_unavailable(api_id) {
+        return Err(unavailable);
+    }
     let normalized = normalize_operation_json(api_id, request_json)?;
     invoke_normalized_json(session, &normalized.name, normalized.request.as_ref()).await
 }
@@ -532,6 +535,16 @@ mod tests {
             crate::sdk_error_details(&missing)["code"],
             "OPERATION_NOT_SUPPORTED"
         );
+        assert_eq!(
+            crate::sdk_error_details(&missing)["unavailableExtension"],
+            "invoke-test-other"
+        );
+        let core_missing = invoke_api_id_json(&session, "connection.no_such_op", "{}")
+            .await
+            .unwrap_err();
+        assert!(crate::sdk_error_details(&core_missing)
+            .get("unavailableExtension")
+            .is_none());
         let status = invoke_api_id_json(&session, "connection.get_status", "{}")
             .await
             .unwrap();

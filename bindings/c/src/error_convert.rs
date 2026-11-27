@@ -8,7 +8,7 @@ use crate::types::{FlareError, FlareString};
 use flare_im_core_engine::CoreSdkError as SdkError;
 
 /// 从 SDK 的 CoreSdkError 创建 C ABI FlareError；`details_json` 是结构化错误
-/// `{code, reason, retryable, retryAfterMs?, httpStatus?, remoteCode?, machineReason?, refusedMessageIds?, sendFailureKind?}`
+/// `{code, reason, retryable, retryAfterMs?, httpStatus?, remoteCode?, machineReason?, refusedMessageIds?, sendFailureKind?, unavailableExtension?}`
 /// （`contract/errors.json`），宿主据此识别错误，不解析 `message`。
 #[inline]
 pub fn make_error(err: &SdkError) -> FlareError {
