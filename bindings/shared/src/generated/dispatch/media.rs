@@ -35,6 +35,8 @@ pub const MEDIA_DISPATCH_OPERATIONS: &[&str] = &[
     "user_download_get_directory",
     "user_download_set_directory",
     "download_to_user_directory",
+    "save_message_media",
+    "saved_key",
 ];
 
 pub fn is_media_operation(operation: &str) -> bool {
@@ -79,6 +81,20 @@ async fn dispatch_media_native_only(
             api.download_to_user_directory(build_user_download_request(params.clone())?)
                 .await?,
         ),
+        "save_message_media" => {
+            let bound_value: flare_im_core_engine::model::SaveMessageMediaRequest = from_value(
+                params.clone(),
+                "flare_im_core_engine::model::SaveMessageMediaRequest",
+            )?;
+            json(api.save_message_media(bound_value).await?)
+        }
+        "saved_key" => {
+            let bound_value: flare_im_core_engine::model::MediaSavedKeyRequest = from_value(
+                params.clone(),
+                "flare_im_core_engine::model::MediaSavedKeyRequest",
+            )?;
+            json(api.saved_key(bound_value).await?)
+        }
         _ => Err(binding_operation_not_supported(operation)),
     }
 }
@@ -98,6 +114,8 @@ pub async fn dispatch_media(
             | "user_download_get_directory"
             | "user_download_set_directory"
             | "download_to_user_directory"
+            | "save_message_media"
+            | "saved_key"
     ) {
         return dispatch_media_native_only(api, operation, params).await;
     }
@@ -231,6 +249,20 @@ pub async fn dispatch_media_json(
                     "flare_im_core_engine::model::media::ResolveAttachmentRequest",
                 )?;
             json(api.resolve_attachment(bound_value).await?)
+        }
+        "save_message_media" => {
+            let bound_value: flare_im_core_engine::model::SaveMessageMediaRequest = from_json_str(
+                params_json,
+                "flare_im_core_engine::model::SaveMessageMediaRequest",
+            )?;
+            json(api.save_message_media(bound_value).await?)
+        }
+        "saved_key" => {
+            let bound_value: flare_im_core_engine::model::MediaSavedKeyRequest = from_json_str(
+                params_json,
+                "flare_im_core_engine::model::MediaSavedKeyRequest",
+            )?;
+            json(api.saved_key(bound_value).await?)
         }
         _ => {
             let params = dispatch_params_from_json(params_json)?;

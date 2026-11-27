@@ -161,6 +161,8 @@ pub const WASM_CANONICAL_OPERATIONS: &[&str] = &[
     "media.user_download_set_subfolder",
     "media.user_download_get_saved_path",
     "media.user_download_delete_record",
+    "media.save_message_media",
+    "media.saved_key",
     "media.cancel_user_file_download",
     "media.download_file_to_downloads",
     "capability.prepare_plugin_command",

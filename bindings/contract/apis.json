@@ -985,6 +985,18 @@
           "tauri": "sdk_media_dispatch_json"
         },
         {
+          "id": "media.save_message_media",
+          "core": "MediaApi::save_message_media",
+          "c": "flare_media_dispatch_json:save_message_media",
+          "tauri": "sdk_media_dispatch_json"
+        },
+        {
+          "id": "media.saved_key",
+          "core": "MediaApi::saved_key",
+          "c": "flare_media_dispatch_json:saved_key",
+          "tauri": "sdk_media_dispatch_json"
+        },
+        {
           "id": "media.cancel_user_file_download",
           "core": "MediaApi::cancel_user_file_download",
           "c": "flare_media_cancel_user_file_download",

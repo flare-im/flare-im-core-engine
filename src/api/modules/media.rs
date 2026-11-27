@@ -38,6 +38,8 @@ pub struct MediaApi {
     handler: Arc<dyn MediaServicePort>,
     transfers: Arc<Mutex<HashMap<String, AbortHandle>>>,
     session_guard: SessionGuard,
+    /// Reads the message `save_message_media` and `saved_key` work on.
+    messages: Option<Arc<crate::application::queries::MessageViewAssembler>>,
 }
 
 struct ActiveUpload<'a> {
@@ -168,6 +170,15 @@ impl MediaApi {
         .await
     }
 
+    /// Enables [`Self::save_message_media`] and [`Self::saved_key`].
+    pub(crate) fn with_messages(
+        mut self,
+        messages: Arc<crate::application::queries::MessageViewAssembler>,
+    ) -> Self {
+        self.messages = Some(messages);
+        self
+    }
+
     pub(crate) fn for_session(mut self, watch: crate::runtime::session::SessionEndWatch) -> Self {
         self.session_guard.bind(watch);
         self
@@ -178,6 +189,7 @@ impl MediaApi {
             handler,
             transfers: Default::default(),
             session_guard: SessionGuard::disabled("media"),
+            messages: None,
         }
     }
 
@@ -189,6 +201,7 @@ impl MediaApi {
             handler,
             transfers: Default::default(),
             session_guard: SessionGuard::new(current_user_id, "media"),
+            messages: None,
         }
     }
 
@@ -212,6 +225,7 @@ impl MediaApi {
             handler,
             transfers: Default::default(),
             session_guard: SessionGuard::new(current_user_id, "media"),
+            messages: None,
         }
     }
 
@@ -456,6 +470,85 @@ impl MediaApi {
         let handler = self.handler.clone();
         self.run_session_bound(async move { handler.download_to_user_directory(request).await })
             .await
+    }
+
+    /// `media.save_message_media`: saves the media of one message to the download location
+    /// ([`crate::domain::media_save_targets`] picks the files and names), each picture of an album
+    /// or the one `image_index` names. Fails when the message is not on this device or carries
+    /// nothing to save; a failed file stops the rest.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn save_message_media(
+        &self,
+        request: crate::domain::SaveMessageMediaRequest,
+    ) -> Result<crate::domain::SaveMessageMediaResponse> {
+        let message = self.local_message(&request.message_id).await?;
+        let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
+        let targets =
+            crate::domain::media_save_targets(message.content.as_ref(), request.image_index, &stamp);
+        if targets.is_empty() {
+            return Err(crate::error::CoreSdkError::localized(
+                crate::error::ErrorCode::InvalidParameter,
+                "sdk.media.save.nothing_to_save",
+            ));
+        }
+        let mut saved = Vec::with_capacity(targets.len());
+        for target in targets {
+            let result = self
+                .download_to_user_directory(UserFileDownloadRequest {
+                    download_key: target.download_key(),
+                    display_file_name: target.file_name,
+                    source_path: None,
+                    source_http_url: target.source_url,
+                    remote_file_id: target.file_id,
+                    message_conversation_id: Some(message.conversation_id.clone()),
+                    message_seq: i64::try_from(message.conversation_seq).ok(),
+                    expires_in: 3600,
+                    on_progress: None,
+                })
+                .await?;
+            saved.push(crate::domain::SavedMediaFile {
+                path: result.path,
+                directory: result.directory,
+                file_name: result.file_name,
+                size_bytes: result.size_bytes,
+                from_cache: result.from_cache,
+                download_key: result.download_key,
+            });
+        }
+        Ok(crate::domain::SaveMessageMediaResponse { saved })
+    }
+
+    /// `media.saved_key`: the download key the timeline checks this message's saved copy by
+    /// (`media.user_download_get_saved_path`); none for an album, a voice message or a message
+    /// without media.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn saved_key(
+        &self,
+        request: crate::domain::MediaSavedKeyRequest,
+    ) -> Result<crate::domain::MediaSavedKeyResponse> {
+        let message = self.local_message(&request.message_id).await?;
+        Ok(crate::domain::MediaSavedKeyResponse {
+            download_key: crate::domain::media_saved_key(message.content.as_ref()),
+        })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn local_message(&self, message_id: &str) -> Result<crate::domain::IMMessage> {
+        let messages = self.messages.as_ref().ok_or_else(|| {
+            crate::error::CoreSdkError::localized(
+                crate::error::ErrorCode::OperationNotSupported,
+                "sdk.media.save.unavailable",
+            )
+        })?;
+        self.session_guard
+            .run(messages.get(message_id))
+            .await?
+            .ok_or_else(|| {
+                crate::error::CoreSdkError::localized(
+                    crate::error::ErrorCode::MessageNotFound,
+                    "sdk.media.save.message_not_found",
+                )
+            })
     }
 
     /// 「下载位置」：实际生效目录、平台默认目录、用户自选目录。

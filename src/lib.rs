@@ -123,6 +123,10 @@ pub mod model {
     pub use crate::domain::message::{
         ForwardMessagesRequest, ForwardMessagesResponse, ForwardRefusal, ForwardRefusalScope,
     };
+    pub use crate::domain::{
+        MediaSavedKeyRequest, MediaSavedKeyResponse, SaveMessageMediaRequest,
+        SaveMessageMediaResponse, SavedMediaFile,
+    };
     pub use flare_proto::common::SendAckDurability;
 }
 

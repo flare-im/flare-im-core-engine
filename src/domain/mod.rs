@@ -14,6 +14,7 @@ pub mod event;
 pub mod fsm;
 pub mod media;
 mod media_cache;
+mod media_save;
 mod media_progressive;
 pub mod message;
 pub mod message_actions;
@@ -45,6 +46,10 @@ pub use download_manifest::{DownloadManifestState, MediaDownloadManifestVo, Medi
 pub use media_cache::{
     DEFAULT_MEDIA_CACHE_MAX_BYTES, MediaCacheEntryVo, MediaCacheStatsVo, UserDownloadDirectoryVo,
     UserFileDownloadResultVo,
+};
+pub use media_save::{
+    MediaSaveTarget, MediaSavedKeyRequest, MediaSavedKeyResponse, SaveMessageMediaRequest,
+    SaveMessageMediaResponse, SavedMediaFile, media_save_targets, media_saved_key,
 };
 pub use media_progressive::{MediaProgressiveEvent, MediaProgressiveStage, MediaProgressiveState};
 pub use message::*;

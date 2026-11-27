@@ -1685,6 +1685,30 @@
           ],
           "result": "json",
           "cfg": "not(target_arch = \"wasm32\")"
+        },
+        {
+          "op": "save_message_media",
+          "method": "save_message_media",
+          "args": [
+            [
+              "@value",
+              "deserialize:flare_im_core_engine::model::SaveMessageMediaRequest"
+            ]
+          ],
+          "result": "json",
+          "cfg": "not(target_arch = \"wasm32\")"
+        },
+        {
+          "op": "saved_key",
+          "method": "saved_key",
+          "args": [
+            [
+              "@value",
+              "deserialize:flare_im_core_engine::model::MediaSavedKeyRequest"
+            ]
+          ],
+          "result": "json",
+          "cfg": "not(target_arch = \"wasm32\")"
         }
       ]
     },

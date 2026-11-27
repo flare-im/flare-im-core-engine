@@ -817,10 +817,10 @@ impl IMClientBuilder {
                 .with_read_summaries(read_summaries.clone())
                 .with_member_names(store_ref.conversations.clone()),
         );
-        let media_api = Arc::new(MediaApi::from_session_handler(
-            media_service,
-            current_user_id.clone(),
-        ));
+        let media_api = Arc::new(
+            MediaApi::from_session_handler(media_service, current_user_id.clone())
+                .with_messages(message_view_assembler.clone()),
+        );
         let capability_api = Arc::new(
             CapabilityApi::new(
                 capability_grpc_url,

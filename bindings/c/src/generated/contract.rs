@@ -131,6 +131,8 @@ pub const C_DISPATCH_OPS: &[(&str, &str)] = &[
     ("media.get_url", "get_url"),
     ("media.resolve_access", "resolve_access"),
     ("media.resolve_attachment", "resolve_attachment"),
+    ("media.save_message_media", "save_message_media"),
+    ("media.saved_key", "saved_key"),
     ("media.set_cache_max_bytes", "set_cache_max_bytes"),
     ("media.set_cache_root", "set_cache_root"),
     ("media.temp_download_url", "temp_download_url"),
