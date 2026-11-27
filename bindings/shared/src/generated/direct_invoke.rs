@@ -490,9 +490,10 @@ pub async fn dispatch_direct(
             dispatch_support::json(saved)
         }
         "sdk.update_push_token" => {
-            let input = dispatch_support::from_value::<
-                flare_im_core_engine::client::PushTokenInput,
-            >(request.clone(), "push token input")?;
+            let input = dispatch_support::from_value::<flare_im_core_engine::client::PushTokenInput>(
+                request.clone(),
+                "push token input",
+            )?;
             let response = session.client().update_push_token(input).await?;
             dispatch_support::json(response)
         }
