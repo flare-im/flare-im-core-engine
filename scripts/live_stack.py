@@ -973,9 +973,9 @@ def command_prove_s5(_args):
     results["userId"], results["tenant"] = user, keys.tenant
     print("EVIDENCE " + json.dumps({"case": "S5-http", "result": results}, ensure_ascii=False))
     require(results["authWithKey"]["status"] == 400
-            and results["authWithKey"]["reason"] == "IDEMPOTENCY_NOT_SUPPORTED", "auth route with a key")
+            and results["authWithKey"]["reason"] == "IM_IDEMPOTENCY_NOT_SUPPORTED", "auth route with a key")
     require(results["signedInWriteWithoutKey"]["status"] == 400
-            and results["signedInWriteWithoutKey"]["reason"] == "IDEMPOTENCY_KEY_REQUIRED", "write without a key")
+            and results["signedInWriteWithoutKey"]["reason"] == "IM_IDEMPOTENCY_KEY_REQUIRED", "write without a key")
     require(first[0] == 200 and first[2] is None, "first keyed write executes")
     require(second[0] == 200 and second[2] == "true" and first[3] == second[3], "replay carries the header")
     require(after_first == after_second and after_first != before, "the business write ran once")
