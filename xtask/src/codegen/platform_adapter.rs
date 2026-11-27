@@ -297,6 +297,25 @@ fn platform_adapter_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTarge
     });
     for (path, body) in [
         (
+            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/view/OpenTimeline.kt",
+            include_str!("../../templates/android-adapter/view/OpenTimeline.kt"),
+        ),
+        (
+            "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Adapter/View/OpenTimeline.swift",
+            include_str!("../../templates/apple-adapter/view/OpenTimeline.swift"),
+        ),
+        (
+            "packages/flare-core-flutter-sdk/lib/src/generated/adapter/view/open_timeline.dart",
+            include_str!("../../templates/flutter-adapter/view/open_timeline.dart"),
+        ),
+    ] {
+        targets.push(GeneratedTextTarget {
+            path: root.join(path),
+            body: body.to_string(),
+        });
+    }
+    for (path, body) in [
+        (
             "packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/adapter/module/DefaultEventsApi.ets",
             include_str!("../../templates/harmony-arkts-adapter/module/DefaultEventsApi.ets"),
         ),
