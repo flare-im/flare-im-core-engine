@@ -2113,6 +2113,41 @@ fun batchGetUserPresenceResponseFromJson(value: Any?): BatchGetUserPresenceRespo
     )
 }
 
+fun saveMessageMediaRequestToMap(request: SaveMessageMediaRequest): Map<String, Any?> = buildMap {
+    put("messageId", request.messageId)
+    request.imageIndex?.let { put("imageIndex", it) }
+}
+
+fun mediaSavedKeyRequestToMap(request: MediaSavedKeyRequest): Map<String, Any?> = mapOf(
+    "messageId" to request.messageId,
+)
+
+fun savedMediaFileFromJson(value: Any?): SavedMediaFile {
+    val context = "SavedMediaFile"
+    val json = requiredWireObject(value, context)
+    return SavedMediaFile(
+        path = requiredStringField(json, "path", context),
+        directory = requiredStringField(json, "directory", context),
+        fileName = requiredStringField(json, "fileName", context),
+        sizeBytes = requiredLongField(json, "sizeBytes", context),
+        fromCache = requiredBooleanField(json, "fromCache", context),
+        downloadKey = requiredStringField(json, "downloadKey", context),
+    )
+}
+
+fun saveMessageMediaResponseFromJson(value: Any?): SaveMessageMediaResponse {
+    val context = "SaveMessageMediaResponse"
+    val json = requiredWireObject(value, context)
+    return SaveMessageMediaResponse(
+        saved = requiredListOfMaps(json["saved"], "saved", context).map(::savedMediaFileFromJson),
+    )
+}
+
+fun mediaSavedKeyResponseFromJson(value: Any?): MediaSavedKeyResponse {
+    val context = "MediaSavedKeyResponse"
+    return MediaSavedKeyResponse(downloadKey = optionalWireString(requiredWireObject(value, context), "downloadKey", context))
+}
+
 // RUST-OWNED WIRE BOUNDARY: BEGIN
 /** The FFI wire contract is canonical camelCase SDK JSON. */
 fun wireEncodeRequest(value: Any?): Any? = value

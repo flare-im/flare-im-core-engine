@@ -1775,6 +1775,49 @@ BatchGetUserPresenceResponse batchGetUserPresenceResponseFromJson(Object? value)
   );
 }
 
+Map<String, Object?> saveMessageMediaRequestToMap(SaveMessageMediaRequest request) => {
+  'messageId': request.messageId,
+  if (request.imageIndex != null) 'imageIndex': request.imageIndex,
+};
+
+Map<String, Object?> mediaSavedKeyRequestToMap(MediaSavedKeyRequest request) => {
+  'messageId': request.messageId,
+};
+
+SavedMediaFile savedMediaFileFromJson(Object? value) {
+  const context = 'SavedMediaFile';
+  final json = _requiredWireObject(value, context);
+  return SavedMediaFile(
+    path: requiredStringField(json, 'path', context),
+    directory: requiredStringField(json, 'directory', context),
+    fileName: requiredStringField(json, 'fileName', context),
+    sizeBytes: requiredIntField(json, 'sizeBytes', context),
+    fromCache: _requiredBoolField(json, 'fromCache', context),
+    downloadKey: requiredStringField(json, 'downloadKey', context),
+  );
+}
+
+SaveMessageMediaResponse saveMessageMediaResponseFromJson(Object? value) {
+  const context = 'SaveMessageMediaResponse';
+  final json = _requiredWireObject(value, context);
+  return SaveMessageMediaResponse(
+    saved: requiredWireListOfMaps(json['saved'], 'saved', context)
+        .map(savedMediaFileFromJson)
+        .toList(),
+  );
+}
+
+MediaSavedKeyResponse mediaSavedKeyResponseFromJson(Object? value) {
+  const context = 'MediaSavedKeyResponse';
+  return MediaSavedKeyResponse(
+    downloadKey: _optionalStringField(
+      _requiredWireObject(value, context),
+      'downloadKey',
+      context,
+    ),
+  );
+}
+
 // RUST-OWNED WIRE BOUNDARY: BEGIN
 /// The FFI wire contract is canonical camelCase SDK JSON.
 Object? wireEncodeRequest(Object? value) {

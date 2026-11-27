@@ -2400,3 +2400,39 @@ func batchGetUserPresenceResponseFromJson(_ value: Any?) throws -> BatchGetUserP
     )
 }
 
+func saveMessageMediaRequestToMap(_ request: SaveMessageMediaRequest) -> [String: AnySendable] {
+    var map = ["messageId": wrapSendable(request.messageId)]
+    if let value = request.imageIndex { map["imageIndex"] = wrapSendable(value) }
+    return map
+}
+
+func mediaSavedKeyRequestToMap(_ request: MediaSavedKeyRequest) -> [String: AnySendable] {
+    ["messageId": wrapSendable(request.messageId)]
+}
+
+func savedMediaFileFromJson(_ value: Any?) throws -> SavedMediaFile {
+    let context = "SavedMediaFile"
+    let json = try wireObject(value, context)
+    return SavedMediaFile(
+        path: try requiredStringField(json, "path", context),
+        directory: try requiredStringField(json, "directory", context),
+        fileName: try requiredStringField(json, "fileName", context),
+        sizeBytes: try requiredUInt64Field(json, "sizeBytes", context),
+        fromCache: try requiredBoolField(json, "fromCache", context),
+        downloadKey: try requiredStringField(json, "downloadKey", context)
+    )
+}
+
+func saveMessageMediaResponseFromJson(_ value: [String: AnySendable]) throws -> SaveMessageMediaResponse {
+    let context = "SaveMessageMediaResponse"
+    let json = plainMap(value)
+    return SaveMessageMediaResponse(
+        saved: try requiredListOfMaps(json["saved"], "saved", context).map(savedMediaFileFromJson)
+    )
+}
+
+func mediaSavedKeyResponseFromJson(_ value: [String: AnySendable]) throws -> MediaSavedKeyResponse {
+    let json = plainMap(value)
+    guard let raw = json["downloadKey"], !(raw is NSNull) else { return MediaSavedKeyResponse(downloadKey: nil) }
+    return MediaSavedKeyResponse(downloadKey: try requiredStringField(json, "downloadKey", "MediaSavedKeyResponse"))
+}

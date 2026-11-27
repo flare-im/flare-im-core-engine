@@ -1095,6 +1095,16 @@ final class _DefaultMediaApi implements MediaApi {
   final NativeBridge _bridge;
 
   @override
+  Future<SaveMessageMediaResponse> saveMessageMedia(SaveMessageMediaRequest request) async {
+    return saveMessageMediaResponseFromJson(await _bridge.invoke<Map<String, Object?>>(NativeCallMap.mediaSaveMessageMedia, saveMessageMediaRequestToMap(request)));
+  }
+
+  @override
+  Future<MediaSavedKeyResponse> savedKey(MediaSavedKeyRequest request) async {
+    return mediaSavedKeyResponseFromJson(await _bridge.invoke<Map<String, Object?>>(NativeCallMap.mediaSavedKey, mediaSavedKeyRequestToMap(request)));
+  }
+
+  @override
   Future<MediaUploadRecovery> uploadRecovery(MediaUploadRecoveryRequest request) async {
     return mediaUploadRecoveryFromJson(await _bridge.invoke<Map<String, Object?>>(NativeCallMap.mediaUploadRecovery, mediaUploadRecoveryRequestToMap(request)));
   }
