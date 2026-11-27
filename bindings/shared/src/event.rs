@@ -1,3 +1,5 @@
+use base64::Engine as _;
+use base64::prelude::BASE64_STANDARD;
 use flare_im_core_engine::RawSdkEvent;
 use flare_im_core_engine::event::{
     ConnectionEvent, ConversationEvent, MessageEvent, NotificationEvent, PluginEvent,
@@ -260,8 +262,9 @@ pub fn sdk_event_payload(ev: &SdkEvent) -> Option<(&'static str, Value)> {
                 "conversationId": conversation_id,
                 "namespace": event.namespace,
                 "name": event.name,
-                "version": event.version,
-                "payload": event.payload,
+                "version": (!event.version.is_empty()).then_some(&event.version),
+                // Bytes travel as base64 so every platform reads one string type.
+                "payload": BASE64_STANDARD.encode(&event.payload),
                 "attributes": event.attributes
             }),
         ),

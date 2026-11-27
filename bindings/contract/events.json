@@ -217,7 +217,7 @@
       "core": "SdkEvent::Message(MessageEvent::Custom)",
       "cCode": 2020,
       "cCodeName": "FLARE_EVENT_MESSAGE_CUSTOM",
-      "cJson": { "type": "message", "event": "custom", "fields": ["conversationId", "namespace", "name", "version", "payload", "metadata"] },
+      "cJson": { "type": "message", "event": "custom", "fields": ["conversationId", "namespace", "name", "version", "payload", "attributes"] },
       "tauri": "im://message_custom_event"
     },
     {

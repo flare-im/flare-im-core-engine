@@ -62,27 +62,33 @@ public final class DefaultEventsApi: EventsApiProtocol {
         subscription.unsubscribe()
     }
     public func onInitializing(_ listener: @escaping EventCallback<LifecycleEvent>) -> any EventSubscription {
-        registerTyped(listener)
+        registerTyped(listener) { $0.name == .initializing }
     }
     public func onInitialized(_ listener: @escaping EventCallback<LifecycleEvent>) -> any EventSubscription {
-        registerTyped(listener)
+        registerTyped(listener) { $0.name == .initialized }
     }
     public func onInitFailed(_ listener: @escaping EventCallback<LifecycleEvent>) -> any EventSubscription {
-        registerTyped(listener)
+        registerTyped(listener) { $0.name == .initFailed }
     }
     public func onLoginSucceeded(_ listener: @escaping EventCallback<LifecycleEvent>) -> any EventSubscription {
-        registerTyped(listener)
+        registerTyped(listener) { $0.name == .loginSucceeded }
     }
     public func onLoginFailed(_ listener: @escaping EventCallback<LifecycleEvent>) -> any EventSubscription {
-        registerTyped(listener)
+        registerTyped(listener) { $0.name == .loginFailed }
     }
     public func onLoggedOut(_ listener: @escaping EventCallback<LifecycleEvent>) -> any EventSubscription {
-        registerTyped(listener)
+        registerTyped(listener) { $0.name == .loggedOut }
     }
     public func onDisposed(_ listener: @escaping EventCallback<LifecycleEvent>) -> any EventSubscription {
-        registerTyped(listener)
+        registerTyped(listener) { $0.name == .disposed }
     }
     public func onConnectionStatusChanged(_ listener: @escaping EventCallback<ConnectionStatus>) -> any EventSubscription {
+        registerTyped(listener)
+    }
+    public func onConnectionSyncStateChanged(_ listener: @escaping EventCallback<ConnectionSyncStateEvent>) -> any EventSubscription {
+        registerTyped(listener)
+    }
+    public func onServerClockChanged(_ listener: @escaping EventCallback<ServerClockResponse>) -> any EventSubscription {
         registerTyped(listener)
     }
     public func onMessageReceived(_ listener: @escaping EventCallback<MessageReceivedEvent>) -> any EventSubscription {
@@ -98,13 +104,13 @@ public final class DefaultEventsApi: EventsApiProtocol {
         registerTyped(listener)
     }
     public func onMessageRecalled(_ listener: @escaping EventCallback<MessageMutationEvent>) -> any EventSubscription {
-        registerTyped(listener)
+        registerTyped(listener) { $0.name == .recalled }
     }
     public func onMessageEdited(_ listener: @escaping EventCallback<MessageMutationEvent>) -> any EventSubscription {
-        registerTyped(listener)
+        registerTyped(listener) { $0.name == .edited }
     }
     public func onMessageDeleted(_ listener: @escaping EventCallback<MessageMutationEvent>) -> any EventSubscription {
-        registerTyped(listener)
+        registerTyped(listener) { $0.name == .deleted }
     }
     public func onMessageReadReceipt(_ listener: @escaping EventCallback<ReadReceiptEvent>) -> any EventSubscription {
         registerTyped(listener)
@@ -118,54 +124,86 @@ public final class DefaultEventsApi: EventsApiProtocol {
     public func onTypingAggregateChanged(_ listener: @escaping EventCallback<TypingAggregateEvent>) -> any EventSubscription {
         registerTyped(listener)
     }
-    public func onMessageBurned(_ listener: @escaping EventCallback<MessageMutationEvent>) -> any EventSubscription {
-        registerTyped(listener)
+    public func onMessageRetentionScheduled(_ listener: @escaping EventCallback<MessageMutationEvent>) -> any EventSubscription {
+        registerTyped(listener) { $0.name == .retentionScheduled }
+    }
+    public func onMessageRetentionExpired(_ listener: @escaping EventCallback<MessageMutationEvent>) -> any EventSubscription {
+        registerTyped(listener) { $0.name == .retentionExpired }
+    }
+    public func onMessageRetentionPurged(_ listener: @escaping EventCallback<MessageMutationEvent>) -> any EventSubscription {
+        registerTyped(listener) { $0.name == .retentionPurged }
     }
     public func onMessagePinned(_ listener: @escaping EventCallback<MessageMutationEvent>) -> any EventSubscription {
-        registerTyped(listener)
+        registerTyped(listener) { $0.name == .pinned }
     }
     public func onMessageUnpinned(_ listener: @escaping EventCallback<MessageMutationEvent>) -> any EventSubscription {
-        registerTyped(listener)
+        registerTyped(listener) { $0.name == .unpinned }
+    }
+    public func onMessageMarked(_ listener: @escaping EventCallback<MessageMutationEvent>) -> any EventSubscription {
+        registerTyped(listener) { $0.name == .marked }
+    }
+    public func onMessageUnmarked(_ listener: @escaping EventCallback<MessageMutationEvent>) -> any EventSubscription {
+        registerTyped(listener) { $0.name == .unmarked }
     }
     public func onMessagePluginStateChanged(_ listener: @escaping EventCallback<MessageMutationEvent>) -> any EventSubscription {
+        registerTyped(listener) { $0.name == .pluginStateChanged }
+    }
+    public func onMessageReadSummariesChanged(_ listener: @escaping EventCallback<ReadSummariesChangedEvent>) -> any EventSubscription {
+        registerTyped(listener)
+    }
+    public func onPresenceChanged(_ listener: @escaping EventCallback<PresenceChangedEvent>) -> any EventSubscription {
+        registerTyped(listener)
+    }
+    public func onMessageCustomEvent(_ listener: @escaping EventCallback<MessageCustomEvent>) -> any EventSubscription {
         registerTyped(listener)
     }
     public func onViewUpdated(_ listener: @escaping EventCallback<ViewUpdate>) -> any EventSubscription {
         registerTyped(listener)
     }
     public func onNewConversation(_ listener: @escaping EventCallback<ConversationEvent>) -> any EventSubscription {
-        registerTyped(listener)
+        registerTyped(listener) { $0.name == .created }
+    }
+    public func onConversationsSynced(_ listener: @escaping EventCallback<ConversationEvent>) -> any EventSubscription {
+        registerTyped(listener) { $0.name == .synced }
     }
     public func onConversationChanged(_ listener: @escaping EventCallback<ConversationEvent>) -> any EventSubscription {
-        registerTyped(listener)
+        registerTyped(listener) { $0.name == .updated }
     }
     public func onTotalUnreadMessageCountChanged(_ listener: @escaping EventCallback<ConversationEvent>) -> any EventSubscription {
-        registerTyped(listener)
+        registerTyped(listener) { $0.name == .unreadCountChanged }
     }
     public func onConversationDeleted(_ listener: @escaping EventCallback<ConversationEvent>) -> any EventSubscription {
-        registerTyped(listener)
+        registerTyped(listener) { $0.name == .deleted }
     }
     public func onSyncServerStart(_ listener: @escaping EventCallback<SyncEvent>) -> any EventSubscription {
-        registerTyped(listener)
+        registerTyped(listener) { $0.name == .started }
     }
     public func onSyncServerFinish(_ listener: @escaping EventCallback<SyncEvent>) -> any EventSubscription {
-        registerTyped(listener)
+        registerTyped(listener) { $0.name == .finished }
     }
     public func onSyncServerFailed(_ listener: @escaping EventCallback<SyncEvent>) -> any EventSubscription {
-        registerTyped(listener)
+        registerTyped(listener) { $0.name == .failed }
     }
     public func onSyncProgress(_ listener: @escaping EventCallback<ProgressEvent>) -> any EventSubscription {
-        register(handler: { (event: Any) in
-            if let progress = event as? ProgressEvent, progress.name == .syncProgress {
-                listener(progress)
-            }
-        })
+        registerTyped(listener) { $0.name == .syncProgress }
+    }
+    public func onSyncTaskCompleted(_ listener: @escaping EventCallback<SyncEvent>) -> any EventSubscription {
+        registerTyped(listener) { $0.name == .taskCompleted }
+    }
+    public func onSyncStateChanged(_ listener: @escaping EventCallback<SyncEvent>) -> any EventSubscription {
+        registerTyped(listener) { $0.name == .stateChanged }
+    }
+    public func onSyncResyncNeeded(_ listener: @escaping EventCallback<SyncEvent>) -> any EventSubscription {
+        registerTyped(listener) { $0.name == .resyncNeeded }
+    }
+    public func onSyncReadiness(_ listener: @escaping EventCallback<SyncEvent>) -> any EventSubscription {
+        registerTyped(listener) { $0.name == .readiness }
     }
     public func onUploadProgress(_ listener: @escaping EventCallback<ProgressEvent>) -> any EventSubscription {
-        registerTyped(listener)
+        registerTyped(listener) { $0.name == .uploadProgress }
     }
     public func onDownloadProgress(_ listener: @escaping EventCallback<ProgressEvent>) -> any EventSubscription {
-        registerTyped(listener)
+        registerTyped(listener) { $0.name == .downloadProgress }
     }
     public func onPluginRealtime(_ listener: @escaping EventCallback<PluginRealtimeEvent>) -> any EventSubscription {
         registerTyped(listener)
@@ -180,6 +218,9 @@ public final class DefaultEventsApi: EventsApiProtocol {
         registerTyped(listener)
     }
     public func onExtensionEvent(_ listener: @escaping EventCallback<ExtensionEvent>) -> any EventSubscription {
+        registerTyped(listener)
+    }
+    public func onNotificationReceived(_ listener: @escaping EventCallback<NotificationReceivedEvent>) -> any EventSubscription {
         registerTyped(listener)
     }
     public func onNotificationPresent(_ listener: @escaping EventCallback<NotificationPresentation>) -> any EventSubscription {
@@ -202,9 +243,12 @@ public final class DefaultEventsApi: EventsApiProtocol {
         return subscription
     }
 
-    private func registerTyped<T>(_ listener: @escaping EventCallback<T>) -> any EventSubscription {
+    private func registerTyped<T>(
+        _ listener: @escaping EventCallback<T>,
+        where matches: @escaping (T) -> Bool = { _ in true }
+    ) -> any EventSubscription {
         register(handler: { (event: Any) in
-            if let typed = event as? T { listener(typed) }
+            if let typed = event as? T, matches(typed) { listener(typed) }
         })
     }
 }
@@ -279,6 +323,38 @@ private func nativeEventFromCode(eventType: Int, payload: Any?) throws -> Any {
         return try messageMutationFromPayload(.retentionExpired, json)
     case EventCode.messageRetentionPurged:
         return try messageMutationFromPayload(.retentionPurged, json)
+    case EventCode.messagePresenceChanged:
+        return PresenceChangedEvent(
+            conversationId: try optionalString(json["conversationId"]?.value, "conversationId"),
+            userId: try requiredString(json["userId"]?.value, "userId"),
+            status: try requiredString(json["status"]?.value, "status"),
+            display: try optionalString(json["display"]?.value, "display").map { raw in
+                guard let display = PresenceDisplay(rawValue: raw) else {
+                    try invalidEventField("display", "online, busy, away or offline")
+                }
+                return display
+            },
+            extra: try stringMap(json["extra"]?.value, "extra")
+        )
+    case EventCode.messageCustom:
+        guard let body = json["payload"]?.value as? String else {
+            try invalidEventField("payload", "base64 string")
+        }
+        return MessageCustomEvent(
+            conversationId: try requiredString(json["conversationId"]?.value, "conversationId"),
+            namespace: try requiredString(json["namespace"]?.value, "namespace"),
+            name: try requiredString(json["name"]?.value, "name"),
+            version: try optionalString(json["version"]?.value, "version"),
+            payload: body,
+            attributes: try stringMap(json["attributes"]?.value, "attributes")
+        )
+    case EventCode.messageReadSummariesChanged:
+        return ReadSummariesChangedEvent(
+            conversationId: try requiredString(json["conversationId"]?.value, "conversationId"),
+            messageIds: try requiredStringList(json["messageIds"]?.value, "messageIds", "ReadSummariesChangedEvent")
+        )
+    case EventCode.notificationReceived:
+        return NotificationReceivedEvent(message: try messageFromJson(json))
     case EventCode.conversationSynced,
          EventCode.conversationCreated,
          EventCode.conversationUpdated,
@@ -290,7 +366,8 @@ private func nativeEventFromCode(eventType: Int, payload: Any?) throws -> Any {
          EventCode.syncFailed,
          EventCode.syncTaskCompleted,
          EventCode.syncStateChanged,
-         EventCode.syncResyncNeeded:
+         EventCode.syncResyncNeeded,
+         EventCode.syncReadiness:
         return try syncEventFromCode(eventType, json)
     case EventCode.syncProgress:
         let task = try optionalString(json["task"]?.value, "task")
@@ -397,7 +474,8 @@ private func messageMutationFromPayload(_ name: MessageEventName, _ json: [Strin
         messageId: try optionalString(json["messageId"]?.value, "messageId"),
         serverMsgId: try optionalString(json["serverMsgId"]?.value, "serverMsgId"),
         userId: try optionalString(json["userId"]?.value, "userId"),
-        reason: try optionalString(json["reason"]?.value, "reason")
+        reason: try optionalString(json["reason"]?.value, "reason"),
+        version: try optionalUInt64(json["version"]?.value, "version")
     )
 }
 
@@ -435,6 +513,7 @@ private func syncEventFromCode(_ eventType: Int, _ json: [String: AnySendable]) 
     case EventCode.syncFailed: name = .failed
     case EventCode.syncTaskCompleted: name = .taskCompleted
     case EventCode.syncResyncNeeded: name = .resyncNeeded
+    case EventCode.syncReadiness: name = .readiness
     default:
         throw FlareSdkException(
             code: SdkErrorCodes.invalidParameter,
@@ -445,11 +524,17 @@ private func syncEventFromCode(_ eventType: Int, _ json: [String: AnySendable]) 
     }
     return SyncEvent(
         name: name,
+        runId: try optionalString(json["runId"]?.value, "runId"),
         trigger: try optionalString(json["trigger"]?.value, "trigger"),
+        scope: try optionalString(json["scope"]?.value, "scope"),
+        visibility: try optionalString(json["visibility"]?.value, "visibility"),
+        reason: try optionalString(json["reason"]?.value, "reason"),
         phase: try optionalString(json["phase"]?.value, "phase"),
         task: try optionalString(json["task"]?.value, "task"),
+        stage: try optionalString(json["stage"]?.value, "stage"),
         progress: try optionalUInt32(json["progress"]?.value, "progress"),
-        error: try sdkErrorPayloadFromJson(json["error"]?.value)
+        error: try sdkErrorPayloadFromJson(json["error"]?.value),
+        droppedEvents: try optionalUInt64(json["droppedEvents"]?.value, "droppedEvents")
     )
 }
 
@@ -490,6 +575,11 @@ private func requiredUInt64(_ value: Any?, _ field: String) throws -> UInt64 {
         }
     }
     try invalidEventField(field, "unsigned integer")
+}
+
+private func optionalUInt64(_ value: Any?, _ field: String) throws -> UInt64? {
+    guard let value, !(value is NSNull) else { return nil }
+    return try requiredUInt64(value, field)
 }
 
 private func optionalUInt32(_ value: Any?, _ field: String) throws -> UInt32? {
@@ -591,108 +681,63 @@ private final class DefaultEventSubscription: EventSubscription, @unchecked Send
     }
 }
 
+/// The object listener gets each event through the same match as its `on*` registration.
 private func dispatchToListener(_ listener: any FlareImEventListener, event: Any) {
-    if let lifecycle = event as? LifecycleEvent {
-        switch lifecycle.name {
-        case .initializing: listener.onInitializing(lifecycle)
-        case .initialized: listener.onInitialized(lifecycle)
-        case .initFailed: listener.onInitFailed(lifecycle)
-        case .loginSucceeded: listener.onLoginSucceeded(lifecycle)
-        case .loginFailed: listener.onLoginFailed(lifecycle)
-        case .loggedOut: listener.onLoggedOut(lifecycle)
-        case .disposed: listener.onDisposed(lifecycle)
-        }
-        return
-    }
-    if let status = event as? ConnectionStatus { listener.onConnectionStatusChanged(status); return }
-    if let received = event as? MessageReceivedEvent { listener.onMessageReceived(received); return }
-    if let batch = event as? MessageReceivedBatchEvent { listener.onMessageReceivedBatch(batch); return }
-    if let ack = event as? MessageSendAckEvent { listener.onMessageSendAck(ack); return }
-    if let failed = event as? MessageSendFailedEvent { listener.onMessageSendFailed(failed); return }
-    if let mutation = event as? MessageMutationEvent {
-        switch mutation.name {
-        case .recalled: listener.onMessageRecalled(mutation)
-        case .edited: listener.onMessageEdited(mutation)
-        case .deleted: listener.onMessageDeleted(mutation)
-        case .burned, .retentionExpired, .retentionPurged: listener.onMessageBurned(mutation)
-        case .pinned: listener.onMessagePinned(mutation)
-        case .unpinned: listener.onMessageUnpinned(mutation)
-        case .pluginStateChanged: listener.onMessagePluginStateChanged(mutation)
-        case .received, .receivedBatch, .sendAck, .sendFailed,
-             .typing, .typingAggregate, .reactionChanged, .readReceipt, .burnScheduled,
-             .hardDeleted, .marked, .unmarked, .retentionScheduled,
-             .presenceChanged, .custom, .readSummariesChanged:
-            break
-        }
-        return
-    }
-    if let read = event as? ReadReceiptEvent { listener.onMessageReadReceipt(read); return }
-    if let reaction = event as? ReactionChangedEvent { listener.onMessageReactionChanged(reaction); return }
-    if let typing = event as? TypingEvent { listener.onInputStatusChanged(typing); return }
-    if let aggregate = event as? TypingAggregateEvent { listener.onTypingAggregateChanged(aggregate); return }
-    if let view = event as? ViewUpdate { listener.onViewUpdated(view); return }
-    if let conversation = event as? ConversationEvent {
-        switch conversation.name {
-        case .created: listener.onNewConversation(conversation)
-        case .updated, .synced: listener.onConversationChanged(conversation)
-        case .unreadCountChanged: listener.onTotalUnreadMessageCountChanged(conversation)
-        case .deleted: listener.onConversationDeleted(conversation)
-        }
-        return
-    }
-    if let sync = event as? SyncEvent {
-        switch sync.name {
-        case .started: listener.onSyncServerStart(sync)
-        case .finished: listener.onSyncServerFinish(sync)
-        case .failed: listener.onSyncServerFailed(sync)
-        case .progress:
-            listener.onSyncProgress(
-                ProgressEvent(
-                    name: .syncProgress,
-                    operation: sync.task ?? sync.phase ?? "sync",
-                    current: UInt64(sync.progress ?? 0),
-                    total: 100
-                )
-            )
-        case .stateChanged, .taskCompleted, .resyncNeeded, .readiness:
-            break
-        }
-        return
-    }
-    if let progress = event as? ProgressEvent {
-        listener.onSyncProgress(progress)
-        return
-    }
-    if let realtime = event as? PluginRealtimeEvent {
-        listener.onPluginRealtime(realtime)
-        return
-    }
-    if let catalog = event as? PluginCatalogChangedEvent {
-        listener.onPluginCatalogChanged(catalog)
-        return
-    }
-    if let request = event as? PluginCapabilityRequestEvent {
-        listener.onPluginCapabilityRequest(request)
-        return
-    }
-    if let bundle = event as? PluginBundleEvent {
-        listener.onPluginBundleEvent(bundle)
-        return
-    }
-    if let extensionEvent = event as? ExtensionEvent {
-        listener.onExtensionEvent(extensionEvent)
-        return
-    }
-    if let presentation = event as? NotificationPresentation {
-        listener.onNotificationPresent(presentation)
-        return
-    }
-    if let clear = event as? NotificationClearEvent {
-        listener.onNotificationClear(clear)
-        return
-    }
-    if let badge = event as? NotificationBadgeEvent {
-        listener.onNotificationBadge(badge)
-        return
-    }
+    if let typed = event as? LifecycleEvent, typed.name == .initializing { listener.onInitializing(typed); return }
+    if let typed = event as? LifecycleEvent, typed.name == .initialized { listener.onInitialized(typed); return }
+    if let typed = event as? LifecycleEvent, typed.name == .initFailed { listener.onInitFailed(typed); return }
+    if let typed = event as? LifecycleEvent, typed.name == .loginSucceeded { listener.onLoginSucceeded(typed); return }
+    if let typed = event as? LifecycleEvent, typed.name == .loginFailed { listener.onLoginFailed(typed); return }
+    if let typed = event as? LifecycleEvent, typed.name == .loggedOut { listener.onLoggedOut(typed); return }
+    if let typed = event as? LifecycleEvent, typed.name == .disposed { listener.onDisposed(typed); return }
+    if let typed = event as? ConnectionStatus { listener.onConnectionStatusChanged(typed); return }
+    if let typed = event as? ConnectionSyncStateEvent { listener.onConnectionSyncStateChanged(typed); return }
+    if let typed = event as? ServerClockResponse { listener.onServerClockChanged(typed); return }
+    if let typed = event as? MessageReceivedEvent { listener.onMessageReceived(typed); return }
+    if let typed = event as? MessageReceivedBatchEvent { listener.onMessageReceivedBatch(typed); return }
+    if let typed = event as? MessageSendAckEvent { listener.onMessageSendAck(typed); return }
+    if let typed = event as? MessageSendFailedEvent { listener.onMessageSendFailed(typed); return }
+    if let typed = event as? MessageMutationEvent, typed.name == .recalled { listener.onMessageRecalled(typed); return }
+    if let typed = event as? MessageMutationEvent, typed.name == .edited { listener.onMessageEdited(typed); return }
+    if let typed = event as? MessageMutationEvent, typed.name == .deleted { listener.onMessageDeleted(typed); return }
+    if let typed = event as? ReadReceiptEvent { listener.onMessageReadReceipt(typed); return }
+    if let typed = event as? ReactionChangedEvent { listener.onMessageReactionChanged(typed); return }
+    if let typed = event as? TypingEvent { listener.onInputStatusChanged(typed); return }
+    if let typed = event as? TypingAggregateEvent { listener.onTypingAggregateChanged(typed); return }
+    if let typed = event as? MessageMutationEvent, typed.name == .retentionScheduled { listener.onMessageRetentionScheduled(typed); return }
+    if let typed = event as? MessageMutationEvent, typed.name == .retentionExpired { listener.onMessageRetentionExpired(typed); return }
+    if let typed = event as? MessageMutationEvent, typed.name == .retentionPurged { listener.onMessageRetentionPurged(typed); return }
+    if let typed = event as? MessageMutationEvent, typed.name == .pinned { listener.onMessagePinned(typed); return }
+    if let typed = event as? MessageMutationEvent, typed.name == .unpinned { listener.onMessageUnpinned(typed); return }
+    if let typed = event as? MessageMutationEvent, typed.name == .marked { listener.onMessageMarked(typed); return }
+    if let typed = event as? MessageMutationEvent, typed.name == .unmarked { listener.onMessageUnmarked(typed); return }
+    if let typed = event as? MessageMutationEvent, typed.name == .pluginStateChanged { listener.onMessagePluginStateChanged(typed); return }
+    if let typed = event as? ReadSummariesChangedEvent { listener.onMessageReadSummariesChanged(typed); return }
+    if let typed = event as? PresenceChangedEvent { listener.onPresenceChanged(typed); return }
+    if let typed = event as? MessageCustomEvent { listener.onMessageCustomEvent(typed); return }
+    if let typed = event as? ViewUpdate { listener.onViewUpdated(typed); return }
+    if let typed = event as? ConversationEvent, typed.name == .created { listener.onNewConversation(typed); return }
+    if let typed = event as? ConversationEvent, typed.name == .synced { listener.onConversationsSynced(typed); return }
+    if let typed = event as? ConversationEvent, typed.name == .updated { listener.onConversationChanged(typed); return }
+    if let typed = event as? ConversationEvent, typed.name == .unreadCountChanged { listener.onTotalUnreadMessageCountChanged(typed); return }
+    if let typed = event as? ConversationEvent, typed.name == .deleted { listener.onConversationDeleted(typed); return }
+    if let typed = event as? SyncEvent, typed.name == .started { listener.onSyncServerStart(typed); return }
+    if let typed = event as? SyncEvent, typed.name == .finished { listener.onSyncServerFinish(typed); return }
+    if let typed = event as? SyncEvent, typed.name == .failed { listener.onSyncServerFailed(typed); return }
+    if let typed = event as? ProgressEvent, typed.name == .syncProgress { listener.onSyncProgress(typed); return }
+    if let typed = event as? SyncEvent, typed.name == .taskCompleted { listener.onSyncTaskCompleted(typed); return }
+    if let typed = event as? SyncEvent, typed.name == .stateChanged { listener.onSyncStateChanged(typed); return }
+    if let typed = event as? SyncEvent, typed.name == .resyncNeeded { listener.onSyncResyncNeeded(typed); return }
+    if let typed = event as? SyncEvent, typed.name == .readiness { listener.onSyncReadiness(typed); return }
+    if let typed = event as? ProgressEvent, typed.name == .uploadProgress { listener.onUploadProgress(typed); return }
+    if let typed = event as? ProgressEvent, typed.name == .downloadProgress { listener.onDownloadProgress(typed); return }
+    if let typed = event as? PluginRealtimeEvent { listener.onPluginRealtime(typed); return }
+    if let typed = event as? PluginCatalogChangedEvent { listener.onPluginCatalogChanged(typed); return }
+    if let typed = event as? PluginCapabilityRequestEvent { listener.onPluginCapabilityRequest(typed); return }
+    if let typed = event as? PluginBundleEvent { listener.onPluginBundleEvent(typed); return }
+    if let typed = event as? ExtensionEvent { listener.onExtensionEvent(typed); return }
+    if let typed = event as? NotificationReceivedEvent { listener.onNotificationReceived(typed); return }
+    if let typed = event as? NotificationPresentation { listener.onNotificationPresent(typed); return }
+    if let typed = event as? NotificationClearEvent { listener.onNotificationClear(typed); return }
+    if let typed = event as? NotificationBadgeEvent { listener.onNotificationBadge(typed); return }
 }

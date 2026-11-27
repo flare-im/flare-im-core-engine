@@ -77,6 +77,8 @@ pub(crate) fn model_package_suffix(name: &str) -> &'static str {
             | "ReadReceiptEvent"
             | "ReactionChangedEvent"
             | "TypingEvent"
+            | "MessageCustomEvent"
+            | "ReadSummariesChangedEvent"
     ) {
         "event.message"
     } else if name.starts_with("ConversationEvent") {

@@ -670,7 +670,6 @@ fn ts_listener_predicate_expr(name: &str) -> Option<&'static str> {
         "onTypingAggregateChanged" => {
             Some("eventEventIs(event, 'message', MessageEventName.TypingAggregate)")
         }
-        "onMessageBurned" => Some("eventNameIs(event, 'message', MessageEventName.Burned)"),
         "onMessagePinned" => Some("eventNameIs(event, 'message', MessageEventName.Pinned)"),
         "onMessageUnpinned" => Some("eventNameIs(event, 'message', MessageEventName.Unpinned)"),
         "onMessagePluginStateChanged" => {
@@ -680,7 +679,9 @@ fn ts_listener_predicate_expr(name: &str) -> Option<&'static str> {
         "onNewConversation" => {
             Some("eventNameIs(event, 'conversation', ConversationEventName.Created)")
         }
-        "onConversationChanged" => Some("eventTypeIs(event, 'conversation')"),
+        "onConversationChanged" => {
+            Some("eventNameIs(event, 'conversation', ConversationEventName.Updated)")
+        }
         "onTotalUnreadMessageCountChanged" => {
             Some("eventNameIs(event, 'conversation', ConversationEventName.UnreadCountChanged)")
         }
@@ -715,12 +716,37 @@ fn ts_listener_predicate_expr(name: &str) -> Option<&'static str> {
         "onNotificationBadge" => {
             Some("eventEventIs(event, 'notification', NotificationEventName.Badge)")
         }
-        _ => None,
+        _ => ts_listener_predicate_added(name),
     }
 }
 
+/// Listeners for events that had no typed listener before; matched on the decoded `type` / `event`.
+fn ts_listener_predicate_added(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "onConnectionSyncStateChanged" => {
+            "eventEventIs(event, 'connection', ConnectionEventName.SyncStateChanged)"
+        }
+        "onServerClockChanged" => "eventEventIs(event, 'connection', ConnectionEventName.ServerClock)",
+        "onMessageRetentionScheduled" => "eventEventIs(event, 'message', 'retention_scheduled')",
+        "onMessageRetentionExpired" => "eventEventIs(event, 'message', 'retention_expired')",
+        "onMessageRetentionPurged" => "eventEventIs(event, 'message', 'retention_purged')",
+        "onMessageMarked" => "eventEventIs(event, 'message', 'marked')",
+        "onMessageUnmarked" => "eventEventIs(event, 'message', 'unmarked')",
+        "onMessageReadSummariesChanged" => "eventEventIs(event, 'message', 'read_summaries_changed')",
+        "onPresenceChanged" => "eventEventIs(event, 'message', 'presence_changed')",
+        "onMessageCustomEvent" => "eventEventIs(event, 'message', 'custom')",
+        "onConversationsSynced" => "eventEventIs(event, 'conversation', 'synced')",
+        "onSyncTaskCompleted" => "eventEventIs(event, 'sync', 'task_completed')",
+        "onSyncStateChanged" => "eventEventIs(event, 'sync', 'state_changed')",
+        "onSyncResyncNeeded" => "eventEventIs(event, 'sync', 'resync_needed')",
+        "onSyncReadiness" => "eventEventIs(event, 'sync', 'readiness')",
+        "onNotificationReceived" => "eventEventIs(event, 'notification', 'received')",
+        _ => return None,
+    })
+}
+
 fn ts_listener_takes_payload_only(name: &str) -> bool {
-    name == "onConnectionStatusChanged"
+    matches!(name, "onConnectionStatusChanged" | "onServerClockChanged" | "onConnectionSyncStateChanged")
 }
 
 fn ts_event_code_const_name(id: &str) -> String {
@@ -781,7 +807,8 @@ fn ts_event_decoder_expr(entry: &TypescriptEventRegistryEntry) -> String {
         "message.reaction_changed" => "reactionChangedEvent(payload)".to_string(),
         "message.read_receipt" => "readReceiptEvent(payload)".to_string(),
         "message.presence_changed" => "presenceChangedEvent(payload)".to_string(),
-        "message.custom" => "contractEvent(\"message\", \"custom\", payload)".to_string(),
+        "message.custom" => "messageCustomEvent(payload)".to_string(),
+        "message.read_summaries_changed" => "readSummariesChangedEvent(payload)".to_string(),
         "conversation.synced" => {
             "conversationEvent(ConversationEventName.Synced, \"synced\", payload)".to_string()
         }
@@ -813,6 +840,9 @@ fn ts_event_decoder_expr(entry: &TypescriptEventRegistryEntry) -> String {
         }
         "sync.resync_needed" => {
             "syncEvent(SyncEventName.ResyncNeeded, \"resync_needed\", payload)".to_string()
+        }
+        "sync.readiness" => {
+            "syncEvent(SyncEventName.Readiness, \"readiness\", payload)".to_string()
         }
         "sync.progress" => "syncProgressEvent(payload)".to_string(),
         "view.updated" => "viewUpdatedEvent(payload)".to_string(),
@@ -1072,7 +1102,19 @@ fn emit_typescript_native_event_decoder(
         String::new(),
         "function presenceChangedEvent(payload: unknown): PresenceChangedEvent & Record<string, unknown> {".to_string(),
         "  const record = eventPayloadRecord(payload);".to_string(),
-        "  return { ...record, type: 'presence', event: 'changed', conversationId: optionalString(record.conversationId, 'conversationId'), userId: requiredString(record.userId, 'userId'), status: requiredString(record.status, 'status'), extra: stringRecord(record.extra, 'extra') };".to_string(),
+        "  const display = record.display === undefined || record.display === null ? undefined : enumValue(PresenceDisplay, record.display, 'display');".to_string(),
+        "  return { ...record, type: 'message', event: 'presence_changed', conversationId: optionalString(record.conversationId, 'conversationId'), userId: requiredString(record.userId, 'userId'), status: requiredString(record.status, 'status'), ...(display ? { display } : {}), extra: stringRecord(record.extra, 'extra') };".to_string(),
+        "}".to_string(),
+        String::new(),
+        "function messageCustomEvent(payload: unknown): MessageCustomEvent & Record<string, unknown> {".to_string(),
+        "  const record = eventPayloadRecord(payload);".to_string(),
+        "  if (typeof record.payload !== 'string') invalidEventField('payload', 'base64 string');".to_string(),
+        "  return { type: 'message', event: 'custom', conversationId: requiredString(record.conversationId, 'conversationId'), namespace: requiredString(record.namespace, 'namespace'), name: requiredString(record.name, 'name'), version: optionalString(record.version, 'version'), payload: record.payload, attributes: stringRecord(record.attributes, 'attributes') };".to_string(),
+        "}".to_string(),
+        String::new(),
+        "function readSummariesChangedEvent(payload: unknown): ReadSummariesChangedEvent & Record<string, unknown> {".to_string(),
+        "  const record = eventPayloadRecord(payload);".to_string(),
+        "  return { type: 'message', event: 'read_summaries_changed', conversationId: requiredString(record.conversationId, 'conversationId'), messageIds: requiredStringList(record.messageIds, 'messageIds') };".to_string(),
         "}".to_string(),
         String::new(),
         "function pluginRealtimeEvent(payload: unknown): PluginRealtimeEvent & Record<string, unknown> {".to_string(),
@@ -1176,7 +1218,7 @@ fn emit_typescript_native_event_decoder(
         "  return { ...viewUpdateFromJson(wireDecodeResponse(payload)), type: 'view', event: 'updated' };".to_string(),
         "}".to_string(),
         String::new(),
-        "function notificationReceivedEvent(payload: unknown): Record<string, unknown> {".to_string(),
+        "function notificationReceivedEvent(payload: unknown): NotificationReceivedEvent & Record<string, unknown> {".to_string(),
         "  const record = eventPayloadRecord(payload);".to_string(),
         "  return { type: 'notification', event: 'received', message: messageFromJson(record) };".to_string(),
         "}".to_string(),
@@ -1311,6 +1353,7 @@ fn emit_typescript_adapter_events_api(
         "PluginEventName",
         "PluginRealtimeEvent",
         "PresenceChangedEvent",
+        "PresenceDisplay",
         "ProgressEventName",
         "ReactionChangedEvent",
         "ReadReceiptEvent",
@@ -1506,178 +1549,31 @@ fn emit_typescript_adapter_events_api(
         "    });".to_string(),
         "  }".to_string(),
         String::new(),
+    ]);
+    // The object listener gets each event through the same predicate as its `on*` registration.
+    lines.push(
         "  private dispatchToListener(listener: FlareImEventListener, event: unknown): void {"
             .to_string(),
-        "    const record = event && typeof event === 'object'".to_string(),
-        "      ? event as { type?: unknown; event?: unknown; name?: unknown; state?: unknown }".to_string(),
-        "      : {};".to_string(),
-        "    const type = String(record.type ?? '');".to_string(),
-        "    const eventName = String(record.event ?? '');".to_string(),
-        "    const name = String(record.name ?? '');".to_string(),
-        "    if (type === 'message') {".to_string(),
-        "      switch (eventName) {".to_string(),
-        "        case MessageEventName.Received:".to_string(),
-        "          listener.onMessageReceived?.(event as MessageReceivedEvent);".to_string(),
-        "          return;".to_string(),
-        "        case MessageEventName.ReceivedBatch:".to_string(),
-        "          listener.onMessageReceivedBatch?.(event as MessageReceivedBatchEvent);".to_string(),
-        "          return;".to_string(),
-        "        case MessageEventName.SendAck:".to_string(),
-        "          listener.onMessageSendAck?.(event as MessageSendAckEvent);".to_string(),
-        "          return;".to_string(),
-        "        case MessageEventName.SendFailed:".to_string(),
-        "          listener.onMessageSendFailed?.(event as MessageSendFailedEvent);".to_string(),
-        "          return;".to_string(),
-        "        case MessageEventName.Recalled:".to_string(),
-        "          listener.onMessageRecalled?.(event as MessageMutationEvent);".to_string(),
-        "          return;".to_string(),
-        "        case MessageEventName.Edited:".to_string(),
-        "          listener.onMessageEdited?.(event as MessageMutationEvent);".to_string(),
-        "          return;".to_string(),
-        "        case MessageEventName.Deleted:".to_string(),
-        "          listener.onMessageDeleted?.(event as MessageMutationEvent);".to_string(),
-        "          return;".to_string(),
-        "        case MessageEventName.ReadReceipt:".to_string(),
-        "          listener.onMessageReadReceipt?.(event as ReadReceiptEvent);".to_string(),
-        "          return;".to_string(),
-        "        case MessageEventName.ReactionChanged:".to_string(),
-        "          listener.onMessageReactionChanged?.(event as ReactionChangedEvent);".to_string(),
-        "          return;".to_string(),
-        "        case MessageEventName.Typing:".to_string(),
-        "          listener.onInputStatusChanged?.(event as TypingEvent);".to_string(),
-        "          return;".to_string(),
-        "        case MessageEventName.Burned:".to_string(),
-        "        case MessageEventName.RetentionExpired:".to_string(),
-        "        case MessageEventName.RetentionPurged:".to_string(),
-        "          listener.onMessageBurned?.(event as MessageMutationEvent);".to_string(),
-        "          return;".to_string(),
-        "        case MessageEventName.Pinned:".to_string(),
-        "          listener.onMessagePinned?.(event as MessageMutationEvent);".to_string(),
-        "          return;".to_string(),
-        "        case MessageEventName.Unpinned:".to_string(),
-        "          listener.onMessageUnpinned?.(event as MessageMutationEvent);".to_string(),
-        "          return;".to_string(),
-        "        case MessageEventName.PluginStateChanged:".to_string(),
-        "          listener.onMessagePluginStateChanged?.(event as MessageMutationEvent);".to_string(),
-        "          return;".to_string(),
-        "        default:".to_string(),
-        "          return;".to_string(),
-        "      }".to_string(),
-        "    }".to_string(),
-        "    if (type === 'conversation') {".to_string(),
-        "      switch (name) {".to_string(),
-        "        case ConversationEventName.Created:".to_string(),
-        "          listener.onNewConversation?.(event as ConversationEvent);".to_string(),
-        "          return;".to_string(),
-        "        case ConversationEventName.Deleted:".to_string(),
-        "          listener.onConversationDeleted?.(event as ConversationEvent);".to_string(),
-        "          return;".to_string(),
-        "        case ConversationEventName.UnreadCountChanged:".to_string(),
-        "          listener.onTotalUnreadMessageCountChanged?.(event as ConversationEvent);".to_string(),
-        "          return;".to_string(),
-        "        default:".to_string(),
-        "          listener.onConversationChanged?.(event as ConversationEvent);".to_string(),
-        "          return;".to_string(),
-        "      }".to_string(),
-        "    }".to_string(),
-        "    if (type === 'sync') {".to_string(),
-        "      if (name === ProgressEventName.SyncProgress) {".to_string(),
-        "        listener.onSyncProgress?.(event as SdkProgressEvent);".to_string(),
-        "        return;".to_string(),
-        "      }".to_string(),
-        "      switch (name) {".to_string(),
-        "        case SyncEventName.Started:".to_string(),
-        "          listener.onSyncServerStart?.(event as SyncEvent);".to_string(),
-        "          return;".to_string(),
-        "        case SyncEventName.Finished:".to_string(),
-        "          listener.onSyncServerFinish?.(event as SyncEvent);".to_string(),
-        "          return;".to_string(),
-        "        case SyncEventName.Failed:".to_string(),
-        "          listener.onSyncServerFailed?.(event as SyncEvent);".to_string(),
-        "          return;".to_string(),
-        "        default:".to_string(),
-        "          return;".to_string(),
-        "      }".to_string(),
-        "    }".to_string(),
-        "    if (type === 'connection') {".to_string(),
-        "      if (eventName === ConnectionEventName.Status) {".to_string(),
-        "        listener.onConnectionStatusChanged?.(eventPayloadOf<ConnectionStatus>(event));".to_string(),
-        "      }".to_string(),
-        "      return;".to_string(),
-        "    }".to_string(),
-        "    if (type === 'view') {".to_string(),
-        "      listener.onViewUpdated?.(event as ViewUpdate);".to_string(),
-        "      return;".to_string(),
-        "    }".to_string(),
-        "    if (type === 'notification') {".to_string(),
-        "      switch (eventName) {".to_string(),
-        "        case NotificationEventName.Present:".to_string(),
-        "          listener.onNotificationPresent?.(event as NotificationPresentation);".to_string(),
-        "          return;".to_string(),
-        "        case NotificationEventName.Clear:".to_string(),
-        "          listener.onNotificationClear?.(event as NotificationClearEvent);".to_string(),
-        "          return;".to_string(),
-        "        case NotificationEventName.Badge:".to_string(),
-        "          listener.onNotificationBadge?.(event as NotificationBadgeEvent);".to_string(),
-        "          return;".to_string(),
-        "        default:".to_string(),
-        "          return;".to_string(),
-        "      }".to_string(),
-        "    }".to_string(),
-        "    if (type === 'extension') {".to_string(),
-        "      if (eventName === 'event') listener.onExtensionEvent?.(event as ExtensionEvent);".to_string(),
-        "      return;".to_string(),
-        "    }".to_string(),
-        "    if (type === 'plugin') {".to_string(),
-        "      switch (eventName) {".to_string(),
-        "        case PluginEventName.Realtime:".to_string(),
-        "          listener.onPluginRealtime?.(event as PluginRealtimeEvent);".to_string(),
-        "          return;".to_string(),
-        "        case PluginEventName.CatalogChanged:".to_string(),
-        "          listener.onPluginCatalogChanged?.(event as PluginCatalogChangedEvent);".to_string(),
-        "          return;".to_string(),
-        "        case PluginEventName.CapabilityRequest:".to_string(),
-        "          listener.onPluginCapabilityRequest?.(event as PluginCapabilityRequestEvent);".to_string(),
-        "          return;".to_string(),
-        "        case PluginEventName.BundleEvent:".to_string(),
-        "          listener.onPluginBundleEvent?.(event as PluginBundleEvent);".to_string(),
-        "          return;".to_string(),
-        "        default:".to_string(),
-        "          return;".to_string(),
-        "      }".to_string(),
-        "    }".to_string(),
-        "    if ((event as LifecycleEvent).name !== undefined) {".to_string(),
-        "      const lifecycle = event as LifecycleEvent;".to_string(),
-        "      switch (lifecycle.name) {".to_string(),
-        "        case LifecycleEventName.Initializing:".to_string(),
-        "          listener.onInitializing?.(lifecycle);".to_string(),
-        "          break;".to_string(),
-        "        case LifecycleEventName.Initialized:".to_string(),
-        "          listener.onInitialized?.(lifecycle);".to_string(),
-        "          break;".to_string(),
-        "        case LifecycleEventName.InitFailed:".to_string(),
-        "          listener.onInitFailed?.(lifecycle);".to_string(),
-        "          break;".to_string(),
-        "        case LifecycleEventName.LoginSucceeded:".to_string(),
-        "          listener.onLoginSucceeded?.(lifecycle);".to_string(),
-        "          break;".to_string(),
-        "        case LifecycleEventName.LoginFailed:".to_string(),
-        "          listener.onLoginFailed?.(lifecycle);".to_string(),
-        "          break;".to_string(),
-        "        case LifecycleEventName.LoggedOut:".to_string(),
-        "          listener.onLoggedOut?.(lifecycle);".to_string(),
-        "          break;".to_string(),
-        "        case LifecycleEventName.Disposed:".to_string(),
-        "          listener.onDisposed?.(lifecycle);".to_string(),
-        "          break;".to_string(),
-        "        default:".to_string(),
-        "          break;".to_string(),
-        "      }".to_string(),
-        "      return;".to_string(),
-        "    }".to_string(),
-        "  }".to_string(),
-        "}".to_string(),
-    ]);
+    );
+    for listener in child_arr(spec, "listeners") {
+        let name = str_field(listener, "name");
+        let Some(predicate) = ts_listener_predicate_expr(name) else {
+            continue;
+        };
+        let payload = ts_listener_payload_type(str_field(listener, "payload"));
+        let argument = if ts_listener_takes_payload_only(name) {
+            format!("eventPayloadOf<{payload}>(event)")
+        } else {
+            format!("event as {payload}")
+        };
+        lines.extend([
+            format!("    if ({predicate}) {{"),
+            format!("      listener.{name}?.({argument});"),
+            "      return;".to_string(),
+            "    }".to_string(),
+        ]);
+    }
+    lines.extend(["  }".to_string(), "}".to_string()]);
     lines.join("\n")
 }
 

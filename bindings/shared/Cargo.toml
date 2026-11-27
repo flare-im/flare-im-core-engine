@@ -13,6 +13,7 @@ path = "src/lib.rs"
 
 [dependencies]
 async-trait = "0.1"
+base64 = "0.22"
 flare-im-core-engine = { version = "1.0.3", path = "../.." }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

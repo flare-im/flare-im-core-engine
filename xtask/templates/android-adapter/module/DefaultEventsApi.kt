@@ -89,30 +89,34 @@ class DefaultEventsApi(
     }
 
     override fun onInitializing(listener: EventCallback<LifecycleEvent>): EventSubscription =
-        registerTyped(LifecycleEvent::class.java, listener)
+        registerTyped(LifecycleEvent::class.java, listener) { it.name == LifecycleEventName.INITIALIZING }
 
     override fun onInitialized(listener: EventCallback<LifecycleEvent>): EventSubscription =
-        registerTyped(LifecycleEvent::class.java, listener)
+        registerTyped(LifecycleEvent::class.java, listener) { it.name == LifecycleEventName.INITIALIZED }
 
     override fun onInitFailed(listener: EventCallback<LifecycleEvent>): EventSubscription =
-        registerTyped(LifecycleEvent::class.java, listener)
+        registerTyped(LifecycleEvent::class.java, listener) { it.name == LifecycleEventName.INIT_FAILED }
 
     override fun onLoginSucceeded(listener: EventCallback<LifecycleEvent>): EventSubscription =
-        registerTyped(LifecycleEvent::class.java, listener)
+        registerTyped(LifecycleEvent::class.java, listener) { it.name == LifecycleEventName.LOGIN_SUCCEEDED }
 
     override fun onLoginFailed(listener: EventCallback<LifecycleEvent>): EventSubscription =
-        registerTyped(LifecycleEvent::class.java, listener)
+        registerTyped(LifecycleEvent::class.java, listener) { it.name == LifecycleEventName.LOGIN_FAILED }
 
     override fun onLoggedOut(listener: EventCallback<LifecycleEvent>): EventSubscription =
-        registerTyped(LifecycleEvent::class.java, listener)
+        registerTyped(LifecycleEvent::class.java, listener) { it.name == LifecycleEventName.LOGGED_OUT }
 
     override fun onDisposed(listener: EventCallback<LifecycleEvent>): EventSubscription =
-        registerTyped(LifecycleEvent::class.java, listener)
+        registerTyped(LifecycleEvent::class.java, listener) { it.name == LifecycleEventName.DISPOSED }
 
     override fun onConnectionStatusChanged(listener: EventCallback<ConnectionStatus>): EventSubscription =
         registerTyped(ConnectionStatus::class.java, listener)
 
+    override fun onConnectionSyncStateChanged(listener: EventCallback<ConnectionSyncStateEvent>): EventSubscription =
+        registerTyped(ConnectionSyncStateEvent::class.java, listener)
 
+    override fun onServerClockChanged(listener: EventCallback<ServerClockResponse>): EventSubscription =
+        registerTyped(ServerClockResponse::class.java, listener)
 
     override fun onMessageReceived(listener: EventCallback<MessageReceivedEvent>): EventSubscription =
         registerTyped(MessageReceivedEvent::class.java, listener)
@@ -127,13 +131,13 @@ class DefaultEventsApi(
         registerTyped(MessageSendFailedEvent::class.java, listener)
 
     override fun onMessageRecalled(listener: EventCallback<MessageMutationEvent>): EventSubscription =
-        registerTyped(MessageMutationEvent::class.java, listener)
+        registerTyped(MessageMutationEvent::class.java, listener) { it.name == MessageEventName.RECALLED }
 
     override fun onMessageEdited(listener: EventCallback<MessageMutationEvent>): EventSubscription =
-        registerTyped(MessageMutationEvent::class.java, listener)
+        registerTyped(MessageMutationEvent::class.java, listener) { it.name == MessageEventName.EDITED }
 
     override fun onMessageDeleted(listener: EventCallback<MessageMutationEvent>): EventSubscription =
-        registerTyped(MessageMutationEvent::class.java, listener)
+        registerTyped(MessageMutationEvent::class.java, listener) { it.name == MessageEventName.DELETED }
 
     override fun onMessageReadReceipt(listener: EventCallback<ReadReceiptEvent>): EventSubscription =
         registerTyped(ReadReceiptEvent::class.java, listener)
@@ -147,44 +151,80 @@ class DefaultEventsApi(
     override fun onTypingAggregateChanged(listener: EventCallback<TypingAggregateEvent>): EventSubscription =
         registerTyped(TypingAggregateEvent::class.java, listener)
 
-    override fun onMessageBurned(listener: EventCallback<MessageMutationEvent>): EventSubscription =
-        registerTyped(MessageMutationEvent::class.java, listener)
+    override fun onMessageRetentionScheduled(listener: EventCallback<MessageMutationEvent>): EventSubscription =
+        registerTyped(MessageMutationEvent::class.java, listener) { it.name == MessageEventName.RETENTION_SCHEDULED }
+
+    override fun onMessageRetentionExpired(listener: EventCallback<MessageMutationEvent>): EventSubscription =
+        registerTyped(MessageMutationEvent::class.java, listener) { it.name == MessageEventName.RETENTION_EXPIRED }
+
+    override fun onMessageRetentionPurged(listener: EventCallback<MessageMutationEvent>): EventSubscription =
+        registerTyped(MessageMutationEvent::class.java, listener) { it.name == MessageEventName.RETENTION_PURGED }
 
     override fun onMessagePinned(listener: EventCallback<MessageMutationEvent>): EventSubscription =
-        registerTyped(MessageMutationEvent::class.java, listener)
+        registerTyped(MessageMutationEvent::class.java, listener) { it.name == MessageEventName.PINNED }
 
     override fun onMessageUnpinned(listener: EventCallback<MessageMutationEvent>): EventSubscription =
-        registerTyped(MessageMutationEvent::class.java, listener)
+        registerTyped(MessageMutationEvent::class.java, listener) { it.name == MessageEventName.UNPINNED }
+
+    override fun onMessageMarked(listener: EventCallback<MessageMutationEvent>): EventSubscription =
+        registerTyped(MessageMutationEvent::class.java, listener) { it.name == MessageEventName.MARKED }
+
+    override fun onMessageUnmarked(listener: EventCallback<MessageMutationEvent>): EventSubscription =
+        registerTyped(MessageMutationEvent::class.java, listener) { it.name == MessageEventName.UNMARKED }
 
     override fun onMessagePluginStateChanged(listener: EventCallback<MessageMutationEvent>): EventSubscription =
-        registerTyped(MessageMutationEvent::class.java, listener)
+        registerTyped(MessageMutationEvent::class.java, listener) { it.name == MessageEventName.PLUGIN_STATE_CHANGED }
+
+    override fun onMessageReadSummariesChanged(listener: EventCallback<ReadSummariesChangedEvent>): EventSubscription =
+        registerTyped(ReadSummariesChangedEvent::class.java, listener)
+
+    override fun onPresenceChanged(listener: EventCallback<PresenceChangedEvent>): EventSubscription =
+        registerTyped(PresenceChangedEvent::class.java, listener)
+
+    override fun onMessageCustomEvent(listener: EventCallback<MessageCustomEvent>): EventSubscription =
+        registerTyped(MessageCustomEvent::class.java, listener)
 
     override fun onViewUpdated(listener: EventCallback<ViewUpdate>): EventSubscription =
         registerTyped(ViewUpdate::class.java, listener)
 
     override fun onNewConversation(listener: EventCallback<ConversationEvent>): EventSubscription =
-        registerTyped(ConversationEvent::class.java, listener)
+        registerTyped(ConversationEvent::class.java, listener) { it.name == ConversationEventName.CREATED }
+
+    override fun onConversationsSynced(listener: EventCallback<ConversationEvent>): EventSubscription =
+        registerTyped(ConversationEvent::class.java, listener) { it.name == ConversationEventName.SYNCED }
 
     override fun onConversationChanged(listener: EventCallback<ConversationEvent>): EventSubscription =
-        registerTyped(ConversationEvent::class.java, listener)
+        registerTyped(ConversationEvent::class.java, listener) { it.name == ConversationEventName.UPDATED }
 
     override fun onTotalUnreadMessageCountChanged(listener: EventCallback<ConversationEvent>): EventSubscription =
-        registerTyped(ConversationEvent::class.java, listener)
+        registerTyped(ConversationEvent::class.java, listener) { it.name == ConversationEventName.UNREAD_COUNT_CHANGED }
 
     override fun onConversationDeleted(listener: EventCallback<ConversationEvent>): EventSubscription =
-        registerTyped(ConversationEvent::class.java, listener)
+        registerTyped(ConversationEvent::class.java, listener) { it.name == ConversationEventName.DELETED }
 
     override fun onSyncServerStart(listener: EventCallback<SyncEvent>): EventSubscription =
-        registerTyped(SyncEvent::class.java, listener)
+        registerTyped(SyncEvent::class.java, listener) { it.name == SyncEventName.STARTED }
 
     override fun onSyncServerFinish(listener: EventCallback<SyncEvent>): EventSubscription =
-        registerTyped(SyncEvent::class.java, listener)
+        registerTyped(SyncEvent::class.java, listener) { it.name == SyncEventName.FINISHED }
 
     override fun onSyncServerFailed(listener: EventCallback<SyncEvent>): EventSubscription =
-        registerTyped(SyncEvent::class.java, listener)
+        registerTyped(SyncEvent::class.java, listener) { it.name == SyncEventName.FAILED }
 
     override fun onSyncProgress(listener: EventCallback<ProgressEvent>): EventSubscription =
         registerProgress(ProgressEventName.SYNC_PROGRESS, listener)
+
+    override fun onSyncTaskCompleted(listener: EventCallback<SyncEvent>): EventSubscription =
+        registerTyped(SyncEvent::class.java, listener) { it.name == SyncEventName.TASK_COMPLETED }
+
+    override fun onSyncStateChanged(listener: EventCallback<SyncEvent>): EventSubscription =
+        registerTyped(SyncEvent::class.java, listener) { it.name == SyncEventName.STATE_CHANGED }
+
+    override fun onSyncResyncNeeded(listener: EventCallback<SyncEvent>): EventSubscription =
+        registerTyped(SyncEvent::class.java, listener) { it.name == SyncEventName.RESYNC_NEEDED }
+
+    override fun onSyncReadiness(listener: EventCallback<SyncEvent>): EventSubscription =
+        registerTyped(SyncEvent::class.java, listener) { it.name == SyncEventName.READINESS }
 
     override fun onUploadProgress(listener: EventCallback<ProgressEvent>): EventSubscription =
         registerProgress(ProgressEventName.UPLOAD_PROGRESS, listener)
@@ -207,6 +247,9 @@ class DefaultEventsApi(
     override fun onExtensionEvent(listener: EventCallback<ExtensionEvent>): EventSubscription =
         registerTyped(ExtensionEvent::class.java, listener)
 
+    override fun onNotificationReceived(listener: EventCallback<NotificationReceivedEvent>): EventSubscription =
+        registerTyped(NotificationReceivedEvent::class.java, listener)
+
     override fun onNotificationPresent(listener: EventCallback<NotificationPresentation>): EventSubscription =
         registerTyped(NotificationPresentation::class.java, listener)
 
@@ -227,11 +270,15 @@ class DefaultEventsApi(
         return subscription
     }
 
-    private fun <T : Any> registerTyped(eventClass: Class<T>, listener: EventCallback<T>): EventSubscription =
+    private fun <T : Any> registerTyped(
+        eventClass: Class<T>,
+        listener: EventCallback<T>,
+        matches: (T) -> Boolean = { true },
+    ): EventSubscription =
         register { event: Any ->
             if (eventClass.isInstance(event)) {
                 val typedEvent = eventClass.cast(event) ?: return@register
-                listener.invoke(typedEvent)
+                if (matches(typedEvent)) listener.invoke(typedEvent)
             }
         }
 
@@ -255,84 +302,67 @@ class DefaultEventsApi(
         emit(nativeEventFromCode(eventType, payload))
     }
 
+    /** The object listener gets each event through the same match as its `on*` registration. */
     private fun dispatchToListener(listener: FlareImEventListener, event: Any) {
-        when (event) {
-            is LifecycleEvent -> when (event.name) {
-                LifecycleEventName.INITIALIZING -> listener.onInitializing(event)
-                LifecycleEventName.INITIALIZED -> listener.onInitialized(event)
-                LifecycleEventName.INIT_FAILED -> listener.onInitFailed(event)
-                LifecycleEventName.LOGIN_SUCCEEDED -> listener.onLoginSucceeded(event)
-                LifecycleEventName.LOGIN_FAILED -> listener.onLoginFailed(event)
-                LifecycleEventName.LOGGED_OUT -> listener.onLoggedOut(event)
-                LifecycleEventName.DISPOSED -> listener.onDisposed(event)
-            }
-            is ConnectionStatus -> listener.onConnectionStatusChanged(event)
-            is MessageReceivedEvent -> listener.onMessageReceived(event)
-            is MessageReceivedBatchEvent -> listener.onMessageReceivedBatch(event)
-            is MessageSendAckEvent -> listener.onMessageSendAck(event)
-            is MessageSendFailedEvent -> listener.onMessageSendFailed(event)
-            is MessageMutationEvent -> when (event.name) {
-                MessageEventName.RECALLED -> listener.onMessageRecalled(event)
-                MessageEventName.EDITED -> listener.onMessageEdited(event)
-                MessageEventName.DELETED -> listener.onMessageDeleted(event)
-                MessageEventName.BURNED,
-                MessageEventName.RETENTION_EXPIRED,
-                MessageEventName.RETENTION_PURGED -> listener.onMessageBurned(event)
-                MessageEventName.PINNED -> listener.onMessagePinned(event)
-                MessageEventName.UNPINNED -> listener.onMessageUnpinned(event)
-                MessageEventName.PLUGIN_STATE_CHANGED -> listener.onMessagePluginStateChanged(event)
-                MessageEventName.RECEIVED,
-                MessageEventName.RECEIVED_BATCH,
-                MessageEventName.SEND_ACK,
-                MessageEventName.SEND_FAILED,
-                MessageEventName.TYPING,
-                MessageEventName.TYPING_AGGREGATE,
-                MessageEventName.REACTION_CHANGED,
-                MessageEventName.READ_RECEIPT,
-                MessageEventName.BURN_SCHEDULED,
-                MessageEventName.HARD_DELETED,
-                MessageEventName.MARKED,
-                MessageEventName.UNMARKED,
-                MessageEventName.RETENTION_SCHEDULED,
-                MessageEventName.PRESENCE_CHANGED,
-                MessageEventName.CUSTOM,
-                MessageEventName.READ_SUMMARIES_CHANGED -> Unit
-            }
-            is ReadReceiptEvent -> listener.onMessageReadReceipt(event)
-            is ReactionChangedEvent -> listener.onMessageReactionChanged(event)
-            is TypingEvent -> listener.onInputStatusChanged(event)
-            is TypingAggregateEvent -> listener.onTypingAggregateChanged(event)
-            is ConversationEvent -> when (event.name) {
-                ConversationEventName.CREATED -> listener.onNewConversation(event)
-                ConversationEventName.DELETED -> listener.onConversationDeleted(event)
-                ConversationEventName.UNREAD_COUNT_CHANGED -> listener.onTotalUnreadMessageCountChanged(event)
-                ConversationEventName.SYNCED,
-                ConversationEventName.UPDATED -> listener.onConversationChanged(event)
-            }
-            is SyncEvent -> when (event.name) {
-                SyncEventName.STARTED -> listener.onSyncServerStart(event)
-                SyncEventName.FINISHED -> listener.onSyncServerFinish(event)
-                SyncEventName.FAILED -> listener.onSyncServerFailed(event)
-                SyncEventName.PROGRESS -> listener.onSyncProgress(progressEventFromSync(event))
-                SyncEventName.STATE_CHANGED,
-                SyncEventName.TASK_COMPLETED,
-                SyncEventName.RESYNC_NEEDED,
-                SyncEventName.READINESS -> Unit
-            }
-            is ProgressEvent -> when (event.name) {
-                ProgressEventName.SYNC_PROGRESS -> listener.onSyncProgress(event)
-                ProgressEventName.UPLOAD_PROGRESS -> listener.onUploadProgress(event)
-                ProgressEventName.DOWNLOAD_PROGRESS -> listener.onDownloadProgress(event)
-            }
-            is ViewUpdate -> listener.onViewUpdated(event)
-            is PluginRealtimeEvent -> listener.onPluginRealtime(event)
-            is PluginCatalogChangedEvent -> listener.onPluginCatalogChanged(event)
-            is PluginCapabilityRequestEvent -> listener.onPluginCapabilityRequest(event)
-            is PluginBundleEvent -> listener.onPluginBundleEvent(event)
-            is ExtensionEvent -> listener.onExtensionEvent(event)
-            is NotificationPresentation -> listener.onNotificationPresent(event)
-            is NotificationClearEvent -> listener.onNotificationClear(event)
-            is NotificationBadgeEvent -> listener.onNotificationBadge(event)
+        when {
+            event is LifecycleEvent && event.name == LifecycleEventName.INITIALIZING -> listener.onInitializing(event)
+            event is LifecycleEvent && event.name == LifecycleEventName.INITIALIZED -> listener.onInitialized(event)
+            event is LifecycleEvent && event.name == LifecycleEventName.INIT_FAILED -> listener.onInitFailed(event)
+            event is LifecycleEvent && event.name == LifecycleEventName.LOGIN_SUCCEEDED -> listener.onLoginSucceeded(event)
+            event is LifecycleEvent && event.name == LifecycleEventName.LOGIN_FAILED -> listener.onLoginFailed(event)
+            event is LifecycleEvent && event.name == LifecycleEventName.LOGGED_OUT -> listener.onLoggedOut(event)
+            event is LifecycleEvent && event.name == LifecycleEventName.DISPOSED -> listener.onDisposed(event)
+            event is ConnectionStatus -> listener.onConnectionStatusChanged(event)
+            event is ConnectionSyncStateEvent -> listener.onConnectionSyncStateChanged(event)
+            event is ServerClockResponse -> listener.onServerClockChanged(event)
+            event is MessageReceivedEvent -> listener.onMessageReceived(event)
+            event is MessageReceivedBatchEvent -> listener.onMessageReceivedBatch(event)
+            event is MessageSendAckEvent -> listener.onMessageSendAck(event)
+            event is MessageSendFailedEvent -> listener.onMessageSendFailed(event)
+            event is MessageMutationEvent && event.name == MessageEventName.RECALLED -> listener.onMessageRecalled(event)
+            event is MessageMutationEvent && event.name == MessageEventName.EDITED -> listener.onMessageEdited(event)
+            event is MessageMutationEvent && event.name == MessageEventName.DELETED -> listener.onMessageDeleted(event)
+            event is ReadReceiptEvent -> listener.onMessageReadReceipt(event)
+            event is ReactionChangedEvent -> listener.onMessageReactionChanged(event)
+            event is TypingEvent -> listener.onInputStatusChanged(event)
+            event is TypingAggregateEvent -> listener.onTypingAggregateChanged(event)
+            event is MessageMutationEvent && event.name == MessageEventName.RETENTION_SCHEDULED -> listener.onMessageRetentionScheduled(event)
+            event is MessageMutationEvent && event.name == MessageEventName.RETENTION_EXPIRED -> listener.onMessageRetentionExpired(event)
+            event is MessageMutationEvent && event.name == MessageEventName.RETENTION_PURGED -> listener.onMessageRetentionPurged(event)
+            event is MessageMutationEvent && event.name == MessageEventName.PINNED -> listener.onMessagePinned(event)
+            event is MessageMutationEvent && event.name == MessageEventName.UNPINNED -> listener.onMessageUnpinned(event)
+            event is MessageMutationEvent && event.name == MessageEventName.MARKED -> listener.onMessageMarked(event)
+            event is MessageMutationEvent && event.name == MessageEventName.UNMARKED -> listener.onMessageUnmarked(event)
+            event is MessageMutationEvent && event.name == MessageEventName.PLUGIN_STATE_CHANGED -> listener.onMessagePluginStateChanged(event)
+            event is ReadSummariesChangedEvent -> listener.onMessageReadSummariesChanged(event)
+            event is PresenceChangedEvent -> listener.onPresenceChanged(event)
+            event is MessageCustomEvent -> listener.onMessageCustomEvent(event)
+            event is ViewUpdate -> listener.onViewUpdated(event)
+            event is ConversationEvent && event.name == ConversationEventName.CREATED -> listener.onNewConversation(event)
+            event is ConversationEvent && event.name == ConversationEventName.SYNCED -> listener.onConversationsSynced(event)
+            event is ConversationEvent && event.name == ConversationEventName.UPDATED -> listener.onConversationChanged(event)
+            event is ConversationEvent && event.name == ConversationEventName.UNREAD_COUNT_CHANGED -> listener.onTotalUnreadMessageCountChanged(event)
+            event is ConversationEvent && event.name == ConversationEventName.DELETED -> listener.onConversationDeleted(event)
+            event is SyncEvent && event.name == SyncEventName.STARTED -> listener.onSyncServerStart(event)
+            event is SyncEvent && event.name == SyncEventName.FINISHED -> listener.onSyncServerFinish(event)
+            event is SyncEvent && event.name == SyncEventName.FAILED -> listener.onSyncServerFailed(event)
+            event is SyncEvent && event.name == SyncEventName.PROGRESS -> listener.onSyncProgress(progressEventFromSync(event))
+            event is ProgressEvent && event.name == ProgressEventName.SYNC_PROGRESS -> listener.onSyncProgress(event)
+            event is SyncEvent && event.name == SyncEventName.TASK_COMPLETED -> listener.onSyncTaskCompleted(event)
+            event is SyncEvent && event.name == SyncEventName.STATE_CHANGED -> listener.onSyncStateChanged(event)
+            event is SyncEvent && event.name == SyncEventName.RESYNC_NEEDED -> listener.onSyncResyncNeeded(event)
+            event is SyncEvent && event.name == SyncEventName.READINESS -> listener.onSyncReadiness(event)
+            event is ProgressEvent && event.name == ProgressEventName.UPLOAD_PROGRESS -> listener.onUploadProgress(event)
+            event is ProgressEvent && event.name == ProgressEventName.DOWNLOAD_PROGRESS -> listener.onDownloadProgress(event)
+            event is PluginRealtimeEvent -> listener.onPluginRealtime(event)
+            event is PluginCatalogChangedEvent -> listener.onPluginCatalogChanged(event)
+            event is PluginCapabilityRequestEvent -> listener.onPluginCapabilityRequest(event)
+            event is PluginBundleEvent -> listener.onPluginBundleEvent(event)
+            event is ExtensionEvent -> listener.onExtensionEvent(event)
+            event is NotificationReceivedEvent -> listener.onNotificationReceived(event)
+            event is NotificationPresentation -> listener.onNotificationPresent(event)
+            event is NotificationClearEvent -> listener.onNotificationClear(event)
+            event is NotificationBadgeEvent -> listener.onNotificationBadge(event)
         }
     }
 }
@@ -397,6 +427,29 @@ private fun nativeEventFromCode(eventType: Int, payload: Map<String, Any?>): Any
         EventCode.MESSAGE_RETENTION_SCHEDULED -> messageMutationFromPayload(MessageEventName.RETENTION_SCHEDULED, payload)
         EventCode.MESSAGE_RETENTION_EXPIRED -> messageMutationFromPayload(MessageEventName.RETENTION_EXPIRED, payload)
         EventCode.MESSAGE_RETENTION_PURGED -> messageMutationFromPayload(MessageEventName.RETENTION_PURGED, payload)
+        EventCode.MESSAGE_PRESENCE_CHANGED -> PresenceChangedEvent(
+            conversationId = optionalEventString(payload["conversationId"], "conversationId"),
+            userId = requiredEventString(payload["userId"], "userId"),
+            status = requiredEventString(payload["status"], "status"),
+            display = optionalEventString(payload["display"], "display")?.let { raw ->
+                PresenceDisplay.values().firstOrNull { it.name.lowercase() == raw }
+                    ?: invalidEventField("display", "online, busy, away or offline")
+            },
+            extra = optionalEventStringMap(payload["extra"], "extra"),
+        )
+        EventCode.MESSAGE_CUSTOM -> MessageCustomEvent(
+            conversationId = requiredEventString(payload["conversationId"], "conversationId"),
+            namespace = requiredEventString(payload["namespace"], "namespace"),
+            name = requiredEventString(payload["name"], "name"),
+            version = optionalEventString(payload["version"], "version"),
+            payload = payload["payload"] as? String ?: invalidEventField("payload", "base64 string"),
+            attributes = optionalEventStringMap(payload["attributes"], "attributes"),
+        )
+        EventCode.MESSAGE_READ_SUMMARIES_CHANGED -> ReadSummariesChangedEvent(
+            conversationId = requiredEventString(payload["conversationId"], "conversationId"),
+            messageIds = requiredEventStringList(payload["messageIds"], "messageIds"),
+        )
+        EventCode.NOTIFICATION_RECEIVED -> NotificationReceivedEvent(message = messageFromJson(payload))
         EventCode.CONVERSATION_SYNCED,
         EventCode.CONVERSATION_CREATED,
         EventCode.CONVERSATION_UPDATED,
@@ -408,7 +461,8 @@ private fun nativeEventFromCode(eventType: Int, payload: Map<String, Any?>): Any
         EventCode.SYNC_PROGRESS,
         EventCode.SYNC_TASK_COMPLETED,
         EventCode.SYNC_STATE_CHANGED,
-        EventCode.SYNC_RESYNC_NEEDED -> syncEventFromCode(eventType, payload)
+        EventCode.SYNC_RESYNC_NEEDED,
+        EventCode.SYNC_READINESS -> syncEventFromCode(eventType, payload)
         EventCode.PLUGIN_REALTIME -> PluginRealtimeEvent(
             pluginId = requiredEventString(payload["pluginId"], "pluginId"),
             packetType = requiredEventString(payload["packetType"], "packetType"),
@@ -475,6 +529,7 @@ private fun messageMutationFromPayload(
         serverMsgId = optionalEventString(payload["serverMsgId"], "serverMsgId"),
         userId = optionalEventString(payload["userId"], "userId"),
         reason = optionalEventString(payload["reason"], "reason"),
+        version = optionalEventLong(payload["version"], "version"),
     )
 
 private fun conversationEventFromCode(eventType: Int, payload: Map<String, Any?>): ConversationEvent =
@@ -502,13 +557,20 @@ private fun syncEventFromCode(eventType: Int, payload: Map<String, Any?>): SyncE
             EventCode.SYNC_PROGRESS -> SyncEventName.PROGRESS
             EventCode.SYNC_TASK_COMPLETED -> SyncEventName.TASK_COMPLETED
             EventCode.SYNC_RESYNC_NEEDED -> SyncEventName.RESYNC_NEEDED
+            EventCode.SYNC_READINESS -> SyncEventName.READINESS
             else -> invalidEventCode(eventType)
         },
+        runId = optionalEventString(payload["runId"], "runId"),
         trigger = optionalEventString(payload["trigger"], "trigger"),
+        scope = optionalEventString(payload["scope"], "scope"),
+        visibility = optionalEventString(payload["visibility"], "visibility"),
+        reason = optionalEventString(payload["reason"], "reason"),
         phase = optionalEventString(payload["phase"], "phase"),
         task = optionalEventString(payload["task"], "task"),
+        stage = optionalEventString(payload["stage"], "stage"),
         progress = optionalEventInt(payload["progress"], "progress"),
         error = sdkErrorPayloadFromEvent(payload["error"]),
+        droppedEvents = optionalEventLong(payload["droppedEvents"], "droppedEvents"),
     )
 
 private fun progressEventFromSync(event: SyncEvent): ProgressEvent =
@@ -584,6 +646,11 @@ private fun requiredPositiveEventInt(value: Any?, field: String): Long {
     val parsed = requiredEventInt(value, field)
     if (parsed > 0) return parsed
     invalidEventField(field, "positive integer")
+}
+
+private fun optionalEventLong(value: Any?, field: String): Long? {
+    if (value == null) return null
+    return requiredEventInt(value, field)
 }
 
 private fun optionalEventInt(value: Any?, field: String): Int? {
