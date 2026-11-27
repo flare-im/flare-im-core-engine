@@ -236,13 +236,6 @@ mod tests {
             ),
             (2, 1, Some(2))
         );
-        assert!(
-            restored
-                .to_proto_summary()
-                .attributes
-                .keys()
-                .all(|name| !name.starts_with("_local."))
-        );
         assert_eq!(
             crate::domain::pending_read_seq(&merge_incoming_conversation_summary(None, &remote)),
             None

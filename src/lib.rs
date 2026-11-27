@@ -95,11 +95,10 @@ pub mod model {
     pub use crate::domain::{
         BootstrapHomeTimelineRequest, BuiltContent, CloseViewRequest, CloseViewResponse,
         ConfirmationRequest, ContentBuilder, Conversation, ConversationHistoryBackfillResponse,
-        ConversationListQuery, ConversationParticipant, ConversationSummary,
-        ConversationTimelineSnapshot, ConversationType, ConversationVersion,
-        DEFAULT_STICKER_DISPLAY_SIDE, DecodedContent, DeleteScope, DeleteType, EXT_NOTIFY_ALL,
-        EXT_SETTINGS_DIRTY, EXT_USER_SETTINGS_VERSION, Elem, Event, EventType,
-        HomeTimelineSnapshot, IMMessage, LoadNewerTimelineViewRequest,
+        ConversationListQuery, ConversationParticipant, ConversationTimelineSnapshot,
+        ConversationType, ConversationVersion, DEFAULT_STICKER_DISPLAY_SIDE, DecodedContent,
+        DeleteScope, DeleteType, EXT_NOTIFY_ALL, EXT_SETTINGS_DIRTY, EXT_USER_SETTINGS_VERSION,
+        Elem, Event, EventType, HomeTimelineSnapshot, IMMessage, LoadNewerTimelineViewRequest,
         LoadOlderTimelineViewRequest, MarkType, MediaAccessUrl, MediaCacheEntryVo,
         MediaCacheStatsVo, MediaDestinationDescriptor, MediaDestinationKind, MediaResolvedAccess,
         MemberRef, Message, MessageBuilder, MessageKey, MessagePreviewElem, MessageReadSummary,
@@ -333,9 +332,8 @@ pub mod prelude {
     };
     pub use crate::domain::SdkState;
     pub use crate::domain::{
-        Conversation, ConversationSummary, IMMessage, MediaDestinationDescriptor,
-        MediaDestinationKind, MessageStatus, MessageType, RenderableMedia, RenderableMediaKind,
-        SendAck, UploadedMedia,
+        Conversation, IMMessage, MediaDestinationDescriptor, MediaDestinationKind, MessageStatus,
+        MessageType, RenderableMedia, RenderableMediaKind, SendAck, UploadedMedia,
     };
     pub use crate::domain::{
         ConversationStore, DEFAULT_MEDIA_CACHE_MAX_BYTES, MediaCacheEntryVo, MediaCacheStatsVo,

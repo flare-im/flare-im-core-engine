@@ -74,7 +74,7 @@ pub use content::{
     derive_from_value, normalize_from_doc_json, normalize_from_html, normalize_from_markdown,
     validate_doc_json,
 };
-pub use conversation::model::{Conversation, ConversationParticipant, ConversationSummary};
+pub use conversation::model::{Conversation, ConversationParticipant};
 pub use conversation_user_settings::{
     EXT_NOTIFY_ALL, EXT_SETTINGS_DIRTY, EXT_USER_SETTINGS_VERSION, apply_remote_settings_version,
     is_settings_dirty, mark_settings_dirty, notify_all, set_notify_all, set_notify_all_in,

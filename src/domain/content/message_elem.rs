@@ -1038,28 +1038,6 @@ fn mention_out(m: &flare_proto::common::Mention) -> MentionElem {
     }
 }
 
-/// 从 proto MessagePreview 转为可序列化的 MessagePreviewElem（供会话列表等使用）
-pub fn message_preview_from_proto(p: &flare_proto::common::MessagePreview) -> MessagePreviewElem {
-    MessagePreviewElem {
-        message_id: p.message_id.clone(),
-        sender_id: p.sender_id.clone(),
-        r#type: p.r#type,
-        text: p.text.clone(),
-        time: proto_ms_to_u64(p.created_at),
-    }
-}
-
-/// MessagePreviewElem 转为 proto MessagePreview（持久化/回写用）
-pub fn message_preview_to_proto(e: &MessagePreviewElem) -> flare_proto::common::MessagePreview {
-    flare_proto::common::MessagePreview {
-        message_id: e.message_id.clone(),
-        sender_id: e.sender_id.clone(),
-        r#type: e.r#type,
-        text: e.text.clone(),
-        created_at: elem_ms_to_i64(e.time),
-    }
-}
-
 fn message_content_to_out(mc: &flare_proto::common::MessageContent) -> Option<Elem> {
     let c = mc.content.as_ref()?;
     proto_content_to_out(c)
