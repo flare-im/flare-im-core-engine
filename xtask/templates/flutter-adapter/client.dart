@@ -460,6 +460,25 @@ final class _DefaultNotificationApi implements NotificationApi {
   }
 
   @override
+  Future<NotificationAlertPreferences> getAlertPreferences() async {
+    return notificationAlertPreferencesFromJson(
+      await _bridge.invoke<Object?>(NativeCallMap.notificationAlertPreferences),
+    );
+  }
+
+  @override
+  Future<NotificationAlertSaveResult> changeAlertPreferences(
+    NotificationAlertPreferences request,
+  ) async {
+    return notificationAlertSaveResultFromJson(
+      await _bridge.invoke<Object?>(
+        NativeCallMap.notificationChangeAlertPreferences,
+        notificationAlertPreferencesToMap(request),
+      ),
+    );
+  }
+
+  @override
   Future<void> setBackgroundPresenter(SetBackgroundPresenterRequest request) {
     return _bridge.invoke<void>(
       NativeCallMap.notificationSetBackgroundPresenter,

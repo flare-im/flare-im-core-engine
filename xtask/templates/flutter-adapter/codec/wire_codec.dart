@@ -1845,6 +1845,61 @@ MediaSavedKeyResponse mediaSavedKeyResponseFromJson(Object? value) {
   );
 }
 
+Map<String, Object?> notificationAlertPreferencesToMap(
+  NotificationAlertPreferences value,
+) {
+  final quiet = value.quietHours;
+  return {
+    'quietHours': {
+      'enabled': quiet.enabled,
+      'startMinute': quiet.startMinute,
+      'endMinute': quiet.endMinute,
+      'weekdays': quiet.weekdays,
+      'allowMentions': quiet.allowMentions,
+    },
+    'preview': value.preview.name,
+    'multiDevice': value.multiDevice.name,
+  };
+}
+
+NotificationAlertPreferences notificationAlertPreferencesFromJson(Object? value) {
+  const context = 'NotificationAlertPreferences';
+  const quietContext = 'AlertQuietHours';
+  final json = _requiredWireObject(value, context);
+  final quiet = _requiredWireObject(json['quietHours'], '$context.quietHours');
+  return NotificationAlertPreferences(
+    quietHours: AlertQuietHours(
+      allowMentions: _requiredBoolField(quiet, 'allowMentions', quietContext),
+      enabled: _requiredBoolField(quiet, 'enabled', quietContext),
+      endMinute: requiredIntField(quiet, 'endMinute', quietContext),
+      startMinute: requiredIntField(quiet, 'startMinute', quietContext),
+      weekdays: requiredIntField(quiet, 'weekdays', quietContext),
+    ),
+    preview: _wireEnum(
+      NotificationPreview.values,
+      requiredStringField(json, 'preview', context),
+      context,
+      'preview',
+    ),
+    multiDevice: _wireEnum(
+      MultiDeviceAlertPolicy.values,
+      requiredStringField(json, 'multiDevice', context),
+      context,
+      'multiDevice',
+    ),
+  );
+}
+
+NotificationAlertSaveResult notificationAlertSaveResultFromJson(Object? value) {
+  const context = 'NotificationAlertSaveResult';
+  final json = _requiredWireObject(value, context);
+  return NotificationAlertSaveResult(
+    value: notificationAlertPreferencesFromJson(json['value']),
+    saveFailed: _requiredBoolField(json, 'saveFailed', context),
+    superseded: _requiredBoolField(json, 'superseded', context),
+  );
+}
+
 // RUST-OWNED WIRE BOUNDARY: BEGIN
 /// The FFI wire contract is canonical camelCase SDK JSON.
 Object? wireEncodeRequest(Object? value) {

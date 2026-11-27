@@ -2468,3 +2468,56 @@ private func optionalWireText(_ json: [String: Any], _ key: String, _ context: S
     guard let raw = json[key], !(raw is NSNull) else { return nil }
     return try requiredStringField(json, key, context)
 }
+
+func notificationAlertPreferencesToMap(_ value: NotificationAlertPreferences) -> [String: AnySendable] {
+    let quiet = value.quietHours
+    let quietHours: [String: AnySendable] = [
+        "enabled": wrapSendable(quiet.enabled),
+        "startMinute": wrapSendable(quiet.startMinute),
+        "endMinute": wrapSendable(quiet.endMinute),
+        "weekdays": wrapSendable(quiet.weekdays),
+        "allowMentions": wrapSendable(quiet.allowMentions),
+    ]
+    return [
+        "quietHours": wrapSendable(plainJsonObject(quietHours)),
+        "preview": wrapSendable(value.preview.rawValue),
+        "multiDevice": wrapSendable(value.multiDevice.rawValue),
+    ]
+}
+
+func notificationAlertPreferencesFromJson(_ value: [String: AnySendable]) throws -> NotificationAlertPreferences {
+    try notificationAlertPreferencesFromWire(plainMap(value))
+}
+
+private func notificationAlertPreferencesFromWire(_ value: Any?) throws -> NotificationAlertPreferences {
+    let context = "NotificationAlertPreferences"
+    let json = try wireObject(value, context)
+    let quiet = try wireObject(json["quietHours"], "\(context).quietHours")
+    guard let preview: NotificationPreview = try wireEnum(json, "preview", context) else {
+        throw wireFieldError(context, "preview", "full, senderOnly or hidden")
+    }
+    guard let multiDevice: MultiDeviceAlertPolicy = try wireEnum(json, "multiDevice", context) else {
+        throw wireFieldError(context, "multiDevice", "delay, immediate or badgeOnly")
+    }
+    return NotificationAlertPreferences(
+        multiDevice: multiDevice,
+        preview: preview,
+        quietHours: AlertQuietHours(
+            allowMentions: try requiredBoolField(quiet, "allowMentions", "AlertQuietHours"),
+            enabled: try requiredBoolField(quiet, "enabled", "AlertQuietHours"),
+            endMinute: try wireUInt32(quiet, "endMinute", "AlertQuietHours"),
+            startMinute: try wireUInt32(quiet, "startMinute", "AlertQuietHours"),
+            weekdays: try wireUInt32(quiet, "weekdays", "AlertQuietHours")
+        )
+    )
+}
+
+func notificationAlertSaveResultFromJson(_ value: [String: AnySendable]) throws -> NotificationAlertSaveResult {
+    let context = "NotificationAlertSaveResult"
+    let json = plainMap(value)
+    return NotificationAlertSaveResult(
+        saveFailed: try requiredBoolField(json, "saveFailed", context),
+        superseded: try requiredBoolField(json, "superseded", context),
+        value: try notificationAlertPreferencesFromWire(json["value"])
+    )
+}

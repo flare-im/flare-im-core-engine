@@ -2179,6 +2179,57 @@ fun mediaSavedKeyResponseFromJson(value: Any?): MediaSavedKeyResponse {
     return MediaSavedKeyResponse(downloadKey = optionalWireString(requiredWireObject(value, context), "downloadKey", context))
 }
 
+fun alertQuietHoursToMap(value: AlertQuietHours): Map<String, Any?> = mapOf(
+    "enabled" to value.enabled,
+    "startMinute" to value.startMinute,
+    "endMinute" to value.endMinute,
+    "weekdays" to value.weekdays,
+    "allowMentions" to value.allowMentions,
+)
+
+fun notificationAlertPreferencesToMap(value: NotificationAlertPreferences): Map<String, Any?> = mapOf(
+    "quietHours" to alertQuietHoursToMap(value.quietHours),
+    "preview" to notificationPreviewWireValue(value.preview),
+    "multiDevice" to multiDeviceAlertPolicyWireValue(value.multiDevice),
+)
+
+fun notificationAlertPreferencesFromJson(value: Any?): NotificationAlertPreferences {
+    val context = "NotificationAlertPreferences"
+    val json = requiredWireObject(value, context)
+    val quiet = requiredWireObject(field(json, "quietHours"), "$context.quietHours")
+    return NotificationAlertPreferences(
+        quietHours = AlertQuietHours(
+            allowMentions = requiredBooleanField(quiet, "allowMentions", "AlertQuietHours"),
+            enabled = requiredBooleanField(quiet, "enabled", "AlertQuietHours"),
+            endMinute = java.lang.Math.toIntExact(requiredLongField(quiet, "endMinute", "AlertQuietHours")),
+            startMinute = java.lang.Math.toIntExact(requiredLongField(quiet, "startMinute", "AlertQuietHours")),
+            weekdays = java.lang.Math.toIntExact(requiredLongField(quiet, "weekdays", "AlertQuietHours")),
+        ),
+        preview = when (val wire = requiredStringField(json, "preview", context)) {
+            "full" -> NotificationPreview.FULL
+            "senderOnly" -> NotificationPreview.SENDER_ONLY
+            "hidden" -> NotificationPreview.HIDDEN
+            else -> throw unknownWireValue(context, "preview", wire)
+        },
+        multiDevice = when (val wire = requiredStringField(json, "multiDevice", context)) {
+            "delay" -> MultiDeviceAlertPolicy.DELAY
+            "immediate" -> MultiDeviceAlertPolicy.IMMEDIATE
+            "badgeOnly" -> MultiDeviceAlertPolicy.BADGE_ONLY
+            else -> throw unknownWireValue(context, "multiDevice", wire)
+        },
+    )
+}
+
+fun notificationAlertSaveResultFromJson(value: Any?): NotificationAlertSaveResult {
+    val context = "NotificationAlertSaveResult"
+    val json = requiredWireObject(value, context)
+    return NotificationAlertSaveResult(
+        value = notificationAlertPreferencesFromJson(field(json, "value")),
+        saveFailed = requiredBooleanField(json, "saveFailed", context),
+        superseded = requiredBooleanField(json, "superseded", context),
+    )
+}
+
 // RUST-OWNED WIRE BOUNDARY: BEGIN
 /** The FFI wire contract is canonical camelCase SDK JSON. */
 fun wireEncodeRequest(value: Any?): Any? = value
