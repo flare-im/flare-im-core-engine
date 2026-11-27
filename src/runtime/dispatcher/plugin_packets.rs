@@ -188,11 +188,11 @@ mod dispatch_tests {
         NotificationHandlerRegistry, NotificationInboundPipeline,
     };
     use crate::application::commands::{EventDeduper, MessageDeduper};
-    use crate::domain::TenantNoticePort;
     use crate::domain::util::now_millis;
     use crate::events::{EventBus, PluginEvent, SdkEvent};
     use crate::extension::metrics::MetricsRecorder;
     use crate::infrastructure::protocol::DownlinkPayload;
+    use crate::runtime::TenantNoticePort;
 
     #[derive(Default)]
     struct Notices(Mutex<Vec<TenantNotice>>);

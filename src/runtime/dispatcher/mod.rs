@@ -21,10 +21,10 @@ use crate::application::commands::notification::{
 };
 use crate::application::commands::{EventClaim, EventDeduper, EventReservation, MessageDeduper};
 use crate::application::commands::{SessionSyncRunner, SyncResponseHandler};
+use crate::domain::IMMessage;
 use crate::domain::ReliableSendQueuePort;
 use crate::domain::util::time::{delay, now_millis};
 use crate::domain::{DEFAULT_SYNC_LIMIT, SyncCursorVo, local_cleared_through_seq};
-use crate::domain::{IMMessage, TenantNoticePort};
 use crate::events::{
     ConversationEvent, EventBus, ExtensionEvent, MessageEvent, PluginEvent, SdkEvent,
 };
@@ -624,6 +624,8 @@ fn now_ms() -> u64 {
     crate::domain::util::now_millis()
 }
 
+mod tenant_notice;
+pub(crate) use tenant_notice::TenantNoticePort;
 mod applied_events;
 mod delivery;
 mod dispatch;

@@ -16,7 +16,7 @@ use crate::application::commands::{EventDeduper, MessageDeduper};
 use crate::application::commands::{
     SessionSyncRunner, StartupClass, SyncManager, SyncResponseHandler, SyncRunContext,
 };
-use crate::domain::TenantNoticePort;
+use crate::runtime::TenantNoticePort;
 use crate::domain::util::timeout;
 use crate::domain::util::{delay, now_millis};
 use crate::domain::{CurrentUserIdStore, SdkState};

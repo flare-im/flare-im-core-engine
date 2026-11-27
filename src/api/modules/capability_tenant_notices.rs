@@ -18,7 +18,7 @@ use flare_proto::common::TenantNotice;
 use rand::Rng;
 
 use super::CapabilityApi;
-use crate::domain::TenantNoticePort;
+use crate::runtime::TenantNoticePort;
 use crate::domain::util::{delay, now_millis};
 use crate::events::{
     EventBus, ExtensionEvent, PLUGIN_CATALOG_TOPIC, PluginEvent, SdkEvent, TENANT_NOTICE_SOURCE,

@@ -28,7 +28,6 @@ pub mod search;
 mod session_state;
 pub mod sync;
 mod sync_cursor;
-mod tenant_notice;
 pub mod timeline;
 pub mod types;
 mod upload_manifest;
@@ -106,7 +105,6 @@ pub use sync::model::{
     ConversationHistoryBackfillResponse, ConversationVersion, StartupHomeSyncRequest,
     StartupHomeSyncResponse, SyncConversationSummariesRequest, SyncConversationSummariesResponse,
 };
-pub use tenant_notice::TenantNoticePort;
 pub use timeline::model::{
     BootstrapHomeTimelineRequest, CloseViewRequest, CloseViewResponse,
     ConversationTimelineSnapshot, HomeTimelineSnapshot, LoadNewerTimelineViewRequest,

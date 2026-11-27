@@ -20,6 +20,7 @@ pub mod token_provider;
 
 pub use crate::domain::SdkState;
 pub use dispatcher::Dispatcher;
+pub(crate) use dispatcher::TenantNoticePort;
 pub use engine::SdkEngine;
 pub(crate) use engine::SdkEngineConfig;
 pub(crate) use reliable_queue::{ReliableSendQueue, ReliableSendQueueConfig};
