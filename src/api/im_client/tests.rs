@@ -1041,7 +1041,7 @@ async fn session_watchers_stop_when_the_client_is_destroyed() {
 #[tokio::test]
 async fn a_prepared_session_handles_remote_messages_for_its_own_account() {
     use crate::api::lifecycle::LoginDbKind;
-    use crate::api::push_inbox::{HandleRemoteMessageRequest, ResolveNotificationTapRequest};
+    use crate::runtime::push::inbox::{HandleRemoteMessageRequest, ResolveNotificationTapRequest};
     use std::collections::BTreeMap;
 
     let client = IMClient::new();

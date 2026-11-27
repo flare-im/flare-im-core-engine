@@ -12,6 +12,7 @@ pub(crate) mod local_identity_repair;
 mod message;
 pub(crate) mod message_deduper;
 pub mod notification;
+pub mod push;
 pub(crate) mod plugin_shared_state;
 pub(crate) mod plugin_state_refetch;
 pub(crate) mod plugin_viewer_schedule;

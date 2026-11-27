@@ -160,9 +160,9 @@ pub struct IMClient {
     heartbeat_app_state_snapshot: Arc<AtomicU8>,
     startup_convergence_in_flight: Arc<AtomicBool>,
     session_end: Arc<SessionEndSignal>,
-    push_lifecycle: Arc<crate::api::push_lifecycle::PushLifecycle>,
+    push_lifecycle: Arc<crate::runtime::push::lifecycle::PushLifecycle>,
     /// 远程推送的无界面入口（`handleRemoteMessage`）持有的会话事实，不拿客户端的锁就能读。
-    push_inbox: Arc<crate::api::push_inbox::PushInbox>,
+    push_inbox: Arc<crate::runtime::push::inbox::PushInbox>,
     /// 宿主报的通知事实（正在看的会话、后台展示方），跨登录保留，每次建连交给引擎。
     notification_host: Arc<crate::application::commands::notification::NotificationHost>,
     /// Extensions' per-client state ([`Self::extension_state`]).
@@ -178,8 +178,8 @@ pub(crate) struct WeakIMClient {
     heartbeat_app_state_snapshot: Weak<AtomicU8>,
     startup_convergence_in_flight: Weak<AtomicBool>,
     session_end: Weak<SessionEndSignal>,
-    push_lifecycle: Weak<crate::api::push_lifecycle::PushLifecycle>,
-    push_inbox: Weak<crate::api::push_inbox::PushInbox>,
+    push_lifecycle: Weak<crate::runtime::push::lifecycle::PushLifecycle>,
+    push_inbox: Weak<crate::runtime::push::inbox::PushInbox>,
     notification_host: Weak<crate::application::commands::notification::NotificationHost>,
     extension_slots: crate::extension::WeakExtensionSlots,
 }
@@ -217,8 +217,8 @@ impl IMClient {
             heartbeat_app_state_snapshot: Arc::new(AtomicU8::new(HEARTBEAT_APP_STATE_FOREGROUND)),
             startup_convergence_in_flight: Arc::new(AtomicBool::new(false)),
             session_end: Arc::new(SessionEndSignal::new()),
-            push_lifecycle: Arc::new(crate::api::push_lifecycle::PushLifecycle::default()),
-            push_inbox: Arc::new(crate::api::push_inbox::PushInbox::default()),
+            push_lifecycle: Arc::new(crate::runtime::push::lifecycle::PushLifecycle::default()),
+            push_inbox: Arc::new(crate::runtime::push::inbox::PushInbox::default()),
             notification_host: Arc::default(),
             extension_slots: Default::default(),
         }
@@ -258,8 +258,8 @@ impl IMClient {
             heartbeat_app_state_snapshot: Arc::new(AtomicU8::new(HEARTBEAT_APP_STATE_FOREGROUND)),
             startup_convergence_in_flight: Arc::new(AtomicBool::new(false)),
             session_end: Arc::new(SessionEndSignal::new()),
-            push_lifecycle: Arc::new(crate::api::push_lifecycle::PushLifecycle::default()),
-            push_inbox: Arc::new(crate::api::push_inbox::PushInbox::default()),
+            push_lifecycle: Arc::new(crate::runtime::push::lifecycle::PushLifecycle::default()),
+            push_inbox: Arc::new(crate::runtime::push::inbox::PushInbox::default()),
             notification_host: Arc::default(),
             extension_slots: Default::default(),
         }
@@ -949,3 +949,5 @@ impl Default for IMClient {
 
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod push_journal_tests;

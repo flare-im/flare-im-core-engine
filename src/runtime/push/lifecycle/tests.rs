@@ -4,11 +4,11 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 #[derive(Default)]
-struct Model {
-    id: String,
-    active: bool,
-    puts: usize,
-    revokes: usize,
+pub(crate) struct Model {
+    pub(crate) id: String,
+    pub(crate) active: bool,
+    pub(crate) puts: usize,
+    pub(crate) revokes: usize,
     auth: Vec<String>,
     lost_reply: bool,
     offline: bool,
@@ -18,13 +18,13 @@ struct Model {
     /// 每次 PUT 登记的请求体。
     bodies: Vec<Value>,
 }
-struct Fixture {
-    base: String,
-    model: Arc<Mutex<Model>>,
+pub(crate) struct Fixture {
+    pub(crate) base: String,
+    pub(crate) model: Arc<Mutex<Model>>,
     entered: Arc<tokio::sync::Notify>,
     release: Arc<tokio::sync::Notify>,
     task: tokio::task::JoinHandle<()>,
-    root: PathBuf,
+    pub(crate) root: PathBuf,
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
@@ -33,7 +33,7 @@ impl Drop for Fixture {
     }
 }
 impl Fixture {
-    async fn new() -> Self {
+    pub(crate) async fn new() -> Self {
         let root = std::env::temp_dir().join(format!("flare-push-sdk-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&root).unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -144,7 +144,7 @@ impl Fixture {
             root,
         }
     }
-    async fn attach(
+    pub(crate) async fn attach(
         &self,
         lifecycle: &PushLifecycle,
         user: &str,
@@ -184,8 +184,8 @@ impl Fixture {
     }
 }
 /// 开发模式下 Core API 指向替身服务的接入配置。
-fn fixture_endpoints(base: &str) -> crate::api::CoreEndpoints {
-    crate::api::CoreEndpoints {
+pub(crate) fn fixture_endpoints(base: &str) -> crate::domain::config::CoreEndpoints {
+    crate::domain::config::CoreEndpoints {
         websocket_url: "ws://127.0.0.1:9/ws".into(),
         base_url: base.into(),
         quic_url: None,
@@ -217,7 +217,7 @@ fn jwt(user: &str) -> String {
             .encode(json!({"sub":user,"tenant_id":"app","device_id":"device"}).to_string())
     )
 }
-fn token(value: &str) -> PushTokenInput {
+pub(crate) fn token(value: &str) -> PushTokenInput {
     PushTokenInput {
         provider: "fcm".into(),
         platform: "android".into(),
@@ -578,79 +578,7 @@ fn validates_os_input_and_private_journal_bounds() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[tokio::test]
-async fn normal_init_recovers_pending_revoke_before_login() {
-    let f = Fixture::new().await;
-    {
-        let old = PushLifecycle::default();
-        f.attach(&old, "alice", Arc::new(AtomicU64::new(1)))
-            .await
-            .unwrap();
-        old.update(token("OS_PRIVATE")).unwrap();
-        old.permission(true);
-        assert_eq!(old.reconcile().await.state, "registered");
-    }
-    let client = crate::api::IMClient::new();
-    client
-        .init(
-            Some("development".into()),
-            Some(crate::api::lifecycle::SdkConfigOverlay {
-                data_url: Some(f.root.to_str().unwrap().into()),
-                endpoints: Some(fixture_endpoints(&f.base)),
-                device_id: Some("device".into()),
-                ..Default::default()
-            }),
-        )
-        .await
-        .unwrap();
-    tokio::time::timeout(Duration::from_secs(3), async {
-        loop {
-            if f.model.lock().unwrap().revokes == 1 {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap();
-    assert!(!f.model.lock().unwrap().active);
-    assert_eq!(f.model.lock().unwrap().puts, 1);
-}
 
-#[tokio::test]
-async fn public_reconcile_reopens_journal_after_old_instance_releases_lease() {
-    let f = Fixture::new().await;
-    let old = PushLifecycle::default();
-    f.attach(&old, "alice", Arc::new(AtomicU64::new(1)))
-        .await
-        .unwrap();
-    old.update(token("OS_PRIVATE")).unwrap();
-    old.permission(true);
-    assert_eq!(old.reconcile().await.state, "registered");
-    let client = crate::api::IMClient::new();
-    client
-        .init(
-            Some("development".into()),
-            Some(crate::api::lifecycle::SdkConfigOverlay {
-                data_url: Some(f.root.to_str().unwrap().into()),
-                endpoints: Some(fixture_endpoints(&f.base)),
-                device_id: Some("device".into()),
-                ..Default::default()
-            }),
-        )
-        .await
-        .unwrap();
-    assert!(
-        f.model.lock().unwrap().active,
-        "a competing journal lease cannot be bypassed"
-    );
-    drop(old);
-    assert_eq!(
-        client.reconcile_push().await.unwrap().pending_revocations,
-        0
-    );
-    assert!(!f.model.lock().unwrap().active);
-}
 
 #[tokio::test]
 async fn revoke_capability_is_not_forwarded_on_http_redirect() {
@@ -678,31 +606,6 @@ async fn revoke_capability_is_not_forwarded_on_http_redirect() {
     );
 }
 
-/// 宿主没给设备 id 时推送不开恢复日志：拿临时 id 去开的话，每次启动都是新 id，日志目录
-/// 一次一个堆在数据根下，里面的撤销意图下次启动谁也接不上。宿主给了设备才开。
-#[tokio::test]
-async fn a_client_without_the_hosts_device_opens_no_push_journal() {
-    let f = Fixture::new().await;
-    let client = crate::api::IMClient::new();
-    client
-        .init(
-            Some("development".into()),
-            Some(crate::api::lifecycle::SdkConfigOverlay {
-                data_url: Some(f.root.to_str().unwrap().into()),
-                endpoints: Some(fixture_endpoints(&f.base)),
-                ..Default::default()
-            }),
-        )
-        .await
-        .unwrap();
-    let journals = f.root.join("push-lifecycle");
-    assert!(
-        !journals.exists(),
-        "no device of the host's, no push journal"
-    );
-    client.bind_device_id(Some("device".into())).await;
-    assert!(journals.is_dir(), "the host's device opens its journal");
-}
 
 /// The server refuses a binding deadline outside its own next ten minutes.
 /// With the device clock minutes behind (or ahead of) the server, the

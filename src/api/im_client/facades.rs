@@ -108,7 +108,7 @@ impl IMClient {
         };
         if let Some(http) = http {
             let renewal = refresher.map(|r| {
-                Arc::new(crate::api::token_provider::ConnectTokenRenewal(r))
+                Arc::new(crate::runtime::token_provider::ConnectTokenRenewal(r))
                     as Arc<dyn crate::infrastructure::transport::http::CoreBearerRenewal>
             });
             http.set_core_bearer_renewal(renewal).await;

@@ -442,7 +442,7 @@ impl IMClient {
             if let Some(refresher) = snap.6.clone() {
                 context
                     .set_core_bearer_renewal(Some(Arc::new(
-                        crate::api::token_provider::ConnectTokenRenewal(refresher),
+                        crate::runtime::token_provider::ConnectTokenRenewal(refresher),
                     )))
                     .await;
             }

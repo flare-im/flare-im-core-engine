@@ -491,21 +491,21 @@ pub async fn dispatch_direct(
         }
         "sdk.update_push_token" => {
             let input = dispatch_support::from_value::<
-                flare_im_core_engine::client::push_lifecycle::PushTokenInput,
+                flare_im_core_engine::client::PushTokenInput,
             >(request.clone(), "push token input")?;
             let response = session.client().update_push_token(input).await?;
             dispatch_support::json(response)
         }
         "sdk.clear_push_token" => {
             let input = dispatch_support::from_value::<
-                flare_im_core_engine::client::push_lifecycle::ClearPushTokenRequest,
+                flare_im_core_engine::client::ClearPushTokenRequest,
             >(request.clone(), "clear push token")?;
             let response = session.client().clear_push_token(&input.provider).await?;
             dispatch_support::json(response)
         }
         "sdk.set_push_permission" => {
             let input = dispatch_support::from_value::<
-                flare_im_core_engine::client::push_lifecycle::SetPushPermissionRequest,
+                flare_im_core_engine::client::SetPushPermissionRequest,
             >(request.clone(), "push permission")?;
             let response = session.client().set_push_permission(input.allowed).await?;
             dispatch_support::json(response)
@@ -520,14 +520,14 @@ pub async fn dispatch_direct(
         }
         "sdk.handle_remote_message" => {
             let input = dispatch_support::from_value::<
-                flare_im_core_engine::client::push_inbox::HandleRemoteMessageRequest,
+                flare_im_core_engine::client::HandleRemoteMessageRequest,
             >(request.clone(), "remote message")?;
             let response = session.client().handle_remote_message(input).await?;
             dispatch_support::json(response)
         }
         "sdk.resolve_notification_tap" => {
             let input = dispatch_support::from_value::<
-                flare_im_core_engine::client::push_inbox::ResolveNotificationTapRequest,
+                flare_im_core_engine::client::ResolveNotificationTapRequest,
             >(request.clone(), "notification tap")?;
             let response = session.client().resolve_notification_tap(input)?;
             dispatch_support::json(response)

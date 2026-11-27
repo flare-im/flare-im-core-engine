@@ -1,10 +1,10 @@
 use super::{IMClient, IMClientInner};
 use crate::{
-    api::push_inbox::{
+    runtime::push::inbox::{
         HandleRemoteMessageRequest, InboxSession, NotificationTapResult, RemoteMessageOutcome,
         ResolveNotificationTapRequest,
     },
-    api::push_lifecycle::{PushLifecycleStatus, PushTokenInput},
+    runtime::push::lifecycle::{PushLifecycleStatus, PushTokenInput},
     error::Result,
 };
 impl IMClient {
@@ -175,7 +175,7 @@ impl IMClient {
             {
                 self.push_inbox
                     .receipts()
-                    .attach(crate::api::push_receipts::ReceiptSender {
+                    .attach(crate::runtime::push::receipts::ReceiptSender {
                         device_id: device.clone(),
                         http: http.clone(),
                         user_id: user.clone(),
@@ -188,7 +188,7 @@ impl IMClient {
             }
             if self
                 .push_lifecycle
-                .attach(crate::api::push_lifecycle::AttachPushSession {
+                .attach(crate::runtime::push::lifecycle::AttachPushSession {
                     epoch,
                     generation: self.session_generation_snapshot.clone(),
                     user,

@@ -5,17 +5,18 @@
 //! 合并键，所以这里按合并键和 seq 去重：链路上已经提示过的、重复或乱序到达的推送不再响，本地已读
 //! 覆盖了的改为清除。平台给了后台执行时间时顺带唤醒链路做一次增量同步，答复不等它。
 //!
-//! 属于当前账号的推送都记一条到达回执（路径 `app`，见 [`crate::api::push_receipts`]）；唤醒补完同步
+//! 属于当前账号的推送都记一条到达回执（路径 `app`，见 [`crate::runtime::push::receipts`]）；唤醒补完同步
 //! 之后把排着的回执报上去。
 //!
 //! 浏览器没有系统推送：wasm 构建一律返回 OperationNotSupported，不做任何判断。
+pub use crate::application::commands::push::{HandleRemoteMessageRequest, NotificationTapResult, RemoteMessageOutcome, ResolveNotificationTapRequest};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::api::push_receipts::PushReceipts;
+use crate::runtime::push::receipts::PushReceipts;
 use crate::application::commands::notification::{AlertLedger, AlertSkip};
 use crate::domain::ConversationStore;
 pub use crate::domain::notification::NotificationPresentation;
@@ -30,88 +31,11 @@ const READ_STATE_CAP: Duration = Duration::from_millis(100);
 /// 合并键、分组键的长度上限。
 const MAX_KEY_LEN: usize = 128;
 
-/// One remote push the platform push module received.
-#[derive(Clone, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct HandleRemoteMessageRequest {
-    /// Push channel that delivered the message.
-    pub provider: String,
-    /// The push payload flattened to strings (snake_case keys): uid, tenant_id, conversation_id,
-    /// message_id, seq, collapse_id, thread_id, disposition, alert_class, count, badge, title,
-    /// body, sound. Keys the engine does not know are ignored.
-    pub payload: BTreeMap<String, String>,
-    /// Background execution time the platform holds for this push, in milliseconds. Above zero
-    /// the engine also wakes the link for one incremental sync within it; the answer never waits
-    /// for that.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub budget_ms: Option<u32>,
-}
 
-impl std::fmt::Debug for HandleRemoteMessageRequest {
-    // 载荷里有消息预览：只打印键。
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("HandleRemoteMessageRequest")
-            .field("provider", &self.provider)
-            .field("payload_keys", &self.payload.keys().collect::<Vec<_>>())
-            .field("budget_ms", &self.budget_ms)
-            .finish()
-    }
-}
 
-/// How the platform should show one remote push.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteMessageOutcome {
-    /// present (a new notification, may sound), update (silently replace the notification with
-    /// the same collapse id), clear (remove the notifications in clearCollapseIds), badgeOnly
-    /// (only set the badge) or ignore.
-    pub action: String,
-    /// What to show, for present and update.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub presentation: Option<NotificationPresentation>,
-    /// Collapse ids of the notifications to remove, for clear.
-    #[serde(default)]
-    pub clear_collapse_ids: Vec<String>,
-    /// Absolute app badge, when the payload carried one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub badge: Option<u32>,
-    /// Why the push is ignored (diagnostic): otherAccount, notLoggedIn, stale, alreadyAlerted or
-    /// malformed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-}
 
-/// The payload of a notification the user tapped.
-#[derive(Clone, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ResolveNotificationTapRequest {
-    /// The push payload flattened to strings, as in handleRemoteMessage.
-    pub payload: BTreeMap<String, String>,
-}
 
-impl std::fmt::Debug for ResolveNotificationTapRequest {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ResolveNotificationTapRequest")
-            .field("payload_keys", &self.payload.keys().collect::<Vec<_>>())
-            .finish()
-    }
-}
 
-/// Where a tapped notification leads; every field is absent when the payload is not for the
-/// current account.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct NotificationTapResult {
-    /// Conversation to open.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub conversation_id: Option<String>,
-    /// Message to scroll to, when the payload named one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub message_id: Option<String>,
-    /// Conversation seq of that message.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub seq: Option<u64>,
-}
 
 /// 推送任务的处置（载荷 `disposition`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

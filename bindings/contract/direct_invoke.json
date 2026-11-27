@@ -236,21 +236,21 @@
       "route": "sdk.update_push_token",
       "result": "json",
       "skip_client": true,
-      "body": "\nlet input = dispatch_support::from_value::<flare_im_core_engine::client::push_lifecycle::PushTokenInput>(request.clone(), \"push token input\")?;\nlet response = session.client().update_push_token(input).await?;\n",
+      "body": "\nlet input = dispatch_support::from_value::<flare_im_core_engine::client::PushTokenInput>(request.clone(), \"push token input\")?;\nlet response = session.client().update_push_token(input).await?;\n",
       "json_expr": "response"
     },
     {
       "route": "sdk.clear_push_token",
       "result": "json",
       "skip_client": true,
-      "body": "\nlet input = dispatch_support::from_value::<flare_im_core_engine::client::push_lifecycle::ClearPushTokenRequest>(request.clone(), \"clear push token\")?;\nlet response = session.client().clear_push_token(&input.provider).await?;\n",
+      "body": "\nlet input = dispatch_support::from_value::<flare_im_core_engine::client::ClearPushTokenRequest>(request.clone(), \"clear push token\")?;\nlet response = session.client().clear_push_token(&input.provider).await?;\n",
       "json_expr": "response"
     },
     {
       "route": "sdk.set_push_permission",
       "result": "json",
       "skip_client": true,
-      "body": "\nlet input = dispatch_support::from_value::<flare_im_core_engine::client::push_lifecycle::SetPushPermissionRequest>(request.clone(), \"push permission\")?;\nlet response = session.client().set_push_permission(input.allowed).await?;\n",
+      "body": "\nlet input = dispatch_support::from_value::<flare_im_core_engine::client::SetPushPermissionRequest>(request.clone(), \"push permission\")?;\nlet response = session.client().set_push_permission(input.allowed).await?;\n",
       "json_expr": "response"
     },
     {
@@ -271,14 +271,14 @@
       "route": "sdk.handle_remote_message",
       "result": "json",
       "skip_client": true,
-      "body": "\nlet input = dispatch_support::from_value::<flare_im_core_engine::client::push_inbox::HandleRemoteMessageRequest>(request.clone(), \"remote message\")?;\nlet response = session.client().handle_remote_message(input).await?;\n",
+      "body": "\nlet input = dispatch_support::from_value::<flare_im_core_engine::client::HandleRemoteMessageRequest>(request.clone(), \"remote message\")?;\nlet response = session.client().handle_remote_message(input).await?;\n",
       "json_expr": "response"
     },
     {
       "route": "sdk.resolve_notification_tap",
       "result": "json",
       "skip_client": true,
-      "body": "\nlet input = dispatch_support::from_value::<flare_im_core_engine::client::push_inbox::ResolveNotificationTapRequest>(request.clone(), \"notification tap\")?;\nlet response = session.client().resolve_notification_tap(input)?;\n",
+      "body": "\nlet input = dispatch_support::from_value::<flare_im_core_engine::client::ResolveNotificationTapRequest>(request.clone(), \"notification tap\")?;\nlet response = session.client().resolve_notification_tap(input)?;\n",
       "json_expr": "response"
     },
     {

@@ -2110,27 +2110,27 @@ struct SchemaCatalog {
 impl SchemaCatalog {
     fn new() -> Self {
         let artifacts = vec![
-            schema_artifact::<flare_im_core_engine::client::push_lifecycle::PushTokenInput>(
+            schema_artifact::<flare_im_core_engine::client::PushTokenInput>(
                 "push_token_input.schema.json",
                 "PushTokenInput",
             ),
-            schema_artifact::<flare_im_core_engine::client::push_lifecycle::ClearPushTokenRequest>(
+            schema_artifact::<flare_im_core_engine::client::ClearPushTokenRequest>(
                 "clear_push_token_request.schema.json",
                 "ClearPushTokenRequest",
             ),
-            schema_artifact::<flare_im_core_engine::client::push_lifecycle::SetPushPermissionRequest>(
+            schema_artifact::<flare_im_core_engine::client::SetPushPermissionRequest>(
                 "set_push_permission_request.schema.json",
                 "SetPushPermissionRequest",
             ),
-            schema_artifact::<flare_im_core_engine::client::push_lifecycle::PushLifecycleStatus>(
+            schema_artifact::<flare_im_core_engine::client::PushLifecycleStatus>(
                 "push_lifecycle_status.schema.json",
                 "PushLifecycleStatus",
             ),
-            schema_artifact::<flare_im_core_engine::client::push_inbox::HandleRemoteMessageRequest>(
+            schema_artifact::<flare_im_core_engine::client::HandleRemoteMessageRequest>(
                 "handle_remote_message_request.schema.json",
                 "HandleRemoteMessageRequest",
             ),
-            schema_artifact::<flare_im_core_engine::client::push_inbox::RemoteMessageOutcome>(
+            schema_artifact::<flare_im_core_engine::client::RemoteMessageOutcome>(
                 "remote_message_outcome.schema.json",
                 "RemoteMessageOutcome",
             ),
@@ -2139,12 +2139,12 @@ impl SchemaCatalog {
                 "NotificationPresentation",
             ),
             schema_artifact::<
-                flare_im_core_engine::client::push_inbox::ResolveNotificationTapRequest,
+                flare_im_core_engine::client::ResolveNotificationTapRequest,
             >(
                 "resolve_notification_tap_request.schema.json",
                 "ResolveNotificationTapRequest",
             ),
-            schema_artifact::<flare_im_core_engine::client::push_inbox::NotificationTapResult>(
+            schema_artifact::<flare_im_core_engine::client::NotificationTapResult>(
                 "notification_tap_result.schema.json",
                 "NotificationTapResult",
             ),

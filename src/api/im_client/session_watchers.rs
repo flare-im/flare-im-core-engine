@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use crate::CoreSdkError;
-use crate::api::token_provider::{AccessTokenIssuer, jwt_exp_secs};
+use crate::runtime::token_provider::{AccessTokenIssuer, jwt_exp_secs};
 use crate::application::commands::SyncRunContext;
 use crate::domain::util::delay;
 use crate::error::{ErrorCode, Result};
@@ -378,7 +378,7 @@ impl IMClient {
         &self,
         generation: u64,
         provider: &AccessTokenIssuer,
-    ) -> Result<crate::api::token_provider::IssuedAccessToken> {
+    ) -> Result<crate::runtime::token_provider::IssuedAccessToken> {
         let bearer = {
             let g = self.inner.read().await;
             if g.session_generation != generation {
@@ -407,7 +407,7 @@ impl IMClient {
     async fn install_issued_tokens(
         &self,
         generation: u64,
-        issued: &crate::api::token_provider::IssuedAccessToken,
+        issued: &crate::runtime::token_provider::IssuedAccessToken,
         initial: bool,
     ) -> Result<()> {
         let mut g = self.inner.write().await;

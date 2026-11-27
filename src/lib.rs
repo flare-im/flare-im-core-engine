@@ -53,6 +53,11 @@ pub mod event {
 /// (`client::api`), engine assembly (`builder`) and event subscription (`events`).
 pub mod client {
     pub use crate::api::*;
+    pub use crate::application::commands::push::{
+        ClearPushTokenRequest, HandleRemoteMessageRequest, NotificationTapResult,
+        PushLifecycleStatus, PushTokenInput, RemoteMessageOutcome, ResolveNotificationTapRequest,
+        SetPushPermissionRequest,
+    };
 
     /// Message, conversation, media, view and capability facades.
     pub mod api {
