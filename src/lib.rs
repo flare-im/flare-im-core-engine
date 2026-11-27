@@ -307,6 +307,8 @@ pub mod storage {
 pub use crate::domain::SdkState;
 /// 跨平台异步延时（wasm 用 JS 定时器，native 用 tokio）。供 SDK 上层做有界重试等。
 pub use crate::domain::util::time::delay;
+/// Unix wall clock in milliseconds; `Date.now()` on wasm, where `SystemTime::now` panics.
+pub use flare_im_transport::wall_clock_ms;
 /// Connect failures the link recovers from by itself: `login` / `connect` succeed and the session stays.
 pub use crate::error::{CoreSdkError, ErrorCode, Result, link_keeps_session};
 /// An error naming the messages an operation refused (`refusedMessageIds` in the binding error).

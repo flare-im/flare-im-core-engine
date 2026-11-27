@@ -220,6 +220,13 @@ impl ServiceHttp {
         }
     }
 
+    /// The base URL route `id` resolves to now: its registered base, else
+    /// `endpoints.serviceBaseUrls[id]`. Missing → `ConfigurationError`.
+    pub fn route_base(&self, id: &str) -> Result<String> {
+        self.may_use(id)?;
+        Ok(self.router(id).route(&[], None)?.base)
+    }
+
     /// Register or replace the route of `namespace`. Host code only.
     pub fn register_route(
         &self,
