@@ -302,6 +302,20 @@
       "json_expr": "response"
     },
     {
+      "route": "notification.alert_preferences",
+      "result": "json",
+      "skip_client": true,
+      "body": "\nlet response = session.client().notification_alert_preferences().await?;\n",
+      "json_expr": "response"
+    },
+    {
+      "route": "notification.change_alert_preferences",
+      "result": "json",
+      "skip_client": true,
+      "body": "\nlet input = dispatch_support::from_value::<flare_im_core_engine::model::notification::NotificationAlertPreferences>(request.clone(), \"notification alert preferences\")?;\nlet response = session.client().change_notification_alert_preferences(input).await?;\n",
+      "json_expr": "response"
+    },
+    {
       "route": "notification.set_background_presenter",
       "result": "unit",
       "skip_client": true,

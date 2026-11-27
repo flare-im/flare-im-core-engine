@@ -269,6 +269,18 @@
           "tauri": "sdk_invoke_json"
         },
         {
+          "id": "notification.alert_preferences",
+          "core": "IMClient::notification_alert_preferences",
+          "c": "flare_sdk_invoke_json",
+          "tauri": "sdk_invoke_json"
+        },
+        {
+          "id": "notification.change_alert_preferences",
+          "core": "IMClient::change_notification_alert_preferences",
+          "c": "flare_sdk_invoke_json",
+          "tauri": "sdk_invoke_json"
+        },
+        {
           "id": "notification.set_background_presenter",
           "core": "IMClient::set_background_presenter",
           "c": "flare_sdk_invoke_json",

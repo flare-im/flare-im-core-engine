@@ -2,6 +2,7 @@
 //! （NotifyCenter）。
 
 mod alert_ledger;
+mod alert_store;
 mod center;
 mod inbound;
 mod local_time;
@@ -12,6 +13,7 @@ mod types;
 #[cfg(test)]
 pub(crate) use alert_ledger::conversation_collapse_id;
 pub(crate) use alert_ledger::{AlertLedger, AlertSkip};
+pub(crate) use alert_store::AlertStore;
 pub(crate) use center::{
     AlertReach, AlertSurface, NotificationHost, NotifyCenter, NotifyCenterParts,
     USER_SETTINGS_CHANGED_TYPE,

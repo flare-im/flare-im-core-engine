@@ -276,6 +276,8 @@ pub(crate) struct NotifyCenter {
     settings: Mutex<Option<UserNotificationSettings>>,
     settings_scope: std::sync::OnceLock<String>,
     settings_io: tokio::sync::Mutex<()>,
+    /// 设置页「提醒」三组的乐观保存（alert_store.rs）。
+    pub(super) alert_store: super::AlertStore,
     badge: Mutex<BadgeState>,
     watcher: Mutex<Option<BackgroundTask>>,
     /// 会话已结束（登出、断开）：撤掉全部通知只做一次。
@@ -325,6 +327,7 @@ impl NotifyCenter {
             settings: Mutex::new(None),
             settings_scope: std::sync::OnceLock::new(),
             settings_io: tokio::sync::Mutex::new(()),
+            alert_store: Default::default(),
             badge: Mutex::new(BadgeState::default()),
             watcher: Mutex::new(None),
             ended: AtomicBool::new(false),

@@ -19,6 +19,7 @@ mod media_progressive;
 pub mod message;
 pub mod message_actions;
 pub mod notification;
+mod notification_alert;
 mod pending_send;
 pub mod progress;
 pub mod receipt;

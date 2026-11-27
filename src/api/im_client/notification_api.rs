@@ -46,6 +46,28 @@ impl IMClient {
         center.update_settings(request).await
     }
 
+    /// 设置页「提醒」三组（勿扰、通知预览、多设备）显示的值；正在保存时答复保存中的值。
+    pub async fn notification_alert_preferences(
+        &self,
+    ) -> Result<crate::domain::notification::NotificationAlertPreferences> {
+        let center = self
+            .with_engine_async(|engine| engine.notify_center().clone())
+            .await?;
+        center.alert_preferences().await
+    }
+
+    /// 页面改了「提醒」的一行：核心先记下新值，同一时间只发一次保存，只带变了的项；失败时重读
+    /// 服务端的值退回去。答复是这次改动落定后该显示的值，之后又改了的答复带 `superseded`。
+    pub async fn change_notification_alert_preferences(
+        &self,
+        next: crate::domain::notification::NotificationAlertPreferences,
+    ) -> Result<crate::domain::notification::NotificationAlertSaveResult> {
+        let center = self
+            .with_engine_async(|engine| engine.notify_center().clone())
+            .await?;
+        center.change_alert_preferences(next).await
+    }
+
     /// 平台推送包在后台替引擎出本地通知（接上）或不再出（卸下）。接上后手机在后台由引擎确认并提示从
     /// 链路收到的消息；没接上时提示交给服务端推送。登录前报的记在客户端，建连时带上。
     pub async fn set_background_presenter(&self, attached: bool) -> Result<()> {

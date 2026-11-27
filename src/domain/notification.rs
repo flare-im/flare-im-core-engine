@@ -7,6 +7,11 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+pub use super::notification_alert::{
+    AlertQuietHours, NotificationAlertPreferences, NotificationAlertSaveResult,
+    alert_preferences_of, alert_update_of,
+};
+
 /// One notification to show (or to replace in place).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]

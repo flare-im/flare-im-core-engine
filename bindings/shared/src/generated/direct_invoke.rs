@@ -61,6 +61,8 @@ pub const DIRECT_INVOKE_ROUTES: &[&str] = &[
     "notification.set_focus",
     "notification.get_settings",
     "notification.update_settings",
+    "notification.alert_preferences",
+    "notification.change_alert_preferences",
     "notification.set_background_presenter",
     "notification.set_snapshot_directory",
     "notification.background_refresh",
@@ -119,6 +121,8 @@ pub fn is_direct_invoke_route(route: &str) -> bool {
         "notification.set_focus" => true,
         "notification.get_settings" => true,
         "notification.update_settings" => true,
+        "notification.alert_preferences" => true,
+        "notification.change_alert_preferences" => true,
         "notification.set_background_presenter" => true,
         "notification.set_snapshot_directory" => true,
         "notification.background_refresh" => true,
@@ -551,6 +555,20 @@ pub async fn dispatch_direct(
                 flare_im_core_engine::model::notification::UpdateUserNotificationSettingsRequest,
             >(request.clone(), "notification settings update")?;
             let response = session.client().update_notification_settings(input).await?;
+            dispatch_support::json(response)
+        }
+        "notification.alert_preferences" => {
+            let response = session.client().notification_alert_preferences().await?;
+            dispatch_support::json(response)
+        }
+        "notification.change_alert_preferences" => {
+            let input = dispatch_support::from_value::<
+                flare_im_core_engine::model::notification::NotificationAlertPreferences,
+            >(request.clone(), "notification alert preferences")?;
+            let response = session
+                .client()
+                .change_notification_alert_preferences(input)
+                .await?;
             dispatch_support::json(response)
         }
         "notification.set_background_presenter" => {

@@ -48,6 +48,8 @@ pub const UNIFFI_CANONICAL_OPERATIONS: &[&str] = &[
     "notification.set_focus",
     "notification.get_settings",
     "notification.update_settings",
+    "notification.alert_preferences",
+    "notification.change_alert_preferences",
     "notification.set_background_presenter",
     "notification.set_snapshot_directory",
     "notification.background_refresh",
