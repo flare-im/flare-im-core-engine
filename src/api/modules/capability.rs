@@ -50,7 +50,7 @@ pub use crate::application::commands::capability_host::{
     LocationFix, LocationPrompt, PaymentConfirmationError, PaymentConfirmationPrompt,
     PaymentSettled, PluginCapabilityHost,
 };
-pub use native::CapabilityHostRequests;
+pub use crate::runtime::plugin_host::CapabilityHostRequests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "capability_native_tests.rs"]
 mod native_tests;
@@ -181,9 +181,9 @@ pub struct CapabilityApi {
     /// The host's plugin UI profile, shared with the client across sessions:
     /// the vocabulary catalogs are read with, the descriptor sent with every
     /// catalog read and the native allowlist of every action.
-    plugin_host: Arc<host_profile::PluginHostSlot>,
+    plugin_host: Arc<crate::runtime::plugin_host::PluginHostSlot>,
     /// The application build and distribution the descriptor carries.
-    app_identity: host_profile::AppIdentity,
+    app_identity: crate::runtime::plugin_host::AppIdentity,
     /// Recent answers of composer entries' availability queries.
     entry_availability: Arc<entry_availability::EntryAvailability>,
     /// The server clock estimate: a catalog's `validUntilMs` is the server's clock.
@@ -231,7 +231,7 @@ impl CapabilityApi {
             viewer_state: None,
             catalog_flight: Arc::new(CatalogFlight::default()),
             plugin_host: Arc::default(),
-            app_identity: host_profile::AppIdentity::default(),
+            app_identity: crate::runtime::plugin_host::AppIdentity::default(),
             entry_availability: Arc::default(),
             server_clock: crate::runtime::ServerClock::new(),
             http: None,
@@ -259,8 +259,8 @@ impl CapabilityApi {
     /// before [`Self::with_viewer_state`], whose driver keeps a clone of this API.
     pub(crate) fn with_plugin_host(
         mut self,
-        slot: Arc<host_profile::PluginHostSlot>,
-        identity: host_profile::AppIdentity,
+        slot: Arc<crate::runtime::plugin_host::PluginHostSlot>,
+        identity: crate::runtime::plugin_host::AppIdentity,
     ) -> Self {
         self.plugin_host = slot;
         self.app_identity = identity;
@@ -268,8 +268,8 @@ impl CapabilityApi {
     }
     /// What plugin UI is read with now: the vocabulary, the native allowlist
     /// and the descriptor of the host's current profile.
-    pub(crate) fn plugin_client(&self) -> host_profile::PluginClient {
-        host_profile::PluginClient::of(
+    pub(crate) fn plugin_client(&self) -> crate::runtime::plugin_host::PluginClient {
+        crate::runtime::plugin_host::PluginClient::of(
             self.plugin_host.profile().as_ref(),
             &self.app_identity,
             self.plugin_host.bundles.can_open(),
@@ -279,7 +279,7 @@ impl CapabilityApi {
     /// embedder that drives this API without an [`crate::api::IMClient`]
     /// (acceptance harnesses). Without it views are read with vocabulary 1.
     pub fn with_plugin_host_profile(self, request: Value) -> Result<Self> {
-        let profile = host_profile::parse_profile(request, &self.app_identity)?;
+        let profile = crate::runtime::plugin_host::parse_profile(request, &self.app_identity)?;
         self.plugin_host.set(profile);
         Ok(self)
     }

@@ -495,9 +495,9 @@ fn invoke(platform: &str) -> Value {
 /// `native` ([`super::host_profile`]): the allowlist no request carries.
 fn host_allows(api: &CapabilityApi, native: &[&str]) {
     let kit = serde_json::to_value(flare_im_plugin_protocol::ui::engine_vocabulary()).unwrap();
-    let profile = super::host_profile::parse_profile(
+    let profile = crate::runtime::plugin_host::parse_profile(
         json!({"platform": "ios", "kitVocabulary": kit, "nativeAllowlist": native}),
-        &super::host_profile::AppIdentity::default(),
+        &crate::runtime::plugin_host::AppIdentity::default(),
     )
     .unwrap();
     api.plugin_host.set(profile);
@@ -1462,7 +1462,7 @@ async fn a_catalog_from_a_newer_server_costs_only_what_this_client_cannot_read()
     assert_eq!(readable, ["example.poll.card", "example.poll.tally"]);
 
     let vocabulary =
-        super::host_profile::PluginClient::of(None, &Default::default(), false).vocabulary;
+        crate::runtime::plugin_host::PluginClient::of(None, &Default::default(), false).vocabulary;
     let catalog = ui::parse_catalog(&raw, &vocabulary).unwrap();
     assert_eq!(catalog.plugins.len(), 1);
     assert_eq!(catalog.plugins[0].plugin_id, "example.poll");

@@ -1000,7 +1000,7 @@ impl CapabilityApi {
     }
 
     /// `media.read`: a private file this plugin uploaded for this viewer
-    /// through the engine ([`super::file_upload::PluginUploads`]; any other
+    /// through the engine ([`crate::runtime::plugin_host::PluginUploads`]; any other
     /// id, a chat file's included, answers `not_found`), read through the
     /// path hosts read image blocks' files with (`resolve_media_access`),
     /// answered as a `data:`

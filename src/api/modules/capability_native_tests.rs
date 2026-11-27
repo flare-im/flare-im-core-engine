@@ -199,9 +199,9 @@ fn setup(f: &Fixture, declared: &[&str], allowed: &[&str], host: Arc<FakeHost>) 
 /// The host profile allows `allowed`; `host` does the host's part.
 fn allow(f: &Fixture, allowed: &[&str], host: Arc<FakeHost>) {
     let kit = serde_json::to_value(flare_im_plugin_protocol::ui::engine_vocabulary()).unwrap();
-    let profile = super::host_profile::parse_profile(
+    let profile = crate::runtime::plugin_host::parse_profile(
         json!({"platform": "web", "kitVocabulary": kit, "nativeAllowlist": allowed}),
-        &super::host_profile::AppIdentity::default(),
+        &crate::runtime::plugin_host::AppIdentity::default(),
     )
     .unwrap();
     f.api.plugin_host.set(profile);
@@ -538,7 +538,7 @@ async fn an_order_the_engine_did_not_record_is_never_drawn() {
     receive_order(&f, order(now_ms() + 60_000)).await;
     let orders = &f.api.plugin_host.capability_host.orders;
     let key = |viewer: &str, plugin: &str| {
-        super::native::HeldPaymentKey::new("201", viewer, plugin, "order-1")
+        crate::runtime::plugin_host::HeldPaymentKey::new("201", viewer, plugin, "order-1")
     };
     assert!(orders.get(&key("u1", "example.poll")).is_some());
     assert!(orders.get(&key("u2", "example.poll")).is_none());
@@ -700,7 +700,7 @@ async fn an_operation_result_with_an_order_hands_it_to_the_host_and_records_it()
         .plugin_host
         .capability_host
         .orders
-        .get(&super::native::HeldPaymentKey::new(
+        .get(&crate::runtime::plugin_host::HeldPaymentKey::new(
             "201",
             "u1",
             "example.poll",
@@ -720,7 +720,7 @@ async fn an_operation_result_with_an_order_hands_it_to_the_host_and_records_it()
             .plugin_host
             .capability_host
             .orders
-            .get(&super::native::HeldPaymentKey::new(
+            .get(&crate::runtime::plugin_host::HeldPaymentKey::new(
                 "201",
                 "u1",
                 "example.other",
@@ -1153,8 +1153,8 @@ async fn an_order_handed_out_twice_is_confirmed_twice_whichever_pays_first() {
 
 #[tokio::test]
 async fn a_held_continuation_belongs_to_its_viewer_and_order_only() {
-    use super::native::{HeldPaymentKey, PaymentContinuations};
-    use super::page::PageContinuationOrigin;
+    use crate::runtime::plugin_host::{HeldPaymentKey, PaymentContinuations};
+    use crate::runtime::plugin_host::PageContinuationOrigin;
     let held = PaymentContinuations::default();
     let origin = PageContinuationOrigin {
         plugin_id: "example.poll".into(),

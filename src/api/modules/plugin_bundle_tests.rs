@@ -161,11 +161,11 @@ async fn fixture_with_delivery(
 ) -> (Fixture, PathBuf, Arc<FixtureDelivery>) {
     let f = Fixture::new().await;
     let kit = serde_json::to_value(flare_im_plugin_protocol::ui::engine_vocabulary()).unwrap();
-    let profile = super::host_profile::parse_profile(
+    let profile = crate::runtime::plugin_host::parse_profile(
         json!({"platform": "web", "kitVocabulary": kit,
                "nativeAllowlist": ["paymentConfirmation"],
                "bundleRuntime": {"bridge": 1, "engine": "browser", "engineMajor": 120}}),
-        &super::host_profile::AppIdentity::default(),
+        &crate::runtime::plugin_host::AppIdentity::default(),
     )
     .unwrap();
     f.api.plugin_host.set(profile);
@@ -505,11 +505,11 @@ async fn qr_scanning_uses_the_grant_gesture_and_host_and_discards_late_results()
     let mut declared = catalog(Some(&served), "0.2.0");
     declared["plugins"][0]["extensions"]["nativeCapabilities"] = json!(["scanCode"]);
     *f.catalog.lock().unwrap() = declared;
-    let profile = super::host_profile::parse_profile(
+    let profile = crate::runtime::plugin_host::parse_profile(
         json!({"platform": "web", "nativeAllowlist": ["scanCode"],
                "kitVocabulary": flare_im_plugin_protocol::ui::engine_vocabulary(),
                "bundleRuntime": {"bridge": 1, "engine": "browser", "engineMajor": 120}}),
-        &super::host_profile::AppIdentity::default(),
+        &crate::runtime::plugin_host::AppIdentity::default(),
     )
     .unwrap();
     f.api.plugin_host.set(profile);
@@ -902,7 +902,7 @@ async fn a_bundle_confirms_only_an_order_its_own_command_returned() {
             .plugin_host
             .capability_host
             .orders
-            .get(&super::native::HeldPaymentKey::new(
+            .get(&crate::runtime::plugin_host::HeldPaymentKey::new(
                 "201", "u1", PLUGIN, "order-1"
             ))
             .is_some()

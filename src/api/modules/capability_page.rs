@@ -4,6 +4,7 @@ use serde_json::Value;
 use super::{CapabilityApi, CapabilityDispatchResult, PluginCallFuture};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::extension::capability::ui_page;
+use crate::runtime::plugin_host::PageContinuationOrigin;
 use flare_im_plugin_protocol::{
     manifest::UiContributionKind,
     ui::{ResolvedPluginView, UiRenderContext, UiUnavailableReason},
@@ -372,7 +373,7 @@ impl CapabilityApi {
                                 )
                         {
                             self.plugin_host.capability_host.payments.hold(
-                                super::native::HeldPaymentKey::new(
+                                crate::runtime::plugin_host::HeldPaymentKey::new(
                                     &self.default_tenant_id,
                                     user_id.as_deref().unwrap_or_default(),
                                     &request.page.plugin_id,
@@ -409,20 +410,6 @@ impl CapabilityApi {
             })
             .await
     }
-}
-
-/// The page a page action ran on, which its continuation follows from.
-#[derive(Clone, Debug)]
-pub(crate) struct PageContinuationOrigin {
-    pub plugin_id: String,
-    /// The page (of `plugin_id`) the action is declared on: the one whose
-    /// words a refusal of it comes back with.
-    pub page: String,
-    pub platform: flare_im_plugin_protocol::manifest::ClientPlatform,
-    pub conversation_id: Option<String>,
-    pub user_gesture: bool,
-    /// The language the viewer asked the action in (`locale` of the request).
-    pub locale: String,
 }
 
 /// `outcome` with the words `document` gives its refusal as `message`

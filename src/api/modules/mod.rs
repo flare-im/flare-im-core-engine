@@ -17,7 +17,7 @@ mod view;
 pub use crate::extension::capability::CapabilityDispatchResult;
 pub use crate::extension::capability::ui::PluginComposerAction;
 pub(crate) use capability::TenantNotices;
-pub(crate) use capability::host_profile::{AppIdentity, PluginHostSlot};
+pub(crate) use crate::runtime::plugin_host::{AppIdentity, PluginHostSlot};
 pub use capability::{
     CapabilityApi, CapabilityConsentPrompt, CapabilityDescriptorDto, CapabilityHostAnswer,
     CapabilityHostRequests, CapturedFile, ConfirmationDriver, ConfirmationExchange,
