@@ -122,6 +122,10 @@ fn emit_typescript_api_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTa
         body: emit_typescript_api_types(spec),
     });
     targets.push(GeneratedTextTarget {
+        path: api_root.join("timeline.ts"),
+        body: include_str!("../../templates/typescript-adapter/api/timeline.ts").to_string(),
+    });
+    targets.push(GeneratedTextTarget {
         path: api_root.join("index.ts"),
         body: [
             "/**",
@@ -133,6 +137,7 @@ fn emit_typescript_api_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTa
             "export * from './types';",
             "export * from './client';",
             "export * from './modules';",
+            "export * from './timeline';",
         ]
         .join("\n"),
     });
