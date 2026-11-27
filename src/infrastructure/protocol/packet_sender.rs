@@ -214,6 +214,34 @@ impl PacketSender {
         self.send_ack_frame(ack, CONTROL_SEND_TIMEOUT, true).await
     }
 
+    /// 已读回执（`Ack.Read`）：本设备读到 `read_seq`。
+    pub(crate) async fn send_read_ack(
+        &self,
+        device_id: &str,
+        conversation_id: &str,
+        read_seq: u64,
+    ) -> Result<()> {
+        let ack = super::control_packets::read_ack_packet(device_id, conversation_id, read_seq)?;
+        self.send_ack(&ack).await
+    }
+
+    /// 输入状态（可丢弃）：`user_id` 在本设备上开始或停止输入。
+    pub(crate) async fn send_typing_best_effort(
+        &self,
+        conversation_id: &str,
+        user_id: &str,
+        device_id: &str,
+        typing: bool,
+    ) -> Result<()> {
+        let control = super::control_packets::typing_realtime_control_packet(
+            conversation_id,
+            user_id,
+            device_id,
+            typing,
+        )?;
+        self.send_realtime_control_best_effort(&control).await
+    }
+
     /// 送达确认：各会话从链路收到并处理完的最大 seq，合成一个 `AckBatch` 发出。服务端据此停止等待，
     /// 不再把这些消息转给推送通道；发出即记进补发账本。
     pub(crate) async fn send_delivery_acks(&self, delivered: Vec<ConversationAck>) -> Result<()> {

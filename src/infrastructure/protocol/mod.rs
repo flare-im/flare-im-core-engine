@@ -16,6 +16,7 @@
 
 pub(crate) mod ack_ledger;
 pub mod codec;
+mod control_packets;
 pub(crate) mod delivery_acks;
 pub mod downlink;
 pub use codec::{Codec, MAX_DOWNLINK_PAYLOAD_BYTES, ProtobufCodec};
