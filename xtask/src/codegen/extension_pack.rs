@@ -861,10 +861,16 @@ fn kotlin(pack: &Pack) -> String {
         }
         l.push("    fun toMap(): Map<String, Any?> = buildMap {".into());
         for f in &m.fields {
+            // Inside buildMap a bare `entries`/`keys`/`values`/`size` is the map's own member.
+            let field = if matches!(f.name.as_str(), "entries" | "keys" | "values" | "size") {
+                format!("this@{}.{}", m.name, f.name)
+            } else {
+                f.name.clone()
+            };
             if f.optional {
                 l.push(format!(
                     "        {}?.let {{ put(\"{}\", {}) }}",
-                    f.name,
+                    field,
                     f.wire,
                     kotlin_encode(&f.ty, "it", 0)
                 ));
@@ -872,7 +878,7 @@ fn kotlin(pack: &Pack) -> String {
                 l.push(format!(
                     "        put(\"{}\", {})",
                     f.wire,
-                    kotlin_encode(&f.ty, &f.name, 0)
+                    kotlin_encode(&f.ty, &field, 0)
                 ));
             }
         }
