@@ -35,7 +35,7 @@ ContentCodec                   ← 你实现这个
 ## 实现 ContentCodec
 
 ```rust
-use flare_im_core_sdk::{ContentCodec, MessageContent};
+use flare_im_core_engine::{ContentCodec, MessageContent};
 
 struct MyCodec { /* 你的密钥材料 */ }
 

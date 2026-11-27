@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
 use criterion::{BenchmarkId, Criterion, Throughput, black_box, criterion_group, criterion_main};
-use flare_im_core_sdk::event::{MessageEvent, MessageEventType, SdkEventType};
-use flare_im_core_sdk::prelude::Codec;
-use flare_im_core_sdk::prelude::in_memory_im_provider;
-use flare_im_core_sdk::prelude::*;
+use flare_im_core_engine::event::{MessageEvent, MessageEventType, SdkEventType};
+use flare_im_core_engine::prelude::Codec;
+use flare_im_core_engine::prelude::in_memory_im_provider;
+use flare_im_core_engine::prelude::*;
 use flare_proto::common::data_packet::Payload as DataPacketPayload;
 use flare_proto::common::message_content::Content as MessageContentPayload;
 use flare_proto::common::{

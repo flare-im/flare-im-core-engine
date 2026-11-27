@@ -1,7 +1,7 @@
-//! WASM platform helpers shared with `flare-core::common::platform`.
+//! WASM platform helpers shared with `flare-im-transport::common::platform`.
 
-use flare_core::common::error::TransportError;
-use flare_core::common::platform::{
+use flare_im_transport::common::error::TransportError;
+use flare_im_transport::common::platform::{
     AES256_KEY_LEN, clear_runtime_encryption_key, format_now_rfc3339, has_runtime_encryption_key,
     parse_encryption_key_hex, parse_encryption_key_utf8, register_aes256_encryption,
     runtime_instance_id, set_runtime_encryption_key, wall_clock_ms,
@@ -12,7 +12,7 @@ use wasm_bindgen::prelude::*;
 const DEMO_ENCRYPTION_KEY: &[u8; AES256_KEY_LEN] = b"01234567890123456789012345678901";
 
 fn map_err(err: TransportError) -> JsValue {
-    flare_im_core_sdk_bindings_runtime::sdk_error_js(&err.into(), None)
+    flare_im_core_engine_bindings_runtime::sdk_error_js(&err.into(), None)
 }
 
 #[wasm_bindgen(js_name = flareEncryptionKeyLen)]

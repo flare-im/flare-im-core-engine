@@ -9,9 +9,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 
 use async_trait::async_trait;
-use flare_im_core_sdk::serde_json::{self, Value, json};
-use flare_im_core_sdk::spi::{ExtensionRegistry, SdkExtension};
-use flare_im_core_sdk::{CoreSdkError, ErrorCode, IMClient};
+use flare_im_core_engine::serde_json::{self, Value, json};
+use flare_im_core_engine::spi::{ExtensionRegistry, SdkExtension};
+use flare_im_core_engine::{CoreSdkError, ErrorCode, IMClient};
 use flare_im_core_sdk_ffi::{
     ExtensionCall, ExtensionDispatcher, FlareError as CError, FlareHandle, FlareString,
     instance_client, instance_extensions, register_extension_dispatcher,
@@ -86,7 +86,7 @@ struct Pack;
 
 #[async_trait]
 impl ExtensionDispatcher for Pack {
-    async fn dispatch(&self, call: ExtensionCall<'_>) -> flare_im_core_sdk::Result<Value> {
+    async fn dispatch(&self, call: ExtensionCall<'_>) -> flare_im_core_engine::Result<Value> {
         let state = call.extensions.get_or_insert_with(|| PackState {
             calls: AtomicUsize::new(0),
         });
@@ -112,7 +112,7 @@ impl SdkExtension for PackExtension {
         "c-superset"
     }
 
-    fn install(&self, _registry: &mut ExtensionRegistry) -> flare_im_core_sdk::Result<()> {
+    fn install(&self, _registry: &mut ExtensionRegistry) -> flare_im_core_engine::Result<()> {
         Ok(())
     }
 }

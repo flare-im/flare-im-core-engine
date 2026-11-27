@@ -13,8 +13,8 @@ use crate::types::{
     FlareEventBatchCallback, FlareEventCallback, FlareHandle, FlareSubscriptionHandle,
 };
 use dashmap::DashMap;
-use flare_im_core_sdk::{RawSdkEvent, SharedEventReceiver};
-use flare_im_core_sdk_bindings_runtime::{sdk_event_batch_json, sdk_event_code, sdk_event_json};
+use flare_im_core_engine::{RawSdkEvent, SharedEventReceiver};
+use flare_im_core_engine_bindings_runtime::{sdk_event_batch_json, sdk_event_code, sdk_event_json};
 use tokio::sync::{mpsc::error::TryRecvError, oneshot};
 use tokio::time::{Duration, sleep};
 
@@ -386,8 +386,8 @@ pub extern "C" fn flare_event_unsubscribe_all() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_sdk::EventBus;
-    use flare_im_core_sdk::event::{ConversationEvent, SdkEvent};
+    use flare_im_core_engine::EventBus;
+    use flare_im_core_engine::event::{ConversationEvent, SdkEvent};
     use std::sync::mpsc;
     use std::thread;
     use std::time::Duration;

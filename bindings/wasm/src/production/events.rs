@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use flare_im_core_sdk::SharedEventReceiver;
-use flare_im_core_sdk::event::SdkEvent;
+use flare_im_core_engine::SharedEventReceiver;
+use flare_im_core_engine::event::SdkEvent;
 use js_sys::Function;
 use serde::Serialize;
 use tokio::sync::oneshot;
@@ -31,7 +31,7 @@ pub fn clear_event_callback(runtime_id: u64) {
 }
 
 pub fn emit_sdk_event_to_js(runtime_id: u64, ev: &SdkEvent) {
-    let Some(payload) = flare_im_core_sdk_bindings_runtime::sdk_event_web_payload(ev) else {
+    let Some(payload) = flare_im_core_engine_bindings_runtime::sdk_event_web_payload(ev) else {
         return;
     };
     // Release the RefCell borrow before calling JavaScript (callback may dispose).

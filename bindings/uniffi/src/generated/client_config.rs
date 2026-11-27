@@ -3,9 +3,9 @@
 
 /// Init/config contract JSON for mobile FFI planners.
 pub fn client_config_contract_json() -> String {
-    flare_im_core_sdk_bindings_runtime::CLIENT_CONFIG_CONTRACT_JSON.to_string()
+    flare_im_core_engine_bindings_runtime::CLIENT_CONFIG_CONTRACT_JSON.to_string()
 }
 
 pub fn client_init_request_example_json() -> String {
-    flare_im_core_sdk_bindings_runtime::CLIENT_INIT_REQUEST_EXAMPLE_JSON.to_string()
+    flare_im_core_engine_bindings_runtime::CLIENT_INIT_REQUEST_EXAMPLE_JSON.to_string()
 }

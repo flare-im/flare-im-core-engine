@@ -617,7 +617,7 @@ def service_command(keys, name, extra=None):
         if os.environ.get("LIVE_STACK_ACK_PROFILE") == "1":
             profile_targets = {"message-ingest": "flare_message_ingest::archive_receipt=trace",
                                "storage-writer": "flare_storage_writer::archive_commit=trace",
-                               "gw-a": "flare_core::inbound_queue=trace,flare_signaling_gateway::inbound_message=trace"}
+                               "gw-a": "flare_im_transport::inbound_queue=trace,flare_signaling_gateway::inbound_message=trace"}
             if name in profile_targets:
                 env["RUST_LOG"] = env.get("RUST_LOG", "info") + "," + profile_targets[name]
         if name == "api-gateway":

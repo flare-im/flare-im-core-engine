@@ -6,7 +6,7 @@
 //!
 //! 需要 `FLARE_COLD_START_ROOT`（数据目录）才会跑；输出一行 `COLD_START {json}`（微秒）。
 //! `FLARE_COLD_START_FRESH=1` 先清空数据目录（首次安装），否则沿用（再次启动）。
-//! `cargo test -p flare-im-core-sdk --features lifecycle-sqlite --test cold_start_baseline -- --ignored --nocapture`
+//! `cargo test -p flare-im-core-engine --features lifecycle-sqlite --test cold_start_baseline -- --ignored --nocapture`
 
 #![cfg(all(not(target_arch = "wasm32"), feature = "lifecycle-sqlite"))]
 
@@ -15,10 +15,10 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
-use flare_im_core_sdk::client::IMClient;
+use flare_im_core_engine::client::IMClient;
 
-use flare_im_core_sdk::model::StartupHomeSyncRequest;
-use flare_im_core_sdk::prelude::SdkConfigOverlay;
+use flare_im_core_engine::model::StartupHomeSyncRequest;
+use flare_im_core_engine::prelude::SdkConfigOverlay;
 
 /// 记下每次 poll 的耗时：总和就是这一步在调用线程上同步执行的时间。
 struct PollTimed<F> {
@@ -56,7 +56,7 @@ fn step<F: Future>(
 
 /// 初始化本机地址，用于测量本地准备阶段。
 fn overlay(root: &std::path::Path) -> SdkConfigOverlay {
-    let endpoints = Some(flare_im_core_sdk::client::CoreEndpoints {
+    let endpoints = Some(flare_im_core_engine::client::CoreEndpoints {
         base_url: "http://127.0.0.1:9".into(),
         websocket_url: "ws://127.0.0.1:9".into(),
         quic_url: None,
@@ -97,7 +97,10 @@ fn cold_start_once() {
     init.expect("init");
     let (prepare, prepare_sync, prepare_wall) = step(
         &runtime,
-        client.prepare("cold-start-user", flare_im_core_sdk_sqlite_im::sqlite()),
+        client.prepare(
+            "cold-start-user",
+            flare_im_core_engine_storage_sqlite_im::sqlite(),
+        ),
     );
     prepare.expect("prepare");
     let (home, home_sync, home_wall) = step(
@@ -141,7 +144,10 @@ async fn open_storage_client(root: &std::path::Path) -> IMClient {
         .await
         .unwrap();
     client
-        .prepare("baseline-user", flare_im_core_sdk_sqlite_im::sqlite())
+        .prepare(
+            "baseline-user",
+            flare_im_core_engine_storage_sqlite_im::sqlite(),
+        )
         .await
         .unwrap();
     client

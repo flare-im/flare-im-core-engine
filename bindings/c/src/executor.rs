@@ -109,7 +109,7 @@ pub fn execute_async<T, F, G>(
     to_json: G,
 ) where
     T: Send + 'static,
-    F: std::future::Future<Output = Result<T, flare_im_core_sdk::CoreSdkError>> + Send + 'static,
+    F: std::future::Future<Output = Result<T, flare_im_core_engine::CoreSdkError>> + Send + 'static,
     G: FnOnce(T) -> Result<String, i32> + Send + 'static,
 {
     ctx.enabled = Some(instance.callbacks_enabled.clone());
@@ -121,12 +121,12 @@ pub fn execute_async<T, F, G>(
         let result = if cancellable {
             tokio::select! {
                 biased;
-                _ = invocation.cancelled() => Err(flare_im_core_sdk::CoreSdkError::localized(
-                    flare_im_core_sdk::ErrorCode::NotConnected, "SDK instance released; operation cancelled",
+                _ = invocation.cancelled() => Err(flare_im_core_engine::CoreSdkError::localized(
+                    flare_im_core_engine::ErrorCode::NotConnected, "SDK instance released; operation cancelled",
                 )),
                 result = tokio::time::timeout(std::time::Duration::from_secs(120), op) => {
-                    result.unwrap_or_else(|_| Err(flare_im_core_sdk::CoreSdkError::localized(
-                        flare_im_core_sdk::ErrorCode::OperationTimeout,
+                    result.unwrap_or_else(|_| Err(flare_im_core_engine::CoreSdkError::localized(
+                        flare_im_core_engine::ErrorCode::OperationTimeout,
                         "Native operation timed out; remote writes may already have committed",
                     )))
                 }
@@ -137,8 +137,8 @@ pub fn execute_async<T, F, G>(
             return;
         }
         let result = if cancellable && generation != instance.client.session_generation_snapshot() {
-            Err(flare_im_core_sdk::CoreSdkError::localized(
-                flare_im_core_sdk::ErrorCode::NotConnected, "Session changed before operation completed",
+            Err(flare_im_core_engine::CoreSdkError::localized(
+                flare_im_core_engine::ErrorCode::NotConnected, "Session changed before operation completed",
             ))
         } else { result };
 
@@ -174,7 +174,9 @@ pub fn execute_async<T, F, G>(
 /// * `op` - 异步操作,返回 Result<(), SdkError>
 pub fn execute_async_unit<F>(instance: Arc<SdkInstance>, mut ctx: CallbackContext, op: F)
 where
-    F: std::future::Future<Output = Result<(), flare_im_core_sdk::CoreSdkError>> + Send + 'static,
+    F: std::future::Future<Output = Result<(), flare_im_core_engine::CoreSdkError>>
+        + Send
+        + 'static,
 {
     ctx.enabled = Some(instance.callbacks_enabled.clone());
     let runtime = instance.runtime.clone();
@@ -235,7 +237,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn native_timeout_completes_once_without_replacing_instance() {
         let handle = crate::registry::register_instance(Arc::new(SdkInstance {
-            client: flare_im_core_sdk::client::IMClient::new(),
+            client: flare_im_core_engine::client::IMClient::new(),
             runtime: tokio::runtime::Handle::current(),
             im_session: Default::default(),
             invocations: Default::default(),
@@ -250,7 +252,7 @@ mod tests {
             instance.clone(),
             "message.search",
             ctx,
-            std::future::pending::<Result<(), flare_im_core_sdk::CoreSdkError>>(),
+            std::future::pending::<Result<(), flare_im_core_engine::CoreSdkError>>(),
             |_| Ok("{}".into()),
         );
         tokio::task::yield_now().await;
@@ -275,7 +277,7 @@ mod tests {
             instance,
             "message.search",
             ctx,
-            std::future::pending::<Result<(), flare_im_core_sdk::CoreSdkError>>(),
+            std::future::pending::<Result<(), flare_im_core_engine::CoreSdkError>>(),
             |_| Ok("{}".into()),
         );
         release_instance(handle);

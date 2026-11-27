@@ -121,7 +121,7 @@ Event codes and payload fields are authoritative in
 ## Build
 
 ```bash
-cargo build -p flare-im-core-sdk-ffi --release
+cargo build -p flare-im-core-engine-ffi --release
 ```
 
 ### Artifact sync for the Flutter reference app

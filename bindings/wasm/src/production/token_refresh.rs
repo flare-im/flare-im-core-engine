@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use flare_im_core_sdk::spi::ConnectTokenRefresher;
+use flare_im_core_engine::spi::ConnectTokenRefresher;
 use js_sys::{Function, Promise};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;

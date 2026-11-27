@@ -6,10 +6,10 @@ use std::env;
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use flare_im_core_sdk::SdkConfigOverlay;
-use flare_im_core_sdk::model::conversation::ConversationType;
-use flare_im_core_sdk::model::message::{SendAck, SendAckDurability, send_ack};
-use flare_im_core_sdk::prelude::*;
+use flare_im_core_engine::SdkConfigOverlay;
+use flare_im_core_engine::model::conversation::ConversationType;
+use flare_im_core_engine::model::message::{SendAck, SendAckDurability, send_ack};
+use flare_im_core_engine::prelude::*;
 use tokio::sync::mpsc;
 
 fn env_usize(name: &str, default: usize) -> usize {
@@ -176,7 +176,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .login(
             &alice_user,
             Some(&alice_token),
-            flare_im_core_sdk_sqlite_im::sqlite(),
+            flare_im_core_engine_storage_sqlite_im::sqlite(),
             |_, _| {},
         )
         .await?;
@@ -184,7 +184,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .login(
             &bob_user,
             Some(&bob_token),
-            flare_im_core_sdk_sqlite_im::sqlite(),
+            flare_im_core_engine_storage_sqlite_im::sqlite(),
             |_, _| {},
         )
         .await?;

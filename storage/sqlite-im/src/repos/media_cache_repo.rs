@@ -6,11 +6,11 @@ use sha2::{Digest, Sha256};
 use sqlx::{Row, SqlitePool};
 use tokio::sync::{Mutex, RwLock};
 
-use flare_im_core_sdk::storage::{
+use flare_im_core_engine::storage::{
     DEFAULT_MEDIA_CACHE_MAX_BYTES, MediaCacheAdmin, MediaCacheEntryVo, MediaCacheStatsVo,
     MediaCacheStore,
 };
-use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 
 /// 读命中时刷新最近使用时间的最小间隔：列表滚动会反复读同一批图，不必每次都写库。
 const TOUCH_INTERVAL_MS: i64 = 60_000;

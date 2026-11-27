@@ -20,8 +20,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use arc_swap::ArcSwap;
-use flare_core::client::link::{ConnectFailure, ConnectReport, DisconnectReason};
-use flare_core::common::config_types::TransportProtocol;
+use flare_im_transport::client::link::{ConnectFailure, ConnectReport, DisconnectReason};
+use flare_im_transport::common::config_types::TransportProtocol;
 use rand::Rng;
 use tokio::sync::{mpsc, oneshot};
 
@@ -1773,7 +1773,7 @@ impl Supervisor {
 
 /// 建连失败转成给宿主的错误：服务端明确拒绝的类别原样保留，其余是连不上。
 fn connect_error(failure: &ConnectFailure) -> CoreSdkError {
-    let error = CoreSdkError::from(flare_core::common::error::TransportError::from(
+    let error = CoreSdkError::from(flare_im_transport::common::error::TransportError::from(
         failure.clone(),
     ));
     let code = match error.code() {

@@ -1,5 +1,5 @@
 [package]
-name = "flare-im-core-sdk-wasm"
+name = "flare-im-core-engine-wasm"
 version = "1.0.3"
 edition.workspace = true
 rust-version.workspace = true
@@ -8,7 +8,7 @@ license.workspace = true
 description = "Flare IM Core SDK WebAssembly binding"
 
 [lib]
-name = "flare_im_core_sdk_wasm"
+name = "flare_im_core_engine_wasm"
 crate-type = ["cdylib", "rlib"]
 
 [features]
@@ -19,10 +19,10 @@ production-runtime = []
 [dependencies]
 console_error_panic_hook = "0.1"
 async-trait = "0.1"
-flare-core = { workspace = true, default-features = false, features = ["wasm"] }
-flare-im-core-sdk-bindings-runtime = { version = "1.0.3", path = "../shared" }
-flare-im-core-sdk-storage-indexeddb = { version = "1.0.3", path = "../../storage/indexeddb" }
-flare-im-core-sdk = { version = "1.0.3", path = "../.." }
+flare-im-transport = { workspace = true, default-features = false, features = ["wasm"] }
+flare-im-core-engine-bindings-runtime = { version = "1.0.3", path = "../shared" }
+flare-im-core-engine-storage-indexeddb = { version = "1.0.3", path = "../../storage/indexeddb" }
+flare-im-core-engine = { version = "1.0.3", path = "../.." }
 flare-proto = { workspace = true }
 js-sys = "0.3"
 serde = { workspace = true }

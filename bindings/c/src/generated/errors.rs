@@ -19,8 +19,8 @@ pub const FLARE_ERR_OVERLOADED: i32 = 12;
 pub const FLARE_ERR_UPGRADE_REQUIRED: i32 = 13;
 pub const FLARE_ERR_NETWORK_UNCERTAIN: i32 = 14;
 
-pub fn error_code_to_c(code: flare_im_core_sdk::ErrorCode) -> i32 {
-    use flare_im_core_sdk::ErrorCode;
+pub fn error_code_to_c(code: flare_im_core_engine::ErrorCode) -> i32 {
+    use flare_im_core_engine::ErrorCode;
     match code {
         ErrorCode::AuthenticationFailed => FLARE_ERR_AUTH_FAILED,
         ErrorCode::ConfigurationError => FLARE_ERR_INTERNAL,

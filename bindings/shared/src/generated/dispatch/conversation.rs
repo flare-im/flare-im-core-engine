@@ -6,12 +6,12 @@
 
 use crate::dispatch_support::*;
 use crate::{BindingResponse, binding_operation_not_supported};
-use flare_im_core_sdk::Result;
-use flare_im_core_sdk::client::api::ConversationApi;
-use flare_im_core_sdk::model::{
+use flare_im_core_engine::Result;
+use flare_im_core_engine::client::api::ConversationApi;
+use flare_im_core_engine::model::{
     BootstrapHomeTimelineRequest, ConversationListQuery, OpenConversationTimelineRequest,
 };
-use flare_im_core_sdk::serde_json::{self, Value};
+use flare_im_core_engine::serde_json::{self, Value};
 
 pub const CONVERSATION_DISPATCH_OPERATIONS: &[&str] = &[
     "list",
@@ -81,8 +81,8 @@ pub async fn dispatch_conversation(
             )
         }
         "member" => {
-            let bound_value: flare_im_core_sdk::model::MemberRef =
-                from_value(params.clone(), "flare_im_core_sdk::model::MemberRef")?;
+            let bound_value: flare_im_core_engine::model::MemberRef =
+                from_value(params.clone(), "flare_im_core_engine::model::MemberRef")?;
             let member = api.member(bound_value).await?;
             json(serde_json::json!({ "member": member }))
         }
@@ -188,8 +188,8 @@ pub async fn dispatch_conversation_json(
             json(serde_json::json!({ "conversations": conversations }))
         }
         "member" => {
-            let bound_value: flare_im_core_sdk::model::MemberRef =
-                from_json_str(params_json, "flare_im_core_sdk::model::MemberRef")?;
+            let bound_value: flare_im_core_engine::model::MemberRef =
+                from_json_str(params_json, "flare_im_core_engine::model::MemberRef")?;
             let member = api.member(bound_value).await?;
             json(serde_json::json!({ "member": member }))
         }

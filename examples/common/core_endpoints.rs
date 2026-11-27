@@ -1,4 +1,4 @@
-use flare_im_core_sdk::prelude::CoreEndpoints;
+use flare_im_core_engine::prelude::CoreEndpoints;
 
 pub const LOCAL_CORE_HTTP: &str = "http://127.0.0.1:41050";
 

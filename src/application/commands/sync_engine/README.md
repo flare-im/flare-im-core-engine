@@ -34,7 +34,7 @@
 ### 示例
 
 ```rust
-use flare_im_core_sdk::core::sync::{SyncTask, SyncContext, SyncMode, SyncTaskResult, SyncResult};
+use flare_im_core_engine::core::sync::{SyncTask, SyncContext, SyncMode, SyncTaskResult, SyncResult};
 
 struct ContactSyncTask;
 

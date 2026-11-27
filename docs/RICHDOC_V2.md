@@ -14,11 +14,11 @@
 └───────────────────────────┬─────────────────────────────────┘
                             │ Tauri IPC（参数 camel→snake；RichDoc 响应顶层 camelCase）
 ┌───────────────────────────▼─────────────────────────────────┐
-│ flare-im-core-sdk-tauri / `RichDocV2Normalized`（serde camelCase）│
+│ flare-im-core-engine-tauri / `RichDocV2Normalized`（serde camelCase）│
 └───────────────────────────┬─────────────────────────────────┘
                             │
 ┌───────────────────────────▼─────────────────────────────────┐
-│ `flare_im_core_sdk::rich_doc_v2`                             │
+│ `flare_im_core_engine::rich_doc_v2`                             │
 │  · validate_doc_json                                         │
 │  · normalize_from_markdown / normalize_from_html               │
 │  · normalize_from_doc_json（编辑器已产出权威 JSON 时）        │

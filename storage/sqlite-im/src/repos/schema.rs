@@ -1,6 +1,6 @@
 //! SQLite 表结构初始化，供 `create_pool` 后调用。
 
-use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 use sqlx::{Row, SqlitePool};
 
 const CURRENT_SCHEMA_VERSION: i64 = 7;
@@ -820,7 +820,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{column_exists, current_user_version, init_schema};
-    use flare_im_core_sdk::storage::ConversationReader;
+    use flare_im_core_engine::storage::ConversationReader;
     use sqlx::SqlitePool;
 
     #[tokio::test]

@@ -1,8 +1,8 @@
 use async_trait::async_trait;
 use sqlx::SqlitePool;
 
-use flare_im_core_sdk::storage::{SeqRange, TimelineCoverage, TimelineCoverageStore};
-use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
+use flare_im_core_engine::storage::{SeqRange, TimelineCoverage, TimelineCoverageStore};
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 
 fn db_err(error: sqlx::Error) -> CoreSdkError {
     CoreSdkError::localized(ErrorCode::DatabaseError, error.to_string())
@@ -101,8 +101,8 @@ mod tests {
     use super::super::{SqliteConversationRepo, init_schema};
     use super::SqliteTimelineCoverageRepo;
     use super::contract;
-    use flare_im_core_sdk::model::Conversation;
-    use flare_im_core_sdk::storage::{
+    use flare_im_core_engine::model::Conversation;
+    use flare_im_core_engine::storage::{
         ConversationReader, ConversationWriter, SeqRange, TimelineCoverageStore,
     };
     use sqlx::SqlitePool;

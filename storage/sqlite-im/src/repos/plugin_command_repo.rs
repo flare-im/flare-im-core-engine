@@ -2,11 +2,11 @@ use async_trait::async_trait;
 use serde_json::Value;
 use sqlx::{Connection, Row, SqlitePool};
 
-use flare_im_core_sdk::storage::{
+use flare_im_core_engine::storage::{
     PluginCommand, PluginCommandRecord, PluginCommandScope, PluginCommandStore,
 };
-use flare_im_core_sdk::storage::{command_error, valid_key};
-use flare_im_core_sdk::{CoreSdkError, Result};
+use flare_im_core_engine::storage::{command_error, valid_key};
+use flare_im_core_engine::{CoreSdkError, Result};
 
 #[derive(Clone)]
 pub struct SqlitePluginCommandRepo {

@@ -1,5 +1,5 @@
 [package]
-name = "flare-im-core-sdk-bindings-runtime"
+name = "flare-im-core-engine-bindings-runtime"
 version = "1.0.3"
 edition = "2024"
 rust-version = "1.94.0"
@@ -8,12 +8,12 @@ license = "Apache-2.0"
 description = "Contract-driven shared binding runtime for Flare IM Core SDK"
 
 [lib]
-name = "flare_im_core_sdk_bindings_runtime"
+name = "flare_im_core_engine_bindings_runtime"
 path = "src/lib.rs"
 
 [dependencies]
 async-trait = "0.1"
-flare-im-core-sdk = { version = "1.0.3", path = "../.." }
+flare-im-core-engine = { version = "1.0.3", path = "../.." }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio = { workspace = true }

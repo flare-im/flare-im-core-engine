@@ -1,11 +1,11 @@
 //! 客户端本地签发的接入 token 必须能过服务端网关的校验。
 //!
-//! 网关侧是 flare-server-core `flare-core-infra/src/auth/token.rs` 的 `TokenService::decode_claims`：
+//! 网关侧是 flare-im-server-runtime `flare-im-server-runtime-infra/src/auth/token.rs` 的 `TokenService::decode_claims`：
 //! `Validation::new(HS256)` + `set_issuer([issuer])`，其余取 jsonwebtoken 默认（校验 exp，60s leeway）。
 //! 这里照同一套规则解码 SDK 产出的 token。生产上「只输 user id + 签名密钥就能登录」
 //! 的链路，除了密钥值本身，其余环节（算法/头/声明布局/签发者）全靠这条测试守住。
 
-use flare_im_core_sdk::prelude::{CoreTokenConfig, generate_core_token};
+use flare_im_core_engine::prelude::{CoreTokenConfig, generate_core_token};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode};
 use serde::Deserialize;
 

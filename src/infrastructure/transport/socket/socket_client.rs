@@ -1,12 +1,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_core::client::builder::flare::{FlareClient, FlareClientBuilder, MessageListener};
-use flare_core::client::link::{ConnectFailure, ConnectReport};
-use flare_core::common::constants::metadata_keys;
-use flare_core::common::device::{DeviceInfo, DevicePlatform};
-use flare_core::common::protocol::{Reliability, SerializationFormat, builder};
-use flare_core::common::{HeartbeatAppState, HeartbeatConfig};
+use flare_im_transport::client::builder::flare::{
+    FlareClient, FlareClientBuilder, MessageListener,
+};
+use flare_im_transport::client::link::{ConnectFailure, ConnectReport};
+use flare_im_transport::common::constants::metadata_keys;
+use flare_im_transport::common::device::{DeviceInfo, DevicePlatform};
+use flare_im_transport::common::protocol::{Reliability, SerializationFormat, builder};
+use flare_im_transport::common::{HeartbeatAppState, HeartbeatConfig};
 use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
 
@@ -131,7 +133,7 @@ pub struct SocketLinkProbe {
 impl SocketLinkProbe {
     /// 对在用的客户端发起验活；没有客户端时返回 `false`，不做任何事。
     ///
-    /// 只在取客户端快照时短暂持有槽位锁，验活本身不拿任何锁：发送等回执期间 flare-core 的
+    /// 只在取客户端快照时短暂持有槽位锁，验活本身不拿任何锁：发送等回执期间 flare-im-transport 的
     /// 客户端锁一直被占着（`is_connected_async` 也要排在它后面），而那正是最需要验活的时候。
     /// 所以这里不再问一遍「是否已连」——调用方（引擎的 Ready 判断、发件箱的「帧确实发出去了」）
     /// 已经给出了理由；客户端其实没连上时，唤醒只会留到它下次心跳启动时探一次，无害。

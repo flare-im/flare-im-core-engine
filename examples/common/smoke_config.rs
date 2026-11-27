@@ -1,6 +1,6 @@
 //! Explicit test endpoints/storage. Never redirect HOME or reuse the evaluator's SDK database.
-use flare_im_core_sdk::client::lifecycle::SdkConfigOverlay;
-use flare_im_core_sdk::prelude::CoreEndpoints;
+use flare_im_core_engine::client::lifecycle::SdkConfigOverlay;
+use flare_im_core_engine::prelude::CoreEndpoints;
 use std::{io, path::Path};
 
 pub fn overlay() -> io::Result<Option<SdkConfigOverlay>> {

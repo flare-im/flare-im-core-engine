@@ -2184,8 +2184,8 @@ mod tests {
 
     fn remote_error_frame(
         code: flare_proto::common::ErrorCode,
-    ) -> flare_core::common::protocol::Frame {
-        use flare_core::common::protocol::{Reliability, builder};
+    ) -> flare_im_transport::common::protocol::Frame {
+        use flare_im_transport::common::protocol::{Reliability, builder};
         use flare_proto::common::{CustomData, DataPacket, data_packet};
         use prost::Message;
         let packet = DataPacket {

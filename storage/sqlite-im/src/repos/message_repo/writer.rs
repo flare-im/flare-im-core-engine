@@ -1,5 +1,5 @@
 use super::*;
-use flare_im_core_sdk::storage::spawn_background;
+use flare_im_core_engine::storage::spawn_background;
 
 const INLINE_FTS_BATCH_LIMIT: usize = 32;
 
@@ -317,7 +317,7 @@ impl SqliteMessageRepo {
 }
 
 #[async_trait]
-impl flare_im_core_sdk::storage::OutgoingSendStore for SqliteMessageRepo {
+impl flare_im_core_engine::storage::OutgoingSendStore for SqliteMessageRepo {
     fn survives_restart(&self) -> bool {
         true
     }
@@ -325,7 +325,7 @@ impl flare_im_core_sdk::storage::OutgoingSendStore for SqliteMessageRepo {
     async fn enqueue_send(
         &self,
         message: &IMMessage,
-        entry: &flare_im_core_sdk::storage::PendingSendVo,
+        entry: &flare_im_core_engine::storage::PendingSendVo,
     ) -> Result<()> {
         let mut tx = self
             .pool
@@ -449,9 +449,10 @@ mod tests {
         let mut message = IMMessage::new(Default::default());
         message.server_id = "purged".into();
         message.conversation_id = "c".into();
-        message.encoded_content = flare_im_core_sdk::content::ContentBuilder::text("old-private")
-            .build()
-            .encode();
+        message.encoded_content =
+            flare_im_core_engine::content::ContentBuilder::text("old-private")
+                .build()
+                .encode();
         for id in ["purged", "deleted", "edited"] {
             message.server_id = id.into();
             message.client_msg_id = format!("local-{id}");
@@ -472,7 +473,7 @@ mod tests {
         repo.delete("deleted").await.unwrap();
         repo.apply_edit_event(
             "edited",
-            flare_im_core_sdk::content::ContentBuilder::text("new-index")
+            flare_im_core_engine::content::ContentBuilder::text("new-index")
                 .build()
                 .encode(),
             Some(20),

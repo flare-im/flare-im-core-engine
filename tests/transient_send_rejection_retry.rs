@@ -5,7 +5,7 @@
 //! ingest 按 `client_msg_id` 做摄入幂等，重发不会多出一条消息。其余拒绝（无权限、租户不可用、
 //! 参数非法等）重发也不会变，仍然立即判失败。
 //!
-//! 本机回环（只绑 127.0.0.1）起一个真实的 flare-core WebSocket 服务端，消息处理器按用例脚本
+//! 本机回环（只绑 127.0.0.1）起一个真实的 flare-im-transport WebSocket 服务端，消息处理器按用例脚本
 //! 回 SendAck；SDK 走自己的完整发送链路：可靠队列 → SEND 帧 → SendAck 下行 → 队列收敛。
 
 #![cfg(not(target_arch = "wasm32"))]
@@ -17,16 +17,16 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use flare_core::common::config_types::TransportProtocol;
-use flare_core::common::device::DeviceInfo;
-use flare_core::common::protocol::{
+use flare_im_core_engine::prelude::*;
+use flare_im_transport::common::config_types::TransportProtocol;
+use flare_im_transport::common::device::DeviceInfo;
+use flare_im_transport::common::protocol::{
     Frame, PayloadCommand, Reliability, frame_with_payload_command,
     payload_command::Type as PayloadType,
 };
-use flare_core::server::{
+use flare_im_transport::server::{
     AuthResult, Authenticator, FlareServer, FlareServerBuilder, ServerEventHandler,
 };
-use flare_im_core_sdk::prelude::*;
 use flare_proto::common::{
     Ack, ErrorCode as ProtoErrorCode, ErrorDetail, Message, SendAccepted, SendAckDurability, ack,
     send_ack,
@@ -47,7 +47,7 @@ impl Authenticator for AdmitAll {
         _connection_id: &str,
         _device_info: Option<&DeviceInfo>,
         _metadata: Option<&HashMap<String, Vec<u8>>>,
-    ) -> flare_core::common::error::Result<AuthResult> {
+    ) -> flare_im_transport::common::error::Result<AuthResult> {
         Ok(AuthResult::success(Some(USER_ID.to_string())).with_tenant_id("tenant-a"))
     }
 }
@@ -90,7 +90,7 @@ impl ServerEventHandler for ScriptedIngest {
         &self,
         command: &PayloadCommand,
         _connection_id: &str,
-    ) -> flare_core::common::error::Result<Option<Frame>> {
+    ) -> flare_im_transport::common::error::Result<Option<Frame>> {
         let message = Message::decode(command.payload.as_slice()).expect("SEND carries a Message");
         self.received
             .lock()

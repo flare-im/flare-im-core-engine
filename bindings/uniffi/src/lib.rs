@@ -21,8 +21,8 @@ pub enum UniFfiSdkError {
     Sdk { message: String },
 }
 
-impl From<flare_im_core_sdk::CoreSdkError> for UniFfiSdkError {
-    fn from(value: flare_im_core_sdk::CoreSdkError) -> Self {
+impl From<flare_im_core_engine::CoreSdkError> for UniFfiSdkError {
+    fn from(value: flare_im_core_engine::CoreSdkError) -> Self {
         Self::Sdk {
             message: value.to_string(),
         }
@@ -39,7 +39,7 @@ impl From<serde_json::Error> for UniFfiSdkError {
 
 #[derive(uniffi::Object)]
 pub struct FlareImCoreClient {
-    _client: flare_im_core_sdk::IMClient,
+    _client: flare_im_core_engine::IMClient,
     _runtime: tokio::runtime::Runtime,
 }
 
@@ -48,7 +48,7 @@ impl FlareImCoreClient {
     #[uniffi::constructor]
     pub fn new(config_json: String) -> Result<Self, UniFfiSdkError> {
         let _config: serde_json::Value = serde_json::from_str(&config_json)?;
-        let client = flare_im_core_sdk::IMClient::new();
+        let client = flare_im_core_engine::IMClient::new();
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .thread_name("flare-im-uniffi")

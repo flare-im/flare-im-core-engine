@@ -2,12 +2,12 @@
 
 use std::collections::HashMap;
 
-use flare_im_core_sdk::serde::{self, Deserialize};
-use flare_im_core_sdk::serde_json::{self, Value};
+use flare_im_core_engine::serde::{self, Deserialize};
+use flare_im_core_engine::serde_json::{self, Value};
 
 use crate::{BindingResponse, binding_invalid_parameter};
-use flare_im_core_sdk::Result;
-use flare_im_core_sdk::client::{HeartbeatAppState, SdkConfigOverlay};
+use flare_im_core_engine::Result;
+use flare_im_core_engine::client::{HeartbeatAppState, SdkConfigOverlay};
 
 pub fn init_request(request: &Value) -> Result<(Option<String>, Option<SdkConfigOverlay>)> {
     let environment = request
@@ -45,21 +45,21 @@ pub fn validate_json_request_size(operation: &str, json: &str) -> Result<()> {
     }
     Ok(())
 }
-use flare_im_core_sdk::client::api::{
+use flare_im_core_engine::client::api::{
     CreateLocationRequest, CreateRichDocRequest, CreateStickerRequest, EditRichDocRequest,
 };
-use flare_im_core_sdk::content::content_builder::BuiltContent;
-use flare_im_core_sdk::content::message_elem::{Elem, elem_to_message_content};
-use flare_im_core_sdk::model::conversation::ConversationType;
-use flare_im_core_sdk::model::media::UploadOptions;
-use flare_im_core_sdk::model::message::{
+use flare_im_core_engine::content::content_builder::BuiltContent;
+use flare_im_core_engine::content::message_elem::{Elem, elem_to_message_content};
+use flare_im_core_engine::model::conversation::ConversationType;
+use flare_im_core_engine::model::media::UploadOptions;
+use flare_im_core_engine::model::message::{
     IMMessage, ImageFormat, ImageInfo, MarkType, MessageType, SendAck, SendAckDurability, send_ack,
 };
 #[cfg(not(target_arch = "wasm32"))]
-use flare_im_core_sdk::{CoreSdkError, ErrorCode};
+use flare_im_core_engine::{CoreSdkError, ErrorCode};
 
-#[derive(Debug, flare_im_core_sdk::serde::Deserialize)]
-#[serde(crate = "flare_im_core_sdk::serde", rename_all = "camelCase")]
+#[derive(Debug, flare_im_core_engine::serde::Deserialize)]
+#[serde(crate = "flare_im_core_engine::serde", rename_all = "camelCase")]
 struct ImageGroupBuildItem {
     image_id: String,
     #[serde(default)]
@@ -80,8 +80,8 @@ struct ImageGroupBuildItem {
     blurhash: Option<String>,
 }
 
-#[derive(Debug, flare_im_core_sdk::serde::Deserialize)]
-#[serde(crate = "flare_im_core_sdk::serde")]
+#[derive(Debug, flare_im_core_engine::serde::Deserialize)]
+#[serde(crate = "flare_im_core_engine::serde")]
 struct DispatchOperationRequest {
     op: String,
 }
@@ -96,19 +96,19 @@ pub fn json<T: serde::Serialize>(value: T) -> Result<BindingResponse> {
 
 pub fn optional_media_reference(
     params: &Value,
-) -> Result<Option<flare_im_core_sdk::client::api::MessageMediaReference>> {
+) -> Result<Option<flare_im_core_engine::client::api::MessageMediaReference>> {
     #[derive(Deserialize)]
-    #[serde(crate = "flare_im_core_sdk::serde", rename_all = "camelCase")]
+    #[serde(crate = "flare_im_core_engine::serde", rename_all = "camelCase")]
     struct Fields {
         conversation_id: Option<String>,
         message_seq: Option<i64>,
     }
-    let fields: Fields = flare_im_core_sdk::json::from_value(params.clone())
+    let fields: Fields = flare_im_core_engine::json::from_value(params.clone())
         .map_err(|_| binding_invalid_parameter("invalid message media reference"))?;
     match (fields.conversation_id, fields.message_seq) {
         (None, None) => Ok(None),
         (Some(id), Some(seq)) => {
-            flare_im_core_sdk::client::api::MessageMediaReference::new(id, seq).map(Some)
+            flare_im_core_engine::client::api::MessageMediaReference::new(id, seq).map(Some)
         }
         _ => Err(binding_invalid_parameter(
             "message media reference requires conversationId and messageSeq",
@@ -584,12 +584,12 @@ pub fn message_from_json_str(params_json: &str) -> Result<IMMessage> {
 }
 
 pub fn from_value<T: for<'de> Deserialize<'de>>(value: Value, label: &str) -> Result<T> {
-    flare_im_core_sdk::json::from_value(value)
+    flare_im_core_engine::json::from_value(value)
         .map_err(|e| binding_invalid_parameter(format!("invalid {label}: {e}")))
 }
 
 pub fn from_json_str<T: for<'de> Deserialize<'de>>(json: &str, label: &str) -> Result<T> {
-    flare_im_core_sdk::json::from_str(json)
+    flare_im_core_engine::json::from_str(json)
         .map_err(|e| binding_invalid_parameter(format!("invalid {label}: {e}")))
 }
 
@@ -599,7 +599,7 @@ pub fn dispatch_params_from_json(json: &str) -> Result<Value> {
 }
 
 pub fn dispatch_operation_from_json(json: &str) -> Result<String> {
-    flare_im_core_sdk::json::from_str::<DispatchOperationRequest>(json)
+    flare_im_core_engine::json::from_str::<DispatchOperationRequest>(json)
         .map(|request| request.op)
         .map_err(|e| binding_invalid_parameter(format!("invalid dispatch op: {e}")))
 }
@@ -676,7 +676,7 @@ fn message_type_for_elem(elem: &Elem) -> MessageType {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn build_user_download_request(
     params: Value,
-) -> Result<flare_im_core_sdk::prelude::UserFileDownloadRequest> {
+) -> Result<flare_im_core_engine::prelude::UserFileDownloadRequest> {
     // 第一个非空的键：宿主可能同时带上空的旧键名。
     let pick = |keys: &[&str]| {
         keys.iter().find_map(|key| {
@@ -685,7 +685,7 @@ pub fn build_user_download_request(
                 .filter(|s| !s.is_empty())
         })
     };
-    Ok(flare_im_core_sdk::prelude::UserFileDownloadRequest {
+    Ok(flare_im_core_engine::prelude::UserFileDownloadRequest {
         download_key: pick(&["downloadKey"]).unwrap_or_default(),
         display_file_name: pick(&["fileName", "displayFileName", "name"]).unwrap_or_default(),
         source_path: pick(&["sourcePath", "localPath"]),
@@ -730,8 +730,8 @@ pub fn build_create_sticker_request(params: Value) -> Result<CreateStickerReques
     })
 }
 
-#[derive(flare_im_core_sdk::serde::Deserialize)]
-#[serde(crate = "flare_im_core_sdk::serde", rename_all = "camelCase")]
+#[derive(flare_im_core_engine::serde::Deserialize)]
+#[serde(crate = "flare_im_core_engine::serde", rename_all = "camelCase")]
 pub struct EditRichDocJson {
     message_id: String,
     doc_json: String,
@@ -762,8 +762,8 @@ impl From<EditRichDocJson> for EditRichDocRequest {
     }
 }
 
-#[derive(flare_im_core_sdk::serde::Deserialize)]
-#[serde(crate = "flare_im_core_sdk::serde", rename_all = "camelCase")]
+#[derive(flare_im_core_engine::serde::Deserialize)]
+#[serde(crate = "flare_im_core_engine::serde", rename_all = "camelCase")]
 pub struct CreateRichDocJson {
     conversation_id: String,
     doc_json: String,
@@ -875,16 +875,16 @@ mod tests {
             None
         );
     }
-    use flare_im_core_sdk::model::{
+    use flare_im_core_engine::model::{
         CloseViewRequest, CloseViewResponse, ConversationTimelineSnapshot, Elem,
         HomeTimelineSnapshot, IMMessage, LoadNewerTimelineViewRequest,
         LoadOlderTimelineViewRequest, OpenConversationListViewRequest, OpenTimelineViewRequest,
         TimelineViewPageResponse, TimelineViewRequest, TimelineViewSnapshot, ViewOpenResponse,
         ViewUpdate,
     };
-    use flare_im_core_sdk::serde;
-    use flare_im_core_sdk::serde::de::DeserializeOwned;
-    use flare_im_core_sdk::serde_json::json;
+    use flare_im_core_engine::serde;
+    use flare_im_core_engine::serde::de::DeserializeOwned;
+    use flare_im_core_engine::serde_json::json;
 
     fn assert_binding_wire_type<T>()
     where

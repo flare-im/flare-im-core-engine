@@ -1,5 +1,5 @@
 [package]
-name = "flare-im-core-sdk-ffi"
+name = "flare-im-core-engine-ffi"
 version = "1.0.3"
 edition = "2024"
 rust-version = "1.94.0"
@@ -14,9 +14,9 @@ name = "flare_im_core_sdk_ffi"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
-flare-im-core-sdk-bindings-runtime = { version = "1.0.3", path = "../shared" }
-flare-im-core-sdk-sqlite-im = { version = "1.0", path = "../../storage/sqlite-im" }
-flare-im-core-sdk = { version = "1.0.3", path = "../.." }
+flare-im-core-engine-bindings-runtime = { version = "1.0.3", path = "../shared" }
+flare-im-core-engine-storage-sqlite-im = { version = "1.0", path = "../../storage/sqlite-im" }
+flare-im-core-engine = { version = "1.0.3", path = "../.." }
 flare-proto = { version = "2.2.0", path = "../../../flare-im-protocol-grpc/crates/flare-proto" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
 serde = { version = "1.0", features = ["derive"] }
@@ -26,13 +26,13 @@ dashmap = "5.5"
 lazy_static = "1.4"
 tracing = "0.1"
 # 只为在进程启动时显式安装 rustls 的默认 CryptoProvider。
-# 依赖树里同时存在 ring（flare-core）与 aws-lc-rs（reqwest 的 rustls-tls）两个
+# 依赖树里同时存在 ring（flare-im-transport）与 aws-lc-rs（reqwest 的 rustls-tls）两个
 # provider，rustls 0.23 在这种情况下无法自动选择，一连 wss:// 就 panic。
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 [features]
 default = []
-quic = ["flare-im-core-sdk/quic"]
+quic = ["flare-im-core-engine/quic"]
 [build-dependencies]
 # 精确钉版：cbindgen 会把自己的版本号写进生成的头文件
 # （`/* Generated with cbindgen:0.29.4 */`），而本仓的 Cargo.lock 不入库，

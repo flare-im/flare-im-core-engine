@@ -3,8 +3,8 @@
 use serde::de::DeserializeOwned;
 use std::ffi::{CString, c_char};
 
-use flare_im_core_sdk::model::UploadOptions;
-use flare_im_core_sdk::prelude::SdkConfigOverlay;
+use flare_im_core_engine::model::UploadOptions;
+use flare_im_core_engine::prelude::SdkConfigOverlay;
 use serde_json::Value;
 
 use crate::abi;
@@ -45,7 +45,7 @@ pub fn parse_init_request(
     ptr: *const c_char,
 ) -> Result<(Option<String>, Option<SdkConfigOverlay>), i32> {
     let value: Value = parse_json(ptr)?;
-    flare_im_core_sdk_bindings_runtime::dispatch_support::init_request(&value)
+    flare_im_core_engine_bindings_runtime::dispatch_support::init_request(&value)
         .map_err(|_| FLARE_ERR_JSON_PARSE)
 }
 

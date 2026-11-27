@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_core::client::builder::flare::FlareClient;
-use flare_core::common::protocol::{
+use flare_im_transport::client::builder::flare::FlareClient;
+use flare_im_transport::common::protocol::{
     Frame, PayloadCommand, Reliability, builder,
     flare::core::commands::command::Type as CommandType,
     flare::core::commands::payload_command::Type as PayloadType,
@@ -32,9 +32,9 @@ const REACH_SIGNAL_SEND_TIMEOUT: Duration = Duration::from_secs(3);
 /// 发送帧失败时按原因给错误码，供应用按码提示，而不是解析错误文本。
 ///
 /// - `NOT_CONNECTED`：长连接不在（断线、重连还没完成、被服务端以结束会话的原因踢掉）。SDK 建连时关掉了
-///   flare-core 的发送前重连，断线时发送立即返回它，原样保留（含原因文本）。此前一律改成
+///   flare-im-transport 的发送前重连，断线时发送立即返回它，原样保留（含原因文本）。此前一律改成
 ///   `CONNECTION_FAILED`，应用分不清「没连上，等恢复后再试」与「发送途中出错」。
-/// - flare-core 报的连接、网络超时（例如等 CONNECT 协商完成超时）：`OPERATION_TIMEOUT`，与发送本身
+/// - flare-im-transport 报的连接、网络超时（例如等 CONNECT 协商完成超时）：`OPERATION_TIMEOUT`，与发送本身
 ///   超时一致。
 /// - 其余（写入失败、连接在写入时断开、编码失败等）：`fallback`（直发为 `CONNECTION_FAILED`，
 ///   同步请求为 `GENERAL_ERROR`，与此前一致）。
@@ -541,7 +541,7 @@ mod tests {
         );
     }
 
-    /// 断线时 flare-core 的发送返回 `NOT_CONNECTED`（SDK 关掉了发送前重连）：原样交给调用方，
+    /// 断线时 flare-im-transport 的发送返回 `NOT_CONNECTED`（SDK 关掉了发送前重连）：原样交给调用方，
     /// 不再改成 `CONNECTION_FAILED`（直发与同步请求都是）。
     #[test]
     fn not_connected_is_kept_for_direct_sends_and_sync_requests() {
@@ -591,7 +591,7 @@ mod tests {
         assert_eq!(sync_failed.code(), Some(ErrorCode::GeneralError));
     }
 
-    /// 还没建连（没有 flare-core 客户端）时直发返回 `NOT_CONNECTED`。
+    /// 还没建连（没有 flare-im-transport 客户端）时直发返回 `NOT_CONNECTED`。
     #[tokio::test]
     async fn a_direct_send_without_a_client_is_not_connected() {
         let sender = PacketSender::new(

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "flare-im-core-sdk-bindings",
   "contractVersion": "flare-im-core-ffi/v2",
-  "coreCrate": "flare-im-core-sdk",
+  "coreCrate": "flare-im-core-engine",
   "sourceOfTruth": {
     "core": "../../src",
     "clientSdk": "../../../flare-im-core-sdk",
@@ -63,7 +63,7 @@
     {
       "id": "c",
       "path": "../c",
-      "package": "flare-im-core-sdk-ffi",
+      "package": "flare-im-core-engine-ffi",
       "status": "active",
       "recommendedFor": [
         "android",
@@ -87,7 +87,7 @@
     {
       "id": "tauri",
       "path": "../tauri",
-      "package": "flare-im-core-sdk-tauri",
+      "package": "flare-im-core-engine-tauri",
       "status": "active_desktop_shell",
       "recommendedFor": [
         "tauri_desktop"
@@ -103,7 +103,7 @@
     {
       "id": "uniffi",
       "path": "../uniffi",
-      "package": "flare-im-core-sdk-uniffi",
+      "package": "flare-im-core-engine-uniffi",
       "status": "archived_placeholder",
       "recommendedFor": [],
       "contract": {

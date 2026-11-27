@@ -1,10 +1,10 @@
 //! prepare（本地半段登录）后、connect 之前，本地优先 API 必须可用：
 //! 热启动路径依赖 prepare → bootstrap_startup_home 本地出图 → 后台 connect。
 
-use flare_im_core_sdk::client::IMClient;
-use flare_im_core_sdk::client::lifecycle::LoginDbKind;
-use flare_im_core_sdk::model::StartupHomeSyncRequest;
-use flare_im_core_sdk::storage::in_memory_im_provider;
+use flare_im_core_engine::client::IMClient;
+use flare_im_core_engine::client::lifecycle::LoginDbKind;
+use flare_im_core_engine::model::StartupHomeSyncRequest;
+use flare_im_core_engine::storage::in_memory_im_provider;
 
 #[tokio::test]
 async fn prepare_then_bootstrap_startup_home_serves_local_before_connect() {
@@ -14,7 +14,7 @@ async fn prepare_then_bootstrap_startup_home_serves_local_before_connect() {
     client
         .init(
             None,
-            Some(flare_im_core_sdk::prelude::SdkConfigOverlay {
+            Some(flare_im_core_engine::prelude::SdkConfigOverlay {
                 data_url: Some(root.display().to_string()),
                 ..Default::default()
             }),
@@ -53,7 +53,7 @@ async fn prepare_then_bootstrap_startup_home_serves_local_before_connect() {
 
 #[tokio::test]
 async fn prepare_rejects_an_incomplete_account_backend_before_exposing_apis() {
-    use flare_im_core_sdk::storage::{
+    use flare_im_core_engine::storage::{
         AccountStoreOpener, StoreProvider, in_memory_empty_im_provider,
     };
     use std::{path::Path, sync::Arc};
@@ -66,7 +66,7 @@ async fn prepare_rejects_an_incomplete_account_backend_before_exposing_apis() {
             _root: &Path,
             tenant: &str,
             user: &str,
-        ) -> flare_im_core_sdk::Result<StoreProvider> {
+        ) -> flare_im_core_engine::Result<StoreProvider> {
             assert_eq!((tenant, user), ("audit-tenant", "audit-user"));
             let mut stores = in_memory_im_provider();
             stores.pending_send_writer = None;
@@ -79,7 +79,7 @@ async fn prepare_rejects_an_incomplete_account_backend_before_exposing_apis() {
     client
         .init(
             None,
-            Some(flare_im_core_sdk::prelude::SdkConfigOverlay {
+            Some(flare_im_core_engine::prelude::SdkConfigOverlay {
                 data_url: Some(root.display().to_string()),
                 tenant_id: Some("audit-tenant".into()),
                 ..Default::default()
@@ -94,7 +94,7 @@ async fn prepare_rejects_an_incomplete_account_backend_before_exposing_apis() {
         let error = client.prepare("audit-user", backend).await.unwrap_err();
         assert_eq!(
             error.code(),
-            Some(flare_im_core_sdk::ErrorCode::ConfigurationError)
+            Some(flare_im_core_engine::ErrorCode::ConfigurationError)
         );
         assert!(client.conversation_async().await.is_err());
     }

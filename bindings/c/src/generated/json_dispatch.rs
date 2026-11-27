@@ -25,14 +25,15 @@ pub extern "C" fn flare_message_dispatch_json(
         |inst, operation, params_json| {
             Box::pin(async move {
                 let api = inst.message_api().await?;
-                if !flare_im_core_sdk_bindings_runtime::message::is_message_operation(&operation) {
+                if !flare_im_core_engine_bindings_runtime::message::is_message_operation(&operation)
+                {
                     return Err(
-                        flare_im_core_sdk_bindings_runtime::binding_operation_not_supported(
+                        flare_im_core_engine_bindings_runtime::binding_operation_not_supported(
                             &operation,
                         ),
                     );
                 }
-                flare_im_core_sdk_bindings_runtime::message::dispatch_message_json(
+                flare_im_core_engine_bindings_runtime::message::dispatch_message_json(
                     &api,
                     &operation,
                     &params_json,
@@ -72,14 +73,14 @@ pub extern "C" fn flare_media_dispatch_json(
         |inst, operation, params_json| {
             Box::pin(async move {
                 let api = inst.media_api().await?;
-                if !flare_im_core_sdk_bindings_runtime::media::is_media_operation(&operation) {
+                if !flare_im_core_engine_bindings_runtime::media::is_media_operation(&operation) {
                     return Err(
-                        flare_im_core_sdk_bindings_runtime::binding_operation_not_supported(
+                        flare_im_core_engine_bindings_runtime::binding_operation_not_supported(
                             &operation,
                         ),
                     );
                 }
-                flare_im_core_sdk_bindings_runtime::media::dispatch_media_json(
+                flare_im_core_engine_bindings_runtime::media::dispatch_media_json(
                     &api,
                     &operation,
                     &params_json,
@@ -108,16 +109,16 @@ pub extern "C" fn flare_capability_dispatch_json(
         |inst, operation, params_json| {
             Box::pin(async move {
                 let api = inst.capability_api().await?;
-                if !flare_im_core_sdk_bindings_runtime::capability::is_capability_operation(
+                if !flare_im_core_engine_bindings_runtime::capability::is_capability_operation(
                     &operation,
                 ) {
                     return Err(
-                        flare_im_core_sdk_bindings_runtime::binding_operation_not_supported(
+                        flare_im_core_engine_bindings_runtime::binding_operation_not_supported(
                             &operation,
                         ),
                     );
                 }
-                flare_im_core_sdk_bindings_runtime::capability::dispatch_capability_json(
+                flare_im_core_engine_bindings_runtime::capability::dispatch_capability_json(
                     &api,
                     &inst.client,
                     &operation,

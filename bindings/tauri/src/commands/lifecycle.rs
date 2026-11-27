@@ -5,9 +5,9 @@ use tokio::sync::oneshot;
 use tracing::{info, warn};
 
 use crate::state::SdkState;
-use flare_im_core_sdk::client::{SdkAppConfig, SdkConfigOverlay};
-use flare_im_core_sdk::event::{SdkEvent, SharedEventReceiver};
-use flare_im_core_sdk_bindings_runtime::{SessionTaskSlot, platform_event_bridge_resync_marker};
+use flare_im_core_engine::client::{SdkAppConfig, SdkConfigOverlay};
+use flare_im_core_engine::event::{SdkEvent, SharedEventReceiver};
+use flare_im_core_engine_bindings_runtime::{SessionTaskSlot, platform_event_bridge_resync_marker};
 
 #[tauri::command(rename_all = "camelCase")]
 pub async fn sdk_ffi_contract_version()
@@ -82,7 +82,7 @@ pub fn with_tauri_app_info(
 #[cfg(test)]
 mod app_info_tests {
     use super::with_tauri_app_info;
-    use flare_im_core_sdk::client::{SdkAppConfig, SdkConfigOverlay};
+    use flare_im_core_engine::client::{SdkAppConfig, SdkConfigOverlay};
 
     #[test]
     fn package_version_fills_only_what_the_frontend_left_out() {
@@ -137,7 +137,7 @@ pub async fn sdk_login(
         .login(
             &user_id,
             token.as_deref(),
-            flare_im_core_sdk_sqlite_im::sqlite(),
+            flare_im_core_engine_storage_sqlite_im::sqlite(),
             move |bus, _msg_store| {
                 let rx = bus.subscribe_shared_raw();
                 let app = app.clone();
@@ -171,7 +171,7 @@ pub async fn sdk_prepare(
     let event_bridge = state.event_bridge();
     event_bridge.clear();
     client
-        .prepare(&user_id, flare_im_core_sdk_sqlite_im::sqlite())
+        .prepare(&user_id, flare_im_core_engine_storage_sqlite_im::sqlite())
         .await
         .map_err(super::map_sdk_err)?;
     // 预热后订阅事件总线 → webview（等价 login 闭包在 connect 前所做）。
@@ -316,7 +316,7 @@ pub async fn sdk_set_connect_token_refresher(
     enabled: bool,
 ) -> std::result::Result<(), super::CommandError> {
     let broker = enabled.then(|| {
-        flare_im_core_sdk::client::HostTokenBroker::new(move |request_id| {
+        flare_im_core_engine::client::HostTokenBroker::new(move |request_id| {
             if let Err(err) = app.emit(
                 CONNECT_TOKEN_REFRESH_EVENT,
                 serde_json::json!({ "requestId": request_id }),

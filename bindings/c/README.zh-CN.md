@@ -117,7 +117,7 @@ int32_t flare_message_dispatch_json(FlareHandle handle, const char* op, const ch
 ## 构建
 
 ```bash
-cargo build -p flare-im-core-sdk-ffi --release
+cargo build -p flare-im-core-engine-ffi --release
 ```
 
 ### Flutter 参考应用产物同步

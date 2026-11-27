@@ -5,9 +5,9 @@ pub mod repos;
 mod runtime;
 pub use runtime::SqliteRuntimeAssembler;
 
-use flare_im_core_sdk::Result;
-use flare_im_core_sdk::client::LoginDbKind;
-use flare_im_core_sdk::storage::{AccountStoreOpener, SecureKeyStore, StoreProvider};
+use flare_im_core_engine::Result;
+use flare_im_core_engine::client::LoginDbKind;
+use flare_im_core_engine::storage::{AccountStoreOpener, SecureKeyStore, StoreProvider};
 use std::path::Path;
 use std::sync::Arc;
 

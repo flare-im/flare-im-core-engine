@@ -1,11 +1,11 @@
 use async_trait::async_trait;
 use sqlx::{Row, SqlitePool};
 
-use flare_im_core_sdk::storage::{
+use flare_im_core_engine::storage::{
     MediaUploadManifestVo, MediaUploadPartVo, UploadManifestState, UploadManifestStore,
     UploadSourceKind,
 };
-use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 
 pub struct SqliteUploadManifestRepo {
     pool: SqlitePool,
@@ -78,8 +78,10 @@ fn row_to_manifest(row: &sqlx::sqlite::SqliteRow) -> Result<MediaUploadManifestV
         total_parts: row.get::<i64, _>("total_parts") as u32,
         transport_kind: row.get::<Option<String>, _>("transport_kind").map(|value| {
             match value.as_str() {
-                "single_put" => flare_im_core_sdk::storage::DirectUploadTransportKindVo::SinglePut,
-                _ => flare_im_core_sdk::storage::DirectUploadTransportKindVo::MultipartPut,
+                "single_put" => {
+                    flare_im_core_engine::storage::DirectUploadTransportKindVo::SinglePut
+                }
+                _ => flare_im_core_engine::storage::DirectUploadTransportKindVo::MultipartPut,
             }
         }),
         bucket: row.get("bucket"),
@@ -165,8 +167,8 @@ impl UploadManifestStore for SqliteUploadManifestRepo {
         .bind(manifest.part_size as i64)
         .bind(manifest.total_parts as i64)
         .bind(manifest.transport_kind.as_ref().map(|kind| match kind {
-            flare_im_core_sdk::storage::DirectUploadTransportKindVo::SinglePut => "single_put",
-            flare_im_core_sdk::storage::DirectUploadTransportKindVo::MultipartPut => "multipart_put",
+            flare_im_core_engine::storage::DirectUploadTransportKindVo::SinglePut => "single_put",
+            flare_im_core_engine::storage::DirectUploadTransportKindVo::MultipartPut => "multipart_put",
         }))
         .bind(&manifest.bucket)
         .bind(&manifest.object_key)

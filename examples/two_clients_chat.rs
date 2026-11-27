@@ -33,11 +33,11 @@ use std::env;
 use std::io::{self, Write};
 use std::path::Path;
 
-use flare_im_core_sdk::ErrorCode;
-use flare_im_core_sdk::SdkConfigOverlay;
-use flare_im_core_sdk::content::message_elem::Elem;
-use flare_im_core_sdk::model::conversation::ConversationType;
-use flare_im_core_sdk::prelude::*;
+use flare_im_core_engine::ErrorCode;
+use flare_im_core_engine::SdkConfigOverlay;
+use flare_im_core_engine::content::message_elem::Elem;
+use flare_im_core_engine::model::conversation::ConversationType;
+use flare_im_core_engine::prelude::*;
 use tokio::sync::mpsc;
 use tracing::{error, info};
 
@@ -264,7 +264,7 @@ impl ChatSide {
 }
 
 fn ack_label(ack: &SendAck) -> String {
-    use flare_im_core_sdk::model::message::send_ack;
+    use flare_im_core_engine::model::message::send_ack;
     match ack.result.as_ref() {
         Some(send_ack::Result::Accepted(accepted)) => {
             format!("seq={}", accepted.conversation_seq)
@@ -374,7 +374,7 @@ async fn main() -> Result<()> {
         .login(
             &user,
             Some(&token),
-            flare_im_core_sdk_sqlite_im::sqlite(),
+            flare_im_core_engine_storage_sqlite_im::sqlite(),
             |_, _| {},
         )
         .await?;

@@ -5,13 +5,13 @@ use std::sync::Arc;
 
 use crate::error::Result;
 use async_trait::async_trait;
-use flare_core::client::builder::flare::MessageListener;
-use flare_core::client::link::DisconnectReason;
-use flare_core::common::compression::CompressionUtil;
-use flare_core::common::protocol::Frame;
-use flare_core::common::protocol::flare::core::commands::command::Type as CommandType;
-use flare_core::common::protocol::flare::core::commands::payload_command::Type as PayloadType;
-use flare_core::common::protocol::flare::core::commands::system_command::Type as SystemType;
+use flare_im_transport::client::builder::flare::MessageListener;
+use flare_im_transport::client::link::DisconnectReason;
+use flare_im_transport::common::compression::CompressionUtil;
+use flare_im_transport::common::protocol::Frame;
+use flare_im_transport::common::protocol::flare::core::commands::command::Type as CommandType;
+use flare_im_transport::common::protocol::flare::core::commands::payload_command::Type as PayloadType;
+use flare_im_transport::common::protocol::flare::core::commands::system_command::Type as SystemType;
 use flare_proto::common::ack::Payload as AckPayload;
 use flare_proto::common::{Ack, DeviceStateAck};
 use prost::Message;
@@ -22,7 +22,7 @@ use crate::infrastructure::protocol::{Codec, MAX_DOWNLINK_PAYLOAD_BYTES};
 use crate::runtime::Dispatcher;
 use crate::runtime::link::{DeviceReach, LinkSignal, LinkSignals};
 
-/// Socket 推送处理器 — 实现 flare-core `MessageListener`。
+/// Socket 推送处理器 — 实现 flare-im-transport `MessageListener`。
 ///
 /// 每条连接一个处理器，带着那条连接的代数：链路状态机换了连接之后，旧连接迟到的帧与断开
 /// 一律丢弃，不会被重复处理，也不会把刚连上的新连接当成断了。
@@ -72,7 +72,10 @@ impl SocketHandler {
 
 #[async_trait]
 impl MessageListener for SocketHandler {
-    async fn on_message(&self, frame: &Frame) -> flare_core::common::error::Result<Option<Frame>> {
+    async fn on_message(
+        &self,
+        frame: &Frame,
+    ) -> flare_im_transport::common::error::Result<Option<Frame>> {
         if !self.is_current() {
             debug!(
                 frame_id = %frame.message_id,
@@ -224,12 +227,12 @@ impl MessageListener for SocketHandler {
         Ok(None)
     }
 
-    /// flare-core 以类型化原因报连接结束（对端关闭、读写出错、心跳判死、被踢、计划性关闭、主动断开），
+    /// flare-im-transport 以类型化原因报连接结束（对端关闭、读写出错、心跳判死、被踢、计划性关闭、主动断开），
     /// 恰好一次。原样交给链路状态机：怎么恢复（换入口、窗口内重连、终止）由它按原因决定，这里不做判断。
     async fn on_disconnect(
         &self,
         reason: &DisconnectReason,
-    ) -> flare_core::common::error::Result<()> {
+    ) -> flare_im_transport::common::error::Result<()> {
         if !self.is_current() {
             debug!(epoch = self.epoch, %reason, "ignored the end of a superseded connection");
             return Ok(());
@@ -276,7 +279,7 @@ mod tests {
     use crate::extension::metrics::MetricsRecorder;
     use crate::infrastructure::protocol::ProtobufCodec;
     use crate::runtime::link::ReachProfile;
-    use flare_core::common::protocol::{Reliability, builder, frame_with_system_command};
+    use flare_im_transport::common::protocol::{Reliability, builder, frame_with_system_command};
     use flare_proto::common::DeviceAppState;
     use tokio::sync::RwLock;
 
@@ -397,8 +400,8 @@ mod tests {
             .unwrap();
         assert!(rx.try_recv().is_err(), "旧连接的断开不能让新连接被当成断了");
 
-        let mut stamped = flare_core::common::protocol::frame_with_payload_command(
-            flare_core::common::protocol::PayloadCommand {
+        let mut stamped = flare_im_transport::common::protocol::frame_with_payload_command(
+            flare_im_transport::common::protocol::PayloadCommand {
                 r#type: PayloadType::Data as i32,
                 ..Default::default()
             },
@@ -441,8 +444,8 @@ mod tests {
         handler.on_message(&pong).await.unwrap();
         assert_eq!(handler.dispatcher.server_clock().offset_ms(), 0);
 
-        let mut unstamped = flare_core::common::protocol::frame_with_payload_command(
-            flare_core::common::protocol::PayloadCommand {
+        let mut unstamped = flare_im_transport::common::protocol::frame_with_payload_command(
+            flare_im_transport::common::protocol::PayloadCommand {
                 r#type: PayloadType::Data as i32,
                 ..Default::default()
             },

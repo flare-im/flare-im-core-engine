@@ -1,4 +1,4 @@
-//! 链路集成测试的本机实验台：每个「接入点」是一个只绑 127.0.0.1 的真实 flare-core WebSocket 服务端，
+//! 链路集成测试的本机实验台：每个「接入点」是一个只绑 127.0.0.1 的真实 flare-im-transport WebSocket 服务端，
 //! 前面挂一个可控的 TCP 中继（切断、冻结成半开、拒绝新连接）；SDK 以开发模式接入（多接入点），
 //! 走自己的完整链路：链路状态机 → 选路 → 交错竞速 → CONNECT → 发件箱 → SendAck。
 //!
@@ -14,17 +14,17 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use flare_core::common::config_types::TransportProtocol;
-use flare_core::common::device::DeviceInfo;
-use flare_core::common::protocol::{
+use flare_im_core_engine::event::{ConnectionEvent, MessageEvent, SdkEvent, SdkEventKind};
+use flare_im_core_engine::prelude::*;
+use flare_im_transport::common::config_types::TransportProtocol;
+use flare_im_transport::common::device::DeviceInfo;
+use flare_im_transport::common::protocol::{
     Frame, PayloadCommand, Reliability, frame_with_payload_command,
     payload_command::Type as PayloadType,
 };
-use flare_core::server::{
+use flare_im_transport::server::{
     AuthResult, Authenticator, FlareServer, FlareServerBuilder, ServerEventHandler,
 };
-use flare_im_core_sdk::event::{ConnectionEvent, MessageEvent, SdkEvent, SdkEventKind};
-use flare_im_core_sdk::prelude::*;
 use flare_proto::common::{Ack, Message, SendAccepted, SendAckDurability, ack, send_ack};
 use prost::Message as _;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -70,7 +70,7 @@ impl ServerEventHandler for Ingest {
         &self,
         command: &PayloadCommand,
         _connection_id: &str,
-    ) -> flare_core::common::error::Result<Option<Frame>> {
+    ) -> flare_im_transport::common::error::Result<Option<Frame>> {
         let Ok(message) = Message::decode(command.payload.as_slice()) else {
             return Ok(None);
         };
@@ -151,7 +151,7 @@ impl Authenticator for Gate {
         connection_id: &str,
         device_info: Option<&DeviceInfo>,
         metadata: Option<&HashMap<String, Vec<u8>>>,
-    ) -> flare_core::common::error::Result<AuthResult> {
+    ) -> flare_im_transport::common::error::Result<AuthResult> {
         self.attempts.fetch_add(1, Ordering::SeqCst);
         *self.last_device.lock().unwrap() = device_info.cloned();
         *self.last_metadata.lock().unwrap() = metadata
@@ -382,7 +382,7 @@ impl AccessPoint {
         }
         if let Some(interval) = options.heartbeat_interval {
             builder = builder.with_heartbeat(
-                flare_core::common::config_types::HeartbeatConfig::default()
+                flare_im_transport::common::config_types::HeartbeatConfig::default()
                     .with_interval(interval),
             );
         }

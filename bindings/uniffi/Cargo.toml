@@ -1,5 +1,5 @@
 [package]
-name = "flare-im-core-sdk-uniffi"
+name = "flare-im-core-engine-uniffi"
 version = "1.0.3"
 edition = "2024"
 rust-version = "1.94.0"
@@ -16,9 +16,9 @@ publish = false
 crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
-flare-im-core-sdk-bindings-runtime = { version = "1.0.3", path = "../shared" }
-flare-im-core-sdk = { version = "1.0.3", path = "../.." }
-flare-im-core-sdk-storage-sqlite = { version = "1.0.3", path = "../../storage/sqlite" }
+flare-im-core-engine-bindings-runtime = { version = "1.0.3", path = "../shared" }
+flare-im-core-engine = { version = "1.0.3", path = "../.." }
+flare-im-core-engine-storage-sqlite = { version = "1.0.3", path = "../../storage/sqlite" }
 flare-proto = { version = "2.2.0", path = "../../../flare-im-protocol-grpc/crates/flare-proto" }
 uniffi = "0.28"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

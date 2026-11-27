@@ -4,23 +4,23 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use flare_im_core_sdk::Result;
-use flare_im_core_sdk::model::Conversation;
-use flare_im_core_sdk::model::IMMessage;
-use flare_im_core_sdk::model::MessagePreviewElem;
-use flare_im_core_sdk::model::message::ReactionEntry;
-use flare_im_core_sdk::plugin::platform::state::SharedState;
-use flare_im_core_sdk::plugin::platform::ui::PluginMessageState;
-use flare_im_core_sdk::storage::{
+use flare_im_core_engine::Result;
+use flare_im_core_engine::model::Conversation;
+use flare_im_core_engine::model::IMMessage;
+use flare_im_core_engine::model::MessagePreviewElem;
+use flare_im_core_engine::model::message::ReactionEntry;
+use flare_im_core_engine::plugin::platform::state::SharedState;
+use flare_im_core_engine::plugin::platform::ui::PluginMessageState;
+use flare_im_core_engine::storage::{
     ConversationReader, ConversationWriter, CursorBackedTimelineCoverageStore, EditApplyResult,
     MemberKey, MessageReader, MessageRetentionPolicy, MessageRetentionState, MessageStore,
     MessageWriter, OperationApplyResult, ParticipantDisplaySnapshot, PendingSendReader,
     PendingSendVo, PendingSendWriter, SyncCursorReader, SyncCursorWriter, TimelineCoverageStore,
     stored_name_is_an_id,
 };
-use flare_im_core_sdk::storage::{MemoryConversationStore, MemoryMessageStore};
-use flare_im_core_sdk::storage::{MemoryPendingSendStore, MemoryUserProfileStore};
-use flare_im_core_sdk::storage::{MemorySyncCursorStore, StoreProvider, in_memory_im_provider};
+use flare_im_core_engine::storage::{MemoryConversationStore, MemoryMessageStore};
+use flare_im_core_engine::storage::{MemoryPendingSendStore, MemoryUserProfileStore};
+use flare_im_core_engine::storage::{MemorySyncCursorStore, StoreProvider, in_memory_im_provider};
 
 use super::host::{
     MessageRead, delete_conversation, delete_message, delete_pending_send, load_snapshot,
@@ -62,7 +62,7 @@ async fn reserve_write(
         .acquire_owned()
         .await
         .map(Arc::new)
-        .map_err(|_| flare_im_core_sdk::CoreSdkError::system("storage closed"))
+        .map_err(|_| flare_im_core_engine::CoreSdkError::system("storage closed"))
 }
 
 fn await_storage_write<T, F>(
@@ -80,8 +80,9 @@ where
         let _ = tx.send(write.await);
     });
     async move {
-        rx.await
-            .map_err(|_| flare_im_core_sdk::CoreSdkError::system("storage persistence cancelled"))?
+        rx.await.map_err(|_| {
+            flare_im_core_engine::CoreSdkError::system("storage persistence cancelled")
+        })?
     }
 }
 
@@ -400,7 +401,7 @@ fn latest_message_preview(message: &IMMessage) -> Option<String> {
     if message
         .retention_state
         .as_ref()
-        .is_some_and(flare_im_core_sdk::storage::retention_hides_content)
+        .is_some_and(flare_im_core_engine::storage::retention_hides_content)
     {
         return None;
     }
@@ -466,7 +467,7 @@ fn batch_previews(rows: &[IMMessage]) -> Vec<Conversation> {
     let mut latest = HashMap::<&str, &IMMessage>::new();
     for row in rows {
         if row.conversation_id.trim().is_empty()
-            || flare_im_core_sdk::model::is_user_inbox(&row.conversation_id)
+            || flare_im_core_engine::model::is_user_inbox(&row.conversation_id)
         {
             continue;
         }
@@ -481,10 +482,11 @@ fn batch_previews(rows: &[IMMessage]) -> Vec<Conversation> {
             let shell = Conversation {
                 conversation_id: message.conversation_id.clone(),
                 conversation_type:
-                    flare_im_core_sdk::model::conversation::ConversationType::from_proto_int(
+                    flare_im_core_engine::model::conversation::ConversationType::from_proto_int(
                         message.conversation_type,
                     ),
-                business_type: flare_im_core_sdk::storage::projected_business_type(message).into(),
+                business_type: flare_im_core_engine::storage::projected_business_type(message)
+                    .into(),
                 channel_id: message.channel_id.clone(),
                 created_at: message.display_time_ms(),
                 ..Default::default()
@@ -554,7 +556,7 @@ impl PersistingSyncCursorStore {
 struct PersistingOutgoingStore {
     user_id: String,
     messages: Arc<MemoryMessageStore>,
-    memory: Arc<flare_im_core_sdk::storage::MemoryOutgoingStore>,
+    memory: Arc<flare_im_core_engine::storage::MemoryOutgoingStore>,
     writes: Arc<tokio::sync::Semaphore>,
 }
 
@@ -588,7 +590,7 @@ impl PersistingOutgoingStore {
 }
 
 #[async_trait]
-impl flare_im_core_sdk::storage::OutgoingSendStore for PersistingOutgoingStore {
+impl flare_im_core_engine::storage::OutgoingSendStore for PersistingOutgoingStore {
     fn survives_restart(&self) -> bool {
         true
     }
@@ -619,7 +621,7 @@ impl MessageReader for PersistingMessageStore {
 
     async fn get_by_message_key(
         &self,
-        key: &flare_im_core_sdk::model::MessageKey,
+        key: &flare_im_core_engine::model::MessageKey,
     ) -> Result<Option<IMMessage>> {
         let _write = self.reserve_write().await?;
         self.restore_id(&key.client_msg_id).await?;
@@ -739,7 +741,7 @@ impl MessageReader for PersistingMessageStore {
 
     async fn search_by_query(
         &self,
-        query: &flare_im_core_sdk::model::MessageSearchQuery,
+        query: &flare_im_core_engine::model::MessageSearchQuery,
     ) -> Result<Vec<IMMessage>> {
         let _write = self.reserve_write().await?;
         if let Some(conversation_id) = query
@@ -759,7 +761,7 @@ impl MessageReader for PersistingMessageStore {
     }
 
     async fn search(&self, keyword: &str, limit: u32) -> Result<Vec<IMMessage>> {
-        self.search_by_query(&flare_im_core_sdk::model::MessageSearchQuery::text(
+        self.search_by_query(&flare_im_core_engine::model::MessageSearchQuery::text(
             keyword, limit,
         ))
         .await
@@ -772,7 +774,7 @@ impl MessageReader for PersistingMessageStore {
         limit: u32,
     ) -> Result<Vec<IMMessage>> {
         self.search_by_query(
-            &flare_im_core_sdk::model::MessageSearchQuery::in_conversation(
+            &flare_im_core_engine::model::MessageSearchQuery::in_conversation(
                 conversation_id,
                 keyword,
                 limit,
@@ -1289,11 +1291,11 @@ impl ConversationWriter for PersistingConversationStore {
                 let Some(current) = inner.get(&expected.conversation_id).await? else {
                     return Ok(false);
                 };
-                if !flare_im_core_sdk::storage::message_projection_matches(&current, &expected) {
+                if !flare_im_core_engine::storage::message_projection_matches(&current, &expected) {
                     return Ok(false);
                 }
                 let mut next = current;
-                flare_im_core_sdk::storage::copy_message_projection(&mut next, &projected);
+                flare_im_core_engine::storage::copy_message_projection(&mut next, &projected);
                 if let Some(reply) =
                     super::host::commit_projection(&user_id, &expected, &next).await?
                 {
@@ -1549,7 +1551,7 @@ impl SyncCursorReader for PersistingSyncCursorStore {
         &self,
         user_id: &str,
         conversation_id: &str,
-    ) -> Result<Option<flare_im_core_sdk::storage::SyncCursorVo>> {
+    ) -> Result<Option<flare_im_core_engine::storage::SyncCursorVo>> {
         self.inner
             .get_conversation_cursor(user_id, conversation_id)
             .await
@@ -1578,7 +1580,7 @@ impl SyncCursorWriter for PersistingSyncCursorStore {
 
     async fn save_conversation_cursor(
         &self,
-        cursor: &flare_im_core_sdk::storage::SyncCursorVo,
+        cursor: &flare_im_core_engine::storage::SyncCursorVo,
     ) -> Result<()> {
         let ownership = reserve_write(&self.writes).await?;
         let (user_id, cursor, inner) = (self.user_id.clone(), cursor.clone(), self.inner.clone());
@@ -1659,7 +1661,7 @@ pub async fn build_web_store_provider(
     user_id: &str,
 ) -> Result<StoreProvider> {
     let account_user_id = user_id.trim().to_owned();
-    let scope = flare_im_core_sdk::prelude::local_storage_scope(namespace, tenant_id, user_id);
+    let scope = flare_im_core_engine::prelude::local_storage_scope(namespace, tenant_id, user_id);
     let user_id = scope.as_str();
     if !storage_host_configured() {
         let mut store = in_memory_im_provider();
@@ -1762,7 +1764,7 @@ pub async fn build_web_store_provider(
         user_id: user_id.clone(),
         messages: messages.clone(),
         writes: writes.clone(),
-        memory: Arc::new(flare_im_core_sdk::storage::MemoryOutgoingStore::new(
+        memory: Arc::new(flare_im_core_engine::storage::MemoryOutgoingStore::new(
             messages.clone(),
             pending_inner.clone(),
         )),
@@ -1874,7 +1876,7 @@ mod durability_tests {
         message.sender_id = "u".into();
         message.conversation_seq = seq;
         message.status = 2;
-        message.encoded_content = flare_im_core_sdk::content::ContentBuilder::text("original")
+        message.encoded_content = flare_im_core_engine::content::ContentBuilder::text("original")
             .build()
             .encode();
         message
@@ -1980,7 +1982,7 @@ mod durability_tests {
             store.messages.oldest_conversation_seq("c").await.unwrap(),
             Some(1)
         );
-        let content = flare_im_core_sdk::content::ContentBuilder::text("edited while unloaded")
+        let content = flare_im_core_engine::content::ContentBuilder::text("edited while unloaded")
             .build()
             .encode();
         assert_eq!(
@@ -2064,7 +2066,7 @@ mod durability_tests {
             .unwrap();
         let mut newer = original.clone();
         newer.encoded_content.clear();
-        newer.content = Some(flare_im_core_sdk::json::from_value(flare_im_core_sdk::serde_json::json!({"contentType":"text","text":"latest","mentions":[]})).unwrap());
+        newer.content = Some(flare_im_core_engine::json::from_value(flare_im_core_engine::serde_json::json!({"contentType":"text","text":"latest","mentions":[]})).unwrap());
         newer.materialize_encoded_content_from_elem();
         let mut wire = newer.to_proto();
         wire.last_edit_seq = 20;
@@ -2110,7 +2112,7 @@ mod durability_tests {
         install_regression_host();
         let store = build_web_store_provider("core", "a", "u").await.unwrap();
         let mut original = regression_message("m", 1);
-        original.content = Some(flare_im_core_sdk::json::from_value(flare_im_core_sdk::serde_json::json!({"contentType":"text","text":"private","mentions":[]})).unwrap());
+        original.content = Some(flare_im_core_engine::json::from_value(flare_im_core_engine::serde_json::json!({"contentType":"text","text":"private","mentions":[]})).unwrap());
         original
             .extensions
             .insert("preview".into(), b"private".to_vec());
@@ -2226,8 +2228,8 @@ mod durability_tests {
 
     #[wasm_bindgen_test]
     async fn scoped_message_partitions_keep_real_plugin_account_identity() {
-        use flare_im_core_sdk::spi::{PluginCommandScope, PluginConsentScope};
-        use flare_im_core_sdk::storage::PluginBundleStorageScope;
+        use flare_im_core_engine::spi::{PluginCommandScope, PluginConsentScope};
+        use flare_im_core_engine::storage::PluginBundleStorageScope;
         for configured in [false, true] {
             super::super::host::clear_storage_host();
             if configured {
@@ -2316,7 +2318,8 @@ mod durability_tests {
             .save_one(&Conversation {
                 conversation_id: "canonical".into(),
                 channel_id: "peer".into(),
-                conversation_type: flare_im_core_sdk::model::conversation::ConversationType::Single,
+                conversation_type:
+                    flare_im_core_engine::model::conversation::ConversationType::Single,
                 ..Default::default()
             })
             .await
@@ -2364,7 +2367,7 @@ mod durability_tests {
             .save_batch(&[first.clone(), other.clone()])
             .await
             .unwrap();
-        let replacement = flare_im_core_sdk::content::ContentBuilder::text("edited first")
+        let replacement = flare_im_core_engine::content::ContentBuilder::text("edited first")
             .build()
             .encode();
         store
@@ -2516,7 +2519,7 @@ mod durability_tests {
 
     #[wasm_bindgen_test]
     async fn ordered_edits_marks_and_reactions_persist_after_failure_and_restart() {
-        use flare_im_core_sdk::content::ContentBuilder;
+        use flare_im_core_engine::content::ContentBuilder;
         install_regression_host();
         let stores = build_web_store_provider("core", "a", "u").await.unwrap();
         stores
@@ -2689,7 +2692,7 @@ mod durability_tests {
         message.server_id = "m".into();
         message.client_msg_id = "local".into();
         message.conversation_id = "c".into();
-        message.encoded_content = flare_im_core_sdk::content::ContentBuilder::text("private")
+        message.encoded_content = flare_im_core_engine::content::ContentBuilder::text("private")
             .build()
             .encode();
         a.messages.save_one(&message).await.unwrap();

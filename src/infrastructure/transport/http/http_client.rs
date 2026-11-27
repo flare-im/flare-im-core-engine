@@ -13,9 +13,9 @@ use crate::error::ErrorCode;
 use crate::error::{CoreSdkError, Result};
 use base64::Engine as _;
 #[cfg(not(target_arch = "wasm32"))]
-use flare_core::common::TlsConfig as CoreTlsConfig;
+use flare_im_transport::common::TlsConfig as CoreTlsConfig;
 #[cfg(not(target_arch = "wasm32"))]
-use flare_core::common::cert::create_client_config_with_tls;
+use flare_im_transport::common::cert::create_client_config_with_tls;
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
@@ -1251,7 +1251,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn a_private_ca_client_loads_the_ca_and_reports_an_unreadable_one() {
-        use flare_core::common::TlsConfig;
+        use flare_im_transport::common::TlsConfig;
         let cert = rcgen::generate_simple_self_signed(vec!["im.example.test".to_string()]).unwrap();
         let path = std::env::temp_dir().join(format!("flare-http-ca-{}.pem", uuid::Uuid::new_v4()));
         std::fs::write(&path, cert.cert.pem()).unwrap();
@@ -1313,7 +1313,7 @@ mod tests {
     #[test]
     fn access_point_pins_get_their_own_client_and_never_fall_back() {
         use super::HttpClient;
-        use flare_core::common::TlsConfig;
+        use flare_im_transport::common::TlsConfig;
 
         let http = HttpClient::with_tls("https://ap.example", TlsConfig::none());
         http.client_for(&[]).expect("no pins: the CA-only client");

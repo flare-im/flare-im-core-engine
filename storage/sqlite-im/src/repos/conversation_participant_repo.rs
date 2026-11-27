@@ -1,9 +1,9 @@
 use async_trait::async_trait;
 use sqlx::{Row, SqlitePool};
 
-use flare_im_core_sdk::model::ConversationParticipant;
-use flare_im_core_sdk::storage::ConversationParticipantStore;
-use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
+use flare_im_core_engine::model::ConversationParticipant;
+use flare_im_core_engine::storage::ConversationParticipantStore;
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 
 fn sqlx_err(e: sqlx::Error) -> CoreSdkError {
     CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string())
@@ -72,7 +72,7 @@ impl ConversationParticipantStore for SqliteConversationParticipantRepo {
             .bind(p.joined_at as i64)
             .bind(&p.nickname)
             .bind(participant_version as i64)
-            .bind(flare_im_core_sdk::storage::now_millis() as i64)
+            .bind(flare_im_core_engine::storage::now_millis() as i64)
             .execute(&mut *tx)
             .await
             .map_err(sqlx_err)?;
@@ -164,7 +164,7 @@ impl ConversationParticipantStore for SqliteConversationParticipantRepo {
         .await
         .map_err(sqlx_err)?;
 
-        let now = flare_im_core_sdk::storage::now_millis() as i64;
+        let now = flare_im_core_engine::storage::now_millis() as i64;
         for row in rows {
             let conversation_id: String = row.try_get("conversation_id").map_err(sqlx_err)?;
             let attributes_raw: String = row.try_get("attributes").map_err(sqlx_err)?;

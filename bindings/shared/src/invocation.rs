@@ -116,7 +116,7 @@ mod tests {
         async fn dispatch(
             &self,
             _call: crate::ExtensionCall<'_>,
-        ) -> flare_im_core_sdk::Result<flare_im_core_sdk::serde_json::Value> {
+        ) -> flare_im_core_engine::Result<flare_im_core_engine::serde_json::Value> {
             Ok(Default::default())
         }
         fn is_lifecycle(&self, operation: &str) -> bool {

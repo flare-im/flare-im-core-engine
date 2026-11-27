@@ -2,8 +2,8 @@ use async_trait::async_trait;
 use prost::Message as ProstMessage;
 use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
-use flare_im_core_sdk::storage::{PendingSendReader, PendingSendVo, PendingSendWriter};
-use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
+use flare_im_core_engine::storage::{PendingSendReader, PendingSendVo, PendingSendWriter};
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 
 /// 待发队列（SQLite）。
 ///
@@ -24,10 +24,13 @@ fn encode_entry(vo: &PendingSendVo) -> Vec<u8> {
 }
 
 fn decode_entry(data: &[u8], enqueued_at_ms: u64) -> Result<PendingSendVo> {
-    let proto = flare_im_core_sdk::model::Message::decode(data).map_err(|e| {
-        CoreSdkError::localized(flare_im_core_sdk::ErrorCode::DatabaseError, e.to_string())
+    let proto = flare_im_core_engine::model::Message::decode(data).map_err(|e| {
+        CoreSdkError::localized(
+            flare_im_core_engine::ErrorCode::DatabaseError,
+            e.to_string(),
+        )
     })?;
-    let message = flare_im_core_sdk::model::IMMessage::from(proto);
+    let message = flare_im_core_engine::model::IMMessage::from(proto);
     Ok(PendingSendVo {
         client_msg_id: message.client_msg_id.clone(),
         conversation_id: message.conversation_id.clone(),
@@ -171,8 +174,8 @@ impl PendingSendWriter for SqlitePendingSendRepo {
 mod tests {
     use super::super::init_schema;
     use super::SqlitePendingSendRepo;
-    use flare_im_core_sdk::model::IMMessage;
-    use flare_im_core_sdk::storage::{PendingSendReader, PendingSendVo, PendingSendWriter};
+    use flare_im_core_engine::model::IMMessage;
+    use flare_im_core_engine::storage::{PendingSendReader, PendingSendVo, PendingSendWriter};
     use sqlx::SqlitePool;
 
     fn pending(client_msg_id: &str, enqueued_at_ms: u64) -> PendingSendVo {

@@ -3,8 +3,8 @@
 //! 所有 Rust 对象通过句柄管理,禁止跨 ABI 传递指针
 
 use dashmap::DashMap;
-use flare_im_core_sdk::client::IMClient;
-use flare_im_core_sdk_bindings_runtime::ExtensionSlots;
+use flare_im_core_engine::client::IMClient;
+use flare_im_core_engine_bindings_runtime::ExtensionSlots;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -17,7 +17,7 @@ pub struct SdkInstance {
     pub client: IMClient,
     pub runtime: tokio::runtime::Handle,
     pub im_session: ImSessionSlot,
-    pub invocations: flare_im_core_sdk_bindings_runtime::invocation::InvocationRegistry,
+    pub invocations: flare_im_core_engine_bindings_runtime::invocation::InvocationRegistry,
     pub callbacks_enabled: Arc<AtomicBool>,
     /// Extension packs' state for this handle, dropped when the handle is released.
     pub extensions: ExtensionSlots,
@@ -26,33 +26,36 @@ pub struct SdkInstance {
 impl SdkInstance {
     pub async fn message_api(
         &self,
-    ) -> flare_im_core_sdk::Result<flare_im_core_sdk::client::api::MessageApi> {
+    ) -> flare_im_core_engine::Result<flare_im_core_engine::client::api::MessageApi> {
         self.im_session.message_api(&self.client).await
     }
 
     pub async fn message_build_api(
         &self,
-    ) -> flare_im_core_sdk::Result<std::sync::Arc<flare_im_core_sdk::client::api::MessageBuildApi>>
-    {
+    ) -> flare_im_core_engine::Result<
+        std::sync::Arc<flare_im_core_engine::client::api::MessageBuildApi>,
+    > {
         self.im_session.message_build_api(&self.client).await
     }
 
     pub async fn conversation_api(
         &self,
-    ) -> flare_im_core_sdk::Result<flare_im_core_sdk::client::api::ConversationApi> {
+    ) -> flare_im_core_engine::Result<flare_im_core_engine::client::api::ConversationApi> {
         self.im_session.conversation_api(&self.client).await
     }
 
     pub async fn media_api(
         &self,
-    ) -> flare_im_core_sdk::Result<std::sync::Arc<flare_im_core_sdk::client::api::MediaApi>> {
+    ) -> flare_im_core_engine::Result<std::sync::Arc<flare_im_core_engine::client::api::MediaApi>>
+    {
         self.im_session.media_api(&self.client).await
     }
 
     pub async fn capability_api(
         &self,
-    ) -> flare_im_core_sdk::Result<std::sync::Arc<flare_im_core_sdk::client::api::CapabilityApi>>
-    {
+    ) -> flare_im_core_engine::Result<
+        std::sync::Arc<flare_im_core_engine::client::api::CapabilityApi>,
+    > {
         self.im_session.capability_api(&self.client).await
     }
 }
@@ -72,7 +75,7 @@ impl SdkInstance {
 }
 
 /// Registers a handle over a client the caller built, for an extension pack that installs its
-/// [`flare_im_core_sdk::spi::SdkExtension`] first (`IMClient::new()` then
+/// [`flare_im_core_engine::spi::SdkExtension`] first (`IMClient::new()` then
 /// [`IMClient::add_extension`]) and hands the app this handle instead of `flare_sdk_create`.
 /// Every Core symbol works on it. Returns 0 when the FFI runtime cannot start.
 pub fn register_external_instance(client: IMClient) -> FlareHandle {

@@ -7,7 +7,7 @@ pub use endpoints::{CoreEndpoints, EndpointUpdate};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use flare_core::common::config_types::TlsConfig as CoreTlsConfig;
+use flare_im_transport::common::config_types::TlsConfig as CoreTlsConfig;
 
 use crate::domain::util::RELIABLE_QUEUE_MAX_IN_FLIGHT;
 use std::path::PathBuf;
@@ -701,16 +701,16 @@ impl SdkConfigBuilder {
     }
 }
 
-/// 内联 CA：PEM 文本原样交给 flare-core 转 DER；否则按 base64 DER 解码。
+/// 内联 CA：PEM 文本原样交给 flare-im-transport 转 DER；否则按 base64 DER 解码。
 pub(crate) fn inline_ca_cert_der(value: &str) -> crate::error::Result<Vec<u8>> {
     use base64::Engine as _;
     let trimmed = value.trim();
     if trimmed.starts_with("-----BEGIN") {
-        // PEM→DER 依赖 flare-core 的 cert 模块，它按 target 只在非 wasm 编译
+        // PEM→DER 依赖 flare-im-transport 的 cert 模块，它按 target 只在非 wasm 编译
         // （浏览器走自身信任链、且 wasm 端不用 QUIC，本就不需要内联 CA）。
         #[cfg(not(target_arch = "wasm32"))]
         {
-            return Ok(flare_core::common::cert::cert_bytes_to_der(
+            return Ok(flare_im_transport::common::cert::cert_bytes_to_der(
                 trimmed.as_bytes().to_vec(),
             )?);
         }

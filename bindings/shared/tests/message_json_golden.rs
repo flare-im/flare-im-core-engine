@@ -12,11 +12,11 @@
 
 use std::path::Path;
 
-use flare_im_core_sdk::content::DecodedContent;
-use flare_im_core_sdk::content::message_elem::{Elem, decoded_content_to_elem};
-use flare_im_core_sdk::model::IMMessage;
-use flare_im_core_sdk::serde_json::{self, Map, Value, json};
-use flare_im_core_sdk_bindings_runtime::dispatch_support::{
+use flare_im_core_engine::content::DecodedContent;
+use flare_im_core_engine::content::message_elem::{Elem, decoded_content_to_elem};
+use flare_im_core_engine::model::IMMessage;
+use flare_im_core_engine::serde_json::{self, Map, Value, json};
+use flare_im_core_engine_bindings_runtime::dispatch_support::{
     built_content_from_value, json_vec_message, message_from_json_str, message_from_params,
 };
 
@@ -334,21 +334,21 @@ fn messages() -> Vec<(String, String)> {
     out
 }
 
-fn canonical<T: flare_im_core_sdk::serde::Serialize>(value: &T) -> String {
+fn canonical<T: flare_im_core_engine::serde::Serialize>(value: &T) -> String {
     // serde_json's Map is a BTreeMap here, so going through Value sorts object keys and makes
     // the output independent of HashMap order.
     let value = serde_json::to_value(value).expect("serialize read value");
     serde_json::to_string(&value).expect("render read value")
 }
 
-fn json_result<T: flare_im_core_sdk::serde::Serialize>(result: serde_json::Result<T>) -> String {
+fn json_result<T: flare_im_core_engine::serde::Serialize>(result: serde_json::Result<T>) -> String {
     match result {
         Ok(value) => format!("ok {}", canonical(&value)),
         Err(error) => format!("err {:?}: {error}", error.classify()),
     }
 }
 
-fn sdk_result<T>(result: flare_im_core_sdk::Result<T>, ok: impl FnOnce(T) -> String) -> String {
+fn sdk_result<T>(result: flare_im_core_engine::Result<T>, ok: impl FnOnce(T) -> String) -> String {
     match result {
         Ok(value) => format!("ok {}", ok(value)),
         Err(error) => format!("err {error}"),

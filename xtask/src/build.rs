@@ -7,9 +7,9 @@ use std::{
     process::Command,
 };
 
-const FFI_PACKAGE: &str = "flare-im-core-sdk-ffi";
+const FFI_PACKAGE: &str = "flare-im-core-engine-ffi";
 const FFI_LIB: &str = "flare_im_core_sdk_ffi";
-const WASM_PACKAGE: &str = "flare-im-core-sdk-wasm";
+const WASM_PACKAGE: &str = "flare-im-core-engine-wasm";
 // Keep distributed Rust/C objects compatible with FlareCoreAppleSDK's iOS 15
 // minimum. Without this, cc/openssl can inherit the installed SDK's version.
 const IOS_DEPLOYMENT_TARGET: &str = "15.0";
@@ -447,11 +447,13 @@ fn build_wasm(layout: &ArtifactLayout) -> Result<()> {
 
     let raw_wasm = layout
         .target_dir
-        .join("wasm32-unknown-unknown/release/flare_im_core_sdk_wasm.wasm");
+        .join("wasm32-unknown-unknown/release/flare_im_core_engine_wasm.wasm");
     if raw_wasm.is_file() {
         copy_file(
             &raw_wasm,
-            &layout.native_wasm_dir.join("flare_im_core_sdk_wasm.wasm"),
+            &layout
+                .native_wasm_dir
+                .join("flare_im_core_engine_wasm.wasm"),
         )?;
     }
     if layout.wasm_pkg_dir.is_dir() {
@@ -1147,7 +1149,7 @@ fn verify_placed_artifacts(layout: &ArtifactLayout, built: &BTreeSet<BuildStep>)
             BuildStep::Wasm => {
                 if !layout
                     .native_wasm_dir
-                    .join("flare_im_core_sdk_wasm.wasm")
+                    .join("flare_im_core_engine_wasm.wasm")
                     .is_file()
                     && !layout
                         .native_wasm_dir

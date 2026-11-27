@@ -6,9 +6,9 @@
 
 use crate::dispatch_support::*;
 use crate::{BindingResponse, binding_operation_not_supported};
-use flare_im_core_sdk::Result;
-use flare_im_core_sdk::client::api::MediaApi;
-use flare_im_core_sdk::serde_json::{self, Value};
+use flare_im_core_engine::Result;
+use flare_im_core_engine::client::api::MediaApi;
+use flare_im_core_engine::serde_json::{self, Value};
 
 pub const MEDIA_DISPATCH_OPERATIONS: &[&str] = &[
     "get_url",
@@ -113,10 +113,10 @@ pub async fn dispatch_media(
             )
         }
         "resolve_attachment" => {
-            let bound_value: flare_im_core_sdk::model::media::ResolveAttachmentRequest =
+            let bound_value: flare_im_core_engine::model::media::ResolveAttachmentRequest =
                 from_value(
                     params.clone(),
-                    "flare_im_core_sdk::model::media::ResolveAttachmentRequest",
+                    "flare_im_core_engine::model::media::ResolveAttachmentRequest",
                 )?;
             json(api.resolve_attachment(bound_value).await?)
         }
@@ -225,10 +225,10 @@ pub async fn dispatch_media_json(
 ) -> Result<BindingResponse> {
     match operation {
         "resolve_attachment" => {
-            let bound_value: flare_im_core_sdk::model::media::ResolveAttachmentRequest =
+            let bound_value: flare_im_core_engine::model::media::ResolveAttachmentRequest =
                 from_json_str(
                     params_json,
-                    "flare_im_core_sdk::model::media::ResolveAttachmentRequest",
+                    "flare_im_core_engine::model::media::ResolveAttachmentRequest",
                 )?;
             json(api.resolve_attachment(bound_value).await?)
         }

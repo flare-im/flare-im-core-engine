@@ -1,12 +1,12 @@
 use super::super::SqliteConversationRepo;
 use super::super::init_schema as sqlite_init_schema;
 use super::SqliteMessageRepo;
-use flare_im_core_sdk::model::conversation::ConversationType;
-use flare_im_core_sdk::model::message::{MessageStatus, ReactionAction};
-use flare_im_core_sdk::model::{
+use flare_im_core_engine::model::conversation::ConversationType;
+use flare_im_core_engine::model::message::{MessageStatus, ReactionAction};
+use flare_im_core_engine::model::{
     Conversation, IMMessage, MessageSearchKind, MessageSearchQuery, MessageType,
 };
-use flare_im_core_sdk::storage::{
+use flare_im_core_engine::storage::{
     ConversationReader, ConversationWriter, EditApplyResult, MessageReader, MessageStore,
     MessageWriter, OperationApplyResult,
 };
@@ -36,8 +36,8 @@ fn text_message(
     message.conversation_seq = conversation_seq;
     message.created_at = created_at;
     message.client_created_at = created_at;
-    message.content = Some(flare_im_core_sdk::model::Elem::Text(
-        flare_im_core_sdk::content::message_elem::TextElem {
+    message.content = Some(flare_im_core_engine::model::Elem::Text(
+        flare_im_core_engine::content::message_elem::TextElem {
             text: text.to_string(),
             mentions: Vec::new(),
         },
@@ -48,8 +48,8 @@ fn text_message(
 
 #[tokio::test]
 async fn public_text_send_does_not_publish_an_upload_before_enqueue() {
-    use flare_im_core_sdk::client::IMClient;
-    use flare_im_core_sdk::prelude::SdkConfigOverlay;
+    use flare_im_core_engine::client::IMClient;
+    use flare_im_core_engine::prelude::SdkConfigOverlay;
     let root = std::env::temp_dir().join(format!("flare-first-send-{}", uuid::Uuid::new_v4()));
     let client = IMClient::new();
     client
@@ -99,7 +99,7 @@ async fn public_text_send_does_not_publish_an_upload_before_enqueue() {
 /// Fail each physical write and read the old state through a fresh connection.
 #[tokio::test]
 async fn outgoing_commit_is_atomic_after_reopen_and_own_replay() {
-    use flare_im_core_sdk::storage::{OutgoingSendStore, PendingSendVo};
+    use flare_im_core_engine::storage::{OutgoingSendStore, PendingSendVo};
     for completing in [false, true] {
         for table in ["messages", "conversations", "pending_sends"] {
             let path = std::env::temp_dir().join(format!("flare-send-{}.db", uuid::Uuid::new_v4()));
@@ -179,7 +179,7 @@ async fn outgoing_commit_is_atomic_after_reopen_and_own_replay() {
             repo.complete_send(&confirmed).await.unwrap();
             repo.complete_send(&confirmed).await.unwrap();
             assert!(repo.enqueue_send(&local, &entry).await.is_err());
-            let failed = flare_im_core_sdk::storage::MessageDeliveryService::mark_failed(&local);
+            let failed = flare_im_core_engine::storage::MessageDeliveryService::mark_failed(&local);
             assert!(!repo.complete_send(&failed).await.unwrap());
             pool.close().await;
             let pool = SqlitePool::connect_with(options).await.unwrap();
@@ -373,8 +373,8 @@ fn file_message(
     message.created_at = created_at;
     message.client_created_at = created_at;
     message.message_type = MessageType::File as i32;
-    message.content = Some(flare_im_core_sdk::model::Elem::File(
-        flare_im_core_sdk::content::message_elem::FileElem {
+    message.content = Some(flare_im_core_engine::model::Elem::File(
+        flare_im_core_engine::content::message_elem::FileElem {
             file_id: format!("file-{server_id}"),
             file_name: file_name.to_string(),
             mime_type: mime_type.to_string(),
@@ -1578,9 +1578,9 @@ async fn apply_reaction_event_before_message_arrival_is_not_lost() {
 /// 印证"写时/同步时把身份喂进缓存,读时直接批量 join,无需逐条组装"的设计。
 #[tokio::test]
 async fn timeline_read_resolves_current_identity_then_falls_back() {
-    use flare_im_core_sdk::prelude::{IMClient, SdkConfigOverlay};
-    use flare_im_core_sdk::spi::{DisplayName, NameEntity, NameSource};
-    use flare_im_core_sdk::storage::UserProfile;
+    use flare_im_core_engine::prelude::{IMClient, SdkConfigOverlay};
+    use flare_im_core_engine::spi::{DisplayName, NameEntity, NameSource};
+    use flare_im_core_engine::storage::UserProfile;
 
     let root = std::env::temp_dir().join(format!("flare-sender-profile-{}", uuid::Uuid::new_v4()));
     let client = IMClient::new();

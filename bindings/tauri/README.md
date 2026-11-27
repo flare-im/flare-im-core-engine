@@ -27,14 +27,14 @@ bindings/tauri/
 
 The active Tauri surface creates an `IMClient::new()` shell with `sdk_init`,
 then forwards canonical API IDs and raw request JSON through
-`flare_im_core_sdk_bindings_runtime::invoke_api_id_json`.
+`flare_im_core_engine_bindings_runtime::invoke_api_id_json`.
 
 ## Usage
 
 ```rust
 tauri::Builder::default()
-    .manage(flare_im_core_sdk_tauri::SdkState::default())
-    .invoke_handler(flare_im_core_sdk_tauri::im_invoke_handler())
+    .manage(flare_im_core_engine_tauri::SdkState::default())
+    .invoke_handler(flare_im_core_engine_tauri::im_invoke_handler())
     .run(tauri::generate_context!())?;
 ```
 

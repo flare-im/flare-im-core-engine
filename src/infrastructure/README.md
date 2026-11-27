@@ -61,7 +61,7 @@
     → PacketSender.send_message
     → MessageStore.save_batch([message])   ← 无主键迁移，一次落库
     没有暂时性重试：不等 SendAck，服务端的暂时性拒绝不会重发；未连接、发送超时直接返回错误
-    （长连接断开后 flare-core 客户端不再自己重连，重连只走会话的重连监视器）。生产登录路径
+    （长连接断开后 flare-im-transport 客户端不再自己重连，重连只走会话的重连监视器）。生产登录路径
     （SQLite、加密 SQLite、Web 的 IndexedDB 存储）都带 PendingSend 仓储、走可靠队列；只有
     通过低层 builder 显式注入不带发件箱的最小仓储时，可走联调与测试用的直发路径。
 ```

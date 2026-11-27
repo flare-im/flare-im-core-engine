@@ -11,7 +11,7 @@ pub mod host_files;
 pub mod state;
 
 pub mod model {
-    use flare_im_core_sdk::client::SdkConfigOverlay;
+    use flare_im_core_engine::client::SdkConfigOverlay;
     use serde::{Deserialize, Serialize};
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -24,9 +24,9 @@ pub mod model {
 }
 
 pub const BINDING_CONTRACT_VERSION: &str =
-    flare_im_core_sdk_bindings_runtime::BINDING_CONTRACT_VERSION;
+    flare_im_core_engine_bindings_runtime::BINDING_CONTRACT_VERSION;
 
-pub type SdkConfigOptions = flare_im_core_sdk::client::SdkConfigOverlay;
+pub type SdkConfigOptions = flare_im_core_engine::client::SdkConfigOverlay;
 
 pub use commands::*;
 pub use host_files::{StagedGeneratedFile, sdk_cleanup_generated_file, sdk_stage_generated_file};

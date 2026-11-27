@@ -3,10 +3,10 @@
 use async_trait::async_trait;
 use sqlx::{Row, SqlitePool};
 
-use flare_im_core_sdk::storage::{
+use flare_im_core_engine::storage::{
     PluginConsent, PluginConsentScope, PluginConsentStore, consent_error, valid_consent_key,
 };
-use flare_im_core_sdk::{CoreSdkError, Result};
+use flare_im_core_engine::{CoreSdkError, Result};
 
 #[derive(Clone)]
 pub struct SqlitePluginConsentRepo {

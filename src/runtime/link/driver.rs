@@ -5,8 +5,8 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
-use flare_core::client::link::{ConnectFailure, ConnectReport};
-use flare_core::common::config_types::TransportProtocol;
+use flare_im_transport::client::link::{ConnectFailure, ConnectReport};
+use flare_im_transport::common::config_types::TransportProtocol;
 
 use super::MaybeSendSync;
 

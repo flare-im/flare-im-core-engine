@@ -1,7 +1,7 @@
 //! Plugin capability consents in the browser's IndexedDB, per signed-in user.
 use async_trait::async_trait;
-use flare_im_core_sdk::spi::{PluginConsent, PluginConsentScope, PluginConsentStore};
-use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
+use flare_im_core_engine::spi::{PluginConsent, PluginConsentScope, PluginConsentStore};
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
@@ -65,7 +65,7 @@ impl IndexedDbPluginConsentStore {
 
 fn decode(value: Value) -> Result<PluginConsent> {
     let consent: PluginConsent =
-        flare_im_core_sdk::json::from_value(value).map_err(|_| invalid("corrupt_consent"))?;
+        flare_im_core_engine::json::from_value(value).map_err(|_| invalid("corrupt_consent"))?;
     consent.validate().map_err(|_| invalid("corrupt_consent"))?;
     Ok(consent)
 }

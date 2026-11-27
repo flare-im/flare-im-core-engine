@@ -21,7 +21,7 @@ mod production;
 
 /// Extension packs wrapping this binding register their namespace here (see
 /// `FlareImWasmRuntime::with_client`).
-pub use flare_im_core_sdk_bindings_runtime::{
+pub use flare_im_core_engine_bindings_runtime::{
     ExtensionCall, ExtensionDispatcher, ExtensionSlots, register_extension_dispatcher,
     unregister_extension_dispatcher,
 };
@@ -53,5 +53,5 @@ pub fn wasm_start() {
 
 #[wasm_bindgen(js_name = flareBindingContractJson)]
 pub fn flare_binding_contract_json() -> String {
-    flare_im_core_sdk_bindings_runtime::contract_json()
+    flare_im_core_engine_bindings_runtime::contract_json()
 }

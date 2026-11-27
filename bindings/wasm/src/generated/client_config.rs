@@ -6,11 +6,11 @@ use wasm_bindgen::prelude::*;
 /// Example init JSON for Web hosts (same shape as C/Tauri `sdkConfig`).
 #[wasm_bindgen(js_name = flareClientInitExampleJson)]
 pub fn flare_client_init_example_json() -> String {
-    flare_im_core_sdk_bindings_runtime::CLIENT_INIT_REQUEST_EXAMPLE_JSON.to_string()
+    flare_im_core_engine_bindings_runtime::CLIENT_INIT_REQUEST_EXAMPLE_JSON.to_string()
 }
 
 /// Full client config contract (access, app, timeouts, TLS).
 #[wasm_bindgen(js_name = flareClientConfigContractJson)]
 pub fn flare_client_config_contract_json() -> String {
-    flare_im_core_sdk_bindings_runtime::CLIENT_CONFIG_CONTRACT_JSON.to_string()
+    flare_im_core_engine_bindings_runtime::CLIENT_CONFIG_CONTRACT_JSON.to_string()
 }

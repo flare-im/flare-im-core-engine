@@ -1,17 +1,17 @@
 //! Production wasm session — mirrors Tauri `SdkState`.
 
-use flare_im_core_sdk_bindings_runtime::invocation::InvocationRegistry;
+use flare_im_core_engine_bindings_runtime::invocation::InvocationRegistry;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 static NEXT_RUNTIME_ID: AtomicU64 = AtomicU64::new(1);
 
-use flare_im_core_sdk::Result;
-use flare_im_core_sdk::client::api::{
+use flare_im_core_engine::Result;
+use flare_im_core_engine::client::api::{
     CapabilityApi, ConversationApi, MediaApi, MessageApi, MessageBuildApi,
 };
-use flare_im_core_sdk::client::{ConnectedApis, IMClient, SdkConfigOverlay};
-use flare_im_core_sdk_bindings_runtime::{
+use flare_im_core_engine::client::{ConnectedApis, IMClient, SdkConfigOverlay};
+use flare_im_core_engine_bindings_runtime::{
     ExtensionSlots, InvokeSession, SessionSlot, SessionTaskSlot,
 };
 

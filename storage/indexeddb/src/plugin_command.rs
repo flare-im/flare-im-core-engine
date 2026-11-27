@@ -1,10 +1,10 @@
 //! Browser-owned, atomic durable commands. This is independent of optional
 //! message-cache host callbacks: a business-SDK WASM host must be safe as well.
 use async_trait::async_trait;
-use flare_im_core_sdk::spi::{
+use flare_im_core_engine::spi::{
     PluginCommand, PluginCommandRecord, PluginCommandScope, PluginCommandStore,
 };
-use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
@@ -64,7 +64,7 @@ impl IndexedDbPluginCommandStore {
 }
 fn decode(value: Value) -> Result<PluginCommandRecord> {
     let record: PluginCommandRecord =
-        flare_im_core_sdk::json::from_value(value).map_err(|_| invalid("corrupt_journal"))?;
+        flare_im_core_engine::json::from_value(value).map_err(|_| invalid("corrupt_journal"))?;
     record.command.validate()?;
     if record
         .response

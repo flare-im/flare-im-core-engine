@@ -6,11 +6,11 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use flare_im_core_sdk::SdkConfigOverlay;
-use flare_im_core_sdk::content::message_elem::Elem;
-use flare_im_core_sdk::event::Subscription;
-use flare_im_core_sdk::model::message::{SendAck, SendAckDurability, send_ack};
-use flare_im_core_sdk::prelude::*;
+use flare_im_core_engine::SdkConfigOverlay;
+use flare_im_core_engine::content::message_elem::Elem;
+use flare_im_core_engine::event::Subscription;
+use flare_im_core_engine::model::message::{SendAck, SendAckDurability, send_ack};
+use flare_im_core_engine::prelude::*;
 use futures::StreamExt;
 use tokio::sync::mpsc;
 
@@ -444,7 +444,7 @@ async fn login_client(
     let db_kind = if env_bool("FLARE_GROUP_E2E_INMEM", false) {
         LoginDbKind::provided(in_memory_im_provider())
     } else {
-        flare_im_core_sdk_sqlite_im::sqlite()
+        flare_im_core_engine_storage_sqlite_im::sqlite()
     };
     let apis = client
         .login(user_id, Some(&token), db_kind, |_, _| {})

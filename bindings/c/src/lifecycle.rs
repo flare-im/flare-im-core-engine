@@ -5,8 +5,8 @@
 use std::ffi::{c_char, c_void};
 use std::sync::Arc;
 
-use flare_im_core_sdk::prelude::IMClient;
-use flare_im_core_sdk::prelude::SdkConfigOverlay;
+use flare_im_core_engine::prelude::IMClient;
+use flare_im_core_engine::prelude::SdkConfigOverlay;
 
 use crate::abi;
 use crate::executor::{CallbackContext, execute_async, execute_async_unit, return_error};
@@ -20,7 +20,7 @@ use crate::registry::{
 use crate::types::{FlareHandle, FlareResultCallback, FlareString};
 
 pub const FLARE_FFI_CONTRACT_VERSION: &str =
-    flare_im_core_sdk_bindings_runtime::BINDING_CONTRACT_VERSION;
+    flare_im_core_engine_bindings_runtime::BINDING_CONTRACT_VERSION;
 
 fn parse_store_config_json(
     store_config_json: *const c_char,
@@ -41,7 +41,7 @@ fn parse_store_config_json(
 
 /// 进程内只装一次 rustls 的默认 CryptoProvider。
 ///
-/// 依赖树里同时存在两个 provider：flare-core 开了 rustls/ring，而 reqwest 的
+/// 依赖树里同时存在两个 provider：flare-im-transport 开了 rustls/ring，而 reqwest 的
 /// rustls-tls 会带进 aws-lc-rs。rustls 0.23 在"不是恰好一个"的情况下拒绝自动
 /// 选择，直接 panic：
 ///   Could not automatically determine the process-level CryptoProvider ...
@@ -206,7 +206,7 @@ pub extern "C" fn flare_sdk_login(
                 .login(
                     &user_id,
                     Some(token.as_str()),
-                    flare_im_core_sdk_sqlite_im::sqlite(),
+                    flare_im_core_engine_storage_sqlite_im::sqlite(),
                     |_, _| {},
                 )
                 .await?;
@@ -264,7 +264,7 @@ pub extern "C" fn flare_sdk_prepare(
                 inst.im_session.clear().await;
             }
             inst.client
-                .prepare(&user_id, flare_im_core_sdk_sqlite_im::sqlite())
+                .prepare(&user_id, flare_im_core_engine_storage_sqlite_im::sqlite())
                 .await
         });
 
@@ -434,7 +434,10 @@ pub extern "C" fn flare_sdk_data_root(
 pub extern "C" fn flare_sdk_is_connected(handle: FlareHandle) -> bool {
     abi::catch_ffi_bool(|| {
         retain_instance(handle).is_some_and(|instance| {
-            matches!(instance.client.state(), flare_im_core_sdk::SdkState::Ready)
+            matches!(
+                instance.client.state(),
+                flare_im_core_engine::SdkState::Ready
+            )
         })
     })
 }
@@ -480,7 +483,7 @@ pub extern "C" fn flare_sdk_current_user_id(
 mod crypto_provider_tests {
     /// 进程里必须装好 rustls 的默认 CryptoProvider，否则连 wss:// 会直接 panic。
     ///
-    /// 依赖树里同时存在两个 provider：flare-core 开了 rustls/ring，reqwest 的
+    /// 依赖树里同时存在两个 provider：flare-im-transport 开了 rustls/ring，reqwest 的
     /// rustls-tls 带进 aws-lc-rs。rustls 0.23 在"不是恰好一个"时拒绝自动选择：
     ///   Could not automatically determine the process-level CryptoProvider ...
     ///

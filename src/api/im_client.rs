@@ -29,7 +29,7 @@ use crate::infrastructure::persistence::StoreProvider;
 use crate::infrastructure::transport::http::HttpRequestContext;
 use crate::runtime::SdkEngine;
 use crate::runtime::session::{SessionEndSignal, SessionEndWatch};
-use flare_core::common::HeartbeatAppState;
+use flare_im_transport::common::HeartbeatAppState;
 use flare_proto::common::MessageStatus;
 use std::future::Future;
 

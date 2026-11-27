@@ -4,15 +4,15 @@
 // stays thin. Do not add durable IM behavior here. Add shared behavior under
 // `flare-im-core-engine/src`, then route the wasm binding to that core facade.
 
-use flare_im_core_sdk::content::message_elem::{
+use flare_im_core_engine::content::message_elem::{
     CustomElem, Elem, EmojiElem, MentionElem, StickerElem, TextElem,
 };
-use flare_im_core_sdk::model::conversation::{Conversation, ConversationType};
-use flare_im_core_sdk::model::message::{IMMessage, ReactionEntry};
-use flare_im_core_sdk::prelude::{
+use flare_im_core_engine::model::conversation::{Conversation, ConversationType};
+use flare_im_core_engine::model::message::{IMMessage, ReactionEntry};
+use flare_im_core_engine::prelude::{
     ConnectionPhase, ConnectionStatus, LinkQuality, SdkConfigOverlay,
 };
-use flare_im_core_sdk::spi::{
+use flare_im_core_engine::spi::{
     extract_conversation_type as extract_cid_conversation_type, generate_group_conversation_id,
     generate_single_chat_conversation_id, generate_system_conversation_id,
 };
@@ -23,7 +23,7 @@ use wasm_bindgen::prelude::*;
 use super::web_model::{
     content_text, conversation_to_json, conversations_to_json, message_to_json, messages_to_json,
 };
-use flare_im_core_sdk_bindings_runtime::{message_build_catalog, normalize_operation};
+use flare_im_core_engine_bindings_runtime::{message_build_catalog, normalize_operation};
 use flare_proto::common::MentionType;
 
 const CONTRACT_VERSION: &str = "flare-im-core-ffi/v2";
@@ -142,14 +142,14 @@ impl FlareImWasmRuntime {
                 Ok(json!({ "conversations": conversations_to_json(&self.conversations) }))
             }
             "conversation.total_unread" => Ok(json!({
-                "totalUnread": flare_im_core_sdk::model::total_unread(&self.conversations)
+                "totalUnread": flare_im_core_engine::model::total_unread(&self.conversations)
             })),
             "conversation.bootstrap_home" => {
                 let limit = request
                     .get("conversationLimit")
                     .and_then(Value::as_u64)
                     .unwrap_or(100) as usize;
-                let total_unread = flare_im_core_sdk::model::total_unread(&self.conversations);
+                let total_unread = flare_im_core_engine::model::total_unread(&self.conversations);
                 let conversations = self
                     .conversations
                     .iter()
@@ -167,7 +167,7 @@ impl FlareImWasmRuntime {
                     .get("conversationLimit")
                     .and_then(Value::as_u64)
                     .unwrap_or(100) as usize;
-                let total_unread = flare_im_core_sdk::model::total_unread(&self.conversations);
+                let total_unread = flare_im_core_engine::model::total_unread(&self.conversations);
                 let conversations = self
                     .conversations
                     .iter()
@@ -802,7 +802,7 @@ impl FlareImWasmRuntime {
                 "conversation.set_pinned" => conversation.is_pinned = value,
                 "conversation.set_muted" => conversation.is_muted = value,
                 "conversation.set_notify_all" => {
-                    flare_im_core_sdk::model::set_notify_all(conversation, value);
+                    flare_im_core_engine::model::set_notify_all(conversation, value);
                     conversation.notify_all = value;
                 }
                 "conversation.set_archived" => conversation.is_archived = value,
@@ -1177,7 +1177,7 @@ fn parse_init_request(value: Value) -> SmokeInitState {
         let overlay = value
             .get("sdkConfig")
             .cloned()
-            .and_then(|v| flare_im_core_sdk::json::from_value::<SdkConfigOverlay>(v).ok())
+            .and_then(|v| flare_im_core_engine::json::from_value::<SdkConfigOverlay>(v).ok())
             .unwrap_or_default();
         return SmokeInitState {
             environment: string_field(&value, "environment"),
@@ -1186,7 +1186,7 @@ fn parse_init_request(value: Value) -> SmokeInitState {
     }
     SmokeInitState {
         environment: None,
-        overlay: flare_im_core_sdk::json::from_value(value).unwrap_or_default(),
+        overlay: flare_im_core_engine::json::from_value(value).unwrap_or_default(),
     }
 }
 
@@ -1220,7 +1220,7 @@ fn conversation_type_from_request(value: &Value) -> ConversationType {
 }
 
 fn conversation_type_from_cid(
-    conversation_type: flare_im_core_sdk::spi::CidConversationType,
+    conversation_type: flare_im_core_engine::spi::CidConversationType,
 ) -> ConversationType {
     ConversationType::from_proto_int(conversation_type as i32)
 }

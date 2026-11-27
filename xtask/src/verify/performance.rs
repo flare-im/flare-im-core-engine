@@ -15,7 +15,7 @@ pub(crate) fn verify_performance_gate(root: &Path) -> Result<()> {
         &public_doc,
         "performance baseline doc",
         &[
-            "flare-core",
+            "flare-im-transport",
             "flare-im-core-engine",
             "send→render",
             "cargo bench",
@@ -25,7 +25,7 @@ pub(crate) fn verify_performance_gate(root: &Path) -> Result<()> {
     require_contains_all(
         &mut errors,
         &flare_core_root.join("Cargo.toml"),
-        "flare-core bench manifest",
+        "flare-im-transport bench manifest",
         &[
             "[[bench]]",
             "name = \"perf_baseline\"",
@@ -35,7 +35,7 @@ pub(crate) fn verify_performance_gate(root: &Path) -> Result<()> {
     require_contains_all(
         &mut errors,
         &flare_core_root.join("benches/perf_baseline.rs"),
-        "flare-core performance baseline",
+        "flare-im-transport performance baseline",
         &[
             "codec.protobuf.round_trip.256b",
             "pipeline.process_raw.validate_no_response.256b",

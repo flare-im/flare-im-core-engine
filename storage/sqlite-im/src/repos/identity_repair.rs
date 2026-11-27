@@ -1,7 +1,7 @@
 use sqlx::{Row, SqlitePool};
 
-use flare_im_core_sdk::model::conversation::ConversationType;
-use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
+use flare_im_core_engine::model::conversation::ConversationType;
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 
 fn sqlx_err(error: sqlx::Error) -> CoreSdkError {
     CoreSdkError::localized(ErrorCode::DatabaseError, error.to_string())

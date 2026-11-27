@@ -7,7 +7,7 @@ mod storage_contract;
 #[cfg(test)]
 mod tests {
     use async_trait::async_trait;
-    use flare_im_core_sdk::{
+    use flare_im_core_engine::{
         Result,
         client::{IMClient, LoginDbKind, SdkConfigOverlay},
         model::IMMessage,
@@ -17,7 +17,7 @@ mod tests {
         },
         storage::{AccountStoreOpener, OutgoingSendStore, PendingSendVo, StoreProvider},
     };
-    use flare_im_core_sdk_sqlite_im::{
+    use flare_im_core_engine_storage_sqlite_im::{
         extension_records::SqliteExtensionRecords, provider::open_sqlite_store_for_user,
     };
     use serde_json::{Value, json};
@@ -71,7 +71,7 @@ mod tests {
     }
     async fn open(root: &Path, backend: LoginDbKind, user: &str) -> IMClient {
         let client = IMClient::builder()
-            .stores(flare_im_core_sdk::storage::in_memory_im_provider())
+            .stores(flare_im_core_engine::storage::in_memory_im_provider())
             .add_extension(Example)
             .build()
             .unwrap();
@@ -97,7 +97,7 @@ mod tests {
                 if custom {
                     LoginDbKind::Open(Arc::new(CustomerStore(commits.clone())))
                 } else {
-                    flare_im_core_sdk_sqlite_im::sqlite()
+                    flare_im_core_engine_storage_sqlite_im::sqlite()
                 }
             };
             let client = open(root.path(), backend(), user).await;
@@ -139,12 +139,17 @@ mod tests {
     }
     #[tokio::test]
     async fn opaque_extension_payload_survives_reopening_without_its_plugin() {
-        use flare_im_core_sdk::content::{ContentBuilder, message_elem::Elem};
+        use flare_im_core_engine::content::{ContentBuilder, message_elem::Elem};
         let fixture = sample();
         let root = tempfile::tempdir().unwrap();
         let user = fixture["senderId"].as_str().unwrap();
         let cid = fixture["conversationId"].as_str().unwrap();
-        let client = open(root.path(), flare_im_core_sdk_sqlite_im::sqlite(), user).await;
+        let client = open(
+            root.path(),
+            flare_im_core_engine_storage_sqlite_im::sqlite(),
+            user,
+        )
+        .await;
         // Only the external consumer knows the format or the meaning of the gift ID.
         let payload = br#"{"giftId":"test-gift"}"#;
         let content = ContentBuilder::custom("example.external.gift")
@@ -161,7 +166,7 @@ mod tests {
         client.message().unwrap().send(draft).await.unwrap();
         client.logout().await.unwrap();
         let bare = IMClient::builder()
-            .stores(flare_im_core_sdk::storage::in_memory_im_provider())
+            .stores(flare_im_core_engine::storage::in_memory_im_provider())
             .build()
             .unwrap();
         bare.init(
@@ -174,7 +179,7 @@ mod tests {
         )
         .await
         .unwrap();
-        bare.prepare(user, flare_im_core_sdk_sqlite_im::sqlite())
+        bare.prepare(user, flare_im_core_engine_storage_sqlite_im::sqlite())
             .await
             .unwrap();
         let stored = bare
@@ -196,7 +201,12 @@ mod tests {
     #[tokio::test]
     async fn external_schema_cas_and_revocation() {
         let root = tempfile::tempdir().unwrap();
-        let client = open(root.path(), flare_im_core_sdk_sqlite_im::sqlite(), "viewer").await;
+        let client = open(
+            root.path(),
+            flare_im_core_engine_storage_sqlite_im::sqlite(),
+            "viewer",
+        )
+        .await;
         let pool = sqlx::sqlite::SqlitePoolOptions::new()
             .max_connections(1)
             .connect("sqlite::memory:")
@@ -356,7 +366,7 @@ mod tests {
             .open(&root.path().join("custom"), "tenant", "viewer")
             .await
             .unwrap();
-        let memory = flare_im_core_sdk::storage::in_memory_im_provider();
+        let memory = flare_im_core_engine::storage::in_memory_im_provider();
         let expected = crate::storage_contract::run(&memory).await;
         assert_eq!(crate::storage_contract::run(&sqlite).await, expected);
         assert_eq!(crate::storage_contract::run(&custom).await, expected);

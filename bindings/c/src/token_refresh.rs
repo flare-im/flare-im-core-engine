@@ -9,7 +9,7 @@ use std::ffi::{c_char, c_void};
 use std::sync::atomic::Ordering;
 
 use dashmap::DashMap;
-use flare_im_core_sdk::client::HostTokenBroker;
+use flare_im_core_engine::client::HostTokenBroker;
 
 use crate::abi;
 use crate::error_convert::{FLARE_ERR_INVALID_HANDLE, FLARE_ERR_INVALID_PARAM, FLARE_OK};

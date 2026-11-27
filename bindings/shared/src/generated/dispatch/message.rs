@@ -6,10 +6,10 @@
 
 use crate::dispatch_support::*;
 use crate::{BindingResponse, binding_operation_not_supported};
-use flare_im_core_sdk::Result;
-use flare_im_core_sdk::client::api::MessageApi;
-use flare_im_core_sdk::model::MessageSearchQuery;
-use flare_im_core_sdk::serde_json::{self, Value};
+use flare_im_core_engine::Result;
+use flare_im_core_engine::client::api::MessageApi;
+use flare_im_core_engine::model::MessageSearchQuery;
+use flare_im_core_engine::serde_json::{self, Value};
 
 pub const MESSAGE_DISPATCH_OPERATIONS: &[&str] = &[
     "get",
@@ -60,15 +60,15 @@ pub async fn dispatch_message(
             json(api.get(&message_id_s).await?)
         }
         "get_by_key" => {
-            let bound_value: flare_im_core_sdk::model::MessageKey =
-                from_value(params.clone(), "flare_im_core_sdk::model::MessageKey")?;
+            let bound_value: flare_im_core_engine::model::MessageKey =
+                from_value(params.clone(), "flare_im_core_engine::model::MessageKey")?;
             let message = api.get_by_key(bound_value).await?;
             json(serde_json::json!({ "message": message }))
         }
         "await_confirmation" => {
-            let bound_value: flare_im_core_sdk::model::ConfirmationRequest = from_value(
+            let bound_value: flare_im_core_engine::model::ConfirmationRequest = from_value(
                 params.clone(),
-                "flare_im_core_sdk::model::ConfirmationRequest",
+                "flare_im_core_engine::model::ConfirmationRequest",
             )?;
             json(api.await_confirmation(bound_value).await?)
         }
@@ -269,14 +269,16 @@ pub async fn dispatch_message_json(
 ) -> Result<BindingResponse> {
     match operation {
         "get_by_key" => {
-            let bound_value: flare_im_core_sdk::model::MessageKey =
-                from_json_str(params_json, "flare_im_core_sdk::model::MessageKey")?;
+            let bound_value: flare_im_core_engine::model::MessageKey =
+                from_json_str(params_json, "flare_im_core_engine::model::MessageKey")?;
             let message = api.get_by_key(bound_value).await?;
             json(serde_json::json!({ "message": message }))
         }
         "await_confirmation" => {
-            let bound_value: flare_im_core_sdk::model::ConfirmationRequest =
-                from_json_str(params_json, "flare_im_core_sdk::model::ConfirmationRequest")?;
+            let bound_value: flare_im_core_engine::model::ConfirmationRequest = from_json_str(
+                params_json,
+                "flare_im_core_engine::model::ConfirmationRequest",
+            )?;
             json(api.await_confirmation(bound_value).await?)
         }
         "search" => {

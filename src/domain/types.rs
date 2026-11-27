@@ -32,7 +32,7 @@ impl From<&str> for UserId {
     }
 }
 
-/// 会话 ID（与 flare-core CID 规则一致）
+/// 会话 ID（与 flare-im-transport CID 规则一致）
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ConversationId(pub String);
 

@@ -1,7 +1,7 @@
 //! 链路生命周期：只有链路状态机能建连与重连。断网恢复、服务端停机窗口、暂时性拒绝的退避、
 //! 终止类拒绝与结束会话的踢线、网络变化验活、无网络挂起，以及 CONNECT 带上的应用版本与连接代数。
 //!
-//! 本机真实的 flare-core WebSocket 服务端 + 可控中继（见 `link_lab`），SDK 以开发模式接入。
+//! 本机真实的 flare-im-transport WebSocket 服务端 + 可控中继（见 `link_lab`），SDK 以开发模式接入。
 
 #![cfg(not(target_arch = "wasm32"))]
 
@@ -11,10 +11,10 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use flare_core::common::device::DevicePlatform;
-use flare_core::common::protocol::{Reliability, frame_with_system_command};
-use flare_im_core_sdk::client::SdkAuthConfig;
-use flare_im_core_sdk::prelude::*;
+use flare_im_core_engine::client::SdkAuthConfig;
+use flare_im_core_engine::prelude::*;
+use flare_im_transport::common::device::DevicePlatform;
+use flare_im_transport::common::protocol::{Reliability, frame_with_system_command};
 
 use link_lab::*;
 
@@ -118,7 +118,8 @@ async fn a_session_ending_kick_needs_the_user() {
     let client = lab_client(development_endpoints(a.ws_url()), &root, |_| {}).await;
     connect(&client).await;
     wait_connected(&client, Duration::from_secs(10)).await;
-    let kick = flare_core::common::kick::device_conflict_kicked(&DevicePlatform::PC, "new-device");
+    let kick =
+        flare_im_transport::common::kick::device_conflict_kicked(&DevicePlatform::PC, "new-device");
     a.server
         .broadcast(&frame_with_system_command(kick, Reliability::AtLeastOnce))
         .await

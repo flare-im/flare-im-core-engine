@@ -5,11 +5,11 @@ use async_trait::async_trait;
 use serde_json::Value;
 use sqlx::{Row, SqlitePool};
 
-use flare_im_core_sdk::storage::{
+use flare_im_core_engine::storage::{
     PluginBundleStorage, PluginBundleStorageScope, bundle_storage_cost, bundle_storage_error,
     bundle_storage_fits, bundle_storage_quota_exceeded, valid_bundle_storage_key,
 };
-use flare_im_core_sdk::{CoreSdkError, Result};
+use flare_im_core_engine::{CoreSdkError, Result};
 
 #[derive(Clone)]
 pub struct SqlitePluginBundleStorageRepo {
@@ -218,7 +218,7 @@ mod tests {
             }
         }
         let (at, error) = refused.expect("the quota stops the writes");
-        assert!(at >= 16 && flare_im_core_sdk::storage::is_bundle_storage_quota_error(&error));
+        assert!(at >= 16 && flare_im_core_engine::storage::is_bundle_storage_quota_error(&error));
         assert!(repo.remove(&scope("a"), "other").await.unwrap());
         assert!(repo.clear_user("t1", "u1").await.unwrap() > 0);
         assert!(repo.keys(&scope("a"), None).await.unwrap().is_empty());

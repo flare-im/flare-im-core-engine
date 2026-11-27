@@ -1,19 +1,19 @@
-use flare_im_core_sdk::RawSdkEvent;
-use flare_im_core_sdk::event::{
+use flare_im_core_engine::RawSdkEvent;
+use flare_im_core_engine::event::{
     ConnectionEvent, ConversationEvent, MessageEvent, NotificationEvent, PluginEvent,
     ReadinessStage, SdkEvent, SyncNotify, SyncPhase,
 };
-use flare_im_core_sdk::model::message::send_ack;
-use flare_im_core_sdk::model::notification::{NotificationBadgeEvent, NotificationClearEvent};
-use flare_im_core_sdk::prelude::SyncRunContext;
-use flare_im_core_sdk::serde_json::{self, Value, json};
+use flare_im_core_engine::model::message::send_ack;
+use flare_im_core_engine::model::notification::{NotificationBadgeEvent, NotificationClearEvent};
+use flare_im_core_engine::prelude::SyncRunContext;
+use flare_im_core_engine::serde_json::{self, Value, json};
 use std::fmt::Write as _;
 
-fn message_json(message: &flare_im_core_sdk::model::IMMessage) -> Value {
+fn message_json(message: &flare_im_core_engine::model::IMMessage) -> Value {
     serde_json::to_value(message).unwrap_or_else(|_| json!({}))
 }
 
-fn send_ack_id(ack: &flare_im_core_sdk::model::SendAck) -> &str {
+fn send_ack_id(ack: &flare_im_core_engine::model::SendAck) -> &str {
     ack.ack_id
         .as_deref()
         .map(str::trim)
@@ -21,7 +21,7 @@ fn send_ack_id(ack: &flare_im_core_sdk::model::SendAck) -> &str {
         .unwrap_or(ack.client_msg_id.as_str())
 }
 
-fn send_ack_json(ack: &flare_im_core_sdk::model::SendAck) -> Value {
+fn send_ack_json(ack: &flare_im_core_engine::model::SendAck) -> Value {
     let (server_msg_id, seq, timestamp, success, error_code, error_message, error_detail) =
         match ack.result.as_ref() {
             Some(send_ack::Result::Accepted(accepted)) => (
@@ -416,7 +416,7 @@ pub fn sdk_event_payload(ev: &SdkEvent) -> Option<(&'static str, Value)> {
 /// The payload as JSON when its bytes are JSON (what [`ExtensionContext::publish_event`]
 /// writes), else the bytes as an array of numbers, as every binary field travels.
 ///
-/// [`ExtensionContext::publish_event`]: flare_im_core_sdk::spi::ExtensionContext::publish_event
+/// [`ExtensionContext::publish_event`]: flare_im_core_engine::spi::ExtensionContext::publish_event
 fn extension_payload(bytes: &[u8]) -> Value {
     serde_json::from_slice(bytes).unwrap_or_else(|_| json!(bytes))
 }
@@ -493,8 +493,8 @@ pub fn platform_event_bridge_resync_marker(dropped_events: u64) -> SdkEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_sdk::EventBus;
-    use flare_im_core_sdk::model::SendAck;
+    use flare_im_core_engine::EventBus;
+    use flare_im_core_engine::model::SendAck;
 
     /// `message.send_failed` carries the old `reason` text and the structured `error`, as the
     /// shared golden lays it out.
@@ -504,9 +504,9 @@ mod tests {
             .join("../../../flare-im-core-sdk/sdk-spec/golden/events/send_failed_with_error.json");
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
-        let golden: Value = flare_im_core_sdk::serde_json::from_str(&text).expect("golden json");
-        let error: flare_im_core_sdk::event::SendFailure =
-            flare_im_core_sdk::serde_json::from_value(golden["error"].clone()).expect("error");
+        let golden: Value = flare_im_core_engine::serde_json::from_str(&text).expect("golden json");
+        let error: flare_im_core_engine::event::SendFailure =
+            flare_im_core_engine::serde_json::from_value(golden["error"].clone()).expect("error");
         let event = SdkEvent::Message(MessageEvent::SendFailed {
             client_msg_id: golden["clientMsgId"].as_str().unwrap().to_string(),
             reason: golden["reason"].as_str().unwrap().to_string(),
@@ -584,7 +584,7 @@ mod tests {
 
     #[test]
     fn send_ack_event_distinguishes_server_acceptance_from_persistence() {
-        use flare_im_core_sdk::model::message::SendAckDurability;
+        use flare_im_core_engine::model::message::SendAckDurability;
 
         let mut ack = SendAck::default();
         for (durability, stage) in [
@@ -624,7 +624,7 @@ mod tests {
     #[test]
     fn plugin_realtime_is_forwarded_with_the_wire_contract_fields() {
         let event = SdkEvent::Plugin(PluginEvent::Realtime(Box::new(
-            flare_im_core_sdk::event::PluginRealtime {
+            flare_im_core_engine::event::PluginRealtime {
                 plugin_id: "plugin.call".to_string(),
                 packet_type: "call.snapshot".to_string(),
                 conversation_id: "conversation-1".to_string(),
@@ -691,7 +691,7 @@ mod tests {
     /// NotifyCenter 的三个事件：展示、撤掉、角标，各走自己的通道与事件码。
     #[test]
     fn notification_events_carry_the_presentation_contract() {
-        use flare_im_core_sdk::model::notification::NotificationPresentation;
+        use flare_im_core_engine::model::notification::NotificationPresentation;
 
         let present = SdkEvent::Notification(NotificationEvent::Present(Box::new(
             NotificationPresentation {
@@ -852,13 +852,13 @@ mod tests {
         let mut rx = bus.subscribe_shared_raw();
 
         bus.publish(SdkEvent::Connection(ConnectionEvent::Status(
-            flare_im_core_sdk::event::ConnectionStatus::idle(false),
+            flare_im_core_engine::event::ConnectionStatus::idle(false),
         )));
         bus.publish(SdkEvent::Connection(ConnectionEvent::Status(
-            flare_im_core_sdk::event::ConnectionStatus {
-                phase: flare_im_core_sdk::event::ConnectionPhase::ActionRequired,
+            flare_im_core_engine::event::ConnectionStatus {
+                phase: flare_im_core_engine::event::ConnectionPhase::ActionRequired,
                 reason: Some("kicked".to_string()),
-                ..flare_im_core_sdk::event::ConnectionStatus::idle(false)
+                ..flare_im_core_engine::event::ConnectionStatus::idle(false)
             },
         )));
 

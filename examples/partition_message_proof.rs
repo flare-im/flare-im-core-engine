@@ -16,7 +16,7 @@ mod server_message_proof;
 use std::io::{BufRead, Write};
 use std::time::Duration;
 
-use flare_im_core_sdk::prelude::{
+use flare_im_core_engine::prelude::{
     CoreEndpoints, IMClientBuilder, RuntimeComponents, SdkConfig, in_memory_im_provider,
 };
 use serde::Serialize;

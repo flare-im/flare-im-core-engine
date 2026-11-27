@@ -2,8 +2,8 @@
 //! objects whose properties carry the structured error, so hosts never parse the
 //! message.
 
-use flare_im_core_sdk::CoreSdkError;
-use flare_im_core_sdk::serde_json::{Value, json};
+use flare_im_core_engine::CoreSdkError;
+use flare_im_core_engine::serde_json::{Value, json};
 use serde::Serialize;
 use wasm_bindgen::JsValue;
 

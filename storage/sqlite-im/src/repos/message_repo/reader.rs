@@ -48,7 +48,7 @@ impl MessageReader for SqliteMessageRepo {
 
     async fn get_by_message_key(
         &self,
-        key: &flare_im_core_sdk::model::MessageKey,
+        key: &flare_im_core_engine::model::MessageKey,
     ) -> Result<Option<IMMessage>> {
         let query = format!(
             "SELECT {} FROM messages WHERE conversation_id=? AND sender_id=? AND client_msg_id=? LIMIT 2",

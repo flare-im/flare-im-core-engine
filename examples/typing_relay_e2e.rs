@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use flare_im_core_sdk::SdkConfigOverlay;
-use flare_im_core_sdk::prelude::*;
+use flare_im_core_engine::SdkConfigOverlay;
+use flare_im_core_engine::prelude::*;
 
 type AnyErr = Box<dyn std::error::Error>;
 

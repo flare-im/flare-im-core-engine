@@ -1,4 +1,4 @@
-use flare_im_core_sdk::prelude::*;
+use flare_im_core_engine::prelude::*;
 
 #[path = "common/dev_token.rs"]
 mod dev_token;
@@ -32,7 +32,7 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .login(
             "full_event_observer",
             Some(&token),
-            flare_im_core_sdk_sqlite_im::sqlite(),
+            flare_im_core_engine_storage_sqlite_im::sqlite(),
             |_, _| {},
         )
         .await?;

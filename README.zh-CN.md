@@ -51,7 +51,7 @@ cd flare-im-core-sdk && cargo check
 
 | 层 | 职责 |
 | --- | --- |
-| `flare-core` | 传输、连接、帧、协商、心跳等基础通信能力 |
+| `flare-im-transport` | 传输、连接、帧、协商、心跳等基础通信能力 |
 | `flare-proto` | 唯一 wire contract，包含 `DataPacket`、`Message`、`SyncRes`、`CapabilityPacket` 等 |
 | `flare-im-core-sdk` | 客户端 IM 行为、离线本地状态、投影、outbound queue、事件路由、扩展能力入口 |
 | bindings | C/Tauri/UniFFI/Wasm 的边界适配，不复制核心语义 |
@@ -113,7 +113,7 @@ brew install protobuf
 `auth` 配置让 SDK 向自建 Core API 请求连接令牌并自动续期。应用也可以向自己的后端取令牌，传给 `login`。
 
 ```rust
-use flare_im_core_sdk::prelude::*;
+use flare_im_core_engine::prelude::*;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -134,7 +134,7 @@ async fn main() -> Result<()> {
 
     let conversation = apis
         .conversation_api
-        .get_one("peer_b", &flare_im_core_sdk::model::conversation::ConversationType::Single)
+        .get_one("peer_b", &flare_im_core_engine::model::conversation::ConversationType::Single)
         .await?;
     let message = apis
         .message_build_api
@@ -160,7 +160,7 @@ async fn main() -> Result<()> {
 Bindings 统一通过 `bindings/shared` crate 的 `BindingRequest` 进入当前 typed SDK。这个 shared runtime 只接入已经明确迁移到 vNext 的 route；旧 prototype JSON route 不会被兼容复活。
 
 ```rust
-let response = flare_im_core_sdk_bindings_runtime::invoke_json(
+let response = flare_im_core_engine_bindings_runtime::invoke_json(
     &client,
     r#"{"route":"sdk.state","params":{}}"#,
 ).await;
@@ -208,10 +208,10 @@ Contract 源在 `bindings/contract/*.json`；修改后运行 `rtk cargo xtask co
 
 | Binding | 目录 | 验证 |
 | --- | --- | --- |
-| C ABI | `bindings/c` | `cargo check -p flare-im-core-sdk-ffi --all-targets` |
-| Tauri | `bindings/tauri` | `cargo check -p flare-im-core-sdk-tauri` |
+| C ABI | `bindings/c` | `cargo check -p flare-im-core-engine-ffi --all-targets` |
+| Tauri | `bindings/tauri` | `cargo check -p flare-im-core-engine-tauri` |
 | UniFFI | `bindings/uniffi` | `cargo check --manifest-path bindings/uniffi/Cargo.toml`; `cargo test --manifest-path bindings/uniffi/Cargo.toml` |
-| Wasm | `bindings/wasm` | `cargo check -p flare-im-core-sdk-wasm --target wasm32-unknown-unknown` |
+| Wasm | `bindings/wasm` | `cargo check -p flare-im-core-engine-wasm --target wasm32-unknown-unknown` |
 
 ## 开发验证
 
@@ -221,7 +221,7 @@ rtk cargo check --workspace --all-features --all-targets
 rtk cargo test --workspace --all-features
 rtk cargo check --manifest-path bindings/uniffi/Cargo.toml --all-features --tests
 rtk cargo test --manifest-path bindings/uniffi/Cargo.toml --all-features
-rtk cargo check -p flare-im-core-sdk-wasm --target wasm32-unknown-unknown --all-features
+rtk cargo check -p flare-im-core-engine-wasm --target wasm32-unknown-unknown --all-features
 rtk cargo clippy --workspace --all-targets --all-features -- -D warnings
 ```
 
@@ -235,7 +235,7 @@ rtk bash ../flare-im-core-server/scripts/check_services.sh
 
 ## 许可
 
-Apache License 2.0，与底层 `flare-core` 一致，见对应仓库许可文件。
+Apache License 2.0，与底层 `flare-im-transport` 一致，见对应仓库许可文件。
 
 ---
 

@@ -1,8 +1,8 @@
 use async_trait::async_trait;
-use flare_im_core_sdk::spi::{
+use flare_im_core_engine::spi::{
     CheckpointWrite, ExtensionRecord, PartitionState, RecordBackend, RecordScope, RecordWrite,
 };
-use flare_im_core_sdk::{CoreSdkError, Result};
+use flare_im_core_engine::{CoreSdkError, Result};
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 

@@ -7,12 +7,12 @@
 //! the ones in `commands::lifecycle` and `generated::invoke`, minus `AppHandle` and the
 //! webview event bridge.
 
-use flare_im_core_sdk::client::SdkConfigOverlay;
-use flare_im_core_sdk::serde_json::{self, Value, json};
-use flare_im_core_sdk_bindings_runtime::{
+use flare_im_core_engine::client::SdkConfigOverlay;
+use flare_im_core_engine::serde_json::{self, Value, json};
+use flare_im_core_engine_bindings_runtime::{
     binding_response_to_value, invoke_api_id_json, sdk_error_value,
 };
-use flare_im_core_sdk_tauri::{SdkState, with_tauri_app_info};
+use flare_im_core_engine_tauri::{SdkState, with_tauri_app_info};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 #[derive(serde::Deserialize)]
@@ -23,7 +23,7 @@ struct InitArgs {
 }
 
 async fn handle(state: &SdkState, operation: &str, body: &str) -> Result<Value, Value> {
-    let fail = |error: &flare_im_core_sdk::CoreSdkError| sdk_error_value(error, Some(operation));
+    let fail = |error: &flare_im_core_engine::CoreSdkError| sdk_error_value(error, Some(operation));
     match operation {
         "sdk.init" => {
             let args: InitArgs = serde_json::from_str(body).map_err(
@@ -39,7 +39,7 @@ async fn handle(state: &SdkState, operation: &str, body: &str) -> Result<Value, 
         "sdk.prepare" => {
             state
                 .client()
-                .prepare(body, flare_im_core_sdk_sqlite_im::sqlite())
+                .prepare(body, flare_im_core_engine_storage_sqlite_im::sqlite())
                 .await
                 .map_err(|e| fail(&e))?;
             Ok(Value::Null)

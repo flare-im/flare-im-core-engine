@@ -2,7 +2,7 @@
 // Source: bindings/contract/apis.json
 use wasm_bindgen::prelude::*;
 
-use flare_im_core_sdk_bindings_runtime::BINDING_CONTRACT_VERSION;
+use flare_im_core_engine_bindings_runtime::BINDING_CONTRACT_VERSION;
 
 /// Contract version string for L2/L3 SDK parity checks.
 #[wasm_bindgen(js_name = flareBindingContractVersion)]

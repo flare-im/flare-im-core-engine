@@ -8,16 +8,16 @@ use sqlx::{QueryBuilder, Row, Sqlite, SqlitePool};
 use tokio::sync::OnceCell;
 
 use super::search::escaped_like_contains;
-use flare_im_core_sdk::content::message_elem::{
+use flare_im_core_engine::content::message_elem::{
     MessagePreviewElem, decoded_content_to_elem, elem_preview_storage_payload,
 };
-use flare_im_core_sdk::model::conversation::{ConversationLocalState, ConversationType};
-use flare_im_core_sdk::model::{Conversation, ConversationListQuery, decode_content_bytes};
-use flare_im_core_sdk::storage::{
+use flare_im_core_engine::model::conversation::{ConversationLocalState, ConversationType};
+use flare_im_core_engine::model::{Conversation, ConversationListQuery, decode_content_bytes};
+use flare_im_core_engine::storage::{
     ConversationReader, ConversationWriter, MemberKey, ParticipantDisplaySnapshot, business_name,
     set_local_cleared_through_seq,
 };
-use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 
 use super::identity_repair;
 
@@ -36,7 +36,9 @@ async fn retention_hides_preview_tx(
             .map_err(|error| {
                 CoreSdkError::localized(ErrorCode::DatabaseError, error.to_string())
             })?;
-    Ok(flare_im_core_sdk::storage::retention_hides_content(&state))
+    Ok(flare_im_core_engine::storage::retention_hides_content(
+        &state,
+    ))
 }
 
 /// 与 schema 中 conversations 表列顺序一致的 i32 枚举（由 SDK 会话类型 policy 统一维护）。
@@ -767,7 +769,7 @@ impl ConversationWriter for SqliteConversationRepo {
             .map_err(sqlx_err)?;
         let Some(row) = row else { return Ok(false) };
         let current = self.row_to_conversation(&row)?;
-        if !flare_im_core_sdk::storage::message_projection_matches(&current, expected) {
+        if !flare_im_core_engine::storage::message_projection_matches(&current, expected) {
             return Ok(false);
         }
         let ext = serde_json::to_string(&projected.ext)
@@ -837,8 +839,10 @@ impl ConversationWriter for SqliteConversationRepo {
                 .as_ref()
                 .map(|row| self.row_to_conversation(row))
                 .transpose()?;
-            let mut merged =
-                flare_im_core_sdk::storage::merge_incoming_conversation_summary(local.as_ref(), c);
+            let mut merged = flare_im_core_engine::storage::merge_incoming_conversation_summary(
+                local.as_ref(),
+                c,
+            );
 
             if retention_hides_preview_tx(
                 &mut tx,
@@ -975,7 +979,7 @@ impl ConversationWriter for SqliteConversationRepo {
             return Ok(());
         };
         let mut ext = parse_ext(raw_ext.as_deref());
-        flare_im_core_sdk::model::set_notify_all_in(&mut ext, enabled);
+        flare_im_core_engine::model::set_notify_all_in(&mut ext, enabled);
         let ext_json = serde_json::to_string(&ext)
             .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         sqlx::query("UPDATE conversations SET ext = ? WHERE conversation_id = ?")
@@ -1332,7 +1336,7 @@ impl ConversationWriter for SqliteConversationRepo {
         snapshots: &[ParticipantDisplaySnapshot],
     ) -> Result<Vec<String>> {
         let mut tx = self.pool.begin().await.map_err(sqlx_err)?;
-        let now = flare_im_core_sdk::storage::now_millis() as i64;
+        let now = flare_im_core_engine::storage::now_millis() as i64;
         let mut changed: Vec<String> = Vec::new();
         for snapshot in snapshots
             .iter()
@@ -1422,7 +1426,7 @@ impl ConversationWriter for SqliteConversationRepo {
         .map_err(sqlx_err)?;
 
         let mut affected = Vec::with_capacity(rows.len());
-        let now = flare_im_core_sdk::storage::now_millis() as i64;
+        let now = flare_im_core_engine::storage::now_millis() as i64;
         for row in rows {
             let conversation_id: String = row.try_get("conversation_id").map_err(sqlx_err)?;
             // 名字在读取时投影，这里只同步头像，不回写名字列。
@@ -1457,10 +1461,10 @@ impl ConversationWriter for SqliteConversationRepo {
 #[cfg(test)]
 mod tests {
     use super::SqliteConversationRepo;
-    use flare_im_core_sdk::ErrorCode;
-    use flare_im_core_sdk::content::ContentBuilder;
-    use flare_im_core_sdk::model::{Conversation, ConversationListQuery, MessagePreviewElem};
-    use flare_im_core_sdk::storage::{ConversationReader, ConversationWriter};
+    use flare_im_core_engine::ErrorCode;
+    use flare_im_core_engine::content::ContentBuilder;
+    use flare_im_core_engine::model::{Conversation, ConversationListQuery, MessagePreviewElem};
+    use flare_im_core_engine::storage::{ConversationReader, ConversationWriter};
     use sqlx::{Row, SqlitePool};
 
     async fn repo() -> SqliteConversationRepo {
@@ -1665,14 +1669,15 @@ mod tests {
     async fn save_batch_keeps_local_remark_when_summary_has_none() {
         let repo = repo().await;
         let mut local = conversation("conv-1", 10, "hello");
-        local.conversation_type = flare_im_core_sdk::model::conversation::ConversationType::Single;
+        local.conversation_type =
+            flare_im_core_engine::model::conversation::ConversationType::Single;
         local.channel_id = "peer-u2".to_string();
         local.remark = Some("我的备注".to_string());
         repo.save_one(&local).await.unwrap();
 
         let mut summary = conversation("conv-1", 10, "hello");
         summary.conversation_type =
-            flare_im_core_sdk::model::conversation::ConversationType::Single;
+            flare_im_core_engine::model::conversation::ConversationType::Single;
         summary.channel_id = "123456".to_string();
         summary.remark = None;
         repo.save_batch(&[summary]).await.unwrap();
@@ -1708,8 +1713,8 @@ mod tests {
     /// 只同步头像，名字列与旧的最后发送者名都不回写。
     #[tokio::test]
     async fn a_profile_change_reports_the_conversations_showing_the_person_and_writes_no_name() {
-        use flare_im_core_sdk::model::ConversationParticipant;
-        use flare_im_core_sdk::model::conversation::ConversationType;
+        use flare_im_core_engine::model::ConversationParticipant;
+        use flare_im_core_engine::model::conversation::ConversationType;
         let repo = repo().await;
         let member = |id: &str| ConversationParticipant {
             user_id: id.to_string(),
@@ -1763,7 +1768,7 @@ mod tests {
 
     #[tokio::test]
     async fn member_nicknames_are_stored_apart_from_members_and_read_in_one_batch() {
-        use flare_im_core_sdk::storage::ParticipantDisplaySnapshot;
+        use flare_im_core_engine::storage::ParticipantDisplaySnapshot;
         let repo = repo().await;
         let changed = repo
             .save_member_nicknames(&[
@@ -1916,11 +1921,11 @@ mod tests {
         let mut first = conversation("conv-1", 10, "hello");
         first.participant_version = 2;
         first.member_preview = vec![
-            flare_im_core_sdk::model::ConversationParticipant {
+            flare_im_core_engine::model::ConversationParticipant {
                 user_id: "me".to_string(),
                 ..Default::default()
             },
-            flare_im_core_sdk::model::ConversationParticipant {
+            flare_im_core_engine::model::ConversationParticipant {
                 user_id: "peer".to_string(),
                 ..Default::default()
             },
@@ -1957,12 +1962,14 @@ mod tests {
     async fn list_by_query_filters_unread_type_keyword_and_marked_messages() {
         let repo = repo().await;
         let mut single = conversation("conv-single", 10, "needle marked");
-        single.conversation_type = flare_im_core_sdk::model::conversation::ConversationType::Single;
+        single.conversation_type =
+            flare_im_core_engine::model::conversation::ConversationType::Single;
         single.unread_count = 2;
         repo.save_one(&single).await.unwrap();
 
         let mut group = conversation("conv-group", 8, "needle plain");
-        group.conversation_type = flare_im_core_sdk::model::conversation::ConversationType::Group;
+        group.conversation_type =
+            flare_im_core_engine::model::conversation::ConversationType::Group;
         group.unread_count = 1;
         repo.save_one(&group).await.unwrap();
 
@@ -1997,7 +2004,7 @@ mod tests {
                 unread_only: true,
                 has_marked_messages: true,
                 conversation_types: vec![
-                    flare_im_core_sdk::model::conversation::ConversationType::Single,
+                    flare_im_core_engine::model::conversation::ConversationType::Single,
                 ],
                 ..ConversationListQuery::default()
             })
@@ -2290,7 +2297,7 @@ mod tests {
         let repo = repo().await;
         let mut canonical = conversation("cid-canonical", 17, "");
         canonical.conversation_type =
-            flare_im_core_sdk::model::conversation::ConversationType::Single;
+            flare_im_core_engine::model::conversation::ConversationType::Single;
         canonical.channel_id = "peer-12".to_string();
         canonical.display_name = "peer-12".to_string();
         canonical.last_message_id = None;
@@ -2316,7 +2323,7 @@ mod tests {
         .bind(17_i64)
         .bind(17_000_i64)
         .bind(17_000_i64)
-        .bind(flare_im_core_sdk::model::conversation::ConversationType::Single.to_proto_int())
+        .bind(flare_im_core_engine::model::conversation::ConversationType::Single.to_proto_int())
         .bind(1_i32)
         .bind("peer-12")
         .bind("Peer 12")
@@ -2349,8 +2356,8 @@ mod tests {
     }
     #[tokio::test]
     async fn sqlite_and_memory_share_summary_merge_under_reordered_updates() {
-        use flare_im_core_sdk::model::{EXT_SETTINGS_DIRTY, EXT_USER_SETTINGS_VERSION};
-        use flare_im_core_sdk::storage::MemoryConversationStore;
+        use flare_im_core_engine::model::{EXT_SETTINGS_DIRTY, EXT_USER_SETTINGS_VERSION};
+        use flare_im_core_engine::storage::MemoryConversationStore;
         let sql = repo().await;
         let memory = MemoryConversationStore::new();
         let mut local = conversation("chat", 20, "latest");
@@ -2365,7 +2372,7 @@ mod tests {
         local
             .ext
             .insert(EXT_USER_SETTINGS_VERSION.into(), "5".into());
-        flare_im_core_sdk::storage::set_local_cleared_through_seq(&mut local.ext, 10);
+        flare_im_core_engine::storage::set_local_cleared_through_seq(&mut local.ext, 10);
         let mut stale = conversation("chat", 15, "older");
         stale.last_read_seq = 11;
         let mut newer = conversation("chat", 24, "newer");

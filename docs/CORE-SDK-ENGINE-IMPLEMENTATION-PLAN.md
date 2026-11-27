@@ -286,8 +286,8 @@ rtk cargo test --locked --lib --features storage-sqlite,e2ee
 rtk cargo test --locked --lib --features lifecycle-sqlite,e2ee
 rtk cargo test --locked --test architecture_boundary_test
 rtk cargo run --locked -p xtask -- core-codegen-check
-rtk cargo check --locked -p flare-im-core-sdk-bindings-runtime -p flare-im-core-sdk-ffi -p flare-im-core-sdk-tauri
-rtk cargo check --locked --target wasm32-unknown-unknown -p flare-im-core-sdk-wasm
+rtk cargo check --locked -p flare-im-core-engine-bindings-runtime -p flare-im-core-engine-ffi -p flare-im-core-engine-tauri
+rtk cargo check --locked --target wasm32-unknown-unknown -p flare-im-core-engine-wasm
 ```
 
 ## 阶段 1　先交付一条可恢复的消息链路
@@ -347,7 +347,7 @@ Native 与生产浏览器均由 prepare 选择租户和账号。开库前记录�
 | flare-im-core-server | 迁移台账单测、文档与 README 数字、Hook 契约、面板指标、fmt、clippy 通过；`cargo test --workspace` 2375 项通过，115 项需数据库或外部环境按设计忽略。需独立 Redis 的序列恢复测试未在本机运行。 |
 | flare-im-core-sdk | TS 类型检查、架构守卫、vitest 298 项、sdk-spec JSON 通过；Dart 分析零问题，测试 135 项通过（含真实 FFI 库用例）；Swift 编译通过。更新中心已按边界移出 core（`ed9d5ed`），本轮删去其在 Swift、Kotlin、Dart 模板与产物中的残留编解码、事件分支和四端 `DefaultUpdateApi`；更新中心由应用宿主或插件宿主承担。ArkTS / 仓颉按约定未验证，Kotlin 未在 CI 中编译。 |
 
-验证中修复的既有问题：FFI 运行时线程栈在 debug 构建溢出（调为 8 MiB），测试进程栈经 `.cargo/config.toml` 设为 8 MiB；视图 API 后台任务缺字段、两处 `select!` 借用冲突；生成的 WireCodec 与模板漂移（模板改为生成器规范顺序）；过时门禁（failover、Flutter 多设备清单、Android lifecycle 路径）；server 的格式化、clippy、缺失的测试桩方法、环境变量登记与两处过时守卫。CI 已删去不存在的 `flare-access` 测试步骤。
+验证中修复的既有问题：FFI 运行时线程栈在 debug 构建溢出（调为 8 MiB），测试进程栈经 `.cargo/config.toml` 设为 8 MiB；视图 API 后台任务缺字段、两处 `select!` 借用冲突；生成的 WireCodec 与模板漂移（模板改为生成器规范顺序）；过时门禁（failover、Flutter 多设备清单、Android lifecycle 路径）；server 的格式化、clippy、缺失的测试桩方法、环境变量登记与两处过时守卫。CI 已删去不存在的 `flare-im-client-runtime-connectivity-kernel` 测试步骤。
 
 **范围裁决（2026-11-25）。** 不依赖业务层的编码到此收口，剩余事项按目标边界裁决如下。
 

@@ -1,10 +1,10 @@
 //! Extension-owned database. The account opener keeps it in its own file next to the
 //! account database, with the same encryption. Core IM migrations never open it.
 use async_trait::async_trait;
-use flare_im_core_sdk::spi::{
+use flare_im_core_engine::spi::{
     CheckpointWrite, ExtensionRecord, PartitionState, RecordBackend, RecordScope, RecordWrite,
 };
-use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 use sqlx::SqlitePool;
 
 pub struct SqliteExtensionRecords(SqlitePool);

@@ -309,7 +309,7 @@ on_message (快速识别 ACK，Type::Ack = 1)
   ↓
 直接返回 None (不进入应用层)
   ↓
-send_frame_and_wait (flare-core 内部处理)
+send_frame_and_wait (flare-im-transport 内部处理)
   ├─→ 1. 匹配等待的响应 (通过 message_id，O(1) 查找)
   ├─→ 2. 解析 SendEnvelopeAck (提取 status、error_code)
   ├─→ 3. 唤醒等待的 Future (通过 oneshot channel)
@@ -840,7 +840,7 @@ application/handlers/
 ### 13.1 网络层到协议层
 
 ```
-Frame (flare-core 接收)
+Frame (flare-im-transport 接收)
   │
   ├─→ ACK? (Type::Ack = 1)
   │   └─→ 直接返回 None (send_frame_and_wait 处理)

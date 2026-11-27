@@ -17,11 +17,11 @@
 use std::env;
 use std::time::Duration;
 
-use flare_im_core_sdk::SdkEvent;
-use flare_im_core_sdk::client::IMClient;
-use flare_im_core_sdk::client::lifecycle::SdkConfigOverlay;
-use flare_im_core_sdk::model::StartupHomeSyncRequest;
-use flare_im_core_sdk::prelude::MessageEvent;
+use flare_im_core_engine::SdkEvent;
+use flare_im_core_engine::client::IMClient;
+use flare_im_core_engine::client::lifecycle::SdkConfigOverlay;
+use flare_im_core_engine::model::StartupHomeSyncRequest;
+use flare_im_core_engine::prelude::MessageEvent;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 fn env_var(key: &str) -> Option<String> {
@@ -52,7 +52,7 @@ async fn login(ws_url: &str, user_id: &str, token: &str) -> (Session, UnboundedR
             Some(SdkConfigOverlay {
                 data_url: Some(format!("file://{}", root.display())),
                 // 联调：开发模式接入，端点就是给定的网关。
-                endpoints: Some(flare_im_core_sdk::client::CoreEndpoints {
+                endpoints: Some(flare_im_core_engine::client::CoreEndpoints {
                     base_url: "http://127.0.0.1:9".into(),
                     websocket_url: ws_url.to_string(),
                     quic_url: None,
@@ -70,7 +70,7 @@ async fn login(ws_url: &str, user_id: &str, token: &str) -> (Session, UnboundedR
         .login(
             user_id,
             Some(token),
-            flare_im_core_sdk_sqlite_im::sqlite(),
+            flare_im_core_engine_storage_sqlite_im::sqlite(),
             move |bus, _| {
                 let mut raw = bus.subscribe_shared_raw();
                 tokio::spawn(async move {
@@ -117,7 +117,7 @@ where
     }
 }
 
-fn text_of(message: &flare_im_core_sdk::model::IMMessage) -> String {
+fn text_of(message: &flare_im_core_engine::model::IMMessage) -> String {
     format!("{message:?}")
 }
 

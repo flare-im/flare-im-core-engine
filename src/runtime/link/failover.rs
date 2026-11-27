@@ -5,8 +5,8 @@
 
 use std::time::Duration;
 
-use flare_core::client::link::{DisconnectReason, ServerRejection};
-use flare_core::common::error::ErrorCode;
+use flare_im_transport::client::link::{DisconnectReason, ServerRejection};
+use flare_im_transport::common::error::ErrorCode;
 
 use super::status::{ActionRequiredReason, LinkPhase};
 
@@ -219,7 +219,7 @@ pub const DEFAULT_OVERLOAD_WAIT_MS: u64 = 2_000;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_core::client::link::ServerClose;
+    use flare_im_transport::client::link::ServerClose;
 
     fn rejection(code: ErrorCode, reason: &str) -> ServerRejection {
         ServerRejection {

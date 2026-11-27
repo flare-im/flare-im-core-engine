@@ -6,10 +6,10 @@
 
 use crate::dispatch_support::*;
 use crate::{BindingResponse, binding_operation_not_supported};
-use flare_im_core_sdk::Result;
-use flare_im_core_sdk::client::IMClient;
-use flare_im_core_sdk::client::api::CapabilityApi;
-use flare_im_core_sdk::serde_json::{self, Value};
+use flare_im_core_engine::Result;
+use flare_im_core_engine::client::IMClient;
+use flare_im_core_engine::client::api::CapabilityApi;
+use flare_im_core_engine::serde_json::{self, Value};
 use std::sync::Arc;
 
 pub const CAPABILITY_DISPATCH_OPERATIONS: &[&str] = &[

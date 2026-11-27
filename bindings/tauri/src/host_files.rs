@@ -187,7 +187,7 @@ impl GeneratedFiles {
 struct AppGeneratedFiles(Arc<GeneratedFiles>);
 
 fn host_error(operation: &str, reason: impl ToString) -> crate::commands::CommandError {
-    flare_im_core_sdk_bindings_runtime::BindingBoundaryError::new(
+    flare_im_core_engine_bindings_runtime::BindingBoundaryError::new(
         "hostFailed",
         operation,
         reason.to_string(),

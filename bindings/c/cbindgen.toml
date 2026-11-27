@@ -82,7 +82,7 @@ include = [
 ]
 [parse]
 parse_deps = false
-include = ["flare-im-core-sdk-ffi"]
+include = ["flare-im-core-engine-ffi"]
 
 [enum]
 prefix_with_name = true

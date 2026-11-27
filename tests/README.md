@@ -7,7 +7,7 @@
 ## 本地确定性测试
 
 ```bash
-rtk cargo test -p flare-im-core-sdk
+rtk cargo test -p flare-im-core-engine
 rtk cargo test --workspace
 ```
 
@@ -25,12 +25,12 @@ rtk cargo test --workspace
 ## Binding 和目标平台验证
 
 ```bash
-rtk cargo check -p flare-im-core-sdk --target wasm32-unknown-unknown
-rtk cargo check -p flare-im-core-sdk-wasm --target wasm32-unknown-unknown
-rtk cargo check -p flare-im-core-sdk-tauri
-rtk cargo check -p flare-im-core-sdk-ffi --all-targets
+rtk cargo check -p flare-im-core-engine --target wasm32-unknown-unknown
+rtk cargo check -p flare-im-core-engine-wasm --target wasm32-unknown-unknown
+rtk cargo check -p flare-im-core-engine-tauri
+rtk cargo check -p flare-im-core-engine-ffi --all-targets
 rtk cargo check --manifest-path bindings/uniffi/Cargo.toml
-rtk cargo test -p flare-im-core-sdk-bindings-runtime
+rtk cargo test -p flare-im-core-engine-bindings-runtime
 rtk cargo test --manifest-path bindings/uniffi/Cargo.toml
 rtk bash scripts/verify.sh
 ```

@@ -1,8 +1,8 @@
 use async_trait::async_trait;
 use sqlx::SqlitePool;
 
-use flare_im_core_sdk::storage::{SyncCursorReader, SyncCursorVo, SyncCursorWriter};
-use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
+use flare_im_core_engine::storage::{SyncCursorReader, SyncCursorVo, SyncCursorWriter};
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 
 pub struct SqliteSyncCursorRepo {
     pool: SqlitePool,
@@ -182,7 +182,7 @@ impl SyncCursorWriter for SqliteSyncCursorRepo {
 #[cfg(test)]
 mod tests {
     use super::SqliteSyncCursorRepo;
-    use flare_im_core_sdk::storage::{SyncCursorReader, SyncCursorVo, SyncCursorWriter};
+    use flare_im_core_engine::storage::{SyncCursorReader, SyncCursorVo, SyncCursorWriter};
     use sqlx::SqlitePool;
 
     async fn repo() -> SqliteSyncCursorRepo {

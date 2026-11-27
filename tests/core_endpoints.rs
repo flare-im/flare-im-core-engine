@@ -6,8 +6,8 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use flare_im_core_sdk::client::SdkAuthConfig;
-use flare_im_core_sdk::prelude::*;
+use flare_im_core_engine::client::SdkAuthConfig;
+use flare_im_core_engine::prelude::*;
 
 use link_lab::*;
 

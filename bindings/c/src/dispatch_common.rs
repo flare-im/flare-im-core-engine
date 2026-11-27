@@ -11,10 +11,11 @@ use crate::helpers::{c_str_to_string, to_json_string};
 use crate::registry::SdkInstance;
 use crate::registry::require_instance;
 use crate::types::{FlareHandle, FlareResultCallback};
-use flare_im_core_sdk_bindings_runtime::{BindingResponse, InvokeSession, invoke_api_id_json};
+use flare_im_core_engine_bindings_runtime::{BindingResponse, InvokeSession, invoke_api_id_json};
 use std::sync::Arc;
 
-type DispatchFut = Pin<Box<dyn Future<Output = flare_im_core_sdk::Result<BindingResponse>> + Send>>;
+type DispatchFut =
+    Pin<Box<dyn Future<Output = flare_im_core_engine::Result<BindingResponse>> + Send>>;
 
 fn validate_json_str(json: &str) -> Result<(), i32> {
     serde_json::from_str::<Box<serde_json::value::RawValue>>(json)
@@ -31,39 +32,42 @@ pub(crate) fn binding_response_to_json(response: BindingResponse) -> Result<Stri
 }
 
 impl InvokeSession for SdkInstance {
-    fn client(&self) -> flare_im_core_sdk::client::IMClient {
+    fn client(&self) -> flare_im_core_engine::client::IMClient {
         self.client.clone()
     }
 
     async fn message_api(
         &self,
-    ) -> flare_im_core_sdk::Result<flare_im_core_sdk::client::api::MessageApi> {
+    ) -> flare_im_core_engine::Result<flare_im_core_engine::client::api::MessageApi> {
         self.message_api().await
     }
 
     async fn message_build_api(
         &self,
-    ) -> flare_im_core_sdk::Result<std::sync::Arc<flare_im_core_sdk::client::api::MessageBuildApi>>
-    {
+    ) -> flare_im_core_engine::Result<
+        std::sync::Arc<flare_im_core_engine::client::api::MessageBuildApi>,
+    > {
         self.message_build_api().await
     }
 
     async fn conversation_api(
         &self,
-    ) -> flare_im_core_sdk::Result<flare_im_core_sdk::client::api::ConversationApi> {
+    ) -> flare_im_core_engine::Result<flare_im_core_engine::client::api::ConversationApi> {
         self.conversation_api().await
     }
 
     async fn media_api(
         &self,
-    ) -> flare_im_core_sdk::Result<std::sync::Arc<flare_im_core_sdk::client::api::MediaApi>> {
+    ) -> flare_im_core_engine::Result<std::sync::Arc<flare_im_core_engine::client::api::MediaApi>>
+    {
         self.media_api().await
     }
 
     async fn capability_api(
         &self,
-    ) -> flare_im_core_sdk::Result<std::sync::Arc<flare_im_core_sdk::client::api::CapabilityApi>>
-    {
+    ) -> flare_im_core_engine::Result<
+        std::sync::Arc<flare_im_core_engine::client::api::CapabilityApi>,
+    > {
         self.capability_api().await
     }
 
@@ -71,7 +75,7 @@ impl InvokeSession for SdkInstance {
         self.im_session.clear().await;
     }
 
-    fn extensions(&self) -> flare_im_core_sdk_bindings_runtime::ExtensionSlots {
+    fn extensions(&self) -> flare_im_core_engine_bindings_runtime::ExtensionSlots {
         self.extensions.clone()
     }
 }
@@ -98,7 +102,7 @@ pub(crate) fn json_dispatch_entry(
             }
         };
         let scan_limit =
-            flare_im_core_sdk_bindings_runtime::dispatch_support::plugin_file_upload_json_limit(
+            flare_im_core_engine_bindings_runtime::dispatch_support::plugin_file_upload_json_limit(
                 &operation,
             )
             .unwrap_or(abi::MAX_CSTRING_BYTES);
@@ -158,7 +162,7 @@ pub(crate) fn message_build_dispatch_entry(
             ctx,
             async move {
                 let api = instance.message_build_api().await?;
-                flare_im_core_sdk_bindings_runtime::message_build::dispatch_message_build_json(
+                flare_im_core_engine_bindings_runtime::message_build::dispatch_message_build_json(
                     &api,
                     &request_json,
                 )
@@ -231,7 +235,7 @@ pub(crate) fn invoke_entry(
             }
         };
         let scan_limit =
-            flare_im_core_sdk_bindings_runtime::dispatch_support::plugin_file_upload_json_limit(
+            flare_im_core_engine_bindings_runtime::dispatch_support::plugin_file_upload_json_limit(
                 &api_id,
             )
             .unwrap_or(abi::MAX_CSTRING_BYTES);

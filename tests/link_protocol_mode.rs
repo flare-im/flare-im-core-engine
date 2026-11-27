@@ -5,7 +5,7 @@ mod link_lab;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use flare_im_core_sdk::prelude::*;
+use flare_im_core_engine::prelude::*;
 use link_lab::{
     AccessPoint, Ledger, Observed, ServerOptions, connect, data_root, development_endpoints,
     lab_client, send_text, wait_until,

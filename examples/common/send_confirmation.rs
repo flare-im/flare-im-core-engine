@@ -1,6 +1,6 @@
 //! Example assertions: queue admission is not a persisted server ACK.
-use flare_im_core_sdk::model::message::{SendAck, SendAckDurability, send_ack};
-use flare_im_core_sdk::prelude::*;
+use flare_im_core_engine::model::message::{SendAck, SendAckDurability, send_ack};
+use flare_im_core_engine::prelude::*;
 use std::{
     io,
     sync::{Arc, Mutex},

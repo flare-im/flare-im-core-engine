@@ -4,12 +4,12 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use flare_core::client::link::{
+use flare_im_transport::client::link::{
     AttemptFailure, AttemptReport, CloseKind, ConnectAckInfo, ConnectFailure, ConnectReport,
     DisconnectReason, ServerClose, ServerRejection,
 };
-use flare_core::common::config_types::TransportProtocol;
-use flare_core::common::error::ErrorCode;
+use flare_im_transport::common::config_types::TransportProtocol;
+use flare_im_transport::common::error::ErrorCode;
 
 use super::*;
 use crate::events::{EventBus, SdkEventKind};

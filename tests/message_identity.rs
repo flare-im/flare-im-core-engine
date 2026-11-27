@@ -1,4 +1,4 @@
-use flare_im_core_sdk as sdk;
+use flare_im_core_engine as sdk;
 use sdk::model::IMMessage;
 use sdk::prelude::*;
 use sdk::storage::StoreProvider;
@@ -21,7 +21,7 @@ async fn backends(case: &str) -> Vec<(&'static str, StoreProvider, Option<std::p
             "message-identity-{case}-sqlite-{}",
             std::process::id()
         ));
-        let runtime = flare_im_core_sdk_sqlite_im::SqliteRuntimeAssembler::default()
+        let runtime = flare_im_core_engine_storage_sqlite_im::SqliteRuntimeAssembler::default()
             .assemble(RuntimeConfig {
                 platform: PlatformKind::Native,
                 sdk: SdkConfig::default(),

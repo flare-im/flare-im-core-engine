@@ -1,5 +1,5 @@
 use super::*;
-use flare_im_core_sdk::storage::MAX_TERMINAL_ERROR_CODES;
+use flare_im_core_engine::storage::MAX_TERMINAL_ERROR_CODES;
 use serde_json::json;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 

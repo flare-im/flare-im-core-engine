@@ -3,10 +3,10 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use flare_im_core_sdk::model::Conversation;
-use flare_im_core_sdk::model::IMMessage;
-use flare_im_core_sdk::storage::{PendingSendVo, StoredMessage, StoredPendingSend};
-use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
+use flare_im_core_engine::model::Conversation;
+use flare_im_core_engine::model::IMMessage;
+use flare_im_core_engine::storage::{PendingSendVo, StoredMessage, StoredPendingSend};
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 use js_sys::Function;
 use serde::{Deserialize, Serialize};
 use serde_wasm_bindgen::Serializer;
@@ -246,7 +246,7 @@ pub async fn load_snapshot(user_id: &str) -> Result<SnapshotPayload> {
     if raw.trim().is_empty() {
         return Ok(SnapshotPayload::default());
     }
-    flare_im_core_sdk::json::from_str(&raw)
+    flare_im_core_engine::json::from_str(&raw)
         .map_err(|e| CoreSdkError::system(format!("decode storage snapshot failed: {e}")))
 }
 
@@ -257,7 +257,7 @@ pub(crate) async fn read_messages(user_id: &str, query: MessageRead) -> Result<V
     };
     let payload = to_host_value(&ReadMessagesArgs { user_id, query }, "read messages")?;
     let raw = call_host_string(read, &payload).await?;
-    let rows: Vec<StoredMessage> = flare_im_core_sdk::json::from_str(&raw)
+    let rows: Vec<StoredMessage> = flare_im_core_engine::json::from_str(&raw)
         .map_err(|e| CoreSdkError::system(format!("decode stored message rows failed: {e}")))?;
     rows.into_iter().map(TryInto::try_into).collect()
 }
@@ -296,7 +296,9 @@ pub(crate) async fn commit_outgoing(
     let host = STORAGE_HOST
         .with(|slot| slot.borrow().clone())
         .ok_or_else(|| {
-            flare_im_core_sdk::CoreSdkError::system("storage host removed during outgoing commit")
+            flare_im_core_engine::CoreSdkError::system(
+                "storage host removed during outgoing commit",
+            )
         })?;
     let payload = to_host_value(
         &OutgoingArgs {
@@ -325,7 +327,7 @@ pub(crate) async fn persist_messages(
             .filter(|m| {
                 m.retention_state
                     .as_ref()
-                    .is_some_and(flare_im_core_sdk::storage::retention_hides_content)
+                    .is_some_and(flare_im_core_engine::storage::retention_hides_content)
             })
             .map(|m| {
                 (

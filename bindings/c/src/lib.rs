@@ -19,7 +19,7 @@ mod token_refresh;
 pub mod types;
 
 /// The extension pack surface: link this crate, register a dispatcher, hand out a Core handle.
-pub use flare_im_core_sdk_bindings_runtime::{
+pub use flare_im_core_engine_bindings_runtime::{
     ExtensionCall, ExtensionDispatcher, ExtensionSlots, register_extension_dispatcher,
     unregister_extension_dispatcher,
 };

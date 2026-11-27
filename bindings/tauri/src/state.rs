@@ -5,13 +5,13 @@
 
 use std::sync::{Arc, Mutex};
 
-use flare_im_core_sdk::Result;
-use flare_im_core_sdk::client::api::{
+use flare_im_core_engine::Result;
+use flare_im_core_engine::client::api::{
     CapabilityApi, ConversationApi, MediaApi, MessageApi, MessageBuildApi, PresenceApi,
 };
-use flare_im_core_sdk::client::{ConnectedApis, HostTokenBroker, IMClient, SdkConfigOverlay};
-use flare_im_core_sdk::prelude::StoreProvider;
-use flare_im_core_sdk_bindings_runtime::{
+use flare_im_core_engine::client::{ConnectedApis, HostTokenBroker, IMClient, SdkConfigOverlay};
+use flare_im_core_engine::prelude::StoreProvider;
+use flare_im_core_engine_bindings_runtime::{
     ExtensionDispatcher, ExtensionSlots, InvokeSession, SessionSlot, SessionTaskSlot,
 };
 
@@ -44,14 +44,16 @@ impl SdkState {
     }
 
     /// Routes `sdk_invoke_json` calls under `namespace` to `dispatcher`
-    /// ([`flare_im_core_sdk_bindings_runtime::register_extension_dispatcher`]), so the frontend
+    /// ([`flare_im_core_engine_bindings_runtime::register_extension_dispatcher`]), so the frontend
     /// keeps one command for Core and extension operations.
     pub fn with_extension_dispatcher(
         self,
         namespace: &str,
         dispatcher: Arc<dyn ExtensionDispatcher>,
     ) -> Result<Self> {
-        flare_im_core_sdk_bindings_runtime::register_extension_dispatcher(namespace, dispatcher)?;
+        flare_im_core_engine_bindings_runtime::register_extension_dispatcher(
+            namespace, dispatcher,
+        )?;
         Ok(self)
     }
 
@@ -182,8 +184,8 @@ impl Default for SdkState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_sdk::serde_json::{Value, json};
-    use flare_im_core_sdk_bindings_runtime::{ExtensionCall, invoke_api_id_json};
+    use flare_im_core_engine::serde_json::{Value, json};
+    use flare_im_core_engine_bindings_runtime::{ExtensionCall, invoke_api_id_json};
 
     struct Pack;
 
@@ -216,6 +218,6 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(status.payload["phase"], "idle");
-        flare_im_core_sdk_bindings_runtime::unregister_extension_dispatcher("tauri-test");
+        flare_im_core_engine_bindings_runtime::unregister_extension_dispatcher("tauri-test");
     }
 }

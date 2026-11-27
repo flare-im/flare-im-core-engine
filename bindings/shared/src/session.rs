@@ -6,11 +6,11 @@
 
 use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-use flare_im_core_sdk::Result;
-use flare_im_core_sdk::client::api::{
+use flare_im_core_engine::Result;
+use flare_im_core_engine::client::api::{
     CapabilityApi, ConversationApi, MediaApi, MessageApi, MessageBuildApi, PresenceApi, ViewApi,
 };
-use flare_im_core_sdk::client::{ConnectedApis, IMClient};
+use flare_im_core_engine::client::{ConnectedApis, IMClient};
 
 #[derive(Clone)]
 struct SessionCache {
@@ -21,14 +21,14 @@ struct SessionCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_sdk::client::{LoginDbKind, SdkConfigOverlay};
-    use flare_im_core_sdk::prelude::in_memory_im_provider;
+    use flare_im_core_engine::client::{LoginDbKind, SdkConfigOverlay};
+    use flare_im_core_engine::prelude::in_memory_im_provider;
 
     #[tokio::test]
     async fn all_search_dispatch_routes_preserve_query_filters() {
-        use flare_im_core_sdk::model::{IMMessage, MessageType};
-        use flare_im_core_sdk::prelude::in_memory_im_provider;
-        use flare_im_core_sdk::serde_json::{self, json};
+        use flare_im_core_engine::model::{IMMessage, MessageType};
+        use flare_im_core_engine::prelude::in_memory_im_provider;
+        use flare_im_core_engine::serde_json::{self, json};
         let client = IMClient::new();
         client
             .init(
@@ -181,8 +181,8 @@ impl SessionSlot {
         let apis = client.connected_apis().await?;
         let generation = apis.session_generation();
         if generation != client.session_generation_snapshot() {
-            return Err(flare_im_core_sdk::CoreSdkError::localized(
-                flare_im_core_sdk::ErrorCode::NotConnected,
+            return Err(flare_im_core_engine::CoreSdkError::localized(
+                flare_im_core_engine::ErrorCode::NotConnected,
                 "Session changed during API acquisition",
             ));
         }

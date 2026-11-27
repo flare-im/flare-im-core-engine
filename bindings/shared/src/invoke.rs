@@ -2,14 +2,14 @@
 
 use std::borrow::Cow;
 
-use flare_im_core_sdk::serde_json::{self, Value};
+use flare_im_core_engine::serde_json::{self, Value};
 
 use crate::generated::dispatch::{capability, conversation, media, message, message_build};
 use crate::operation::normalize_operation;
 use crate::{BindingResponse, binding_operation_not_supported};
-use flare_im_core_sdk::Result;
-use flare_im_core_sdk::client::IMClient;
-use flare_im_core_sdk::client::api::{
+use flare_im_core_engine::Result;
+use flare_im_core_engine::client::IMClient;
+use flare_im_core_engine::client::api::{
     CapabilityApi, ConversationApi, MediaApi, MessageApi, MessageBuildApi,
 };
 use std::future::Future;
@@ -321,50 +321,50 @@ async fn dispatch_normalized_json(
 }
 
 async fn dispatch_view(
-    api: &Arc<flare_im_core_sdk::client::api::ViewApi>,
+    api: &Arc<flare_im_core_engine::client::api::ViewApi>,
     operation: &str,
     request: Value,
 ) -> Result<BindingResponse> {
     match operation {
         "timeline.open" => {
             let request = crate::dispatch_support::from_value::<
-                flare_im_core_sdk::model::OpenTimelineViewRequest,
+                flare_im_core_engine::model::OpenTimelineViewRequest,
             >(request, "open timeline view request")?;
             crate::dispatch_support::json(api.open_timeline(request).await?)
         }
         "timeline.load_older" => {
             let request = crate::dispatch_support::from_value::<
-                flare_im_core_sdk::model::LoadOlderTimelineViewRequest,
+                flare_im_core_engine::model::LoadOlderTimelineViewRequest,
             >(request, "load older timeline view request")?;
             crate::dispatch_support::json(api.load_older_timeline(request).await?)
         }
         "timeline.load_newer" => {
             let request = crate::dispatch_support::from_value::<
-                flare_im_core_sdk::model::LoadNewerTimelineViewRequest,
+                flare_im_core_engine::model::LoadNewerTimelineViewRequest,
             >(request, "load newer timeline view request")?;
             crate::dispatch_support::json(api.load_newer_timeline(request).await?)
         }
         "timeline.jump_to_latest" => {
             let request = crate::dispatch_support::from_value::<
-                flare_im_core_sdk::model::TimelineViewRequest,
+                flare_im_core_engine::model::TimelineViewRequest,
             >(request, "jump to latest timeline view request")?;
             crate::dispatch_support::json(api.jump_to_latest_timeline(request).await?)
         }
         "timeline.snapshot" => {
             let request = crate::dispatch_support::from_value::<
-                flare_im_core_sdk::model::TimelineViewRequest,
+                flare_im_core_engine::model::TimelineViewRequest,
             >(request, "timeline view snapshot request")?;
             crate::dispatch_support::json(api.timeline_snapshot(request).await?)
         }
         "conversation_list.open" => {
             let request = crate::dispatch_support::from_value::<
-                flare_im_core_sdk::model::OpenConversationListViewRequest,
+                flare_im_core_engine::model::OpenConversationListViewRequest,
             >(request, "open conversation list view request")?;
             crate::dispatch_support::json(api.open_conversation_list(request).await?)
         }
         "timeline.close" | "conversation_list.close" | "close" => {
             let request = crate::dispatch_support::from_value::<
-                flare_im_core_sdk::model::CloseViewRequest,
+                flare_im_core_engine::model::CloseViewRequest,
             >(request, "close view request")?;
             crate::dispatch_support::json(api.close(request).await?)
         }
@@ -383,8 +383,8 @@ pub fn binding_response_to_value(response: BindingResponse) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_sdk::client::IMClient;
-    use flare_im_core_sdk::client::api::{
+    use flare_im_core_engine::client::IMClient;
+    use flare_im_core_engine::client::api::{
         CapabilityApi, ConversationApi, MediaApi, MessageApi, MessageBuildApi,
     };
     use std::sync::Arc;
@@ -446,8 +446,8 @@ mod tests {
                     }))
                 }
                 "invoke-test.item.nothing" => Ok(serde_json::Value::Null),
-                _ => Err(flare_im_core_sdk::CoreSdkError::localized(
-                    flare_im_core_sdk::ErrorCode::PermissionDenied,
+                _ => Err(flare_im_core_engine::CoreSdkError::localized(
+                    flare_im_core_engine::ErrorCode::PermissionDenied,
                     "denied by the extension",
                 )),
             }

@@ -384,7 +384,7 @@ struct CrateReference {
 }
 
 fn collect_core_sdk_references(source: &str) -> Vec<CoreSdkReference> {
-    const PREFIX: &str = "flare_im_core_sdk::";
+    const PREFIX: &str = "flare_im_core_engine::";
 
     let mut refs = Vec::new();
     let mut search_from = 0;
@@ -614,7 +614,7 @@ fn business_production_code_uses_spi_for_core_extension_boundaries() {
         .into_iter()
         .map(|violation| {
             format!(
-                "{}:{} uses flare_im_core_sdk::{} outside the extension facade: {}",
+                "{}:{} uses flare_im_core_engine::{} outside the extension facade: {}",
                 violation.file.display(),
                 violation.line,
                 violation.root,
@@ -625,7 +625,7 @@ fn business_production_code_uses_spi_for_core_extension_boundaries() {
 
     assert!(
         violations.is_empty(),
-        "business production code may only use flare_im_core_sdk::{{spi, model, prelude}}:\n{}",
+        "business production code may only use flare_im_core_engine::{{spi, model, prelude}}:\n{}",
         violations.join("\n")
     );
 }
@@ -723,24 +723,24 @@ fn facade_check_excludes_cfg_test_outline_modules_as_whole_files() {
             ),
             (
                 "names/cases.rs",
-                "use flare_im_core_sdk::model::Elem;\nuse flare_im_core_sdk::Result;\n",
+                "use flare_im_core_engine::model::Elem;\nuse flare_im_core_engine::Result;\n",
             ),
             (
                 "names_tests.rs",
-                "use flare_im_core_sdk::event::EventBus;\n",
+                "use flare_im_core_engine::event::EventBus;\n",
             ),
             ("store/mod.rs", "#[cfg(test)]\nmod golden_tests;\n"),
             (
                 "store/golden_tests.rs",
-                "use flare_im_core_sdk::content::ContentBuilder;\n",
+                "use flare_im_core_engine::content::ContentBuilder;\n",
             ),
             (
                 "test_support/mod.rs",
-                "mod fixtures;\nuse flare_im_core_sdk::Result;\n",
+                "mod fixtures;\nuse flare_im_core_engine::Result;\n",
             ),
             (
                 "test_support/fixtures.rs",
-                "use flare_im_core_sdk::client::ImClient;\n",
+                "use flare_im_core_engine::client::ImClient;\n",
             ),
         ],
     );
@@ -759,17 +759,17 @@ fn facade_check_still_checks_outline_modules_without_cfg_test() {
             ),
             (
                 "geo/mod.rs",
-                "#[cfg(test)]\nmod golden_tests;\nmod location;\n\npub async fn wait() {\n    flare_im_core_sdk::delay(LIMIT).await;\n}\n",
+                "#[cfg(test)]\nmod golden_tests;\nmod location;\n\npub async fn wait() {\n    flare_im_core_engine::delay(LIMIT).await;\n}\n",
             ),
             (
                 "geo/golden_tests.rs",
-                "use flare_im_core_sdk::content::ContentBuilder;\n",
+                "use flare_im_core_engine::content::ContentBuilder;\n",
             ),
             (
                 "geo/location.rs",
-                "use flare_im_core_sdk::event::EventBus;\nuse flare_im_core_sdk::spi::delay;\n",
+                "use flare_im_core_engine::event::EventBus;\nuse flare_im_core_engine::spi::delay;\n",
             ),
-            ("extra.rs", "use flare_im_core_sdk::client::ImClient;\n"),
+            ("extra.rs", "use flare_im_core_engine::client::ImClient;\n"),
         ],
     );
 
@@ -785,7 +785,7 @@ fn facade_check_still_checks_outline_modules_without_cfg_test() {
 
 #[test]
 fn facade_check_still_strips_inline_cfg_test_modules() {
-    let source = "pub fn wait() {}\n\n#[cfg(test)]\nmod tests {\n    use flare_im_core_sdk::event::EventBus;\n\n    fn helper() {\n        let _ = 1;\n    }\n}\n\npub fn after() {}\n";
+    let source = "pub fn wait() {}\n\n#[cfg(test)]\nmod tests {\n    use flare_im_core_engine::event::EventBus;\n\n    fn helper() {\n        let _ = 1;\n    }\n}\n\npub fn after() {}\n";
     assert_eq!(
         strip_cfg_test_modules(source),
         "pub fn wait() {}\n\n\npub fn after() {}\n"
@@ -795,7 +795,7 @@ fn facade_check_still_strips_inline_cfg_test_modules() {
         "cfg-test-inline",
         &[(
             "lib.rs",
-            "use flare_im_core_sdk::spi::delay;\n\n#[cfg(test)]\nmod tests {\n    use flare_im_core_sdk::event::EventBus;\n}\n\npub fn connect() {\n    let _ = flare_im_core_sdk::client::ImClient::new();\n}\n",
+            "use flare_im_core_engine::spi::delay;\n\n#[cfg(test)]\nmod tests {\n    use flare_im_core_engine::event::EventBus;\n}\n\npub fn connect() {\n    let _ = flare_im_core_engine::client::ImClient::new();\n}\n",
         )],
     );
 
@@ -1215,9 +1215,9 @@ fn engine_normal_dependency_closure_is_database_independent() {
         "sqlx",
         "sqlx-sqlite",
         "libsqlite3-sys",
-        "flare-im-core-sdk-storage-sqlite",
-        "flare-im-core-sdk-sqlite-im",
-        "flare-im-core-sdk-storage-indexeddb",
+        "flare-im-core-engine-storage-sqlite",
+        "flare-im-core-engine-storage-sqlite-im",
+        "flare-im-core-engine-storage-indexeddb",
     ] {
         assert!(!packages.contains(concrete), "Engine depends on {concrete}");
     }

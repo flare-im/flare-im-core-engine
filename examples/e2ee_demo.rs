@@ -20,8 +20,8 @@
 
 use std::sync::Arc;
 
-use flare_im_core_sdk::model::conversation::ConversationType;
-use flare_im_core_sdk::prelude::*;
+use flare_im_core_engine::model::conversation::ConversationType;
+use flare_im_core_engine::prelude::*;
 
 #[path = "common/dev_token.rs"]
 mod dev_token;

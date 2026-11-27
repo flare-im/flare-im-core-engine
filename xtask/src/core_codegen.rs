@@ -4,10 +4,10 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
-use flare_im_core_sdk::client::SdkConfigOverlay;
-use flare_im_core_sdk::model::conversation::ConversationType as SdkConversationType;
-use flare_im_core_sdk::model::message::{MessageLocalState, ReactionEntry};
-use flare_im_core_sdk::model::{
+use flare_im_core_engine::client::SdkConfigOverlay;
+use flare_im_core_engine::model::conversation::ConversationType as SdkConversationType;
+use flare_im_core_engine::model::message::{MessageLocalState, ReactionEntry};
+use flare_im_core_engine::model::{
     BootstrapHomeTimelineRequest, Conversation, ConversationListQuery, ConversationParticipant,
     ConversationTimelineSnapshot, ConversationVersion, Elem, HomeTimelineSnapshot, IMMessage,
     MediaAccessUrl, MediaResolvedAccess, MessagePreviewElem, MessageSearchKind, MessageSearchQuery,
@@ -15,9 +15,9 @@ use flare_im_core_sdk::model::{
     SyncConversationSummariesRequest, SyncConversationSummariesResponse, TimelineSyncState,
     UploadedMedia,
 };
-use flare_im_core_sdk::schemars::schema_for;
-use flare_im_core_sdk::serde::Deserialize;
-use flare_im_core_sdk::serde_json::{self, Value};
+use flare_im_core_engine::schemars::schema_for;
+use flare_im_core_engine::serde::Deserialize;
+use flare_im_core_engine::serde_json::{self, Value};
 use flare_proto::common::ConversationType as ProtoConversationType;
 
 pub(crate) fn run(command: &str) -> Result<()> {
@@ -298,12 +298,12 @@ impl ClientConfigContract {
                 "/// Example init JSON for Web hosts (same shape as C/Tauri `sdkConfig`).\n",
                 "#[wasm_bindgen(js_name = flareClientInitExampleJson)]\n",
                 "pub fn flare_client_init_example_json() -> String {\n",
-                "    flare_im_core_sdk_bindings_runtime::CLIENT_INIT_REQUEST_EXAMPLE_JSON.to_string()\n",
+                "    flare_im_core_engine_bindings_runtime::CLIENT_INIT_REQUEST_EXAMPLE_JSON.to_string()\n",
                 "}\n\n",
                 "/// Full client config contract (access, app, timeouts, TLS).\n",
                 "#[wasm_bindgen(js_name = flareClientConfigContractJson)]\n",
                 "pub fn flare_client_config_contract_json() -> String {\n",
-                "    flare_im_core_sdk_bindings_runtime::CLIENT_CONFIG_CONTRACT_JSON.to_string()\n",
+                "    flare_im_core_engine_bindings_runtime::CLIENT_CONFIG_CONTRACT_JSON.to_string()\n",
                 "}\n",
             ),
         )
@@ -316,10 +316,10 @@ impl ClientConfigContract {
             concat!(
                 "/// Init/config contract JSON for mobile FFI planners.\n",
                 "pub fn client_config_contract_json() -> String {\n",
-                "    flare_im_core_sdk_bindings_runtime::CLIENT_CONFIG_CONTRACT_JSON.to_string()\n",
+                "    flare_im_core_engine_bindings_runtime::CLIENT_CONFIG_CONTRACT_JSON.to_string()\n",
                 "}\n\n",
                 "pub fn client_init_request_example_json() -> String {\n",
-                "    flare_im_core_sdk_bindings_runtime::CLIENT_INIT_REQUEST_EXAMPLE_JSON.to_string()\n",
+                "    flare_im_core_engine_bindings_runtime::CLIENT_INIT_REQUEST_EXAMPLE_JSON.to_string()\n",
                 "}\n",
             ),
         )
@@ -330,7 +330,7 @@ impl ClientConfigContract {
             .context("failed to serialize C SDK config example JSON")?;
         Ok(format!(
             "{header}\n\
-             //! C `flare_sdk_init` accepts UTF-8 JSON matching [flare_im_core_sdk::client::SdkConfigOverlay].\n\
+             //! C `flare_sdk_init` accepts UTF-8 JSON matching [flare_im_core_engine::client::SdkConfigOverlay].\n\
              //! Optional wrapper: `{{ \"environment\": \"...\", \"sdkConfig\": {{ ... }} }}` via `flare_sdk_invoke_json(\"client.init\", ...)`.\n\n\
              /// Example SdkConfigOverlay JSON (self-hosted Core endpoints + app info).\n\
              pub const FLARE_SDK_CONFIG_EXAMPLE_JSON: &str = {example};\n",
@@ -647,8 +647,8 @@ fn render_dispatch_group(group: &DispatchGroup) -> Result<String> {
             .map(str::to_string),
     );
     lines.extend([
-        "use flare_im_core_sdk::serde_json::{self, Value};".to_string(),
-        "use flare_im_core_sdk::Result;".to_string(),
+        "use flare_im_core_engine::serde_json::{self, Value};".to_string(),
+        "use flare_im_core_engine::Result;".to_string(),
         "use crate::dispatch_support::*;".to_string(),
         "use crate::{binding_operation_not_supported, BindingResponse};".to_string(),
         String::new(),
@@ -820,22 +820,22 @@ fn render_dispatch_group_json_fn(group: &DispatchGroup) -> Result<Vec<String>> {
 fn dispatch_group_imports(group_id: &str) -> Vec<&'static str> {
     match group_id {
         "message" => vec![
-            "use flare_im_core_sdk::client::api::MessageApi;",
-            "use flare_im_core_sdk::model::MessageSearchQuery;",
+            "use flare_im_core_engine::client::api::MessageApi;",
+            "use flare_im_core_engine::model::MessageSearchQuery;",
         ],
         "message_build" => vec![
             "use std::sync::Arc;",
-            "use flare_im_core_sdk::client::api::MessageBuildApi;",
+            "use flare_im_core_engine::client::api::MessageBuildApi;",
         ],
         "conversation" => vec![
-            "use flare_im_core_sdk::client::api::ConversationApi;",
-            "use flare_im_core_sdk::model::{BootstrapHomeTimelineRequest, ConversationListQuery, OpenConversationTimelineRequest};",
+            "use flare_im_core_engine::client::api::ConversationApi;",
+            "use flare_im_core_engine::model::{BootstrapHomeTimelineRequest, ConversationListQuery, OpenConversationTimelineRequest};",
         ],
-        "media" => vec!["use flare_im_core_sdk::client::api::MediaApi;"],
+        "media" => vec!["use flare_im_core_engine::client::api::MediaApi;"],
         "capability" => vec![
             "use std::sync::Arc;",
-            "use flare_im_core_sdk::client::api::CapabilityApi;",
-            "use flare_im_core_sdk::client::IMClient;",
+            "use flare_im_core_engine::client::api::CapabilityApi;",
+            "use flare_im_core_engine::client::IMClient;",
         ],
         _ => Vec::new(),
     }
@@ -1593,7 +1593,7 @@ fn render_c_typed_arg_parse(
         "json_message" => Ok((
             format!("{name}: *const c_char"),
             vec![format!(
-                "let message: flare_im_core_sdk::model::IMMessage = match parse_json({name}) {{\n\
+                "let message: flare_im_core_engine::model::IMMessage = match parse_json({name}) {{\n\
                  \x20   Ok(m) => m,\n\
                  \x20   Err(code) => {{\n\
                  \x20       {ctx_setup}\n\
@@ -1825,8 +1825,8 @@ fn render_c_json_dispatch_block(channel: &CDispatchChannel) -> String {
     }
 
     let group = &channel.runtime_group;
-    let check = format!("flare_im_core_sdk_bindings_runtime::{group}::is_{group}_operation");
-    let dispatch = format!("flare_im_core_sdk_bindings_runtime::{group}::dispatch_{group}_json");
+    let check = format!("flare_im_core_engine_bindings_runtime::{group}::is_{group}_operation");
+    let dispatch = format!("flare_im_core_engine_bindings_runtime::{group}::dispatch_{group}_json");
     let api = format!("{group}_api");
     let extra = if group == "capability" {
         ", &inst.client"
@@ -1847,7 +1847,7 @@ fn render_c_json_dispatch_block(channel: &CDispatchChannel) -> String {
          \x20       Box::pin(async move {{\n\
          \x20           let api = inst.{api}().await?;\n\
          \x20           if !{check}(&operation) {{\n\
-         \x20               return Err(flare_im_core_sdk_bindings_runtime::binding_operation_not_supported(&operation));\n\
+         \x20               return Err(flare_im_core_engine_bindings_runtime::binding_operation_not_supported(&operation));\n\
          \x20           }}\n\
          \x20           {dispatch}(&api{extra}, &operation, &params_json).await\n\
          \x20       }})\n\
@@ -1881,10 +1881,10 @@ fn render_c_invoke() -> String {
 fn render_tauri_invoke() -> String {
     format!(
         "{header}\
-         use flare_im_core_sdk::serde_json::Value;\n\
+         use flare_im_core_engine::serde_json::Value;\n\
          use tauri::State;\n\n\
          use crate::state::SdkState;\n\
-         use flare_im_core_sdk_bindings_runtime::{{\n\
+         use flare_im_core_engine_bindings_runtime::{{\n\
          \x20   binding_response_to_value, invoke_api_id_json, sdk_error_value,\n\
          }};\n\n\
          /// Rejects with the structured error (`sdk_error_value`), never its text.\n\
@@ -1907,7 +1907,7 @@ fn render_wasm_bindings() -> String {
     format!(
         "{header}\
          use wasm_bindgen::prelude::*;\n\n\
-         use flare_im_core_sdk_bindings_runtime::BINDING_CONTRACT_VERSION;\n\n\
+         use flare_im_core_engine_bindings_runtime::BINDING_CONTRACT_VERSION;\n\n\
          /// Contract version string for L2/L3 SDK parity checks.\n\
          #[wasm_bindgen(js_name = flareBindingContractVersion)]\n\
          pub fn flare_binding_contract_version() -> String {{\n\
@@ -2110,91 +2110,95 @@ struct SchemaCatalog {
 impl SchemaCatalog {
     fn new() -> Self {
         let artifacts = vec![
-            schema_artifact::<flare_im_core_sdk::client::push_lifecycle::PushTokenInput>(
+            schema_artifact::<flare_im_core_engine::client::push_lifecycle::PushTokenInput>(
                 "push_token_input.schema.json",
                 "PushTokenInput",
             ),
-            schema_artifact::<flare_im_core_sdk::client::push_lifecycle::ClearPushTokenRequest>(
+            schema_artifact::<flare_im_core_engine::client::push_lifecycle::ClearPushTokenRequest>(
                 "clear_push_token_request.schema.json",
                 "ClearPushTokenRequest",
             ),
-            schema_artifact::<flare_im_core_sdk::client::push_lifecycle::SetPushPermissionRequest>(
+            schema_artifact::<flare_im_core_engine::client::push_lifecycle::SetPushPermissionRequest>(
                 "set_push_permission_request.schema.json",
                 "SetPushPermissionRequest",
             ),
-            schema_artifact::<flare_im_core_sdk::client::push_lifecycle::PushLifecycleStatus>(
+            schema_artifact::<flare_im_core_engine::client::push_lifecycle::PushLifecycleStatus>(
                 "push_lifecycle_status.schema.json",
                 "PushLifecycleStatus",
             ),
-            schema_artifact::<flare_im_core_sdk::client::push_inbox::HandleRemoteMessageRequest>(
+            schema_artifact::<flare_im_core_engine::client::push_inbox::HandleRemoteMessageRequest>(
                 "handle_remote_message_request.schema.json",
                 "HandleRemoteMessageRequest",
             ),
-            schema_artifact::<flare_im_core_sdk::client::push_inbox::RemoteMessageOutcome>(
+            schema_artifact::<flare_im_core_engine::client::push_inbox::RemoteMessageOutcome>(
                 "remote_message_outcome.schema.json",
                 "RemoteMessageOutcome",
             ),
-            schema_artifact::<flare_im_core_sdk::model::notification::NotificationPresentation>(
+            schema_artifact::<flare_im_core_engine::model::notification::NotificationPresentation>(
                 "notification_presentation.schema.json",
                 "NotificationPresentation",
             ),
-            schema_artifact::<flare_im_core_sdk::client::push_inbox::ResolveNotificationTapRequest>(
+            schema_artifact::<
+                flare_im_core_engine::client::push_inbox::ResolveNotificationTapRequest,
+            >(
                 "resolve_notification_tap_request.schema.json",
                 "ResolveNotificationTapRequest",
             ),
-            schema_artifact::<flare_im_core_sdk::client::push_inbox::NotificationTapResult>(
+            schema_artifact::<flare_im_core_engine::client::push_inbox::NotificationTapResult>(
                 "notification_tap_result.schema.json",
                 "NotificationTapResult",
             ),
-            schema_artifact::<flare_im_core_sdk::model::notification::NotificationClearEvent>(
+            schema_artifact::<flare_im_core_engine::model::notification::NotificationClearEvent>(
                 "notification_clear_event.schema.json",
                 "NotificationClearEvent",
             ),
-            schema_artifact::<flare_im_core_sdk::model::notification::NotificationBadgeEvent>(
+            schema_artifact::<flare_im_core_engine::model::notification::NotificationBadgeEvent>(
                 "notification_badge_event.schema.json",
                 "NotificationBadgeEvent",
             ),
-            schema_artifact::<flare_im_core_sdk::model::notification::NotificationPreview>(
+            schema_artifact::<flare_im_core_engine::model::notification::NotificationPreview>(
                 "notification_preview.schema.json",
                 "NotificationPreview",
             ),
-            schema_artifact::<flare_im_core_sdk::model::notification::MultiDeviceAlertPolicy>(
+            schema_artifact::<flare_im_core_engine::model::notification::MultiDeviceAlertPolicy>(
                 "multi_device_alert_policy.schema.json",
                 "MultiDeviceAlertPolicy",
             ),
-            schema_artifact::<flare_im_core_sdk::model::notification::QuietHours>(
+            schema_artifact::<flare_im_core_engine::model::notification::QuietHours>(
                 "quiet_hours.schema.json",
                 "QuietHours",
             ),
-            schema_artifact::<flare_im_core_sdk::model::notification::UserNotificationSettings>(
+            schema_artifact::<flare_im_core_engine::model::notification::UserNotificationSettings>(
                 "user_notification_settings.schema.json",
                 "UserNotificationSettings",
             ),
             schema_artifact::<
-                flare_im_core_sdk::model::notification::UpdateUserNotificationSettingsRequest,
+                flare_im_core_engine::model::notification::UpdateUserNotificationSettingsRequest,
             >(
                 "update_user_notification_settings_request.schema.json",
                 "UpdateUserNotificationSettingsRequest",
             ),
-            schema_artifact::<flare_im_core_sdk::model::notification::SetNotificationFocusRequest>(
+            schema_artifact::<flare_im_core_engine::model::notification::SetNotificationFocusRequest>(
                 "set_notification_focus_request.schema.json",
                 "SetNotificationFocusRequest",
             ),
-            schema_artifact::<flare_im_core_sdk::model::notification::SetBackgroundPresenterRequest>(
+            schema_artifact::<
+                flare_im_core_engine::model::notification::SetBackgroundPresenterRequest,
+            >(
                 "set_background_presenter_request.schema.json",
                 "SetBackgroundPresenterRequest",
             ),
             schema_artifact::<
-                flare_im_core_sdk::model::notification::SetNotificationSnapshotDirectoryRequest,
+                flare_im_core_engine::model::notification::SetNotificationSnapshotDirectoryRequest,
             >(
                 "set_notification_snapshot_directory_request.schema.json",
                 "SetNotificationSnapshotDirectoryRequest",
             ),
-            schema_artifact::<flare_im_core_sdk::model::notification::BackgroundRefreshRequest>(
+            schema_artifact::<flare_im_core_engine::model::notification::BackgroundRefreshRequest>(
                 "background_refresh_request.schema.json",
                 "BackgroundRefreshRequest",
             ),
-            schema_artifact::<flare_im_core_sdk::model::notification::BackgroundRefreshResult>(
+            schema_artifact::<flare_im_core_engine::model::notification::BackgroundRefreshResult>(
                 "background_refresh_result.schema.json",
                 "BackgroundRefreshResult",
             ),
@@ -2280,11 +2284,11 @@ impl SchemaCatalog {
                 "sdk_config_overlay.schema.json",
                 "SdkConfigOverlay",
             ),
-            schema_artifact::<flare_im_core_sdk::client::CoreEndpoints>(
+            schema_artifact::<flare_im_core_engine::client::CoreEndpoints>(
                 "core_endpoints.schema.json",
                 "CoreEndpoints",
             ),
-            schema_artifact::<flare_im_core_sdk::client::EndpointUpdate>(
+            schema_artifact::<flare_im_core_engine::client::EndpointUpdate>(
                 "endpoint_update.schema.json",
                 "EndpointUpdate",
             ),
@@ -2946,8 +2950,8 @@ impl Contracts {
         lines.extend(
             [
                 "",
-                "pub fn error_code_to_c(code: flare_im_core_sdk::ErrorCode) -> i32 {",
-                "    use flare_im_core_sdk::ErrorCode;",
+                "pub fn error_code_to_c(code: flare_im_core_engine::ErrorCode) -> i32 {",
+                "    use flare_im_core_engine::ErrorCode;",
                 "    match code {",
             ]
             .into_iter()
@@ -3255,11 +3259,11 @@ impl Contracts {
 
         Ok(format!(
             "{header}\n\
-             use flare_im_core_sdk::serde_json::{{self, Value}};\n\n\
+             use flare_im_core_engine::serde_json::{{self, Value}};\n\n\
              use crate::dispatch_support;\n\
              use crate::{{BindingResponse, InvokeSession}};\n\
-             use flare_im_core_sdk::Result;\n\
-             use flare_im_core_sdk::SdkState;\n\n\
+             use flare_im_core_engine::Result;\n\
+             use flare_im_core_engine::SdkState;\n\n\
              /// Routes handled outside JSON dispatch match tables.\n\
              pub const DIRECT_INVOKE_ROUTES: &[&str] = &[\n\
              \x20   {route_items},\n\
@@ -3280,8 +3284,8 @@ impl Contracts {
              \x20       S::Reconnecting => (\"reconnecting\", 4),\n\
              \x20   }}\n\
              }}\n\n\
-             #[derive(flare_im_core_sdk::serde::Deserialize)]\n\
-             #[serde(crate = \"flare_im_core_sdk::serde\", rename_all = \"camelCase\")]\n\
+             #[derive(flare_im_core_engine::serde::Deserialize)]\n\
+             #[serde(crate = \"flare_im_core_engine::serde\", rename_all = \"camelCase\")]\n\
              struct SyncMessagesDirectRequest {{\n\
              \x20   conversation_id: String,\n\
              \x20   last_seq: u64,\n\
@@ -3312,7 +3316,7 @@ impl Contracts {
              \x20       }}\n\
              \x20       \"sync.conversation_summaries_with_versions\" => {{\n\
              \x20           let client = session.client();\n\
-             \x20           let request = dispatch_support::from_json_str::<flare_im_core_sdk::model::SyncConversationSummariesRequest>(request_json, \"sync conversation summaries request\")?;\n\
+             \x20           let request = dispatch_support::from_json_str::<flare_im_core_engine::model::SyncConversationSummariesRequest>(request_json, \"sync conversation summaries request\")?;\n\
              \x20           let response = client.sync_conversation_summaries_with_versions(request).await?;\n\
              \x20           dispatch_support::json(response)\n\
              \x20       }}\n\
@@ -3475,7 +3479,7 @@ fn generated_events_header() -> String {
 fn render_tauri_event_emit() -> String {
     [
         generated_events_header().as_str(),
-        "use flare_im_core_sdk::event::SdkEvent;\n",
+        "use flare_im_core_engine::event::SdkEvent;\n",
         "use tauri::{AppHandle, Emitter};\n",
         "use crate::convert::sdk_event_to_tauri;\n",
         "/// Forward a core [`SdkEvent`] using the contract event names.\n",

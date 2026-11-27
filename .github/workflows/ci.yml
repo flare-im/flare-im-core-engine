@@ -74,7 +74,7 @@ jobs:
 
       - name: SQLite feature 组合与生成契约
         run: |
-          cargo test --locked -p flare-im-core-sdk-sqlite-im --lib
+          cargo test --locked -p flare-im-core-engine-storage-sqlite-im --lib
           cargo test --locked --lib --features storage-sqlite,e2ee
           cargo test --locked --lib --features lifecycle-sqlite,e2ee
           cargo run --locked -p xtask -- core-codegen-check
@@ -139,7 +139,7 @@ jobs:
   # release profile 里的 `wasm-opt -Oz` 拦不住「优化开着、输入却涨了一倍」。
   #
   # 与耗时门禁的关键区别:体积是确定的,没有 runner 噪声,所以阈值可以设紧
-  # （余量 +10%）,不必像 flare-core 的性能门禁那样留 50~100 倍。
+  # （余量 +10%）,不必像 flare-im-transport 的性能门禁那样留 50~100 倍。
   wasm-size:
     name: WASM 包体预算
     runs-on: ubuntu-latest
@@ -191,7 +191,7 @@ jobs:
   # 已经真的发生过（2026-08-20 全仓核查）：flare-grpc-proto 的中英文 README 都写着
   # 「MIT（见 Cargo.toml）」，而 Cargo.toml 写的是 Apache-2.0，自己打自己的脸；
   # flare-proto 的中文 README 写 MIT、英文写 Apache-2.0，同仓中英文互相矛盾。
-  # flare-core 早前修过同类问题，但当时只修了自己那一个仓，没往外扫。
+  # flare-im-transport 早前修过同类问题，但当时只修了自己那一个仓，没往外扫。
   #
   # 另一条：声明了 license 却没把 LICENSE 正文打进包里，等于发了一个不满足
   # 自己所声明许可证（Apache-2.0 §4(a) 要求随件附带许可证副本）的包。
@@ -235,7 +235,7 @@ jobs:
 
       # README 里的版本号：编译判据对它是瞎的（cargo 的 ^ 语义会把旧 pin 解析到
       # 新版本，新旧都编得过），但那个数字是给人读、给人照抄的。
-      # 已发生过：flare-proto 写 2.0.1（实际 2.1.0）、flare-core 写 1.0.1（实际 1.1.1）。
+      # 已发生过：flare-proto 写 2.0.1（实际 2.1.0）、flare-im-transport 写 1.0.1（实际 1.1.1）。
       #
       # 「一个 pin 都没有」同样判红：已发布的 crate，它的 crates.io 页面上总得写清楚
       # 怎么装。flare-im-core-sdk 与 flare-im-plugin-host 此前就是一行安装说明都没有。
@@ -308,7 +308,7 @@ jobs:
   # sync_messages/event_bus_publish_and_drain_1000 上。
   #
   # 判据刻意不按绝对耗时设紧阈值:共享 runner 上同一段代码能差好几倍
-  # （flare-core 那道门禁实测 CI 比本机慢 2~3.2 倍）。实际判的是齐全性 +
+  # （flare-im-transport 那道门禁实测 CI 比本机慢 2~3.2 倍）。实际判的是齐全性 +
   # 规模比值（复杂度，不是速度）+ 留 50 倍以上余量的天花板，细节见脚本头部。
   perf:
     name: 性能基线
@@ -381,14 +381,14 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y protobuf-compiler
 
       - name: External storage and extension consumer
-        run: cargo test -p flare-core-external-consumer
+        run: cargo test -p flare-im-core-engine-external-consumer
 
       - name: Core normal dependencies
         shell: bash
         run: |
           set -euo pipefail
-          cargo tree --locked -p flare-im-core-sdk --edges normal --prefix none > "$RUNNER_TEMP/core-deps"
-          if grep -E '^(sqlx|rusqlite|flare-im-core-sdk-(sqlite-im|storage-indexeddb)|flare-im-sdk|flare-commercial-client-composition) v' "$RUNNER_TEMP/core-deps"; then
+          cargo tree --locked -p flare-im-core-engine --edges normal --prefix none > "$RUNNER_TEMP/core-deps"
+          if grep -E '^(sqlx|rusqlite|flare-im-core-sdk-(sqlite-im|storage-indexeddb)|flare-im-sdk|flare-im-client-runtime-composition) v' "$RUNNER_TEMP/core-deps"; then
             exit 1
           fi
 

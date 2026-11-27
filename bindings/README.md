@@ -108,16 +108,16 @@ Per-binding checks use native Cargo package selection:
 
 | Directory | Typical commands |
 |-----------|------------------|
-| `bindings/shared` | `cargo check -p flare-im-core-sdk-bindings-runtime` `cargo test -p flare-im-core-sdk-bindings-runtime` |
-| `bindings/wasm` | `cargo check -p flare-im-core-sdk-wasm --target wasm32-unknown-unknown` `cargo test -p flare-im-core-sdk-wasm` |
-| `bindings/c` | `cargo check -p flare-im-core-sdk-ffi` `cargo xtask build host` |
-| `bindings/tauri` | `cargo check -p flare-im-core-sdk-tauri` |
+| `bindings/shared` | `cargo check -p flare-im-core-engine-bindings-runtime` `cargo test -p flare-im-core-engine-bindings-runtime` |
+| `bindings/wasm` | `cargo check -p flare-im-core-engine-wasm --target wasm32-unknown-unknown` `cargo test -p flare-im-core-engine-wasm` |
+| `bindings/c` | `cargo check -p flare-im-core-engine-ffi` `cargo xtask build host` |
+| `bindings/tauri` | `cargo check -p flare-im-core-engine-tauri` |
 | `bindings/uniffi` | Archived and excluded from the workspace. Generated metadata remains for a future explicit redesign; invoke is not implemented. |
 
 Examples:
 
 ```bash
-cargo check -p flare-im-core-sdk-wasm --target wasm32-unknown-unknown
+cargo check -p flare-im-core-engine-wasm --target wasm32-unknown-unknown
 cargo xtask build wasm
 cargo xtask build host
 ```

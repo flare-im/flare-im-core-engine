@@ -15,19 +15,19 @@ pub use provider::build_web_store_provider;
 pub struct IndexedDbAccountStore;
 
 #[async_trait::async_trait]
-impl flare_im_core_sdk::storage::AccountStoreOpener for IndexedDbAccountStore {
+impl flare_im_core_engine::storage::AccountStoreOpener for IndexedDbAccountStore {
     async fn open(
         &self,
         _data_root: &std::path::Path,
         tenant: &str,
         user: &str,
-    ) -> flare_im_core_sdk::Result<flare_im_core_sdk::storage::StoreProvider> {
+    ) -> flare_im_core_engine::Result<flare_im_core_engine::storage::StoreProvider> {
         let (tenant, user) = (tenant.to_owned(), user.to_owned());
         let (tx, rx) = tokio::sync::oneshot::channel();
         wasm_bindgen_futures::spawn_local(async move {
             let _ = tx.send(build_web_store_provider("flare-im-core-sdk", &tenant, &user).await);
         });
         rx.await
-            .map_err(|_| flare_im_core_sdk::CoreSdkError::system("IndexedDB open cancelled"))?
+            .map_err(|_| flare_im_core_engine::CoreSdkError::system("IndexedDB open cancelled"))?
     }
 }

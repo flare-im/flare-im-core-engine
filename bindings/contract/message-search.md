@@ -29,9 +29,9 @@ constraints. The empty fixture store explicitly returns an empty result.
 Regression commands:
 
 ```sh
-cargo test -p flare-im-core-sdk --lib
-cargo test -p flare-im-core-sdk --features storage-sqlite --lib search
-cargo test -p flare-im-core-sdk-bindings-runtime --lib
+cargo test -p flare-im-core-engine --lib
+cargo test -p flare-im-core-engine --features storage-sqlite --lib search
+cargo test -p flare-im-core-engine-bindings-runtime --lib
 cargo xtask core-codegen-check
 ```
 

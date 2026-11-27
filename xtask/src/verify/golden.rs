@@ -1,8 +1,8 @@
 use anyhow::{Context, Result};
-use flare_im_core_sdk::model::{
+use flare_im_core_engine::model::{
     Conversation, HomeTimelineSnapshot, TimelineSyncState, ViewDelta, ViewUpdate, ViewUpdateKind,
 };
-use flare_im_core_sdk::serde_json::{self, Value, json};
+use flare_im_core_engine::serde_json::{self, Value, json};
 use std::path::Path;
 
 use crate::{emit_errors, fail, load_json, spec_dir};

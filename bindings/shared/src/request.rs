@@ -1,4 +1,4 @@
-use flare_im_core_sdk::serde_json::Value;
+use flare_im_core_engine::serde_json::Value;
 
 #[derive(Debug, Clone)]
 pub struct BindingRequest {

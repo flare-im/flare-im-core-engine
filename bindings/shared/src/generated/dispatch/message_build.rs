@@ -6,9 +6,9 @@
 
 use crate::dispatch_support::*;
 use crate::{BindingResponse, binding_operation_not_supported};
-use flare_im_core_sdk::Result;
-use flare_im_core_sdk::client::api::MessageBuildApi;
-use flare_im_core_sdk::serde_json::{self, Value};
+use flare_im_core_engine::Result;
+use flare_im_core_engine::client::api::MessageBuildApi;
+use flare_im_core_engine::serde_json::{self, Value};
 use std::sync::Arc;
 
 pub const MESSAGE_BUILD_OPERATIONS: &[&str] = &[

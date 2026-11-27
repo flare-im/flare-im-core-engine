@@ -1,6 +1,6 @@
 //! Storage contract samples any account backend runs through the public store traits.
 //! A third-party backend passes when its observations equal the built-in ones.
-use flare_im_core_sdk::{
+use flare_im_core_engine::{
     model::{Conversation, IMMessage, MessageKey},
     storage::StoreProvider,
 };

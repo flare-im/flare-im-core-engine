@@ -1,5 +1,5 @@
 //! SQLite 消息仓储：与 [schema] 中 messages 表结构一致，按列读写；row 直接映射为 IMMessage（不经 ProtoMessage）。
-use flare_im_core_sdk::storage::{
+use flare_im_core_engine::storage::{
     elem_search_text, message_type_values_for_search, search_text_for_content_bytes,
 };
 
@@ -13,17 +13,17 @@ use sqlx::{QueryBuilder, Row, Sqlite, SqlitePool, Transaction};
 use tracing::debug;
 
 use super::search::{SqliteKeywordSearch, sqlite_keyword_search};
-use flare_im_core_sdk::content::message_elem::{TextElem, elem_preview_storage_payload};
-use flare_im_core_sdk::model::conversation::ConversationType;
-use flare_im_core_sdk::model::message::{
+use flare_im_core_engine::content::message_elem::{TextElem, elem_preview_storage_payload};
+use flare_im_core_engine::model::conversation::ConversationType;
+use flare_im_core_engine::model::message::{
     MessageLocalState, ReactionEntry, has_reaction_snapshot_in_attributes,
     parse_reactions_from_attributes,
 };
-use flare_im_core_sdk::model::{
+use flare_im_core_engine::model::{
     Elem, IMMessage, MessageSearchQuery, decode_content_bytes, decoded_content_to_elem,
 };
-use flare_im_core_sdk::storage::now_millis;
-use flare_im_core_sdk::storage::{
+use flare_im_core_engine::storage::now_millis;
+use flare_im_core_engine::storage::{
     EditApplyResult, MessageDeliveryService, MessageReader, MessageStore, MessageWriter,
     OperationApplyResult, RetentionEventKind, advance_message_event, apply_retention_event,
     encode_plugin_message_state, enforce_retention_visibility, local_cleared_through_seq,
@@ -31,7 +31,7 @@ use flare_im_core_sdk::storage::{
     retention_hides_content, validate_plugin_shared_state, write_message_mark,
     write_plugin_message_state, write_plugin_shared_state,
 };
-use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 use flare_im_plugin_protocol::state::{SharedState, SharedStateOrder};
 use flare_im_plugin_protocol::ui::PluginMessageState;
 use flare_proto::common::{MessageStatus, MessageType};
@@ -144,7 +144,7 @@ fn message_preview_for_storage(message: &IMMessage) -> Option<String> {
                 .get("contentText")
                 .map(|s| s.trim())
                 .filter(|s| {
-                    !flare_im_core_sdk::content::preview_storage::is_redundant_content_text_extra(s)
+                    !flare_im_core_engine::content::preview_storage::is_redundant_content_text_extra(s)
                 })
                 .map(str::to_string)
         })
@@ -803,7 +803,7 @@ async fn upsert_conversation_snapshot_tx(
     let conversation_type = conv_type.to_proto_int();
     // 消息里只有 id（对端、群、会话），不是名字；名字列交给业务快照与会话摘要。
     let display_name = "";
-    let business_type = flare_im_core_sdk::storage::projected_business_type(message);
+    let business_type = flare_im_core_engine::storage::projected_business_type(message);
     let last_message_id = if message.server_id.trim().is_empty() {
         message.client_msg_id.trim()
     } else {

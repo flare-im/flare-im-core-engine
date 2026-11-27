@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use flare_im_core_sdk::prelude::{RuntimeConfig, StorageKind};
-use flare_im_core_sdk::storage::SecureKeyStore;
-use flare_im_core_sdk::storage::StoreProvider;
-use flare_im_core_sdk::storage::in_memory_im_provider;
-use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
+use flare_im_core_engine::prelude::{RuntimeConfig, StorageKind};
+use flare_im_core_engine::storage::SecureKeyStore;
+use flare_im_core_engine::storage::StoreProvider;
+use flare_im_core_engine::storage::in_memory_im_provider;
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 
 pub async fn open_store_from_runtime_config_with_secure_key_store(
     config: &RuntimeConfig,
@@ -31,11 +31,11 @@ async fn open_sqlite_stores(
     secure_key_store: Option<Arc<dyn SecureKeyStore>>,
 ) -> Result<StoreProvider> {
     use super::provider::sqlite_security_config_from_secure_key_store;
-    use flare_im_core_sdk::storage::SecureKeyDescriptor;
+    use flare_im_core_engine::storage::SecureKeyDescriptor;
     use std::path::PathBuf;
 
     use super::provider::{open_sqlite_store_for_user, open_sqlite_store_for_user_with_security};
-    use flare_im_core_sdk::client::lifecycle::default_sdk_data_root;
+    use flare_im_core_engine::client::lifecycle::default_sdk_data_root;
 
     let user_id = config.storage.user_id.trim();
     if user_id.is_empty() {
@@ -100,17 +100,17 @@ pub struct SqliteRuntimeAssembler {
 }
 
 #[async_trait::async_trait]
-impl flare_im_core_sdk::prelude::RuntimeAssembler for SqliteRuntimeAssembler {
+impl flare_im_core_engine::prelude::RuntimeAssembler for SqliteRuntimeAssembler {
     async fn assemble(
         &self,
         config: RuntimeConfig,
-    ) -> Result<flare_im_core_sdk::prelude::RuntimeComponents> {
+    ) -> Result<flare_im_core_engine::prelude::RuntimeComponents> {
         let stores = open_store_from_runtime_config_with_secure_key_store(
             &config,
             self.secure_key_store.clone(),
         )
         .await?;
-        flare_im_core_sdk::prelude::NativeRuntimeAssembler::new(stores)
+        flare_im_core_engine::prelude::NativeRuntimeAssembler::new(stores)
             .assemble(config)
             .await
     }
@@ -119,8 +119,8 @@ impl flare_im_core_sdk::prelude::RuntimeAssembler for SqliteRuntimeAssembler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_sdk::client::SdkConfig;
-    use flare_im_core_sdk::prelude::{
+    use flare_im_core_engine::client::SdkConfig;
+    use flare_im_core_engine::prelude::{
         MediaRuntimeConfig, MediaRuntimeKind, PlatformKind, StorageConfig, StorageEncryptionConfig,
     };
 
@@ -151,7 +151,7 @@ mod tests {
 
     #[tokio::test]
     async fn encrypted_sqlite_runtime_requires_secure_key_store() {
-        use flare_im_core_sdk::prelude::RuntimeAssembler;
+        use flare_im_core_engine::prelude::RuntimeAssembler;
         let err = match super::super::SqliteRuntimeAssembler::default()
             .assemble(encrypted_sqlite_config())
             .await
@@ -166,8 +166,8 @@ mod tests {
     #[test]
     fn only_the_plain_account_database_can_be_shared_by_plain_sqlite_consumers() {
         use super::super::{SqliteAccountStore, encrypted_sqlite, sqlite};
-        use flare_im_core_sdk::client::LoginDbKind;
-        use flare_im_core_sdk::storage::VolatileSecureKeyStore;
+        use flare_im_core_engine::client::LoginDbKind;
+        use flare_im_core_engine::storage::VolatileSecureKeyStore;
         assert!(SqliteAccountStore::is_plain_sqlite(&sqlite()));
         let encrypted =
             encrypted_sqlite(Arc::new(VolatileSecureKeyStore::new()), Default::default());
@@ -179,7 +179,7 @@ mod tests {
 
     #[tokio::test]
     async fn encryption_key_namespace_is_independent_of_data_partition_and_reuses_the_key() {
-        use flare_im_core_sdk::storage::{
+        use flare_im_core_engine::storage::{
             SecureKeyDescriptor, VolatileSecureKeyStore, load_or_create_local_database_key,
         };
         for key_namespace in [None, Some("configured-vault")] {

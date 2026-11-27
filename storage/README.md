@@ -8,7 +8,7 @@ Native 绑定依赖 `sqlite-im` 选择 IM 仓储，Web 绑定依赖 `indexeddb` 
 | [sqlite-im](sqlite-im/) | 实现 Engine 存储端口，负责 IM DDL、迁移、SQL 查询和发件箱事务。 |
 | [indexeddb](indexeddb/) | 把 Web 的消息、会话和发件箱提交给生产 JS 存储宿主，并在成功后更新热缓存。 |
 
-## SQLite 存储（`flare-im-core-sdk-storage-sqlite`）
+## SQLite 存储（`flare-im-core-engine-storage-sqlite`）
 
 ### 职责
 
@@ -42,7 +42,7 @@ Native 绑定依赖 `sqlite-im` 选择 IM 仓储，Web 绑定依赖 `indexeddb` 
 #### 1. 仅用本 crate：拿池 + 自定义 schema
 
 ```rust
-use flare_im_core_sdk_storage_sqlite::{open_pool, register_schema_init, SqliteRuntime};
+use flare_im_core_engine_storage_sqlite::{open_pool, register_schema_init, SqliteRuntime};
 
 // 可选：注册扩展表
 register_schema_init("my_extension", |pool| async move {
@@ -65,8 +65,8 @@ let pool = rt.pool();
 宿主在准备账号时选定后端。默认 SQLite 开库器按租户和用户定位文件、注册 schema 并组装整套仓储。
 
 ```rust
-use flare_im_core_sdk::prelude::IMClient;
-use flare_im_core_sdk_sqlite_im::sqlite;
+use flare_im_core_engine::prelude::IMClient;
+use flare_im_core_engine_storage_sqlite_im::sqlite;
 
 let client = IMClient::new();
 client.init(None, None).await?;
@@ -80,7 +80,7 @@ client.prepare("alice", sqlite()).await?;
 在 Engine 仓库执行以下命令。需要 C 编译器、Python 3、Node、wasm-pack，以及相邻 Core SDK 和 Web 示例中已安装的 JS 依赖。Chrome 可用 `CHROME_PATH` 指定，也可使用 Playwright 安装的 Chromium。
 
 ```sh
-cargo rustc --locked -p flare-im-core-sdk-ffi --lib --crate-type cdylib
+cargo rustc --locked -p flare-im-core-engine-ffi --lib --crate-type cdylib
 export FLARE_SDK_PRODUCT_DIST="$(mktemp -d)"
 npm --prefix bindings/wasm run build
 native_target="$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"
@@ -99,7 +99,7 @@ node tests/storage_parity/bindings.mjs "$native_target/debug/libflare_im_core_sd
 
 脚本首次运行时编译 [Tauri 无窗口驱动](../bindings/tauri/examples/parity_driver.rs)，它走 Tauri 命令相同的 `invoke_api_id_json` 路径；已编译时用 `TAURI_PARITY_DRIVER` 指定。三端各开一个临时账号，执行同一组命令并逐项比对：未 prepare、参数不全与未知操作的结构化错误（`code`、`reason`、`retryable`、`message`），以原始 JSON 传入的 2^53 − 1 `sortTs`（契约对 JS 宿主保证的 u64 上限） 与字节数组 `extensions` 存取后是否原样返回，本地发信前后时间线视图的 revision，`media.cancel_transfer` 找不到任务的结果，以及 `message.await_confirmation` 离线超时。WASM 与 Tauri 的结果必须与 C 完全相同。
 
-存储层的同一组契约样本在 `tests/external-consumer` 中运行：`cargo test --locked -p flare-core-external-consumer storage_contract`。内存与 SQLite 两个实现须给出相同的分页、按键查找、重放收敛与未读/读位结果；第三方后端把自己的 `StoreProvider` 加入同一用例即可对照。
+存储层的同一组契约样本在 `tests/external-consumer` 中运行：`cargo test --locked -p flare-im-core-engine-external-consumer storage_contract`。内存与 SQLite 两个实现须给出相同的分页、按键查找、重放收敛与未读/读位结果；第三方后端把自己的 `StoreProvider` 加入同一用例即可对照。
 
 ### 真实网关 ACK、重连和补偿对测
 

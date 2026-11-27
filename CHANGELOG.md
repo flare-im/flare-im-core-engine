@@ -226,19 +226,19 @@
   `KickedOff { reason: "TENANT_UNAVAILABLE" }` 并终止会话，不再自动重连、不再为它换令牌；
   断开后的第一次重连快照也不再提前换令牌。建连失败保留服务端给的错误类别（鉴权类、
   `PERMISSION_DENIED`），不再一律降级成 `CONNECTION_FAILED`。
-- 服务端暂时放不了行时（网关读不到租户状态等，flare-core 1.1.1 以 `SERVICE_UNAVAILABLE`
+- 服务端暂时放不了行时（网关读不到租户状态等，flare-im-transport 1.1.1 以 `SERVICE_UNAVAILABLE`
   拒绝建连），建连错误保留 `SERVICE_UNAVAILABLE`，不再降级成 `CONNECTION_FAILED`；
   会话中的重连循环把它当可重试，照常退避重连，不换令牌、不终止会话。新增回环集成测试
-  `tests/transient_rejection_reconnect.rs`：本机起 flare-core 服务端，驱动 SDK 走完整的
+  `tests/transient_rejection_reconnect.rs`：本机起 flare-im-transport 服务端，驱动 SDK 走完整的
   断线、被暂时性拒绝、退避、再连上的循环，并以 `TENANT_UNAVAILABLE` 终止会话作对照。
-- QUIC 连接被踢后迟迟不重连、断开被误报成令牌被拒，根因在 flare-core 客户端，随其修复一并生效。
+- QUIC 连接被踢后迟迟不重连、断开被误报成令牌被拒，根因在 flare-im-transport 客户端，随其修复一并生效。
 - 同一账号在同一平台的新设备登录、本设备被服务端顶下线时（「已在别处登录」），SDK 可靠地发出一次
   `KickedOff { reason: "DEVICE_CONFLICT" }` 并终止会话：状态置为 Disconnected，重连监视器不再重连，
   令牌刷新等会话监视器随会话结束收手；恢复要由应用重新登录（`login`，或业务层重新建立 IM 会话）。
   此前同一次踢线随帧到达顺序有两种结果：要么停在「看似 Ready、实际不可用」（不发 `KickedOff`，
   之后发送与同步都是 `NOT_CONNECTED`），要么被当成对端断开、几秒后被重连监视器连回去，又把新设备
-  顶下线。根因在 flare-core 客户端（被踢的断开没有可靠上报），随其修复一并生效；`KickedOff` 的
-  原因从 `设备冲突：<说明>` 变为类型化的 `DEVICE_CONFLICT`（即 `flare_core::common::kick::DEVICE_CONFLICT_REASON`）。
+  顶下线。根因在 flare-im-transport 客户端（被踢的断开没有可靠上报），随其修复一并生效；`KickedOff` 的
+  原因从 `设备冲突：<说明>` 变为类型化的 `DEVICE_CONFLICT`（即 `flare_im_transport::common::kick::DEVICE_CONFLICT_REASON`）。
   新增回环集成测试 `tests/device_conflict_kick.rs`：两台同平台设备，第二台登录后第一台收到
   `KickedOff`、会话终止、几个退避周期内没有重连，重新登录后恢复。
 - 发送被服务端暂时拒绝时不再判失败。SendAck 错误码为 `UNAVAILABLE`、`TIMEOUT`、`RATE_LIMITED`、
@@ -248,11 +248,11 @@
   的次数预算，用完后按服务端给的原因判失败。其余错误（含 `TENANT_UNAVAILABLE`）仍立即判失败。
   重发期间应用收不到错误 SendAck。新增回环集成测试 `tests/transient_send_rejection_retry.rs`。
 - 经 `IMClientBuilder::config` 设置的 `reconnect_interval_secs` 与 `max_reconnect_attempts` 现在也作用于
-  SDK 的重连循环。此前这两项只传到 flare-core 客户端，SDK 自己的循环仍按 `init()` 的覆盖项或默认
+  SDK 的重连循环。此前这两项只传到 flare-im-transport 客户端，SDK 自己的循环仍按 `init()` 的覆盖项或默认
   5 s、不限次数退避。两处都设置时，`init()` 的覆盖项优先。
 - 会话结束时（登出、断开、重新登录、终止会话、销毁客户端），该会话的重连监视器立即停止。此前它会
   睡满当前退避，醒来后在已结束的会话上记一条「SDK reconnect succeeded」。
-- 服务端停机（flare-core 下发 CLOSE(`SERVER_SHUTDOWN`)，或 WebSocket 1001、QUIC 应用关闭带来同一
+- 服务端停机（flare-im-transport 下发 CLOSE(`SERVER_SHUTDOWN`)，或 WebSocket 1001、QUIC 应用关闭带来同一
   原因）后，重连循环的第一次尝试在 1–5 s 之间随机等一段，之后照常按退避（封顶 30 s、±20% 抖动）。
   此前停机后按错误处理：发送前的惰性重连立即重试，撞上还没起来的实例，所有客户端同一刻涌向刚起来的
   实例。新增回环集成测试 `tests/server_shutdown_reconnect.rs`。
@@ -268,16 +268,16 @@
   后同一批断开的客户端被分成三拨同时涌上来。
 - 调度与恢复路径的失败改为记日志，不再静默吞掉。此前这类失败没有任何信号，
   只能靠用户报障才发现。
-- 长连接断开后只有一条重连路径：会话的重连监视器。此前 flare-core 客户端还会在断开后的下一次发送时
+- 长连接断开后只有一条重连路径：会话的重连监视器。此前 flare-im-transport 客户端还会在断开后的下一次发送时
   自己重连，与监视器新建的客户端并行：旧客户端带着建连时的令牌连上，监视器又新建一个，同一用户可能
-  出现两条连接（网关按设备冲突处理），旧客户端连上后也没有重连后的同步。现在 SDK 建连时关掉 flare-core
-  的发送前重连（`with_reconnect_on_send(false)`，需要含它的 flare-core），断开后不经可靠队列的发送
+  出现两条连接（网关按设备冲突处理），旧客户端连上后也没有重连后的同步。现在 SDK 建连时关掉 flare-im-transport
+  的发送前重连（`with_reconnect_on_send(false)`，需要含它的 flare-im-transport），断开后不经可靠队列的发送
   （撤回、已读回执、输入状态、同步请求等）直接返回连接错误。
-- 连接以错误终止时（flare-core 的连接错误是终止事件，例如读到非法帧、读写出错），SDK 除了原有的
+- 连接以错误终止时（flare-im-transport 的连接错误是终止事件，例如读到非法帧、读写出错），SDK 除了原有的
   `ServerError` 还发一次 `Disconnected { reason: "transport error: …" }`，重连监视器据此重连。此前
   只有 `ServerError`，监视器不动，状态停在 Ready、连接却已经死了，要等下一次发送把旧客户端拉起来。
   协议竞速（同时配了 `ws_url` 与 `quic_url`，原生端与 Tauri 的默认）下也一样，这需要不再按文本过滤
-  竞速错误的 flare-core：此前 flare-core 在竞速模式下把选中的 WebSocket 连接的协议错误当作关闭未选中
+  竞速错误的 flare-im-transport：此前 flare-im-transport 在竞速模式下把选中的 WebSocket 连接的协议错误当作关闭未选中
   连接的正常错误吞掉，SDK 什么也收不到；发送前重连关掉之后，再没有别的路径把连接拉起来。
 - 可靠队列：一次发送尝试没能发出去（未连接、写失败、发送超时）的消息，在长连接恢复时立即重发，
   不再等到发送超时（`ack_timeout_secs`，默认 10 s）。重试次数照旧累计。
@@ -293,7 +293,7 @@
 - 断线时不经可靠队列的操作（撤回、编辑、删除、表情回应、置顶与标记、已读回执、同步请求、能力包与
   自定义数据）立即失败，错误码按原因给出：长连接不在时为 `NOT_CONNECTED`（C ABI
   `FLARE_ERR_NOT_CONNECTED`），连接或网络超时为 `OPERATION_TIMEOUT`，写入失败照旧为
-  `CONNECTION_FAILED`（同步请求为 `GENERAL_ERROR`）。此前 `PacketSender` 把 flare-core 返回的
+  `CONNECTION_FAILED`（同步请求为 `GENERAL_ERROR`）。此前 `PacketSender` 把 flare-im-transport 返回的
   `NOT_CONNECTED` 一律改成 `CONNECTION_FAILED`（同步请求改成 `GENERAL_ERROR`），应用分不清「没连上，
   等恢复后再试」与「发送途中出错」。输入状态照旧是有损信令，断线时丢弃、返回成功。README 的
   「Outbox 和同步」一节写明了这些操作的断线行为与应用侧的处理建议。
@@ -301,7 +301,7 @@
   也不报 `Reconnecting`，只重发一次当前状态。此前照常报一次 `Reconnecting`，退避之后才发现已经连上，
   界面上平白闪一次「重连中」。
 - 协议竞速（原生端、Tauri）在 UDP 被静默丢弃的网络里经 WebSocket 连上，不再在竞速时限处整体失败；
-  WebSocket 胜出时不再多拨一次。根因在 flare-core 客户端，随其修复一并生效；回环用例
+  WebSocket 胜出时不再多拨一次。根因在 flare-im-transport 客户端，随其修复一并生效；回环用例
   `tests/single_reconnect_path.rs` 的竞速用例不再需要把连接超时调短，并断言一次建连只拨一次。
 - `media.user_download_get_saved_path` 只返回仍在磁盘上的文件：用户删掉或挪走了保存的文件，
   它删掉这条下载记录并返回 `null`，客户端据此把「在文件夹中显示」换回「下载」。
@@ -335,7 +335,7 @@
 
 ### 依赖
 
-- `flare-proto` / `flare-grpc-proto` → 2.1.0，`flare-core` → 1.1.1。
+- `flare-proto` / `flare-grpc-proto` → 2.1.0，`flare-im-transport` → 1.1.1。
   后者含三批 RUSTSEC 修复，**建议一并升级**。
 - 新增 `flare-im-notify-rules` 0.1.0（路径依赖，与推送服务端共用的提示规则，无 IO、可编进 wasm）。
 

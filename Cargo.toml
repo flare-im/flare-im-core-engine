@@ -25,7 +25,7 @@ license = "Apache-2.0"
 [workspace.dependencies]
 flare-proto = { version = "2.2.0", path = "../flare-im-protocol-grpc/crates/flare-proto" }
 flare-grpc-proto = { version = "2.1.0", path = "../flare-im-protocol-grpc" }
-flare-core = { version = "2.0.0", path = "../flare-im-transport", default-features = false }
+flare-im-transport = { version = "2.0.0", path = "../flare-im-transport", default-features = false }
 tonic = "0.14"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -46,7 +46,7 @@ uniffi_build = "0.28"
 cbindgen = "0.26"
 
 [package]
-name = "flare-im-core-sdk"
+name = "flare-im-core-engine"
 version = "1.2.0"
 edition = "2024"
 rust-version = "1.94.0"
@@ -58,11 +58,11 @@ keywords = ["instant-messaging", "im", "websocket", "client-sdk", "realtime"]
 categories = ["network-programming", "asynchronous", "api-bindings"]
 repository = "https://github.com/flare-im/flare-im-core-engine"
 homepage = "https://github.com/flare-im/flare-im-core-engine"
-documentation = "https://docs.rs/flare-im-core-sdk"
+documentation = "https://docs.rs/flare-im-core-engine"
 readme = "README.md"
 
 [lib]
-name = "flare_im_core_sdk"
+name = "flare_im_core_engine"
 path = "src/lib.rs"
 # Platform ABI artifacts belong to bindings/c. Rust consumers need only the rlib;
 # building all three here duplicates every native dependency for each mobile slice.
@@ -87,7 +87,7 @@ storage-sqlite = []
 # Also exercise the native lifecycle fixtures. Production adapters are selected by the host.
 lifecycle-sqlite = ["storage-sqlite"]
 # Native QUIC transport support. Browser/WASM remains WebSocket-only.
-quic = ["flare-core/quic"]
+quic = ["flare-im-transport/quic"]
 # RichDoc v2 HTML 片段归一化；默认关闭以避免移动端无条件编译 HTML parser 重依赖。
 rich-doc-html = ["dep:scraper", "dep:ego-tree"]
 # 端到端加密的**参考实现**（XChaCha20-Poly1305 + X25519 + HKDF）。
@@ -97,7 +97,7 @@ e2ee = ["dep:chacha20poly1305", "dep:x25519-dalek", "dep:hkdf"]
 link-preview = ["rich-doc-html"]
 
 [dependencies]
-flare-core = { workspace = true, default-features = false, features = ["client", "websocket", "compression-gzip", "encryption-aes-gcm"] }
+flare-im-transport = { workspace = true, default-features = false, features = ["client", "websocket", "compression-gzip", "encryption-aes-gcm"] }
 flare-proto = { workspace = true }
 flare-access-contract = { version = "0.1.0", path = "../flare-im-protocol-grpc/crates/flare-access-contract" }
 chrono = { workspace = true }
@@ -186,8 +186,8 @@ web-sys = { version = "0.3", features = [
 
 [dev-dependencies]
 flare-im-plugin-protocol = { version = "0.3.0", path = "../flare-im-plugin-sdk/flare-im-plugin-protocol", features = ["bundle-archive"] }
-# 仅测试：本机回环起 flare-core 服务端，驱动 SDK 走完整的建连 / 重连循环
-flare-core = { workspace = true, default-features = false, features = ["client", "server", "websocket", "compression-gzip", "encryption-aes-gcm"] }
+# 仅测试：本机回环起 flare-im-transport 服务端，驱动 SDK 走完整的建连 / 重连循环
+flare-im-transport = { workspace = true, default-features = false, features = ["client", "server", "websocket", "compression-gzip", "encryption-aes-gcm"] }
 rcgen = "0.14"
 # 仅测试：用与服务端 TokenService 同规则的校验器验证客户端签发的 token
 jsonwebtoken = "9"
@@ -199,8 +199,8 @@ criterion = "0.5"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 sqlx = { workspace = true }
-flare-im-core-sdk-storage-sqlite = { version = "1.1.0", path = "storage/sqlite" }
-flare-im-core-sdk-sqlite-im = { version = "1.0.0", path = "storage/sqlite-im" }
+flare-im-core-engine-storage-sqlite = { version = "1.1.0", path = "storage/sqlite" }
+flare-im-core-engine-storage-sqlite-im = { version = "1.0.0", path = "storage/sqlite-im" }
 
 [[bench]]
 name = "perf_baseline"

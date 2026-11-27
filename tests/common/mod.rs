@@ -15,12 +15,12 @@ use async_trait::async_trait;
 use once_cell::sync::Lazy;
 use tokio::sync::RwLock;
 
-use flare_im_core_sdk::model::Conversation;
-use flare_im_core_sdk::model::IMMessage;
-use flare_im_core_sdk::model::{decode_content_bytes, decoded_content_to_elem};
-use flare_im_core_sdk::prelude::StoreProvider;
-use flare_im_core_sdk::prelude::*;
-use flare_im_core_sdk::storage::{
+use flare_im_core_engine::model::Conversation;
+use flare_im_core_engine::model::IMMessage;
+use flare_im_core_engine::model::{decode_content_bytes, decoded_content_to_elem};
+use flare_im_core_engine::prelude::StoreProvider;
+use flare_im_core_engine::prelude::*;
+use flare_im_core_engine::storage::{
     ConversationReader, ConversationWriter, MessageReader, MessageStore, MessageWriter,
     SyncCursorReader, SyncCursorWriter,
 };
@@ -291,10 +291,10 @@ impl ConversationWriter for MemoryConversationStore {
         let Some(current) = data.get_mut(&expected.conversation_id) else {
             return Ok(false);
         };
-        if !flare_im_core_sdk::storage::message_projection_matches(current, expected) {
+        if !flare_im_core_engine::storage::message_projection_matches(current, expected) {
             return Ok(false);
         }
-        flare_im_core_sdk::storage::copy_message_projection(current, projected);
+        flare_im_core_engine::storage::copy_message_projection(current, projected);
         Ok(true)
     }
 
@@ -350,7 +350,7 @@ impl ConversationWriter for MemoryConversationStore {
         let mut data = self.data.write().await;
         if let Some(conv) = data.get(conversation_id) {
             let mut updated = conv.clone();
-            flare_im_core_sdk::model::set_notify_all(&mut updated, enabled);
+            flare_im_core_engine::model::set_notify_all(&mut updated, enabled);
             data.insert(conversation_id.to_string(), updated);
         }
         Ok(())
@@ -427,7 +427,7 @@ impl ConversationWriter for MemoryConversationStore {
             conv.last_message_at = None;
             conv.unread_count = 0;
             if cleared_through_seq > 0 {
-                flare_im_core_sdk::storage::set_local_cleared_through_seq(
+                flare_im_core_engine::storage::set_local_cleared_through_seq(
                     &mut conv.ext,
                     cleared_through_seq,
                 );
@@ -500,7 +500,7 @@ impl SyncCursorReader for MemoryCursorStore {
         &self,
         user_id: &str,
         conversation_id: &str,
-    ) -> Result<Option<flare_im_core_sdk::storage::SyncCursorVo>> {
+    ) -> Result<Option<flare_im_core_engine::storage::SyncCursorVo>> {
         let key = format!("{user_id}:{conversation_id}");
         let data = self.data.read().await;
         if let Some(cursor_str) = data.get(&key)
@@ -508,7 +508,7 @@ impl SyncCursorReader for MemoryCursorStore {
             && let (Ok(last_seq), Ok(synced_at)) =
                 (seq_str.parse::<u64>(), synced_str.parse::<u64>())
         {
-            return Ok(Some(flare_im_core_sdk::storage::SyncCursorVo {
+            return Ok(Some(flare_im_core_engine::storage::SyncCursorVo {
                 user_id: user_id.to_string(),
                 conversation_id: conversation_id.to_string(),
                 last_seq,
@@ -529,7 +529,7 @@ impl SyncCursorWriter for MemoryCursorStore {
 
     async fn save_conversation_cursor(
         &self,
-        cursor: &flare_im_core_sdk::storage::SyncCursorVo,
+        cursor: &flare_im_core_engine::storage::SyncCursorVo,
     ) -> Result<()> {
         let key = format!("{}:{}", cursor.user_id, cursor.conversation_id);
         let cursor_str = format!("{}:{}", cursor.last_seq, cursor.synced_at);
@@ -556,7 +556,9 @@ fn make_stores() -> StoreProvider {
         conversations: Arc::new(MemoryConversationStore::new()),
         conversation_participants: None,
         cursors: Arc::new(MemoryCursorStore::new()),
-        timeline_coverage: Arc::new(flare_im_core_sdk::storage::MemoryTimelineCoverageStore::new()),
+        timeline_coverage: Arc::new(
+            flare_im_core_engine::storage::MemoryTimelineCoverageStore::new(),
+        ),
         outgoing: None,
         pending_send_reader: None,
         pending_send_writer: None,
@@ -659,15 +661,15 @@ pub fn build_single_text(
     sender_id: &str,
     channel_id: &str,
     text: &str,
-) -> flare_im_core_sdk::model::IMMessage {
-    use flare_im_core_sdk::model::{ContentBuilder, MessageBuilder};
+) -> flare_im_core_engine::model::IMMessage {
+    use flare_im_core_engine::model::{ContentBuilder, MessageBuilder};
     let msg = MessageBuilder::new(conversation_id, sender_id)
         .content(ContentBuilder::text(text).build())
         .channel(channel_id)
         .single_chat()
         .build()
         .expect("build single text message");
-    flare_im_core_sdk::model::IMMessage::new(msg)
+    flare_im_core_engine::model::IMMessage::new(msg)
 }
 
 /// 生成 Core JWT token（使用 SDK 内置的 generate_core_token）
@@ -675,13 +677,15 @@ pub fn build_single_text(
 /// 与 flare-im-core-server/examples/chatroom_client.rs 保持一致：
 /// secret = "insecure-secret"，issuer = "flare-im-core"，tenant_id = "0"
 fn generate_core_token(user_id: &str) -> String {
-    flare_im_core_sdk::prelude::generate_core_token(&flare_im_core_sdk::prelude::CoreTokenConfig {
-        secret: "insecure-secret".to_string(),
-        issuer: "flare-im-core".to_string(),
-        user_id: user_id.to_string(),
-        ttl_secs: 3600,
-        device_id: None,
-        tenant_id: Some("0".to_string()),
-    })
+    flare_im_core_engine::prelude::generate_core_token(
+        &flare_im_core_engine::prelude::CoreTokenConfig {
+            secret: "insecure-secret".to_string(),
+            issuer: "flare-im-core".to_string(),
+            user_id: user_id.to_string(),
+            ttl_secs: 3600,
+            device_id: None,
+            tenant_id: Some("0".to_string()),
+        },
+    )
     .expect("generate_core_token should not fail")
 }

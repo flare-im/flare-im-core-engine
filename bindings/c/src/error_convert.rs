@@ -5,7 +5,7 @@
 pub use crate::generated::errors::*;
 
 use crate::types::{FlareError, FlareString};
-use flare_im_core_sdk::CoreSdkError as SdkError;
+use flare_im_core_engine::CoreSdkError as SdkError;
 
 /// 从 SDK 的 CoreSdkError 创建 C ABI FlareError；`details_json` 是结构化错误
 /// `{code, reason, retryable, retryAfterMs?, httpStatus?, remoteCode?, machineReason?, refusedMessageIds?}`
@@ -26,7 +26,7 @@ pub fn make_error(err: &SdkError) -> FlareError {
         code,
         message: FlareString::from_rust_string(message),
         details_json: FlareString::from_rust_string(
-            flare_im_core_sdk_bindings_runtime::sdk_error_details(err).to_string(),
+            flare_im_core_engine_bindings_runtime::sdk_error_details(err).to_string(),
         ),
     }
 }
@@ -51,7 +51,7 @@ pub fn make_success() -> *const FlareError {
 mod tests {
     use super::*;
     use crate::helpers::flare_error_free;
-    use flare_im_core_sdk::ErrorCode;
+    use flare_im_core_engine::ErrorCode;
 
     fn c_code_of(err: &SdkError) -> i32 {
         let converted = make_error(err);
@@ -89,7 +89,7 @@ mod tests {
     /// 被拒的消息 id 是 `details_json` 里的字符串数组，宿主不必解析原因文本。
     #[test]
     fn details_json_names_the_refused_messages_as_a_list() {
-        let err = flare_im_core_sdk::refusing_messages(
+        let err = flare_im_core_engine::refusing_messages(
             SdkError::localized(
                 ErrorCode::InvalidParameter,
                 "sdk.message.forward.not_forwardable: s-2, s-3",
@@ -109,7 +109,7 @@ mod tests {
     /// OverloadedException 据此安排重试；服务端没给就不写，别的错误码也不写。
     #[test]
     fn an_overload_hands_the_retry_wait_to_the_host() {
-        let overloaded = flare_im_core_sdk::retrying_after(
+        let overloaded = flare_im_core_engine::retrying_after(
             SdkError::localized(ErrorCode::Overloaded, "OVERLOADED"),
             1_500,
         );
@@ -120,7 +120,7 @@ mod tests {
 
         let without_wait = SdkError::localized(ErrorCode::Overloaded, "OVERLOADED");
         assert!(details_of(&without_wait).get("retryAfterMs").is_none());
-        let not_overloaded = flare_im_core_sdk::retrying_after(
+        let not_overloaded = flare_im_core_engine::retrying_after(
             SdkError::localized(ErrorCode::ServiceUnavailable, "SERVICE_UNAVAILABLE"),
             1_500,
         );

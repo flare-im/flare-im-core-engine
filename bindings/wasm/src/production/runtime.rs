@@ -3,9 +3,9 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use flare_im_core_sdk::client::lifecycle::LoginDbKind;
-use flare_im_core_sdk::event::SharedEventReceiver;
-use flare_im_core_sdk_bindings_runtime::{
+use flare_im_core_engine::client::lifecycle::LoginDbKind;
+use flare_im_core_engine::event::SharedEventReceiver;
+use flare_im_core_engine_bindings_runtime::{
     SessionTaskSlot, binding_response_to_value, boundary_error_js, invoke_api_id_json, sdk_error_js,
 };
 use js_sys::Function;
@@ -18,7 +18,7 @@ use super::events::{clear_event_callback, forward_event_rx_to_js, set_event_call
 use super::session::WasmSdkState;
 use super::token_refresh::{WasmTokenRefresher, clear_refresh_callback, set_refresh_callback};
 use crate::tokio_runtime;
-use flare_im_core_sdk_storage_indexeddb::{
+use flare_im_core_engine_storage_indexeddb::{
     IndexedDbAccountStore, clear_storage_host, set_storage_host, storage_host_configured,
 };
 
@@ -28,7 +28,7 @@ fn js_error(code: &str, operation: &str, error: impl ToString) -> JsValue {
 
 /// An SDK failure as an `Error` carrying the structured error (`code`, `reason`,
 /// `params`, `retryable`, `operation`).
-fn map_sdk_err(operation: &str, error: flare_im_core_sdk::CoreSdkError) -> JsValue {
+fn map_sdk_err(operation: &str, error: flare_im_core_engine::CoreSdkError) -> JsValue {
     sdk_error_js(&error, Some(operation))
 }
 
@@ -66,22 +66,22 @@ impl Default for FlareImWasmRuntime {
 
 /// The Rust side of the handle, for a downstream wasm crate that wraps it: the pack installs
 /// its extension on the client and registers its dispatcher once
-/// ([`flare_im_core_sdk_bindings_runtime::register_extension_dispatcher`]); `invoke` then routes
+/// ([`flare_im_core_engine_bindings_runtime::register_extension_dispatcher`]); `invoke` then routes
 /// the pack's namespace to it with these slots.
 impl FlareImWasmRuntime {
     /// A handle over a client the pack prepared (`IMClient::new()` plus `add_extension`).
-    pub fn with_client(client: flare_im_core_sdk::client::IMClient) -> Self {
+    pub fn with_client(client: flare_im_core_engine::client::IMClient) -> Self {
         Self {
             state: Arc::new(WasmSdkState::with_client(client)),
         }
     }
 
-    pub fn client(&self) -> flare_im_core_sdk::client::IMClient {
+    pub fn client(&self) -> flare_im_core_engine::client::IMClient {
         self.state.client()
     }
 
     /// The extension state slots extension dispatchers receive for this handle.
-    pub fn extensions(&self) -> flare_im_core_sdk_bindings_runtime::ExtensionSlots {
+    pub fn extensions(&self) -> flare_im_core_engine_bindings_runtime::ExtensionSlots {
         self.state.extensions.clone()
     }
 }
@@ -108,7 +108,7 @@ impl FlareImWasmRuntime {
         let runtime_id = self.state.runtime_id;
         let refresher = set_refresh_callback(runtime_id, callback).then(|| {
             Arc::new(WasmTokenRefresher::new(runtime_id))
-                as Arc<dyn flare_im_core_sdk::spi::ConnectTokenRefresher>
+                as Arc<dyn flare_im_core_engine::spi::ConnectTokenRefresher>
         });
         let client = self.state.client();
         future_to_promise(async move {
@@ -203,7 +203,7 @@ async fn invoke_impl(
         "sdk.init" => {
             let request = parse_request(request_json)?;
             let (environment, sdk_config) =
-                flare_im_core_sdk_bindings_runtime::dispatch_support::init_request(&request)
+                flare_im_core_engine_bindings_runtime::dispatch_support::init_request(&request)
                     .map_err(|e| map_sdk_err(operation, e))?;
             state
                 .set_config(environment, sdk_config)

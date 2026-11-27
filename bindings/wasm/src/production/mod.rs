@@ -10,7 +10,7 @@ pub use platform::{
     flare_wall_clock_ms,
 };
 
-pub use flare_im_core_sdk_storage_indexeddb::{
+pub use flare_im_core_engine_storage_indexeddb::{
     build_web_store_provider, clear_storage_host, set_storage_host, storage_host_configured,
 };
 

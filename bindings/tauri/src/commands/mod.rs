@@ -7,9 +7,9 @@ pub use lifecycle::*;
 
 /// What every command rejects with: the structured error (`sdk_error_value`), so the
 /// frontend reads `code`, `reason` and the typed facts instead of parsing a message.
-pub type CommandError = flare_im_core_sdk::serde_json::Value;
+pub type CommandError = flare_im_core_engine::serde_json::Value;
 
 #[inline]
-pub(crate) fn map_sdk_err(e: flare_im_core_sdk::CoreSdkError) -> CommandError {
-    flare_im_core_sdk_bindings_runtime::sdk_error_value(&e, None)
+pub(crate) fn map_sdk_err(e: flare_im_core_engine::CoreSdkError) -> CommandError {
+    flare_im_core_engine_bindings_runtime::sdk_error_value(&e, None)
 }

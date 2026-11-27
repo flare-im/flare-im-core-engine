@@ -1,6 +1,6 @@
-use flare_im_core_sdk::content::message_elem::{Elem, TextElem};
-use flare_im_core_sdk::model::conversation::Conversation;
-use flare_im_core_sdk::model::message::IMMessage;
+use flare_im_core_engine::content::message_elem::{Elem, TextElem};
+use flare_im_core_engine::model::conversation::Conversation;
+use flare_im_core_engine::model::message::IMMessage;
 use serde_json::{Value, json};
 
 /// Serialize core models with canonical camelCase SDK JSON.

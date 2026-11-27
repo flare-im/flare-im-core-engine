@@ -340,7 +340,7 @@ pub extern "C" fn flare_message_send(
             Ok(i) => i,
             Err(e) => return e,
         };
-        let message: flare_im_core_sdk::model::IMMessage = match parse_json(message_json) {
+        let message: flare_im_core_engine::model::IMMessage = match parse_json(message_json) {
             Ok(m) => m,
             Err(code) => {
                 let ctx = CallbackContext::new(context, callback);

@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use async_trait::async_trait;
 use sqlx::SqlitePool;
 
-use flare_im_core_sdk::storage::UserFileDownloadStore;
-use flare_im_core_sdk::storage::now_millis;
-use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
+use flare_im_core_engine::storage::UserFileDownloadStore;
+use flare_im_core_engine::storage::now_millis;
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 
 const DEFAULT_SUBFOLDER: &str = "flare";
 

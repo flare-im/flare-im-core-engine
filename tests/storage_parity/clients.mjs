@@ -258,7 +258,7 @@ export async function withBindings(libraryArg, pkgArg, run) {
   async function tauri(name = 'tauri') {
     if (!tauriDriver) {
       const engine = path.resolve(dir, '../..');
-      execFileSync('cargo', ['build', '--locked', '-p', 'flare-im-core-sdk-tauri', '--example', 'parity_driver'],
+      execFileSync('cargo', ['build', '--locked', '-p', 'flare-im-core-engine-tauri', '--example', 'parity_driver'],
         {cwd: engine, stdio: 'inherit', env: {...process.env, RUSTC_WRAPPER: ''}});
       const {target_directory: target} = JSON.parse(execFileSync('cargo',
         ['metadata', '--no-deps', '--format-version', '1'], {cwd: engine, maxBuffer: 64 << 20}));

@@ -1,8 +1,8 @@
-use flare_im_core_sdk::storage::StoreProvider;
+use flare_im_core_engine::storage::StoreProvider;
 
 use std::sync::{Arc, OnceLock};
 
-use flare_im_core_sdk_storage_sqlite::{
+use flare_im_core_engine_storage_sqlite::{
     SqliteSecurityConfig, create_pool_with_security, database_url_from_path, open_pool,
     open_pool_with_security, register_schema_init_with,
 };
@@ -13,12 +13,12 @@ use super::repos::{
     SqliteUploadManifestRepo, SqliteUserFileDownloadRepo, SqliteUserProfileRepo,
     init_schema as sqlite_init_schema,
 };
-use flare_im_core_sdk::CoreSdkError;
-use flare_im_core_sdk::ErrorCode;
-use flare_im_core_sdk::Result;
-use flare_im_core_sdk::prelude::local_storage_scope;
-use flare_im_core_sdk::storage::{MediaCacheAdmin, MediaCacheStore, UserFileDownloadStore};
-use flare_im_core_sdk::storage::{
+use flare_im_core_engine::CoreSdkError;
+use flare_im_core_engine::ErrorCode;
+use flare_im_core_engine::Result;
+use flare_im_core_engine::prelude::local_storage_scope;
+use flare_im_core_engine::storage::{MediaCacheAdmin, MediaCacheStore, UserFileDownloadStore};
+use flare_im_core_engine::storage::{
     SecureKeyDescriptor, SecureKeyStore, load_or_create_local_database_key,
 };
 use std::path::PathBuf;
@@ -260,7 +260,7 @@ pub async fn open_sqlite_store_for_user_with_secure_key_store(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_sdk::storage::{LOCAL_DATABASE_KEY_BYTES, VolatileSecureKeyStore};
+    use flare_im_core_engine::storage::{LOCAL_DATABASE_KEY_BYTES, VolatileSecureKeyStore};
 
     #[tokio::test]
     async fn open_sqlite_store_for_user_supports_data_root_with_spaces() {

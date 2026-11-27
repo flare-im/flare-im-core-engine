@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_core::common::HeartbeatAppState;
+use flare_im_transport::common::HeartbeatAppState;
 
 use crate::CoreSdkError;
 use crate::api::builder::IMClientBuilder;

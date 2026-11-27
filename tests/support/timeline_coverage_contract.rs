@@ -1,6 +1,6 @@
-use flare_im_core_sdk::storage::{SeqRange, TimelineCoverageStore};
+use flare_im_core_engine::storage::{SeqRange, TimelineCoverageStore};
 
-fn pairs(coverage: &flare_im_core_sdk::storage::TimelineCoverage) -> Vec<(u64, u64)> {
+fn pairs(coverage: &flare_im_core_engine::storage::TimelineCoverage) -> Vec<(u64, u64)> {
     coverage
         .ranges()
         .iter()

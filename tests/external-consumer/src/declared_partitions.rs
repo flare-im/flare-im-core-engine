@@ -3,7 +3,7 @@
 //! batches atomically, and Core finishes schema rewrites at login. The same contract runs
 //! on the SQLite account store and the in-memory one.
 use async_trait::async_trait;
-use flare_im_core_sdk::{
+use flare_im_core_engine::{
     Result,
     client::{IMClient, LoginDbKind, SdkConfigOverlay},
     spi::{
@@ -78,7 +78,7 @@ enum Store {
 struct Account {
     store: Store,
     root: tempfile::TempDir,
-    memory: flare_im_core_sdk::storage::StoreProvider,
+    memory: flare_im_core_engine::storage::StoreProvider,
 }
 
 impl Account {
@@ -86,12 +86,12 @@ impl Account {
         Self {
             store,
             root: tempfile::tempdir().unwrap(),
-            memory: flare_im_core_sdk::storage::in_memory_im_provider(),
+            memory: flare_im_core_engine::storage::in_memory_im_provider(),
         }
     }
     async fn login(&self, version: u32) -> IMClient {
         let client = IMClient::builder()
-            .stores(flare_im_core_sdk::storage::in_memory_im_provider())
+            .stores(flare_im_core_engine::storage::in_memory_im_provider())
             .add_extension(Declared(version))
             .build()
             .unwrap();
@@ -102,7 +102,7 @@ impl Account {
         };
         client.init(None, Some(overlay)).await.unwrap();
         let db = match self.store {
-            Store::Sqlite => flare_im_core_sdk_sqlite_im::sqlite(),
+            Store::Sqlite => flare_im_core_engine_storage_sqlite_im::sqlite(),
             Store::Memory => LoginDbKind::provided(self.memory.clone()),
         };
         client.prepare(USER, db).await.unwrap();
@@ -375,7 +375,7 @@ fn invalid_or_duplicate_declarations_fail_the_build() {
         }
     }
     let built = IMClient::builder()
-        .stores(flare_im_core_sdk::storage::in_memory_im_provider())
+        .stores(flare_im_core_engine::storage::in_memory_im_provider())
         .add_extension(Twice)
         .build();
     assert!(built.is_err());

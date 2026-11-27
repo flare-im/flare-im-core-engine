@@ -1,8 +1,8 @@
 use async_trait::async_trait;
 use sqlx::SqlitePool;
 
-use flare_im_core_sdk::storage::{UserProfile, UserReader, UserWriter};
-use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
+use flare_im_core_engine::storage::{UserProfile, UserReader, UserWriter};
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 
 pub struct SqliteUserProfileRepo {
     pool: SqlitePool,

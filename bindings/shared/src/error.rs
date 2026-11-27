@@ -1,5 +1,5 @@
-use flare_im_core_sdk::serde_json::{Value, json};
-use flare_im_core_sdk::{CoreSdkError, ErrorCode, refused_message_ids, retry_after_ms};
+use flare_im_core_engine::serde_json::{Value, json};
+use flare_im_core_engine::{CoreSdkError, ErrorCode, refused_message_ids, retry_after_ms};
 
 pub fn binding_invalid_parameter(message: impl Into<String>) -> CoreSdkError {
     CoreSdkError::localized(ErrorCode::InvalidParameter, message.into())
@@ -235,7 +235,7 @@ mod tests {
 
     #[test]
     fn the_messages_an_operation_refused_travel_as_a_typed_list() {
-        let refusal = flare_im_core_sdk::refusing_messages(
+        let refusal = flare_im_core_engine::refusing_messages(
             CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "sdk.message.forward.not_forwardable: s-2, s-3",

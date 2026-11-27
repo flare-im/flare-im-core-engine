@@ -421,7 +421,7 @@ pub mod prelude {
 // SQL-backed tests of private Engine behavior share the adapter implementation.
 // Rust unit tests build a distinct copy of the Engine's model and repository types.
 #[cfg(test)]
-extern crate self as flare_im_core_sdk;
+extern crate self as flare_im_core_engine;
 #[cfg(all(test, feature = "storage-sqlite", not(target_arch = "wasm32")))]
 #[path = "../storage/sqlite-im/src/lib.rs"]
 // A test copy: adapter entry points the Engine tests do not call are expected, and the

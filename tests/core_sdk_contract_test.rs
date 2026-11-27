@@ -1,11 +1,11 @@
 mod common;
 
-use flare_im_core_sdk::content::Elem;
-use flare_im_core_sdk::content::message_elem::TextElem;
-use flare_im_core_sdk::content::preview_storage::{PreviewStoragePayload, keys};
-use flare_im_core_sdk::model::conversation::ConversationType;
-use flare_im_core_sdk::model::{Conversation, MessageStatus};
-use flare_im_core_sdk::prelude::*;
+use flare_im_core_engine::content::Elem;
+use flare_im_core_engine::content::message_elem::TextElem;
+use flare_im_core_engine::content::preview_storage::{PreviewStoragePayload, keys};
+use flare_im_core_engine::model::conversation::ConversationType;
+use flare_im_core_engine::model::{Conversation, MessageStatus};
+use flare_im_core_engine::prelude::*;
 use serde_json::Value;
 
 #[test]

@@ -3,11 +3,11 @@
 //! plugin), the quota checked and the value written in one transaction, and
 //! the user's namespaces removed on sign-out.
 use async_trait::async_trait;
-use flare_im_core_sdk::storage::{
+use flare_im_core_engine::storage::{
     MAX_PLUGIN_BUNDLE_STORAGE_BYTES, PluginBundleStorage, PluginBundleStorageScope,
     bundle_storage_cost, valid_bundle_storage_key,
 };
-use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 

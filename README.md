@@ -4,7 +4,7 @@ English · [Simplified Chinese](README.zh-CN.md)
 
 > ## ⚠ Clone this next to its sibling repos
 
-This crate depends on `flare-core`, `flare-proto` and `flare-grpc-proto` by **path**
+This crate depends on `flare-im-transport`, `flare-proto` and `flare-grpc-proto` by **path**
 (`../flare-im-transport`, …). Cloning this repository on its own does not build — the failure
 happens in `cargo metadata`, before it ever reaches your code, so the error names an
 internal workspace member and says nothing about the real cause.
@@ -58,7 +58,7 @@ ABI / IPC / language boundary.
 
 | Layer | Responsibility |
 | --- | --- |
-| `flare-core` | Transport, connection, framing, negotiation, heartbeat, and other base communication primitives |
+| `flare-im-transport` | Transport, connection, framing, negotiation, heartbeat, and other base communication primitives |
 | `flare-proto` | The single wire contract — `DataPacket`, `Message`, `SyncRes`, `CapabilityPacket`, etc. |
 | `flare-im-core-sdk` | Client IM behavior, offline local state, projection, the outbound queue, event routing, extension-capability entry points |
 | bindings | Boundary adapters for C/Tauri/Wasm — they never re-implement core semantics |
@@ -121,7 +121,7 @@ brew install protobuf
 Set `auth` to let the SDK obtain and refresh a connection token from your Core API. If your backend supplies the token, pass it to `login`.
 
 ```rust
-use flare_im_core_sdk::prelude::*;
+use flare_im_core_engine::prelude::*;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -142,7 +142,7 @@ async fn main() -> Result<()> {
 
     let conversation = apis
         .conversation_api
-        .get_one("peer_b", &flare_im_core_sdk::model::conversation::ConversationType::Single)
+        .get_one("peer_b", &flare_im_core_engine::model::conversation::ConversationType::Single)
         .await?;
     let message = apis
         .message_build_api
@@ -170,7 +170,7 @@ explicitly migrated to vNext; the old prototype JSON routes are not revived for
 compatibility.
 
 ```rust
-let response = flare_im_core_sdk_bindings_runtime::invoke_json(
+let response = flare_im_core_engine_bindings_runtime::invoke_json(
     &client,
     r#"{"route":"sdk.state","params":{}}"#,
 ).await;
@@ -265,10 +265,10 @@ Platform adapters report network availability through `connection.notify_network
 
 | Binding | Directory | Verification |
 | --- | --- | --- |
-| C ABI | `bindings/c` | `cargo check -p flare-im-core-sdk-ffi --all-targets` |
-| Tauri | `bindings/tauri` | `cargo check -p flare-im-core-sdk-tauri` |
+| C ABI | `bindings/c` | `cargo check -p flare-im-core-engine-ffi --all-targets` |
+| Tauri | `bindings/tauri` | `cargo check -p flare-im-core-engine-tauri` |
 | Archived UniFFI placeholder | `bindings/uniffi` | Excluded from the workspace and production verification. Native clients use C ABI. |
-| Wasm | `bindings/wasm` | `cargo check -p flare-im-core-sdk-wasm --target wasm32-unknown-unknown` |
+| Wasm | `bindings/wasm` | `cargo check -p flare-im-core-engine-wasm --target wasm32-unknown-unknown` |
 
 ## Development verification
 
@@ -276,7 +276,7 @@ Platform adapters report network availability through `connection.notify_network
 rtk cargo fmt --all -- --check
 rtk cargo check --workspace --all-features --all-targets
 rtk cargo test --workspace --all-features
-rtk cargo check -p flare-im-core-sdk-wasm --target wasm32-unknown-unknown --all-features
+rtk cargo check -p flare-im-core-engine-wasm --target wasm32-unknown-unknown --all-features
 rtk cargo clippy --workspace --all-targets --all-features -- -D warnings
 ```
 
@@ -294,7 +294,7 @@ rtk bash ../flare-im-core-server/scripts/check_services.sh
 
 ## License
 
-Apache License 2.0, same as the underlying `flare-core` — see the license file in
+Apache License 2.0, same as the underlying `flare-im-transport` — see the license file in
 its repository.
 
 ---

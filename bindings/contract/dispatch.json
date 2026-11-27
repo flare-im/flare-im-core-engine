@@ -28,7 +28,7 @@
           "args": [
             [
               "@value",
-              "deserialize:flare_im_core_sdk::model::MessageKey"
+              "deserialize:flare_im_core_engine::model::MessageKey"
             ]
           ],
           "result": "json_object",
@@ -42,7 +42,7 @@
           "args": [
             [
               "@value",
-              "deserialize:flare_im_core_sdk::model::ConfirmationRequest"
+              "deserialize:flare_im_core_engine::model::ConfirmationRequest"
             ]
           ],
           "result": "json"
@@ -1112,7 +1112,7 @@
           "args": [
             [
               "@value",
-              "deserialize:flare_im_core_sdk::model::MemberRef"
+              "deserialize:flare_im_core_engine::model::MemberRef"
             ]
           ],
           "result": "json_object",
@@ -1367,7 +1367,7 @@
           "args": [
             [
               "@value",
-              "deserialize:flare_im_core_sdk::model::media::ResolveAttachmentRequest"
+              "deserialize:flare_im_core_engine::model::media::ResolveAttachmentRequest"
             ]
           ],
           "result": "json"

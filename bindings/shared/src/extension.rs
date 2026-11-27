@@ -11,9 +11,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use async_trait::async_trait;
-use flare_im_core_sdk::client::IMClient;
-use flare_im_core_sdk::serde_json::Value;
-use flare_im_core_sdk::{CoreSdkError, ErrorCode, Result};
+use flare_im_core_engine::client::IMClient;
+use flare_im_core_engine::serde_json::Value;
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 
 use crate::BindingResponse;
 
@@ -242,7 +242,7 @@ mod tests {
     #[async_trait]
     impl ExtensionDispatcher for Echo {
         async fn dispatch(&self, call: ExtensionCall<'_>) -> Result<Value> {
-            Ok(flare_im_core_sdk::serde_json::json!({ "op": call.operation }))
+            Ok(flare_im_core_engine::serde_json::json!({ "op": call.operation }))
         }
 
         fn is_lifecycle(&self, operation: &str) -> bool {

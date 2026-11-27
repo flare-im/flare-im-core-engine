@@ -1,7 +1,7 @@
 //! Transport ports.
 //!
 //! The IM core sends and receives protocol payloads through this boundary.
-//! Native adapters may use WebSocket + QUIC protocol racing via `flare-core`;
+//! Native adapters may use WebSocket + QUIC protocol racing via `flare-im-transport`;
 //! browser adapters should provide WebSocket-only transport.
 
 use async_trait::async_trait;
