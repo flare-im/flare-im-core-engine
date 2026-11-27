@@ -575,8 +575,8 @@ fn core_source_does_not_depend_on_business_or_plugin_crates() {
         "flare-im-contracts",
         "flare_im_proto",
         "flare-im-proto",
-        "flare_im_events",
-        "flare-im-events",
+        "flare_im_server_events",
+        "flare-im-server-events",
     ];
     let mut violations = Vec::new();
 

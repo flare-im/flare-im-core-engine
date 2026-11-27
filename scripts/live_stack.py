@@ -113,9 +113,9 @@ IM_SERVICES = {
     "im-group": ("flare-group", "im-group", port(41203)),
     "im-moments": ("flare-moments", "im-moments", port(41204)),
     "im-moderation": ("flare-moderation", "im-moderation", port(41205)),
-    "im-control": ("flare-im-control", "im-control", port(41206)),
-    "im-hook": ("flare-im-hook", "im-hook", port(41210)),
-    "im-worker": ("flare-im-worker", "im-worker", None),
+    "im-control": ("flare-control", "im-control", port(41206)),
+    "im-hook": ("flare-hook", "im-hook", port(41210)),
+    "im-worker": ("flare-worker", "im-worker", None),
     "im-gateway": ("flare-gateway", "im-gateway", IM_API),
 }
 IM_REQUIRED = ("im-user", "im-gateway")
