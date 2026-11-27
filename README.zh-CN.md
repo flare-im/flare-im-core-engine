@@ -68,6 +68,9 @@ Flare IM SDK、插件宿主、商业 runtime 与应用都在 Engine 之外，不
 - **扩展只经授权上下文写入**：`extension_context_for(namespace)` 是唯一写入途径；namespace 不得互为前缀，生命周期、迁移与 codec 落在自己的 namespace 下。
 - **每个应用各只有一个**：一个 `IMClient`、一条连接、一个账号库、一条事件总线。扩展不开连接、不建私有表，状态放在扩展记录分区。
 - **绑定只做翻译**：每个 API 变更从 `bindings/contract` 开始，再为 C、WASM、Tauri 与各平台包重新生成。
+- **HTTP 是 Core 能力，按 namespace 路由（contracts §6 H1）**：Engine 提供命名服务路由、凭据作用域与拦截器。`HttpRouter` 服务 `CoreApi`、`Media`，以及宿主或扩展按 namespace 注册的服务；扩展只经 `extension_context_for(namespace)` 拿到自己的路由。业务 SDK、模块与平台包不自建 HTTP 栈。Engine 只认识 namespace 和路由 id，不知道路由背后是什么服务。
+- **服务地址随接入点下发（H2、D17）**：接入点模型在 Core API、WebSocket、QUIC 与媒体地址旁，带一张按 namespace 的通用服务地址表。这样下发的服务地址与 Core 自己的地址一样换点、走 `ipHints`、保持钉扎；宿主配置的固定地址（业务 SDK 的 `imBaseUrl`）继续支持。
+- **路由归调用方，保留路径归 Engine（H5）**：namespace 路由可以带所有者需要的任何路径，只有会话登录、刷新、登出与续期接口由 SDK 独占。经通用 HTTP 改动的数据靠事件或同步收敛；请求可以点名要增量重同步的模块。
 
 建在这些扩展点上的业务层见 [Flare IM SDK 目标边界](https://github.com/flare-im/flare-im-sdk/blob/dev/docs/TARGET-BOUNDARY.md)。
 
