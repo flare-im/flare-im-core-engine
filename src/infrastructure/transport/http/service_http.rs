@@ -14,6 +14,7 @@ use flare_access_contract::ParsedUrl;
 use super::HttpClient;
 use super::http_client::HttpRequestContext;
 use super::router::{CoreHttpService, HttpRouter};
+use super::service_transfer::{ActiveTransfers, ServiceBody, ServiceTransfer, cancelled};
 use crate::domain::config::{CoreEndpoints, RouteCredential, ServiceRoute};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::runtime::link::ConnectionRuntime;
@@ -86,6 +87,7 @@ struct RegisteredRoute {
 pub(crate) struct ServiceRoutes {
     routes: RwLock<BTreeMap<String, Arc<RegisteredRoute>>>,
     interceptors: RwLock<Vec<(String, Arc<dyn HttpInterceptor>)>>,
+    transfers: ActiveTransfers,
 }
 
 impl ServiceRoutes {
@@ -264,6 +266,48 @@ impl ServiceHttp {
     /// Send one request. Missing route → `ConfigurationError`; unreachable address →
     /// `ServiceUnavailable`; failed token → `AuthenticationFailed`. Never falls back to another route.
     pub async fn request(&self, request: ServiceRequest) -> Result<HttpResponseParts> {
+        self.request_with(request, ServiceTransfer::default()).await
+    }
+
+    /// [`Self::request`] with a streamed or multipart body, progress, a download target and a
+    /// cancel id. Interceptors see `body: None` for a streamed body (its `Content-Type` is set).
+    pub async fn request_with(
+        &self,
+        request: ServiceRequest,
+        transfer: ServiceTransfer,
+    ) -> Result<HttpResponseParts> {
+        let Some(id) = transfer.transfer_id.clone() else {
+            return self.exchange(request, transfer).await;
+        };
+        let (handle, registration) = futures::future::AbortHandle::new_pair();
+        let _active =
+            self.connection
+                .service_routes
+                .transfers
+                .admit(self.bound.as_deref(), &id, handle)?;
+        futures::future::Abortable::new(self.exchange(request, transfer), registration)
+            .await
+            .unwrap_or_else(|_| Err(cancelled()))
+    }
+
+    /// Stop the transfer started with `transfer_id` on this handle; false when none runs.
+    pub fn cancel_transfer(&self, transfer_id: &str) -> bool {
+        self.connection
+            .service_routes
+            .transfers
+            .cancel(self.bound.as_deref(), transfer_id)
+    }
+
+    async fn exchange(
+        &self,
+        request: ServiceRequest,
+        mut transfer: ServiceTransfer,
+    ) -> Result<HttpResponseParts> {
+        if request.body.is_some() && transfer.body.is_some() {
+            return Err(invalid(
+                "a request carries either bytes or a streamed body, not both".into(),
+            ));
+        }
         if self.connection.network_unavailable() {
             return Err(unavailable(
                 "the platform reports no network connection".into(),
@@ -317,6 +361,7 @@ impl ServiceHttp {
             headers: caller_headers(&route, &request.headers, credential),
             body: request.body.clone(),
         };
+        prepare_body(&mut parts, &mut transfer)?;
         for interceptor in routes.interceptors_for(namespace.as_deref()) {
             if let Some(answer) = interceptor.on_request(namespace.as_deref(), &mut parts) {
                 return Ok(without_set_cookie(answer));
@@ -363,7 +408,7 @@ impl ServiceHttp {
                     .unwrap_or(super::HTTP_REQUEST_TIMEOUT.as_millis() as u64),
             ),
         };
-        self.send(parts, &exchange).await
+        self.send(parts, &exchange, &transfer).await
     }
 
     /// The injected headers for the target origin; computed after the interceptors ran.
@@ -407,7 +452,9 @@ impl ServiceHttp {
         &self,
         mut parts: HttpRequestParts,
         exchange: &Exchange<'_>,
+        transfer: &ServiceTransfer,
     ) -> Result<HttpResponseParts> {
+        let mut streamed = transfer.body.clone();
         self.transport.ensure_tls_ready()?;
         for _ in 0..=MAX_REDIRECTS {
             let on_route = origin(&parts.url) == exchange.route_origin;
@@ -426,7 +473,24 @@ impl ServiceHttp {
             for (name, value) in exchange.credentials_for(&parts.url) {
                 builder = builder.header(name, value);
             }
-            if let Some(body) = &parts.body {
+            let mut sent_total = parts.body.as_ref().map(|body| body.len() as u64);
+            if let Some(body) = &streamed {
+                let boundary = parts
+                    .headers
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+                    .and_then(|(_, value)| super::service_transfer::boundary_of(value));
+                let (body, len) = super::service_transfer::native::body(
+                    body,
+                    boundary,
+                    transfer.on_upload.clone(),
+                )
+                .await?;
+                builder = builder
+                    .header(reqwest::header::CONTENT_LENGTH, len.to_string())
+                    .body(body);
+                sent_total = Some(len);
+            } else if let Some(body) = &parts.body {
                 builder = builder.body(body.clone());
             }
             let response = builder.send().await.map_err(|error| {
@@ -449,15 +513,15 @@ impl ServiceHttp {
                 if status == 303 || (matches!(status, 301 | 302) && parts.method == "POST") {
                     parts.method = "GET".into();
                     parts.body = None;
+                    streamed = None;
                 }
                 parts.url = next;
                 continue;
             }
-            let body = response
-                .bytes()
-                .await
-                .map_err(super::http_client::send_failure)?
-                .to_vec();
+            if let (Some(on_upload), Some(total)) = (&transfer.on_upload, sent_total) {
+                on_upload(total);
+            }
+            let body = receive(response, transfer).await?;
             return Ok(without_set_cookie(HttpResponseParts {
                 status,
                 headers,
@@ -474,7 +538,9 @@ impl ServiceHttp {
         &self,
         parts: HttpRequestParts,
         exchange: &Exchange<'_>,
+        transfer: &ServiceTransfer,
     ) -> Result<HttpResponseParts> {
+        let sent_total = parts.body.as_ref().map(|body| body.len() as u64);
         let mut headers: HashMap<String, String> = parts.headers.into_iter().collect();
         headers.extend(exchange.credentials_for(&parts.url));
         let (status, headers, body) = super::http_client_wasm::fetch_raw(
@@ -485,6 +551,16 @@ impl ServiceHttp {
             exchange.timeout,
         )
         .await?;
+        // shortcut: fetch reports no progress, so each side reports once, when complete.
+        if let (Some(on_upload), Some(total)) = (&transfer.on_upload, sent_total) {
+            on_upload(total);
+        }
+        if let Some(on_download) = &transfer.on_download {
+            on_download(crate::domain::FileDownloadProgress {
+                downloaded: body.len() as u64,
+                total: Some(body.len() as u64),
+            });
+        }
         Ok(without_set_cookie(HttpResponseParts {
             status,
             headers: headers.into_iter().collect(),
@@ -644,6 +720,117 @@ fn read<T>(lock: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
 
 fn write<T>(lock: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
     lock.write().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The response body: into memory, or streamed into `download_to` through a hidden
+/// temporary sibling renamed on success (removed on any failure or cancellation).
+#[cfg(not(target_arch = "wasm32"))]
+async fn receive(response: reqwest::Response, transfer: &ServiceTransfer) -> Result<Vec<u8>> {
+    use futures_util::StreamExt as _;
+    use tokio::io::AsyncWriteExt as _;
+
+    let total = response.content_length();
+    let report = |downloaded: u64| {
+        if let Some(on_download) = &transfer.on_download {
+            on_download(crate::domain::FileDownloadProgress { downloaded, total });
+        }
+    };
+    let Some(dest) = &transfer.download_to else {
+        if transfer.on_download.is_none() {
+            return Ok(response
+                .bytes()
+                .await
+                .map_err(super::http_client::send_failure)?
+                .to_vec());
+        }
+        let mut body = Vec::new();
+        let mut stream = response.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            body.extend_from_slice(&chunk.map_err(super::http_client::send_failure)?);
+            report(body.len() as u64);
+        }
+        return Ok(body);
+    };
+    let name = dest
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "download".into());
+    let temp = dest.with_file_name(format!(".{name}.flaredownload"));
+    // Removes the temporary file unless the download completed and was renamed.
+    struct Cleanup<'a>(&'a std::path::Path, bool);
+    impl Drop for Cleanup<'_> {
+        fn drop(&mut self) {
+            if !self.1 {
+                let _ = std::fs::remove_file(self.0); // best effort: the file may not exist yet
+            }
+        }
+    }
+    let mut cleanup = Cleanup(&temp, false);
+    let io = |e: std::io::Error| {
+        CoreSdkError::localized(
+            ErrorCode::OperationFailed,
+            format!("download write failed: {e}"),
+        )
+    };
+    let mut file = tokio::fs::File::create(&temp).await.map_err(io)?;
+    let mut downloaded = 0u64;
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(super::http_client::send_failure)?;
+        file.write_all(&chunk).await.map_err(io)?;
+        downloaded += chunk.len() as u64;
+        report(downloaded);
+    }
+    file.flush().await.map_err(io)?;
+    drop(file);
+    tokio::fs::rename(&temp, dest).await.map_err(io)?;
+    cleanup.1 = true;
+    Ok(Vec::new())
+}
+
+/// Sets the streamed body's `Content-Type` (unless the caller set one) so interceptors see it;
+/// in the browser a multipart body becomes bytes here and files are refused.
+fn prepare_body(parts: &mut HttpRequestParts, transfer: &mut ServiceTransfer) -> Result<()> {
+    let content_type = match &transfer.body {
+        None => None,
+        Some(ServiceBody::File { content_type, .. }) => content_type.clone(),
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(ServiceBody::Multipart(_)) => None,
+        #[cfg(target_arch = "wasm32")]
+        Some(ServiceBody::Multipart(form)) => {
+            let (body, content_type) = super::service_transfer::multipart_in_memory(form)?;
+            parts.body = Some(body);
+            transfer.body = None;
+            Some(content_type)
+        }
+    };
+    #[cfg(target_arch = "wasm32")]
+    if matches!(transfer.body, Some(ServiceBody::File { .. })) || transfer.download_to.is_some() {
+        return Err(super::service_transfer::native_only(
+            "file bodies and downloads",
+        ));
+    }
+    // A multipart body is cut with the boundary of the Content-Type the SDK sets here;
+    // the native body builder reads it back from the headers that are finally sent.
+    #[cfg(not(target_arch = "wasm32"))]
+    if matches!(transfer.body, Some(ServiceBody::Multipart(_))) {
+        parts
+            .headers
+            .retain(|name, _| !name.eq_ignore_ascii_case("content-type"));
+        parts.headers.insert(
+            "Content-Type".into(),
+            super::service_transfer::multipart_content_type(),
+        );
+    }
+    if let Some(content_type) = content_type
+        && !parts
+            .headers
+            .keys()
+            .any(|name| name.eq_ignore_ascii_case("content-type"))
+    {
+        parts.headers.insert("Content-Type".into(), content_type);
+    }
+    Ok(())
 }
 
 fn config_error(reason: String) -> CoreSdkError {

@@ -10,10 +10,11 @@ pub use http::{
     GetDirectUploadStatusHttpResponse, GetFileUrlHttpRequest, GetFileUrlHttpResponse,
     HttpApiResponse, HttpClient, HttpCredentialLease, HttpCredentialOwner, HttpCredentialSource,
     HttpCredentials, HttpInterceptor, HttpRequestContext, HttpRequestParts, HttpResponseParts,
-    InitiateDirectUploadHttpRequest, InitiateDirectUploadHttpResponse,
-    PresignDirectUploadPartsHttpRequest, PresignDirectUploadPartsHttpResponse,
-    PresignedUploadPartHttp, RouteTokenProvider, SentBytesCallback, ServiceHttp, ServiceRequest,
-    ServiceTarget, UploadFileHttpResponse, UploadFileMetadataHttp, UploadedPartInfoHttp,
-    unwrap_api_response, unwrap_optional_api_response, unwrap_void_api_response,
+    InitiateDirectUploadHttpRequest, InitiateDirectUploadHttpResponse, MultipartData,
+    MultipartForm, MultipartPart, PresignDirectUploadPartsHttpRequest,
+    PresignDirectUploadPartsHttpResponse, PresignedUploadPartHttp, RouteTokenProvider,
+    SentBytesCallback, ServiceBody, ServiceHttp, ServiceRequest, ServiceTarget, ServiceTransfer,
+    UploadFileHttpResponse, UploadFileMetadataHttp, UploadedPartInfoHttp, unwrap_api_response,
+    unwrap_optional_api_response, unwrap_void_api_response,
 };
 pub use socket::{SocketHandler, SocketTransport};

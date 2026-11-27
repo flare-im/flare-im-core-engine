@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
+use super::super::service_transfer::MultipartForm;
 use super::*;
 use crate::domain::config::{CoreEndpoints, RouteCredential, ServiceRoute};
 
@@ -353,4 +354,45 @@ async fn http_safety_injected_headers_not_overridable() {
     assert!(head.contains("x-user-id: alice"));
     assert!(!head.contains("mallory"));
     assert!(head.contains("x-route-default: route"));
+}
+
+/// H7: a download lands in its file with progress up to the total; the multipart body
+/// is cut with the boundary of the Content-Type that was sent.
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn transfers_stream_downloads_to_file_and_send_multipart() {
+    let (base, heads) = origin_server(|_| ok()).await;
+    let (http, _) = service_http().await;
+    http.register_route("ext.files", route(&base, RouteCredential::None), None)
+        .unwrap();
+    let dest = std::env::temp_dir().join(format!("flare-h7-{}.bin", std::process::id()));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let progress = seen.clone();
+    let mut request = get(on_route("ext.files"));
+    request.method = "POST".into();
+    let response = http
+        .request_with(
+            request,
+            ServiceTransfer {
+                body: Some(ServiceBody::Multipart(MultipartForm::new().text("a", "b"))),
+                download_to: Some(dest.clone()),
+                on_download: Some(Arc::new(move |p| {
+                    progress.lock().unwrap().push(p.downloaded)
+                })),
+                transfer_id: Some("h7".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(response.body.is_empty());
+    assert_eq!(tokio::fs::read(&dest).await.unwrap(), b"ok");
+    let _ = tokio::fs::remove_file(&dest).await; // best effort cleanup
+    assert_eq!(seen.lock().unwrap().last(), Some(&2));
+    let head = heads.lock().unwrap()[0].clone();
+    assert!(head.contains("content-type: multipart/form-data; boundary=flare-"));
+    assert!(
+        !http.cancel_transfer("h7"),
+        "a finished transfer is no longer cancellable"
+    );
 }

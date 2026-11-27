@@ -7,6 +7,7 @@ mod private_download;
 pub(crate) mod read_receipt_api;
 pub mod router;
 pub mod service_http;
+mod service_transfer;
 pub use credential_scope::{
     HttpCredentialLease, HttpCredentialOwner, HttpCredentialSource, HttpCredentials,
 };
@@ -23,6 +24,9 @@ pub use media_dto::{
 pub use service_http::{
     HttpInterceptor, HttpRequestParts, HttpResponseParts, RouteTokenProvider, ServiceHttp,
     ServiceRequest, ServiceTarget,
+};
+pub use service_transfer::{
+    MultipartData, MultipartForm, MultipartPart, ServiceBody, ServiceTransfer,
 };
 
 use crate::error::{CoreSdkError, ErrorCode, Result};

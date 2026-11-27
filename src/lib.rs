@@ -406,8 +406,10 @@ pub mod prelude {
     pub use crate::infrastructure::transport::{
         HttpApiResponse, HttpClient, HttpCredentialLease, HttpCredentialOwner,
         HttpCredentialSource, HttpCredentials, HttpInterceptor, HttpRequestContext,
-        HttpRequestParts, HttpResponseParts, RouteTokenProvider, ServiceHttp, ServiceRequest,
-        ServiceTarget, unwrap_api_response, unwrap_optional_api_response, unwrap_void_api_response,
+        HttpRequestParts, HttpResponseParts, MultipartData, MultipartForm, MultipartPart,
+        RouteTokenProvider, SentBytesCallback, ServiceBody, ServiceHttp, ServiceRequest,
+        ServiceTarget, ServiceTransfer, unwrap_api_response, unwrap_optional_api_response,
+        unwrap_void_api_response,
     };
     #[cfg(all(test, feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
     pub use crate::infrastructure::util::open_sqlite_store_for_user_with_secure_key_store;
