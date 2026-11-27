@@ -33,6 +33,7 @@ pub(crate) use event_deduper::{EventClaim, EventDeduper, EventReservation};
 pub(crate) use incoming_message_converger::IncomingMessageConverger;
 pub(crate) use local_identity_repair::LocalIdentityRepairService;
 pub use message::{MessageMutationUseCase, MessageSendUseCase};
+pub(crate) use message::{ForwardableCards, MessageDraftRouting};
 pub(crate) use message_deduper::MessageDeduper;
 pub(crate) use plugin_shared_state::{PluginSharedStateOutcome, apply_plugin_shared_state};
 pub(crate) use plugin_state_refetch::{PluginStateRefetch, RemoteMessageLookup};
