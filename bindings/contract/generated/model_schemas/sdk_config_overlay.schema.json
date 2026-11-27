@@ -21,6 +21,13 @@
             "null"
           ]
         },
+        "serviceBaseUrls": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "HTTP base per service namespace (route id). The namespace names a route only;\nits credential policy comes from the route registered for it.",
+          "type": "object"
+        },
         "websocketUrl": {
           "description": "Fully qualified WebSocket gateway URL.",
           "type": "string"
