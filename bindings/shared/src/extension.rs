@@ -31,8 +31,9 @@ pub struct ExtensionCall<'a> {
 /// Answers the operations of one namespace. The returned JSON travels to the host as is
 /// (`null` as a unit result); an error travels as the binding's structured error
 /// ([`crate::sdk_error_details`]), so extensions report failures as [`CoreSdkError`]s with a
-/// code, never as text inside a success.
-#[async_trait]
+/// code, never as text inside a success. On wasm32 the futures need not be `Send` (one thread).
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 pub trait ExtensionDispatcher: Send + Sync {
     async fn dispatch(&self, call: ExtensionCall<'_>) -> Result<Value>;
 
