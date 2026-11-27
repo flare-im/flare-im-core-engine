@@ -18,9 +18,9 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use flare_im_core_engine::prelude::*;
-use flare_im_transport::common::config_types::TransportProtocol;
-use flare_im_transport::common::device::DeviceInfo;
-use flare_im_transport::common::protocol::{
+use flare_im_transport::config_types::TransportProtocol;
+use flare_im_transport::device::DeviceDescriptor;
+use flare_im_transport::protocol::{
     Frame, PayloadCommand, Reliability, frame_with_payload_command,
     payload_command::Type as PayloadType,
 };
@@ -45,9 +45,9 @@ impl Authenticator for AdmitAll {
         &self,
         _token: &str,
         _connection_id: &str,
-        _device_info: Option<&DeviceInfo>,
+        _device_info: Option<&DeviceDescriptor>,
         _metadata: Option<&HashMap<String, Vec<u8>>>,
-    ) -> flare_im_transport::common::error::Result<AuthResult> {
+    ) -> flare_im_transport::error::Result<AuthResult> {
         Ok(AuthResult::success(Some(USER_ID.to_string())).with_tenant_id("tenant-a"))
     }
 }
@@ -90,7 +90,7 @@ impl ServerEventHandler for ScriptedIngest {
         &self,
         command: &PayloadCommand,
         _connection_id: &str,
-    ) -> flare_im_transport::common::error::Result<Option<Frame>> {
+    ) -> flare_im_transport::error::Result<Option<Frame>> {
         let message = Message::decode(command.payload.as_slice()).expect("SEND carries a Message");
         self.received
             .lock()

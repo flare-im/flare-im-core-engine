@@ -7,11 +7,11 @@ use crate::error::Result;
 use async_trait::async_trait;
 use flare_im_transport::client::builder::flare::MessageListener;
 use flare_im_transport::client::link::DisconnectReason;
-use flare_im_transport::common::compression::CompressionUtil;
-use flare_im_transport::common::protocol::Frame;
-use flare_im_transport::common::protocol::flare::core::commands::command::Type as CommandType;
-use flare_im_transport::common::protocol::flare::core::commands::payload_command::Type as PayloadType;
-use flare_im_transport::common::protocol::flare::core::commands::system_command::Type as SystemType;
+use flare_im_transport::compression::CompressionUtil;
+use flare_im_transport::protocol::Frame;
+use flare_im_transport::protocol::flare::core::commands::command::Type as CommandType;
+use flare_im_transport::protocol::flare::core::commands::payload_command::Type as PayloadType;
+use flare_im_transport::protocol::flare::core::commands::system_command::Type as SystemType;
 use flare_proto::common::ack::Payload as AckPayload;
 use flare_proto::common::{Ack, DeviceStateAck};
 use prost::Message;
@@ -72,10 +72,7 @@ impl SocketHandler {
 
 #[async_trait]
 impl MessageListener for SocketHandler {
-    async fn on_message(
-        &self,
-        frame: &Frame,
-    ) -> flare_im_transport::common::error::Result<Option<Frame>> {
+    async fn on_message(&self, frame: &Frame) -> flare_im_transport::error::Result<Option<Frame>> {
         if !self.is_current() {
             debug!(
                 frame_id = %frame.message_id,
@@ -232,7 +229,7 @@ impl MessageListener for SocketHandler {
     async fn on_disconnect(
         &self,
         reason: &DisconnectReason,
-    ) -> flare_im_transport::common::error::Result<()> {
+    ) -> flare_im_transport::error::Result<()> {
         if !self.is_current() {
             debug!(epoch = self.epoch, %reason, "ignored the end of a superseded connection");
             return Ok(());
@@ -279,7 +276,7 @@ mod tests {
     use crate::extension::metrics::MetricsRecorder;
     use crate::infrastructure::protocol::ProtobufCodec;
     use crate::runtime::link::ReachProfile;
-    use flare_im_transport::common::protocol::{Reliability, builder, frame_with_system_command};
+    use flare_im_transport::protocol::{Reliability, builder, frame_with_system_command};
     use flare_proto::common::DeviceAppState;
     use tokio::sync::RwLock;
 
@@ -400,8 +397,8 @@ mod tests {
             .unwrap();
         assert!(rx.try_recv().is_err(), "旧连接的断开不能让新连接被当成断了");
 
-        let mut stamped = flare_im_transport::common::protocol::frame_with_payload_command(
-            flare_im_transport::common::protocol::PayloadCommand {
+        let mut stamped = flare_im_transport::protocol::frame_with_payload_command(
+            flare_im_transport::protocol::PayloadCommand {
                 r#type: PayloadType::Data as i32,
                 ..Default::default()
             },
@@ -444,8 +441,8 @@ mod tests {
         handler.on_message(&pong).await.unwrap();
         assert_eq!(handler.dispatcher.server_clock().offset_ms(), 0);
 
-        let mut unstamped = flare_im_transport::common::protocol::frame_with_payload_command(
-            flare_im_transport::common::protocol::PayloadCommand {
+        let mut unstamped = flare_im_transport::protocol::frame_with_payload_command(
+            flare_im_transport::protocol::PayloadCommand {
                 r#type: PayloadType::Data as i32,
                 ..Default::default()
             },

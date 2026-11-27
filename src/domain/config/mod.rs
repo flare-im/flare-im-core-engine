@@ -10,7 +10,7 @@ pub use service_route::{RouteCredential, ServiceRoute};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use flare_im_transport::common::config_types::TlsConfig as CoreTlsConfig;
+use flare_im_transport::config_types::TlsConfig as CoreTlsConfig;
 
 use crate::domain::util::RELIABLE_QUEUE_MAX_IN_FLIGHT;
 use std::path::PathBuf;
@@ -714,7 +714,7 @@ pub(crate) fn inline_ca_cert_der(value: &str) -> crate::error::Result<Vec<u8>> {
         // （浏览器走自身信任链、且 wasm 端不用 QUIC，本就不需要内联 CA）。
         #[cfg(not(target_arch = "wasm32"))]
         {
-            return Ok(flare_im_transport::common::cert::cert_bytes_to_der(
+            return Ok(flare_im_transport::cert::cert_bytes_to_der(
                 trimmed.as_bytes().to_vec(),
             )?);
         }

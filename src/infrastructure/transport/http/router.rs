@@ -166,7 +166,7 @@ pub fn network_uncertain(method: &str, url: &str) -> CoreSdkError {
 
 /// 错误链里能认出 TLS 失败的字样（rustls 的证书错误、钉扎不符、握手告警）。与传输层的分类一致：
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use flare_im_transport::common::cert::is_tls_failure;
+pub(crate) use flare_im_transport::cert::is_tls_failure;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn is_local_network_failure(error: &(dyn std::error::Error + 'static)) -> bool {

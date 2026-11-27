@@ -206,7 +206,7 @@ fn routed_http(base: &str) -> HttpClient {
             crate::infrastructure::transport::http::router::CoreHttpService::CoreApi,
         ),
         std::sync::Arc::new(crate::infrastructure::transport::http::HttpRequestContext::new()),
-        flare_im_transport::common::TlsConfig::none(),
+        flare_im_transport::TlsConfig::none(),
     )
 }
 
@@ -578,8 +578,6 @@ fn validates_os_input_and_private_journal_bounds() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-
-
 #[tokio::test]
 async fn revoke_capability_is_not_forwarded_on_http_redirect() {
     let trap = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -605,7 +603,6 @@ async fn revoke_capability_is_not_forwarded_on_http_redirect() {
             .is_err()
     );
 }
-
 
 /// The server refuses a binding deadline outside its own next ten minutes.
 /// With the device clock minutes behind (or ahead of) the server, the

@@ -45,7 +45,7 @@ impl Dispatcher {
     pub async fn dispatch(
         &self,
         payload: DownlinkPayload,
-    ) -> flare_im_transport::common::error::Result<()> {
+    ) -> flare_im_transport::error::Result<()> {
         self.bus
             .lifetime()
             .until_retired(self.dispatch_active(payload, None))
@@ -57,7 +57,7 @@ impl Dispatcher {
         &self,
         payload: DownlinkPayload,
         link: crate::runtime::link::epoch::ConnectionLease,
-    ) -> flare_im_transport::common::error::Result<()> {
+    ) -> flare_im_transport::error::Result<()> {
         let work = self.dispatch_active(payload, Some(link.clone()));
         self.bus
             .lifetime()
@@ -71,7 +71,7 @@ impl Dispatcher {
         &self,
         payload: DownlinkPayload,
         link: Option<crate::runtime::link::epoch::ConnectionLease>,
-    ) -> flare_im_transport::common::error::Result<()> {
+    ) -> flare_im_transport::error::Result<()> {
         match payload {
             DownlinkPayload::MessagePush(push) => {
                 self.metrics.counter_with_labels(
@@ -96,7 +96,7 @@ impl Dispatcher {
                     .prepare_inbound(&current_user_id, messages)
                     .await
                     .map_err(|e| {
-                        flare_im_transport::common::error::TransportError::system(e.to_string())
+                        flare_im_transport::error::TransportError::system(e.to_string())
                     })?;
                 let durable_for_persist = batch.durable.clone();
                 let inbound = batch.into_notifications();

@@ -16,9 +16,9 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use flare_im_core_engine::event::{ConnectionEvent, MessageEvent, SdkEvent, SdkEventKind};
 use flare_im_core_engine::prelude::*;
-use flare_im_transport::common::config_types::TransportProtocol;
-use flare_im_transport::common::device::DeviceInfo;
-use flare_im_transport::common::protocol::{
+use flare_im_transport::config_types::TransportProtocol;
+use flare_im_transport::device::DeviceDescriptor;
+use flare_im_transport::protocol::{
     Frame, PayloadCommand, Reliability, frame_with_payload_command,
     payload_command::Type as PayloadType,
 };
@@ -70,7 +70,7 @@ impl ServerEventHandler for Ingest {
         &self,
         command: &PayloadCommand,
         _connection_id: &str,
-    ) -> flare_im_transport::common::error::Result<Option<Frame>> {
+    ) -> flare_im_transport::error::Result<Option<Frame>> {
         let Ok(message) = Message::decode(command.payload.as_slice()) else {
             return Ok(None);
         };
@@ -123,7 +123,7 @@ pub struct Gate {
     pub attempts: AtomicUsize,
     pub connections: Mutex<Vec<String>>,
     /// 最近一次 CONNECT 的设备信息与元数据（应用版本、连接代数等）。
-    pub last_device: Mutex<Option<DeviceInfo>>,
+    pub last_device: Mutex<Option<DeviceDescriptor>>,
     pub last_metadata: Mutex<HashMap<String, String>>,
     /// CONNECT_ACK 里报的最新清单 serial。
     pub access_serial: AtomicU64,
@@ -149,9 +149,9 @@ impl Authenticator for Gate {
         &self,
         _token: &str,
         connection_id: &str,
-        device_info: Option<&DeviceInfo>,
+        device_info: Option<&DeviceDescriptor>,
         metadata: Option<&HashMap<String, Vec<u8>>>,
-    ) -> flare_im_transport::common::error::Result<AuthResult> {
+    ) -> flare_im_transport::error::Result<AuthResult> {
         self.attempts.fetch_add(1, Ordering::SeqCst);
         *self.last_device.lock().unwrap() = device_info.cloned();
         *self.last_metadata.lock().unwrap() = metadata
@@ -382,7 +382,7 @@ impl AccessPoint {
         }
         if let Some(interval) = options.heartbeat_interval {
             builder = builder.with_heartbeat(
-                flare_im_transport::common::config_types::HeartbeatConfig::default()
+                flare_im_transport::config_types::HeartbeatConfig::default()
                     .with_interval(interval),
             );
         }

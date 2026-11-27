@@ -5,10 +5,10 @@ use flare_im_transport::client::builder::flare::{
     FlareClient, FlareClientBuilder, MessageListener,
 };
 use flare_im_transport::client::link::{ConnectFailure, ConnectReport};
-use flare_im_transport::common::constants::metadata_keys;
-use flare_im_transport::common::device::{DeviceInfo, DevicePlatform};
-use flare_im_transport::common::protocol::{Reliability, SerializationFormat, builder};
-use flare_im_transport::common::{HeartbeatAppState, HeartbeatConfig};
+use flare_im_transport::constants::metadata_keys;
+use flare_im_transport::device::{DeviceDescriptor, DevicePlatform};
+use flare_im_transport::protocol::{Reliability, SerializationFormat, builder};
+use flare_im_transport::{HeartbeatAppState, HeartbeatConfig};
 use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
 
@@ -67,7 +67,7 @@ fn connect_device_state(state: DeviceLinkState) -> &'static str {
     }
 }
 
-fn sdk_device_info(config: &SdkConfig, state: DeviceLinkState) -> DeviceInfo {
+fn sdk_device_info(config: &SdkConfig, state: DeviceLinkState) -> DeviceDescriptor {
     let device_id = config.effective_device_id();
     let platform = connect_device_platform();
     #[cfg(not(target_arch = "wasm32"))]
@@ -75,7 +75,7 @@ fn sdk_device_info(config: &SdkConfig, state: DeviceLinkState) -> DeviceInfo {
     #[cfg(target_arch = "wasm32")]
     let model = "FlareSDK-Web".to_string();
 
-    let mut device = DeviceInfo::new(device_id, platform)
+    let mut device = DeviceDescriptor::new(device_id, platform)
         .with_model(model)
         .with_metadata(
             "desired_conflict_strategy".to_string(),
@@ -103,7 +103,7 @@ fn sdk_device_info(config: &SdkConfig, state: DeviceLinkState) -> DeviceInfo {
     )
 }
 
-/// CONNECT 元数据键（经 `DeviceInfo.metadata` 平铺进 CONNECT 帧的 metadata）。
+/// CONNECT 元数据键（经 `DeviceDescriptor.metadata` 平铺进 CONNECT 帧的 metadata）。
 /// 服务端按这几个键名读取并记日志，改名要两端同步。
 const CONNECT_META_APP_BUILD: &str = "app_build";
 const CONNECT_META_DISTRIBUTION: &str = "distribution";

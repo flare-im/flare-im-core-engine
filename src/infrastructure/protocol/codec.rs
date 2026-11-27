@@ -1,6 +1,6 @@
 use crate::error::{CoreSdkError, Result};
 use crate::infrastructure::protocol::DownlinkPayload;
-use flare_im_transport::common::protocol::flare::core::commands::payload_command::Type as PayloadType;
+use flare_im_transport::protocol::flare::core::commands::payload_command::Type as PayloadType;
 use flare_proto::common::data_packet::Payload as DataPacketPayload;
 use flare_proto::common::{CustomData, DataPacket, Event, EventEnvelope, MessagePush, SyncRes};
 use prost::Message;

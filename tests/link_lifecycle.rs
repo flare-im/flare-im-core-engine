@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use flare_im_core_engine::client::SdkAuthConfig;
 use flare_im_core_engine::prelude::*;
-use flare_im_transport::common::device::DevicePlatform;
-use flare_im_transport::common::protocol::{Reliability, frame_with_system_command};
+use flare_im_transport::device::DevicePlatform;
+use flare_im_transport::protocol::{Reliability, frame_with_system_command};
 
 use link_lab::*;
 
@@ -118,8 +118,7 @@ async fn a_session_ending_kick_needs_the_user() {
     let client = lab_client(development_endpoints(a.ws_url()), &root, |_| {}).await;
     connect(&client).await;
     wait_connected(&client, Duration::from_secs(10)).await;
-    let kick =
-        flare_im_transport::common::kick::device_conflict_kicked(&DevicePlatform::PC, "new-device");
+    let kick = flare_im_transport::kick::device_conflict_kicked(&DevicePlatform::PC, "new-device");
     a.server
         .broadcast(&frame_with_system_command(kick, Reliability::AtLeastOnce))
         .await

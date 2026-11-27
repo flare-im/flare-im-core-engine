@@ -3,8 +3,8 @@ use std::sync::Mutex as StdMutex;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use flare_im_transport::HeartbeatAppState;
 use flare_im_transport::client::link::{ConnectFailure, ConnectReport};
-use flare_im_transport::common::HeartbeatAppState;
 use tokio::sync::watch;
 
 use crate::application::commands::ConversationSummarySync;

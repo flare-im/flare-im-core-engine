@@ -1,4 +1,4 @@
-//! 会话 ID（CID）生成与校验 — 统一委托 [flare_im_transport::common::conversation]
+//! 会话 ID（CID）生成与校验 — 统一委托 [flare_im_transport::conversation]
 //!
 //! 与 Flare-Core、服务端、网关使用同一套 CID 规则，保证多端确定性一致。
 //! 上层应通过本模块或 [ConversationApi] 的 `single_chat_id` / `group_id` 等方法创建会话 ID，
@@ -17,7 +17,7 @@
 //! );
 //! ```
 
-pub use flare_im_transport::common::conversation::{
+pub use flare_im_transport::conversation::{
     ConversationType as CidConversationType, extract_conversation_type,
     generate_ai_conversation_id, generate_broadcast_conversation_id,
     generate_channel_conversation_id, generate_customer_conversation_id,

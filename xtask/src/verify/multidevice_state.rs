@@ -308,7 +308,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
         "device conflict kick loopback test",
         &[
             "async fn a_session_ending_kick_needs_the_user()",
-            "flare_im_transport::common::kick::device_conflict_kicked(",
+            "flare_im_transport::kick::device_conflict_kicked(",
             "assert_eq!(status.reason.as_deref(), Some(\"kicked\"));",
             "\"no reconnect after a kick\"",
         ],

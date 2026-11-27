@@ -7,10 +7,8 @@ use crate::error::{CoreSdkError, ErrorCode};
 use flare_proto::common::ack::Payload as AckPayload;
 use flare_proto::common::{ConversationSyncSlice, SyncSliceItem};
 
-fn remote_error_frame(
-    code: flare_proto::common::ErrorCode,
-) -> flare_im_transport::common::protocol::Frame {
-    use flare_im_transport::common::protocol::{Reliability, builder};
+fn remote_error_frame(code: flare_proto::common::ErrorCode) -> flare_im_transport::protocol::Frame {
+    use flare_im_transport::protocol::{Reliability, builder};
     use flare_proto::common::{CustomData, DataPacket, data_packet};
     use prost::Message;
     let packet = DataPacket {

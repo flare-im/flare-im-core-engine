@@ -4,8 +4,8 @@
 
 use std::collections::HashMap;
 
-use flare_im_transport::common::error::TransportError;
-pub use flare_im_transport::common::error::{ErrorCode, LocalizedError};
+use flare_im_transport::error::TransportError;
+pub use flare_im_transport::error::{ErrorCode, LocalizedError};
 use thiserror::Error;
 
 /// 传输层错误类型：连接、帧、编解码失败；上层各自定义 `<Ctx>Error` 并 `From<CoreSdkError>`。
@@ -348,7 +348,7 @@ pub const TENANT_UNAVAILABLE: &str = "TENANT_UNAVAILABLE";
 /// ```
 #[inline]
 pub fn from_rpc_status(code: i32, message: impl Into<String>) -> CoreSdkError {
-    use flare_im_transport::common::error::ErrorCode as EC;
+    use flare_im_transport::error::ErrorCode as EC;
     let msg = message.into();
     let code = match code {
         2 => return CoreSdkError::general_error("操作已取消"),

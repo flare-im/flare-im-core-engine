@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use flare_im_transport::client::link::{DisconnectReason, ServerRejection};
-use flare_im_transport::common::error::ErrorCode;
+use flare_im_transport::error::ErrorCode;
 
 use super::status::{ActionRequiredReason, LinkPhase};
 

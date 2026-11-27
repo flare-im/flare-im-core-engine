@@ -1,7 +1,7 @@
 //! WASM platform helpers shared with `flare-im-transport::common::platform`.
 
-use flare_im_transport::common::error::TransportError;
-use flare_im_transport::common::platform::{
+use flare_im_transport::error::TransportError;
+use flare_im_transport::platform::{
     AES256_KEY_LEN, clear_runtime_encryption_key, format_now_rfc3339, has_runtime_encryption_key,
     parse_encryption_key_hex, parse_encryption_key_utf8, register_aes256_encryption,
     runtime_instance_id, set_runtime_encryption_key, wall_clock_ms,

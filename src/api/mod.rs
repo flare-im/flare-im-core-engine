@@ -24,7 +24,7 @@ pub use crate::extension::{
 };
 pub use builder::IMClientBuilder;
 pub use connected_apis::ConnectedApis;
-pub use flare_im_transport::common::{HeartbeatAppState, TlsConfig};
+pub use flare_im_transport::{HeartbeatAppState, TlsConfig};
 pub use im_client::{IMClient, NetworkChangeEvent, RuntimeHealthSnapshot, ServerClockEstimate};
 pub use lifecycle::{
     LoginDbKind, SdkConfigOverlay, default_sdk_data_root, dev_data_dir_relative_to_cwd,

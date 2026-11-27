@@ -5,11 +5,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use flare_im_transport::client::link::{
-    AttemptFailure, AttemptReport, CloseKind, ConnectAckInfo, ConnectFailure, ConnectReport,
+    AttemptFailure, AttemptReport, CloseKind, ConnectAckMetadata, ConnectFailure, ConnectReport,
     DisconnectReason, ServerClose, ServerRejection,
 };
-use flare_im_transport::common::config_types::TransportProtocol;
-use flare_im_transport::common::error::ErrorCode;
+use flare_im_transport::config_types::TransportProtocol;
+use flare_im_transport::error::ErrorCode;
 
 use super::*;
 use crate::events::{EventBus, SdkEventKind};
@@ -114,9 +114,9 @@ fn ok_report() -> ConnectReport {
         protocol: TransportProtocol::WebSocket,
         handshake: Duration::from_millis(40),
         elapsed: Duration::from_millis(40),
-        ack: ConnectAckInfo {
+        ack: ConnectAckMetadata {
             server_time_ms: Some(1_700_000_000_000),
-            ..ConnectAckInfo::default()
+            ..ConnectAckMetadata::default()
         },
         failed: vec![],
         cancelled: vec![],

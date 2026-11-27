@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use flare_im_transport::client::builder::flare::FlareClient;
-use flare_im_transport::common::protocol::{
+use flare_im_transport::protocol::{
     Frame, PayloadCommand, Reliability, builder,
     flare::core::commands::command::Type as CommandType,
     flare::core::commands::payload_command::Type as PayloadType,
