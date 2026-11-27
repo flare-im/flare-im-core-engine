@@ -17,8 +17,10 @@ use flare_im_plugin_protocol::ui::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::native::{CapabilityConsentPrompt, ConsentDecision, PluginCapabilityHost};
 use super::{CapabilityApi, PluginCallFuture};
+use crate::application::commands::capability_host::{
+    CapabilityConsentPrompt, ConsentDecision, PluginCapabilityHost,
+};
 use crate::domain::{PluginConsent, PluginConsentScope};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 

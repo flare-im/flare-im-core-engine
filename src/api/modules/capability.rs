@@ -44,12 +44,13 @@ mod file_upload;
 pub(crate) mod host_profile;
 #[path = "capability_native.rs"]
 pub(crate) mod native;
-pub use native::{
-    CapabilityConsentPrompt, CapabilityHostAnswer, CapabilityHostRequests, CapturedFile,
-    ConfirmationDriver, ConfirmationExchange, ConfirmationStep, ConsentDecision,
-    DocumentCapturePrompt, FilePickPrompt, LocationFix, LocationPrompt, PaymentConfirmationError,
-    PaymentConfirmationPrompt, PaymentSettled, PluginCapabilityHost,
+pub use crate::application::commands::capability_host::{
+    CapabilityConsentPrompt, CapabilityHostAnswer, CapturedFile, ConfirmationDriver,
+    ConfirmationExchange, ConfirmationStep, ConsentDecision, DocumentCapturePrompt, FilePickPrompt,
+    LocationFix, LocationPrompt, PaymentConfirmationError, PaymentConfirmationPrompt,
+    PaymentSettled, PluginCapabilityHost,
 };
+pub use native::CapabilityHostRequests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "capability_native_tests.rs"]
 mod native_tests;
@@ -288,7 +289,7 @@ impl CapabilityApi {
     /// `IMClient::set_plugin_capability_host`.
     pub fn with_plugin_capability_host(
         self,
-        host: Option<Arc<dyn native::PluginCapabilityHost>>,
+        host: Option<Arc<dyn PluginCapabilityHost>>,
     ) -> Self {
         self.plugin_host.capability_host.set(host);
         self
