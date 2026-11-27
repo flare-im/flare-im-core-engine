@@ -242,7 +242,6 @@ mod tests {
             im_session: Default::default(),
             invocations: Default::default(),
             callbacks_enabled: Arc::new(AtomicBool::new(true)),
-            extensions: Default::default(),
         }));
         let instance = require_instance(handle).unwrap();
         let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel::<i32>();

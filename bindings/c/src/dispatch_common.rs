@@ -74,10 +74,6 @@ impl InvokeSession for SdkInstance {
     async fn after_disconnect(&self) {
         self.im_session.clear().await;
     }
-
-    fn extensions(&self) -> flare_im_core_engine_bindings_runtime::ExtensionSlots {
-        self.extensions.clone()
-    }
 }
 
 pub(crate) fn json_dispatch_entry(

@@ -36,10 +36,10 @@ pub use event::{
     sdk_event_code, sdk_event_json, sdk_event_payload, sdk_event_web_payload,
 };
 pub use extension::{
-    ExtensionCall, ExtensionDispatcher, ExtensionSlots, extension_dispatcher_for,
-    is_extension_lifecycle_operation, register_extension_dispatcher,
-    unregister_extension_dispatcher,
+    ExtensionCall, ExtensionDispatcher, extension_dispatcher_for, is_extension_lifecycle_operation,
+    register_extension_dispatcher, unregister_extension_dispatcher,
 };
+pub use flare_im_core_engine::client::ExtensionSlots;
 pub use generated::dispatch::{capability, conversation, media, message, message_build};
 pub use generated::{
     CAPABILITY_DISPATCH_OPERATIONS, CLIENT_CONFIG_CONTRACT_JSON, CLIENT_INIT_REQUEST_EXAMPLE_JSON,

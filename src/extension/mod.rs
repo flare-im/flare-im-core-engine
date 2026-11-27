@@ -28,6 +28,9 @@ pub mod encryption;
 pub mod metrics;
 pub mod realtime;
 pub mod records;
+mod slots;
+pub use slots::ExtensionSlots;
+pub(crate) use slots::WeakExtensionSlots;
 
 /// E2EE 的参考 codec（XChaCha20-Poly1305 + X25519）。
 /// 需要 `e2ee` feature —— 不用 E2EE 的接入方不该背上密码学依赖。

@@ -165,6 +165,8 @@ pub struct IMClient {
     push_inbox: Arc<crate::api::push_inbox::PushInbox>,
     /// 宿主报的通知事实（正在看的会话、后台展示方），跨登录保留，每次建连交给引擎。
     notification_host: Arc<crate::application::commands::notification::NotificationHost>,
+    /// Extensions' per-client state ([`Self::extension_state`]).
+    extension_slots: crate::extension::ExtensionSlots,
 }
 
 #[derive(Clone)]
@@ -179,6 +181,7 @@ pub(crate) struct WeakIMClient {
     push_lifecycle: Weak<crate::api::push_lifecycle::PushLifecycle>,
     push_inbox: Weak<crate::api::push_inbox::PushInbox>,
     notification_host: Weak<crate::application::commands::notification::NotificationHost>,
+    extension_slots: crate::extension::WeakExtensionSlots,
 }
 
 impl WeakIMClient {
@@ -194,6 +197,7 @@ impl WeakIMClient {
             push_lifecycle: self.push_lifecycle.upgrade()?,
             push_inbox: self.push_inbox.upgrade()?,
             notification_host: self.notification_host.upgrade()?,
+            extension_slots: self.extension_slots.upgrade()?,
         })
     }
 }
@@ -216,7 +220,22 @@ impl IMClient {
             push_lifecycle: Arc::new(crate::api::push_lifecycle::PushLifecycle::default()),
             push_inbox: Arc::new(crate::api::push_inbox::PushInbox::default()),
             notification_host: Arc::default(),
+            extension_slots: Default::default(),
         }
+    }
+
+    /// This client's state of type `T`, created with `init` on first use and shared by
+    /// every clone of the client. Extensions keep their per-client state here.
+    pub fn extension_state<T: std::any::Any + Send + Sync>(
+        &self,
+        init: impl FnOnce() -> T,
+    ) -> Arc<T> {
+        self.extension_slots.get_or_insert_with(init)
+    }
+
+    /// All extension state of this client, as the bindings hand it to extension dispatchers.
+    pub fn extension_slots(&self) -> crate::extension::ExtensionSlots {
+        self.extension_slots.clone()
     }
 
     /// 返回链式构建器，用于自定义存储、编解码器与中间件后再构建 [`IMClient`]。
@@ -242,6 +261,7 @@ impl IMClient {
             push_lifecycle: Arc::new(crate::api::push_lifecycle::PushLifecycle::default()),
             push_inbox: Arc::new(crate::api::push_inbox::PushInbox::default()),
             notification_host: Arc::default(),
+            extension_slots: Default::default(),
         }
     }
 
@@ -257,6 +277,7 @@ impl IMClient {
             push_lifecycle: Arc::downgrade(&self.push_lifecycle),
             push_inbox: Arc::downgrade(&self.push_inbox),
             notification_host: Arc::downgrade(&self.notification_host),
+            extension_slots: self.extension_slots.downgrade(),
         }
     }
 

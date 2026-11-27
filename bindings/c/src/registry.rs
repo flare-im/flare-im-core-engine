@@ -19,8 +19,6 @@ pub struct SdkInstance {
     pub im_session: ImSessionSlot,
     pub invocations: flare_im_core_engine_bindings_runtime::invocation::InvocationRegistry,
     pub callbacks_enabled: Arc<AtomicBool>,
-    /// Extension packs' state for this handle, dropped when the handle is released.
-    pub extensions: ExtensionSlots,
 }
 
 impl SdkInstance {
@@ -69,7 +67,6 @@ impl SdkInstance {
             im_session: crate::session::ImSessionSlot::default(),
             invocations: Default::default(),
             callbacks_enabled: Arc::new(AtomicBool::new(true)),
-            extensions: ExtensionSlots::default(),
         })
     }
 }
@@ -96,7 +93,7 @@ pub fn instance_client(handle: FlareHandle) -> Option<IMClient> {
 
 /// The extension state slots of `handle`: a pack attaches its per-handle state here.
 pub fn instance_extensions(handle: FlareHandle) -> Option<ExtensionSlots> {
-    retain_instance(handle).map(|instance| instance.extensions.clone())
+    retain_instance(handle).map(|instance| instance.client.extension_slots())
 }
 
 /// 全局句柄 ID 生成器
@@ -138,7 +135,7 @@ pub fn require_instance(handle: FlareHandle) -> Result<Arc<SdkInstance>, i32> {
 pub fn release_instance(handle: FlareHandle) {
     if let Some((_, instance)) = HANDLE_REGISTRY.remove(&handle) {
         instance.invocations.cancel_pending();
-        instance.extensions.clear();
+        instance.client.extension_slots().clear();
         let client = instance.client.clone();
         instance.runtime.spawn(async move {
             let _ = client.logout().await;

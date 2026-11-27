@@ -82,7 +82,7 @@ impl FlareImWasmRuntime {
 
     /// The extension state slots extension dispatchers receive for this handle.
     pub fn extensions(&self) -> flare_im_core_engine_bindings_runtime::ExtensionSlots {
-        self.state.extensions.clone()
+        self.state.client().extension_slots()
     }
 }
 
@@ -178,7 +178,7 @@ impl FlareImWasmRuntime {
         clear_refresh_callback(self.state.runtime_id);
         self.state.clear_event_bridge();
         self.state.invocations.cancel_pending();
-        self.state.extensions.clear();
+        self.state.client().extension_slots().clear();
         let state = self.state.clone();
         future_to_promise(async move {
             tokio_runtime::run_sdk(async move {

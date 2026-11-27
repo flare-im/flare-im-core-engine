@@ -22,8 +22,6 @@ pub struct SdkState {
     event_bridge: SessionTaskSlot,
     /// 前端装了连接令牌续期回调时的配对表（见 `sdk_set_connect_token_refresher`）。
     token_broker: Mutex<Option<HostTokenBroker>>,
-    /// Extension packs' state for this app's one client.
-    extensions: ExtensionSlots,
 }
 
 impl SdkState {
@@ -39,7 +37,6 @@ impl SdkState {
             session: SessionSlot::default(),
             event_bridge: SessionTaskSlot::default(),
             token_broker: Mutex::new(None),
-            extensions: ExtensionSlots::default(),
         }
     }
 
@@ -59,7 +56,7 @@ impl SdkState {
 
     /// The extension state slots extension dispatchers receive.
     pub fn extensions(&self) -> ExtensionSlots {
-        self.extensions.clone()
+        self.client.extension_slots()
     }
 
     pub fn set_token_broker(&self, broker: Option<HostTokenBroker>) {
@@ -168,10 +165,6 @@ impl InvokeSession for SdkState {
 
     async fn after_disconnect(&self) {
         SdkState::clear_session(self).await;
-    }
-
-    fn extensions(&self) -> ExtensionSlots {
-        self.extensions.clone()
     }
 }
 

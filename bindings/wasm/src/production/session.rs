@@ -11,9 +11,7 @@ use flare_im_core_engine::client::api::{
     CapabilityApi, ConversationApi, MediaApi, MessageApi, MessageBuildApi,
 };
 use flare_im_core_engine::client::{ConnectedApis, IMClient, SdkConfigOverlay};
-use flare_im_core_engine_bindings_runtime::{
-    ExtensionSlots, InvokeSession, SessionSlot, SessionTaskSlot,
-};
+use flare_im_core_engine_bindings_runtime::{InvokeSession, SessionSlot, SessionTaskSlot};
 
 pub struct WasmSdkState {
     pub runtime_id: u64,
@@ -22,8 +20,6 @@ pub struct WasmSdkState {
     client: IMClient,
     session: SessionSlot,
     event_bridge: SessionTaskSlot,
-    /// Extension packs' state for this handle.
-    pub extensions: ExtensionSlots,
 }
 
 impl WasmSdkState {
@@ -39,7 +35,6 @@ impl WasmSdkState {
             client,
             session: SessionSlot::default(),
             event_bridge: SessionTaskSlot::default(),
-            extensions: ExtensionSlots::default(),
         }
     }
 
@@ -125,10 +120,6 @@ impl InvokeSession for WasmSdkState {
 
     async fn after_disconnect(&self) {
         WasmSdkState::clear_session(self).await;
-    }
-
-    fn extensions(&self) -> ExtensionSlots {
-        self.extensions.clone()
     }
 }
 

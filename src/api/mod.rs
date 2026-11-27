@@ -24,7 +24,7 @@ pub use crate::domain::{
     UploadedMedia,
 };
 pub use crate::extension::{
-    ExtensionLifecycle, ExtensionLifecycleContext, ExtensionRegistry, SdkExtension,
+    ExtensionLifecycle, ExtensionLifecycleContext, ExtensionRegistry, ExtensionSlots, SdkExtension,
 };
 pub use builder::IMClientBuilder;
 pub use connected_apis::ConnectedApis;

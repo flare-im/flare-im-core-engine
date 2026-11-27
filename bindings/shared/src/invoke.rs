@@ -27,10 +27,9 @@ pub trait InvokeSession: Send + Sync {
     /// Clears binding-layer API caches after [`IMClient::disconnect`].
     fn after_disconnect(&self) -> impl Future<Output = ()> + Send;
 
-    /// The handle's extension state, handed to extension dispatchers. Sessions without
-    /// extension state hand an empty set.
+    /// The handle's extension state, handed to extension dispatchers: the client's slots.
     fn extensions(&self) -> crate::ExtensionSlots {
-        crate::ExtensionSlots::default()
+        self.client().extension_slots()
     }
 }
 
