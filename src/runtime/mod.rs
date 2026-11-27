@@ -7,6 +7,7 @@
 mod dispatcher;
 mod engine;
 pub(crate) mod link;
+pub(crate) mod presence;
 pub mod push;
 mod reliable_queue;
 pub mod server_clock;

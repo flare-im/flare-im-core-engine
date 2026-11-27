@@ -11,10 +11,7 @@ mod page_command;
 mod plugin_command;
 // Presence goes through the Core API gateway on every target: the Online
 // service is internal and only accepts gateway-signed context.
-#[path = "presence/http.rs"]
 mod presence;
-#[path = "presence/wire.rs"]
-mod presence_wire;
 mod view;
 
 pub use crate::extension::capability::CapabilityDispatchResult;

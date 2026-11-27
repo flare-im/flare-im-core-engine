@@ -1,4 +1,4 @@
-//! Web/WASM presence facade — gateway REST + event-backed cache.
+//! 在线状态：网关 REST 读写，加上按事件更新、按会话用户隔离的缓存。
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -6,47 +6,16 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, RwLock};
 
-use super::presence_wire::BatchGetUserPresenceHttpRequest;
+use crate::application::queries::presence::{
+    ConnectionQualityDto, DevicePresenceDto, UserPresenceDto,
+};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 use crate::infrastructure::transport::http::{HttpApiResponse, HttpClient, unwrap_api_response};
 use crate::runtime::session_guard::SessionGuard;
+use wire::BatchGetUserPresenceHttpRequest;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ConnectionQualityDto {
-    pub rtt_ms: i64,
-    pub packet_loss_rate: f64,
-    pub last_measured_at: i64,
-    pub network_type: String,
-    pub signal_strength: i32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DevicePresenceDto {
-    pub device_id: String,
-    pub platform: String,
-    pub model: String,
-    pub os_version: String,
-    pub last_active_time_ms: i64,
-    pub priority: i32,
-    pub token_version: i64,
-    pub connection_quality: Option<ConnectionQualityDto>,
-    pub conversation_id: String,
-    pub gateway_id: String,
-    pub server_id: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UserPresenceDto {
-    pub user_id: String,
-    pub is_online: bool,
-    pub status: String,
-    pub last_seen_ms: i64,
-    pub devices: Vec<DevicePresenceDto>,
-}
+mod wire;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -86,7 +55,7 @@ struct KickDeviceHttpResponse {
 }
 
 #[derive(Clone)]
-pub struct PresenceApi {
+pub(crate) struct PresenceEngine {
     session_guard: SessionGuard,
     http: HttpClient,
     current_user_id: Arc<RwLock<String>>,
@@ -96,7 +65,7 @@ pub struct PresenceApi {
     subscribed_user_ids: Arc<Mutex<HashSet<String>>>,
 }
 
-impl PresenceApi {
+impl PresenceEngine {
     pub(crate) fn for_session(mut self, watch: crate::runtime::session::SessionEndWatch) -> Self {
         self.session_guard.bind(watch);
         self
@@ -109,7 +78,7 @@ impl PresenceApi {
         self.device_id.clone()
     }
     /// `http` is the Core API client (IM bearer, the deployment's TLS trust).
-    pub fn new(
+    pub(crate) fn new(
         http: HttpClient,
         current_user_id: Arc<RwLock<String>>,
         device_id: impl Into<String>,
@@ -239,7 +208,7 @@ impl PresenceApi {
             .await
     }
 
-    pub async fn get_user_presence(&self, user_id: &str) -> Result<UserPresenceDto> {
+    pub(crate) async fn get_user_presence(&self, user_id: &str) -> Result<UserPresenceDto> {
         let uid = user_id.trim();
         if uid.is_empty() {
             return Err(CoreSdkError::localized(
@@ -258,7 +227,7 @@ impl PresenceApi {
         }
     }
 
-    pub async fn batch_get_user_presence(
+    pub(crate) async fn batch_get_user_presence(
         &self,
         user_ids: &[String],
     ) -> Result<HashMap<String, UserPresenceDto>> {
@@ -333,7 +302,7 @@ impl PresenceApi {
         Ok(out)
     }
 
-    pub async fn list_current_user_devices(&self) -> Result<Vec<DevicePresenceDto>> {
+    pub(crate) async fn list_current_user_devices(&self) -> Result<Vec<DevicePresenceDto>> {
         let api = self.clone();
         self.session_guard
             .run_with_user(move |session_user_id| async move {
@@ -348,7 +317,7 @@ impl PresenceApi {
             .await
     }
 
-    pub async fn get_device(&self, device_id: &str) -> Result<DevicePresenceDto> {
+    pub(crate) async fn get_device(&self, device_id: &str) -> Result<DevicePresenceDto> {
         let device_id = device_id.trim();
         if device_id.is_empty() {
             return Err(CoreSdkError::localized(
@@ -361,7 +330,7 @@ impl PresenceApi {
         unwrap_api_response(body, "get device")
     }
 
-    pub async fn kick_device(&self, device_id: &str, reason: &str) -> Result<bool> {
+    pub(crate) async fn kick_device(&self, device_id: &str, reason: &str) -> Result<bool> {
         let device_id = device_id.trim();
         if device_id.is_empty() {
             return Err(CoreSdkError::localized(
@@ -377,7 +346,7 @@ impl PresenceApi {
         Ok(unwrap_api_response(body, "kick device")?.success)
     }
 
-    pub async fn logout_current_device_presence(&self) -> Result<()> {
+    pub(crate) async fn logout_current_device_presence(&self) -> Result<()> {
         let user_id = self.current_user_id.read().await.trim().to_string();
         if user_id.is_empty() {
             return Ok(());
@@ -418,7 +387,7 @@ impl PresenceApi {
         Ok(())
     }
 
-    pub async fn subscribe_user_presence(&self, user_ids: Vec<String>) -> Result<()> {
+    pub(crate) async fn subscribe_user_presence(&self, user_ids: Vec<String>) -> Result<()> {
         self.ensure_session_cache().await?;
         let mut subscribed = self.subscribed_user_ids.lock().await;
         for user_id in user_ids {
@@ -450,7 +419,7 @@ mod tests {
 
     #[test]
     fn offline_presence_defaults_to_offline_status() {
-        let dto = PresenceApi::offline("alice");
+        let dto = PresenceEngine::offline("alice");
         assert_eq!(dto.user_id, "alice");
         assert!(!dto.is_online);
         assert_eq!(dto.status, "offline");
@@ -583,8 +552,8 @@ mod tests {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn presence_api(base: &str, user_id: &str, device_id: &str) -> PresenceApi {
-        PresenceApi::new(
+    fn presence_api(base: &str, user_id: &str, device_id: &str) -> PresenceEngine {
+        PresenceEngine::new(
             HttpClient::new(base),
             Arc::new(RwLock::new(user_id.to_string())),
             device_id,

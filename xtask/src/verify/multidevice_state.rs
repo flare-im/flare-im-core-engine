@@ -260,22 +260,22 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/api/modules/presence/http.rs"),
+        &sdk_root.join("src/runtime/presence/mod.rs"),
         "presence exact device logout",
         &[
             "device_id: String",
             "current_device_presence(presence.devices, device_id)",
             "device.device_id.trim() == device_id",
             "current_device_presence_selects_exact_device_id_not_recent_device",
-            "pub async fn list_current_user_devices",
-            "pub async fn get_device",
-            "pub async fn kick_device",
+            "pub(crate) async fn list_current_user_devices",
+            "pub(crate) async fn get_device",
+            "pub(crate) async fn kick_device",
             "ConnectionQualityDto",
         ],
     );
     forbid_contains_any(
         &mut errors,
-        &sdk_root.join("src/api/modules/presence/http.rs"),
+        &sdk_root.join("src/runtime/presence/mod.rs"),
         "presence exact device logout",
         &[
             "max_by_key(|device| device.last_active_time_ms)",
@@ -474,8 +474,8 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
         "api gateway presence device management",
         &[
             "pub async fn list_user_devices",
-            "pub async fn get_device",
-            "pub async fn kick_device",
+            "pub(crate) async fn get_device",
+            "pub(crate) async fn kick_device",
             "ConnectionQualityHttp",
             "ListUserDevicesRequest",
             "KickDeviceRequest",

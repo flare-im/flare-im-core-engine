@@ -32,6 +32,7 @@ pub(crate) mod conversation_view;
 pub(crate) mod message_view;
 pub(crate) mod names;
 pub mod participant_display;
+pub(crate) mod presence;
 pub(crate) mod timeline_reader;
 pub(crate) mod timeline_window;
 pub(crate) mod view_refresh;
