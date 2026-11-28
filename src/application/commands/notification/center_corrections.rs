@@ -125,7 +125,7 @@ impl NotifyCenter {
 
     /// 会话读到了 `read_seq`：关槽位、取消尾部刷新，展示着的通知撤掉（台账判定没有更新的通知时）。
     fn close_read(&self, conversation_id: &str, read_seq: u64) {
-        let now = now_millis() as i64;
+        let now = self.clock.now_ms() as i64;
         let collapse_id = {
             let mut state = self.lock_state();
             let CenterState { device, slots, .. } = &mut *state;

@@ -6,11 +6,11 @@ use super::{
 };
 use crate::domain::IMMessage;
 use crate::domain::PendingSendVo;
-use crate::domain::util::id;
 use crate::events::EventBus;
 use crate::extension::metrics::MetricsRecorder;
 use crate::infrastructure::persistence::in_memory_im_provider;
 use crate::infrastructure::protocol::{Codec, PacketSender, ProtobufCodec};
+use crate::runtime::executor::now_millis;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -192,7 +192,7 @@ fn the_writer_full_warning_is_rate_limited() {
 }
 
 fn in_flight(st: &mut QueueState, client_msg_id: &str, sent_ago_ms: u64, send_failed: bool) {
-    let now = id::now_millis();
+    let now = now_millis();
     let mut message = IMMessage::new(flare_proto::common::Message::default());
     message.client_msg_id = client_msg_id.to_string();
     message.conversation_id = "conv-stall".to_string();

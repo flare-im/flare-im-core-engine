@@ -7,7 +7,7 @@ pub mod media;
 mod platform;
 pub mod storage;
 
-use crate::infrastructure::platform::runtime::PlatformKind;
+use crate::domain::config::model::PlatformKind;
 
 pub use media::{MediaAdapterProfile, MediaSourceSupport, UploadOnlyMediaService};
 pub use platform::{AdapterPlatform, AdapterProvisioning};

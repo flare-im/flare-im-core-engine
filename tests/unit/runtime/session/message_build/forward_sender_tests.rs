@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 
 use super::MessageBuildApi;
-use crate::domain::content::MessageBuilderService;
+use crate::content::MessageBuilderService;
 use crate::domain::content::message_elem::Elem;
 use crate::domain::{UserProfile, UserWriter};
 use crate::infrastructure::persistence::MemoryUserProfileStore;

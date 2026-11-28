@@ -390,7 +390,7 @@ impl NotifyCenter {
         if self.snapshot.lock_state().written == Some(digest) {
             return;
         }
-        let bytes = content.render(SNAPSHOT_MAX_BYTES, now_millis() as i64);
+        let bytes = content.render(SNAPSHOT_MAX_BYTES, self.clock.now_ms() as i64);
         // 读库期间会话结束了：不再写，等着删文件的那一方马上接手。
         if self.ended() {
             return;

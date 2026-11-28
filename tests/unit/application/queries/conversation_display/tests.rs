@@ -39,9 +39,13 @@ async fn single_chat_snapshot_stores_neither_the_profile_name_nor_the_remark() {
     let mut snapshot = ConversationDisplaySnapshot::new("1A_cid", ConversationType::Single, "u2");
     snapshot.remark = Some("好友备注".to_string());
     snapshot.create_if_missing = true;
-    ConversationDisplayProjectionApplier::apply(&stores, snapshot)
-        .await
-        .unwrap();
+    ConversationDisplayProjectionApplier::apply(
+        &crate::runtime::executor::PlatformClock,
+        &stores,
+        snapshot,
+    )
+    .await
+    .unwrap();
     let stored = stores.conversations.get("1A_cid").await.unwrap().unwrap();
     assert_eq!(stored.display_name, "");
     assert_eq!(stored.remark.as_deref(), Some("好友备注"));
@@ -53,9 +57,13 @@ async fn a_snapshot_name_equal_to_the_channel_id_is_not_stored() {
     let mut snapshot = ConversationDisplaySnapshot::new("2A_cid", ConversationType::Group, "g1");
     snapshot.display_name = "g1".to_string();
     snapshot.create_if_missing = true;
-    ConversationDisplayProjectionApplier::apply(&stores, snapshot)
-        .await
-        .unwrap();
+    ConversationDisplayProjectionApplier::apply(
+        &crate::runtime::executor::PlatformClock,
+        &stores,
+        snapshot,
+    )
+    .await
+    .unwrap();
     let stored = stores.conversations.get("2A_cid").await.unwrap().unwrap();
     assert_eq!(stored.display_name, "");
 }
@@ -76,9 +84,13 @@ async fn an_empty_snapshot_name_keeps_the_stored_business_name() {
         .unwrap();
     let mut snapshot = ConversationDisplaySnapshot::new("2A_cid", ConversationType::Group, "g1");
     snapshot.members_count = Some(9);
-    ConversationDisplayProjectionApplier::apply(&stores, snapshot)
-        .await
-        .unwrap();
+    ConversationDisplayProjectionApplier::apply(
+        &crate::runtime::executor::PlatformClock,
+        &stores,
+        snapshot,
+    )
+    .await
+    .unwrap();
     let stored = stores.conversations.get("2A_cid").await.unwrap().unwrap();
     assert_eq!(stored.display_name, "研发群");
     assert_eq!(stored.members_count, 9);

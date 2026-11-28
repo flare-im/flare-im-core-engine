@@ -29,6 +29,7 @@ use crate::events::port::EventPublisher;
 use crate::events::{ConversationEvent, EventBus, SdkEvent};
 
 pub struct SyncApplyUseCase {
+    clock: &'static dyn crate::domain::link::port::Clock,
     stores: StorePorts,
     bus: EventBus,
     event_applier: SyncEventApplier,
@@ -38,6 +39,7 @@ pub struct SyncApplyUseCase {
 
 impl SyncApplyUseCase {
     pub(crate) fn new(
+        clock: &'static dyn crate::domain::link::port::Clock,
         make_ack: fn(&IMMessage) -> crate::domain::message::model::SendAck,
         stores: StorePorts,
         bus: EventBus,
@@ -47,6 +49,7 @@ impl SyncApplyUseCase {
         let event_applier = SyncEventApplier::new(stores.clone(), bus.clone(), event_deduper);
         let inbound = ApplyInbound::new(make_ack, &stores, &bus, None);
         Self {
+            clock,
             stores,
             bus,
             event_applier,
@@ -551,7 +554,7 @@ impl SyncApplyUseCase {
     /// 批量水位保存（本地半段）：跳过 seq==0，一次批量写（SQLite=单事务）。
     /// 远端推送由调用方按需处理（消息游标走去抖队列，关键位点无远端）。
     pub async fn save_watermarks(&self, user_id: &str, entries: &[(String, u64)]) -> Result<()> {
-        let now = now_ms();
+        let now = self.clock.now_ms();
         let cursors: Vec<SyncCursorVo> = entries
             .iter()
             .filter(|(_, seq)| *seq > 0)
@@ -588,7 +591,7 @@ impl SyncApplyUseCase {
                 user_id: user_id.to_string(),
                 conversation_id: cursor_key.to_string(),
                 last_seq,
-                synced_at: now_ms(),
+                synced_at: self.clock.now_ms(),
             })
             .await?;
         if let Err(error) =
@@ -751,10 +754,6 @@ fn should_sync_messages_for_unread_delta(previous_unread: u32, next_unread: u32)
 /// 空 id 与用户收件箱不是会话；不得进入本地会话列表。
 fn is_hidden_internal_conversation(conversation_id: &str) -> bool {
     conversation_id.trim().is_empty() || crate::domain::conversation::is_user_inbox(conversation_id)
-}
-
-fn now_ms() -> u64 {
-    crate::domain::util::now_millis()
 }
 
 #[cfg(test)]

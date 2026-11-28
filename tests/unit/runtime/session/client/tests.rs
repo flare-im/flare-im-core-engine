@@ -363,7 +363,7 @@ async fn the_server_clock_handed_to_hosts_is_the_engine_estimate() {
         let estimate = client.server_clock().await;
         assert_eq!((estimate.offset_ms, estimate.estimated), (0, false));
 
-        let device_ms = crate::domain::util::now_millis() as i64;
+        let device_ms = crate::runtime::executor::now_millis() as i64;
         client
             .device
             .inner
@@ -800,8 +800,8 @@ async fn a_token_pushed_in_by_the_host_first_still_counts_as_a_swap() {
 /// 构建期配好的接入配置在登录重建会话时不丢；接入运行时（健康簿、熔断）跨会话共用同一个。
 #[tokio::test]
 async fn the_build_time_endpoints_and_runtime_survive_the_login_rebuild() {
-    use crate::domain::config::SdkConfig;
     use crate::runtime::assembler::account_config::LoginDbKind;
+    use crate::runtime::assembler::device_config::SdkConfig;
     let client = IMClient::builder()
         .config(SdkConfig::with_endpoints(fixture_endpoints()))
         .stores(in_memory_empty_im_provider())
@@ -839,7 +839,7 @@ async fn the_build_time_endpoints_and_runtime_survive_the_login_rebuild() {
 
 #[test]
 fn an_overlay_still_overrides_the_build_time_config() {
-    use crate::domain::config::SdkConfig;
+    use crate::runtime::assembler::device_config::SdkConfig;
     let mut base = SdkConfig::with_endpoints(fixture_endpoints());
     base.tenant_id = Some("t-base".to_string());
     let other = crate::domain::config::CoreEndpoints {
@@ -862,13 +862,16 @@ fn an_overlay_still_overrides_the_build_time_config() {
 async fn the_same_user_keeps_the_outbox_across_prepare() {
     use crate::domain::PendingSendVo;
     use crate::runtime::assembler::account_config::LoginDbKind;
-    let client = IMClient::builder()
-        .config(crate::domain::config::SdkConfig::with_endpoints(
-            fixture_endpoints(),
-        ))
-        .stores(in_memory_empty_im_provider())
-        .build()
-        .unwrap();
+    let client =
+        IMClient::builder()
+            .config(
+                crate::runtime::assembler::device_config::SdkConfig::with_endpoints(
+                    fixture_endpoints(),
+                ),
+            )
+            .stores(in_memory_empty_im_provider())
+            .build()
+            .unwrap();
     // 「上一个会话的用户」记在数据根下：用独占的空目录，不读写系统默认数据根（那里留着别的运行写下的用户）。
     let data_root = fresh_data_root("same-user-outbox");
     client.device.inner.write().await.data_root = Some(data_root.clone());
@@ -880,7 +883,7 @@ async fn the_same_user_keeps_the_outbox_across_prepare() {
     message.sender_id = "alice".into();
     let mut stale = message.clone();
     stale.client_msg_id = "m-stale".into();
-    let now = crate::domain::util::now_millis();
+    let now = crate::runtime::executor::now_millis();
     writer
         .push(PendingSendVo {
             client_msg_id: "m-fresh".into(),
@@ -1002,8 +1005,9 @@ enum SessionEnd {
 /// 会话结束时，状态快照、服务端时钟与令牌刷新监视器都立刻收手。
 /// 此前令牌刷新监视器要睡到下一次刷新（这里约 55 分钟后）才发现会话已结束。
 async fn session_watchers_stop_when_the_session_ends(end: SessionEnd) {
-    use crate::domain::config::{SdkAuthConfig, SdkConfig};
+    use crate::domain::config::SdkAuthConfig;
     use crate::infrastructure::util::generate_core_token;
+    use crate::runtime::assembler::device_config::SdkConfig;
 
     let logs = CapturedLogs::default();
     let _logs = logs.install();
@@ -1227,7 +1231,7 @@ async fn encrypted_prepare_uses_the_merged_tenant_for_keys_and_data() {
     for tenant in ["tenant-a", "tenant-b"] {
         let client = IMClient::builder()
             .stores(crate::storage::in_memory_im_provider())
-            .config(crate::domain::config::SdkConfig {
+            .config(crate::runtime::assembler::device_config::SdkConfig {
                 tenant_id: Some(tenant.into()),
                 ..Default::default()
             })
@@ -1320,13 +1324,16 @@ impl crate::storage::AccountStoreOpener for ControlledAccountOpen {
 #[tokio::test]
 async fn superseded_open_for_same_account_cannot_replace_the_current_store() {
     use crate::runtime::assembler::account_config::LoginDbKind;
-    let client = IMClient::builder()
-        .config(crate::domain::config::SdkConfig::with_endpoints(
-            fixture_endpoints(),
-        ))
-        .stores(in_memory_empty_im_provider())
-        .build()
-        .unwrap();
+    let client =
+        IMClient::builder()
+            .config(
+                crate::runtime::assembler::device_config::SdkConfig::with_endpoints(
+                    fixture_endpoints(),
+                ),
+            )
+            .stores(in_memory_empty_im_provider())
+            .build()
+            .unwrap();
     let data_root = fresh_data_root("superseded-open");
     client.device.inner.write().await.data_root = Some(data_root.clone());
     let gate = Arc::new(ControlledAccountOpen {
@@ -1384,7 +1391,10 @@ async fn init_for_new_tenant_invalidates_pending_account_open() {
         data_url: Some(format!("file://{}", root.display())),
         ..Default::default()
     };
-    client.init(None, Some(overlay("old-tenant"))).await.unwrap();
+    client
+        .init(None, Some(overlay("old-tenant")))
+        .await
+        .unwrap();
     let gate = Arc::new(ControlledAccountOpen {
         started: Default::default(),
         release: Default::default(),

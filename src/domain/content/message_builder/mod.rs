@@ -3,7 +3,7 @@
 
 use crate::domain::content::BuiltContent;
 use crate::domain::message::model::{ConversationType, Message};
-use crate::domain::util::id::now_millis;
+use crate::domain::message::port::MessageIdentity;
 use crate::error::Result;
 use flare_proto::common::{MessageSource, OfflinePushInfo};
 
@@ -14,11 +14,12 @@ pub use requests::{
     BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildMiniProgramRequest,
     BuildRichDocRequest, BuildScheduleRequest, BuildStickerRequest, validate_coordinate,
 };
-pub use service::MessageBuilderService;
+pub use service::{MessageBuilderServiceFor, forward_sender_name};
 
 /// 消息构建器
 #[derive(Clone, Debug)]
-pub struct MessageBuilder {
+pub struct MessageBuilderFor<C: MessageIdentity> {
+    identity: std::marker::PhantomData<C>,
     conversation_id: String,
     sender_id: String,
     sender_name: String,
@@ -31,9 +32,10 @@ pub struct MessageBuilder {
     extra: std::collections::HashMap<String, String>,
 }
 
-impl MessageBuilder {
+impl<C: MessageIdentity> MessageBuilderFor<C> {
     pub fn new(conversation_id: impl Into<String>, sender_id: impl Into<String>) -> Self {
         Self {
+            identity: std::marker::PhantomData,
             conversation_id: conversation_id.into(),
             sender_id: sender_id.into(),
             sender_name: String::new(),
@@ -125,13 +127,13 @@ impl MessageBuilder {
         let message_type = content.message_type as i32;
         // 未下行前 `timestamp` 为空会导致 `IMMessage::timestamp/client_timestamp` 均为 0，
         // 前端按时间排序时会把待发消息误排到更早的对方消息之前。
-        let created_at = now_millis() as i64;
+        let created_at = C::now_ms() as i64;
         Ok(Message {
             last_edit_seq: 0,
             reaction_states: Vec::new(),
             server_id: String::new(),
             conversation_id: self.conversation_id,
-            client_msg_id: crate::domain::util::id::generate_client_msg_id(),
+            client_msg_id: C::next_client_id(),
             sender_id: self.sender_id,
             sender_name: self.sender_name,
             sender_avatar: self.sender_avatar,

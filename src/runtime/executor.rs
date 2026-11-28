@@ -271,12 +271,13 @@ use std::time::Duration;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::JsCast;
 
-pub(crate) struct PlatformClock;
+#[derive(Clone, Debug)]
+pub struct PlatformClock;
 
 #[async_trait::async_trait]
 impl Clock for PlatformClock {
     fn now_ms(&self) -> u64 {
-        crate::domain::util::now_millis()
+        now_millis()
     }
 
     fn offset_ms(&self) -> i64 {
@@ -371,5 +372,33 @@ where
     match tokio::time::timeout(duration, future).await {
         Ok(value) => Ok(value),
         Err(_) => Err(TimeoutElapsed),
+    }
+}
+
+pub fn now_millis() -> u64 {
+    flare_im_transport::wall_clock_ms()
+}
+
+pub fn deadline_after(duration: Duration) -> u64 {
+    now_millis().saturating_add(duration.as_millis() as u64)
+}
+
+pub fn is_deadline_elapsed(deadline_ms: u64) -> bool {
+    now_millis() >= deadline_ms
+}
+
+impl crate::domain::message::port::MessageIdentity for PlatformClock {
+    fn now_ms() -> u64 {
+        now_millis()
+    }
+
+    fn next_client_id() -> String {
+        use rand::Rng;
+        use std::sync::atomic::AtomicU64;
+        static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+        let ts = now_millis();
+        let seq = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let random = rand::thread_rng().r#gen::<u128>();
+        crate::domain::util::id::client_msg_id(ts, seq, random)
     }
 }

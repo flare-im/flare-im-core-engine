@@ -388,7 +388,7 @@ impl Dispatcher {
         if let Some(newest_created_at) = messages.iter().map(|m| m.created_at).max()
             && newest_created_at > 0
         {
-            let lag_ms = crate::domain::util::time::now_millis().saturating_sub(newest_created_at);
+            let lag_ms = crate::runtime::executor::now_millis().saturating_sub(newest_created_at);
             if lag_ms > SLOW_DELIVERY_LOG_THRESHOLD_MS {
                 warn!(
                     lag_ms,

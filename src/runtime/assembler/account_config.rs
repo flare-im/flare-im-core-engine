@@ -5,9 +5,10 @@ pub use crate::infrastructure::util::paths::{
     resolve_sdk_data_root, sanitize_user_id_for_dir,
 };
 
-use crate::domain::config::{CoreEndpoints, SdkAppConfig, SdkConfig, SdkResourceProfile};
+use crate::domain::config::{CoreEndpoints, SdkAppConfig, SdkResourceProfile};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::infrastructure::platform::ports::storage::SecureKeyStore;
+use crate::runtime::assembler::device_config::SdkConfig;
 use std::sync::Arc;
 
 /// 上层可选覆盖项（JSON 字段为 SDK canonical camelCase）。
@@ -38,7 +39,7 @@ pub struct SdkConfigOverlay {
     pub ack_max_in_flight: Option<usize>,
     /// 私有部署的信任根（全局）。证书钉扎按接入点来自接入清单，没有全局配置项。
     pub tls_ca_cert_path: Option<String>,
-    /// 内联信任 CA（PEM 或 base64 DER），见 [`crate::domain::config::SdkConfig::tls_ca_cert`]。
+    /// 内联信任 CA（PEM 或 base64 DER），见 [`crate::runtime::assembler::device_config::SdkConfig::tls_ca_cert`]。
     pub tls_ca_cert: Option<String>,
     pub enable_metrics: Option<bool>,
     /// 接入 token 来源（见 [`SdkAuthConfig`]）。

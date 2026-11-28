@@ -8,8 +8,9 @@ use flare_proto::common::ImageInfo;
 use std::sync::Arc;
 use tokio::sync::{Mutex, RwLock, oneshot, watch};
 
+use crate::content::MessageBuilder;
 use crate::domain::ReliableSendQueuePort;
-use crate::domain::content::{ContentBuilder, Elem, MessageBuilder};
+use crate::domain::content::{ContentBuilder, Elem};
 use crate::domain::media::port::{
     MediaServicePort, MediaSourceKind, ProcessedMedia, UploadProgressSink,
 };
@@ -51,6 +52,7 @@ impl TestHarness {
         let current_user_id: Arc<dyn CurrentUser> = Arc::new(RwLock::new("hugo".to_string()));
         let usecase = MessageSendUseCase::new(
             &crate::runtime::executor::PlatformClock,
+            <crate::runtime::executor::PlatformClock as crate::domain::message::port::MessageIdentity>::next_client_id,
             &crate::runtime::executor::PlatformTasks,
             &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
             messages.clone(),
@@ -452,7 +454,7 @@ fn video_of(message: &IMMessage) -> &crate::domain::content::message_elem::Video
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn a_local_mp4_video_built_without_duration_goes_out_with_its_container_duration() {
-    use crate::domain::content::MessageBuilderService;
+    use crate::content::MessageBuilderService;
     let path = temp_media_file(
         "video-send",
         "clip.mp4",
@@ -547,7 +549,7 @@ fn audio_of(message: &IMMessage) -> &crate::domain::content::message_elem::Audio
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn a_local_wav_voice_built_without_duration_goes_out_with_its_duration() {
-    use crate::domain::content::MessageBuilderService;
+    use crate::content::MessageBuilderService;
     let path = temp_media_file(
         "voice-send",
         "flare-voice.wav",

@@ -13,8 +13,8 @@ pub(crate) mod session;
 mod view;
 
 pub use crate::domain::config::{
-    CoreEndpoints, EndpointUpdate, RouteCredential, SdkAppConfig, SdkAuthConfig, SdkConfig,
-    SdkConfigBuilder, SdkResourceProfile, SdkRuntimeResources, ServiceRoute,
+    CoreEndpoints, EndpointUpdate, RouteCredential, SdkAppConfig, SdkAuthConfig,
+    SdkResourceProfile, SdkRuntimeResources, ServiceRoute,
 };
 pub use crate::domain::{
     MediaAccessUrl, MediaCacheEntryVo, MediaCacheStatsVo, MediaResolvedAccess, UploadOptions,
@@ -27,7 +27,7 @@ pub use crate::extension::{
 pub use connection::{NetworkChangeEvent, ServerClockEstimate, connect_platform};
 pub use conversation::ConversationApi;
 pub use flare_im_transport::{HeartbeatAppState, TlsConfig};
-pub use im_client::{IMClient, IMClientBuilder};
+pub use im_client::{IMClient, IMClientBuilder, SdkConfig, SdkConfigBuilder};
 pub use media::{
     FileDownloadProgress, FileDownloadProgressCallback, MediaApi, UploadPhase, UploadProgress,
     UploadProgressCallback,

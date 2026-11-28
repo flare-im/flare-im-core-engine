@@ -445,6 +445,7 @@ impl ExtensionRuntime {
             scope.stores.clone(),
             scope.bus.clone(),
             scope.clear_local_history,
+            scope.clock,
             Some(grant),
         );
         context.records = records;
@@ -786,6 +787,7 @@ impl ExtensionContext {
         stores: StorePorts,
         bus: EventBus,
         clear_local_history: ClearLocalHistory,
+        clock: &'static dyn crate::domain::link::port::Clock,
         grant: Option<ProjectionGrant>,
     ) -> Self {
         Self::new(
@@ -793,6 +795,7 @@ impl ExtensionContext {
                 stores,
                 bus: bus.clone(),
                 clear_local_history,
+                clock,
                 grant,
             }),
             bus,
@@ -911,6 +914,7 @@ pub trait ExtensionLifecycle: Send + Sync {
 }
 
 struct CoreExtensionStore {
+    clock: &'static dyn crate::domain::link::port::Clock,
     stores: StorePorts,
     clear_local_history: ClearLocalHistory,
     /// 身份缓存与成员昵称写入后，告诉打开中的视图重读受影响的行。
@@ -1019,8 +1023,14 @@ impl ExtensionStore for CoreExtensionStore {
         visibility: LocalConversationVisibility,
     ) -> Result<Option<LocalConversationClearResult>> {
         self.in_write(async {
-            (self.clear_local_history)(&self.stores, current_user_id, conversation_id, visibility)
-                .await
+            (self.clear_local_history)(
+                &self.stores,
+                self.clock,
+                current_user_id,
+                conversation_id,
+                visibility,
+            )
+            .await
         })
         .await
     }

@@ -10,89 +10,18 @@ mod native;
 
 pub use native::NativeRuntimeAssembler;
 
-use crate::domain::config::SdkConfig;
+use super::device_config::SocketTransport;
+pub use crate::domain::config::model::{
+    MediaRuntimeConfig, MediaRuntimeKind, PlatformKind, StorageConfig, StorageEncryptionConfig,
+    StorageKind,
+};
 use crate::domain::link::port::Clock;
 use crate::domain::media::port::{MediaProcessorPort, MediaServicePort, MediaUploaderPort};
 use crate::domain::session::port::TaskSpawner;
 use crate::error::Result;
 use crate::extension::storage::StoreProvider;
 use crate::infrastructure::platform::ports::crypto::CryptoPort;
-use crate::infrastructure::transport::SocketTransport;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PlatformKind {
-    Web,
-    Android,
-    Ios,
-    HarmonyArkTs,
-    HarmonyCangjie,
-    ReactNative,
-    UniApp,
-    Electron,
-    Tauri,
-    Flutter,
-    Native,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StorageKind {
-    Memory,
-    Sqlite,
-    IndexedDb,
-    Custom,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct StorageEncryptionConfig {
-    pub enabled: bool,
-    pub key_namespace: Option<String>,
-    pub key_name: Option<String>,
-}
-
-impl StorageEncryptionConfig {
-    pub fn disabled() -> Self {
-        Self::default()
-    }
-
-    pub fn required() -> Self {
-        Self {
-            enabled: true,
-            ..Self::default()
-        }
-    }
-
-    pub fn is_enabled(&self) -> bool {
-        self.enabled
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct StorageConfig {
-    pub kind: StorageKind,
-    pub namespace: String,
-    pub tenant_id: String,
-    pub user_id: String,
-    pub path: Option<String>,
-    #[serde(default)]
-    pub encryption: StorageEncryptionConfig,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MediaRuntimeKind {
-    Web,
-    Native,
-    Harmony,
-    Custom,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct MediaRuntimeConfig {
-    pub kind: MediaRuntimeKind,
-    pub cache_namespace: Option<String>,
-}
+use crate::runtime::assembler::device_config::SdkConfig;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct RuntimeConfig {
@@ -149,5 +78,5 @@ pub trait RuntimeAssembler: Send + Sync {
 }
 
 #[cfg(test)]
-#[path = "../../../../tests/unit/infrastructure/platform/runtime/mod/tests.rs"]
+#[path = "../../../../tests/unit/runtime/assembler/platform/mod/tests.rs"]
 mod tests;

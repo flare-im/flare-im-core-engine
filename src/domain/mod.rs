@@ -77,11 +77,10 @@ pub use user_profile::UserProfile;
 pub use content::{
     BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildMiniProgramRequest,
     BuildRichDocRequest, BuildScheduleRequest, BuildStickerRequest, BuiltContent, ContentBuilder,
-    DEFAULT_STICKER_DISPLAY_SIDE, DecodedContent, Elem, MessageBuilder, MessageBuilderService,
-    MessagePreviewElem, NormalizeOutput, PreviewStoragePayload, RichDocDerived, RichDocV2Error,
-    decode_content, decode_content_bytes, decoded_content_to_elem, derive_from_json_str,
-    derive_from_value, normalize_from_doc_json, normalize_from_html, normalize_from_markdown,
-    validate_doc_json,
+    DEFAULT_STICKER_DISPLAY_SIDE, DecodedContent, Elem, MessagePreviewElem, NormalizeOutput,
+    PreviewStoragePayload, RichDocDerived, RichDocV2Error, decode_content, decode_content_bytes,
+    decoded_content_to_elem, derive_from_json_str, derive_from_value, normalize_from_doc_json,
+    normalize_from_html, normalize_from_markdown, validate_doc_json,
 };
 pub use conversation::model::{Conversation, ConversationParticipant};
 pub use conversation_user_settings::{

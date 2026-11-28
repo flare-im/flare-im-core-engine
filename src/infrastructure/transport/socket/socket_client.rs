@@ -12,7 +12,7 @@ use flare_im_transport::{HeartbeatAppState, HeartbeatConfig};
 use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
 
-use crate::domain::config::SdkConfig;
+use crate::domain::config::{SdkConfigFor, port::DeviceIdentity};
 use crate::domain::link::model::{DeviceLinkState, OpenRequest};
 use crate::error::Result;
 use crate::infrastructure::protocol::{Codec, PacketSender, ProtobufCodec};
@@ -67,7 +67,10 @@ fn connect_device_state(state: DeviceLinkState) -> &'static str {
     }
 }
 
-fn sdk_device_info(config: &SdkConfig, state: DeviceLinkState) -> DeviceDescriptor {
+fn sdk_device_info<D: DeviceIdentity<ConfiguredId = String>>(
+    config: &SdkConfigFor<D>,
+    state: DeviceLinkState,
+) -> DeviceDescriptor {
     let device_id = config.effective_device_id();
     let platform = connect_device_platform();
     #[cfg(not(target_arch = "wasm32"))]
@@ -139,15 +142,15 @@ impl SocketLinkProbe {
 /// Socket 传输层：持有当前长连接的客户端槽位。建连参数（接入点、协议顺序、交错间隔、时限、代数）
 /// 每次由链路状态机给出；这里只负责「按给定参数建一条连接」，从不自己重连。
 #[derive(Clone)]
-pub struct SocketTransport {
-    config: SdkConfig,
+pub struct SocketTransport<D: DeviceIdentity<ConfiguredId = String>> {
+    config: SdkConfigFor<D>,
     sender: Arc<PacketSender>,
     client: Arc<Mutex<Option<FlareClient>>>,
     /// 宿主报的 NAT 空闲超时：换心跳节奏时原样带上，不被新的节奏冲掉。
     nat_timeout: Arc<std::sync::Mutex<Option<Duration>>>,
 }
 
-impl SocketTransport {
+impl<D: DeviceIdentity<ConfiguredId = String>> SocketTransport<D> {
     /// 共享同一客户端槽位的验活句柄（发件箱用它在「发出后迟迟等不到回执」时验活）。
     pub fn link_probe(&self) -> SocketLinkProbe {
         SocketLinkProbe {
@@ -160,11 +163,11 @@ impl SocketTransport {
         self.link_probe().probe_now().await
     }
 
-    pub fn new(config: SdkConfig) -> Self {
+    pub fn new(config: SdkConfigFor<D>) -> Self {
         Self::with_codec(config, Arc::new(ProtobufCodec))
     }
 
-    pub fn with_codec(config: SdkConfig, codec: Arc<dyn Codec>) -> Self {
+    pub fn with_codec(config: SdkConfigFor<D>, codec: Arc<dyn Codec>) -> Self {
         let client: Arc<Mutex<Option<FlareClient>>> = Arc::new(Mutex::new(None));
         let sender = Arc::new(PacketSender::new(client.clone(), codec));
         Self {
@@ -179,7 +182,7 @@ impl SocketTransport {
         &self.sender
     }
 
-    pub fn config(&self) -> &SdkConfig {
+    pub fn config(&self) -> &SdkConfigFor<D> {
         &self.config
     }
 

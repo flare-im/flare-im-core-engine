@@ -156,7 +156,7 @@ async fn a_superseded_connection_is_ignored() {
         },
         Reliability::AtLeastOnce,
     );
-    stamped.timestamp = crate::domain::util::now_millis() - 300_000;
+    stamped.timestamp = crate::runtime::executor::now_millis() - 300_000;
     handler.on_message(&stamped).await.unwrap();
     assert_eq!(
         dispatcher.server_clock().offset_ms(),
@@ -196,7 +196,7 @@ async fn payload_frames_sample_the_server_clock() {
         dispatcher,
         ..
     } = handler(&bus);
-    let device_now = crate::domain::util::now_millis();
+    let device_now = crate::runtime::executor::now_millis();
     let mut pong = frame_with_system_command(builder::pong(), Reliability::BestEffort);
     pong.timestamp = device_now + 3_600_000;
     handler.on_message(&pong).await.unwrap();

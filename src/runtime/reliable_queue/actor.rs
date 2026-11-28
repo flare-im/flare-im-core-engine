@@ -10,11 +10,9 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{debug, warn};
 
 use crate::domain::message::model::{MessageLocalState, MessageStatus};
-use crate::domain::util::id;
 use crate::domain::util::{
     RELIABLE_QUEUE_MAX_IN_FLIGHT, RELIABLE_QUEUE_MAX_RETRIES, RELIABLE_QUEUE_TIMEOUT_SECS,
 };
-use crate::domain::util::{deadline_after, is_deadline_elapsed};
 use crate::domain::{
     ConversationStore, DeliveryLocalSnapshot, InFlightReconcileDecision, MessageDeliveryService,
     MessageStore, PendingDispatchDecision, PendingSendReader, PendingSendVo, PendingSendWriter,
@@ -26,7 +24,9 @@ use crate::events::{EventBus, MessageEvent, SdkEvent};
 use crate::extension::metrics::{MetricLabel, MetricsRecorder};
 use crate::infrastructure::protocol::PacketSender;
 use crate::runtime::executor::delay;
+use crate::runtime::executor::now_millis;
 use crate::runtime::executor::spawn_background_task;
+use crate::runtime::executor::{deadline_after, is_deadline_elapsed};
 use crate::runtime::link::probe::LinkProbe;
 use crate::runtime::session::CurrentUserIdStore;
 
@@ -357,7 +357,7 @@ impl ReliableSendQueue {
             metrics,
             link_probe,
             stall_probe_gate: SendStallProbeGate::default(),
-            paused_since_ms: start_paused.then(id::now_millis),
+            paused_since_ms: start_paused.then(now_millis),
             last_enqueued_at_ms: 0,
             writer_tx,
             writer_full_warned_at_ms: 0,
@@ -545,7 +545,7 @@ async fn handle_command(st: &mut QueueState, cmd: QueueCommand) -> Result<()> {
         QueueCommand::Enqueue { message: msg, resp } => {
             st.metrics.counter("reliable_queue.enqueue_total", 1);
             let msg = *msg;
-            let enqueued_at_ms = next_enqueue_ms(st, id::now_millis());
+            let enqueued_at_ms = next_enqueue_ms(st, now_millis());
             let mut optimistic = msg.clone();
             optimistic.server_id = msg.client_msg_id.clone();
             let sort_ts = match msg.local_state.sort_ts {
@@ -613,7 +613,7 @@ async fn handle_command(st: &mut QueueState, cmd: QueueCommand) -> Result<()> {
                         st.in_flight.insert(
                             in_flight.entry.client_msg_id.clone(),
                             InFlightSend {
-                                sent_at_ms: id::now_millis(),
+                                sent_at_ms: now_millis(),
                                 ..in_flight
                             },
                         );
@@ -658,7 +658,7 @@ async fn handle_command(st: &mut QueueState, cmd: QueueCommand) -> Result<()> {
                             InFlightSend {
                                 entry,
                                 deadline_ms: deadline_after(st.timeout_duration),
-                                sent_at_ms: id::now_millis(),
+                                sent_at_ms: now_millis(),
                                 send_failed: false,
                             },
                         );
@@ -809,7 +809,7 @@ fn dispatch_send_attempt(st: &mut QueueState, entry: PendingSendVo, retries: u32
         InFlightSend {
             entry: entry.clone(),
             deadline_ms: deadline_after(st.timeout_duration),
-            sent_at_ms: id::now_millis(),
+            sent_at_ms: now_millis(),
             send_failed: false,
         },
     );
@@ -835,7 +835,7 @@ fn dispatch_send_attempt(st: &mut QueueState, entry: PendingSendVo, retries: u32
 /// 写出队列满：计数，并限频告警。
 fn note_writer_full(st: &mut QueueState) {
     st.metrics.counter("reliable_queue.writer_full_total", 1);
-    let now = id::now_millis();
+    let now = now_millis();
     if now.saturating_sub(st.writer_full_warned_at_ms) >= WRITER_FULL_WARN_INTERVAL_MS {
         st.writer_full_warned_at_ms = now;
         warn!(
@@ -925,7 +925,7 @@ async fn handle_send_attempt_finished(
             InFlightSend {
                 entry,
                 deadline_ms: deadline_after(st.timeout_duration),
-                sent_at_ms: id::now_millis(),
+                sent_at_ms: now_millis(),
                 send_failed: true,
             },
         );
@@ -948,7 +948,7 @@ async fn handle_send_attempt_finished(
                 InFlightSend {
                     entry,
                     deadline_ms: deadline_after(st.timeout_duration),
-                    sent_at_ms: id::now_millis(),
+                    sent_at_ms: now_millis(),
                     send_failed: true,
                 },
             );
@@ -1024,7 +1024,7 @@ async fn reset_pending_on_login(st: &mut QueueState) -> Result<Vec<String>> {
 
 fn pause(st: &mut QueueState) {
     if st.paused_since_ms.is_none() {
-        st.paused_since_ms = Some(id::now_millis());
+        st.paused_since_ms = Some(now_millis());
         debug!(
             in_flight = st.in_flight.len(),
             awaiting_durable = st.awaiting_durable.len(),
@@ -1034,7 +1034,7 @@ fn pause(st: &mut QueueState) {
 }
 
 async fn resume(st: &mut QueueState, resend_in_flight: bool) -> Result<Vec<String>> {
-    let now = id::now_millis();
+    let now = now_millis();
     let paused_for = st
         .paused_since_ms
         .take()
@@ -1066,7 +1066,7 @@ async fn resume(st: &mut QueueState, resend_in_flight: bool) -> Result<Vec<Strin
 
 /// 同一用户重新 prepare 时，太旧的待发标为失败（[`QueueCommand::ExpireStalePending`]）。
 async fn expire_stale_pending(st: &mut QueueState, max_age_ms: u64) -> Result<Vec<String>> {
-    let cutoff = id::now_millis().saturating_sub(max_age_ms);
+    let cutoff = now_millis().saturating_sub(max_age_ms);
     let mut expired = Vec::new();
     for entry in st.pending_reader.list().await? {
         if entry.enqueued_at_ms >= cutoff || st.pending_commits.contains_key(&entry.client_msg_id) {
@@ -1086,7 +1086,7 @@ pub(crate) const PENDING_EXPIRED_BEFORE_RESUME: &str = "pending send expired bef
 
 async fn recover_pending_for_current_user(st: &mut QueueState) -> Result<Vec<String>> {
     // 连接（重新）建好后调用：旧连接上没回执的尝试不再作数，新连接可以立即被验活。
-    st.stall_probe_gate.on_new_connection(id::now_millis());
+    st.stall_probe_gate.on_new_connection(now_millis());
     let current_user_id = st.current_user_id.read().await.clone();
     if current_user_id.trim().is_empty() {
         return Ok(Vec::new());
@@ -1263,7 +1263,7 @@ fn send_stall_probe_wait(st: &QueueState) -> Option<Duration> {
             .filter(|in_flight| !in_flight.send_failed)
             .map(|in_flight| in_flight.sent_at_ms),
     )?;
-    Some(Duration::from_millis(due.saturating_sub(id::now_millis())))
+    Some(Duration::from_millis(due.saturating_sub(now_millis())))
 }
 
 /// 有尝试发出 [`SEND_STALL_PROBE_AFTER`] 仍没等到 SendAck：请求对当前连接验活一次
@@ -1282,7 +1282,7 @@ fn probe_link_if_send_stalled(st: &mut QueueState) {
     let Some(probe) = st.link_probe.as_ref() else {
         return;
     };
-    let now = id::now_millis();
+    let now = now_millis();
     let unanswered = st
         .in_flight
         .values()
@@ -1670,7 +1670,7 @@ async fn apply_ack_and_publish(
     ack: SendAck,
 ) -> AckApplyResult {
     if crate::infrastructure::protocol::send_ack::durable_accepted_from_ack(&ack).is_some() {
-        let latency_ms = id::now_millis().saturating_sub(entry.enqueued_at_ms);
+        let latency_ms = now_millis().saturating_sub(entry.enqueued_at_ms);
         st.metrics
             .histogram("reliable_queue.send_ack_latency_ms", latency_ms as f64);
         log_send_latency(&ack.client_msg_id, latency_ms, "durable");
@@ -1688,7 +1688,7 @@ async fn apply_ack_and_publish(
         return AckApplyResult::Terminal;
     }
     if crate::infrastructure::protocol::send_ack::accepted_from_ack(&ack).is_some() {
-        let latency_ms = id::now_millis().saturating_sub(entry.enqueued_at_ms);
+        let latency_ms = now_millis().saturating_sub(entry.enqueued_at_ms);
         st.metrics.histogram(
             "reliable_queue.server_accepted_latency_ms",
             latency_ms as f64,

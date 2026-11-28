@@ -79,10 +79,35 @@ pub mod client {
 /// Message content construction, decoding, preview, and rich document support.
 pub mod content {
     pub use crate::domain::content::*;
+
+    /// Builds drafts with the platform clock and client id generator.
+    pub type MessageBuilder = crate::domain::content::message_builder::MessageBuilderFor<
+        crate::runtime::executor::PlatformClock,
+    >;
+
+    pub type MessageBuilderService =
+        crate::domain::content::message_builder::MessageBuilderServiceFor<
+            crate::runtime::executor::PlatformClock,
+        >;
+
+    pub mod message_builder {
+        pub use super::{MessageBuilder, MessageBuilderService};
+        pub use crate::domain::content::message_builder::{
+            BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildMiniProgramRequest,
+            BuildRichDocRequest, BuildScheduleRequest, BuildStickerRequest, validate_coordinate,
+        };
+    }
+
+    mod configured {
+        pub const MESSAGE_BUILDER_SERVICE: super::MessageBuilderService =
+            super::MessageBuilderService::INSTANCE;
+    }
+    pub use configured::MESSAGE_BUILDER_SERVICE as MessageBuilderService;
 }
 
 /// Protocol models aligned with `flare_proto`; content construction lives in [`content`].
 pub mod model {
+    pub use crate::content::MessageBuilder;
     pub use crate::domain::{
         conversation_user_settings, event, media, notification, receipt, references, search,
     };
@@ -117,7 +142,7 @@ pub mod model {
         Elem, Event, EventType, HomeTimelineSnapshot, IMMessage, LoadNewerTimelineViewRequest,
         LoadOlderTimelineViewRequest, MarkType, MediaAccessUrl, MediaCacheEntryVo,
         MediaCacheStatsVo, MediaDestinationDescriptor, MediaDestinationKind, MediaResolvedAccess,
-        MemberRef, Message, MessageBuilder, MessageKey, MessagePreviewElem, MessageReadSummary,
+        MemberRef, Message, MessageKey, MessagePreviewElem, MessageReadSummary,
         MessageReceiptStatus, MessageReceiptView, MessageSearchKind, MessageSearchQuery,
         MessageSource, MessageStatus, MessageType, NormalizeOutput,
         OpenConversationListViewRequest, OpenConversationTimelineRequest, OpenTimelineViewRequest,
@@ -256,7 +281,6 @@ pub mod plugin {
 /// module is for SDK storage adapters such as SQLite or IndexedDB.
 pub mod storage {
     pub use crate::api::session::AccountStoreOpener;
-    pub use crate::domain::util::now_millis;
     pub use crate::domain::{
         ConversationParticipantStore, DEFAULT_MEDIA_CACHE_MAX_BYTES, DirectUploadTransportKindVo,
         MAX_TERMINAL_ERROR_CODES, MediaUploadManifestVo, MediaUploadPartVo, MessageDeliveryService,
@@ -274,6 +298,7 @@ pub mod storage {
         elem_search_text, message_type_values_for_search, search_text_for_content_bytes,
     };
     pub use crate::runtime::executor::spawn_background;
+    pub use flare_im_transport::wall_clock_ms as now_millis;
 
     pub use crate::domain::{
         ConversationReader, ConversationStore, ConversationWriter, EditApplyResult,
@@ -340,11 +365,14 @@ pub use crate::events::{
 pub use client::*;
 /// Unix wall clock in milliseconds; `Date.now()` on wasm, where `SystemTime::now` panics.
 pub use flare_im_transport::wall_clock_ms;
-/// 跨平台异步延时（wasm 用 JS 定时器，native 用 tokio）。供 SDK 上层做有界重试等。
-pub use spi::delay;
 
 /// App-facing imports for the production SDK surface.
 pub mod prelude {
+    pub use crate::api::im_client::{
+        MediaRuntimeConfig, MediaRuntimeKind, NativeRuntimeAssembler, PlatformKind,
+        RuntimeAssembler, RuntimeComponents, RuntimeConfig, StorageConfig, StorageEncryptionConfig,
+        StorageKind,
+    };
     pub use crate::api::{
         CapabilityApi, CapabilityDescriptorDto, CapabilityDispatchResult, ConnectedApis,
         ConversationApi, CoreEndpoints, CreateLocationRequest, CreateRichDocRequest,
@@ -427,11 +455,6 @@ pub mod prelude {
     pub use crate::infrastructure::platform::ports::storage::{
         LOCAL_DATABASE_KEY_BYTES, SecureKeyDescriptor, SecureKeyStore, SecureSecret,
         VolatileSecureKeyStore, load_or_create_local_database_key, validate_local_database_key,
-    };
-    pub use crate::infrastructure::platform::{
-        MediaRuntimeConfig, MediaRuntimeKind, NativeRuntimeAssembler, PlatformKind,
-        RuntimeAssembler, RuntimeComponents, RuntimeConfig, StorageConfig, StorageEncryptionConfig,
-        StorageKind,
     };
     pub use crate::infrastructure::protocol::{
         Codec, DownlinkPayload, PacketSender, ProtobufCodec,

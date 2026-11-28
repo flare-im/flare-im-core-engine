@@ -1,5 +1,5 @@
 use super::*;
-use crate::infrastructure::platform::runtime::{PlatformKind, StorageKind};
+use crate::domain::config::model::{PlatformKind, StorageKind};
 
 #[test]
 fn web_requires_host_media_and_storage_adapters() {

@@ -26,7 +26,6 @@ use crate::domain::conversation::port::{
 use crate::domain::link::port::Clock;
 use crate::domain::message::model::{ConversationType, MessageStatus};
 use crate::domain::session::port::{CurrentUser, TaskSpawner};
-use crate::domain::util::now_millis;
 use crate::domain::{IMMessage, MessageReadSummary};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::port::EventPublisher;
@@ -236,7 +235,7 @@ impl ReadSummaryService {
         if user.is_empty() {
             return;
         }
-        let now = now_millis();
+        let now = self.clock.now_ms();
         let mut schedule = Vec::new();
         {
             let mut state = self.state();
@@ -278,7 +277,7 @@ impl ReadSummaryService {
 
     /// 排一次该会话的请求：在途时等它结束；太早时延迟到可请求的时刻；`after_ms` 是额外的去抖。
     fn schedule(&self, conversation_id: &str, user: &str, after_ms: u64) {
-        let now = now_millis();
+        let now = self.clock.now_ms();
         let wait = {
             let mut state = self.state();
             if state.user != user {
@@ -348,7 +347,7 @@ impl ReadSummaryService {
                 }
             }
         }
-        let now = now_millis();
+        let now = self.clock.now_ms();
         {
             let mut state = self.state();
             if state.user != user {
@@ -414,7 +413,7 @@ impl ReadSummaryService {
         batch: &[(String, u64)],
         found: &HashMap<String, MessageReadSummary>,
     ) -> Vec<String> {
-        let now = now_millis();
+        let now = self.clock.now_ms();
         let mut state = self.state();
         if state.user != user {
             return Vec::new();
@@ -455,7 +454,7 @@ impl ReadSummaryService {
             let Some(conversation) = state.conversations.get_mut(conversation_id) else {
                 return;
             };
-            if conversation.unavailable_until_ms > now_millis() {
+            if conversation.unavailable_until_ms > self.clock.now_ms() {
                 return;
             }
             let stale: Vec<(String, u64)> = conversation

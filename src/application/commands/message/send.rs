@@ -55,6 +55,7 @@ impl From<SendReceipt> for SendAck {
 
 pub struct MessageSendUseCase {
     clock: &'static dyn Clock,
+    new_client_id: fn() -> String,
     tasks: &'static dyn TaskSpawner,
     media_probe: &'static dyn MediaProbe,
     store: Arc<dyn MessageStore>,
@@ -71,6 +72,7 @@ impl MessageSendUseCase {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         clock: &'static dyn Clock,
+        new_client_id: fn() -> String,
         tasks: &'static dyn TaskSpawner,
         media_probe: &'static dyn MediaProbe,
         store: Arc<dyn MessageStore>,
@@ -83,6 +85,7 @@ impl MessageSendUseCase {
     ) -> Self {
         Self {
             clock,
+            new_client_id,
             tasks,
             media_probe,
             store,
@@ -212,8 +215,12 @@ impl MessageSendUseCase {
                 .merge_conversation_identity(&rewrite.from, &rewrite.to)
                 .await?;
         }
-        self.draft_service
-            .prepare_outbound_identity(&actor, message)
+        self.draft_service.prepare_outbound_identity(
+            &actor,
+            self.clock,
+            self.new_client_id,
+            message,
+        )
     }
 
     async fn enqueue(

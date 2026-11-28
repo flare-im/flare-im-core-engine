@@ -14,7 +14,6 @@ use crate::application::commands::{MessageMutationUseCase, MessageSendUseCase, S
 use crate::application::queries::ConversationViewAssembler;
 use crate::application::queries::MessageViewAssembler;
 use crate::domain::ReliableSendQueuePort;
-use crate::domain::config::SdkConfig;
 use crate::domain::media::port::MediaServicePort;
 use crate::domain::sync::port::SessionSyncRunner;
 use crate::error::{CoreSdkError, ErrorCode, Result};
@@ -26,11 +25,12 @@ use crate::extension::middleware::MiddlewareChain;
 use crate::extension::realtime::RealtimeHandlers;
 use crate::extension::storage::StoreProvider;
 use crate::infrastructure::platform::adapters::media::{MediaService, UploadOnlyMediaService};
-pub(crate) use crate::infrastructure::platform::runtime::RuntimeComponents;
 pub(crate) use crate::infrastructure::protocol::Codec;
 use crate::infrastructure::protocol::ProtobufCodec;
-use crate::infrastructure::transport::SocketTransport;
 pub(crate) use crate::infrastructure::transport::{HttpClient, HttpRequestContext};
+use crate::runtime::assembler::device_config::SdkConfig;
+use crate::runtime::assembler::device_config::SocketTransport;
+pub(crate) use crate::runtime::assembler::platform::RuntimeComponents;
 use crate::runtime::plugin_host::{
     AppIdentity,
     capability::{CapabilityApi, TenantNotices},
@@ -50,8 +50,10 @@ use crate::runtime::view::handle::ViewApi;
 use crate::runtime::{SdkEngine, SdkEngineConfig};
 
 pub(crate) mod account_config;
+pub(crate) mod device_config;
 mod event_bus;
 mod extensions;
+pub(crate) mod platform;
 
 pub(crate) use extensions::ExtensionComponents;
 
@@ -468,6 +470,7 @@ fn assemble_session_apis(
     }));
     let message_send_use_case = Arc::new(MessageSendUseCase::new(
         &crate::runtime::executor::PlatformClock,
+            <crate::runtime::executor::PlatformClock as crate::domain::message::port::MessageIdentity>::next_client_id,
         &crate::runtime::executor::PlatformTasks,
         &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
         store_ref.messages.clone(),
@@ -632,6 +635,7 @@ fn assemble_conversation_views(
     let bus = engine.bus();
     let conversation_command_use_case = Arc::new(
         ConversationCommandUseCase::new(
+            &crate::runtime::executor::PlatformClock,
             store_ref.conversations.clone(),
             current_user_id.clone(),
             Some(wired.sync_handler.clone()),

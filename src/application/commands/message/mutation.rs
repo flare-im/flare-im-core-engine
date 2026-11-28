@@ -302,7 +302,7 @@ impl MessageMutationUseCase {
             &mut guard,
             conversation_id,
             typing,
-            crate::domain::util::time::now_millis(),
+            self.clock.now_ms(),
             Duration::from_millis(TYPING_SOURCE_THROTTLE_MS),
         )
     }

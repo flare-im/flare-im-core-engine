@@ -19,13 +19,13 @@ use crate::application::commands::plugin_viewer_schedule::{
     ViewerCard, ViewerDecision, ViewerSchedule, ViewerTrigger,
 };
 use crate::domain::IMMessage;
-use crate::domain::util::now_millis;
 use crate::domain::{MessageStore, OperationApplyResult};
 use crate::events::{
     EventBus, MessageEvent, MessageEventType, SdkEvent, SdkEventType, Subscription,
 };
 use crate::extension::capability::plugin_errors;
 use crate::extension::capability::ui::CardState;
+use crate::runtime::executor::now_millis;
 
 /// 所有卡片合计同时在途的本人层读取。
 pub(crate) const MAX_PARALLEL_READS: usize = 4;

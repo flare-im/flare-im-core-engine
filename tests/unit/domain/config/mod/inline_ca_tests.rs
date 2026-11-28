@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::assembler::device_config::SdkConfig;
 
 #[test]
 fn inline_ca_accepts_pem_and_base64_der() {

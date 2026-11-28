@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use crate::domain::util::now_millis;
 use crate::events::{EventBus, ReadinessStage, SdkEvent, SyncNotify, SyncPhase};
 use crate::extension::storage::StoreProvider;
 use crate::runtime::executor::BackgroundTask;
+use crate::runtime::executor::now_millis;
 use crate::runtime::executor::spawn_background_task;
 #[cfg(not(target_arch = "wasm32"))]
 use tokio::task::JoinSet;

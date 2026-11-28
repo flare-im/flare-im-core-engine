@@ -37,7 +37,7 @@ pub(crate) fn typing_realtime_control_packet(
             user_id: user_id.to_string(),
             typing,
             device_id: Some(device_id.to_string()),
-            occurred_at: Some(crate::domain::util::now_millis() as i64),
+            occurred_at: Some(flare_im_transport::wall_clock_ms() as i64),
         })),
     })
 }
@@ -70,7 +70,7 @@ pub(crate) fn read_ack_packet(
     let ack_id = format!("read:{conversation_id}:{read_seq}");
     Ok(Ack {
         ack_id: Some(ack_id.clone()),
-        ack_at: Some(crate::domain::util::now_millis() as i64),
+        ack_at: Some(flare_im_transport::wall_clock_ms() as i64),
         payload: Some(AckPayload::Read(ReadAck {
             conversation_id: conversation_id.to_string(),
             read_seq,

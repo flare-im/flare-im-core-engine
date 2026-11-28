@@ -3,7 +3,7 @@
 pub mod content_builder;
 pub mod decoder;
 pub mod mention;
-pub mod message_builder;
+pub(crate) mod message_builder;
 pub mod message_elem;
 pub mod preview_storage;
 pub mod rich_doc_v2;
@@ -15,8 +15,7 @@ pub use mention::{MentionCandidate, ParsedMentions, mentions_from_content, parse
 pub(crate) use mention::{TextMention, resolve_mentions};
 pub use message_builder::{
     BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildMiniProgramRequest,
-    BuildRichDocRequest, BuildScheduleRequest, BuildStickerRequest, MessageBuilder,
-    MessageBuilderService,
+    BuildRichDocRequest, BuildScheduleRequest, BuildStickerRequest,
 };
 pub use message_elem::{Elem, MessagePreviewElem, decoded_content_to_elem};
 pub use preview_storage::PreviewStoragePayload;

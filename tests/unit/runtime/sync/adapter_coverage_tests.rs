@@ -328,6 +328,7 @@ async fn clearing_local_history_proves_up_to_the_cleared_seq() {
         .unwrap();
     ConversationLocalLifecycle::clear_history_boundary(
         &stores,
+        &crate::runtime::executor::PlatformClock,
         USER,
         CONVERSATION,
         LocalConversationVisibility::Keep,

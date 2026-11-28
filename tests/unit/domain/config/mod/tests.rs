@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::assembler::device_config::{PlatformDeviceIdentity, SdkConfig};
 
 /// 默认配置不编造应用版本：版本、构建号、渠道都留空，由宿主或平台包填；也没有任何地址。
 #[test]
@@ -150,7 +151,7 @@ fn fallback_device_id_is_stable_within_the_process() {
         first, second,
         "a device is one device: the fallback must not change between calls or reconnects"
     );
-    assert_eq!(first, process_fallback_device_id());
+    assert_eq!(first, PlatformDeviceIdentity::fallback_device_id());
     let blank = SdkConfig {
         device_id: Some("   ".to_string()),
         ..SdkConfig::default()
@@ -175,7 +176,10 @@ fn a_default_config_names_no_device() {
         SdkConfig::builder().tenant_id("0").build(),
     ] {
         assert_eq!(config.device_id, None);
-        assert_eq!(config.effective_device_id(), process_fallback_device_id());
+        assert_eq!(
+            config.effective_device_id(),
+            PlatformDeviceIdentity::fallback_device_id()
+        );
         let json = serde_json::to_value(&config).unwrap();
         assert!(json.get("device_id").is_none(), "{json}");
     }

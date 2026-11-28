@@ -102,7 +102,7 @@ pub(crate) struct IMClientInner {
     pub sdk_config: Option<SdkConfigOverlay>,
     /// 构建期传入的完整配置。登录重建会话时以它为底叠 overlay，而不是以默认值为底——
     /// 否则宿主在构建期配好的接入配置等会在登录那一刻被默认值顶掉。
-    pub configured_config: Option<crate::domain::config::SdkConfig>,
+    pub configured_config: Option<crate::runtime::assembler::device_config::SdkConfig>,
     /// 接入运行时（目录、健康簿、选路）。跨会话共用：属于设备与网络，不属于某次登录。
     pub connection: Option<Arc<crate::runtime::link::ConnectionRuntime>>,
     /// 宿主最后一次报的网络状态（`notify_network_change` 的完整输入）。平台常在登录之前首报、之后对

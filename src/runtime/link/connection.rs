@@ -141,5 +141,5 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 pub(super) fn now_ms() -> i64 {
-    crate::domain::util::now_millis() as i64
+    crate::runtime::executor::now_millis() as i64
 }

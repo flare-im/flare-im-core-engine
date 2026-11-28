@@ -71,6 +71,7 @@ pub(crate) trait ReadReceiptTransport: Send + Sync {
 
 pub(crate) type ClearLocalHistory = for<'a> fn(
     &'a crate::domain::transaction::StorePorts,
+    &'a dyn crate::domain::link::port::Clock,
     &'a str,
     &'a str,
     super::model::LocalConversationVisibility,

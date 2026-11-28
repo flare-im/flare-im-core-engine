@@ -5,9 +5,7 @@
 //! bridges a stable assembly point without changing the public IM client APIs.
 
 use crate::Result;
-use crate::infrastructure::platform::runtime::{
-    RuntimeAssembler, RuntimeComponents, RuntimeConfig,
-};
+use crate::runtime::assembler::platform::{RuntimeAssembler, RuntimeComponents, RuntimeConfig};
 use crate::storage::StoreProvider;
 use async_trait::async_trait;
 

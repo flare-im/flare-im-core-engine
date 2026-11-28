@@ -6,9 +6,9 @@
 use crate::domain::conversation::model::{
     LocalConversationClearResult, LocalConversationVisibility,
 };
+use crate::domain::link::port::Clock;
 use crate::domain::timeline::cleared_history_range;
 use crate::domain::transaction::StorePorts;
-use crate::domain::util::now_millis;
 use crate::domain::{
     ConversationStore, SyncCursorStore, SyncCursorVo, TimelineCoverageStore,
     local_cleared_through_seq,
@@ -21,6 +21,7 @@ pub struct ConversationLocalLifecycle;
 impl ConversationLocalLifecycle {
     pub(crate) fn clear_for_extension<'a>(
         stores: &'a StorePorts,
+        clock: &'a dyn Clock,
         user_id: &'a str,
         conversation_id: &'a str,
         visibility: LocalConversationVisibility,
@@ -32,6 +33,7 @@ impl ConversationLocalLifecycle {
         >,
     > {
         Box::pin(Self::clear_history_boundary_with_ports(
+            clock,
             stores.conversations.as_ref(),
             Some(stores.cursors.as_ref()),
             Some(stores.timeline_coverage.as_ref()),
@@ -43,11 +45,13 @@ impl ConversationLocalLifecycle {
 
     pub async fn clear_history_boundary(
         stores: &StoreProvider,
+        clock: &dyn Clock,
         current_user_id: &str,
         conversation_id: &str,
         visibility: LocalConversationVisibility,
     ) -> Result<Option<LocalConversationClearResult>> {
         Self::clear_history_boundary_with_ports(
+            clock,
             stores.conversations.as_ref(),
             Some(stores.cursors.as_ref()),
             Some(stores.timeline_coverage.as_ref()),
@@ -59,6 +63,7 @@ impl ConversationLocalLifecycle {
     }
 
     pub async fn clear_history_boundary_with_ports(
+        clock: &dyn Clock,
         conversations: &dyn ConversationStore,
         cursors: Option<&dyn SyncCursorStore>,
         timeline_coverage: Option<&dyn TimelineCoverageStore>,
@@ -111,7 +116,7 @@ impl ConversationLocalLifecycle {
                     user_id: user_id.to_string(),
                     conversation_id: conversation_id.to_string(),
                     last_seq: watermark,
-                    synced_at: now_millis(),
+                    synced_at: clock.now_ms(),
                 })
                 .await?;
         }

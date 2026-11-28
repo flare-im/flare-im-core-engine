@@ -24,7 +24,6 @@ use crate::domain::IMMessage;
 use crate::domain::ReliableSendQueuePort;
 use crate::domain::sync::port::SessionSyncRunner;
 use crate::domain::transaction::StorePorts;
-use crate::domain::util::now_millis;
 use crate::domain::{DEFAULT_SYNC_LIMIT, SyncCursorVo, local_cleared_through_seq};
 use crate::events::{
     ConversationEvent, EventBus, ExtensionEvent, MessageEvent, PluginEvent, SdkEvent,
@@ -34,6 +33,7 @@ use crate::extension::storage::StoreProvider;
 use crate::infrastructure::protocol::{DeliveryAcks, DownlinkPayload};
 use crate::runtime::ReliableSendQueue;
 use crate::runtime::executor::delay;
+use crate::runtime::executor::now_millis;
 use crate::runtime::executor::spawn_background;
 use crate::runtime::link::DeviceReach;
 use crate::runtime::link::server_clock::ServerClock;
@@ -643,7 +643,7 @@ fn attr_u64(attributes: &HashMap<String, String>, key: &str) -> Option<u64> {
 }
 
 fn now_ms() -> u64 {
-    crate::domain::util::now_millis()
+    crate::runtime::executor::now_millis()
 }
 
 mod tenant_notice;

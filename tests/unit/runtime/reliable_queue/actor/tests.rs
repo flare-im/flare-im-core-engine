@@ -894,7 +894,7 @@ async fn the_enqueue_clock_is_strictly_increasing_and_survives_a_restart() {
         message
     };
     // 上一次运行留下的待发，入队时刻比现在晚一分钟（例如设备时钟之后被往回调了）。
-    let ahead = crate::domain::util::id::now_millis() + 60_000;
+    let ahead = crate::runtime::executor::now_millis() + 60_000;
     pending_store
         .push(PendingSendVo {
             client_msg_id: "persisted".to_string(),

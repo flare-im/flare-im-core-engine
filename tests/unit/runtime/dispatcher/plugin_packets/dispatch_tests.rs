@@ -9,11 +9,11 @@ use crate::application::commands::notification::{
     NotificationHandlerRegistry, NotificationInboundPipeline,
 };
 use crate::application::commands::{EventDeduper, MessageDeduper};
-use crate::domain::util::now_millis;
 use crate::events::{EventBus, PluginEvent, SdkEvent};
 use crate::extension::metrics::MetricsRecorder;
 use crate::infrastructure::protocol::DownlinkPayload;
 use crate::runtime::TenantNoticePort;
+use crate::runtime::executor::now_millis;
 
 #[derive(Default)]
 struct Notices(Mutex<Vec<TenantNotice>>);

@@ -1,6 +1,6 @@
 //! 消息构建服务：封装 `ContentBuilder + MessageBuilder` 组合，产出 `IMMessage`。
 
-use crate::domain::content::MessageBuilder;
+use super::MessageBuilderFor;
 use crate::domain::content::message_elem::{elem_plain_text, elem_to_message_content};
 use crate::domain::content::url_safety::is_safe_remote_url;
 use crate::domain::content::{
@@ -8,15 +8,18 @@ use crate::domain::content::{
     resolve_mentions,
 };
 use crate::domain::message::model::IMMessage;
+use crate::domain::message::port::MessageIdentity;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use flare_proto::common::{ForwardItem, ForwardMode, ImageInfo};
 use std::collections::HashMap;
 
 use super::requests::*;
 
-pub struct MessageBuilderService;
+pub struct MessageBuilderServiceFor<C: MessageIdentity>(std::marker::PhantomData<C>);
 
-impl MessageBuilderService {
+impl<C: MessageIdentity> MessageBuilderServiceFor<C> {
+    pub const INSTANCE: Self = Self(std::marker::PhantomData);
+
     pub fn build_text(
         conversation_id: impl Into<String>,
         sender_id: impl Into<String>,
@@ -70,7 +73,8 @@ impl MessageBuilderService {
             content = content.mention_all(0, length.max(1));
         }
 
-        let mut builder = MessageBuilder::new(conversation_id, sender_id).content(content.build());
+        let mut builder =
+            MessageBuilderFor::<C>::new(conversation_id, sender_id).content(content.build());
         if let Some(channel_id) = channel_id {
             builder = builder.channel(channel_id).single_chat();
         }
@@ -115,7 +119,7 @@ impl MessageBuilderService {
         }
         quote_builder = quote_builder.quoted(quoted_content);
         let content = quote_builder.build();
-        let message = MessageBuilder::new(conversation_id, sender_id)
+        let message = MessageBuilderFor::<C>::new(conversation_id, sender_id)
             .content(content)
             .attributes("contentText", text.as_ref())
             .build()?;
@@ -136,7 +140,7 @@ impl MessageBuilderService {
             ));
         }
         let content = ContentBuilder::text(text.as_ref()).build();
-        let message = MessageBuilder::new(conversation_id, sender_id)
+        let message = MessageBuilderFor::<C>::new(conversation_id, sender_id)
             .thread(thread_id)
             .content(content)
             .build()?;
@@ -146,15 +150,7 @@ impl MessageBuilderService {
     /// 转发记录里源消息的发送者名：读到这条消息时的显示名（身份缓存的当前名字），否则发送时的快照名；账号 id
     /// 不是名字（身份缓存缺名时会以 id 充当显示名），两者都没有就不写，由展示端写「未知发送者」。
     pub fn forward_sender_name(source: &IMMessage) -> Option<String> {
-        let sender_id = source.sender_id.trim();
-        [
-            source.sender_display_name.as_str(),
-            source.sender_name.as_str(),
-        ]
-        .into_iter()
-        .map(str::trim)
-        .find(|name| !name.is_empty() && *name != sender_id)
-        .map(str::to_owned)
+        forward_sender_name(source)
     }
 
     /// `merge == false` 时必须恰好一条源消息（单条转发，`ForwardMode::Single`）。
@@ -191,7 +187,7 @@ impl MessageBuilderService {
             Some(title_str)
         };
         let content = ContentBuilder::forward(mode, title_opt, items).build();
-        let message = MessageBuilder::new(conversation_id, sender_id)
+        let message = MessageBuilderFor::<C>::new(conversation_id, sender_id)
             .content(content)
             .build()?;
         Ok(IMMessage::new(message))
@@ -203,7 +199,7 @@ impl MessageBuilderService {
         content: BuiltContent,
         channel_id: Option<&str>,
     ) -> Result<IMMessage> {
-        let mut builder = MessageBuilder::new(conversation_id, sender_id).content(content);
+        let mut builder = MessageBuilderFor::<C>::new(conversation_id, sender_id).content(content);
         if let Some(channel_id) = channel_id {
             builder = builder.channel(channel_id).single_chat();
         }
@@ -649,6 +645,18 @@ impl MessageBuilderService {
     }
 }
 
+pub fn forward_sender_name(source: &IMMessage) -> Option<String> {
+    let sender_id = source.sender_id.trim();
+    [
+        source.sender_display_name.as_str(),
+        source.sender_name.as_str(),
+    ]
+    .into_iter()
+    .map(str::trim)
+    .find(|name| !name.is_empty() && *name != sender_id)
+    .map(str::to_owned)
+}
+
 fn forward_item_from_source(source: &IMMessage) -> Result<ForwardItem> {
     let elem = source.content.as_ref().ok_or_else(|| {
         CoreSdkError::localized(
@@ -670,7 +678,7 @@ fn forward_item_from_source(source: &IMMessage) -> Result<ForwardItem> {
         source_message_id: Some(stable_id),
         source_conversation_id: Some(source.conversation_id.clone()),
         source_sender_id: Some(source.sender_id.clone()),
-        source_sender_name: MessageBuilderService::forward_sender_name(source),
+        source_sender_name: forward_sender_name(source),
         source_message_created_at: Some(i64::try_from(source.created_at).unwrap_or(i64::MAX)),
         message_type: source.message_type,
         plain_text: plain,

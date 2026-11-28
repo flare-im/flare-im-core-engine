@@ -1,7 +1,7 @@
 //! Media adapter capability profile.
 
+use crate::domain::config::model::PlatformKind;
 use crate::infrastructure::platform::adapters::{AdapterPlatform, AdapterProvisioning};
-use crate::infrastructure::platform::runtime::PlatformKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]

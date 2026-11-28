@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::domain::content::MessageBuilderService;
+use crate::domain::content::message_builder::forward_sender_name;
 use crate::domain::conversation::id as conversation_id;
 use crate::domain::message::model::IMMessage;
 use crate::domain::{ConversationIdentityService, ConversationStore, UserReader};
@@ -107,7 +107,7 @@ impl MessageDraftRouting {
     pub(crate) async fn name_forward_sources(&self, sources: &mut [IMMessage]) -> Result<()> {
         let mut missing: Vec<String> = sources
             .iter()
-            .filter(|source| MessageBuilderService::forward_sender_name(source).is_none())
+            .filter(|source| forward_sender_name(source).is_none())
             .map(|source| source.sender_id.trim().to_owned())
             .filter(|id| !id.is_empty())
             .collect();
@@ -118,7 +118,7 @@ impl MessageDraftRouting {
         missing.dedup();
         let profiles = self.profiles.get_many(&missing).await?;
         for source in sources.iter_mut() {
-            if MessageBuilderService::forward_sender_name(source).is_some() {
+            if forward_sender_name(source).is_some() {
                 continue;
             }
             // 人名解析链（别名、资料名）；没有名字就不写，展示端按无名渲染，不把 id 当名字。

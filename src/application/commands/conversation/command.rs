@@ -6,6 +6,7 @@ use crate::application::commands::sync::tasks::conversation_settings_sync::{
 };
 use crate::domain::conversation::model::ConversationType;
 use crate::domain::conversation::model::LocalConversationVisibility;
+use crate::domain::link::port::Clock;
 use crate::domain::session::port::CurrentUser;
 use crate::domain::sync::port::SessionSyncRunner;
 use crate::domain::{
@@ -18,6 +19,7 @@ use crate::domain::{
 use crate::error::{CoreSdkError, ErrorCode, Result};
 
 pub struct ConversationCommandUseCase {
+    clock: &'static dyn Clock,
     store: Arc<dyn ConversationStore>,
     messages: Option<Arc<dyn crate::domain::MessageStore>>,
     cursors: Option<Arc<dyn SyncCursorStore>>,
@@ -31,12 +33,14 @@ pub struct ConversationCommandUseCase {
 
 impl ConversationCommandUseCase {
     pub fn new(
+        clock: &'static dyn Clock,
         store: Arc<dyn ConversationStore>,
         current_user_id: Arc<dyn CurrentUser>,
         settings_sync: Option<Arc<dyn ConversationSettingsSync>>,
         cursors: Option<Arc<dyn SyncCursorStore>>,
     ) -> Self {
         Self {
+            clock,
             store,
             messages: None,
             cursors,
@@ -523,6 +527,7 @@ impl ConversationCommandUseCase {
     pub async fn clear_local_chat_history(&self, conversation_id: &str) -> Result<()> {
         let user_id = self.current_user_id().await?;
         let cleared = ConversationLocalLifecycle::clear_history_boundary_with_ports(
+            self.clock,
             self.store.as_ref(),
             self.cursors.as_deref(),
             self.timeline_coverage.as_deref(),

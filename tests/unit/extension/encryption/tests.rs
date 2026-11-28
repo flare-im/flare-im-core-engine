@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::content::MessageBuilder;
+use crate::content::MessageBuilder;
 use flare_proto::common::Message as ProtoMessage;
 
 struct StaticKeyManager {

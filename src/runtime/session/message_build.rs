@@ -6,10 +6,10 @@
 use std::sync::Arc;
 
 use crate::application::commands::{ForwardableCards, MessageDraftRouting};
+use crate::content::MessageBuilderService;
 use crate::domain::content::{
     BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildMiniProgramRequest,
     BuildRichDocRequest, BuildScheduleRequest, BuildStickerRequest, BuiltContent,
-    MessageBuilderService,
 };
 use crate::domain::conversation::id as conversation_id;
 use crate::domain::message::model::IMMessage;

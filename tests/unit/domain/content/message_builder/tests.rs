@@ -1,4 +1,5 @@
 use super::*;
+use crate::content::MessageBuilderService;
 use crate::domain::content::message_elem::Elem;
 use crate::domain::content::rich_doc_v2::pipeline::CONTENT_SCHEMA_RICH_DOC;
 use flare_proto::common::{ImageFormat, MessageType};

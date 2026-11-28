@@ -22,7 +22,7 @@ use futures::stream::{BoxStream, unfold};
 use tokio::sync::watch;
 
 use crate::domain::link::port::Clock;
-use crate::domain::util::now_millis;
+use crate::runtime::executor::now_millis;
 
 /// 早于这个时刻（2020-01-01）的时间戳不当样本：没填的、或填错的帧。
 const MIN_PLAUSIBLE_SERVER_MS: u64 = 1_577_836_800_000;

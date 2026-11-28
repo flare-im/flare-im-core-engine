@@ -47,6 +47,7 @@ pub struct ConversationDisplayProjectionApplier;
 
 impl ConversationDisplayProjectionApplier {
     pub async fn apply(
+        clock: &dyn crate::domain::link::port::Clock,
         stores: &StoreProvider,
         snapshot: ConversationDisplaySnapshot,
     ) -> Result<Option<String>> {
@@ -115,7 +116,7 @@ impl ConversationDisplayProjectionApplier {
             &conversation.conversation_id,
         );
 
-        let now = crate::domain::util::id::now_millis();
+        let now = clock.now_ms();
         if conversation.created_at == 0 {
             conversation.created_at = now;
         }

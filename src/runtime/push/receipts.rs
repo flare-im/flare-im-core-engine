@@ -33,12 +33,13 @@ mod native {
 
     use serde::{Deserialize, Serialize};
 
-    use crate::domain::util::{normalize_tenant_id, now_millis};
+    use crate::domain::util::normalize_tenant_id;
     use crate::error::CoreSdkError;
     use crate::infrastructure::transport::http::http_client::is_core_bearer_expired;
     use crate::infrastructure::transport::http::{HttpApiResponse, HttpClient};
     use crate::infrastructure::util::atomic_file::{remove_if_present, write_atomic};
     use crate::runtime::executor::delay;
+    use crate::runtime::executor::now_millis;
     use crate::runtime::executor::spawn_background;
     use crate::runtime::executor::timeout;
 

@@ -16,7 +16,6 @@ use crate::domain::SdkState;
 use crate::domain::link::model::{DeviceLinkState, OpenRequest};
 use crate::domain::sync::model::{StartupClass, SyncRunContext};
 use crate::domain::sync::port::SessionSyncRunner;
-use crate::domain::util::now_millis;
 use crate::events::{
     EventBus, EventFilter, EventReceiver, ReadinessStage, SdkEvent, SdkEventType, SyncEventType,
     SyncNotify,
@@ -25,12 +24,14 @@ use crate::extension::metrics::MetricsRecorder;
 use crate::extension::middleware::MiddlewareChain;
 use crate::extension::storage::StoreProvider;
 use crate::infrastructure::protocol::{Codec, DeliveryAcks, PacketSender};
+use crate::infrastructure::transport::SocketHandler;
 use crate::infrastructure::transport::socket::socket_client::connect_device_platform;
-use crate::infrastructure::transport::{SocketHandler, SocketTransport};
 use crate::runtime::LinkInbound;
 use crate::runtime::TenantNoticePort;
+use crate::runtime::assembler::device_config::SocketTransport;
 use crate::runtime::executor::BackgroundTask;
 use crate::runtime::executor::delay;
+use crate::runtime::executor::now_millis;
 use crate::runtime::executor::timeout;
 use crate::runtime::executor::{spawn_background, spawn_background_task};
 use crate::runtime::link::server_clock::ServerClock;

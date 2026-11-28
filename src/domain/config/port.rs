@@ -265,3 +265,10 @@ impl ServiceHttp {
         self.0.cancel_transfer(transfer_id)
     }
 }
+
+/// Device identifier supplied by the SDK composition without coupling configuration to a platform.
+pub trait DeviceIdentity: Clone + std::fmt::Debug + Send + Sync {
+    type ConfiguredId;
+
+    fn fallback_device_id() -> &'static str;
+}

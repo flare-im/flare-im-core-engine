@@ -7,13 +7,8 @@
 
 pub mod adapters;
 pub mod ports;
-pub mod runtime;
 
 pub use adapters::{
     AdapterPlatform, AdapterProvisioning, MediaAdapterProfile, MediaSourceSupport,
     PlatformAdapterProfile, StorageAdapterProfile, UploadOnlyMediaService,
-};
-pub use runtime::{
-    MediaRuntimeConfig, MediaRuntimeKind, NativeRuntimeAssembler, PlatformKind, RuntimeAssembler,
-    RuntimeComponents, RuntimeConfig, StorageConfig, StorageEncryptionConfig, StorageKind,
 };

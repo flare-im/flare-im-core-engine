@@ -1,3 +1,4 @@
+use crate::runtime::assembler::device_config::SdkConfig;
 use crate::runtime::link::probe::LinkProbe;
 #[test]
 fn applies_the_connection_heartbeat_and_probe_window() {

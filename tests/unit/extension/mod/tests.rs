@@ -131,6 +131,7 @@ impl ExtensionContext {
             stores.store_ports(),
             bus,
             crate::application::commands::ConversationLocalLifecycle::clear_for_extension,
+            &crate::runtime::executor::PlatformClock,
             None,
         )
     }

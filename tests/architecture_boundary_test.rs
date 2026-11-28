@@ -713,7 +713,7 @@ fn source_scan_keeps_outline_modules_without_cfg_test() {
             ),
             (
                 "geo/mod.rs",
-                "#[cfg(test)]\nmod golden_tests;\nmod location;\n\npub async fn wait() {\n    flare_im_core_engine::delay(LIMIT).await;\n}\n",
+                "#[cfg(test)]\nmod golden_tests;\nmod location;\n\npub async fn wait() {\n    flare_im_core_engine::spi::delay(LIMIT).await;\n}\n",
             ),
             (
                 "geo/golden_tests.rs",

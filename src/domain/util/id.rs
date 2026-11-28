@@ -1,19 +1,7 @@
-use rand::Rng;
 use sha2::{Digest, Sha256};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-use super::time;
-
-static SEQ: AtomicU64 = AtomicU64::new(0);
-
-pub fn generate_client_msg_id() -> String {
-    // 1. 高熵源组合
-    let ts = time::now_millis();
-
-    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-    let random = rand::thread_rng().r#gen::<u128>();
-
-    // 2. 拼接唯一熵源（时间戳 + 自增序列 + 安全随机）
+/// Formats the wire client id from injected time, sequence and entropy.
+pub(crate) fn client_msg_id(ts: u64, seq: u64, random: u128) -> String {
     let entropy = format!("{ts}-{seq}-{random}");
 
     // 3. SHA256 哈希（飞书标准算法）
@@ -23,8 +11,4 @@ pub fn generate_client_msg_id() -> String {
 
     // 4. 转32位小写十六进制（取16字节 = 32个十六进制字符）
     hex::encode(&hash[..16])
-}
-
-pub fn now_millis() -> u64 {
-    time::now_millis()
 }

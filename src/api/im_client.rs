@@ -6,7 +6,6 @@ use crate::runtime::session::{ConnectedApis, RuntimeHealthSnapshot};
 use std::sync::Arc;
 
 use crate::application::commands::sync::engine::domain::SyncDomain;
-use crate::domain::config::SdkConfig;
 use crate::domain::notification::port::NotificationHandler;
 use crate::error::Result;
 use crate::extension::capability::SdkCapabilityPlugin;
@@ -18,9 +17,12 @@ use crate::extension::middleware::{EventInterceptor, MessageInterceptor};
 use crate::extension::storage::StoreProvider;
 use crate::extension::sync::SyncTask;
 use crate::extension::{ContentCodec, ConversationProjectionSource, ProfileProvider, SdkExtension};
-use crate::runtime::assembler::{
-    AssemblyOptions, Codec, HttpClient, HttpRequestContext, RuntimeComponents, assemble,
+pub use crate::runtime::assembler::device_config::{SdkConfig, SdkConfigBuilder};
+pub use crate::runtime::assembler::platform::{
+    MediaRuntimeConfig, MediaRuntimeKind, NativeRuntimeAssembler, PlatformKind, RuntimeAssembler,
+    RuntimeComponents, RuntimeConfig, StorageConfig, StorageEncryptionConfig, StorageKind,
 };
+use crate::runtime::assembler::{AssemblyOptions, Codec, HttpClient, HttpRequestContext, assemble};
 
 pub use crate::runtime::session::IMClient;
 

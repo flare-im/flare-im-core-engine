@@ -19,6 +19,7 @@ fn fixture() -> Fixture {
     let profiles = Arc::new(MemoryUserProfileStore::new());
     let api = ConversationApi::new(
         Arc::new(ConversationCommandUseCase::new(
+            &crate::runtime::executor::PlatformClock,
             conversations.clone(),
             user.clone(),
             None,

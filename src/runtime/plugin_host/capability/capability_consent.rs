@@ -165,7 +165,7 @@ impl CapabilityApi {
                     capability: capability.name().to_owned(),
                     manifest_major: major,
                     level,
-                    granted_at_ms: crate::domain::util::time::now_millis().min(i64::MAX as u64)
+                    granted_at_ms: crate::runtime::executor::now_millis().min(i64::MAX as u64)
                         as i64,
                 },
             )

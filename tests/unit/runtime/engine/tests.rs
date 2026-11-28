@@ -9,13 +9,13 @@ use crate::application::commands::notification::{
 };
 use crate::application::commands::{EventDeduper, MessageDeduper};
 use crate::domain::IMMessage;
-use crate::domain::config::SdkConfig;
 use crate::events::EventBus;
 use crate::extension::metrics::MetricsRecorder;
 use crate::extension::middleware::MiddlewareChain;
 use crate::infrastructure::persistence::memory_im::in_memory_im_provider;
 use crate::infrastructure::protocol::{Codec, ProtobufCodec};
-use crate::infrastructure::transport::SocketTransport;
+use crate::runtime::assembler::device_config::SdkConfig;
+use crate::runtime::assembler::device_config::SocketTransport;
 use crate::runtime::link::{ConnectionPhase, ConnectionRuntime};
 use crate::runtime::session::CurrentUserIdStore;
 

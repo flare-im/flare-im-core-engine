@@ -28,7 +28,6 @@ use crate::domain::sync::model::SyncRunContext;
 use crate::domain::sync::policy::watermark_provably_clean;
 use crate::domain::sync::port::SessionSyncRunner;
 use crate::domain::sync::{ConversationsPage, SnapshotRow, SyncPage};
-use crate::domain::util::now_millis;
 use crate::domain::{
     CONVERSATION_CURSOR_KEY, CRITICAL_EVENT_CURSOR_KEY, DEFAULT_SYNC_LIMIT, ReadPosition,
     SyncPolicy,
@@ -41,6 +40,7 @@ use crate::events::{EventBus, SdkEvent, SyncNotify};
 use crate::extension::metrics::{MetricLabel, MetricsRecorder};
 use crate::extension::storage::StoreProvider;
 use crate::infrastructure::protocol::PacketSender;
+use crate::runtime::executor::now_millis;
 
 #[derive(Debug, Clone, Default)]
 struct QueryEventsReqV1 {
@@ -309,6 +309,7 @@ impl SyncProtocolAdapter {
         metrics: MetricsRecorder,
     ) -> Self {
         let sync_apply_use_case = SyncApplyUseCase::new(
+            &crate::runtime::executor::PlatformClock,
             crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
             stores.store_ports(),
             bus.clone(),

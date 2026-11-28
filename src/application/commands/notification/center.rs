@@ -45,7 +45,6 @@ use crate::domain::notification::{
 };
 use crate::domain::session::port::{TaskHandle, TaskSpawner};
 use crate::domain::transaction::StorePorts;
-use crate::domain::util::now_millis;
 use crate::domain::{Conversation, IMMessage, notify_all, total_unread};
 use crate::domain::{DisplayName, member_nicknames_apply, resolve_person_name};
 use crate::error::{CoreSdkError, ErrorCode, Result};
@@ -418,7 +417,7 @@ impl NotifyCenter {
         let Some(surface) = self.reach.alert_surface() else {
             return;
         };
-        let now = now_millis() as i64;
+        let now = self.clock.now_ms() as i64;
         let summaries = self.summaries(&candidates).await;
         let settings = self.cached_settings();
         let user = user_prefs(settings.as_ref());
@@ -815,7 +814,7 @@ impl NotifyCenter {
     // ---------------------------------------------------------------------------------------
 
     fn schedule_tail(&self, conversation_id: String, due_ms: i64) {
-        let wait = due_ms.saturating_sub(now_millis() as i64).max(0) as u64;
+        let wait = due_ms.saturating_sub(self.clock.now_ms() as i64).max(0) as u64;
         let center = self.me.clone();
         let clock = self.clock;
         self.tasks.detach(Box::pin(async move {
@@ -832,7 +831,7 @@ impl NotifyCenter {
             return;
         }
         // 定时器可能比墙上时钟早醒几毫秒：按登记的时刻算，不会因此再推一轮。
-        let now = (now_millis() as i64).max(due_ms);
+        let now = (self.clock.now_ms() as i64).max(due_ms);
         let mut reschedule = None;
         let due = {
             let mut state = self.lock_state();

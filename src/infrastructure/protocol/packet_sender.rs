@@ -19,10 +19,10 @@ use flare_proto::common::{
 use prost::Message;
 use tokio::sync::Mutex;
 
-use crate::domain::util::now_millis;
 use crate::error::{CoreSdkError, ErrorCode, Result, from_rpc_status};
 use crate::infrastructure::protocol::Codec;
 use flare_im_transport::platform::async_time::timeout;
+use flare_im_transport::wall_clock_ms as now_millis;
 
 const CONTROL_SEND_TIMEOUT: Duration = Duration::from_secs(10);
 const BEST_EFFORT_CONTROL_SEND_TIMEOUT: Duration = Duration::from_millis(250);

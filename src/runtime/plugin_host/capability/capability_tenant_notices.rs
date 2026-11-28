@@ -18,12 +18,12 @@ use flare_proto::common::TenantNotice;
 use rand::Rng;
 
 use super::CapabilityApi;
-use crate::domain::util::now_millis;
 use crate::events::{
     EventBus, ExtensionEvent, PLUGIN_CATALOG_TOPIC, PluginEvent, SdkEvent, TENANT_NOTICE_SOURCE,
 };
 use crate::runtime::TenantNoticePort;
 use crate::runtime::executor::delay;
+use crate::runtime::executor::now_millis;
 use crate::runtime::executor::spawn_background;
 
 /// The shortest and the longest spread honored, whatever a notice says.

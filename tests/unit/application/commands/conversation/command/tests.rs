@@ -61,6 +61,7 @@ fn command_use_case(
     read_ack_sync: Arc<dyn SessionSyncRunner>,
 ) -> ConversationCommandUseCase {
     ConversationCommandUseCase {
+        clock: &crate::runtime::executor::PlatformClock,
         store,
         messages: None,
         cursors: None,

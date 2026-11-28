@@ -25,6 +25,7 @@ async fn api_with(
     let profiles = Arc::new(MemoryUserProfileStore::new());
     let api = ConversationApi::new(
         Arc::new(ConversationCommandUseCase::new(
+            &crate::runtime::executor::PlatformClock,
             store.clone(),
             user.clone(),
             None,

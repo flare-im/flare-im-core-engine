@@ -1,6 +1,7 @@
 //! SDK configuration and the Core endpoint group: lower layers read these, `api` re-exports them.
 
 mod endpoints;
+pub(crate) mod model;
 mod service_route;
 
 pub(crate) use endpoints::is_route_id;
@@ -12,50 +13,9 @@ use serde::{Deserialize, Serialize};
 
 use flare_im_transport::config_types::TlsConfig as CoreTlsConfig;
 
+use self::port::DeviceIdentity;
 use crate::domain::util::RELIABLE_QUEUE_MAX_IN_FLIGHT;
 use std::path::PathBuf;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::{SystemTime, UNIX_EPOCH};
-
-fn new_default_device_id() -> String {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let millis = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis();
-        format!("sdk-device-{}-{millis:x}", std::process::id())
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        format!("sdk-web-{}", uuid::Uuid::new_v4())
-    }
-}
-
-/// 未配置 `device_id` 时的进程级兜底标识（**同一进程内恒定**）。
-///
-/// 曾经每次调用都新生成一个值，后果有二：
-/// 1. 每次重连都以「新设备」身份上报 → 服务端设备表被无限刷入僵尸设备；
-/// 2. 与登录时签进 token 的 device_id 必然不等 → 网关按设备绑定判定拒绝连接，
-///    这正是「device_id 只能传空」这一绕过手法的由来（多端互踢语义因此做不了）。
-///
-/// 进程级恒定只解决 (1) 和进程内一致性：**跨重启仍会变**。要拿到 token 绑定与
-/// 多端互踢，宿主必须提供按平台持久化的稳定值（iOS keychain / Android SharedPreferences /
-/// Web localStorage / 桌面配置文件），经 `SdkConfigOverlay.device_id` 传入，
-/// 并把**同一个值**用于业务层登录——见 `SdkConfig::effective_device_id`。
-fn process_fallback_device_id() -> &'static str {
-    static FALLBACK: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    FALLBACK.get_or_init(|| {
-        let id = new_default_device_id();
-        tracing::warn!(
-            device_id = %id,
-            "no device_id configured; using an ephemeral per-process id. \
-             Token device binding and multi-device kick are unavailable until the host \
-             supplies a persisted SdkConfigOverlay.device_id and uses the same value at login."
-        );
-        id
-    })
-}
 
 /// Runtime resource budget selected by the host app.
 ///
@@ -196,7 +156,8 @@ impl SdkAuthConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SdkConfig {
+#[serde(bound(serialize = "", deserialize = ""))]
+pub struct SdkConfigFor<D: DeviceIdentity<ConfiguredId = String>> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub endpoints: Option<CoreEndpoints>,
     /// 宿主应用信息（版本、构建号、分发渠道、更新通道）。
@@ -206,11 +167,11 @@ pub struct SdkConfig {
     /// Stable client device id used by connection metadata and sync cursors.
     ///
     /// Only the host's own value: `None` (the default) means the host named no
-    /// device, and [`SdkConfig::effective_device_id`] then reports the one id of
+    /// device, and [`Self::effective_device_id`] then reports the one id of
     /// the current process or web page. Push and token binding need the host's
     /// persisted value and read this field, so a default never stands in for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub device_id: Option<String>,
+    pub device_id: Option<D::ConfiguredId>,
     /// 单次握手（传输 + TLS + CONNECT_ACK）时限的本机覆盖（秒）。不设时用清单
     /// 默认 8 秒；只在联调慢网络或测试时设置。
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -239,7 +200,7 @@ pub struct SdkConfig {
     pub auth: Option<SdkAuthConfig>,
 }
 
-impl SdkConfig {
+impl<D: DeviceIdentity<ConfiguredId = String>> SdkConfigFor<D> {
     /// Create a configuration with a host-selected deployment.
     pub fn with_endpoints(endpoints: CoreEndpoints) -> Self {
         Self {
@@ -249,8 +210,8 @@ impl SdkConfig {
     }
 
     /// 返回配置构建器。
-    pub fn builder() -> SdkConfigBuilder {
-        SdkConfigBuilder::default()
+    pub fn builder() -> SdkConfigBuilderFor<D> {
+        SdkConfigBuilderFor::default()
     }
 
     /// 单次握手时限的本机覆盖（毫秒）；未设置时使用默认握手时限。
@@ -330,14 +291,14 @@ impl SdkConfig {
     /// 本次连接上报的设备标识。
     ///
     /// 优先用宿主配置的稳定值；缺省时回退到进程级恒定的临时值
-    /// （见 [`process_fallback_device_id`]，会打一次 warn）。
+    /// （由平台装配提供，会打一次 warn）。
     pub fn effective_device_id(&self) -> String {
         self.device_id
             .as_deref()
             .map(str::trim)
             .filter(|id| !id.is_empty())
             .map(ToOwned::to_owned)
-            .unwrap_or_else(|| process_fallback_device_id().to_string())
+            .unwrap_or_else(|| D::fallback_device_id().to_string())
     }
 
     /// CONNECT 上报的应用版本名：宿主给的非空值，没有就是 `None`（不上报）。
@@ -389,7 +350,7 @@ fn non_blank(value: Option<&str>) -> Option<String> {
 #[path = "../../../tests/unit/domain/config/mod/tests.rs"]
 mod tests;
 
-impl Default for SdkConfig {
+impl<D: DeviceIdentity<ConfiguredId = String>> Default for SdkConfigFor<D> {
     fn default() -> Self {
         Self {
             // 部署地址由宿主提供。
@@ -419,12 +380,19 @@ impl Default for SdkConfig {
     }
 }
 
-#[derive(Default)]
-pub struct SdkConfigBuilder {
-    config: SdkConfig,
+pub struct SdkConfigBuilderFor<D: DeviceIdentity<ConfiguredId = String>> {
+    config: SdkConfigFor<D>,
 }
 
-impl SdkConfigBuilder {
+impl<D: DeviceIdentity<ConfiguredId = String>> Default for SdkConfigBuilderFor<D> {
+    fn default() -> Self {
+        Self {
+            config: SdkConfigFor::default(),
+        }
+    }
+}
+
+impl<D: DeviceIdentity<ConfiguredId = String>> SdkConfigBuilderFor<D> {
     pub fn endpoints(mut self, endpoints: CoreEndpoints) -> Self {
         self.config.endpoints = Some(endpoints);
         self
@@ -511,7 +479,7 @@ impl SdkConfigBuilder {
         self
     }
     /// 产出最终配置对象。
-    pub fn build(self) -> SdkConfig {
+    pub fn build(self) -> SdkConfigFor<D> {
         self.config
     }
 }

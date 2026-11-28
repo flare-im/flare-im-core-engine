@@ -18,3 +18,9 @@ pub(crate) trait MessageTransportPort: Send + Sync {
         typing: bool,
     ) -> Result<()>;
 }
+
+/// Time and identifier generation selected by the public message builder's assembly.
+pub trait MessageIdentity: Clone + std::fmt::Debug {
+    fn now_ms() -> u64;
+    fn next_client_id() -> String;
+}
