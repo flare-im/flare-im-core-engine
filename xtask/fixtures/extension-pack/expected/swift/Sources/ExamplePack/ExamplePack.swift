@@ -9,9 +9,10 @@ public enum ItemKind: Int, Sendable, CaseIterable {
     case plain = 1
     case pinned = 2
 
-    /// The value of `code`; an unknown code reads as the first value.
-    public static func fromCode(_ code: Any?) -> ItemKind {
-        ItemKind(rawValue: (code as? NSNumber)?.intValue ?? -1) ?? .unspecified
+    /// The value of `code`; an unknown code throws.
+    public static func fromCode(_ code: Any?) throws -> ItemKind {
+        guard let value = ItemKind(rawValue: Int(try _wireInt64(code, "ItemKind"))) else { throw _wireError("ItemKind", "a known code") }
+        return value
     }
 }
 
@@ -38,15 +39,15 @@ public struct Item {
         self.extra = extra
     }
 
-    public init(json: [String: Any]) {
-        self.itemId = (json["itemId"] as? String) ?? ""
-        self.title = (json["title"] as? String) ?? ""
-        self.kind = ItemKind.fromCode(json["kind"])
-        self.count = (json["count"] as? NSNumber)?.int32Value ?? 0
-        self.revision = (json["revision"] as? NSNumber)?.uint64Value ?? 0
-        self.tags = ((json["tags"] as? [Any]) ?? []).map { v0 in (v0 as? String) ?? "" }
-        self.note = json["note"] as? String
-        self.extra = json["extra"] as? [String: Any]
+    public init(json: [String: Any]) throws {
+        self.itemId = try _wireString(json["itemId"], "Item.itemId")
+        self.title = try _wireString(json["title"], "Item.title")
+        self.kind = try ItemKind.fromCode(json["kind"])
+        self.count = try _wireInt32(json["count"], "Item.count")
+        self.revision = try _wireUInt64(json["revision"], "Item.revision")
+        self.tags = try _wireList(json["tags"], "Item.tags").map { v0 in try _wireString(v0, "Item.tags[]") }
+        self.note = try _wirePresent(json["note"]).map { value in try _wireString(value, "Item.note") }
+        self.extra = try _wirePresent(json["extra"]).map { value in try _wireMap(value, "Item.extra") }
     }
 
     public func toJson() -> [String: Any] {
@@ -72,9 +73,9 @@ public struct ItemList {
         self.nextCursor = nextCursor
     }
 
-    public init(json: [String: Any]) {
-        self.items = ((json["items"] as? [Any]) ?? []).map { v0 in Item(json: (v0 as? [String: Any]) ?? [:]) }
-        self.nextCursor = json["nextCursor"] as? String
+    public init(json: [String: Any]) throws {
+        self.items = try _wireList(json["items"], "ItemList.items").map { v0 in try Item(json: _wireMap(v0, "ItemList.items[]")) }
+        self.nextCursor = try _wirePresent(json["nextCursor"]).map { value in try _wireString(value, "ItemList.nextCursor") }
     }
 
     public func toJson() -> [String: Any] {
@@ -92,8 +93,8 @@ public struct GetItemRequest {
         self.itemId = itemId
     }
 
-    public init(json: [String: Any]) {
-        self.itemId = (json["itemId"] as? String) ?? ""
+    public init(json: [String: Any]) throws {
+        self.itemId = try _wireString(json["itemId"], "GetItemRequest.itemId")
     }
 
     public func toJson() -> [String: Any] {
@@ -110,8 +111,8 @@ public struct ItemRemoved {
         self.itemId = itemId
     }
 
-    public init(json: [String: Any]) {
-        self.itemId = (json["itemId"] as? String) ?? ""
+    public init(json: [String: Any]) throws {
+        self.itemId = try _wireString(json["itemId"], "ItemRemoved.itemId")
     }
 
     public func toJson() -> [String: Any] {
@@ -133,13 +134,13 @@ public final class ExampleItemsApi {
     /// Operation: `example.items.get`.
     public func getItem(_ request: GetItemRequest) async throws -> Item {
         let response = try await bridge.invoke(extensionOperation("items", "getItem", "example.items.get"), request: AnySendable(request.toJson()))
-        return Item(json: (response.value as? [String: Any]) ?? [:])
+        return try Item(json: _wireMap(response.value, "example.items.get"))
     }
 
     /// Operation: `example.items.list`.
     public func listItems() async throws -> ItemList {
         let response = try await bridge.invoke(extensionOperation("items", "listItems", "example.items.list"), request: AnySendable([String: Any]()))
-        return ItemList(json: (response.value as? [String: Any]) ?? [:])
+        return try ItemList(json: _wireMap(response.value, "example.items.list"))
     }
 
     /// Operation: `example.items.remove`.
@@ -170,14 +171,80 @@ public enum ExampleEvents {
     public static let itemChanged = "example.item.changed"
     public static let itemRemoved = "example.item.removed"
 
-    /// The typed payload of an event of `eventType`; nil for another type.
-    public static func decode(_ eventType: String, _ payload: Any?) -> Any? {
+    /// The typed payload of an event of `eventType`; nil for another type. A malformed
+    /// payload throws.
+    public static func decode(_ eventType: String, _ payload: Any?) throws -> Any? {
         switch eventType {
-        case itemChanged: return Item(json: (payload as? [String: Any]) ?? [:])
-        case itemRemoved: return ItemRemoved(json: (payload as? [String: Any]) ?? [:])
+        case itemChanged: return try Item(json: _wireMap(payload, "example.item.changed"))
+        case itemRemoved: return try ItemRemoved(json: _wireMap(payload, "example.item.removed"))
         default: return nil
         }
     }
+}
+
+private func _wireError(_ field: String, _ expected: String) -> FlareSdkException {
+    FlareSdkException(
+        code: SdkErrorCodes.invalidParameter,
+        message: "\(field) must be \(expected)",
+        operation: "wire.decode",
+        details: ["field": field, "expected": expected]
+    )
+}
+
+private func _wirePresent(_ value: Any?) -> Any? {
+    value is NSNull ? nil : value
+}
+
+private func _wireMap(_ value: Any?, _ field: String) throws -> [String: Any] {
+    guard let map = value as? [String: Any] else { throw _wireError(field, "an object") }
+    return map
+}
+
+private func _wireList(_ value: Any?, _ field: String) throws -> [Any] {
+    guard let list = value as? [Any] else { throw _wireError(field, "an array") }
+    return list
+}
+
+private func _wireString(_ value: Any?, _ field: String) throws -> String {
+    guard let text = value as? String else { throw _wireError(field, "a string") }
+    return text
+}
+
+private func _isBoolean(_ number: NSNumber) -> Bool {
+    CFGetTypeID(number) == CFBooleanGetTypeID()
+}
+
+private func _wireBool(_ value: Any?, _ field: String) throws -> Bool {
+    if let number = value as? NSNumber, !_isBoolean(number) { throw _wireError(field, "a boolean") }
+    guard let flag = value as? Bool else { throw _wireError(field, "a boolean") }
+    return flag
+}
+
+private func _wireInteger(_ value: Any?, _ field: String) throws -> NSNumber {
+    guard let number = value as? NSNumber, !_isBoolean(number), !CFNumberIsFloatType(number) else {
+        throw _wireError(field, "an integer")
+    }
+    return number
+}
+
+private func _wireInt64(_ value: Any?, _ field: String) throws -> Int64 {
+    try _wireInteger(value, field).int64Value
+}
+
+private func _wireInt32(_ value: Any?, _ field: String) throws -> Int32 {
+    guard let narrow = Int32(exactly: try _wireInt64(value, field)) else { throw _wireError(field, "an int32") }
+    return narrow
+}
+
+private func _wireUInt64(_ value: Any?, _ field: String) throws -> UInt64 {
+    let number = try _wireInteger(value, field)
+    guard number.compare(NSNumber(value: 0)) != .orderedAscending else { throw _wireError(field, "an unsigned integer") }
+    return number.uint64Value
+}
+
+private func _wireDouble(_ value: Any?, _ field: String) throws -> Double {
+    guard let number = value as? NSNumber, !_isBoolean(number) else { throw _wireError(field, "a number") }
+    return number.doubleValue
 }
 
 private func extensionOperation(_ module: String, _ method: String, _ operation: String) -> NativeCallDescriptor {

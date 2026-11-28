@@ -15,8 +15,8 @@ enum ItemKind {
   /// The wire code.
   final int code;
 
-  /// The value of [code]; an unknown code reads as the first value.
-  static ItemKind fromCode(Object? code) => ItemKind.values.firstWhere((v) => v.code == (code as num?)?.toInt(), orElse: () => ItemKind.values.first);
+  /// The value of [code]; an unknown code throws.
+  static ItemKind fromCode(Object? code) => ItemKind.values.firstWhere((v) => code is num && v.code == code, orElse: () => throw _wireError(code, 'ItemKind', 'a known code'));
 }
 
 /// One item.
@@ -50,14 +50,14 @@ final class Item {
   final Map<String, Object?>? extra;
 
   factory Item.fromJson(Map<String, Object?> json) => Item(
-        itemId: json['itemId'] as String,
-        title: json['title'] as String,
+        itemId: _wireString(json['itemId'], 'Item.itemId'),
+        title: _wireString(json['title'], 'Item.title'),
         kind: ItemKind.fromCode(json['kind']),
-        count: (json['count'] as num).toInt(),
-        revision: (json['revision'] as num).toInt(),
-        tags: (json['tags'] as List).map((v0) => v0 as String).toList(),
-        note: json['note'] == null ? null : json['note'] as String,
-        extra: json['extra'] == null ? null : _asMap(json['extra']),
+        count: _wireInt(json['count'], 'Item.count'),
+        revision: _wireInt(json['revision'], 'Item.revision'),
+        tags: _wireList(json['tags'], 'Item.tags').map((v0) => _wireString(v0, 'Item.tags[]')).toList(),
+        note: json['note'] == null ? null : _wireString(json['note'], 'Item.note'),
+        extra: json['extra'] == null ? null : _asMap(json['extra'], 'Item.extra'),
       );
 
   Map<String, Object?> toJson() => {
@@ -83,8 +83,8 @@ final class ItemList {
   final String? nextCursor;
 
   factory ItemList.fromJson(Map<String, Object?> json) => ItemList(
-        items: (json['items'] as List).map((v0) => Item.fromJson(_asMap(v0))).toList(),
-        nextCursor: json['nextCursor'] == null ? null : json['nextCursor'] as String,
+        items: _wireList(json['items'], 'ItemList.items').map((v0) => Item.fromJson(_asMap(v0, 'ItemList.items[]'))).toList(),
+        nextCursor: json['nextCursor'] == null ? null : _wireString(json['nextCursor'], 'ItemList.nextCursor'),
       );
 
   Map<String, Object?> toJson() => {
@@ -101,7 +101,7 @@ final class GetItemRequest {
   final String itemId;
 
   factory GetItemRequest.fromJson(Map<String, Object?> json) => GetItemRequest(
-        itemId: json['itemId'] as String,
+        itemId: _wireString(json['itemId'], 'GetItemRequest.itemId'),
       );
 
   Map<String, Object?> toJson() => {
@@ -117,7 +117,7 @@ final class ItemRemoved {
   final String itemId;
 
   factory ItemRemoved.fromJson(Map<String, Object?> json) => ItemRemoved(
-        itemId: json['itemId'] as String,
+        itemId: _wireString(json['itemId'], 'ItemRemoved.itemId'),
       );
 
   Map<String, Object?> toJson() => {
@@ -134,11 +134,11 @@ final class ExampleItemsApi {
   /// One item by id.
   /// Operation: `example.items.get`.
   Future<Item> getItem(GetItemRequest request) async =>
-      Item.fromJson(_asMap(await _bridge.invoke<Object?>(_operation('items', 'getItem', 'example.items.get'), request.toJson())));
+      Item.fromJson(_asMap(await _bridge.invoke<Object?>(_operation('items', 'getItem', 'example.items.get'), request.toJson()), 'example.items.get'));
 
   /// Operation: `example.items.list`.
   Future<ItemList> listItems() async =>
-      ItemList.fromJson(_asMap(await _bridge.invoke<Object?>(_operation('items', 'listItems', 'example.items.list'), const <String, Object?>{})));
+      ItemList.fromJson(_asMap(await _bridge.invoke<Object?>(_operation('items', 'listItems', 'example.items.list'), const <String, Object?>{}), 'example.items.list'));
 
   /// Operation: `example.items.remove`.
   Future<void> removeItem(GetItemRequest request) async {
@@ -169,8 +169,8 @@ abstract final class ExampleEvents {
 
   /// The typed payload of an event of [eventType]; null for another type.
   static Object? decode(String eventType, Object? payload) => switch (eventType) {
-        itemChanged => Item.fromJson(_asMap(payload)),
-        itemRemoved => ItemRemoved.fromJson(_asMap(payload)),
+        itemChanged => Item.fromJson(_asMap(payload, 'example.item.changed')),
+        itemRemoved => ItemRemoved.fromJson(_asMap(payload, 'example.item.removed')),
         _ => null,
       };
 }
@@ -189,5 +189,29 @@ NativeCallDescriptor _operation(String module, String method, String operation) 
       callback: 'FlareResultCallback',
     );
 
-Map<String, Object?> _asMap(Object? value) =>
-    value is Map ? value.cast<String, Object?>() : const <String, Object?>{};
+ArgumentError _wireError(Object? value, String field, String expected) =>
+    ArgumentError.value(value, field, '$field must be $expected');
+
+Map<String, Object?> _asMap(Object? value, String field) =>
+    value is Map ? value.cast<String, Object?>() : throw _wireError(value, field, 'an object');
+
+// ignore: unused_element
+List<Object?> _wireList(Object? value, String field) =>
+    value is List ? value : throw _wireError(value, field, 'an array');
+
+// ignore: unused_element
+String _wireString(Object? value, String field) =>
+    value is String ? value : throw _wireError(value, field, 'a string');
+
+// ignore: unused_element
+bool _wireBool(Object? value, String field) =>
+    value is bool ? value : throw _wireError(value, field, 'a boolean');
+
+// ignore: unused_element
+int _wireInt(Object? value, String field) => value is num && value.isFinite && value == value.truncateToDouble()
+    ? value.toInt()
+    : throw _wireError(value, field, 'an integer');
+
+// ignore: unused_element
+double _wireDouble(Object? value, String field) =>
+    value is num ? value.toDouble() : throw _wireError(value, field, 'a number');

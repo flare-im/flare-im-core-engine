@@ -522,22 +522,23 @@ fn dart_type(ty: &Ty) -> String {
     }
 }
 
-fn dart_decode(ty: &Ty, expr: &str, depth: usize) -> String {
+/// Strict: a missing or mistyped value throws `ArgumentError` naming `ctx` (as Core's codec does).
+fn dart_decode(ty: &Ty, expr: &str, depth: usize, ctx: &str) -> String {
     match ty {
-        Ty::Str => format!("{expr} as String"),
-        Ty::Bool => format!("{expr} as bool"),
-        Ty::I32 | Ty::I64 | Ty::U64 => format!("({expr} as num).toInt()"),
-        Ty::F64 => format!("({expr} as num).toDouble()"),
+        Ty::Str => format!("_wireString({expr}, '{ctx}')"),
+        Ty::Bool => format!("_wireBool({expr}, '{ctx}')"),
+        Ty::I32 | Ty::I64 | Ty::U64 => format!("_wireInt({expr}, '{ctx}')"),
+        Ty::F64 => format!("_wireDouble({expr}, '{ctx}')"),
         Ty::Json => expr.to_owned(),
-        Ty::JsonObject => format!("_asMap({expr})"),
+        Ty::JsonObject => format!("_asMap({expr}, '{ctx}')"),
         Ty::List(inner) => {
             let v = format!("v{depth}");
             format!(
-                "({expr} as List).map(({v}) => {}).toList()",
-                dart_decode(inner, &v, depth + 1)
+                "_wireList({expr}, '{ctx}').map(({v}) => {}).toList()",
+                dart_decode(inner, &v, depth + 1, &format!("{ctx}[]"))
             )
         }
-        Ty::Model(name) => format!("{name}.fromJson(_asMap({expr}))"),
+        Ty::Model(name) => format!("{name}.fromJson(_asMap({expr}, '{ctx}'))"),
         Ty::Enum(name) => format!("{name}.fromCode({expr})"),
     }
 }
@@ -584,9 +585,9 @@ fn dart(pack: &Pack) -> String {
         l.push("  /// The wire code.".into());
         l.push("  final int code;".into());
         l.push(String::new());
-        l.push("  /// The value of [code]; an unknown code reads as the first value.".into());
+        l.push("  /// The value of [code]; an unknown code throws.".into());
         l.push(format!(
-            "  static {0} fromCode(Object? code) => {0}.values.firstWhere((v) => v.code == (code as num?)?.toInt(), orElse: () => {0}.values.first);",
+            "  static {0} fromCode(Object? code) => {0}.values.firstWhere((v) => code is num && v.code == code, orElse: () => throw _wireError(code, '{0}', 'a known code'));",
             e.name
         ));
         l.push("}".into());
@@ -627,10 +628,10 @@ fn dart(pack: &Pack) -> String {
             let value = if f.optional && f.ty != Ty::Json {
                 format!(
                     "{access} == null ? null : {}",
-                    dart_decode(&f.ty, &access, 0)
+                    dart_decode(&f.ty, &access, 0, &format!("{}.{}", m.name, f.wire))
                 )
             } else {
-                dart_decode(&f.ty, &access, 0)
+                dart_decode(&f.ty, &access, 0, &format!("{}.{}", m.name, f.wire))
             };
             l.push(format!("        {}: {value},", f.name));
         }
@@ -735,7 +736,7 @@ fn dart(pack: &Pack) -> String {
         let value = e
             .payload
             .as_ref()
-            .map(|p| format!("{p}.fromJson(_asMap(payload))"))
+            .map(|p| format!("{p}.fromJson(_asMap(payload, '{}'))", e.event_type))
             .unwrap_or_else(|| "payload".into());
         l.push(format!(
             "        {} => {value},",
@@ -762,8 +763,37 @@ fn dart(pack: &Pack) -> String {
     l.push("      callback: 'FlareResultCallback',".into());
     l.push("    );".into());
     l.push(String::new());
-    l.push("Map<String, Object?> _asMap(Object? value) =>".into());
-    l.push("    value is Map ? value.cast<String, Object?>() : const <String, Object?>{};".into());
+    l.extend(
+        [
+            "ArgumentError _wireError(Object? value, String field, String expected) =>",
+            "    ArgumentError.value(value, field, '$field must be $expected');",
+            "",
+            "Map<String, Object?> _asMap(Object? value, String field) =>",
+            "    value is Map ? value.cast<String, Object?>() : throw _wireError(value, field, 'an object');",
+            "",
+            "// ignore: unused_element",
+            "List<Object?> _wireList(Object? value, String field) =>",
+            "    value is List ? value : throw _wireError(value, field, 'an array');",
+            "",
+            "// ignore: unused_element",
+            "String _wireString(Object? value, String field) =>",
+            "    value is String ? value : throw _wireError(value, field, 'a string');",
+            "",
+            "// ignore: unused_element",
+            "bool _wireBool(Object? value, String field) =>",
+            "    value is bool ? value : throw _wireError(value, field, 'a boolean');",
+            "",
+            "// ignore: unused_element",
+            "int _wireInt(Object? value, String field) => value is num && value.isFinite && value == value.truncateToDouble()",
+            "    ? value.toInt()",
+            "    : throw _wireError(value, field, 'an integer');",
+            "",
+            "// ignore: unused_element",
+            "double _wireDouble(Object? value, String field) =>",
+            "    value is num ? value.toDouble() : throw _wireError(value, field, 'a number');",
+        ]
+        .map(String::from),
+    );
     l.join("\n")
 }
 
@@ -791,23 +821,24 @@ fn kotlin_type(ty: &Ty) -> String {
     }
 }
 
-fn kotlin_decode(ty: &Ty, expr: &str, depth: usize) -> String {
+/// Strict: a missing or mistyped value throws `FlareSdkException(invalidParameter)` naming `ctx`.
+fn kotlin_decode(ty: &Ty, expr: &str, depth: usize, ctx: &str) -> String {
     match ty {
-        Ty::Str => format!("{expr} as String"),
-        Ty::Bool => format!("{expr} as Boolean"),
-        Ty::I32 => format!("({expr} as Number).toInt()"),
-        Ty::I64 | Ty::U64 => format!("({expr} as Number).toLong()"),
-        Ty::F64 => format!("({expr} as Number).toDouble()"),
+        Ty::Str => format!("wireString({expr}, \"{ctx}\")"),
+        Ty::Bool => format!("wireBoolean({expr}, \"{ctx}\")"),
+        Ty::I32 => format!("wireInt({expr}, \"{ctx}\")"),
+        Ty::I64 | Ty::U64 => format!("wireLong({expr}, \"{ctx}\")"),
+        Ty::F64 => format!("wireDouble({expr}, \"{ctx}\")"),
         Ty::Json => expr.to_owned(),
-        Ty::JsonObject => format!("asMap({expr})"),
+        Ty::JsonObject => format!("asMap({expr}, \"{ctx}\")"),
         Ty::List(inner) => {
             let v = format!("v{depth}");
             format!(
-                "({expr} as List<*>).map {{ {v} -> {} }}",
-                kotlin_decode(inner, &v, depth + 1)
+                "wireList({expr}, \"{ctx}\").map {{ {v} -> {} }}",
+                kotlin_decode(inner, &v, depth + 1, &format!("{ctx}[]"))
             )
         }
-        Ty::Model(name) => format!("{name}.fromMap(asMap({expr}))"),
+        Ty::Model(name) => format!("{name}.fromMap(asMap({expr}, \"{ctx}\"))"),
         Ty::Enum(name) => format!("{name}.fromCode({expr})"),
     }
 }
@@ -838,8 +869,10 @@ fn kotlin(pack: &Pack) -> String {
         format!("package {}", pack.kotlin_package),
         String::new(),
         "import com.flare.im.adapter.DefaultFlareImClient".into(),
+        "import com.flare.im.bridge.FlareSdkException".into(),
         "import com.flare.im.contract.NativeBridge".into(),
         "import com.flare.im.contract.NativeCallDescriptor".into(),
+        "import com.flare.im.contract.SdkErrorCodes".into(),
     ];
     l.extend(errors::kotlin(&pack.errors));
     for e in &pack.enums {
@@ -856,10 +889,10 @@ fn kotlin(pack: &Pack) -> String {
         l.push(String::new());
         l.push("    companion object {".into());
         l.push(
-            "        /** The value of [code]; an unknown code reads as the first value. */".into(),
+            "        /** The value of [code]; an unknown code throws. */".into(),
         );
         l.push(format!(
-            "        fun fromCode(code: Any?): {0} = values().firstOrNull {{ it.code == (code as? Number)?.toInt() }} ?: values().first()",
+            "        fun fromCode(code: Any?): {0} = values().firstOrNull {{ code is Number && it.code.toLong() == wireLong(code, \"{0}\") }} ?: throw wireError(\"{0}\", \"a known code\")",
             e.name
         ));
         l.push("    }".into());
@@ -925,9 +958,12 @@ fn kotlin(pack: &Pack) -> String {
         for f in &m.fields {
             let access = format!("map[\"{}\"]", f.wire);
             let value = if f.optional && f.ty != Ty::Json {
-                format!("{access}?.let {{ {} }}", kotlin_decode(&f.ty, "it", 0))
+                format!(
+                    "{access}?.let {{ {} }}",
+                    kotlin_decode(&f.ty, "it", 0, &format!("{}.{}", m.name, f.wire))
+                )
             } else {
-                kotlin_decode(&f.ty, &access, 0)
+                kotlin_decode(&f.ty, &access, 0, &format!("{}.{}", m.name, f.wire))
             };
             l.push(format!("            {} = {value},", f.name));
         }
@@ -994,7 +1030,7 @@ fn kotlin(pack: &Pack) -> String {
         let value = e
             .payload
             .as_ref()
-            .map(|p| format!("{p}.fromMap(asMap(payload))"))
+            .map(|p| format!("{p}.fromMap(asMap(payload, \"{}\"))", e.event_type))
             .unwrap_or_else(|| "payload".into());
         l.push(format!(
             "        {} -> {value}",
@@ -1018,13 +1054,116 @@ fn kotlin(pack: &Pack) -> String {
     l.push("    callback = \"FlareResultCallback\",".into());
     l.push(")".into());
     l.push(String::new());
-    l.push("private fun asMap(value: Any?): Map<String, Any?> =".into());
-    l.push("    (value as? Map<*, *>)?.entries?.associate { (key, item) -> key.toString() to item } ?: emptyMap()".into());
+    l.extend(
+        [
+            "private fun wireError(field: String, expected: String) = FlareSdkException(",
+            "    SdkErrorCodes.INVALIDPARAMETER,",
+            "    \"$field must be $expected\",",
+            "    operation = \"wire.decode\",",
+            "    details = mapOf(\"field\" to field, \"expected\" to expected),",
+            ")",
+            "",
+            "private fun asMap(value: Any?, field: String): Map<String, Any?> =",
+            "    (value as? Map<*, *>)?.entries?.associate { (key, item) -> key.toString() to item }",
+            "        ?: throw wireError(field, \"an object\")",
+            "",
+            "private fun wireList(value: Any?, field: String): List<*> =",
+            "    value as? List<*> ?: throw wireError(field, \"an array\")",
+            "",
+            "private fun wireString(value: Any?, field: String): String =",
+            "    value as? String ?: throw wireError(field, \"a string\")",
+            "",
+            "private fun wireBoolean(value: Any?, field: String): Boolean =",
+            "    value as? Boolean ?: throw wireError(field, \"a boolean\")",
+            "",
+            "private fun wireLong(value: Any?, field: String): Long = when (value) {",
+            "    is Int -> value.toLong()",
+            "    is Long -> value",
+            "    is Number -> value.toDouble().takeIf { it % 1.0 == 0.0 && it >= Long.MIN_VALUE && it <= Long.MAX_VALUE }",
+            "        ?.toLong() ?: throw wireError(field, \"an integer\")",
+            "    else -> throw wireError(field, \"an integer\")",
+            "}",
+            "",
+            "private fun wireInt(value: Any?, field: String): Int =",
+            "    wireLong(value, field).takeIf { it >= Int.MIN_VALUE && it <= Int.MAX_VALUE }?.toInt()",
+            "        ?: throw wireError(field, \"an int32\")",
+            "",
+            "private fun wireDouble(value: Any?, field: String): Double =",
+            "    (value as? Number)?.toDouble() ?: throw wireError(field, \"a number\")",
+        ]
+        .map(String::from),
+    );
     l.join("\n")
 }
 
 // ---------------------------------------------------------------------------------------------
 // Swift
+
+/// Strict wire readers the generated Swift decoders call, Core's `wire.decode` error included.
+const SWIFT_WIRE_HELPERS: &str = r#"private func _wireError(_ field: String, _ expected: String) -> FlareSdkException {
+    FlareSdkException(
+        code: SdkErrorCodes.invalidParameter,
+        message: "\(field) must be \(expected)",
+        operation: "wire.decode",
+        details: ["field": field, "expected": expected]
+    )
+}
+
+private func _wirePresent(_ value: Any?) -> Any? {
+    value is NSNull ? nil : value
+}
+
+private func _wireMap(_ value: Any?, _ field: String) throws -> [String: Any] {
+    guard let map = value as? [String: Any] else { throw _wireError(field, "an object") }
+    return map
+}
+
+private func _wireList(_ value: Any?, _ field: String) throws -> [Any] {
+    guard let list = value as? [Any] else { throw _wireError(field, "an array") }
+    return list
+}
+
+private func _wireString(_ value: Any?, _ field: String) throws -> String {
+    guard let text = value as? String else { throw _wireError(field, "a string") }
+    return text
+}
+
+private func _isBoolean(_ number: NSNumber) -> Bool {
+    CFGetTypeID(number) == CFBooleanGetTypeID()
+}
+
+private func _wireBool(_ value: Any?, _ field: String) throws -> Bool {
+    if let number = value as? NSNumber, !_isBoolean(number) { throw _wireError(field, "a boolean") }
+    guard let flag = value as? Bool else { throw _wireError(field, "a boolean") }
+    return flag
+}
+
+private func _wireInteger(_ value: Any?, _ field: String) throws -> NSNumber {
+    guard let number = value as? NSNumber, !_isBoolean(number), !CFNumberIsFloatType(number) else {
+        throw _wireError(field, "an integer")
+    }
+    return number
+}
+
+private func _wireInt64(_ value: Any?, _ field: String) throws -> Int64 {
+    try _wireInteger(value, field).int64Value
+}
+
+private func _wireInt32(_ value: Any?, _ field: String) throws -> Int32 {
+    guard let narrow = Int32(exactly: try _wireInt64(value, field)) else { throw _wireError(field, "an int32") }
+    return narrow
+}
+
+private func _wireUInt64(_ value: Any?, _ field: String) throws -> UInt64 {
+    let number = try _wireInteger(value, field)
+    guard number.compare(NSNumber(value: 0)) != .orderedAscending else { throw _wireError(field, "an unsigned integer") }
+    return number.uint64Value
+}
+
+private func _wireDouble(_ value: Any?, _ field: String) throws -> Double {
+    guard let number = value as? NSNumber, !_isBoolean(number) else { throw _wireError(field, "a number") }
+    return number.doubleValue
+}"#;
 
 fn swift_package(pack: &Pack) -> String {
     let core_identity = Path::new(&pack.swift_core)
@@ -1053,45 +1192,38 @@ fn swift_type(ty: &Ty) -> String {
     }
 }
 
-/// Lenient: a missing or mistyped value reads as the type's zero value rather than trapping.
-fn swift_decode(ty: &Ty, expr: &str, depth: usize) -> String {
+/// Strict: a missing or mistyped value throws `FlareSdkException(invalidParameter)` naming `ctx`.
+/// The expression carries its own `try`.
+fn swift_decode(ty: &Ty, expr: &str, depth: usize, ctx: &str) -> String {
     match ty {
-        Ty::Str => format!("({expr} as? String) ?? \"\""),
-        Ty::Bool => format!("({expr} as? Bool) ?? false"),
-        Ty::I32 => format!("({expr} as? NSNumber)?.int32Value ?? 0"),
-        Ty::I64 => format!("({expr} as? NSNumber)?.int64Value ?? 0"),
-        Ty::U64 => format!("({expr} as? NSNumber)?.uint64Value ?? 0"),
-        Ty::F64 => format!("({expr} as? NSNumber)?.doubleValue ?? 0"),
+        Ty::Str => format!("try _wireString({expr}, \"{ctx}\")"),
+        Ty::Bool => format!("try _wireBool({expr}, \"{ctx}\")"),
+        Ty::I32 => format!("try _wireInt32({expr}, \"{ctx}\")"),
+        Ty::I64 => format!("try _wireInt64({expr}, \"{ctx}\")"),
+        Ty::U64 => format!("try _wireUInt64({expr}, \"{ctx}\")"),
+        Ty::F64 => format!("try _wireDouble({expr}, \"{ctx}\")"),
         Ty::Json => expr.to_owned(),
-        Ty::JsonObject => format!("({expr} as? [String: Any]) ?? [:]"),
+        Ty::JsonObject => format!("try _wireMap({expr}, \"{ctx}\")"),
         Ty::List(inner) => {
             let v = format!("v{depth}");
             format!(
-                "(({expr} as? [Any]) ?? []).map {{ {v} in {} }}",
-                swift_decode(inner, &v, depth + 1)
+                "try _wireList({expr}, \"{ctx}\").map {{ {v} in {} }}",
+                swift_decode(inner, &v, depth + 1, &format!("{ctx}[]"))
             )
         }
-        Ty::Model(name) => format!("{name}(json: ({expr} as? [String: Any]) ?? [:])"),
-        Ty::Enum(name) => format!("{name}.fromCode({expr})"),
+        Ty::Model(name) => format!("try {name}(json: _wireMap({expr}, \"{ctx}\"))"),
+        Ty::Enum(name) => format!("try {name}.fromCode({expr})"),
     }
 }
 
-fn swift_decode_optional(ty: &Ty, expr: &str) -> String {
+/// Absent or JSON null reads as nil; anything else must decode.
+fn swift_decode_optional(ty: &Ty, expr: &str, ctx: &str) -> String {
     match ty {
-        Ty::Str => format!("{expr} as? String"),
-        Ty::Bool => format!("{expr} as? Bool"),
-        Ty::I32 => format!("({expr} as? NSNumber)?.int32Value"),
-        Ty::I64 => format!("({expr} as? NSNumber)?.int64Value"),
-        Ty::U64 => format!("({expr} as? NSNumber)?.uint64Value"),
-        Ty::F64 => format!("({expr} as? NSNumber)?.doubleValue"),
         Ty::Json => expr.to_owned(),
-        Ty::JsonObject => format!("{expr} as? [String: Any]"),
-        Ty::List(inner) => format!(
-            "({expr} as? [Any]).map {{ $0.map {{ v0 in {} }} }}",
-            swift_decode(inner, "v0", 1)
+        _ => format!(
+            "try _wirePresent({expr}).map {{ value in {} }}",
+            swift_decode(ty, "value", 0, ctx)
         ),
-        Ty::Model(name) => format!("({expr} as? [String: Any]).map {{ {name}(json: $0) }}"),
-        Ty::Enum(name) => format!("({expr} as? NSNumber).map {{ {name}.fromCode($0) }}"),
     }
 }
 
@@ -1136,16 +1268,16 @@ fn swift(pack: &Pack) -> String {
             ));
         }
         l.push(String::new());
-        l.push("    /// The value of `code`; an unknown code reads as the first value.".into());
+        l.push("    /// The value of `code`; an unknown code throws.".into());
         l.push(format!(
-            "    public static func fromCode(_ code: Any?) -> {} {{",
+            "    public static func fromCode(_ code: Any?) throws -> {} {{",
             e.name
         ));
         l.push(format!(
-            "        {}(rawValue: (code as? NSNumber)?.intValue ?? -1) ?? .{}",
-            e.name,
-            swift_identifier(&camel(&e.values[0]))
+            "        guard let value = {}(rawValue: Int(try _wireInt64(code, \"{}\"))) else {{ throw _wireError(\"{}\", \"a known code\") }}",
+            e.name, e.name, e.name
         ));
+        l.push("        return value".into());
         l.push("    }".into());
         l.push("}".into());
     }
@@ -1199,13 +1331,14 @@ fn swift(pack: &Pack) -> String {
         } else {
             "json"
         };
-        l.push(format!("    public init({json}: [String: Any]) {{"));
+        l.push(format!("    public init({json}: [String: Any]) throws {{"));
         for f in &m.fields {
             let access = format!("json[\"{}\"]", f.wire);
+            let ctx = format!("{}.{}", m.name, f.wire);
             let value = if f.optional {
-                swift_decode_optional(&f.ty, &access)
+                swift_decode_optional(&f.ty, &access, &ctx)
             } else {
-                swift_decode(&f.ty, &access, 0)
+                swift_decode(&f.ty, &access, 0, &ctx)
             };
             l.push(format!("        self.{} = {value}", f.name));
         }
@@ -1303,14 +1436,15 @@ fn swift(pack: &Pack) -> String {
         ));
     }
     l.push(String::new());
-    l.push("    /// The typed payload of an event of `eventType`; nil for another type.".into());
-    l.push("    public static func decode(_ eventType: String, _ payload: Any?) -> Any? {".into());
+    l.push("    /// The typed payload of an event of `eventType`; nil for another type. A malformed".into());
+    l.push("    /// payload throws.".into());
+    l.push("    public static func decode(_ eventType: String, _ payload: Any?) throws -> Any? {".into());
     l.push("        switch eventType {".into());
     for e in &pack.events {
         let value = e
             .payload
             .as_ref()
-            .map(|p| format!("{p}(json: (payload as? [String: Any]) ?? [:])"))
+            .map(|p| format!("try {p}(json: _wireMap(payload, \"{}\"))", e.event_type))
             .unwrap_or_else(|| "payload".into());
         l.push(format!(
             "        case {}: return {value}",
@@ -1321,6 +1455,8 @@ fn swift(pack: &Pack) -> String {
     l.push("        }".into());
     l.push("    }".into());
     l.push("}".into());
+    l.push(String::new());
+    l.extend(SWIFT_WIRE_HELPERS.lines().map(String::from));
     l.push(String::new());
     l.push("private func extensionOperation(_ module: String, _ method: String, _ operation: String) -> NativeCallDescriptor {".into());
     l.push("    NativeCallDescriptor(module: module, method: method, operation: operation, transport: \"contract-invoke-json\", cApi: \"flare_sdk_invoke_json\", dispatchOp: nil, requestEncoding: \"json\", responseEncoding: \"json-object\", returnMode: \"callback\", callback: \"FlareResultCallback\", handlePolicy: \"client-handle\")".into());

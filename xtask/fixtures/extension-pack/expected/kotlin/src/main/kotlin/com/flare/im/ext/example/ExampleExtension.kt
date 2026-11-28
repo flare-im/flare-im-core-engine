@@ -3,8 +3,10 @@
 package com.flare.im.ext.example
 
 import com.flare.im.adapter.DefaultFlareImClient
+import com.flare.im.bridge.FlareSdkException
 import com.flare.im.contract.NativeBridge
 import com.flare.im.contract.NativeCallDescriptor
+import com.flare.im.contract.SdkErrorCodes
 
 // How an item is shown. Codes are the value indexes.
 enum class ItemKind(val code: Int) {
@@ -13,8 +15,8 @@ enum class ItemKind(val code: Int) {
     PINNED(2);
 
     companion object {
-        /** The value of [code]; an unknown code reads as the first value. */
-        fun fromCode(code: Any?): ItemKind = values().firstOrNull { it.code == (code as? Number)?.toInt() } ?: values().first()
+        /** The value of [code]; an unknown code throws. */
+        fun fromCode(code: Any?): ItemKind = values().firstOrNull { code is Number && it.code.toLong() == wireLong(code, "ItemKind") } ?: throw wireError("ItemKind", "a known code")
     }
 }
 
@@ -42,14 +44,14 @@ data class Item(
 
     companion object {
         fun fromMap(map: Map<String, Any?>): Item = Item(
-            itemId = map["itemId"] as String,
-            title = map["title"] as String,
+            itemId = wireString(map["itemId"], "Item.itemId"),
+            title = wireString(map["title"], "Item.title"),
             kind = ItemKind.fromCode(map["kind"]),
-            count = (map["count"] as Number).toInt(),
-            revision = (map["revision"] as Number).toLong(),
-            tags = (map["tags"] as List<*>).map { v0 -> v0 as String },
-            note = map["note"]?.let { it as String },
-            extra = map["extra"]?.let { asMap(it) },
+            count = wireInt(map["count"], "Item.count"),
+            revision = wireLong(map["revision"], "Item.revision"),
+            tags = wireList(map["tags"], "Item.tags").map { v0 -> wireString(v0, "Item.tags[]") },
+            note = map["note"]?.let { wireString(it, "Item.note") },
+            extra = map["extra"]?.let { asMap(it, "Item.extra") },
         )
     }
 }
@@ -65,8 +67,8 @@ data class ItemList(
 
     companion object {
         fun fromMap(map: Map<String, Any?>): ItemList = ItemList(
-            items = (map["items"] as List<*>).map { v0 -> Item.fromMap(asMap(v0)) },
-            nextCursor = map["nextCursor"]?.let { it as String },
+            items = wireList(map["items"], "ItemList.items").map { v0 -> Item.fromMap(asMap(v0, "ItemList.items[]")) },
+            nextCursor = map["nextCursor"]?.let { wireString(it, "ItemList.nextCursor") },
         )
     }
 }
@@ -80,7 +82,7 @@ data class GetItemRequest(
 
     companion object {
         fun fromMap(map: Map<String, Any?>): GetItemRequest = GetItemRequest(
-            itemId = map["itemId"] as String,
+            itemId = wireString(map["itemId"], "GetItemRequest.itemId"),
         )
     }
 }
@@ -94,7 +96,7 @@ data class ItemRemoved(
 
     companion object {
         fun fromMap(map: Map<String, Any?>): ItemRemoved = ItemRemoved(
-            itemId = map["itemId"] as String,
+            itemId = wireString(map["itemId"], "ItemRemoved.itemId"),
         )
     }
 }
@@ -103,10 +105,10 @@ data class ItemRemoved(
 class ExampleItemsApi(private val bridge: NativeBridge) {
     // One item by id.
     /** Operation: `example.items.get`. */
-    suspend fun getItem(request: GetItemRequest): Item = Item.fromMap(asMap(bridge.invoke<Any?>(operation("items", "getItem", "example.items.get"), request.toMap())))
+    suspend fun getItem(request: GetItemRequest): Item = Item.fromMap(asMap(bridge.invoke<Any?>(operation("items", "getItem", "example.items.get"), request.toMap()), "example.items.get"))
 
     /** Operation: `example.items.list`. */
-    suspend fun listItems(): ItemList = ItemList.fromMap(asMap(bridge.invoke<Any?>(operation("items", "listItems", "example.items.list"), emptyMap<String, Any?>())))
+    suspend fun listItems(): ItemList = ItemList.fromMap(asMap(bridge.invoke<Any?>(operation("items", "listItems", "example.items.list"), emptyMap<String, Any?>()), "example.items.list"))
 
     /** Operation: `example.items.remove`. */
     suspend fun removeItem(request: GetItemRequest) {
@@ -132,8 +134,8 @@ object ExampleEvents {
 
     /** The typed payload of an event of [eventType]; null for another type. */
     fun decode(eventType: String, payload: Any?): Any? = when (eventType) {
-        ITEM_CHANGED -> Item.fromMap(asMap(payload))
-        ITEM_REMOVED -> ItemRemoved.fromMap(asMap(payload))
+        ITEM_CHANGED -> Item.fromMap(asMap(payload, "example.item.changed"))
+        ITEM_REMOVED -> ItemRemoved.fromMap(asMap(payload, "example.item.removed"))
         else -> null
     }
 }
@@ -151,5 +153,37 @@ private fun operation(module: String, method: String, operation: String) = Nativ
     callback = "FlareResultCallback",
 )
 
-private fun asMap(value: Any?): Map<String, Any?> =
-    (value as? Map<*, *>)?.entries?.associate { (key, item) -> key.toString() to item } ?: emptyMap()
+private fun wireError(field: String, expected: String) = FlareSdkException(
+    SdkErrorCodes.INVALIDPARAMETER,
+    "$field must be $expected",
+    operation = "wire.decode",
+    details = mapOf("field" to field, "expected" to expected),
+)
+
+private fun asMap(value: Any?, field: String): Map<String, Any?> =
+    (value as? Map<*, *>)?.entries?.associate { (key, item) -> key.toString() to item }
+        ?: throw wireError(field, "an object")
+
+private fun wireList(value: Any?, field: String): List<*> =
+    value as? List<*> ?: throw wireError(field, "an array")
+
+private fun wireString(value: Any?, field: String): String =
+    value as? String ?: throw wireError(field, "a string")
+
+private fun wireBoolean(value: Any?, field: String): Boolean =
+    value as? Boolean ?: throw wireError(field, "a boolean")
+
+private fun wireLong(value: Any?, field: String): Long = when (value) {
+    is Int -> value.toLong()
+    is Long -> value
+    is Number -> value.toDouble().takeIf { it % 1.0 == 0.0 && it >= Long.MIN_VALUE && it <= Long.MAX_VALUE }
+        ?.toLong() ?: throw wireError(field, "an integer")
+    else -> throw wireError(field, "an integer")
+}
+
+private fun wireInt(value: Any?, field: String): Int =
+    wireLong(value, field).takeIf { it >= Int.MIN_VALUE && it <= Int.MAX_VALUE }?.toInt()
+        ?: throw wireError(field, "an int32")
+
+private fun wireDouble(value: Any?, field: String): Double =
+    (value as? Number)?.toDouble() ?: throw wireError(field, "a number")

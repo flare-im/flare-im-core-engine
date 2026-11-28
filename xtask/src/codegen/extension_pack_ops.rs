@@ -108,7 +108,10 @@ pub(super) fn dart(op: &Op) -> Vec<String> {
     match op.response {
         Response::Model(response) => vec![
             format!("  Future<{response}> {}({param}) async =>", op.name),
-            format!("      {response}.fromJson(_asMap(await {call}));"),
+            format!(
+                "      {response}.fromJson(_asMap(await {call}, '{}'));",
+                op.operation
+            ),
         ],
         Response::Unit => vec![
             format!("  Future<void> {}({param}) async {{", op.name),
@@ -125,10 +128,10 @@ pub(super) fn dart(op: &Op) -> Vec<String> {
             if *nullable {
                 format!(
                     "    return value == null ? null : {};",
-                    dart_decode(ty, "value", 0)
+                    dart_decode(ty, "value", 0, op.operation)
                 )
             } else {
-                format!("    return {};", dart_decode(ty, "value", 0))
+                format!("    return {};", dart_decode(ty, "value", 0, op.operation))
             },
             "  }".into(),
         ],
@@ -154,8 +157,8 @@ pub(super) fn kotlin(op: &Op) -> Vec<String> {
     );
     match op.response {
         Response::Model(response) => vec![format!(
-            "    suspend fun {}({param}): {response} = {response}.fromMap(asMap({call}))",
-            op.name
+            "    suspend fun {}({param}): {response} = {response}.fromMap(asMap({call}, \"{}\"))",
+            op.name, op.operation
         )],
         Response::Unit => vec![
             format!("    suspend fun {}({param}) {{", op.name),
@@ -172,10 +175,10 @@ pub(super) fn kotlin(op: &Op) -> Vec<String> {
             if *nullable {
                 format!(
                     "        return if (value == null) null else {}",
-                    kotlin_decode(ty, "value", 0)
+                    kotlin_decode(ty, "value", 0, op.operation)
                 )
             } else {
-                format!("        return {}", kotlin_decode(ty, "value", 0))
+                format!("        return {}", kotlin_decode(ty, "value", 0, op.operation))
             },
             "    }".into(),
         ],
@@ -205,7 +208,10 @@ pub(super) fn swift(op: &Op) -> Vec<String> {
         Response::Model(response) => vec![
             format!("    public func {name}({param}) async throws -> {response} {{"),
             format!("        let response = {call}"),
-            format!("        return {response}(json: (response.value as? [String: Any]) ?? [:])"),
+            format!(
+                "        return try {response}(json: _wireMap(response.value, \"{}\"))",
+                op.operation
+            ),
         ],
         Response::Unit => vec![
             format!("    public func {name}({param}) async throws {{"),
@@ -220,10 +226,13 @@ pub(super) fn swift(op: &Op) -> Vec<String> {
             if *nullable {
                 format!(
                     "        return {}",
-                    swift_decode_optional(ty, "response.value")
+                    swift_decode_optional(ty, "response.value", op.operation)
                 )
             } else {
-                format!("        return {}", swift_decode(ty, "response.value", 0))
+                format!(
+                    "        return {}",
+                    swift_decode(ty, "response.value", 0, op.operation)
+                )
             },
         ],
     }
@@ -310,7 +319,7 @@ mod tests {
         );
         assert!(dart.contains("{'itemId': itemId}"), "{dart}");
         assert!(
-            dart.contains("value == null ? null : Item.fromJson(_asMap(value))"),
+            dart.contains("value == null ? null : Item.fromJson(_asMap(value, 'example.items.get'))"),
             "{dart}"
         );
         let kotlin = kotlin(&op(&params, &list)).join("\n");
