@@ -4,8 +4,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::IDEMPOTENCY_KEY_HEADER;
+use super::service_http::ServiceRoutes;
+use crate::domain::link::port::LinkEndpoints;
 use crate::error::{CoreSdkError, ErrorCode, Result};
-use crate::runtime::link::ConnectionRuntime;
 
 /// 502/503/504 后重试前的退避。
 pub const BAD_GATEWAY_BACKOFF_MS: u64 = 500;
@@ -205,14 +206,20 @@ pub(crate) enum CoreHttpService {
 /// Core, Media and namespace routes resolve the latest address group.
 #[derive(Clone)]
 pub struct HttpRouter {
-    connection: Arc<ConnectionRuntime>,
+    connection: Arc<dyn LinkEndpoints>,
+    routes: Arc<ServiceRoutes>,
     service: CoreHttpService,
 }
 
 impl HttpRouter {
-    pub(crate) fn new(connection: Arc<ConnectionRuntime>, service: CoreHttpService) -> Self {
+    pub(crate) fn new(
+        connection: Arc<dyn LinkEndpoints>,
+        routes: Arc<ServiceRoutes>,
+        service: CoreHttpService,
+    ) -> Self {
         Self {
             connection,
+            routes,
             service,
         }
     }
@@ -221,17 +228,14 @@ impl HttpRouter {
     pub(crate) fn for_service(&self, service: CoreHttpService) -> Self {
         Self {
             connection: self.connection.clone(),
+            routes: self.routes.clone(),
             service,
         }
     }
 
     /// 稳定的部署标识（不随接入点切换变化）：本地按「哪个部署」区分持久化数据时用。
     pub fn deployment_identity(&self) -> String {
-        let deployment = self
-            .connection
-            .endpoints
-            .as_ref()
-            .map_or("", |store| store.deployment.as_str());
+        let deployment = self.connection.deployment_identity();
         format!("direct:{deployment}:{:?}", self.service)
     }
 
@@ -242,7 +246,7 @@ impl HttpRouter {
                 "the platform reports no network connection",
             ));
         }
-        let snapshot = self.connection.endpoint_store()?.snapshot();
+        let snapshot = self.connection.endpoint_snapshot()?;
         let revision = snapshot.revision;
         if pinned.is_some_and(|pin| pin != revision) || exclude.contains(&revision) {
             return Err(CoreSdkError::localized(
@@ -260,8 +264,7 @@ impl HttpRouter {
                 .clone(),
             // Never falls back to the Core API: an unaddressed route is a configuration error.
             CoreHttpService::Namespace(namespace) => self
-                .connection
-                .service_routes
+                .routes
                 .base_url(namespace, &snapshot.endpoints)
                 .ok_or_else(|| {
                     CoreSdkError::localized(
@@ -281,14 +284,12 @@ impl HttpRouter {
         tokens: Option<Arc<dyn super::service_http::RouteTokenProvider>>,
     ) -> Result<()> {
         let route = route.validate(namespace, self.connection.development_mode())?;
-        self.connection
-            .service_routes
-            .register(namespace, route, tokens);
+        self.routes.register(namespace, route, tokens);
         Ok(())
     }
 
     pub(crate) fn unregister_route(&self, namespace: &str) -> bool {
-        self.connection.service_routes.unregister(namespace)
+        self.routes.unregister(namespace)
     }
 }
 

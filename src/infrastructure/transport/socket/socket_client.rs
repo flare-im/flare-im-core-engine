@@ -13,10 +13,10 @@ use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
 
 use crate::domain::config::SdkConfig;
+use crate::domain::link::model::{DeviceLinkState, OpenRequest};
 use crate::domain::util::timeout;
 use crate::error::Result;
 use crate::infrastructure::protocol::{Codec, PacketSender, ProtobufCodec};
-use crate::runtime::link::{DeviceLinkState, OpenRequest};
 
 #[cfg(not(target_arch = "wasm32"))]
 fn native_device_platform(target_os: &str, target_env: &str) -> DevicePlatform {
@@ -344,7 +344,7 @@ impl SocketTransport {
     /// NAT 空闲超时照旧带上。没有连接时什么都不做。
     pub(crate) async fn retune_heartbeat(
         &self,
-        heartbeat: crate::runtime::link::LinkHeartbeat,
+        heartbeat: crate::domain::link::model::LinkHeartbeat,
         probe_timeout: Duration,
         foreground: bool,
     ) {
@@ -392,7 +392,7 @@ impl SocketTransport {
 /// Heartbeat timing for this transport connection.
 /// `min(前台间隔, 15 s)`（NAT 超时较短时往下收敛的底）。
 fn link_heartbeat_config(
-    heartbeat: crate::runtime::link::LinkHeartbeat,
+    heartbeat: crate::domain::link::model::LinkHeartbeat,
     probe_timeout: Duration,
     app_state: HeartbeatAppState,
 ) -> HeartbeatConfig {

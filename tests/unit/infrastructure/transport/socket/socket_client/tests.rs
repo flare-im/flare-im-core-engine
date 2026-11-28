@@ -1,6 +1,6 @@
 #[test]
 fn applies_the_connection_heartbeat_and_probe_window() {
-    let heartbeat = crate::runtime::link::LinkHeartbeat {
+    let heartbeat = crate::domain::link::model::LinkHeartbeat {
         interval: Duration::from_secs(45),
         timeout: Duration::from_secs(150),
         background_interval: Duration::from_secs(300),

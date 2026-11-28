@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use super::super::service_transfer::MultipartForm;
 use super::*;
 use crate::domain::config::{CoreEndpoints, RouteCredential, ServiceRoute};
+use crate::runtime::link::ConnectionRuntime;
 
 /// A local origin answering each connection with `reply(head)`; heads are recorded lowercased.
 #[cfg(not(target_arch = "wasm32"))]
@@ -65,7 +66,7 @@ async fn service_http() -> (ServiceHttp, Arc<HttpRequestContext>) {
         )
         .await;
     let transport = HttpClient::with_context(String::new(), context.clone());
-    (ServiceHttp::new(connection, &transport).unwrap(), context)
+    (connection.service_http(&transport).unwrap(), context)
 }
 
 fn route(base: &str, credential: RouteCredential) -> ServiceRoute {

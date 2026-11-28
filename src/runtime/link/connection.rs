@@ -1,11 +1,15 @@
 //! Device-local state shared by Core HTTP and the session transport.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use flare_access_contract::network::NetPrint;
 
 use crate::domain::config::{CoreEndpoints, EndpointUpdate};
+use crate::domain::link::{model::EndpointSnapshot, port::LinkEndpoints};
 use crate::error::{CoreSdkError, ErrorCode, Result};
+use crate::infrastructure::transport::http::router::{CoreHttpService, HttpRouter};
+use crate::infrastructure::transport::http::service_http::ServiceRoutes;
+use crate::infrastructure::transport::http::{HttpClient, ServiceHttp};
 use crate::runtime::link::endpoint_store::EndpointStore;
 
 use super::heartbeat_learning::HeartbeatLearning;
@@ -29,12 +33,40 @@ pub(crate) struct ConnectionRuntime {
     pub endpoints: Option<EndpointStore>,
     pub heartbeat_learning: HeartbeatLearning,
     /// Namespace HTTP routes registered by host code; live for this initialized client.
-    pub service_routes: crate::infrastructure::transport::http::service_http::ServiceRoutes,
+    pub service_routes: Arc<ServiceRoutes>,
     network: Mutex<Network>,
     protocol_mode: Mutex<ProtocolMode>,
 }
 
+impl LinkEndpoints for ConnectionRuntime {
+    fn endpoint_snapshot(&self) -> Result<Arc<EndpointSnapshot>> {
+        Ok(self.endpoint_store()?.snapshot())
+    }
+
+    fn deployment_identity(&self) -> &str {
+        self.endpoints
+            .as_ref()
+            .map_or("", |store| store.deployment.as_str())
+    }
+
+    fn network_unavailable(&self) -> bool {
+        ConnectionRuntime::network_unavailable(self)
+    }
+
+    fn development_mode(&self) -> bool {
+        ConnectionRuntime::development_mode(self)
+    }
+}
+
 impl ConnectionRuntime {
+    pub(crate) fn http_router(self: &Arc<Self>, service: CoreHttpService) -> HttpRouter {
+        HttpRouter::new(self.clone(), self.service_routes.clone(), service)
+    }
+
+    pub(crate) fn service_http(self: &Arc<Self>, transport: &HttpClient) -> Result<ServiceHttp> {
+        ServiceHttp::new(self.clone(), self.service_routes.clone(), transport)
+    }
+
     pub fn new(endpoints: Option<CoreEndpoints>, allow_cleartext: bool) -> Self {
         Self {
             endpoints: endpoints.map(|endpoints| EndpointStore::new(endpoints, allow_cleartext)),

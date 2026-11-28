@@ -556,9 +556,9 @@ fn account_http(
     wired: &EngineAssembly,
     context: &Arc<HttpRequestContext>,
 ) -> HttpClient {
-    use crate::infrastructure::transport::http::router::{CoreHttpService, HttpRouter};
+    use crate::infrastructure::transport::http::router::CoreHttpService;
 
-    let router = HttpRouter::new(wired.connection.clone(), CoreHttpService::CoreApi);
+    let router = wired.connection.http_router(CoreHttpService::CoreApi);
     #[cfg(not(target_arch = "wasm32"))]
     let client = HttpClient::routed(router, Arc::clone(context), config.core_tls_config());
     #[cfg(target_arch = "wasm32")]

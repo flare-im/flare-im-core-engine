@@ -16,6 +16,7 @@
 //! 推送唤醒（[`LinkCommand::Wake`]）也只进这里：应用在后台、链路停着的时候，一条推送带来一段后台
 //! 执行时间，就在这段时间里连上、补同步，时间到了回到原来的做法（托管的平台重新托管）。
 
+use crate::domain::link::model::LinkSignal;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -34,9 +35,7 @@ use crate::infrastructure::util::BackgroundTask;
 use crate::infrastructure::util::{spawn_background, spawn_background_task};
 
 use super::connection::{ConnectionRuntime, now_ms};
-use super::driver::{
-    DeviceLinkState, LinkDriver, LinkFuture, LinkHeartbeat, LinkTarget, LinkUp, boxed,
-};
+use super::driver::{LinkDriver, LinkFuture, LinkUp, boxed};
 use super::epoch::ConnectionEpoch;
 use super::failover::{
     Backoff, LinkLoss, between, classify_loss, duration_ms, unattended_round_allowed,
@@ -47,6 +46,7 @@ use super::status::{
     ActionRequiredReason, ConnectionStatus, LinkFacts, LinkPhase, SwitchReason, project,
 };
 use super::token::{ConnectToken, LinkTokenSource};
+use crate::domain::link::model::{DeviceLinkState, LinkHeartbeat, LinkTarget};
 
 mod connect;
 
@@ -128,23 +128,6 @@ impl WakeSource {
     }
 }
 
-/// 连接送来的信号（监听器、采样任务）。带连接代数：旧连接的一律丢弃。
-#[derive(Debug, Clone)]
-pub(crate) enum LinkSignal {
-    Lost {
-        epoch: u64,
-        reason: DisconnectReason,
-    },
-    RoundTrip {
-        epoch: u64,
-        rtt: Duration,
-    },
-    /// 应用在后台时这条连接的一次心跳得到了应答：心跳学习按它拉长后台间隔。
-    Beat {
-        epoch: u64,
-    },
-}
-
 /// 监听器持有的信号出口：发送永不阻塞传输层的读循环。
 #[derive(Clone)]
 pub(crate) struct LinkSignals {
@@ -166,6 +149,16 @@ impl LinkSignals {
                 let _ = tx.send(signal).await;
             });
         }
+    }
+}
+
+impl crate::domain::link::port::LinkSignalSink for LinkSignals {
+    fn is_current(&self, epoch: u64) -> bool {
+        self.epoch().is_current(epoch)
+    }
+
+    fn send(&self, signal: LinkSignal) {
+        LinkSignals::send(self, signal);
     }
 }
 

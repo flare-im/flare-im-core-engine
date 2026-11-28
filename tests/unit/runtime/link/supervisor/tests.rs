@@ -11,10 +11,10 @@ use flare_im_transport::client::link::{
 use flare_im_transport::config_types::TransportProtocol;
 use flare_im_transport::error::ErrorCode;
 
-use super::super::driver::OpenRequest;
 use super::super::failover::CONNECTION_BACKOFF;
 use super::connect::connect_error;
 use super::*;
+use crate::domain::link::model::OpenRequest;
 use crate::events::{EventBus, SdkEventKind};
 use crate::runtime::link::{ConnectionPhase, LinkFuture, LinkQuality, LinkUp, boxed};
 

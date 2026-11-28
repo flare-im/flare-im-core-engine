@@ -10,7 +10,7 @@ use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::infrastructure::util::spawn_background;
 
 use super::super::connection::{ProtocolMode, now_ms};
-use super::super::driver::{LinkHeartbeat, LinkTarget, LinkUp, OpenRequest, boxed};
+use super::super::driver::{LinkUp, boxed};
 use super::super::failover::{
     CONNECTION_BACKOFF, DEFAULT_OVERLOAD_WAIT_MS, RejectionKind, RetryContext, classify_rejection,
     duration_ms, plan_retry,
@@ -22,6 +22,7 @@ use super::{
     LiveLink, MAINTENANCE_INTERVAL_MS, OpResult, PROBE_TIMEOUT, Round, Supervisor, action_error,
     unit,
 };
+use crate::domain::link::model::{LinkHeartbeat, LinkTarget, OpenRequest};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 const RACE_STAGGER: Duration = Duration::from_millis(300);

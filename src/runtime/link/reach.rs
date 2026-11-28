@@ -13,8 +13,8 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use flare_proto::common::{DeviceAppState, DeviceAttention, DeviceStateReport};
 use tokio::sync::Notify;
 
-use super::driver::DeviceLinkState;
 use crate::application::commands::notification::{AlertReach, AlertSurface};
+use crate::domain::link::model::DeviceLinkState;
 
 /// 应用进后台后链路怎么办。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,6 +201,16 @@ impl DeviceReach {
             // 上一次托管留下的许可只会让这里多转一圈。
             self.parking_acked.notified().await;
         }
+    }
+}
+
+impl crate::domain::link::port::DeviceReachPort for DeviceReach {
+    fn is_foreground(&self) -> bool {
+        DeviceReach::is_foreground(self)
+    }
+
+    fn acknowledge_parking(&self) {
+        self.on_state_ack(DeviceAppState::Parking);
     }
 }
 

@@ -16,8 +16,8 @@ use super::http_client::HttpRequestContext;
 use super::router::{CoreHttpService, HttpRouter};
 use super::service_transfer::{ActiveTransfers, ServiceBody, ServiceTransfer, cancelled};
 use crate::domain::config::{CoreEndpoints, RouteCredential, ServiceRoute};
+use crate::domain::link::port::LinkEndpoints;
 use crate::error::{CoreSdkError, ErrorCode, Result};
-use crate::runtime::link::ConnectionRuntime;
 
 /// Request headers the SDK injects; callers cannot set them.
 const IDENTITY_HEADERS: [&str; 4] = ["x-user-id", "x-tenant-id", "x-session-id", "cookie"];
@@ -162,7 +162,8 @@ impl ServiceRoutes {
 /// and full URLs.
 #[derive(Clone)]
 pub struct ServiceHttp {
-    connection: Arc<ConnectionRuntime>,
+    connection: Arc<dyn LinkEndpoints>,
+    routes: Arc<ServiceRoutes>,
     context: Arc<HttpRequestContext>,
     transport: HttpClient,
     bound: Option<String>,
@@ -170,12 +171,17 @@ pub struct ServiceHttp {
 
 impl ServiceHttp {
     /// `transport` carries the TLS roots and the request context; it is used anonymously.
-    pub(crate) fn new(connection: Arc<ConnectionRuntime>, transport: &HttpClient) -> Result<Self> {
+    pub(crate) fn new(
+        connection: Arc<dyn LinkEndpoints>,
+        routes: Arc<ServiceRoutes>,
+        transport: &HttpClient,
+    ) -> Result<Self> {
         let context = transport.request_context().ok_or_else(|| {
             config_error("the HTTP context is not initialised; call init first".into())
         })?;
         Ok(Self {
             connection,
+            routes,
             context,
             transport: transport.anonymous_clone(),
             bound: None,
@@ -198,6 +204,7 @@ impl ServiceHttp {
     fn router(&self, namespace: &str) -> HttpRouter {
         HttpRouter::new(
             self.connection.clone(),
+            self.routes.clone(),
             CoreHttpService::Namespace(namespace.to_owned()),
         )
     }
@@ -255,19 +262,15 @@ impl ServiceHttp {
         if scope != "*" && !crate::domain::config::is_route_id(scope) {
             return Err(config_error(format!("invalid interceptor scope: {scope}")));
         }
-        self.connection
-            .service_routes
-            .add_interceptor(scope.to_owned(), interceptor);
+        self.routes.add_interceptor(scope.to_owned(), interceptor);
         Ok(())
     }
 
     /// Whether a request finally sent to `url` may carry the session bearer.
     pub fn session_allowed(&self, url: &str) -> bool {
-        self.connection.endpoint_store().is_ok_and(|store| {
-            self.connection
-                .service_routes
-                .session_allowed(url, &store.snapshot().endpoints)
-        })
+        self.connection
+            .endpoint_snapshot()
+            .is_ok_and(|snapshot| self.routes.session_allowed(url, &snapshot.endpoints))
     }
 
     /// Send one request. Missing route → `ConfigurationError`; unreachable address →
@@ -287,11 +290,10 @@ impl ServiceHttp {
             return self.exchange(request, transfer).await;
         };
         let (handle, registration) = futures::future::AbortHandle::new_pair();
-        let _active =
-            self.connection
-                .service_routes
-                .transfers
-                .admit(self.bound.as_deref(), &id, handle)?;
+        let _active = self
+            .routes
+            .transfers
+            .admit(self.bound.as_deref(), &id, handle)?;
         futures::future::Abortable::new(self.exchange(request, transfer), registration)
             .await
             .unwrap_or_else(|_| Err(cancelled()))
@@ -299,8 +301,7 @@ impl ServiceHttp {
 
     /// Stop the transfer started with `transfer_id` on this handle; false when none runs.
     pub fn cancel_transfer(&self, transfer_id: &str) -> bool {
-        self.connection
-            .service_routes
+        self.routes
             .transfers
             .cancel(self.bound.as_deref(), transfer_id)
     }
@@ -320,14 +321,9 @@ impl ServiceHttp {
                 "the platform reports no network connection".into(),
             ));
         }
-        let endpoints = self
-            .connection
-            .endpoint_store()?
-            .snapshot()
-            .endpoints
-            .clone();
+        let endpoints = self.connection.endpoint_snapshot()?.endpoints.clone();
         let dev = self.connection.development_mode();
-        let routes = &self.connection.service_routes;
+        let routes = &self.routes;
         let (namespace, url) = match &request.target {
             ServiceTarget::Route { id, path } => {
                 self.may_use(id)?;

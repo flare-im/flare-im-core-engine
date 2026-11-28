@@ -23,7 +23,7 @@ use crate::domain::{IMMessage, ViewUpdate};
 #[derive(Clone, Debug)]
 pub enum ConnectionEvent {
     /// 连接状态变化（对外阶段或附加字段变了才发）。
-    Status(super::link_status::ConnectionStatus),
+    Status(crate::domain::link::event::ConnectionStatus),
     /// 同步状态变更（Idle / Syncing / CatchingUp / Error）
     SyncStateChanged { state: SyncState },
     /// 服务端时钟估计首次出现、或变化达到 1 秒：

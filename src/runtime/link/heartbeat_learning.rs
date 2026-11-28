@@ -22,7 +22,7 @@ use std::time::Duration;
 use flare_access_contract::network::NetPrint;
 use serde::{Deserialize, Serialize};
 
-use super::driver::LinkHeartbeat;
+use crate::domain::link::model::LinkHeartbeat;
 
 /// 每次拉长多少秒；死了之后也按它退。
 const STEP_SEC: u32 = 30;

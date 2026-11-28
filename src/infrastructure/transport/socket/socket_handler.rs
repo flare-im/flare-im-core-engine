@@ -13,38 +13,38 @@ use flare_im_transport::protocol::flare::core::commands::command::Type as Comman
 use flare_im_transport::protocol::flare::core::commands::payload_command::Type as PayloadType;
 use flare_im_transport::protocol::flare::core::commands::system_command::Type as SystemType;
 use flare_proto::common::ack::Payload as AckPayload;
-use flare_proto::common::{Ack, DeviceStateAck};
+use flare_proto::common::{Ack, DeviceAppState, DeviceStateAck};
 use prost::Message;
 use tracing::{debug, warn};
 
+use crate::domain::link::model::LinkSignal;
+use crate::domain::link::port::{DeviceReachPort, InboundSink, LinkSignalSink};
 use crate::infrastructure::protocol::downlink::DownlinkPayload;
 use crate::infrastructure::protocol::{Codec, MAX_DOWNLINK_PAYLOAD_BYTES};
-use crate::runtime::Dispatcher;
-use crate::runtime::link::{DeviceReach, LinkSignal, LinkSignals};
 
 /// Socket 推送处理器 — 实现 flare-im-transport `MessageListener`。
 ///
 /// 每条连接一个处理器，带着那条连接的代数：链路状态机换了连接之后，旧连接迟到的帧与断开
 /// 一律丢弃，不会被重复处理，也不会把刚连上的新连接当成断了。
 pub struct SocketHandler {
-    dispatcher: Arc<Dispatcher>,
+    inbound: Arc<dyn InboundSink<DownlinkPayload, flare_im_transport::TransportError>>,
     codec: Arc<dyn Codec>,
     epoch: u64,
-    signals: LinkSignals,
+    signals: Arc<dyn LinkSignalSink>,
     /// 设备状态的应答记在这里：托管交接在等它。
-    reach: Arc<DeviceReach>,
+    reach: Arc<dyn DeviceReachPort>,
 }
 
 impl SocketHandler {
     pub(crate) fn new(
-        dispatcher: Arc<Dispatcher>,
+        inbound: Arc<dyn InboundSink<DownlinkPayload, flare_im_transport::TransportError>>,
         codec: Arc<dyn Codec>,
         epoch: u64,
-        signals: LinkSignals,
-        reach: Arc<DeviceReach>,
+        signals: Arc<dyn LinkSignalSink>,
+        reach: Arc<dyn DeviceReachPort>,
     ) -> Self {
         Self {
-            dispatcher,
+            inbound,
             codec,
             epoch,
             signals,
@@ -53,7 +53,7 @@ impl SocketHandler {
     }
 
     fn is_current(&self) -> bool {
-        self.signals.epoch().is_current(self.epoch)
+        self.signals.is_current(self.epoch)
     }
 
     /// `DEVICE_STATE_ACK`：服务端已按上报的状态生效。同一条连接上帧按写出顺序到达，所以它之前
@@ -63,7 +63,9 @@ impl SocketHandler {
             Ok(ack) => {
                 let state = ack.state();
                 debug!(epoch = self.epoch, ?state, "device state acknowledged");
-                self.reach.on_state_ack(state);
+                if state == DeviceAppState::Parking {
+                    self.reach.acknowledge_parking();
+                }
             }
             Err(error) => warn!(%error, "DEVICE_STATE_ACK payload did not decode; ignored"),
         }
@@ -88,9 +90,7 @@ impl MessageListener for SocketHandler {
             frame.command.as_ref().and_then(|cmd| cmd.r#type.as_ref()),
             Some(CommandType::Payload(_))
         ) {
-            self.dispatcher
-                .server_clock()
-                .observe_server_ms(frame.timestamp);
+            self.inbound.observe_server_time(frame.timestamp);
         }
 
         let Some(ref cmd) = frame.command else {
@@ -149,11 +149,7 @@ impl MessageListener for SocketHandler {
                                 "received SendAck (PayloadCommand Ack), dispatching to bus"
                             );
                             let payload = DownlinkPayload::SendAck(send_ack.clone());
-                            if let Err(error) = self
-                                .dispatcher
-                                .dispatch_from_link(payload, self.signals.epoch().lease(self.epoch))
-                                .await
-                            {
+                            if let Err(error) = self.inbound.dispatch(payload, self.epoch).await {
                                 warn!(
                                     frame_id = %frame.message_id,
                                     client_msg_id = %send_ack.client_msg_id,
@@ -197,11 +193,7 @@ impl MessageListener for SocketHandler {
                             payload_type = pt,
                             "received push/data/event frame, dispatching to bus"
                         );
-                        if let Err(error) = self
-                            .dispatcher
-                            .dispatch_from_link(downlink, self.signals.epoch().lease(self.epoch))
-                            .await
-                        {
+                        if let Err(error) = self.inbound.dispatch(downlink, self.epoch).await {
                             warn!(
                                 frame_id = %frame.message_id,
                                 payload_type = pt,

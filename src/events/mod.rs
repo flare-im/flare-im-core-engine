@@ -37,7 +37,6 @@
 //! ```
 
 mod event_bus;
-pub mod link_status;
 mod name_change;
 mod selector;
 mod types;
@@ -57,7 +56,7 @@ pub use types::{
     SyncPhase, TENANT_NOTICE_SOURCE,
 };
 
-pub use link_status::{
+pub use crate::domain::link::event::{
     ActionRequiredReason, ConnectionPhase, ConnectionStatus, LinkQuality, SwitchReason,
 };
 

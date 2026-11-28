@@ -3,13 +3,8 @@
 use std::sync::{Arc, Mutex};
 
 use crate::domain::config::{CoreEndpoints, EndpointUpdate};
+use crate::domain::link::model::EndpointSnapshot;
 use crate::error::{CoreSdkError, ErrorCode, Result};
-
-#[derive(Debug, Clone)]
-pub(crate) struct EndpointSnapshot {
-    pub revision: u32,
-    pub endpoints: CoreEndpoints,
-}
 
 pub(crate) struct EndpointStore {
     current: Mutex<Arc<EndpointSnapshot>>,

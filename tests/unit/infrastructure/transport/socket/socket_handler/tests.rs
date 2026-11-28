@@ -6,19 +6,22 @@ use crate::application::commands::{EventDeduper, MessageDeduper};
 use crate::events::EventBus;
 use crate::extension::metrics::MetricsRecorder;
 use crate::infrastructure::protocol::ProtobufCodec;
-use crate::runtime::link::ReachProfile;
+use crate::runtime::link::{ConnectionEpoch, DeviceReach, LinkSignals, ReachProfile};
+use crate::runtime::{Dispatcher, LinkInbound};
 use flare_im_transport::protocol::{Reliability, builder, frame_with_system_command};
 use flare_proto::common::DeviceAppState;
 use tokio::sync::RwLock;
 
-fn handler(
-    bus: &EventBus,
-) -> (
-    SocketHandler,
-    tokio::sync::mpsc::Receiver<LinkSignal>,
-    crate::runtime::link::ConnectionEpoch,
-) {
-    let dispatcher = Dispatcher::new(
+struct SocketFixture {
+    handler: SocketHandler,
+    signals: tokio::sync::mpsc::Receiver<LinkSignal>,
+    epoch: ConnectionEpoch,
+    reach: Arc<DeviceReach>,
+    dispatcher: Arc<Dispatcher>,
+}
+
+fn handler(bus: &EventBus) -> SocketFixture {
+    let dispatcher = Arc::new(Dispatcher::new(
         bus.clone(),
         None,
         None,
@@ -32,21 +35,24 @@ fn handler(
             bus.clone(),
         ),
         MetricsRecorder::disabled(),
-    );
+    ));
     let (signals, rx) = LinkSignals::channel(8);
     let epoch = signals.epoch().clone();
     let current = epoch.advance();
-    (
-        SocketHandler::new(
-            Arc::new(dispatcher),
+    let reach = Arc::new(DeviceReach::new(ReachProfile::for_platform("ios")));
+    SocketFixture {
+        handler: SocketHandler::new(
+            Arc::new(LinkInbound::new(dispatcher.clone(), epoch.clone())),
             Arc::new(ProtobufCodec),
             current,
-            signals,
-            Arc::new(DeviceReach::new(ReachProfile::for_platform("ios"))),
+            Arc::new(signals),
+            reach.clone(),
         ),
-        rx,
+        signals: rx,
         epoch,
-    )
+        reach,
+        dispatcher,
+    }
 }
 
 fn device_state_ack(state: DeviceAppState) -> Frame {
@@ -64,44 +70,53 @@ fn device_state_ack(state: DeviceAppState) -> Frame {
 #[tokio::test]
 async fn the_parking_ack_hands_the_link_over() {
     let bus = EventBus::new();
-    let (handler, _rx, _epoch) = handler(&bus);
-    handler.reach.begin_parking();
+    let SocketFixture { handler, reach, .. } = handler(&bus);
+    reach.begin_parking();
 
     handler
         .on_message(&device_state_ack(DeviceAppState::Standby))
         .await
         .unwrap();
-    assert!(handler.reach.parking_pending());
-    assert!(handler.reach.confirms_deliveries());
+    assert!(reach.parking_pending());
+    assert!(reach.confirms_deliveries());
 
     handler
         .on_message(&device_state_ack(DeviceAppState::Parking))
         .await
         .unwrap();
-    assert!(!handler.reach.parking_pending());
-    assert!(!handler.reach.confirms_deliveries(), "应答之后到的帧不确认");
+    assert!(!reach.parking_pending());
+    assert!(!reach.confirms_deliveries(), "应答之后到的帧不确认");
 }
 
 /// 被取代的连接迟到的托管应答不算数。
 #[tokio::test]
 async fn a_parking_ack_from_a_superseded_connection_is_ignored() {
     let bus = EventBus::new();
-    let (handler, _rx, epoch) = handler(&bus);
-    handler.reach.begin_parking();
+    let SocketFixture {
+        handler,
+        epoch,
+        reach,
+        ..
+    } = handler(&bus);
+    reach.begin_parking();
     epoch.advance();
 
     handler
         .on_message(&device_state_ack(DeviceAppState::Parking))
         .await
         .unwrap();
-    assert!(handler.reach.parking_pending());
+    assert!(reach.parking_pending());
 }
 
 /// 连接结束原样（类型化原因 + 连接代数）交给链路状态机，不再在这里按文本猜踢线、令牌过期。
 #[tokio::test]
 async fn the_end_of_the_current_connection_reaches_the_supervisor_typed() {
     let bus = EventBus::new();
-    let (handler, mut rx, _epoch) = handler(&bus);
+    let SocketFixture {
+        handler,
+        signals: mut rx,
+        ..
+    } = handler(&bus);
     let kicked = DisconnectReason::Kicked {
         reason: "DEVICE_CONFLICT".into(),
         ends_session: true,
@@ -120,7 +135,13 @@ async fn the_end_of_the_current_connection_reaches_the_supervisor_typed() {
 #[tokio::test]
 async fn a_superseded_connection_is_ignored() {
     let bus = EventBus::new();
-    let (handler, mut rx, epoch) = handler(&bus);
+    let SocketFixture {
+        handler,
+        signals: mut rx,
+        epoch,
+        dispatcher,
+        ..
+    } = handler(&bus);
     epoch.advance();
     handler
         .on_disconnect(&DisconnectReason::HeartbeatTimeout)
@@ -138,7 +159,7 @@ async fn a_superseded_connection_is_ignored() {
     stamped.timestamp = crate::domain::util::now_millis() - 300_000;
     handler.on_message(&stamped).await.unwrap();
     assert_eq!(
-        handler.dispatcher.server_clock().offset_ms(),
+        dispatcher.server_clock().offset_ms(),
         0,
         "旧连接的帧连服务端时钟样本都不算"
     );
@@ -148,11 +169,16 @@ async fn a_superseded_connection_is_ignored() {
 #[tokio::test]
 async fn background_pongs_reach_the_supervisor_as_beats() {
     let bus = EventBus::new();
-    let (handler, mut rx, _epoch) = handler(&bus);
+    let SocketFixture {
+        handler,
+        signals: mut rx,
+        reach,
+        ..
+    } = handler(&bus);
     let pong = frame_with_system_command(builder::pong(), Reliability::BestEffort);
     handler.on_message(&pong).await.unwrap();
     assert!(rx.try_recv().is_err(), "前台的心跳不报");
-    handler.reach.set_foreground(false);
+    reach.set_foreground(false);
     handler.on_message(&pong).await.unwrap();
     match rx.try_recv().expect("a beat") {
         LinkSignal::Beat { epoch } => assert_eq!(epoch, handler.epoch),
@@ -165,12 +191,16 @@ async fn background_pongs_reach_the_supervisor_as_beats() {
 #[tokio::test]
 async fn payload_frames_sample_the_server_clock() {
     let bus = EventBus::new();
-    let (handler, _rx, _epoch) = handler(&bus);
+    let SocketFixture {
+        handler,
+        dispatcher,
+        ..
+    } = handler(&bus);
     let device_now = crate::domain::util::now_millis();
     let mut pong = frame_with_system_command(builder::pong(), Reliability::BestEffort);
     pong.timestamp = device_now + 3_600_000;
     handler.on_message(&pong).await.unwrap();
-    assert_eq!(handler.dispatcher.server_clock().offset_ms(), 0);
+    assert_eq!(dispatcher.server_clock().offset_ms(), 0);
 
     let mut unstamped = flare_im_transport::protocol::frame_with_payload_command(
         flare_im_transport::protocol::PayloadCommand {
@@ -181,13 +211,13 @@ async fn payload_frames_sample_the_server_clock() {
     );
     unstamped.timestamp = 0;
     handler.on_message(&unstamped).await.unwrap();
-    assert_eq!(handler.dispatcher.server_clock().offset_ms(), 0);
+    assert_eq!(dispatcher.server_clock().offset_ms(), 0);
 
     // The server clock is five minutes behind the device.
     let mut stamped = unstamped.clone();
     stamped.timestamp = device_now - 300_000;
     handler.on_message(&stamped).await.unwrap();
-    let offset = handler.dispatcher.server_clock().offset_ms();
+    let offset = dispatcher.server_clock().offset_ms();
     assert!(
         (-301_000..=-299_000).contains(&offset),
         "offset {offset} ms from a frame five minutes behind"

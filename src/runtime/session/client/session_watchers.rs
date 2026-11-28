@@ -376,7 +376,6 @@ impl IMClient {
     pub(super) fn access_token_issuer_from_inner(
         g: &super::IMClientInner,
     ) -> Option<AccessTokenIssuer> {
-        use crate::infrastructure::transport::http::router::HttpRouter;
         use crate::infrastructure::transport::http::{HttpClient, HttpRequestContext};
 
         let auth = Self::sdk_auth_from_inner(g)?;
@@ -388,10 +387,8 @@ impl IMClient {
             }
         };
         let access = g.connection.clone()?;
-        let router = HttpRouter::new(
-            access,
-            crate::infrastructure::transport::http::router::CoreHttpService::CoreApi,
-        );
+        let router = access
+            .http_router(crate::infrastructure::transport::http::router::CoreHttpService::CoreApi);
         let context = std::sync::Arc::new(HttpRequestContext::new());
         #[cfg(not(target_arch = "wasm32"))]
         let http = {

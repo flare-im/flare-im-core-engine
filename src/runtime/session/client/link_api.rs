@@ -154,7 +154,7 @@ impl IMClient {
         service: crate::infrastructure::transport::http::router::CoreHttpService,
     ) -> Result<crate::infrastructure::transport::http::HttpClient> {
         use crate::infrastructure::transport::http::HttpClient;
-        use crate::infrastructure::transport::http::router::HttpRouter;
+
         use crate::runtime::assembler::account_config::merge_sdk_config_onto;
 
         let access = self.require_connection().await?;
@@ -174,7 +174,7 @@ impl IMClient {
         })?;
         let core_api =
             service == crate::infrastructure::transport::http::router::CoreHttpService::CoreApi;
-        let router = HttpRouter::new(access, service);
+        let router = access.http_router(service);
         #[cfg(not(target_arch = "wasm32"))]
         let http = HttpClient::routed(router, context, config.core_tls_config());
         #[cfg(target_arch = "wasm32")]
@@ -196,10 +196,7 @@ impl IMClient {
         let transport = self
             .http_client(crate::infrastructure::transport::http::router::CoreHttpService::CoreApi)
             .await?;
-        crate::infrastructure::transport::http::ServiceHttp::new(
-            self.require_connection().await?,
-            &transport,
-        )
+        self.require_connection().await?.service_http(&transport)
     }
 
     fn uninitialised_connection() -> CoreSdkError {

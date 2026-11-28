@@ -66,7 +66,6 @@ impl IMClient {
         });
     }
     pub(super) async fn configure_push_transport(&self) {
-        use crate::infrastructure::transport::http::router::HttpRouter;
         use crate::infrastructure::transport::http::{HttpClient, HttpRequestContext};
         use crate::runtime::assembler::account_config::merge_sdk_config_onto;
         let configured = {
@@ -82,8 +81,7 @@ impl IMClient {
                     if access.endpoints.is_some() && !device.is_empty() =>
                 {
                     // 推送撤销走 Core API，与其它 REST 一样按接入点路由；不带任何会话凭据。
-                    let router = HttpRouter::new(
-                        access,
+                    let router = access.http_router(
                         crate::infrastructure::transport::http::router::CoreHttpService::CoreApi,
                     );
                     let context = std::sync::Arc::new(HttpRequestContext::new());

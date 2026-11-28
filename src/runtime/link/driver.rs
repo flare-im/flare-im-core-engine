@@ -5,8 +5,8 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
+use crate::domain::link::model::{DeviceLinkState, LinkHeartbeat, OpenRequest};
 use flare_im_transport::client::link::{ConnectFailure, ConnectReport};
-use flare_im_transport::config_types::TransportProtocol;
 
 use super::MaybeSendSync;
 
@@ -32,55 +32,6 @@ where
     Box::pin(future)
 }
 
-/// A connection’s foreground and background heartbeat intervals.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LinkHeartbeat {
-    /// 前台心跳间隔（`intervalSec`）。
-    pub interval: Duration,
-    /// 多久收不到任何回应即判死（`timeoutSec`）。
-    pub timeout: Duration,
-    /// 后台心跳间隔（`backgroundIntervalSec`）：前后台切换时传输层按它换节奏。保留链路的手机上换成
-    /// 这张网学到的值（见 [`super::heartbeat_learning`]），不低于策略给的值。
-    pub background_interval: Duration,
-}
-
-impl Default for LinkHeartbeat {
-    fn default() -> Self {
-        Self {
-            interval: Duration::from_secs(30),
-            timeout: Duration::from_secs(90),
-            background_interval: Duration::from_secs(120),
-        }
-    }
-}
-
-/// Transports available for one host-selected address group.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LinkTarget {
-    /// 协议优先序与各自入口（第一个立即发起，交错间隔后再发起下一个）。
-    pub protocols: Vec<(TransportProtocol, String)>,
-    pub stagger: Duration,
-    /// 单次握手（传输 + TLS + CONNECT_ACK）时限。
-    pub connect_timeout: Duration,
-    /// 这条连接上一次即时验活等 PONG 的窗口，窗口内没有 PONG 即判死。
-    pub probe_timeout: Duration,
-    /// 这条连接的心跳节奏。
-    pub heartbeat: LinkHeartbeat,
-}
-
-#[derive(Debug, Clone)]
-pub struct OpenRequest {
-    pub epoch: u64,
-    pub user_id: String,
-    pub token: String,
-    pub target: LinkTarget,
-    /// 新连接的心跳按当前前后台状态启动（后台心跳间隔更长），不必等宿主再报一次。
-    pub foreground: bool,
-    /// CONNECT 里带的初始设备状态（[`DeviceLinkState::Active`] / [`DeviceLinkState::Standby`] /
-    /// [`DeviceLinkState::Deferred`]）：服务端从第一帧起就知道提示归谁，不必等连上之后的那次上报。
-    pub device_state: DeviceLinkState,
-}
-
 /// 新连接上线的方式：决定发件箱怎么恢复、同步怎么跑。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkUp {
@@ -90,20 +41,6 @@ pub enum LinkUp {
     Reconnected { lost_at_ms: Option<i64> },
     /// 连接没断（网络恢复后验活通过）：只恢复发件箱，非阻塞补齐。
     Resumed,
-}
-
-/// 报给服务端的设备状态（`DEVICE_STATE`）：新消息的提示由这条链路负责，还是交给推送通道。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DeviceLinkState {
-    /// 前台：引擎在应用内提示。
-    Active,
-    /// 后台、链路保留，本进程自己提示（桌面、Web，或接上了后台展示方的手机）。服务端照常等送达确认。
-    Standby,
-    /// 后台、链路保留，但本进程提示不了用户（手机没有后台展示方）。消息照常从链路到达，提示由
-    /// 服务端在路由时直接交给推送，不等送达确认；引擎这时也不确认。
-    Deferred,
-    /// 即将被系统挂起：服务端应答之后提示归推送通道，随后引擎关掉链路。
-    Parking,
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]

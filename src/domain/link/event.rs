@@ -1,6 +1,6 @@
 //! `connection://status` 事件载荷。
 //!
-//! 只有数据定义；状态机（`runtime::link`）负责何时、以什么值发出。字段名与取值是跨端契约
+//! 只有数据定义；状态机负责何时、以什么值发出。字段名与取值是跨端契约
 //! （Kit `ConnectionNotice`、平台包事件类型），改名要同步契约与 Kit 向量。
 
 use schemars::JsonSchema;
@@ -150,5 +150,5 @@ impl ConnectionStatus {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/events/link_status/tests.rs"]
+#[path = "../../../tests/unit/domain/link/event/tests.rs"]
 mod tests;

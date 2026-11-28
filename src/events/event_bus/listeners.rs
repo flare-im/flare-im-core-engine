@@ -8,8 +8,8 @@ use flare_proto::common::{
 
 use crate::domain::SyncState;
 
-use super::super::link_status::ConnectionStatus;
 use crate::domain::IMMessage;
+use crate::domain::link::event::ConnectionStatus;
 
 use super::super::selector::{
     CustomEventSelector, EventFilter, ExtensionEventType, MessageEventType, NotificationEventType,

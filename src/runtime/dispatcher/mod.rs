@@ -643,6 +643,8 @@ pub(crate) use tenant_notice::TenantNoticePort;
 mod applied_events;
 mod delivery;
 mod dispatch;
+mod link_inbound;
+pub(crate) use link_inbound::LinkInbound;
 #[cfg(test)]
 #[path = "../../../tests/unit/runtime/dispatcher/edit_guard_tests.rs"]
 mod edit_guard_tests;

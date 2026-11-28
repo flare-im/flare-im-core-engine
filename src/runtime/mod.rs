@@ -21,7 +21,7 @@ pub(crate) mod view;
 
 pub use crate::domain::SdkState;
 pub use dispatcher::Dispatcher;
-pub(crate) use dispatcher::TenantNoticePort;
+pub(crate) use dispatcher::{LinkInbound, TenantNoticePort};
 pub use engine::SdkEngine;
 pub(crate) use engine::SdkEngineConfig;
 pub(crate) use reliable_queue::{ReliableSendQueue, ReliableSendQueueConfig};

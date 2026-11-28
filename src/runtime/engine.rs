@@ -14,6 +14,7 @@ use crate::application::commands::notification::{
 use crate::application::commands::{EventDeduper, MessageDeduper};
 use crate::application::commands::{SessionSyncRunner, StartupClass, SyncManager, SyncRunContext};
 use crate::domain::SdkState;
+use crate::domain::link::model::{DeviceLinkState, OpenRequest};
 use crate::domain::util::timeout;
 use crate::domain::util::{delay, now_millis};
 use crate::events::{
@@ -28,12 +29,12 @@ use crate::infrastructure::transport::socket::socket_client::connect_device_plat
 use crate::infrastructure::transport::{SocketHandler, SocketTransport};
 use crate::infrastructure::util::BackgroundTask;
 use crate::infrastructure::util::{spawn_background, spawn_background_task};
+use crate::runtime::LinkInbound;
 use crate::runtime::TenantNoticePort;
 use crate::runtime::link::server_clock::ServerClock;
 use crate::runtime::link::{
-    ConnectionRuntime, ConnectionStatus, DeviceLinkState, DeviceReach, LinkDriver, LinkFuture,
-    LinkHandle, LinkSignals, LinkTokenSource, LinkUp, OpenRequest, ReachProfile, boxed,
-    device_state_report,
+    ConnectionRuntime, ConnectionStatus, DeviceReach, LinkDriver, LinkFuture, LinkHandle,
+    LinkSignals, LinkTokenSource, LinkUp, ReachProfile, boxed, device_state_report,
 };
 use crate::runtime::session::CurrentUserIdStore;
 use crate::runtime::sync::{SyncRequestUseCase, SyncResponseHandler};
@@ -660,11 +661,12 @@ impl LinkDriver for EngineLinkDriver {
         // A2 win#2：建连后启动有界串行持久化 worker，使接收热路径的落盘脱离 socket 读循环。
         dispatcher.start_persist_worker();
         dispatcher.start_typing_sweep();
+        let inbound = Arc::new(LinkInbound::new(dispatcher, signals.epoch().clone()));
         let listener = Arc::new(SocketHandler::new(
-            dispatcher,
+            inbound,
             self.codec.clone(),
             request.epoch,
-            signals,
+            Arc::new(signals),
             self.reach.clone(),
         ));
         self.transport.open(&request, listener).await
@@ -714,7 +716,7 @@ impl LinkDriver for EngineLinkDriver {
 
     async fn retune_heartbeat(
         &self,
-        heartbeat: crate::runtime::link::LinkHeartbeat,
+        heartbeat: crate::domain::link::model::LinkHeartbeat,
         probe_timeout: Duration,
     ) {
         let foreground = self.reach.is_foreground();

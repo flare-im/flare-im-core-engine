@@ -201,10 +201,8 @@ fn routed_http(base: &str) -> HttpClient {
         true,
     ));
     HttpClient::routed(
-        crate::infrastructure::transport::http::router::HttpRouter::new(
-            access,
-            crate::infrastructure::transport::http::router::CoreHttpService::CoreApi,
-        ),
+        access
+            .http_router(crate::infrastructure::transport::http::router::CoreHttpService::CoreApi),
         std::sync::Arc::new(crate::infrastructure::transport::http::HttpRequestContext::new()),
         flare_im_transport::TlsConfig::none(),
     )

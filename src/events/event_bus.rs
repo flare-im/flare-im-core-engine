@@ -13,7 +13,6 @@ use flare_proto::common::{
 use crate::domain::IMMessage;
 use tokio::sync::mpsc;
 
-use super::link_status::ConnectionStatus;
 use super::name_change::{NameChange, NameChangeListeners, NameChangeReceiver};
 use super::selector::EventFilter;
 use super::types::{
@@ -21,6 +20,7 @@ use super::types::{
     SyncPhase,
 };
 use crate::domain::SyncState;
+use crate::domain::link::event::ConnectionStatus;
 use crate::extension::metrics::MetricsRecorder;
 use crate::extension::middleware::MiddlewareChain;
 use tracing::warn;
