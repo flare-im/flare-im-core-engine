@@ -3,6 +3,7 @@
 mod connection;
 mod conversation;
 pub mod events;
+mod host;
 pub mod im_client;
 mod media;
 mod message;

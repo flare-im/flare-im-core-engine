@@ -36,8 +36,6 @@ use flare_im_plugin_protocol::state::{SharedState, SharedStateOrder};
 use flare_im_plugin_protocol::ui::PluginMessageState;
 use flare_proto::common::{MessageStatus, MessageType};
 
-use super::identity_repair;
-
 const MESSAGE_SAVE_BATCH_INSERT_CHUNK_SIZE: usize = 20;
 const MESSAGE_REACTION_INSERT_CHUNK_SIZE: usize = 100;
 

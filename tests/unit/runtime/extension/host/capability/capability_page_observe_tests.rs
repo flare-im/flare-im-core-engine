@@ -1,6 +1,6 @@
 //! Read-only recovery of a stored page intent whose original write is absent.
 use super::*;
-use crate::domain::{PluginCommand, PluginCommandScope, PluginCommandStore};
+use crate::extension::capability::port::{PluginCommand, PluginCommandScope, PluginCommandStore};
 use crate::infrastructure::persistence::sqlite::{SqlitePluginCommandRepo, init_schema};
 use crate::runtime::extension::host::page_command::PageCommandCall;
 use flare_im_plugin_protocol::{

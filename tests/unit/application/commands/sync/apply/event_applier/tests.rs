@@ -256,7 +256,8 @@ async fn replay_read_receipt_marks_outgoing_messages_as_read() {
             user_profiles_reader: None,
             user_profiles_writer: None,
             extension_records: None,
-        },
+        }
+        .store_ports(),
         bus,
         EventDeduper::new(Some(32)),
     );
@@ -331,7 +332,8 @@ async fn replay_edits_never_make_or_unmake_a_plugin_card() {
             user_profiles_reader: None,
             user_profiles_writer: None,
             extension_records: None,
-        },
+        }
+        .store_ports(),
         EventBus::new(),
         EventDeduper::new(Some(32)),
     );
@@ -436,7 +438,8 @@ async fn replay_plugin_state_waits_for_its_card_then_applies_newer_versions_only
             user_profiles_reader: None,
             user_profiles_writer: None,
             extension_records: None,
-        },
+        }
+        .store_ports(),
         bus,
         EventDeduper::new(Some(32)),
     );

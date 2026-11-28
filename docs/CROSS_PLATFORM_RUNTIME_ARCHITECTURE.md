@@ -29,3 +29,6 @@ StoreProvider -> SQLite / IndexedDB / 内存适配器
 原生文件、Web Blob 与宿主 URI 的处理由媒体适配器承担。上传结果使用 `file_id`、`mime_type`、`size` 等类型化字段，应用用例再写入发件箱。IndexedDB 先提交宿主事务，再发布缓存变更。设备级适配器配置在账号重建时保留，旧账号句柄受到会话代际校验。
 
 [源码目录与依赖](../src/README.md) · [存储接入](../storage/README.md) · [基础设施](../src/infrastructure/README.md)
+
+
+客户端用 `SessionEvents` 订阅当前账号。登录回调在建连前收到这个订阅句柄与该账号的 `MessageApi`。存储通过 `AccountStoreOpener` 或 `StoreProvider` 注入，宿主在自己实现的存储边界安排备份和验证。SQLite 打开账号库时先恢复历史投影，业务查询只读。

@@ -1,12 +1,12 @@
 //! 消息构建 Facade — 所有 `create_*` 必须传入 `conversation_id`；当前用户与 channel 由 SDK/会话内部解析，产出 [`crate::domain::message::model::IMMessage`]。
-//! 与 [`super::MessageApi::send`] 配合：先构建再发送。实现委托 [`crate::domain::content::MessageBuilderService`]。
+//! 与 [`super::MessageApi::send`] 配合：先构建再发送。实现委托 [`MessageBuilderService`]。
 //!
 //! 发送前根据本地 [`Conversation`] 记录直接写入消息的 `channel_id` 与 `conversation_type`（映射为 proto 枚举），供 Orchestrator 构建推送目标。
 
 use std::sync::Arc;
 
 use crate::application::commands::{ForwardableCards, MessageDraftRouting};
-use crate::content::MessageBuilderService;
+use crate::domain::content::policy::message_builder::MessageBuilderServiceFor;
 use crate::domain::content::{
     BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildMiniProgramRequest,
     BuildRichDocRequest, BuildScheduleRequest, BuildStickerRequest, BuiltContent,
@@ -15,8 +15,11 @@ use crate::domain::conversation::model::id as conversation_id;
 use crate::domain::message::model::IMMessage;
 use crate::domain::{ConversationIdentityService, ConversationStore, UserReader};
 use crate::error::{CoreSdkError, ErrorCode, Result};
+use crate::runtime::executor::PlatformClock;
 use crate::runtime::session::CurrentUserIdStore;
 use flare_proto::common::ImageInfo;
+
+type MessageBuilderService = MessageBuilderServiceFor<PlatformClock>;
 
 #[derive(Clone, Debug)]
 pub struct CreateLocationRequest {

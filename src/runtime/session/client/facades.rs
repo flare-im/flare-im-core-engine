@@ -6,12 +6,12 @@ use crate::CoreSdkError;
 use crate::application::commands::notification::NotificationHandlerRegistry;
 use crate::domain::SdkState;
 use crate::error::{ErrorCode, Result};
-use crate::events::EventBus;
+use crate::events::SessionEvents;
 use crate::extension::capability::CapabilityDispatchResult;
 
-use super::IMClient;
+use super::ClientRuntime;
 
-impl IMClient {
+impl ClientRuntime {
     /// 读取 SDK 当前连接状态快照（FSM 驱动）。
     ///
     /// 锁竞争或引擎暂时被连接/重连流程取出时，返回句柄级状态快照。
@@ -185,19 +185,20 @@ impl IMClient {
     }
 
     /// 获取 SDK 事件总线（用于原始事件订阅或桥接到宿主事件系统）。
-    pub async fn bus(&self) -> Result<EventBus> {
-        self.with_engine_async(|e| e.bus().clone()).await
+    pub(crate) async fn session_events(&self) -> Result<SessionEvents> {
+        self.with_engine_async(|e| e.bus().clone().into_session_events())
+            .await
     }
 
     pub async fn notification_handlers(&self) -> Result<Arc<NotificationHandlerRegistry>> {
         let g = self.read_inner_async().await?;
-        g.notification_registry
-            .clone()
-            .ok_or_else(|| CoreSdkError::localized(ErrorCode::InternalError, "IMClient not built"))
+        g.notification_registry.clone().ok_or_else(|| {
+            CoreSdkError::localized(ErrorCode::InternalError, "ClientRuntime not built")
+        })
     }
 
-    /// 同步获取事件总线：仅用于非 async 上下文；热路径请用 [`Self::bus`].
-    pub fn bus_sync(&self) -> Result<EventBus> {
-        self.with_engine(|e| e.bus().clone())
+    /// 同步获取事件总线：仅用于非 async 上下文；热路径请用 [`Self::session_events`].
+    pub(crate) fn session_events_sync(&self) -> Result<SessionEvents> {
+        self.with_engine(|e| e.bus().clone().into_session_events())
     }
 }

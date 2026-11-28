@@ -117,11 +117,6 @@ impl MessageReader for SqliteMessageRepo {
         if limit == 0 {
             return Ok(Vec::new());
         }
-        identity_repair::repair_single_chat_message_alias_for_conversation(
-            &self.pool,
-            conversation_id,
-        )
-        .await?;
         // 与 `before_seq_for_sqlite` 一致：`0` / `>= i64::MAX` 表示「最新一页」游标。
         let is_latest_window = before_seq == 0 || before_seq >= i64::MAX as u64;
         let bound = before_seq_for_sqlite(before_seq);
@@ -202,11 +197,6 @@ impl MessageReader for SqliteMessageRepo {
         if limit == 0 {
             return Ok(Vec::new());
         }
-        identity_repair::repair_single_chat_message_alias_for_conversation(
-            &self.pool,
-            conversation_id,
-        )
-        .await?;
         let cleared_floor = self.local_cleared_floor(conversation_id).await?;
         let low = i64::try_from(after_seq.max(cleared_floor)).unwrap_or(i64::MAX);
         let sql = format!(

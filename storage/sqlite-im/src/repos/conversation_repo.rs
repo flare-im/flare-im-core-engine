@@ -5,7 +5,6 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use sqlx::{QueryBuilder, Row, Sqlite, SqlitePool};
-use tokio::sync::OnceCell;
 
 use super::search::escaped_like_contains;
 use flare_im_core_engine::content::message_elem::{
@@ -130,15 +129,11 @@ fn merge_identity_conversation(mut target: Conversation, mut source: Conversatio
 
 pub struct SqliteConversationRepo {
     pool: SqlitePool,
-    legacy_repair_once: OnceCell<()>,
 }
 
 impl SqliteConversationRepo {
     pub fn new(pool: SqlitePool) -> Self {
-        Self {
-            pool,
-            legacy_repair_once: OnceCell::new(),
-        }
+        Self { pool }
     }
 
     async fn delete_invalid_conversation_rows(&self) -> Result<()> {
@@ -177,7 +172,8 @@ impl SqliteConversationRepo {
         Ok(())
     }
 
-    async fn repair_missing_conversations_from_messages(&self) -> Result<()> {
+    /// Recover account projections after schema initialization, before exposing readers.
+    pub(crate) async fn repair_account_projections(&self) -> Result<()> {
         self.delete_invalid_conversation_rows().await?;
         self.repair_missing_message_previews_from_content().await?;
         identity_repair::repair_single_chat_message_aliases(&self.pool).await?;
@@ -336,13 +332,6 @@ impl SqliteConversationRepo {
         Ok(())
     }
 
-    async fn ensure_legacy_repair(&self) -> Result<()> {
-        self.legacy_repair_once
-            .get_or_try_init(|| async { self.repair_missing_conversations_from_messages().await })
-            .await
-            .map(|_| ())
-    }
-
     fn select_with_latest_visible_message(where_clause: &str) -> String {
         // The common confirmed-message path can seek by conversation and sequence.
         // Preserve the timestamp rule for unsequenced rows in a separate branch.
@@ -441,9 +430,6 @@ impl SqliteConversationRepo {
             .map(String::as_str)
             .filter(|id| !id.trim().is_empty())
             .collect();
-        if include_latest_message && !ids.is_empty() {
-            self.ensure_legacy_repair().await?;
-        }
         let mut out = Vec::with_capacity(ids.len());
         for ids in ids.chunks(super::SQLITE_IN_CHUNK) {
             let placeholders = super::in_placeholders(ids.len());
@@ -588,7 +574,6 @@ impl ConversationReader for SqliteConversationRepo {
         if conversation_id.trim().is_empty() {
             return Ok(None);
         }
-        self.ensure_legacy_repair().await?;
         let sql = Self::select_with_latest_visible_message("WHERE c.conversation_id = ?");
         let row = sqlx::query(&sql)
             .bind(conversation_id)
@@ -620,7 +605,6 @@ impl ConversationReader for SqliteConversationRepo {
 
     /// 列表：与 idx_conversations_sort 一致 — is_archived → is_pinned DESC → last_message_at DESC
     async fn list(&self) -> Result<Vec<Conversation>> {
-        self.ensure_legacy_repair().await?;
         let sql = Self::select_with_latest_visible_message(
             "WHERE TRIM(COALESCE(c.conversation_id, '')) != ''
              ORDER BY c.is_archived ASC, c.is_pinned DESC, COALESCE(last_message_at, 0) DESC",
@@ -637,7 +621,6 @@ impl ConversationReader for SqliteConversationRepo {
     }
 
     async fn list_by_query(&self, query: &ConversationListQuery) -> Result<Vec<Conversation>> {
-        self.ensure_legacy_repair().await?;
         let base = Self::select_with_latest_visible_message(
             "WHERE TRIM(COALESCE(c.conversation_id, '')) != ''",
         );

@@ -1,7 +1,8 @@
+use crate::IMClient;
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{HeartbeatAppState, IMClient, NetworkChangeEvent, SdkConfigOverlay, SdkState};
+use super::{HeartbeatAppState, NetworkChangeEvent, SdkConfigOverlay, SdkState};
 use crate::error::ErrorCode;
 use crate::infrastructure::persistence::in_memory_empty_im_provider;
 use crate::infrastructure::transport::http::HttpRequestContext;
@@ -10,19 +11,19 @@ use crate::infrastructure::transport::http::core_token::CoreTokenConfig;
 #[tokio::test]
 async fn app_state_snapshot_updates_without_session() {
     let client = IMClient::new();
-    assert!(client.is_app_foreground_snapshot());
+    assert!(client.runtime.is_app_foreground_snapshot());
 
     client
         .set_app_state(HeartbeatAppState::Background)
         .await
         .expect("background app state should be accepted before login");
-    assert!(!client.is_app_foreground_snapshot());
+    assert!(!client.runtime.is_app_foreground_snapshot());
 
     client
         .set_app_state(HeartbeatAppState::Foreground)
         .await
         .expect("foreground app state should be accepted before login");
-    assert!(client.is_app_foreground_snapshot());
+    assert!(client.runtime.is_app_foreground_snapshot());
 }
 
 #[test]
@@ -108,7 +109,7 @@ async fn fixed_endpoints_initialize_direct_connection() {
 async fn session_active_sync_is_false_for_prepared_but_disconnected_user() {
     let client = IMClient::new();
     {
-        let mut inner = client.device.inner.write().await;
+        let mut inner = client.runtime.device.inner.write().await;
         inner.current_user_id = Some("alice".to_string());
     }
 
@@ -161,7 +162,7 @@ async fn prepare_preserves_network_recovery_reported_during_session_replacement(
         .build()
         .expect("build SDK");
     let data_root = fresh_data_root("network-across-prepare");
-    client.device.inner.write().await.data_root = Some(data_root.clone());
+    client.runtime.device.inner.write().await.data_root = Some(data_root.clone());
     client
         .prepare(
             "alice",
@@ -202,7 +203,7 @@ async fn prepare_preserves_network_recovery_reported_during_session_replacement(
         .expect("prepare task")
         .expect("prepare next session");
 
-    let current = client.device.inner.read().await;
+    let current = client.runtime.device.inner.read().await;
     let network = current
         .last_network
         .as_ref()
@@ -234,7 +235,7 @@ async fn network_change_without_session_only_updates_the_fingerprint() {
 #[test]
 fn weak_client_upgrade_fails_after_last_strong_handle_drops() {
     let client = IMClient::new();
-    let weak = client.downgrade();
+    let weak = client.runtime.downgrade();
 
     {
         let upgraded = weak.upgrade();
@@ -255,7 +256,7 @@ async fn view_api_refresh_worker_does_not_keep_released_api_alive() {
                 .build()
                 .expect("build client");
             let view_api = {
-                let inner = client.device.inner.read().await;
+                let inner = client.runtime.device.inner.read().await;
                 inner
                     .apis
                     .as_ref()
@@ -287,8 +288,10 @@ async fn view_api_refresh_worker_does_not_keep_released_api_alive() {
 #[test]
 fn releasing_the_client_retires_generation_held_by_receipt_tasks() {
     let client = IMClient::new();
-    let generation = client.device.session_generation_snapshot.clone();
-    let watch = client.session_end_watch(client.session_generation_snapshot());
+    let generation = client.runtime.device.session_generation_snapshot.clone();
+    let watch = client
+        .runtime
+        .session_end_watch(client.session_generation_snapshot());
     assert!(!watch.is_ended());
     drop(client);
     assert!(watch.is_ended());
@@ -305,18 +308,19 @@ async fn session_active_sync_is_independent_of_transport_state() {
     assert!(!client.session_active_sync());
 
     let apis = {
-        let inner = client.device.inner.read().await;
+        let inner = client.runtime.device.inner.read().await;
         client
+            .runtime
             .connected_apis_from_inner(&inner)
             .expect("connected apis")
     };
-    client.store_connected_apis_snapshot(apis);
+    client.runtime.store_connected_apis_snapshot(apis);
     assert!(client.session_active_sync());
 
-    client.store_state_snapshot(SdkState::Ready);
+    client.runtime.store_state_snapshot(SdkState::Ready);
     assert!(client.session_active_sync());
 
-    client.clear_session_snapshot();
+    client.runtime.clear_session_snapshot();
     assert!(!client.session_active_sync());
 }
 
@@ -327,15 +331,16 @@ async fn api_getters_use_session_snapshot_when_inner_lock_is_busy() {
         .build()
         .expect("build client");
     let apis = {
-        let inner = client.device.inner.read().await;
+        let inner = client.runtime.device.inner.read().await;
         client
+            .runtime
             .connected_apis_from_inner(&inner)
             .expect("connected apis")
     };
-    client.store_connected_apis_snapshot(apis);
-    client.store_state_snapshot(SdkState::Ready);
+    client.runtime.store_connected_apis_snapshot(apis);
+    client.runtime.store_state_snapshot(SdkState::Ready);
 
-    let _locked = client.device.inner.write().await;
+    let _locked = client.runtime.device.inner.write().await;
 
     client.message().expect("message api from snapshot");
     client
@@ -366,6 +371,7 @@ async fn the_server_clock_handed_to_hosts_is_the_engine_estimate() {
 
         let device_ms = crate::runtime::executor::now_millis() as i64;
         client
+            .runtime
             .device
             .inner
             .read()
@@ -402,12 +408,12 @@ async fn update_access_token_refreshes_core_bearer_without_overwriting_scoped_be
         .set_auth_context("old-im-token".to_string(), None)
         .await;
     {
-        let mut inner = client.device.inner.write().await;
+        let mut inner = client.runtime.device.inner.write().await;
         inner.current_user_id = Some("alice".to_string());
         inner.connect_token = Some("old-im-token".to_string());
         inner.http_request_context = Some(context.clone());
     }
-    client.store_state_snapshot(SdkState::Ready);
+    client.runtime.store_state_snapshot(SdkState::Ready);
 
     client
         .update_access_token("new-im-token", Some("tenant-a"))
@@ -449,7 +455,7 @@ async fn update_access_token_rejects_prepared_but_disconnected_session() {
         .set_auth_context("old-im-token".to_string(), None)
         .await;
     {
-        let mut inner = client.device.inner.write().await;
+        let mut inner = client.runtime.device.inner.write().await;
         inner.current_user_id = Some("alice".to_string());
         inner.connect_token = Some("old-im-token".to_string());
         inner.http_request_context = Some(context.clone());
@@ -495,7 +501,7 @@ async fn disconnect_retains_http_auth_and_logout_clears_it() {
         .await;
     let client = IMClient::new();
     {
-        let mut inner = client.device.inner.write().await;
+        let mut inner = client.runtime.device.inner.write().await;
         inner.current_user_id = Some("alice".to_string());
         inner.connect_token = Some("im-token".to_string());
         inner.refresh_token = Some("refresh-token".to_string());
@@ -511,7 +517,14 @@ async fn disconnect_retains_http_auth_and_logout_clears_it() {
     );
     assert_eq!(client.access_token().await.as_deref(), Some("im-token"));
     assert_eq!(
-        client.device.inner.read().await.refresh_token.as_deref(),
+        client
+            .runtime
+            .device
+            .inner
+            .read()
+            .await
+            .refresh_token
+            .as_deref(),
         Some("refresh-token")
     );
 
@@ -521,7 +534,16 @@ async fn disconnect_retains_http_auth_and_logout_clears_it() {
     assert_eq!(headers.get("x-user-id"), None);
     assert_eq!(headers.get("x-tenant-id").map(String::as_str), Some("0"));
     assert!(client.access_token().await.is_none());
-    assert!(client.device.inner.read().await.refresh_token.is_none());
+    assert!(
+        client
+            .runtime
+            .device
+            .inner
+            .read()
+            .await
+            .refresh_token
+            .is_none()
+    );
 }
 
 /// 契约：设备标识必须由**同一处**决定，供登录签 token 与 CONNECT 上报共用。
@@ -612,7 +634,7 @@ async fn prepared_session_searches_offline_and_invalidates_old_user() {
             .is_empty()
     );
     // A failed connection must not revoke local API access.
-    client.clear_session_snapshot();
+    client.runtime.clear_session_snapshot();
     assert!(client.connected_apis().await.is_ok());
     client
         .prepare(
@@ -655,7 +677,7 @@ fn counting_refresher(token: Option<&str>) -> Arc<CountingRefresher> {
 async fn host_managed_client(generation: u64, refresher: Arc<CountingRefresher>) -> IMClient {
     let client = IMClient::new();
     {
-        let mut g = client.device.inner.write().await;
+        let mut g = client.runtime.device.inner.write().await;
         g.session_generation = generation;
         g.connect_token = Some("expired".to_string());
         g.connect_token_refresher = Some(refresher);
@@ -669,11 +691,22 @@ async fn a_rejected_connect_takes_a_fresh_token_from_the_host() {
     let client = host_managed_client(3, refresher.clone()).await;
 
     assert_eq!(
-        client.renew_connect_token(3, "expired").await.as_deref(),
+        client
+            .runtime
+            .renew_connect_token(3, "expired")
+            .await
+            .as_deref(),
         Some("fresh")
     );
     assert_eq!(
-        client.device.inner.read().await.connect_token.as_deref(),
+        client
+            .runtime
+            .device
+            .inner
+            .read()
+            .await
+            .connect_token
+            .as_deref(),
         Some("fresh"),
         "the next reconnect attempt must read the new token"
     );
@@ -687,9 +720,16 @@ async fn the_same_token_handed_back_is_not_a_swap() {
     for unchanged in [Some("expired"), Some("  "), None] {
         let refresher = counting_refresher(unchanged);
         let client = host_managed_client(3, refresher).await;
-        assert_eq!(client.renew_connect_token(3, "expired").await, None);
+        assert_eq!(client.runtime.renew_connect_token(3, "expired").await, None);
         assert_eq!(
-            client.device.inner.read().await.connect_token.as_deref(),
+            client
+                .runtime
+                .device
+                .inner
+                .read()
+                .await
+                .connect_token
+                .as_deref(),
             Some("expired")
         );
     }
@@ -700,10 +740,17 @@ async fn a_superseded_session_does_not_ask_the_host() {
     let refresher = counting_refresher(Some("fresh"));
     let client = host_managed_client(4, refresher.clone()).await;
 
-    assert_eq!(client.renew_connect_token(3, "expired").await, None);
+    assert_eq!(client.runtime.renew_connect_token(3, "expired").await, None);
     assert_eq!(refresher.calls.load(std::sync::atomic::Ordering::SeqCst), 0);
     assert_eq!(
-        client.device.inner.read().await.connect_token.as_deref(),
+        client
+            .runtime
+            .device
+            .inner
+            .read()
+            .await
+            .connect_token
+            .as_deref(),
         Some("expired")
     );
 }
@@ -713,12 +760,12 @@ async fn sdk_managed_tokens_are_left_to_the_gateway_issuer() {
     let refresher = counting_refresher(Some("fresh"));
     let client = host_managed_client(3, refresher.clone()).await;
     // SDK 托管：续期只走 Core API（这里没有接入运行时，换不到），宿主回调也不该被问到。
-    client.device.inner.write().await.sdk_config = Some(SdkConfigOverlay {
+    client.runtime.device.inner.write().await.sdk_config = Some(SdkConfigOverlay {
         auth: Some(crate::domain::config::SdkAuthConfig::default()),
         ..Default::default()
     });
 
-    assert_eq!(client.renew_connect_token(3, "expired").await, None);
+    assert_eq!(client.runtime.renew_connect_token(3, "expired").await, None);
     assert_eq!(refresher.calls.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 
@@ -749,6 +796,7 @@ async fn the_host_refresher_survives_the_login_rebuild() {
         .unwrap();
     assert!(
         client
+            .runtime
             .device
             .inner
             .read()
@@ -781,7 +829,7 @@ async fn a_token_pushed_in_by_the_host_first_still_counts_as_a_swap() {
     });
     let client = IMClient::new();
     {
-        let mut g = client.device.inner.write().await;
+        let mut g = client.runtime.device.inner.write().await;
         g.session_generation = 3;
         g.connect_token = Some("expired".to_string());
         g.connect_token_refresher = Some(refresher.clone());
@@ -789,11 +837,22 @@ async fn a_token_pushed_in_by_the_host_first_still_counts_as_a_swap() {
     *refresher.client.lock().unwrap() = Some(client.clone());
 
     assert_eq!(
-        client.renew_connect_token(3, "expired").await.as_deref(),
+        client
+            .runtime
+            .renew_connect_token(3, "expired")
+            .await
+            .as_deref(),
         Some("fresh")
     );
     assert_eq!(
-        client.device.inner.read().await.connect_token.as_deref(),
+        client
+            .runtime
+            .device
+            .inner
+            .read()
+            .await
+            .connect_token
+            .as_deref(),
         Some("fresh")
     );
 }
@@ -809,6 +868,7 @@ async fn the_build_time_endpoints_and_runtime_survive_the_login_rebuild() {
         .build()
         .unwrap();
     let before = client
+        .runtime
         .device
         .inner
         .read()
@@ -817,7 +877,7 @@ async fn the_build_time_endpoints_and_runtime_survive_the_login_rebuild() {
         .clone()
         .expect("access runtime");
     let data_root = fresh_data_root("endpoints-across-login");
-    client.device.inner.write().await.data_root = Some(data_root.clone());
+    client.runtime.device.inner.write().await.data_root = Some(data_root.clone());
     client
         .prepare(
             "alice",
@@ -825,7 +885,7 @@ async fn the_build_time_endpoints_and_runtime_survive_the_login_rebuild() {
         )
         .await
         .unwrap();
-    let g = client.device.inner.read().await;
+    let g = client.runtime.device.inner.read().await;
     assert_eq!(
         g.configured_config
             .as_ref()
@@ -875,7 +935,7 @@ async fn the_same_user_keeps_the_outbox_across_prepare() {
             .unwrap();
     // 「上一个会话的用户」记在数据根下：用独占的空目录，不读写系统默认数据根（那里留着别的运行写下的用户）。
     let data_root = fresh_data_root("same-user-outbox");
-    client.device.inner.write().await.data_root = Some(data_root.clone());
+    client.runtime.device.inner.write().await.data_root = Some(data_root.clone());
     let stores = crate::infrastructure::persistence::memory_im::in_memory_im_provider();
     let (reader, writer) = stores.pending_sends().expect("pending store");
     let mut message = crate::domain::IMMessage::new(flare_proto::common::Message::default());
@@ -1031,7 +1091,7 @@ async fn session_watchers_stop_when_the_session_ends(end: SessionEnd) {
     .expect("token");
     let data_root = fresh_data_root("retire-watchers");
     let (bus, clock) = {
-        let mut inner = client.device.inner.write().await;
+        let mut inner = client.runtime.device.inner.write().await;
         inner.data_root = Some(data_root.clone());
         inner.current_user_id = Some("alice".to_string());
         inner.connect_token = Some(token);
@@ -1043,9 +1103,11 @@ async fn session_watchers_stop_when_the_session_ends(end: SessionEnd) {
         (engine.bus().clone(), engine.server_clock().clone())
     };
     let generation = client.session_generation_snapshot();
-    client.spawn_state_snapshot_watcher(generation, bus.clone());
-    client.spawn_server_clock_watcher(generation, clock);
-    client.spawn_token_refresh_watcher(generation);
+    client
+        .runtime
+        .spawn_state_snapshot_watcher(generation, bus.clone());
+    client.runtime.spawn_server_clock_watcher(generation, clock);
+    client.runtime.spawn_token_refresh_watcher(generation);
     // 让两个监视器都进入等待
     tokio::time::sleep(Duration::from_millis(50)).await;
 
@@ -1212,7 +1274,7 @@ async fn logout_deletes_the_stored_refresh_token() {
     vault.save("bob", "refresh-2").await;
     let client = IMClient::new();
     {
-        let mut inner = client.device.inner.write().await;
+        let mut inner = client.runtime.device.inner.write().await;
         inner.current_user_id = Some("alice".into());
         inner.refresh_token = Some("refresh-1".into());
         inner.refresh_token_vault = Some(vault.clone());
@@ -1220,7 +1282,7 @@ async fn logout_deletes_the_stored_refresh_token() {
     client.logout().await.unwrap();
     assert_eq!(vault.load("alice").await, None);
     assert_eq!(vault.load("bob").await.as_deref(), Some("refresh-2"));
-    let inner = client.device.inner.read().await;
+    let inner = client.runtime.device.inner.read().await;
     assert!(inner.refresh_token.is_none());
     assert!(inner.refresh_token_vault.is_none());
 }
@@ -1339,7 +1401,7 @@ async fn superseded_open_for_same_account_cannot_replace_the_current_store() {
             .build()
             .unwrap();
     let data_root = fresh_data_root("superseded-open");
-    client.device.inner.write().await.data_root = Some(data_root.clone());
+    client.runtime.device.inner.write().await.data_root = Some(data_root.clone());
     let gate = Arc::new(ControlledAccountOpen {
         started: Default::default(),
         release: Default::default(),
@@ -1429,7 +1491,11 @@ async fn replacing_only_the_media_endpoint_updates_an_existing_media_transport()
         .stores(crate::infrastructure::persistence::in_memory_im_provider())
         .build()
         .unwrap();
-    let media = client.http_client(CoreHttpService::Media).await.unwrap();
+    let media = client
+        .runtime
+        .http_client(CoreHttpService::Media)
+        .await
+        .unwrap();
     assert_eq!(
         media.url_for("/test").await.unwrap(),
         format!("{}/test", endpoints.base_url)

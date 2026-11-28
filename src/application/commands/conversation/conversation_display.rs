@@ -6,8 +6,8 @@
 
 use crate::domain::Conversation;
 use crate::domain::conversation::model::ConversationType;
+use crate::domain::transaction::StorePorts;
 use crate::error::Result;
-use crate::extension::storage::StoreProvider;
 
 #[derive(Clone, Debug)]
 pub struct ConversationDisplaySnapshot {
@@ -43,12 +43,12 @@ impl ConversationDisplaySnapshot {
     }
 }
 
-pub struct ConversationDisplayProjectionApplier;
+pub(crate) struct ConversationDisplayProjectionApplier;
 
 impl ConversationDisplayProjectionApplier {
-    pub async fn apply(
+    pub(crate) async fn apply(
         clock: &dyn crate::domain::link::port::Clock,
-        stores: &StoreProvider,
+        stores: &StorePorts,
         snapshot: ConversationDisplaySnapshot,
     ) -> Result<Option<String>> {
         let conversation_id = snapshot.conversation_id.trim();
@@ -85,11 +85,9 @@ impl ConversationDisplayProjectionApplier {
 
         let peer_profile = if conversation.conversation_type.is_single_chat_conversation()
             && !conversation.channel_id.trim().is_empty()
+            && let Some(profiles) = stores.user_profiles_reader.as_ref()
         {
-            stores
-                .user_profiles_or_memory()
-                .get(conversation.channel_id.trim())
-                .await?
+            profiles.get(conversation.channel_id.trim()).await?
         } else {
             None
         };
@@ -167,5 +165,5 @@ pub fn resolve_display_name(
 }
 
 #[cfg(test)]
-#[path = "../../../../tests/unit/application/queries/conversation/conversation_display/tests.rs"]
+#[path = "../../../../tests/unit/application/commands/conversation/conversation_display/tests.rs"]
 mod tests;

@@ -41,7 +41,7 @@ pub(crate) mod selector;
 pub(crate) mod types;
 
 pub use port::{
-    EventBus, EventReceiver, FilteredEventReceiver, PublishOutcome, RawSdkEvent,
+    EventBus, EventReceiver, FilteredEventReceiver, PublishOutcome, RawSdkEvent, SessionEvents,
     SharedEventReceiver, Subscription,
 };
 pub use selector::{

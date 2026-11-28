@@ -69,7 +69,7 @@ async fn list_projects_latest_message_mutations_without_replacing_summary_waterm
 }
 
 #[tokio::test]
-async fn list_repairs_and_persists_blank_channel_id_before_wire_decode() {
+async fn list_projects_blank_channel_id_without_writing_the_conversation() {
     let store = Arc::new(MemoryConversationStore::new());
     let profile_reader = Arc::new(MemoryUserProfileStore::new());
     store
@@ -92,9 +92,9 @@ async fn list_repairs_and_persists_blank_channel_id_before_wire_decode() {
     let persisted = store
         .get("2AGROUPCIDVALUE01")
         .await
-        .expect("load repaired conversation")
+        .expect("load stored conversation")
         .expect("conversation exists");
-    assert_eq!(persisted.channel_id, "2AGROUPCIDVALUE01");
+    assert!(persisted.channel_id.is_empty());
 }
 
 #[tokio::test]

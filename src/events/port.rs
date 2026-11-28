@@ -151,9 +151,32 @@ pub(crate) trait EventBusBackend: EventPublisher + Send + Sync {
     fn notify_committed(&self, messages: &[IMMessage]);
 }
 
-/// Cloneable handle for the event stream of one account session.
+/// Publication authority held by an engine or a standalone event bus.
+#[doc(hidden)]
 #[derive(Clone)]
-pub struct EventBus(Arc<dyn EventBusBackend>);
+pub struct EventBusPublisher;
+
+/// Subscription authority for an active account event stream.
+#[doc(hidden)]
+#[derive(Clone)]
+pub struct EventBusSubscriber;
+
+/// Cloneable event bus. Only the publishing form can emit events.
+#[derive(Clone)]
+pub struct EventBus<Access = EventBusPublisher>(
+    Arc<dyn EventBusBackend>,
+    std::marker::PhantomData<Access>,
+);
+
+/// Subscribe to an account's events.
+///
+/// ```compile_fail
+/// use flare_im_core_engine::event::{SdkEvent, SessionEvents};
+/// fn publish(events: SessionEvents, event: SdkEvent) {
+///     events.publish(event);
+/// }
+/// ```
+pub type SessionEvents = EventBus<EventBusSubscriber>;
 
 impl EventPublisher for EventBus {
     fn emit(&self, event: SdkEvent) -> PublishOutcome {
@@ -163,7 +186,7 @@ impl EventPublisher for EventBus {
 
 impl EventBus {
     pub(crate) fn from_backend(backend: Arc<dyn EventBusBackend>) -> Self {
-        Self(backend)
+        Self(backend, std::marker::PhantomData)
     }
 
     pub fn raw_subscriber_dropped_total() -> u64 {
@@ -183,20 +206,8 @@ impl EventBus {
         self.publish(SdkEvent::custom_extension(source, event_type, payload))
     }
 
-    pub fn subscribe(&self) -> EventReceiver {
-        self.subscribe_filter(EventFilter::Any)
-    }
-
-    pub fn subscribe_filter(&self, filter: impl Into<EventFilter>) -> FilteredEventReceiver {
-        self.0.subscribe(filter.into())
-    }
-
-    pub fn subscribe_shared_raw(&self) -> SharedEventReceiver {
-        self.subscribe_shared_filter(EventFilter::Any)
-    }
-
-    pub fn subscribe_shared_filter(&self, filter: impl Into<EventFilter>) -> SharedEventReceiver {
-        self.0.subscribe_shared(filter.into())
+    pub(crate) fn into_session_events(self) -> SessionEvents {
+        EventBus(self.0, std::marker::PhantomData)
     }
 
     pub(crate) fn lifetime(&self) -> &SessionLifetime {
@@ -220,7 +231,23 @@ impl EventBus {
     }
 }
 
-impl EventBus {
+impl<Access> EventBus<Access> {
+    pub fn subscribe(&self) -> EventReceiver {
+        self.subscribe_filter(EventFilter::Any)
+    }
+
+    pub fn subscribe_filter(&self, filter: impl Into<EventFilter>) -> FilteredEventReceiver {
+        self.0.subscribe(filter.into())
+    }
+
+    pub fn subscribe_shared_raw(&self) -> SharedEventReceiver {
+        self.subscribe_shared_filter(EventFilter::Any)
+    }
+
+    pub fn subscribe_shared_filter(&self, filter: impl Into<EventFilter>) -> SharedEventReceiver {
+        self.0.subscribe_shared(filter.into())
+    }
+
     pub fn subscribe_kind(&self, kind: SdkEventKind) -> FilteredEventReceiver {
         self.subscribe_filter(kind)
     }

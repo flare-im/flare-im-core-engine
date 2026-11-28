@@ -10,6 +10,6 @@ pub use crate::runtime::session::media::{
 impl IMClient {
     /// 获取媒体 API 门面（上传/删除）。
     pub fn media(&self) -> Result<Arc<MediaApi>> {
-        Ok(self.connected_apis_sync()?.media_api.clone())
+        Ok(self.runtime.connected_apis_sync()?.media_api.clone())
     }
 }

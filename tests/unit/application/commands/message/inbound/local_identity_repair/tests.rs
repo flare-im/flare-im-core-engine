@@ -53,7 +53,7 @@ async fn repairs_existing_single_chat_rows_without_new_incoming_message() {
 
     let service = LocalIdentityRepairService::new(messages.clone(), conversations.clone());
     let report = service
-        .repair_single_chat_identities(current_user)
+        .repair_account_conversations(current_user)
         .await
         .unwrap();
 
@@ -82,4 +82,39 @@ async fn repairs_existing_single_chat_rows_without_new_incoming_message() {
     assert_eq!(repaired.max_seq, 7);
     assert_eq!(repaired.unread_count, 3);
     assert!(repaired.is_pinned);
+}
+
+#[tokio::test]
+async fn account_repair_persists_missing_channels_and_can_be_repeated() {
+    let messages = Arc::new(MemoryMessageStore::new());
+    let conversations = Arc::new(MemoryConversationStore::new());
+    let group_id = "2AGROUPCIDVALUE01";
+    conversations
+        .save_one(&Conversation {
+            conversation_id: group_id.into(),
+            conversation_type: ConversationType::Group,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    let service = LocalIdentityRepairService::new(messages, conversations.clone());
+    let report = service.repair_account_conversations("me").await.unwrap();
+    assert_eq!(report.repaired_channels, 1);
+    assert_eq!(
+        conversations
+            .get(group_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .channel_id,
+        group_id
+    );
+    assert!(
+        !service
+            .repair_account_conversations("me")
+            .await
+            .unwrap()
+            .has_changes()
+    );
 }

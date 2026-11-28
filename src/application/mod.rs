@@ -8,11 +8,10 @@ pub mod commands;
 pub mod queries;
 
 pub use commands::ConversationLocalLifecycle;
+pub use commands::ParticipantDisplayProjectionApplier;
 pub use commands::notification::NotificationHandlerRegistry;
 pub use queries::{
-    ConversationDisplayProjectionApplier, ConversationDisplaySnapshot, GetConversationQuery,
-    GetConversationsQuery, GetMessagesQuery, ParticipantDisplayProjectionApplier,
-    SearchMessagesQuery, UserProfileProjectionApplier, resolve_display_name,
+    GetConversationQuery, GetConversationsQuery, GetMessagesQuery, SearchMessagesQuery,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

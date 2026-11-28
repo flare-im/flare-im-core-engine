@@ -1,3 +1,6 @@
+#[path = "../../../../../tests/support/observed_store.rs"]
+mod observed_store;
+
 use super::super::SqliteConversationRepo;
 use super::super::init_schema as sqlite_init_schema;
 use super::SqliteMessageRepo;
@@ -309,7 +312,7 @@ async fn reopened_history_preserves_recall_card_origin_and_unknown_payload() {
 }
 
 #[tokio::test]
-async fn get_by_conversation_repairs_single_chat_channel_alias_messages() {
+async fn message_windows_read_aliases_recovered_by_account_repair() {
     let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
     sqlite_init_schema(&pool).await.unwrap();
     let message_repo = SqliteMessageRepo::new(pool.clone());
@@ -334,6 +337,41 @@ async fn get_by_conversation_repairs_single_chat_channel_alias_messages() {
     message.conversation_type = ConversationType::Single.to_proto_int();
     message.channel_id = "peer-12".to_string();
     message_repo.save_one(&message).await.unwrap();
+
+    assert!(
+        message_repo
+            .get_by_conversation("cid-canonical", 0, 20)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        message_repo
+            .get_by_conversation_after("cid-canonical", 0, 20)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        message_repo
+            .get("server-alias-window")
+            .await
+            .unwrap()
+            .unwrap()
+            .conversation_id,
+        "peer-12",
+    );
+
+    conversation_repo
+        .repair_account_projections()
+        .await
+        .unwrap();
+    let forward = message_repo
+        .get_by_conversation_after("cid-canonical", 0, 20)
+        .await
+        .unwrap();
+    assert_eq!(forward.len(), 1);
+    assert_eq!(forward[0].server_id, "server-alias-window");
 
     let messages = message_repo
         .get_by_conversation("cid-canonical", 0, 20)
@@ -1594,11 +1632,9 @@ async fn timeline_read_resolves_current_identity_then_falls_back() {
         )
         .await
         .unwrap();
-    client
-        .prepare("viewer", super::super::super::sqlite())
-        .await
-        .unwrap();
-    let stores = client.stores_async().await.unwrap();
+    let (db, observed) = observed_store::ObservedStore::wrap(super::super::super::sqlite());
+    client.prepare("viewer", db).await.unwrap();
+    let stores = observed.opened();
     let m1 = text_message("s1", "conv", "u1", 1, 1_000, "from u1"); // 将命中缓存
     let mut m2 = text_message("s2", "conv", "u2", 2, 2_000, "from u2");
     m2.sender_name = "Bob".to_string(); // 无缓存,但消息内嵌快照

@@ -192,7 +192,7 @@ async fn a_cursor_advance_proves_the_seqs_it_passes() {
     let (adapter, stores) = new_adapter().await;
     set_cursor(&stores, 10).await;
     local_rows(&stores, 11..=15).await;
-    crate::application::queries::ConversationProjectionApplier::new(
+    crate::application::commands::ConversationProjectionApplier::new(
         stores.store_ports(),
         EventBus::new(),
     )
@@ -323,9 +323,11 @@ async fn clearing_local_history_proves_up_to_the_cleared_seq() {
         })
         .await
         .unwrap();
-    ConversationLocalLifecycle::clear_history_boundary(
-        &stores,
+    ConversationLocalLifecycle::clear_history_boundary_with_ports(
         &crate::runtime::executor::PlatformClock,
+        stores.conversations.as_ref(),
+        Some(stores.cursors.as_ref()),
+        Some(stores.timeline_coverage.as_ref()),
         USER,
         CONVERSATION,
         LocalConversationVisibility::Keep,

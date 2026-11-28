@@ -7,14 +7,8 @@ pub(crate) mod people;
 pub(crate) mod presence;
 pub(crate) mod timeline;
 
-pub use crate::application::queries::conversation::conversation_display::{
-    ConversationDisplayProjectionApplier, ConversationDisplaySnapshot, resolve_display_name,
-};
-pub(crate) use crate::application::queries::conversation::conversation_projection::ConversationProjectionApplier;
 pub use crate::application::queries::conversation::conversation_view::ConversationViewAssembler;
 pub use crate::application::queries::message::message_view::MessageViewAssembler;
-pub use crate::application::queries::people::participant_display::ParticipantDisplayProjectionApplier;
-pub use crate::application::queries::people::user_profile::UserProfileProjectionApplier;
 pub(crate) use crate::application::queries::timeline::timeline_reader::TimelineReader;
 
 pub use conversation::{GetConversationQuery, GetConversationsQuery};

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use flare_im_core_engine::prelude::*;
-use flare_im_core_engine::storage::in_memory_im_provider;
+use crate::prelude::*;
+use crate::storage::in_memory_im_provider;
 
 #[tokio::test]
 async fn runtime_health_reports_event_bus_backpressure_metrics() {
@@ -18,7 +18,11 @@ async fn runtime_health_reports_event_bus_backpressure_metrics() {
         .build()
         .expect("client should build with in-memory stores");
 
-    let bus = client.bus().await.expect("event bus should be available");
+    let bus = client
+        .runtime
+        .with_engine_async(|engine| engine.bus().clone())
+        .await
+        .expect("event bus should be available");
     let _slow_subscriber = bus.subscribe_raw();
 
     for attempt in 0..4 {

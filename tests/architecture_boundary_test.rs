@@ -1,3 +1,6 @@
+#[path = "architecture/engine_layout.rs"]
+mod engine_layout;
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -503,31 +506,20 @@ fn engine_source_keeps_the_target_layout() {
         "src/application/ holds only commands/ and queries/; extra directories: {extra_application:?}"
     );
 
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let workspace = manifest.parent().expect("engine workspace parent");
-    let standards = workspace.join("scripts/check-standards.mjs");
-    // Standalone Engine checkouts retain the top-level checks above. The workspace
-    // runs the canonical subdomain table so that this test and CI use the same rules.
-    if standards.is_file() {
-        let output = std::process::Command::new("node")
-            .current_dir(workspace)
-            .arg(standards)
-            .args([
-                "--repo",
-                "flare-im-core-engine",
-                "--check",
-                "subdomain-closed,domain-shape",
-                "--strict",
-            ])
-            .output()
-            .expect("run the workspace engine layout check");
-        let report = String::from_utf8_lossy(&output.stdout);
+    engine_layout::assert_source_layout(&src);
+}
+
+#[test]
+fn engine_api_owns_the_client_and_runtime_owns_its_state() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let facade = fs::read_to_string(root.join("api/im_client.rs")).expect("read client facade");
+    assert!(facade.contains("pub struct IMClient"));
+    assert!(facade.contains("runtime: ClientRuntime"));
+    for (path, source) in production_sources_under(&root.join("runtime")) {
         assert!(
-            output.status.success()
-                && report.contains("== subdomain-closed: 0 hits")
-                && report.contains("== domain-shape: 0 hits"),
-            "engine workspace layout check failed:\n{report}\n{}",
-            String::from_utf8_lossy(&output.stderr)
+            !source.contains("impl IMClient"),
+            "{} adds methods to the API client",
+            path.display()
         );
     }
 }
@@ -1165,7 +1157,7 @@ fn im_session_watchers_do_not_self_retain_client_or_event_bus() {
 
     assert!(
         !source.contains("let client = self.clone()"),
-        "session watchers must capture WeakIMClient so release/drop can tear down SDK state"
+        "session watchers must capture WeakClientRuntime so release/drop can tear down SDK state"
     );
     assert!(
         !source.contains("bus.publish("),
@@ -1173,7 +1165,7 @@ fn im_session_watchers_do_not_self_retain_client_or_event_bus() {
     );
     assert!(
         source.contains("let client = self.downgrade()"),
-        "session watchers should use IMClient::downgrade before spawning long-lived workers"
+        "session watchers should use ClientRuntime::downgrade before spawning long-lived workers"
     );
 }
 

@@ -99,6 +99,8 @@ pub async fn open_sqlite_store_provider_with_security(
         )
     })?;
 
+    let conversations = Arc::new(SqliteConversationRepo::new(pool.clone()));
+    conversations.repair_account_projections().await?;
     let pending_repo = Arc::new(SqlitePendingSendRepo::new(pool.clone()));
     let upload_manifest_repo = Arc::new(SqliteUploadManifestRepo::new(pool.clone()));
     let mut user_download_repo = SqliteUserFileDownloadRepo::new(pool.clone());
@@ -127,7 +129,7 @@ pub async fn open_sqlite_store_provider_with_security(
             pool.clone(),
         ))),
         messages: Arc::new(SqliteMessageRepo::new(pool.clone())),
-        conversations: Arc::new(SqliteConversationRepo::new(pool.clone())),
+        conversations,
         conversation_participants: Some(Arc::new(SqliteConversationParticipantRepo::new(
             pool.clone(),
         ))),

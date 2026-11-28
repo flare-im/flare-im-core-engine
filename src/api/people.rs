@@ -1,9 +1,6 @@
 //! Local profile and participant projections.
 
 use super::IMClient;
-use crate::application::commands::people::profile::{
-    apply_participant_display, apply_user_profiles,
-};
 use crate::domain::{ParticipantDisplaySnapshot, UserProfile};
 use crate::error::Result;
 
@@ -21,8 +18,7 @@ impl IMClient {
         if profiles.is_empty() {
             return Ok(());
         }
-        let (stores, bus) = self.profile_projection_scope().await?;
-        apply_user_profiles(&stores, &bus, &profiles).await
+        self.runtime.apply_user_profiles(&profiles).await
     }
 
     /// 业务端推送会话内成员昵称（业务层里的群昵称）：时间线与会话列表投影人名时，群与频道
@@ -32,7 +28,6 @@ impl IMClient {
         &self,
         snapshots: Vec<ParticipantDisplaySnapshot>,
     ) -> Result<()> {
-        let (stores, bus) = self.profile_projection_scope().await?;
-        apply_participant_display(&stores, &bus, &snapshots).await
+        self.runtime.apply_participant_display(&snapshots).await
     }
 }

@@ -79,6 +79,7 @@ struct Account {
     store: Store,
     root: tempfile::TempDir,
     memory: flare_im_core_engine::storage::StoreProvider,
+    sqlite_backend: std::sync::Mutex<Option<Arc<dyn RecordBackend>>>,
 }
 
 impl Account {
@@ -87,6 +88,7 @@ impl Account {
             store,
             root: tempfile::tempdir().unwrap(),
             memory: flare_im_core_engine::storage::in_memory_im_provider(),
+            sqlite_backend: std::sync::Mutex::new(None),
         }
     }
     async fn login(&self, version: u32) -> IMClient {
@@ -101,22 +103,31 @@ impl Account {
             ..Default::default()
         };
         client.init(None, Some(overlay)).await.unwrap();
-        let db = match self.store {
-            Store::Sqlite => flare_im_core_engine_storage_sqlite_im::sqlite(),
-            Store::Memory => LoginDbKind::provided(self.memory.clone()),
-        };
-        client.prepare(USER, db).await.unwrap();
+        match self.store {
+            Store::Sqlite => {
+                let (db, observed) = super::observed_store::ObservedStore::wrap(
+                    flare_im_core_engine_storage_sqlite_im::sqlite(),
+                );
+                client.prepare(USER, db).await.unwrap();
+                *self.sqlite_backend.lock().unwrap() = observed.opened().extension_records;
+            }
+            Store::Memory => {
+                client
+                    .prepare(USER, LoginDbKind::provided(self.memory.clone()))
+                    .await
+                    .unwrap();
+            }
+        }
         client
     }
-}
 
-async fn backend(client: &IMClient) -> Arc<dyn RecordBackend> {
-    client
-        .stores_async()
-        .await
-        .unwrap()
-        .extension_records
+    fn backend(&self) -> Arc<dyn RecordBackend> {
+        match self.store {
+            Store::Sqlite => self.sqlite_backend.lock().unwrap().clone(),
+            Store::Memory => self.memory.extension_records.clone(),
+        }
         .expect("the account store selects a record backend")
+    }
 }
 
 fn scope(partition: &str) -> RecordScope {
@@ -196,7 +207,7 @@ async fn batch_commit_is_atomic(store: Store) {
         record: record(id, expected + 1),
         indexes: BTreeMap::new(),
     };
-    let raw = backend(&client).await;
+    let raw = account.backend();
     let committed = raw
         .commit(
             &[row("items", "c", 0), row("cursors", "agg", 0)],
@@ -254,7 +265,7 @@ async fn revoke_rejects_writes_and_purge_clears(store: Store) {
     assert_eq!(items.get("a").await.unwrap().unwrap().revision, 1);
 
     client
-        .purge_extension_records(NS, backend(&client).await)
+        .purge_extension_records(NS, account.backend())
         .await
         .unwrap();
     runtime.set_projection_enabled(NS, true).await.unwrap();
@@ -283,7 +294,7 @@ async fn rewrite_resumes_after_interruption(store: Store) {
         assert!(items.patch(id, 0, label(id), None).await.unwrap());
     }
     // A v2 rewrite starts and is interrupted after one row.
-    let raw = backend(&client).await;
+    let raw = account.backend();
     let upgrade = client
         .open_extension_partition(
             NS,
@@ -307,7 +318,7 @@ async fn rewrite_resumes_after_interruption(store: Store) {
 
     // The v2 extension's next login finishes the rewrite from the bookmark.
     let client = account.login(2).await;
-    let raw = backend(&client).await;
+    let raw = account.backend();
     for partition in ["items", "cursors"] {
         let state = raw.installed(&scope(partition)).await.unwrap().unwrap();
         assert_eq!((state.schema_version, state.migrating_after), (2, None));

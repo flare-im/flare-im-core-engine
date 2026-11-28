@@ -181,6 +181,8 @@
 
 ### 变更
 
+- 会话列表和时间线查询只生成读模型。SQLite 在打开账号库时恢复历史投影，账号准备流程修复本地会话身份和缺失的频道字段。
+- `IMClient` 由客户端入口持有，设备状态与会话任务由 runtime 句柄管理。活跃账号的 `bus` 和 `bus_sync` 返回 `SessionEvents`。登录回调接收订阅句柄和受会话校验的 `MessageApi`，宿主继续通过 `StoreProvider` 或 `AccountStoreOpener` 注入仓储。
 - Core Engine 的源码按固定子域组织。应用层分别持有命令与查询，运行时负责装配、会话任务、链路、事件分发和实时视图。账号总线分别统计回调溢出，退役会话中的任务与重放按原会话隔离。
 - Rust 宿主通过 `StoreProvider`、`storage::AccountStoreOpener` 和 `IMClientBuilder::media_service` 或 `media_upload` 注入适配器。SQLite 可通过 `SqliteAccountStore::open_with_config` 打开仓储，IndexedDB 经 `storage::cache` 在宿主事务提交后更新热缓存。
 - 通用 HTTP 通过 `IMClient::service_http` 和受控路由调用。插件私有上传使用 `plugin_file_origin` 或 `set_plugin_file_origin` 配置可信地址。
@@ -313,6 +315,7 @@
 
 ### 移除
 
+- 活跃账号的 `IMClient::stores`、`IMClient::stores_async` 与 Tauri `SdkState::stores`。宿主可以在开启账号时保留自己提供的存储实现。
 - 根级 `delay`。Rust 扩展可使用 `spi::delay`。
 - `prelude::{Codec, DownlinkPayload, ProtobufCodec, PacketSender}` 与 `IMClientBuilder::codec`。自定义内容和实时包通过 `spi::ContentCodec`、`spi::RealtimePacketHandler` 扩展。
 - Rust 传输实现和凭据上下文的公开出口，包括 `HttpClient`、`HttpRequestContext`、`HttpCredential*`、`media_http_client`、`plugin_file_http`、`set_plugin_file_http` 和 `http_request_context`。

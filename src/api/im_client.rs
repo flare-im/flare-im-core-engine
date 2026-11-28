@@ -25,9 +25,27 @@ pub use crate::runtime::assembler::device_config::{SdkConfig, SdkConfigBuilder};
 use crate::runtime::assembler::platform::MediaAdapter;
 use crate::runtime::assembler::{AssemblyOptions, assemble};
 
-pub use crate::runtime::session::IMClient;
+use crate::runtime::session::ClientRuntime;
+
+/// Device client. Account lifecycle and background work belong to the runtime.
+///
+/// ```compile_fail
+/// use flare_im_core_engine::client::IMClient;
+/// async fn account_storage(client: &IMClient) {
+///     client.stores_async().await.unwrap();
+/// }
+/// ```
+#[derive(Clone, Default)]
+pub struct IMClient {
+    pub(crate) runtime: ClientRuntime,
+}
 
 impl IMClient {
+    /// Create a client before providing account storage or opening a link.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
     /// Configure a client with explicit storage, platform adapters and extensions.
     pub fn builder() -> IMClientBuilder {
         IMClientBuilder::new()
@@ -245,7 +263,9 @@ impl IMClientBuilder {
 
     /// Assemble a client without authenticating or opening a link.
     pub fn build(self) -> Result<IMClient> {
-        assemble(self.options).map(IMClient::from_inner)
+        assemble(self.options).map(|inner| IMClient {
+            runtime: ClientRuntime::from_inner(inner),
+        })
     }
 }
 
@@ -271,7 +291,7 @@ impl IMClient {
         environment: Option<String>,
         sdk_config: Option<SdkConfigOverlay>,
     ) -> Result<()> {
-        self.initialize(environment, sdk_config).await
+        self.runtime.initialize(environment, sdk_config).await
     }
 
     /// 登录入口：按用户初始化存储、建立连接并切换为新会话。
@@ -288,7 +308,7 @@ impl IMClient {
     ///
     /// 幂等：对任意 user 重复调用都会先清理旧会话、丢弃未连接引擎，再按新 user 重建本地栈。
     pub async fn prepare(&self, user_id: &str, db: LoginDbKind) -> Result<()> {
-        self.prepare_account(user_id, db).await
+        self.runtime.prepare_account(user_id, db).await
     }
 
     /// Prepares and subscribes to the exact account published by this call.
@@ -298,12 +318,12 @@ impl IMClient {
         user_id: &str,
         db: LoginDbKind,
     ) -> Result<crate::events::SharedEventReceiver> {
-        self.prepare_account_events(user_id, db).await
+        self.runtime.prepare_account_events(user_id, db).await
     }
 
     /// 一步登录：[`Self::prepare`] + [`Self::connect`] 的组合，供不做预热的调用方使用。
     ///
-    /// `before_connect` 在 `prepare` 之后、建连之前回调，可在此注册事件监听
+    /// `before_connect` 在 `prepare` 之后、建连之前收到会话订阅句柄和受会话校验的消息入口
     /// （预热路径下等价于在 `prepare` 与 `connect` 之间订阅事件）。
     pub async fn login<F>(
         &self,
@@ -313,9 +333,10 @@ impl IMClient {
         before_connect: F,
     ) -> Result<ConnectedApis>
     where
-        F: FnOnce(crate::events::EventBus, Arc<dyn crate::domain::MessageStore>) + Send + 'static,
+        F: FnOnce(crate::events::SessionEvents, crate::api::MessageApi) + Send + 'static,
     {
-        self.login_account(user_id, explicit_token, db, before_connect)
+        self.runtime
+            .login_account(user_id, explicit_token, db, before_connect)
             .await
     }
 
@@ -334,6 +355,7 @@ impl IMClient {
         let token = explicit_token.map(str::to_owned);
         async move {
             client
+                .runtime
                 .connect_account(&user_id, token.as_deref(), generation)
                 .await
         }
@@ -344,7 +366,7 @@ impl IMClient {
     pub fn disconnect(&self) -> impl std::future::Future<Output = Result<()>> + use<> {
         let client = self.clone();
         let generation = self.session_generation_snapshot();
-        async move { client.stop_link(generation).await }
+        async move { client.runtime.stop_link(generation).await }
     }
 
     /// 主动退出登录并清空 SDK 会话上下文。
@@ -354,7 +376,7 @@ impl IMClient {
     pub fn logout(&self) -> impl std::future::Future<Output = Result<()>> + use<> {
         let client = self.clone();
         let generation = self.session_generation_snapshot();
-        async move { client.end_account(generation).await }
+        async move { client.runtime.end_account(generation).await }
     }
 
     /// 反初始化 SDK 运行态。
@@ -365,11 +387,11 @@ impl IMClient {
     pub fn uninit(&self) -> impl std::future::Future<Output = Result<()>> + use<> {
         let client = self.clone();
         let generation = self.session_generation_snapshot();
-        async move { client.uninitialize(generation).await }
+        async move { client.runtime.uninitialize(generation).await }
     }
 
     /// Runtime health snapshot for diagnostics surfaces and platform SDKs.
     pub async fn runtime_health_snapshot(&self) -> RuntimeHealthSnapshot {
-        self.collect_runtime_health().await
+        self.runtime.collect_runtime_health().await
     }
 }

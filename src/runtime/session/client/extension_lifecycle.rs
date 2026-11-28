@@ -3,10 +3,10 @@ use std::sync::Arc;
 use crate::error::Result;
 use crate::extension::{AccountRecords, ExtensionContext, ExtensionRuntime, LifecycleScope};
 
-use super::IMClient;
+use super::ClientRuntime;
 
-impl IMClient {
-    /// Installs `extension` on a client made with [`IMClient::new`] (the path the C, Tauri and
+impl ClientRuntime {
+    /// Installs `extension` on a client made with [`ClientRuntime::new`] (the path the C, Tauri and
     /// WASM bindings take), validated as [`crate::runtime::session::IMClientBuilder::add_extension`]
     /// validates it. It joins every session prepared after this call: install it before the
     /// first `prepare` / `login`; a session already open keeps the extensions it started with.

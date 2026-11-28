@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use crate::Result;
 use crate::application::InboundSource;
+use crate::application::commands::ConversationProjectionApplier;
 use crate::application::commands::IncomingMessageConverger;
 use crate::application::commands::notification::partition_notification_durability;
-use crate::application::queries::ConversationProjectionApplier;
 use crate::domain::IMMessage;
 use crate::domain::MessageStore;
 use crate::domain::ReliableSendQueuePort;

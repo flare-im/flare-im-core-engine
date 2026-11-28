@@ -14,9 +14,9 @@ use crate::runtime::assembler::{AssemblyOptions, assemble};
 use crate::runtime::executor::timeout;
 use crate::runtime::session::ConnectedApis;
 
-use super::{IMClient, NetworkChangeEvent, spawn_im_background};
+use super::{ClientRuntime, NetworkChangeEvent, spawn_im_background};
 
-impl IMClient {
+impl ClientRuntime {
     /// IM 链路是否在线。账号的本地能力是否可用由 [`Self::session_active_sync`] 报告。
     pub async fn is_connected(&self) -> bool {
         matches!(self.state(), SdkState::Ready)
@@ -562,7 +562,9 @@ impl IMClient {
         before_connect: F,
     ) -> Result<ConnectedApis>
     where
-        F: FnOnce(crate::events::EventBus, Arc<dyn crate::domain::MessageStore>) + Send + 'static,
+        F: FnOnce(crate::events::SessionEvents, crate::runtime::session::message::MessageApi)
+            + Send
+            + 'static,
     {
         let generation = self.prepare_session(user_id, db).await?;
         let (bus, messages) = {
@@ -571,7 +573,10 @@ impl IMClient {
                 return Err(Self::not_connected());
             }
             let engine = g.engine.as_ref().ok_or_else(Self::not_connected)?;
-            (engine.bus().clone(), engine.stores().messages.clone())
+            (
+                engine.bus().clone().into_session_events(),
+                self.connected_apis_from_inner(&g)?.message_api.clone(),
+            )
         };
         before_connect(bus, messages);
         self.connect_internal(user_id, explicit_token, generation)

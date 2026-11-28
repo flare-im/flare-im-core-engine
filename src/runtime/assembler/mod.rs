@@ -60,7 +60,7 @@ pub(crate) struct AssemblyOptions {
     pub(crate) http_request_context: Option<Arc<HttpRequestContext>>,
     pub(crate) extensions: ExtensionComponents,
     pub(crate) metrics_sink: Option<Arc<dyn MetricsSink>>,
-    /// 共享的接入运行时（`IMClient::init` 建、各次登录复用）；没有时按配置在内存里建一个。
+    /// 共享的接入运行时（`ClientRuntime::init` 建、各次登录复用）；没有时按配置在内存里建一个。
     pub(crate) connection: Option<Arc<crate::runtime::link::ConnectionRuntime>>,
     /// 链路状态机的初始网络可用性（登录重建引擎时沿用宿主此前报过的）。
     pub(crate) network_available: bool,
@@ -192,7 +192,7 @@ type EnginePorts = (
 );
 
 fn resolve_engine_ports(options: &mut AssemblyOptions) -> Result<EnginePorts> {
-    let stores = options.stores.take().ok_or_else(|| {
+    let mut stores = options.stores.take().ok_or_else(|| {
         CoreSdkError::localized(ErrorCode::ConfigurationError, "StoreProvider is required")
     })?;
     if stores.pending_send_reader.is_some()
@@ -200,6 +200,11 @@ fn resolve_engine_ports(options: &mut AssemblyOptions) -> Result<EnginePorts> {
         || stores.outgoing.is_some()
     {
         stores.require_reliable_outbox()?;
+    }
+    if stores.user_profiles_reader.is_none() && stores.user_profiles_writer.is_none() {
+        let profiles = Arc::new(crate::infrastructure::persistence::MemoryUserProfileStore::new());
+        stores.user_profiles_reader = Some(profiles.clone());
+        stores.user_profiles_writer = Some(profiles);
     }
     let transport = SocketTransport::new(options.config.clone());
     let media_service = options

@@ -1,5 +1,3 @@
-pub(crate) mod conversation_display;
-pub(crate) mod conversation_projection;
 pub(crate) mod conversation_view;
 
 /// 会话列表查询

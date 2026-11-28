@@ -352,7 +352,7 @@ async fn clamped_cursor_save_proves_only_window_above_prior_cursor() {
     };
     let notification_pipeline =
         test_notification_pipeline_with_deduper(bus.clone(), message_deduper.clone());
-    let projection = crate::application::queries::ConversationProjectionApplier::new(
+    let projection = crate::application::commands::ConversationProjectionApplier::new(
         stores.store_ports(),
         bus.clone(),
     );
@@ -445,7 +445,7 @@ async fn cursor_advances_past_seqs_the_server_proved_have_no_message() {
     };
     let notification_pipeline =
         test_notification_pipeline_with_deduper(bus.clone(), message_deduper.clone());
-    let projection = crate::application::queries::ConversationProjectionApplier::new(
+    let projection = crate::application::commands::ConversationProjectionApplier::new(
         stores.store_ports(),
         bus.clone(),
     );

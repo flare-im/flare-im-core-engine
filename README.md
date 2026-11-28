@@ -83,7 +83,7 @@ The business layer built on these extension points is described in the [Flare IM
 
 ## Current production modules
 
-`src/lib.rs` exposes the `client`, `content`, `model`, `spi`, `event`, `plugin`, `storage`, and `prelude` facades. The engine follows the fixed structure in workspace standard layout §4.3. The architecture test runs the workspace's closed-list check when the workspace checkout is available.
+`src/lib.rs` exposes the `client`, `content`, `model`, `spi`, `event`, `plugin`, `storage`, and `prelude` facades. The engine follows the fixed structure in workspace standard layout §4.3. The architecture test enforces the closed subdomain list and dependency directions in an independent Engine checkout.
 
 | Module | Responsibility |
 | --- | --- |

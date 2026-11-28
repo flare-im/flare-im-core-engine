@@ -414,5 +414,5 @@ impl ConversationProjectionApplier {
 }
 
 #[cfg(test)]
-#[path = "../../../../tests/unit/application/queries/conversation/conversation_projection/tests.rs"]
+#[path = "../../../../tests/unit/application/commands/conversation/conversation_projection/tests.rs"]
 mod tests;

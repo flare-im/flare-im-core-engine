@@ -35,8 +35,7 @@ async fn builder_does_not_expose_connected_facades_without_active_session() {
 
 #[tokio::test]
 async fn memory_stores_follow_current_message_and_conversation_contracts() {
-    let client = common::create_test_client_no_connect().await;
-    let stores = client.stores_async().await.expect("stores");
+    let stores = flare_im_core_engine::storage::in_memory_im_provider();
 
     let mut conversation = Conversation {
         conversation_id: "conv_store".to_string(),

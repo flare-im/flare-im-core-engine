@@ -4,10 +4,10 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
+use crate::IMClient;
 use crate::runtime::assembler::account_config::SdkConfigOverlay;
 use crate::runtime::notification::push::lifecycle::PushLifecycle;
 use crate::runtime::notification::push::lifecycle::tests::{Fixture, fixture_endpoints, token};
-use crate::runtime::session::IMClient;
 
 #[tokio::test]
 async fn normal_init_recovers_pending_revoke_before_login() {

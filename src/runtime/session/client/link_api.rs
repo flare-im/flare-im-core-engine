@@ -9,9 +9,9 @@ use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::ConnectionStatus;
 use crate::runtime::link::ConnectionRuntime;
 
-use super::IMClient;
+use super::ClientRuntime;
 
-impl IMClient {
+impl ClientRuntime {
     /// Replace the complete host-selected address group for this Core deployment.
     pub(crate) async fn replace_link_endpoints(
         &self,

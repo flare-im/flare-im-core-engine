@@ -14,7 +14,6 @@ use crate::domain::{
     local_cleared_through_seq,
 };
 use crate::error::Result;
-use crate::extension::storage::StoreProvider;
 
 pub struct ConversationLocalLifecycle;
 
@@ -41,25 +40,6 @@ impl ConversationLocalLifecycle {
             conversation_id,
             visibility,
         ))
-    }
-
-    pub async fn clear_history_boundary(
-        stores: &StoreProvider,
-        clock: &dyn Clock,
-        current_user_id: &str,
-        conversation_id: &str,
-        visibility: LocalConversationVisibility,
-    ) -> Result<Option<LocalConversationClearResult>> {
-        Self::clear_history_boundary_with_ports(
-            clock,
-            stores.conversations.as_ref(),
-            Some(stores.cursors.as_ref()),
-            Some(stores.timeline_coverage.as_ref()),
-            current_user_id,
-            conversation_id,
-            visibility,
-        )
-        .await
     }
 
     pub async fn clear_history_boundary_with_ports(

@@ -10,6 +10,9 @@
 
 #![cfg(all(not(target_arch = "wasm32"), feature = "lifecycle-sqlite"))]
 
+#[path = "support/observed_store.rs"]
+mod observed_store;
+
 use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
@@ -134,20 +137,18 @@ fn storage_root() -> std::path::PathBuf {
         .join("storage-baseline")
 }
 
-async fn open_storage_client(root: &std::path::Path) -> IMClient {
+async fn open_storage_client(
+    root: &std::path::Path,
+) -> (IMClient, flare_im_core_engine::storage::StoreProvider) {
     let client = IMClient::new();
     client
         .init(Some("development".into()), Some(overlay(root)))
         .await
         .unwrap();
-    client
-        .prepare(
-            "baseline-user",
-            flare_im_core_engine_storage_sqlite_im::sqlite(),
-        )
-        .await
-        .unwrap();
-    client
+    let (db, observed) =
+        observed_store::ObservedStore::wrap(flare_im_core_engine_storage_sqlite_im::sqlite());
+    client.prepare("baseline-user", db).await.unwrap();
+    (client, observed.opened())
 }
 
 /// 同一 SQLite 用户库上测量 20 个 32 条文本消息的小批次，随后向断网队列连续投递 64 条。
@@ -157,8 +158,7 @@ async fn open_storage_client(root: &std::path::Path) -> IMClient {
 async fn sqlite_batch_and_offline_queue() {
     let root = storage_root();
     std::fs::create_dir(&root).expect("fresh storage baseline directory");
-    let client = open_storage_client(&root).await;
-    let stores = client.stores_async().await.unwrap();
+    let (client, stores) = open_storage_client(&root).await;
     let builder = client.message_build().unwrap();
     let template = builder
         .create_text("group-baseline-history", "baseline text", false, &[])
@@ -228,8 +228,7 @@ async fn sqlite_batch_and_offline_queue() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "second process of the SQLite outbox baseline"]
 async fn read_reopened_outbox() {
-    let client = open_storage_client(&storage_root()).await;
-    let stores = client.stores_async().await.unwrap();
+    let (_client, stores) = open_storage_client(&storage_root()).await;
     let reopened: Vec<_> = stores
         .pending_send_reader
         .expect("SQLite outbox")

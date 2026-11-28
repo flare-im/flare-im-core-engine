@@ -23,13 +23,14 @@ impl SdkEngine {
         let stores = self.stores();
         let report =
             LocalIdentityRepairService::new(stores.messages.clone(), stores.conversations.clone())
-                .repair_single_chat_identities(user_id)
+                .repair_account_conversations(user_id)
                 .await?;
         if report.has_changes() {
             tracing::info!(
                 scanned_conversations = report.scanned_conversations,
                 rewritten_conversations = report.rewritten_conversations,
                 moved_messages = report.moved_messages,
+                repaired_channels = report.repaired_channels,
                 "repaired local conversation identities on prepare"
             );
         }
@@ -56,7 +57,7 @@ impl SdkEngine {
 }
 
 /// 会话结束信号：会话世代每变一次（登出、重新登录、终止会话）唤醒所有在等的会话监视器；
-/// 最后一个 `IMClient` 句柄释放（客户端销毁）时也唤醒一次。
+/// 最后一个 `ClientRuntime` 句柄释放（客户端销毁）时也唤醒一次。
 ///
 /// 监视器只持有里面的 [`Notify`]，不持有本结构，所以句柄全部释放时 `Drop` 一定会跑到。
 pub(crate) struct SessionEndSignal(Arc<Notify>);
@@ -86,7 +87,7 @@ impl Drop for SessionEndSignal {
     }
 }
 
-/// 会话监视器等待「本世代会话已结束」的句柄，见 `IMClient::session_end_watch`。
+/// 会话监视器等待「本世代会话已结束」的句柄，见 `ClientRuntime::session_end_watch`。
 #[derive(Clone)]
 pub(crate) struct SessionEndWatch {
     notify: Arc<Notify>,
@@ -160,5 +161,5 @@ pub(crate) mod message_build;
 pub(crate) mod token_broker;
 
 pub(crate) use client::IMClientInner;
-pub use client::{IMClient, NetworkChangeEvent, RuntimeHealthSnapshot, ServerClockEstimate};
+pub use client::{ClientRuntime, NetworkChangeEvent, RuntimeHealthSnapshot, ServerClockEstimate};
 pub use handle::ConnectedApis;

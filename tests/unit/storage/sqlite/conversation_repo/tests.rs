@@ -66,8 +66,17 @@ async fn mention_only_survives_partial_summary_in_upgraded_database() {
 }
 
 #[tokio::test]
-async fn list_repairs_missing_conversation_from_local_messages() {
-    let repo = repo().await;
+async fn opening_account_storage_restores_missing_conversations_from_local_messages() {
+    let path = std::env::temp_dir().join(format!(
+        "flare-conversation-repair-{}.db",
+        uuid::Uuid::new_v4()
+    ));
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(&path)
+        .create_if_missing(true);
+    let pool = SqlitePool::connect_with(options).await.unwrap();
+    super::super::schema::init_schema(&pool).await.unwrap();
+    let repo = SqliteConversationRepo::new(pool.clone());
 
     sqlx::query(
         r#"INSERT INTO messages (
@@ -123,7 +132,27 @@ async fn list_repairs_missing_conversation_from_local_messages() {
     .await
     .unwrap();
 
-    let listed = repo.list().await.unwrap();
+    assert!(repo.get("conv-orphan").await.unwrap().is_none());
+    assert!(
+        repo.get_many(&["conv-orphan".into()])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(repo.list().await.unwrap().is_empty());
+    assert!(
+        repo.list_by_query(&ConversationListQuery::default())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    drop(repo);
+    pool.close().await;
+    let url = super::super::super::provider::sqlite_database_url_from_path(&path);
+    let stores = super::super::super::provider::open_sqlite_store_provider(&url, None)
+        .await
+        .unwrap();
+    let listed = stores.conversations.list().await.unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].conversation_id, "conv-orphan");
     assert_eq!(listed[0].channel_id, "peer-1");
@@ -137,8 +166,20 @@ async fn list_repairs_missing_conversation_from_local_messages() {
     assert_eq!(listed[0].last_message_preview.as_deref(), Some("latest"));
     assert_eq!(listed[0].max_seq, 2);
 
-    let loaded = repo.get("conv-orphan").await.unwrap().unwrap();
+    let loaded = stores
+        .conversations
+        .get("conv-orphan")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(loaded.last_message_preview.as_deref(), Some("latest"));
+    drop(stores);
+    flare_im_core_engine_storage_sqlite::open_pool(&url)
+        .await
+        .unwrap()
+        .close()
+        .await;
+    tokio::fs::remove_file(path).await.unwrap();
 }
 
 #[tokio::test]
@@ -774,7 +815,7 @@ async fn read_model_uses_extra_content_text_when_message_text_is_missing() {
 }
 
 #[tokio::test]
-async fn read_model_repairs_message_preview_from_encoded_content() {
+async fn account_repair_restores_message_preview_from_encoded_content() {
     let repo = repo().await;
     let mut summary = conversation("conv-1", 31, "");
     summary.last_message_id = Some("msg-31".to_string());
@@ -810,6 +851,7 @@ async fn read_model_repairs_message_preview_from_encoded_content() {
     .await
     .unwrap();
 
+    repo.repair_account_projections().await.unwrap();
     let loaded = repo.get("conv-1").await.unwrap().unwrap();
     let preview = loaded.last_message_preview.as_deref().unwrap_or_default();
     assert!(preview.contains("im.preview.user_text"));
@@ -827,7 +869,7 @@ async fn read_model_repairs_message_preview_from_encoded_content() {
 }
 
 #[tokio::test]
-async fn list_repairs_single_chat_channel_alias_messages_into_canonical_conversation() {
+async fn account_repair_merges_single_chat_channel_alias_messages() {
     let repo = repo().await;
     let mut canonical = conversation("cid-canonical", 17, "");
     canonical.conversation_type =
@@ -869,6 +911,7 @@ async fn list_repairs_single_chat_channel_alias_messages_into_canonical_conversa
     .await
     .unwrap();
 
+    repo.repair_account_projections().await.unwrap();
     let loaded = repo.get("cid-canonical").await.unwrap().unwrap();
     assert_eq!(loaded.unread_count, 17);
     assert_eq!(

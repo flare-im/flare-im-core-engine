@@ -32,37 +32,6 @@ pub(super) async fn repair_single_chat_message_aliases(pool: &SqlitePool) -> Res
     Ok(moved)
 }
 
-pub(super) async fn repair_single_chat_message_alias_for_conversation(
-    pool: &SqlitePool,
-    conversation_id: &str,
-) -> Result<u64> {
-    let conversation_id = conversation_id.trim();
-    if conversation_id.is_empty() {
-        return Ok(0);
-    }
-    let Some(row) = sqlx::query(
-        r#"SELECT c.channel_id
-           FROM conversations c
-           WHERE c.conversation_id = ?
-             AND c.conversation_type = ?
-             AND TRIM(COALESCE(c.channel_id, '')) != ''
-             AND TRIM(c.channel_id) != TRIM(c.conversation_id)
-             AND (EXISTS(SELECT 1 FROM messages WHERE conversation_id = TRIM(c.channel_id))
-               OR EXISTS(SELECT 1 FROM message_reactions WHERE conversation_id = TRIM(c.channel_id)))"#,
-    )
-    .bind(conversation_id)
-    .bind(ConversationType::Single.to_proto_int())
-    .fetch_optional(pool)
-    .await
-    .map_err(sqlx_err)?
-    else {
-        return Ok(0);
-    };
-
-    let channel_id: String = row.try_get("channel_id").map_err(sqlx_err)?;
-    rewrite_message_conversation_alias(pool, &channel_id, conversation_id).await
-}
-
 async fn rewrite_message_conversation_alias(
     pool: &SqlitePool,
     from_conversation_id: &str,

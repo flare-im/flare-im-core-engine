@@ -405,6 +405,7 @@ async fn a_core_request_cannot_retry_as_the_next_prepared_session() {
         im.set_connect_token_refresher(Some(Arc::new(Renewal)))
             .await;
         let http = im
+            .runtime
             .http_client(crate::infrastructure::transport::http::router::CoreHttpService::CoreApi)
             .await
             .unwrap();

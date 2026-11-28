@@ -7,7 +7,6 @@ use flare_im_core_engine::client::api::{
     CapabilityApi, ConversationApi, MediaApi, MessageApi, MessageBuildApi, PresenceApi,
 };
 use flare_im_core_engine::client::{HostTokenBroker, IMClient, SdkConfigOverlay};
-use flare_im_core_engine::prelude::StoreProvider;
 use flare_im_core_engine_bindings_runtime::{
     ExtensionDispatcher, ExtensionSlots, InvokeSession, SessionTaskSlot,
 };
@@ -116,10 +115,6 @@ impl SdkState {
 
     pub async fn message_build_api(&self) -> Result<Arc<MessageBuildApi>> {
         InvokeSession::message_build_api(self).await
-    }
-
-    pub async fn stores(&self) -> Result<StoreProvider> {
-        self.client.stores_async().await
     }
 }
 

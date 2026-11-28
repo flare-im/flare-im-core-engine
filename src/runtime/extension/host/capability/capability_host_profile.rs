@@ -4,9 +4,9 @@ use serde_json::Value;
 
 use crate::error::Result;
 use crate::runtime::extension::host::{AppIdentity, parse_profile};
-use crate::runtime::session::IMClient;
+use crate::runtime::session::ClientRuntime;
 
-impl IMClient {
+impl ClientRuntime {
     /// `plugin.set_host_profile`: `{platform, kitVocabulary, nativeAllowlist?,
     /// bundleRuntime?}`. Declares what the host renders plugin views with:
     /// the kit's `PLUGIN_UI_VOCABULARY`, the native capabilities the app

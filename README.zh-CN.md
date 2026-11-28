@@ -76,7 +76,7 @@ Flare IM SDK、插件宿主、商业 runtime 与应用都在 Engine 之外，不
 
 ## 当前生产模块
 
-`src/lib.rs` 公开 `client`、`content`、`model`、`spi`、`event`、`plugin`、`storage` 和 `prelude` 门面。引擎遵循工作区规范 layout §4.3 的固定形状。在完整工作区内，架构测试使用同一套子域封闭名单门禁。
+`src/lib.rs` 公开 `client`、`content`、`model`、`spi`、`event`、`plugin`、`storage` 和 `prelude` 门面。引擎遵循工作区规范 layout §4.3 的固定形状。独立检出 Core Engine 时，架构测试仍检查子域封闭名单和依赖方向。
 
 | 模块 | 职责 |
 | --- | --- |

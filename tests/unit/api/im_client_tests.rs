@@ -56,7 +56,12 @@ fn extension_components_replay_into_account_assembly() {
         .add_extension(ReplayExtension)
         .build()
         .unwrap();
-    let components = parent.read_inner().unwrap().extension_components.clone();
+    let components = parent
+        .runtime
+        .read_inner()
+        .unwrap()
+        .extension_components
+        .clone();
 
     let inner = assemble(AssemblyOptions {
         extensions: components,
@@ -91,6 +96,7 @@ async fn extensions_install_on_a_client_made_without_the_builder() {
         "the same namespace twice overlaps"
     );
     let components = client
+        .runtime
         .read_inner_async()
         .await
         .unwrap()

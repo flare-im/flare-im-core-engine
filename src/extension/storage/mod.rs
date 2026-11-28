@@ -3,8 +3,6 @@
 pub mod cache;
 pub mod snapshot;
 use async_trait::async_trait;
-use std::collections::HashMap;
-use tokio::sync::RwLock;
 
 use crate::domain::transaction::{StorePorts, pending_sends, require_reliable_outbox};
 use crate::error::Result;
@@ -18,6 +16,7 @@ use crate::domain::{
 use std::sync::Arc;
 
 /// A composition root opens its backend for the account selected by prepare.
+/// The opener completes backend recovery before returning. Reader methods are side-effect-free.
 #[async_trait::async_trait]
 pub trait AccountStoreOpener: std::any::Any + Send + Sync {
     async fn open(
@@ -108,7 +107,7 @@ impl StoreProvider {
         pending_sends(&self.pending_send_reader, &self.pending_send_writer)
     }
 
-    /// The configured profile reader, or an empty volatile store.
+    /// The configured profile reader, or an empty reader before assembly.
     pub fn user_profiles_or_memory(&self) -> Arc<dyn UserReader> {
         profile_reader(self.user_profiles_reader.as_ref())
     }
@@ -152,13 +151,29 @@ impl StoreProvider {
 pub(crate) fn profile_reader(reader: Option<&Arc<dyn UserReader>>) -> Arc<dyn UserReader> {
     reader
         .cloned()
-        .unwrap_or_else(|| Arc::new(MemoryUserProfileStore::new()))
+        .unwrap_or_else(|| Arc::new(UnconfiguredProfiles))
 }
 
 pub(crate) fn profile_writer(writer: Option<&Arc<dyn UserWriter>>) -> Arc<dyn UserWriter> {
     writer
         .cloned()
-        .unwrap_or_else(|| Arc::new(MemoryUserProfileStore::new()))
+        .unwrap_or_else(|| Arc::new(UnconfiguredProfiles))
+}
+
+struct UnconfiguredProfiles;
+
+#[async_trait]
+impl UserReader for UnconfiguredProfiles {
+    async fn get(&self, _user_id: &str) -> Result<Option<UserProfile>> {
+        Ok(None)
+    }
+}
+
+#[async_trait]
+impl UserWriter for UnconfiguredProfiles {
+    async fn save_batch(&self, _profiles: &[UserProfile]) -> Result<()> {
+        Ok(())
+    }
 }
 
 pub(crate) async fn save_core_profiles(
@@ -229,43 +244,5 @@ impl Clone for StoreProvider {
             user_profiles_writer: self.user_profiles_writer.clone(),
             extension_records: self.extension_records.clone(),
         }
-    }
-}
-
-/// 内存用户资料存储（未配置 SQLite 时由 StoreProvider 提供）
-pub struct MemoryUserProfileStore {
-    data: Arc<RwLock<HashMap<String, UserProfile>>>,
-}
-
-impl MemoryUserProfileStore {
-    pub fn new() -> Self {
-        Self {
-            data: Arc::new(RwLock::new(HashMap::new())),
-        }
-    }
-}
-
-impl Default for MemoryUserProfileStore {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-#[async_trait]
-impl UserReader for MemoryUserProfileStore {
-    async fn get(&self, user_id: &str) -> Result<Option<UserProfile>> {
-        let data = self.data.read().await;
-        Ok(data.get(user_id).cloned())
-    }
-}
-
-#[async_trait]
-impl UserWriter for MemoryUserProfileStore {
-    async fn save_batch(&self, profiles: &[UserProfile]) -> Result<()> {
-        let mut data = self.data.write().await;
-        for p in profiles {
-            data.insert(p.user_id.clone(), p.clone());
-        }
-        Ok(())
     }
 }

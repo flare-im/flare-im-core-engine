@@ -77,7 +77,7 @@ use crate::runtime::extension::host::capability::{
 use crate::runtime::extension::host::{
     EventCapabilityHost, HeldPaymentKey, PageContinuationOrigin,
 };
-use crate::runtime::session::IMClient;
+use crate::runtime::session::ClientRuntime;
 
 /// Largest payment proof the host may hand back (serialized).
 const MAX_PAYMENT_PROOF_BYTES: usize = 4096;
@@ -938,7 +938,7 @@ struct CapabilityCompletion {
     result: Value,
 }
 
-impl IMClient {
+impl ClientRuntime {
     /// `plugin.capability_complete`: `{requestId, result}`, the host's answer
     /// to a `plugin.capability_request` event (the result shapes are on
     /// [`EventCapabilityHost`]). Refused with

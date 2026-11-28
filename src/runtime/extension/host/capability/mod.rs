@@ -210,7 +210,7 @@ impl CapabilityApi {
         )
     }
     /// The host's plugin UI profile (`plugin.set_host_profile` input), for an
-    /// embedder that drives this API without an [`crate::runtime::session::IMClient`]
+    /// embedder that drives this API without an [`crate::runtime::session::ClientRuntime`]
     /// (acceptance harnesses). Without it views are read with vocabulary 1.
     pub(crate) fn with_plugin_host_profile(self, request: Value) -> Result<Self> {
         let profile = crate::runtime::extension::host::parse_profile(request, &self.app_identity)?;
@@ -219,8 +219,8 @@ impl CapabilityApi {
     }
     /// The host's part of plugin capabilities (consent, document capture,
     /// payment confirmation, location) for an embedder that drives this API
-    /// without an [`crate::runtime::session::IMClient`] (acceptance harnesses); like
-    /// `IMClient::set_plugin_capability_host`.
+    /// without an [`crate::runtime::session::ClientRuntime`] (acceptance harnesses); like
+    /// `ClientRuntime::set_plugin_capability_host`.
     pub(crate) fn with_plugin_capability_host(
         self,
         host: Option<Arc<dyn PluginCapabilityHost>>,

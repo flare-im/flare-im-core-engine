@@ -59,7 +59,7 @@ impl HostTokenBroker {
         }
     }
 
-    /// 装进 [`crate::runtime::session::IMClient::set_connect_token_refresher`] 的回调。
+    /// 装进 [`crate::runtime::session::ClientRuntime::set_connect_token_refresher`] 的回调。
     pub fn refresher(&self) -> Arc<dyn ConnectTokenRefresher> {
         Arc::new(self.clone())
     }

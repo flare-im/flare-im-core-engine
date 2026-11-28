@@ -9,11 +9,12 @@ pub use crate::runtime::presence::handle::{
 impl IMClient {
     /// 获取用户在线状态 API。
     pub fn presence(&self) -> Result<Arc<PresenceApi>> {
-        Ok(self.connected_apis_sync()?.presence_api.clone())
+        Ok(self.runtime.connected_apis_sync()?.presence_api.clone())
     }
 
     pub async fn get_user_presence(&self, user_id: &str) -> Result<UserPresenceDto> {
-        self.read_assembled_apis()
+        self.runtime
+            .read_assembled_apis()
             .await?
             .presence_api
             .get_user_presence(user_id)
@@ -24,7 +25,8 @@ impl IMClient {
         &self,
         user_ids: &[String],
     ) -> Result<crate::application::queries::presence::BatchGetUserPresenceResponse> {
-        self.read_assembled_apis()
+        self.runtime
+            .read_assembled_apis()
             .await?
             .presence_api
             .batch_get_user_presence(user_ids)
@@ -32,7 +34,8 @@ impl IMClient {
     }
 
     pub async fn subscribe_user_presence(&self, user_ids: Vec<String>) -> Result<()> {
-        self.read_assembled_apis()
+        self.runtime
+            .read_assembled_apis()
             .await?
             .presence_api
             .subscribe_user_presence(user_ids)

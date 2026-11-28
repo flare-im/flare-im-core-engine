@@ -965,6 +965,8 @@ mod tests {
         .unwrap();
 
         let repo = super::super::conversation_repo::SqliteConversationRepo::new(pool);
+        assert!(repo.list().await.unwrap().is_empty());
+        repo.repair_account_projections().await.unwrap();
         let conversations = repo.list().await.unwrap();
         assert_eq!(conversations.len(), 1);
         assert_eq!(conversations[0].conversation_id, "legacy-conv");

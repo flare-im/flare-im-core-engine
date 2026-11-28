@@ -21,11 +21,14 @@ pub mod layered;
 #[cfg(all(test, feature = "storage-sqlite", not(target_arch = "wasm32")))]
 pub(crate) use crate::sqlite_test_adapter::repos as sqlite;
 
-pub use crate::extension::storage::{MemoryUserProfileStore, StoreProvider};
+mod memory_user_profiles;
+
+pub use crate::extension::storage::StoreProvider;
 pub use empty_stores::MemorySyncCursorStore;
 pub use layered::LayeredPendingSendStore;
 pub use memory::MemoryPendingSendStore;
 pub use memory_im::in_memory_im_provider;
+pub use memory_user_profiles::MemoryUserProfileStore;
 pub use minimal_provider::in_memory_empty_im_provider;
 pub use plugin_bundle_storage_memory::MemoryPluginBundleStorage;
 pub use plugin_consent_memory::MemoryPluginConsentStore;

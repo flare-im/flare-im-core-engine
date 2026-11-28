@@ -1,11 +1,11 @@
-use super::{IMClient, IMClientInner};
+use super::{ClientRuntime, IMClientInner};
 use crate::error::Result;
 use crate::runtime::notification::push::inbox::{
     HandleRemoteMessageRequest, InboxSession, NotificationTapResult, RemoteMessageOutcome,
     ResolveNotificationTapRequest,
 };
 use crate::runtime::notification::push::lifecycle::{PushLifecycleStatus, PushTokenInput};
-impl IMClient {
+impl ClientRuntime {
     /// 远程推送的无界面入口：平台推送包收到推送（APNs、FCM、个推）时调用，150 ms 内答复该怎么展示，
     /// 不等网络。按合并键与 seq 去重（链路上已经提示过的不再响），本地已读覆盖了的改为清除；
     /// `budgetMs` 大于零时顺带唤醒链路做一次增量同步，答复不等它。
@@ -117,18 +117,18 @@ impl IMClient {
             .push_inbox
             .receipts()
             .set_app_version(app_version);
-        self.reconcile_push().await
+        self.reconcile_push_registration().await
     }
     pub(crate) async fn remove_push_token(&self, provider: &str) -> Result<PushLifecycleStatus> {
         self.device.push_lifecycle.clear(provider)?;
-        self.reconcile_push().await
+        self.reconcile_push_registration().await
     }
     pub(crate) async fn update_push_permission(
         &self,
         allowed: bool,
     ) -> Result<PushLifecycleStatus> {
         self.device.push_lifecycle.permission(allowed);
-        self.reconcile_push().await
+        self.reconcile_push_registration().await
     }
     pub(crate) fn read_push_status(&self) -> PushLifecycleStatus {
         self.device.push_lifecycle.status()
@@ -253,7 +253,7 @@ impl IMClient {
         let weak = self.downgrade();
         super::spawn_im_background(async move {
             if let Some(client) = weak.upgrade() {
-                let _ = client.reconcile_push().await;
+                let _ = client.reconcile_push_registration().await;
             }
         });
     }

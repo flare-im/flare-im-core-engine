@@ -41,7 +41,7 @@ async fn single_chat_snapshot_stores_neither_the_profile_name_nor_the_remark() {
     snapshot.create_if_missing = true;
     ConversationDisplayProjectionApplier::apply(
         &crate::runtime::executor::PlatformClock,
-        &stores,
+        &stores.store_ports(),
         snapshot,
     )
     .await
@@ -59,7 +59,7 @@ async fn a_snapshot_name_equal_to_the_channel_id_is_not_stored() {
     snapshot.create_if_missing = true;
     ConversationDisplayProjectionApplier::apply(
         &crate::runtime::executor::PlatformClock,
-        &stores,
+        &stores.store_ports(),
         snapshot,
     )
     .await
@@ -86,7 +86,7 @@ async fn an_empty_snapshot_name_keeps_the_stored_business_name() {
     snapshot.members_count = Some(9);
     ConversationDisplayProjectionApplier::apply(
         &crate::runtime::executor::PlatformClock,
-        &stores,
+        &stores.store_ports(),
         snapshot,
     )
     .await

@@ -367,7 +367,7 @@ pub use crate::error::{MAX_RETRY_AFTER_MS, RETRY_AFTER_MS, retry_after_ms, retry
 pub use crate::events::{
     CustomEventDefinition, CustomEventSelector, EventBus, EventFilter, EventReceiver,
     FilteredEventReceiver, PublishOutcome, RawSdkEvent, SdkEvent, SdkEventKind, SdkEventType,
-    SharedEventReceiver,
+    SessionEvents, SharedEventReceiver,
 };
 pub use client::*;
 /// Unix wall clock in milliseconds; `Date.now()` on wasm, where `SystemTime::now` panics.
@@ -425,8 +425,8 @@ pub mod prelude {
         CustomEventSelector, EventBus, EventFilter, EventReceiver, ExtensionEvent,
         ExtensionEventType, FilteredEventReceiver, LinkQuality, MessageEvent, MessageEventType,
         NotificationEvent, NotificationEventType, PublishOutcome, RawSdkEvent, SdkEvent,
-        SdkEventKind, SdkEventType, SharedEventReceiver, Subscription, SwitchReason, SyncEventType,
-        SyncNotify, SyncPhase,
+        SdkEventKind, SdkEventType, SessionEvents, SharedEventReceiver, Subscription, SwitchReason,
+        SyncEventType, SyncNotify, SyncPhase,
     };
     /// E2EE 参考 codec（需 `e2ee` feature）。
     #[cfg(feature = "e2ee")]

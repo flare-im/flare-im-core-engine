@@ -6,9 +6,8 @@ use crate::domain::conversation::ConversationUnreadState;
 use crate::domain::conversation::model::ConversationType;
 use crate::domain::session::port::CurrentUser;
 use crate::domain::{Conversation, ConversationListQuery, notify_all};
-use crate::domain::{ConversationStore, MessageReader, UserReader, real_name};
+use crate::domain::{ConversationReader, MessageReader, UserReader, real_name};
 use crate::error::Result;
-use tracing::warn;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum ConversationSourceKind {
@@ -201,14 +200,14 @@ fn merge_conversation_group(group: Vec<Conversation>) -> Conversation {
 }
 
 pub struct ConversationViewAssembler {
-    store: Arc<dyn ConversationStore>,
+    store: Arc<dyn ConversationReader>,
     profile_reader: Arc<dyn UserReader>,
     current_user_id: Option<Arc<dyn CurrentUser>>,
     message_reader: Option<Arc<dyn MessageReader>>,
 }
 
 impl ConversationViewAssembler {
-    pub fn new(store: Arc<dyn ConversationStore>, profile_reader: Arc<dyn UserReader>) -> Self {
+    pub fn new(store: Arc<dyn ConversationReader>, profile_reader: Arc<dyn UserReader>) -> Self {
         Self {
             store,
             profile_reader,
@@ -326,15 +325,7 @@ impl ConversationViewAssembler {
         mut conversations: Vec<Conversation>,
     ) -> Vec<Conversation> {
         for conversation in conversations.iter_mut() {
-            if conversation.normalize_channel_id_for_wire()
-                && let Err(error) = self.store.save_one(conversation).await
-            {
-                warn!(
-                    conversation_id = %conversation.conversation_id,
-                    error = %error,
-                    "failed to persist repaired conversation channel_id"
-                );
-            }
+            conversation.normalize_channel_id_for_wire();
         }
         self.hydrate_message_previews(&mut conversations).await;
         let me = self.current_user_id().await;

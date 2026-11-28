@@ -7,6 +7,10 @@
 
 mod link_lab;
 
+#[cfg(feature = "lifecycle-sqlite")]
+#[path = "support/observed_store.rs"]
+mod observed_store;
+
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -47,10 +51,9 @@ async fn prepared_handle_confirms_the_same_sqlite_outbox_message_after_reconnect
         .notify_network_change(NetworkChangeEvent::default())
         .await
         .unwrap();
-    client
-        .prepare(USER_ID, flare_im_core_engine_storage_sqlite_im::sqlite())
-        .await
-        .unwrap();
+    let (db, observed) =
+        observed_store::ObservedStore::wrap(flare_im_core_engine_storage_sqlite_im::sqlite());
+    client.prepare(USER_ID, db).await.unwrap();
     let session = client.connected_apis().await.unwrap();
     let generation = session.session_generation();
     let id = send_text(&client, "queued before the first connection").await;
@@ -62,7 +65,7 @@ async fn prepared_handle_confirms_the_same_sqlite_outbox_message_after_reconnect
         },
         timeout_ms: 20_000,
     };
-    let pending = client.stores().unwrap().pending_send_reader.unwrap();
+    let pending = observed.opened().pending_send_reader.unwrap();
     assert!(pending.get(&id).await.unwrap().is_some());
     let local = session
         .message_api
@@ -149,15 +152,14 @@ async fn explicit_disconnect_keeps_local_session_and_confirmations_until_logout(
         )
         .await
         .unwrap();
-    client
-        .prepare(USER_ID, flare_im_core_engine_storage_sqlite_im::sqlite())
-        .await
-        .unwrap();
+    let (db, observed) =
+        observed_store::ObservedStore::wrap(flare_im_core_engine_storage_sqlite_im::sqlite());
+    client.prepare(USER_ID, db).await.unwrap();
     let session = client.connected_apis().await.unwrap();
     let bus = client.bus().await.unwrap();
     let mut status =
         bus.subscribe_event_type(SdkEventType::Connection(ConnectionEventType::Status));
-    let pending = client.stores().unwrap().pending_send_reader.unwrap();
+    let pending = observed.opened().pending_send_reader.unwrap();
     let confirmation = |id: &str| ConfirmationRequest {
         key: MessageKey {
             conversation_id: CONVERSATION_ID.into(),
@@ -296,18 +298,16 @@ async fn explicit_disconnect_keeps_local_session_and_confirmations_until_logout(
 
 #[tokio::test]
 async fn account_switch_cancels_old_confirmation_and_retires_the_old_event_bus() {
-    use flare_im_core_engine::event::{
-        ConnectionEvent, ConnectionEventType, PublishOutcome, SdkEvent, SdkEventType,
-    };
+    use flare_im_core_engine::event::{MessageEvent, MessageEventType, SdkEvent, SdkEventType};
     use flare_im_core_engine::model::{ConfirmationRequest, MessageKey};
 
     let (ap, _, root) = one_access_point("account-switch").await;
     let client = lab_client(development_endpoints(ap.ws_url()), &root, |_| {}).await;
     let old = client.connected_apis().await.unwrap();
     let bus = client.bus().await.unwrap();
-    let clock_event = SdkEventType::Connection(ConnectionEventType::ServerClock);
-    let mut old_events = bus.subscribe_event_type(clock_event.clone());
+    let message_event = SdkEventType::Message(MessageEventType::ReceivedBatch);
     let id = send_text(&client, "only Alice can see this").await;
+    let mut old_events = bus.subscribe_shared_filter(message_event.clone());
     let request = ConfirmationRequest {
         key: MessageKey {
             conversation_id: CONVERSATION_ID.into(),
@@ -347,18 +347,22 @@ async fn account_switch_cancels_old_confirmation_and_retires_the_old_event_bus()
         Some(ErrorCode::NotConnected)
     );
     assert!(old_events.recv().await.is_err());
+    assert!(bus.subscribe_shared_raw().is_retired());
     let new_bus = client.bus().await.unwrap();
-    let mut new_events = new_bus.subscribe_event_type(clock_event);
-    let clock = |offset_ms| SdkEvent::Connection(ConnectionEvent::ServerClock { offset_ms });
-    assert!(matches!(
-        bus.publish(clock(42)),
-        PublishOutcome::NoReceivers
-    ));
-    new_bus.publish(clock(7));
-    assert!(matches!(
-        new_events.recv().await.unwrap(),
-        SdkEvent::Connection(ConnectionEvent::ServerClock { offset_ms: 7 })
-    ));
+    let mut new_events = new_bus.subscribe_event_type(message_event);
+    let bob_id = send_text(&client, "Bob's local message").await;
+    let event = tokio::time::timeout(Duration::from_secs(1), new_events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let SdkEvent::Message(MessageEvent::ReceivedBatch { messages, .. }) = event else {
+        panic!("expected the new account's local message batch");
+    };
+    assert!(
+        messages
+            .iter()
+            .any(|message| message.client_msg_id == bob_id)
+    );
     client.logout().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }

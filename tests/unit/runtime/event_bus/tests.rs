@@ -598,7 +598,11 @@ async fn switching_accounts_does_not_report_the_previous_bus_callback_loss() {
         .prepare("alice", LoginDbKind::provided(in_memory_im_provider()))
         .await
         .unwrap();
-    let alice = client.bus().await.unwrap();
+    let alice = client
+        .runtime
+        .with_engine_async(|engine| engine.bus().clone())
+        .await
+        .unwrap();
     let resync = SdkEventType::Sync(SyncEventType::ResyncNeeded);
     let mut alice_notices = alice.subscribe_event_type(resync.clone());
     let (blocked_queue, _receiver) = std::sync::mpsc::sync_channel(0);
@@ -617,7 +621,11 @@ async fn switching_accounts_does_not_report_the_previous_bus_callback_loss() {
         .prepare("bob", LoginDbKind::provided(in_memory_im_provider()))
         .await
         .unwrap();
-    let bob = client.bus().await.unwrap();
+    let bob = client
+        .runtime
+        .with_engine_async(|engine| engine.bus().clone())
+        .await
+        .unwrap();
     let mut bob_notices = bob.subscribe_event_type(resync);
     // A replay queued before the switch can lose its dispatch slot after retirement.
     super::dispatch::enqueue_callback(&blocked_queue, alice.lifetime(), Box::new(|| {}));

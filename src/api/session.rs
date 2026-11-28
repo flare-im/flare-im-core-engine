@@ -27,36 +27,42 @@ pub use crate::runtime::session::{ConnectedApis, RuntimeHealthSnapshot};
 impl IMClient {
     /// 登录成功后导出 Facade 快照，供 Tauri `SdkState` 缓存（避免每条 IPC 抢 `IMClient` 锁）。
     pub async fn connected_apis(&self) -> Result<ConnectedApis> {
-        self.read_active_apis().await
+        self.runtime.read_active_apis().await
     }
 
     /// 与 [`Self::state`] / 传输层 `Ready` 不同：未登录时引擎可能仍存在，此时本方法为 `false`。
     pub fn session_active_sync(&self) -> bool {
-        self.has_active_session()
+        self.runtime.has_active_session()
     }
 
     /// 返回当前登录用户 ID；未登录时返回 `None`。
     pub async fn current_user_id(&self) -> Option<String> {
-        self.read_current_user_id().await
+        self.runtime.read_current_user_id().await
     }
 }
 
 impl IMClient {
     /// 获取能力插件 API（付费模块入口，包含 RTC/SFU 能力）。
     pub fn capability(&self) -> Result<Arc<CapabilityApi>> {
-        Ok(self.connected_apis_sync()?.capability_api.clone())
+        Ok(self.runtime.connected_apis_sync()?.capability_api.clone())
     }
 
     /// 获取 SDK 能力插件注册表（支持多付费插件扩展）。
     pub fn capability_registry(&self) -> Result<Arc<SdkCapabilityRegistry>> {
-        Ok(self.connected_apis_sync()?.capability_registry.clone())
+        Ok(self
+            .runtime
+            .connected_apis_sync()?
+            .capability_registry
+            .clone())
     }
 }
 
 impl IMClient {
     /// 触发指定会话的增量消息同步（从服务端拉取该会话最新数据）。
     pub async fn sync_conversation(&self, conversation_id: &str) -> Result<()> {
-        self.request_conversation_sync(conversation_id).await
+        self.runtime
+            .request_conversation_sync(conversation_id)
+            .await
     }
 
     /// 从指定序列号开始拉取会话消息。
@@ -68,13 +74,14 @@ impl IMClient {
         last_seq: u64,
         limit: i32,
     ) -> Result<()> {
-        self.request_messages_from(conversation_id, last_seq, limit)
+        self.runtime
+            .request_messages_from(conversation_id, last_seq, limit)
             .await
     }
 
     /// 静默拉取会话列表摘要（多端补偿，不阻塞 UI）。
     pub async fn sync_conversation_summaries_silent(&self) -> Result<()> {
-        self.request_summary_sync().await
+        self.runtime.request_summary_sync().await
     }
 
     /// 静默拉取会话列表摘要，并返回调用方缺失或版本落后的会话。
@@ -82,7 +89,7 @@ impl IMClient {
         &self,
         request: SyncConversationSummariesRequest,
     ) -> Result<SyncConversationSummariesResponse> {
-        self.request_summary_versions(request).await
+        self.runtime.request_summary_versions(request).await
     }
 
     /// Bootstrap the first usable home screen from local projections, then let core-owned
@@ -94,7 +101,7 @@ impl IMClient {
         &self,
         request: StartupHomeSyncRequest,
     ) -> Result<StartupHomeSyncResponse> {
-        self.prepare_home_projection(request).await
+        self.runtime.prepare_home_projection(request).await
     }
 
     /// 将单个会话的服务端历史消息补齐到本地消息库。
@@ -110,7 +117,49 @@ impl IMClient {
         limit: i32,
         max_pages: u32,
     ) -> Result<ConversationHistoryBackfillResponse> {
-        self.request_history_backfill(conversation_id, limit, max_pages)
+        self.runtime
+            .request_history_backfill(conversation_id, limit, max_pages)
+            .await
+    }
+}
+
+use std::future::Future;
+
+impl IMClient {
+    /// 会话代际：准备或结束账号会话时递增，供 Tauri `SdkState` 判断 API 快照是否过期。
+    pub async fn session_generation(&self) -> u64 {
+        self.runtime.session_generation().await
+    }
+
+    /// 同步读取当前会话代际快照，供绑定层命中缓存时避开 async 锁。
+    pub fn session_generation_snapshot(&self) -> u64 {
+        self.runtime.session_generation_snapshot()
+    }
+
+    /// Run one operation against its captured login, including same-account relogins.
+    /// Dropping the losing future cancels pending reads before they can publish a result.
+    pub async fn in_session_generation<T>(
+        &self,
+        generation: u64,
+        operation: impl std::future::Future<Output = Result<T>>,
+    ) -> Result<T> {
+        self.runtime
+            .in_session_generation(generation, operation)
+            .await
+    }
+
+    /// 按 task id 静默触发 Background 同步任务。
+    pub async fn spawn_background_sync_tasks(&self, task_ids: &[&str]) -> Result<()> {
+        self.runtime.spawn_background_sync_tasks(task_ids).await
+    }
+
+    pub async fn sync_conversation_participants(
+        &self,
+        conversation_id: &str,
+        limit: i32,
+    ) -> Result<Vec<crate::domain::ConversationParticipant>> {
+        self.runtime
+            .sync_conversation_participants(conversation_id, limit)
             .await
     }
 }

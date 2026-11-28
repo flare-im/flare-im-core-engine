@@ -2,7 +2,7 @@
 //!
 //! 专业 SDK 常见形态是「单入口 + 类型化 on_*」；实现保持薄转发即可，不必按域拆多个源文件。
 //!
-//! **注意**：若在 [`super::IMClient::login`] 的 `before_connect` 之前尚未挂上引擎，应优先在回调里用传入的 [`crate::events::EventBus`] 注册；连接后再用本文件的 `on_*` 亦可（见示例 `two_clients_chat`）。
+//! **注意**：若在 [`super::IMClient::login`] 的 `before_connect` 之前尚未挂上引擎，应优先在回调里用传入的 [`SessionEvents`] 注册；连接后再用本文件的 `on_*` 亦可（见示例 `two_clients_chat`）。
 
 use std::sync::Arc;
 
@@ -29,7 +29,7 @@ impl IMClient {
     where
         F: Fn(ConnectionStatus) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_connection_status(f))
+        Ok(self.bus_sync()?.on_connection_status(f))
     }
 
     // ========== 同步引擎（会话列表 / 消息游标等任务）==========
@@ -39,7 +39,7 @@ impl IMClient {
     where
         F: Fn(SyncState) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_sync_state_changed(f))
+        Ok(self.bus_sync()?.on_sync_state_changed(f))
     }
 
     /// 本轮同步任务**开始**（可能多次：冷启动、前后台切换等）。
@@ -47,7 +47,7 @@ impl IMClient {
     where
         F: Fn() + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_sync_started(f))
+        Ok(self.bus_sync()?.on_sync_started(f))
     }
 
     /// 某一同步阶段**结束**；[`SyncPhase`] 区分前台全量、后台增量等，常用于「首屏同步完成」门禁。
@@ -55,7 +55,7 @@ impl IMClient {
     where
         F: Fn(SyncPhase) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_sync_finished(f))
+        Ok(self.bus_sync()?.on_sync_finished(f))
     }
 
     /// 同步任务**失败**；参数一般为 `(任务标识, 错误描述)`，可重试或上报。
@@ -63,7 +63,7 @@ impl IMClient {
     where
         F: Fn(String, String) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_sync_failed(f))
+        Ok(self.bus_sync()?.on_sync_failed(f))
     }
 
     /// 同步**进度**；`(任务标识, 0.0~1.0 进度, 附加上下文文案)`，用于进度条或日志。
@@ -71,7 +71,7 @@ impl IMClient {
     where
         F: Fn(String, f32, String) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_sync_progress(f))
+        Ok(self.bus_sync()?.on_sync_progress(f))
     }
 
     /// 单个同步子任务**完成**（如某一类数据拉取结束）；参数为任务名/类型字符串。
@@ -79,7 +79,7 @@ impl IMClient {
     where
         F: Fn(String) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_sync_task_completed(f))
+        Ok(self.bus_sync()?.on_sync_task_completed(f))
     }
 
     // ========== 消息（单条 / 批量 / 发送态 / 撤回 / 输入中）==========
@@ -103,7 +103,7 @@ impl IMClient {
     where
         F: Fn(&IMMessage) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_message(f))
+        Ok(self.bus_sync()?.on_message(f))
     }
 
     /// 收到 **IM 下行 Notification**（含 `persistent=false` 的 BusinessEphemeral）；与聊天 `on_message` 分离。
@@ -111,7 +111,7 @@ impl IMClient {
     where
         F: Fn(&IMMessage) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_notification(f))
+        Ok(self.bus_sync()?.on_notification(f))
     }
 
     /// 只订阅某个 `NotificationContent.notification_type` 的通知。
@@ -123,7 +123,7 @@ impl IMClient {
     where
         F: Fn(&IMMessage) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_notification_type(notification_type, f))
+        Ok(self.bus_sync()?.on_notification_type(notification_type, f))
     }
 
     /// 注册一个通知处理器，处理器自身通过 [`NotificationHandler::matches`] 决定是否接收。
@@ -131,7 +131,11 @@ impl IMClient {
         &self,
         handler: Arc<dyn NotificationHandler>,
     ) -> Result<()> {
-        self.notification_handlers().await?.register(handler).await;
+        self.runtime
+            .notification_handlers()
+            .await?
+            .register(handler)
+            .await;
         Ok(())
     }
 
@@ -141,7 +145,8 @@ impl IMClient {
         notification_type: impl Into<String>,
         handler: Arc<dyn NotificationHandler>,
     ) -> Result<()> {
-        self.notification_handlers()
+        self.runtime
+            .notification_handlers()
             .await?
             .register_for_type(notification_type, handler)
             .await;
@@ -153,7 +158,7 @@ impl IMClient {
     where
         F: Fn(&[IMMessage]) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_message_batch(f))
+        Ok(self.bus_sync()?.on_message_batch(f))
     }
 
     /// 发送**成功回执**（服务端 ACK，含 `seq` / `server_msg_id` 等）；用于把本地发送中状态改为已送达。
@@ -161,7 +166,7 @@ impl IMClient {
     where
         F: Fn(&SendAck) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_send_ack(f))
+        Ok(self.bus_sync()?.on_send_ack(f))
     }
 
     /// 发送**失败**；参数为 `(client_msg_id, 失败原因)`，用于气泡显示重试或失败态。
@@ -169,7 +174,7 @@ impl IMClient {
     where
         F: Fn(&str, &str) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_send_failed(f))
+        Ok(self.bus_sync()?.on_send_failed(f))
     }
 
     /// 消息被**撤回**；参数为 `(conversation_id, 撤回事件体)`，需更新本地消息列表展示。
@@ -177,7 +182,7 @@ impl IMClient {
     where
         F: Fn(&str, &MessageRecallEvent) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_recalled(f))
+        Ok(self.bus_sync()?.on_recalled(f))
     }
 
     /// **正在输入**；参数为 `(conversation_id, realtime_control.typing)`，用于展示「对方正在输入…」。
@@ -185,7 +190,7 @@ impl IMClient {
     where
         F: Fn(&str, &TypingStatePacket) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_typing(f))
+        Ok(self.bus_sync()?.on_typing(f))
     }
 
     /// **N 人正在输入**（超大群网关聚合）；参数为 `(conversation_id, typing_aggregate)`，
@@ -194,7 +199,7 @@ impl IMClient {
     where
         F: Fn(&str, &TypingAggregatePacket) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_typing_aggregate(f))
+        Ok(self.bus_sync()?.on_typing_aggregate(f))
     }
 
     /// **已读回执**（已读光标）；参数为 `(conversation_id, read_receipt)`，
@@ -203,7 +208,7 @@ impl IMClient {
     where
         F: Fn(&str, &ReadReceiptEvent) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_read_receipt(f))
+        Ok(self.bus_sync()?.on_read_receipt(f))
     }
 
     /// Plugin realtime packets (`im.realtime.deliver`); expired packets and
@@ -212,7 +217,7 @@ impl IMClient {
     where
         F: Fn(&PluginRealtime) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_plugin_realtime(f))
+        Ok(self.bus_sync()?.on_plugin_realtime(f))
     }
 
     /// The tenant's plugin catalog changed (after the SDK invalidated its
@@ -222,7 +227,7 @@ impl IMClient {
     where
         F: Fn(&str) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_plugin_catalog_changed(f))
+        Ok(self.bus_sync()?.on_plugin_catalog_changed(f))
     }
 
     /// The engine asks the host to do its part of a plugin host capability
@@ -232,7 +237,7 @@ impl IMClient {
     where
         F: Fn(u64, &str, &serde_json::Value) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_plugin_capability_request(f))
+        Ok(self.bus_sync()?.on_plugin_capability_request(f))
     }
 
     // ========== 会话列表（元数据 / 未读 / 删除）==========
@@ -242,7 +247,7 @@ impl IMClient {
     where
         F: Fn(&[String]) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_conversation_synced(f))
+        Ok(self.bus_sync()?.on_conversation_synced(f))
     }
 
     /// **新建会话**（本地或远端）；参数为 `conversation_id`。
@@ -250,7 +255,7 @@ impl IMClient {
     where
         F: Fn(&str) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_conversation_created(f))
+        Ok(self.bus_sync()?.on_conversation_created(f))
     }
 
     /// 会话**属性更新**（置顶、静音、草稿等）；参数为 `conversation_id`，可再拉取详情（如 `ConversationApi::get`）。
@@ -258,7 +263,7 @@ impl IMClient {
     where
         F: Fn(&str) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_conversation_updated(f))
+        Ok(self.bus_sync()?.on_conversation_updated(f))
     }
 
     /// **未读数变化**；参数为 `(conversation_id, unread_count)`，用于角标与列表红点。
@@ -266,7 +271,7 @@ impl IMClient {
     where
         F: Fn(&str, u32) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_conversation_unread_count_changed(f))
+        Ok(self.bus_sync()?.on_conversation_unread_count_changed(f))
     }
 
     /// 会话**删除**（本地或同步删除）；参数为 `conversation_id`。
@@ -274,7 +279,7 @@ impl IMClient {
     where
         F: Fn(&str) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_conversation_deleted(f))
+        Ok(self.bus_sync()?.on_conversation_deleted(f))
     }
 
     // ========== 扩展推送 / 通配监听 ==========
@@ -284,7 +289,7 @@ impl IMClient {
     where
         F: Fn(&str, &str, &[u8]) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_extension(f))
+        Ok(self.bus_sync()?.on_extension(f))
     }
 
     /// 只订阅某个扩展源和事件类型的扩展事件。
@@ -297,7 +302,7 @@ impl IMClient {
     where
         F: Fn(&str, &str, &[u8]) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_extension_event(source, event_type, f))
+        Ok(self.bus_sync()?.on_extension_event(source, event_type, f))
     }
 
     /// 只订阅某个 durable `CustomEvent`。
@@ -309,7 +314,7 @@ impl IMClient {
     where
         F: Fn(&str, &flare_proto::common::CustomEvent) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_custom_event(selector, f))
+        Ok(self.bus_sync()?.on_custom_event(selector, f))
     }
 
     /// **所有**领域事件的通配入口（[`SharedEvent`] = `Arc<SdkEvent>`）；适合日志、调试或统一路由；生产环境注意性能与过滤。
@@ -317,7 +322,7 @@ impl IMClient {
     where
         F: Fn(SharedEvent) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_any(f))
+        Ok(self.bus_sync()?.on_any(f))
     }
 
     /// 按过滤器注册事件回调。多个相同过滤器的回调都会被执行。
@@ -325,7 +330,7 @@ impl IMClient {
     where
         F: Fn(SharedEvent) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_event_filter(filter, f))
+        Ok(self.bus_sync()?.on_event_filter(filter, f))
     }
 
     /// 按顶层事件域注册事件回调。
@@ -333,7 +338,7 @@ impl IMClient {
     where
         F: Fn(SharedEvent) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_event_kind(kind, f))
+        Ok(self.bus_sync()?.on_event_kind(kind, f))
     }
 
     /// 按精确事件类型注册事件回调。
@@ -341,7 +346,7 @@ impl IMClient {
     where
         F: Fn(SharedEvent) + Send + Sync + 'static,
     {
-        self.with_engine(|e| e.bus().on_event_type(event_type, f))
+        Ok(self.bus_sync()?.on_event_type(event_type, f))
     }
 
     /// 获取过滤后的原始事件接收器。
@@ -349,16 +354,30 @@ impl IMClient {
         &self,
         filter: impl Into<EventFilter>,
     ) -> Result<FilteredEventReceiver> {
-        self.with_engine(|e| e.bus().subscribe_filter(filter))
+        Ok(self.bus_sync()?.subscribe_filter(filter))
     }
 
     /// 获取某个顶层事件域的原始事件接收器。
     pub fn subscribe_event_kind(&self, kind: SdkEventKind) -> Result<FilteredEventReceiver> {
-        self.with_engine(|e| e.bus().subscribe_kind(kind))
+        Ok(self.bus_sync()?.subscribe_kind(kind))
     }
 
     /// 获取某个精确事件类型的原始事件接收器。
     pub fn subscribe_event_type(&self, event_type: SdkEventType) -> Result<FilteredEventReceiver> {
-        self.with_engine(|e| e.bus().subscribe_event_type(event_type))
+        Ok(self.bus_sync()?.subscribe_event_type(event_type))
+    }
+}
+
+use crate::events::SessionEvents;
+
+impl IMClient {
+    /// 获取 SDK 事件总线（用于原始事件订阅或桥接到宿主事件系统）。
+    pub async fn bus(&self) -> Result<SessionEvents> {
+        self.runtime.session_events().await
+    }
+
+    /// 同步获取事件总线：仅用于非 async 上下文；热路径请用 [`Self::bus`].
+    pub fn bus_sync(&self) -> Result<SessionEvents> {
+        self.runtime.session_events_sync()
     }
 }

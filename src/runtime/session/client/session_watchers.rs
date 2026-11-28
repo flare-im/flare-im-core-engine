@@ -11,7 +11,7 @@ use crate::runtime::executor::delay;
 use crate::runtime::link::{ConnectToken, LinkTokenSource};
 use crate::runtime::session::credentials::{AccessTokenIssuer, jwt_exp_secs};
 
-use super::{IMClient, WeakIMClient, spawn_im_background};
+use super::{ClientRuntime, WeakClientRuntime, spawn_im_background};
 
 /// 建连前令牌在这么多秒内到期就先换新（按服务端时钟判断）。
 const CONNECT_TOKEN_REFRESH_LEAD_SECS: u64 = 30;
@@ -20,12 +20,12 @@ const HOST_TOKEN_RENEWAL_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// 会话给链路状态机的令牌来源：只认自己那一代会话，会话结束后什么也不给。
 pub(crate) struct SessionTokens {
-    client: WeakIMClient,
+    client: WeakClientRuntime,
     generation: u64,
 }
 
 impl SessionTokens {
-    pub(crate) fn new(client: &IMClient, generation: u64) -> Self {
+    pub(crate) fn new(client: &ClientRuntime, generation: u64) -> Self {
         Self {
             client: client.downgrade(),
             generation,
@@ -51,7 +51,7 @@ impl LinkTokenSource for SessionTokens {
     }
 }
 
-impl IMClient {
+impl ClientRuntime {
     /// 会话期间按连接状态维护状态快照（同步读路径用）。会话结束（登出、断开、重新登录、客户端销毁）
     /// 时立即收手。
     pub(super) fn spawn_state_snapshot_watcher(&self, generation: u64, bus: EventBus) {

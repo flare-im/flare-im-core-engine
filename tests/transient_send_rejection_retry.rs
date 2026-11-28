@@ -176,7 +176,11 @@ fn development_endpoints(ws_url: &str) -> CoreEndpoints {
 }
 
 /// 内存存储、已连上的客户端；`ack_max_retries` 是一条消息的总尝试次数。
-async fn connected_client(ws_url: &str, data_root: &Path, ack_max_retries: u32) -> IMClient {
+async fn connected_client(
+    ws_url: &str,
+    data_root: &Path,
+    ack_max_retries: u32,
+) -> (IMClient, StoreProvider) {
     let mut config = SdkConfig::with_endpoints(development_endpoints(ws_url));
     config.ack_max_retries = Some(ack_max_retries);
     let client = IMClient::builder()
@@ -196,8 +200,9 @@ async fn connected_client(ws_url: &str, data_root: &Path, ack_max_retries: u32) 
         )
         .await
         .expect("init SDK config");
+    let stores = in_memory_im_provider();
     client
-        .prepare(USER_ID, LoginDbKind::provided(in_memory_im_provider()))
+        .prepare(USER_ID, LoginDbKind::provided(stores.clone()))
         .await
         .expect("prepare test session");
     client
@@ -208,7 +213,7 @@ async fn connected_client(ws_url: &str, data_root: &Path, ack_max_retries: u32) 
         client.state() == SdkState::Ready
     })
     .await;
-    client
+    (client, stores)
 }
 
 async fn wait_until<F, Fut>(what: &str, deadline: Duration, mut check: F)
@@ -301,11 +306,8 @@ async fn send_text(client: &IMClient, text: &str) -> String {
     client_msg_id
 }
 
-async fn local_messages(client: &IMClient) -> Vec<IMMessage> {
-    client
-        .stores_async()
-        .await
-        .expect("stores")
+async fn local_messages(stores: &StoreProvider) -> Vec<IMMessage> {
+    stores
         .messages
         .get_by_conversation(CONVERSATION_ID, 0, 50)
         .await
@@ -324,7 +326,7 @@ async fn transient_rejection_is_resent_with_the_same_id_until_accepted() {
     ));
     let (server, ws_url) = start_server(ingest.clone()).await;
     let root = data_root("resent");
-    let client = connected_client(&ws_url, &root, 3).await;
+    let (client, stores) = connected_client(&ws_url, &root, 3).await;
     let (outcomes, _subscription) = SendOutcomes::record(&client);
 
     let client_msg_id = send_text(&client, "hello after an outage").await;
@@ -349,7 +351,7 @@ async fn transient_rejection_is_resent_with_the_same_id_until_accepted() {
         "two rejections then one acceptance, every attempt with the same client_msg_id"
     );
 
-    let messages = local_messages(&client).await;
+    let messages = local_messages(&stores).await;
     assert_eq!(
         messages.len(),
         1,
@@ -381,7 +383,7 @@ async fn transient_rejections_are_retried_a_bounded_number_of_times() {
     ));
     let (server, ws_url) = start_server(ingest.clone()).await;
     let root = data_root("bounded");
-    let client = connected_client(&ws_url, &root, 2).await;
+    let (client, stores) = connected_client(&ws_url, &root, 2).await;
     let (outcomes, _subscription) = SendOutcomes::record(&client);
 
     let client_msg_id = send_text(&client, "still unavailable").await;
@@ -405,7 +407,7 @@ async fn transient_rejections_are_retried_a_bounded_number_of_times() {
         "no attempt after the budget is spent"
     );
 
-    let messages = local_messages(&client).await;
+    let messages = local_messages(&stores).await;
     assert_eq!(messages.len(), 1, "{messages:?}");
     assert_eq!(messages[0].status, MessageStatus::Failed as i32);
 
@@ -425,7 +427,7 @@ async fn terminal_rejection_fails_at_once_without_resending() {
     ));
     let (server, ws_url) = start_server(ingest.clone()).await;
     let root = data_root("terminal");
-    let client = connected_client(&ws_url, &root, 3).await;
+    let (client, _stores) = connected_client(&ws_url, &root, 3).await;
     let (outcomes, _subscription) = SendOutcomes::record(&client);
 
     let client_msg_id = send_text(&client, "tenant suspended").await;

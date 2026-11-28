@@ -1,4 +1,4 @@
-//! [`IMClient`]：初始化、登录、登出与消息/会话 API（单一入口）。
+//! [`ClientRuntime`]：初始化、登录、登出与消息/会话 API（单一入口）。
 //!
 //! 内部为 [`tokio::sync::RwLock`]：同步读路径使用 `try_read`（禁止 `blocking_read`），避免在 `#[tokio::main]` 或异步任务中 panic。
 
@@ -59,7 +59,7 @@ pub struct NetworkChangeEvent {
     pub fingerprint_hint: Option<String>,
 }
 
-/// 服务端时钟的估计（[`IMClient::server_clock`]）。
+/// 服务端时钟的估计。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ServerClockEstimate {
     /// 服务端时钟减本机时钟（毫秒）；还没有估计时为 0，即本机时钟。
@@ -136,7 +136,7 @@ pub(crate) struct IMClientInner {
 
 /// 唯一 SDK 句柄：[`Self::init`] → [`Self::login`]，或 [`Self::builder`] → [`Self::connect`]。
 #[derive(Clone)]
-pub struct IMClient {
+pub struct ClientRuntime {
     device: Arc<DeviceRuntime>,
 }
 
@@ -162,15 +162,15 @@ impl Drop for DeviceRuntime {
 }
 
 #[derive(Clone)]
-pub(crate) struct WeakIMClient(Weak<DeviceRuntime>);
+pub(crate) struct WeakClientRuntime(Weak<DeviceRuntime>);
 
-impl WeakIMClient {
-    pub(crate) fn upgrade(&self) -> Option<IMClient> {
-        self.0.upgrade().map(|device| IMClient { device })
+impl WeakClientRuntime {
+    pub(crate) fn upgrade(&self) -> Option<ClientRuntime> {
+        self.0.upgrade().map(|device| ClientRuntime { device })
     }
 }
 
-impl IMClient {
+impl ClientRuntime {
     /// 创建一个空的 SDK 客户端句柄。
     ///
     /// 仅创建内存中的客户端壳，不会触发网络连接或磁盘初始化；
@@ -217,8 +217,8 @@ impl IMClient {
         }
     }
 
-    pub(crate) fn downgrade(&self) -> WeakIMClient {
-        WeakIMClient(Arc::downgrade(&self.device))
+    pub(crate) fn downgrade(&self) -> WeakClientRuntime {
+        WeakClientRuntime(Arc::downgrade(&self.device))
     }
 
     fn not_connected() -> CoreSdkError {
@@ -226,7 +226,7 @@ impl IMClient {
     }
 
     fn lock_busy() -> CoreSdkError {
-        CoreSdkError::localized(ErrorCode::InternalError, "IMClient lock busy")
+        CoreSdkError::localized(ErrorCode::InternalError, "ClientRuntime lock busy")
     }
 
     fn resolve_tenant_id(g: &IMClientInner) -> String {
@@ -389,7 +389,7 @@ impl IMClient {
         self.connected_apis_from_inner(&current)
     }
 
-    /// 登录成功后导出 Facade 快照，供 Tauri `SdkState` 缓存（避免每条 IPC 抢 `IMClient` 锁）。
+    /// 登录成功后导出 Facade 快照，供 Tauri `SdkState` 缓存（避免每条 IPC 抢 `ClientRuntime` 锁）。
     pub(crate) async fn read_active_apis(&self) -> Result<ConnectedApis> {
         if let Some(apis) = self.active_connected_apis_snapshot() {
             return Ok(apis.as_ref().clone());
@@ -658,18 +658,37 @@ impl IMClient {
         }
     }
 
-    /// 获取底层存储提供者（Message/Conversation/Cursor/PendingSend）。
-    ///
-    /// 通常用于诊断、调试或高级扩展场景。
-    pub fn stores(&self) -> Result<StoreProvider> {
-        self.with_engine(|e| e.stores().clone())
+    pub(crate) async fn apply_user_profiles(
+        &self,
+        profiles: &[crate::domain::UserProfile],
+    ) -> Result<()> {
+        let generation = self.session_generation_snapshot();
+        self.in_session_generation(generation, async {
+            let (stores, bus) = self.profile_projection_scope().await?;
+            crate::application::commands::people::profile::apply_user_profiles(
+                &stores, &bus, profiles,
+            )
+            .await
+        })
+        .await
     }
 
-    pub async fn stores_async(&self) -> Result<StoreProvider> {
-        self.with_engine_async(|e| e.stores().clone()).await
+    pub(crate) async fn apply_participant_display(
+        &self,
+        snapshots: &[crate::domain::ParticipantDisplaySnapshot],
+    ) -> Result<()> {
+        let generation = self.session_generation_snapshot();
+        self.in_session_generation(generation, async {
+            let (stores, bus) = self.profile_projection_scope().await?;
+            crate::application::commands::people::profile::apply_participant_display(
+                &stores, &bus, snapshots,
+            )
+            .await
+        })
+        .await
     }
 
-    pub(crate) async fn profile_projection_scope(
+    async fn profile_projection_scope(
         &self,
     ) -> Result<(crate::domain::transaction::StorePorts, EventBus)> {
         self.with_engine_async(|engine| (engine.stores().store_ports(), engine.bus().clone()))
@@ -677,7 +696,7 @@ impl IMClient {
     }
 }
 
-impl Default for IMClient {
+impl Default for ClientRuntime {
     fn default() -> Self {
         Self::new()
     }
@@ -689,3 +708,7 @@ mod push_journal_tests;
 #[cfg(test)]
 #[path = "../../../../tests/unit/runtime/session/client/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/runtime/session/client/runtime_observability.rs"]
+mod runtime_observability;

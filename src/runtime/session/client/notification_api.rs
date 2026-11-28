@@ -7,13 +7,13 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
 
-use super::IMClient;
+use super::ClientRuntime;
 use crate::domain::notification::{
     BackgroundRefreshResult, UpdateUserNotificationSettingsRequest, UserNotificationSettings,
 };
 use crate::error::{CoreSdkError, ErrorCode, Result};
 
-impl IMClient {
+impl ClientRuntime {
     /// 宿主当前在看的会话（`None`：没有打开任何会话）。前台在看的会话来消息不提示；打开一个会话时它的
     /// 应用内横幅从头计数。不等锁、不等网络。
     pub(crate) fn update_notification_focus(&self, conversation_id: Option<String>) {

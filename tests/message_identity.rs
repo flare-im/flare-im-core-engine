@@ -58,10 +58,10 @@ async fn public_message_reads_prefer_canonical_ids_and_reject_ambiguous_aliases(
             .await
             .unwrap();
         client
-            .prepare("me", LoginDbKind::provided(store))
+            .prepare("me", LoginDbKind::provided(store.clone()))
             .await
             .unwrap();
-        let stores = client.stores_async().await.unwrap();
+        let stores = store;
         stores
             .messages
             .save_batch(&[

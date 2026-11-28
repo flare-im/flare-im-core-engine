@@ -12,7 +12,7 @@ use crate::domain::{
 use crate::error::{ErrorCode, Result};
 use crate::runtime::session::conversation::ConversationApi;
 
-use super::{IMClient, spawn_im_background};
+use super::{ClientRuntime, spawn_im_background};
 
 const DEFAULT_HISTORY_BACKFILL_LIMIT: i32 = 500;
 const MAX_HISTORY_BACKFILL_LIMIT: i32 = 1000;
@@ -58,7 +58,7 @@ fn normalize_startup_home_sync_request(
     request
 }
 
-impl IMClient {
+impl ClientRuntime {
     /// Bootstrap the first usable home screen from local projections, then let core-owned
     /// background convergence close any sync gaps.
     ///
@@ -500,8 +500,9 @@ impl IMClient {
         conversation_id: &str,
         is_typing: bool,
     ) -> Result<()> {
-        self.message_async()
+        self.read_assembled_apis()
             .await?
+            .message_api
             .typing(conversation_id, is_typing)
             .await
     }

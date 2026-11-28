@@ -1,4 +1,5 @@
 use super::*;
+use crate::IMClient;
 
 /// 焦点与后台展示方在登录前就能报，记在客户端；设置要等登录。
 #[tokio::test]
@@ -6,14 +7,20 @@ async fn focus_and_presenter_work_before_login() {
     let client = IMClient::new();
     client.set_notification_focus(Some(" conv-1 ".to_string()));
     assert_eq!(
-        client.device.notification_host.focus().as_deref(),
+        client.runtime.device.notification_host.focus().as_deref(),
         Some("conv-1")
     );
     client.set_notification_focus(Some("   ".to_string()));
-    assert_eq!(client.device.notification_host.focus(), None);
+    assert_eq!(client.runtime.device.notification_host.focus(), None);
 
     client.set_background_presenter(true).await.unwrap();
-    assert!(client.device.notification_host.background_presenter());
+    assert!(
+        client
+            .runtime
+            .device
+            .notification_host
+            .background_presenter()
+    );
 
     assert!(client.notification_settings().await.is_err());
     assert!(
@@ -35,6 +42,7 @@ async fn the_snapshot_directory_and_background_refresh_work_without_a_session() 
         .unwrap();
     assert_eq!(
         client
+            .runtime
             .device
             .notification_host
             .snapshot_directory()
@@ -51,7 +59,10 @@ async fn the_snapshot_directory_and_background_refresh_work_without_a_session() 
         .set_notification_snapshot_directory(Some("  ".into()))
         .await
         .unwrap();
-    assert_eq!(client.device.notification_host.snapshot_directory(), None);
+    assert_eq!(
+        client.runtime.device.notification_host.snapshot_directory(),
+        None
+    );
 
     let refreshed = client.background_refresh(25_000).await.unwrap();
     assert!(!refreshed.completed);

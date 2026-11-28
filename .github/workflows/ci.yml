@@ -54,7 +54,9 @@ jobs:
             libwebkit2gtk-4.1-dev libayatana-appindicator3-dev
 
 
-      # 格式先查：最快，失败得早，省掉后面的编译时间
+      - name: Engine architecture gates
+        run: cargo test --locked --features storage-sqlite --test architecture_boundary_test
+
       - name: rustfmt
         run: cargo fmt --all -- --check
 

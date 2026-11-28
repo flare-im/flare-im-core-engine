@@ -2,6 +2,9 @@
 #[cfg(test)]
 mod declared_partitions;
 #[cfg(test)]
+#[path = "../../support/observed_store.rs"]
+mod observed_store;
+#[cfg(test)]
 mod storage_contract;
 
 #[cfg(test)]
@@ -116,8 +119,9 @@ mod tests {
             }
             client.logout().await.unwrap();
             drop(client);
-            let reopened = open(root.path(), backend(), user).await;
-            let stores = reopened.stores_async().await.unwrap();
+            let (db, observed) = super::observed_store::ObservedStore::wrap(backend());
+            let reopened = open(root.path(), db, user).await;
+            let stores = observed.opened();
             let pending = stores.pending_sends().unwrap().0.list().await.unwrap();
             assert_eq!(pending.len(), samples.len());
             assert!(stores.conversations.get(cid).await.unwrap().is_some());
