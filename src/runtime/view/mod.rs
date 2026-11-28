@@ -31,11 +31,11 @@ use crate::runtime::executor::delay;
 use crate::runtime::executor::{spawn_background, spawn_background_task};
 use crate::runtime::sync::scheduler::AttentionRegistry;
 
-use crate::application::queries::timeline_window::{
+use crate::application::queries::timeline::timeline_window::{
     CompareRows, MAX_TIMELINE_WINDOW_MESSAGES, TimelineChange, TimelineWindow, append_newer,
     apply_reread_rows, json_changed, merge_live, prepend_older, timeline_change,
 };
-use crate::application::queries::view_refresh::{
+use crate::application::queries::timeline::view_refresh::{
     MessageRef, ViewRefreshPlan, ViewRefreshTarget, conversation_list_view_update, keyed_delta_ops,
     view_refresh_plan,
 };

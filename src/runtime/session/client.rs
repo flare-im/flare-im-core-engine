@@ -517,7 +517,9 @@ impl IMClient {
     /// Install the composition's confirmation driver before publishing any account.
     pub async fn install_confirmation_driver(
         &self,
-        driver: Arc<dyn crate::application::commands::capability_host::ConfirmationDriver>,
+        driver: Arc<
+            dyn crate::application::commands::extension::capability_host::ConfirmationDriver,
+        >,
     ) -> Result<()> {
         let inner = self.device.inner.write().await;
         if inner.current_user_id.is_some()

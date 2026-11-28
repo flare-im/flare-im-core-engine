@@ -62,7 +62,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::oneshot;
 
 use super::{CapabilityApi, CapabilityDispatchResult, PluginCallFuture, PluginFileUploadPage};
-use crate::application::commands::capability_host::{
+use crate::application::commands::extension::capability_host::{
     CapabilityConsentPrompt, CapabilityHostAnswer, CapturedFile, ConfirmationDriver,
     ConfirmationExchange, ConfirmationStep, ConsentDecision, DocumentCapturePrompt, FilePickPrompt,
     LocationFix, LocationPrompt, PaymentConfirmationError, PaymentConfirmationPrompt,

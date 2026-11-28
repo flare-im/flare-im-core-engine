@@ -44,7 +44,7 @@ mod file_upload;
 pub(crate) mod host_profile;
 #[path = "capability_native.rs"]
 pub(crate) mod native;
-pub use crate::application::commands::capability_host::{
+pub use crate::application::commands::extension::capability_host::{
     CapabilityConsentPrompt, CapabilityHostAnswer, CapturedFile, ConfirmationDriver,
     ConfirmationExchange, ConfirmationStep, ConsentDecision, DocumentCapturePrompt, FilePickPrompt,
     LocationFix, LocationPrompt, PaymentConfirmationError, PaymentConfirmationPrompt,

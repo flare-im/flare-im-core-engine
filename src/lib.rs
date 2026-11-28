@@ -54,7 +54,7 @@ pub mod event {
 /// (`client::api`), engine assembly (`builder`) and event subscription (`events`).
 pub mod client {
     pub use crate::api::*;
-    pub use crate::application::queries::profile_center;
+    pub use crate::application::queries::people::profile_center;
     /// Client configuration and account storage inputs.
     pub mod lifecycle {
         pub use crate::api::session::{
@@ -135,7 +135,9 @@ pub mod model {
         pub use crate::domain::timeline::model::*;
     }
 
-    pub use crate::application::queries::timeline_view_state::{TimelineApply, TimelineViewState};
+    pub use crate::application::queries::timeline::timeline_view_state::{
+        TimelineApply, TimelineViewState,
+    };
     pub use crate::domain::conversation::{
         USER_INBOX_PREFIX, is_user_inbox, user_inbox_id, user_inbox_owner,
     };

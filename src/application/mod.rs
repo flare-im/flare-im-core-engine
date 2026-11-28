@@ -7,8 +7,8 @@
 pub mod commands;
 pub mod queries;
 
+pub use commands::ConversationLocalLifecycle;
 pub use commands::notification::NotificationHandlerRegistry;
-pub use commands::{ConversationLocalLifecycle, RecallMessageCommand, SendMessageCommand};
 pub use queries::{
     ConversationDisplayProjectionApplier, ConversationDisplaySnapshot, GetConversationQuery,
     GetConversationsQuery, GetMessagesQuery, ParticipantDisplayProjectionApplier,

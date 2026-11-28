@@ -15,7 +15,7 @@ use flare_im_plugin_protocol::ui::{PluginMessage, UiViewerState};
 use tokio::sync::{RwLock, Semaphore};
 
 use super::CapabilityApi;
-use crate::application::commands::plugin_viewer_schedule::{
+use crate::application::commands::extension::plugin_viewer_schedule::{
     ViewerCard, ViewerDecision, ViewerSchedule, ViewerTrigger,
 };
 use crate::domain::IMMessage;

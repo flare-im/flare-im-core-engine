@@ -1,0 +1,211 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use crate::domain::content::model::message_elem::{
+    AudioInfoElem, Elem, ImageInfoElem, VideoInfoElem,
+};
+use crate::domain::link::port::{Clock, timeout as with_timeout};
+use crate::domain::media::port::MediaProbe;
+use crate::domain::media::port::{
+    MediaMetadata, MediaServicePort, MediaSourceDescriptor, MediaSourceKind, ProcessedMedia,
+    UploadProgressSink,
+};
+use crate::domain::message::model::{IMMessage, MessageLocalState, MessageStatus, SendAck};
+use crate::domain::session::port::CurrentUser;
+use crate::domain::session::port::TaskSpawner;
+use crate::domain::{
+    ConversationIdentityService, ConversationStore, MessageActor, MessageDraftService, MessageStore,
+};
+use crate::domain::{MessageKey, ReliableSendQueuePort, UploadedMedia};
+use crate::domain::{UploadPhase, UploadProgress, UploadProgressCallback};
+use crate::error::{CoreSdkError, ErrorCode, Result};
+use crate::events::port::EventPublisher;
+use crate::events::{EventBus, MessageEvent, SdkEvent};
+use crate::extension::middleware::{MessageMiddlewareContext, MessageOperation, MiddlewareChain};
+use base64::Engine as _;
+use flare_proto::common::ImageFormat;
+
+pub(crate) enum SendMedia {
+    Ready,
+    UploadIfNeeded(Option<UploadProgressCallback>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SendDurability {
+    Durable,
+    Volatile,
+}
+
+#[derive(Debug)]
+pub(crate) struct SendReceipt {
+    pub(crate) key: MessageKey,
+    pub(crate) durability: SendDurability,
+}
+
+impl From<SendReceipt> for SendAck {
+    fn from(receipt: SendReceipt) -> Self {
+        tracing::trace!(durability = ?receipt.durability, "outgoing message accepted locally");
+        Self {
+            client_msg_id: receipt.key.client_msg_id,
+            conversation_id: receipt.key.conversation_id,
+            ack_id: None,
+            result: None,
+        }
+    }
+}
+
+pub struct MessageSendUseCase {
+    clock: &'static dyn Clock,
+    new_client_id: fn() -> String,
+    tasks: &'static dyn TaskSpawner,
+    media_probe: &'static dyn MediaProbe,
+    store: Arc<dyn MessageStore>,
+    conversation_store: Arc<dyn ConversationStore>,
+    chain: Arc<MiddlewareChain>,
+    current_user_id: Arc<dyn CurrentUser>,
+    outbox: Option<(Arc<dyn ReliableSendQueuePort>, SendDurability)>,
+    media_service: Arc<dyn MediaServicePort>,
+    bus: EventBus,
+    draft_service: MessageDraftService,
+}
+
+mod confirmation;
+mod prepare;
+mod upload;
+
+impl MessageSendUseCase {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new(
+        clock: &'static dyn Clock,
+        new_client_id: fn() -> String,
+        tasks: &'static dyn TaskSpawner,
+        media_probe: &'static dyn MediaProbe,
+        store: Arc<dyn MessageStore>,
+        conversation_store: Arc<dyn ConversationStore>,
+        chain: Arc<MiddlewareChain>,
+        current_user_id: Arc<dyn CurrentUser>,
+        outbox: Option<(Arc<dyn ReliableSendQueuePort>, SendDurability)>,
+        media_service: Arc<dyn MediaServicePort>,
+        bus: EventBus,
+    ) -> Self {
+        Self {
+            clock,
+            new_client_id,
+            tasks,
+            media_probe,
+            store,
+            conversation_store,
+            chain,
+            current_user_id,
+            outbox,
+            media_service,
+            bus,
+            draft_service: MessageDraftService::default(),
+        }
+    }
+
+    pub async fn current_user_id(&self) -> Result<String> {
+        let uid = self.current_user_id.current_user_id().await;
+        if uid.is_empty() {
+            return Err(CoreSdkError::localized(ErrorCode::NotConnected, "未连接"));
+        }
+        Ok(uid)
+    }
+
+    async fn actor(&self) -> Result<MessageActor> {
+        MessageActor::require(self.current_user_id().await?)
+    }
+
+    pub(crate) async fn submit(&self, message: IMMessage, media: SendMedia) -> Result<SendReceipt> {
+        let (queue, durability) = self.outbox.as_ref().ok_or_else(|| {
+            CoreSdkError::localized(ErrorCode::ConfigurationError, "missing account outbox")
+        })?;
+        let mut message = self.prepare_outbound_identity(message).await?;
+        if message.local_state.is_local && message.server_id == message.client_msg_id {
+            message.server_id.clear();
+        }
+        if let SendMedia::UploadIfNeeded(on_progress) = media {
+            message.status = MessageStatus::Created as i32;
+            if requires_media_upload(message.content.as_ref()) {
+                return self
+                    .upload_and_enqueue(message, on_progress, queue.as_ref(), *durability)
+                    .await;
+            }
+        }
+        self.enqueue(message, queue.as_ref(), *durability).await
+    }
+
+    async fn enqueue(
+        &self,
+        mut message: IMMessage,
+        queue: &dyn ReliableSendQueuePort,
+        durability: SendDurability,
+    ) -> Result<SendReceipt> {
+        message.materialize_encoded_content_from_elem();
+        self.draft_service.validate_outbound_message(&message)?;
+        let ctx = MessageMiddlewareContext::new(MessageOperation::ReliableQueueEnqueue);
+        let key = message.message_key().ok_or_else(|| {
+            CoreSdkError::localized(
+                ErrorCode::InvalidParameter,
+                "incomplete outgoing message key",
+            )
+        })?;
+        if let Err(error) = self.chain.before_send(self.clock, &mut message, &ctx).await {
+            self.chain
+                .notify_send_error(self.clock, &message, &error, &ctx)
+                .await;
+            return Err(error);
+        }
+        if message.conversation_id != key.conversation_id
+            || message.sender_id != key.sender_id
+            || message.client_msg_id != key.client_msg_id
+        {
+            let error = CoreSdkError::localized(
+                ErrorCode::InvalidParameter,
+                "message interceptor changed outgoing message identity",
+            );
+            self.chain
+                .notify_send_error(self.clock, &message, &error, &ctx)
+                .await;
+            return Err(error);
+        }
+        message.materialize_encoded_content_from_elem();
+        if self.chain.has_message_interceptors() {
+            if let Err(error) = queue.enqueue(message.clone()).await {
+                self.chain
+                    .notify_send_error(self.clock, &message, &error, &ctx)
+                    .await;
+                return Err(error);
+            }
+            self.chain
+                .after_send(self.clock, &message, None, &ctx)
+                .await;
+        } else {
+            queue.enqueue(message).await?;
+        }
+        Ok(SendReceipt { key, durability })
+    }
+}
+
+mod local_projection;
+use local_projection::{
+    image_group_progress, persist_local_message_update, progress_worth_persisting,
+    update_local_conversation_projection, upload_progress_percent,
+};
+mod local_media;
+use local_media::{
+    attach_audio_preview, attach_image_preview, attach_local_media_preview, attach_video_preview,
+    extract_media_source, file_url_to_path_string, fill_local_duration, fill_local_facts,
+    local_container_duration_ms, local_preview_locator, mime_type_for_name,
+};
+mod media_upload;
+use media_upload::{
+    decode_data_media_source, default_file_name_for_mime, hex_value, image_info_media_source,
+    percent_decode, processed_media_from_source, requires_media_upload, same_media_source,
+    upload_source, uploaded_media_display_url, uploaded_media_to_audio_descriptor,
+    uploaded_media_to_image_descriptor, uploaded_media_to_video_descriptor,
+};
+
+#[cfg(test)]
+#[path = "../../../../../tests/unit/application/commands/message/send/tests.rs"]
+mod tests;

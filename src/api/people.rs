@@ -1,7 +1,9 @@
 //! Local profile and participant projections.
 
 use super::IMClient;
-use crate::application::commands::profile::{apply_participant_display, apply_user_profiles};
+use crate::application::commands::people::profile::{
+    apply_participant_display, apply_user_profiles,
+};
 use crate::domain::{ParticipantDisplaySnapshot, UserProfile};
 use crate::error::Result;
 

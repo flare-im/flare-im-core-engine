@@ -15,7 +15,7 @@ use tracing::warn;
 use self::applied_events::AppliedEventSeqs;
 use self::delivery::{DeliveryConfirmation, arrived_message};
 use self::typing_presence::TypingPresence;
-use crate::application::commands::inbound::{ApplyInbound, InboundBatch};
+use crate::application::commands::message::inbound::{ApplyInbound, InboundBatch};
 use crate::application::commands::notification::{
     AlertLedger, NotificationInboundPipeline, USER_SETTINGS_CHANGED_TYPE,
 };

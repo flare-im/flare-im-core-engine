@@ -11,7 +11,7 @@ use serde_json::{Map, json};
 
 use super::page_tests::Fixture;
 use super::*;
-use crate::application::commands::capability_host::{
+use crate::application::commands::extension::capability_host::{
     CapabilityConsentPrompt, CapabilityHostAnswer, CapturedFile, ConsentDecision,
     DocumentCapturePrompt, FilePickPrompt, LocationFix, LocationPrompt, PaymentConfirmationError,
     PaymentConfirmationPrompt, PaymentSettled, PluginCapabilityHost,

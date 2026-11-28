@@ -26,7 +26,7 @@ use crate::application::commands::notification::{
 };
 use crate::application::commands::{EventDeduper, MessageDeduper};
 use crate::application::queries::TimelineReader;
-pub(super) use crate::application::queries::timeline_view_state::{
+pub(super) use crate::application::queries::timeline::timeline_view_state::{
     TimelineApply, TimelineViewState,
 };
 use crate::application::queries::{ConversationViewAssembler, MessageViewAssembler};

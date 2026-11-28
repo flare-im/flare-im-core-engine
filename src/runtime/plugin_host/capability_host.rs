@@ -13,7 +13,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use tokio::sync::oneshot;
 
-use crate::application::commands::capability_host::*;
+use crate::application::commands::extension::capability_host::*;
 use crate::events::{EventBus, PluginEvent, PublishOutcome, SdkEvent};
 
 /// How long the engine waits for the host's part: it is the viewer's time

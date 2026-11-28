@@ -254,7 +254,7 @@ impl crate::application::commands::RemoteMessageLookup for SyncRequestUseCase {
         &'a self,
         conversation_id: &'a str,
         seq: u64,
-    ) -> crate::application::commands::plugin_state_refetch::BoxFuture<
+    ) -> crate::application::commands::extension::plugin_state_refetch::BoxFuture<
         'a,
         Result<Option<crate::domain::IMMessage>>,
     > {
