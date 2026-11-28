@@ -190,5 +190,5 @@ pub fn cleared_history_range(floor: u64) -> Option<SeqRange> {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/timeline/coverage/tests.rs"]
+#[path = "../../../tests/unit/domain/timeline/policy/tests.rs"]
 mod tests;

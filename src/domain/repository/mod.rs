@@ -15,7 +15,6 @@ pub use plugin_bundle_storage_repository::{
     valid_bundle_storage_key,
 };
 mod sync_cursor_repository;
-mod timeline_coverage_repository;
 mod upload_manifest_repository;
 mod user_file_download_repository;
 mod user_repository;
@@ -24,6 +23,7 @@ pub use crate::domain::conversation::port::participants::ConversationParticipant
 pub use crate::domain::conversation::port::store::{
     ConversationReader, ConversationStore, ConversationWriter, MemberKey,
 };
+pub use crate::domain::timeline::port::TimelineCoverageStore;
 pub use media_cache_admin::MediaCacheAdmin;
 pub use media_cache_repository::MediaCacheStore;
 pub use message_repository::{
@@ -37,7 +37,6 @@ pub use message_repository::{
 };
 pub use pending_send_repository::{OutgoingSendStore, PendingSendReader, PendingSendWriter};
 pub use sync_cursor_repository::{SyncCursorReader, SyncCursorStore, SyncCursorWriter};
-pub use timeline_coverage_repository::TimelineCoverageStore;
 pub use upload_manifest_repository::UploadManifestStore;
 pub use user_file_download_repository::UserFileDownloadStore;
 pub use user_repository::{UserReader, UserWriter};
