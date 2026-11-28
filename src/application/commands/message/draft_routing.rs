@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::domain::content::message_builder::forward_sender_name;
+use crate::domain::content::policy::message_builder::forward_sender_name;
 use crate::domain::conversation::model::id as conversation_id;
 use crate::domain::message::model::IMMessage;
 use crate::domain::{ConversationIdentityService, ConversationStore, UserReader};

@@ -94,8 +94,10 @@ impl PreviewStoragePayload {
                 .a
                 .get("inner")
                 .and_then(|inner| {
-                    crate::domain::util::json::from_value::<PreviewStoragePayload>(inner.clone())
-                        .ok()
+                    crate::domain::content::policy::json::from_value::<PreviewStoragePayload>(
+                        inner.clone(),
+                    )
+                    .ok()
                 })
                 .map(|inner| inner.verbatim_text())
                 .filter(|text| !text.is_empty()),
@@ -117,7 +119,7 @@ pub fn decode_or_user_text(s: &str) -> PreviewStoragePayload {
             a: Map::new(),
         };
     }
-    if let Ok(p) = crate::domain::util::json::from_str::<PreviewStoragePayload>(t) {
+    if let Ok(p) = crate::domain::content::policy::json::from_str::<PreviewStoragePayload>(t) {
         return p;
     }
     let mut a = Map::new();
@@ -146,7 +148,7 @@ pub fn is_redundant_content_text_extra(s: &str) -> bool {
     if t == "[未知]" {
         return true;
     }
-    if let Ok(p) = crate::domain::util::json::from_str::<PreviewStoragePayload>(t)
+    if let Ok(p) = crate::domain::content::policy::json::from_str::<PreviewStoragePayload>(t)
         && p.k == keys::UNKNOWN
     {
         return true;
@@ -244,5 +246,5 @@ pub fn localizable_notification_preview(
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/content/preview_storage/tests.rs"]
+#[path = "../../../../tests/unit/domain/content/policy/preview_storage/tests.rs"]
 mod tests;

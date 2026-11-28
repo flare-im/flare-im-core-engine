@@ -130,7 +130,7 @@ fn plugin_cards_forward_only_when_their_contribution_allows_it() {
     });
     let mut card = message("other", 21, 3);
     card.content = Some(crate::domain::Elem::Custom(
-        crate::domain::content::message_elem::CustomElem {
+        crate::domain::content::model::message_elem::CustomElem {
             r#type: "flare.plugin.message.v1".into(),
             payload: serde_json::to_vec(&envelope).unwrap(),
             description: String::new(),
@@ -177,7 +177,7 @@ fn message_forwardable_is_the_rule_behind_can_forward() {
     ));
     let mut card = message("other", 21, 3);
     card.content = Some(crate::domain::Elem::Custom(
-        crate::domain::content::message_elem::CustomElem {
+        crate::domain::content::model::message_elem::CustomElem {
             r#type: "flare.plugin.message.v1".into(),
             payload: serde_json::to_vec(&serde_json::json!({
                 "pluginId": "plugin.example", "contributionId": "plugin.example.card",
@@ -401,7 +401,7 @@ fn action_availability_vectors() -> serde_json::Value {
         m.is_read = label.contains("已读");
         m.content = if has_text {
             Some(crate::domain::Elem::Text(
-                crate::domain::content::message_elem::TextElem {
+                crate::domain::content::model::message_elem::TextElem {
                     text: "正文".to_string(),
                     mentions: Vec::new(),
                 },

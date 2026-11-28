@@ -107,24 +107,32 @@ fn upload_request_and_intermediate_response_are_strict_typed_envelopes() {
     let good = json!({"page":{"pluginId":"example.plugin","page":"example.plugin.form"},
             "inputId":"attachment","platform":"web","fileName":"receipt.png","contentType":"image/png",
             "bytes":[0,128,255],"commandId":"upload-1"});
-    assert!(crate::domain::util::json::from_value::<PluginFileUploadRequest>(good.clone()).is_ok());
+    assert!(
+        crate::domain::content::policy::json::from_value::<PluginFileUploadRequest>(good.clone())
+            .is_ok()
+    );
     for bytes in [json!([-1]), json!([256]), json!([1.5]), json!("base64")] {
         let mut bad = good.clone();
         bad["bytes"] = bytes;
-        assert!(crate::domain::util::json::from_value::<PluginFileUploadRequest>(bad).is_err());
+        assert!(
+            crate::domain::content::policy::json::from_value::<PluginFileUploadRequest>(bad)
+                .is_err()
+        );
     }
     let mut bad = good;
     bad["uploadUrl"] = json!("/private/attacker?grant=x");
-    assert!(crate::domain::util::json::from_value::<PluginFileUploadRequest>(bad).is_err());
     assert!(
-        crate::domain::util::json::from_value::<PreparedFile>(
+        crate::domain::content::policy::json::from_value::<PluginFileUploadRequest>(bad).is_err()
+    );
+    assert!(
+        crate::domain::content::policy::json::from_value::<PreparedFile>(
             json!({"fileId":"file-1","ready":true,
             "contentType":"image/png","sizeBytes":3,"sha256":"x"})
         )
         .is_ok()
     );
     assert!(
-        crate::domain::util::json::from_value::<PreparedFile>(
+        crate::domain::content::policy::json::from_value::<PreparedFile>(
             json!({"fileId":"file-1","ready":"true",
             "contentType":"image/png","sizeBytes":3,"sha256":"x"})
         )

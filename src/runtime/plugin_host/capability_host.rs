@@ -188,7 +188,7 @@ pub(crate) fn read_answer<T: DeserializeOwned>(
     match result
         .get(key)
         .cloned()
-        .map(crate::domain::util::json::from_value::<T>)
+        .map(crate::domain::content::policy::json::from_value::<T>)
     {
         Some(Ok(value)) => CapabilityHostAnswer::Done(value),
         _ => CapabilityHostAnswer::Unavailable,

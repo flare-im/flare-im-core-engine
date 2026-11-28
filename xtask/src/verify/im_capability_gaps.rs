@@ -263,7 +263,7 @@ pub(crate) fn verify_media_processing_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/domain/content/message_elem.rs"),
+        &sdk_root.join("src/domain/content/model/message_elem/mod.rs"),
         "SDK image info blurhash mapping",
         &[
             "pub blurhash: String",

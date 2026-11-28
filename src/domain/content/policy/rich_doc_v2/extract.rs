@@ -2,15 +2,9 @@
 
 use serde_json::{Map, Value, json};
 
-use super::RichDocV2Error;
+use crate::domain::content::policy::rich_doc_v2::RichDocV2Error;
 
-/// 与 `RichTextContent` 写入字段对齐的派生结果。
-#[derive(Debug, Clone)]
-pub struct RichDocDerived {
-    pub plain_text: String,
-    pub search_text: String,
-    pub render_hints: Value,
-}
+pub use crate::domain::content::model::rich_doc_v2::RichDocDerived;
 
 /// 从已解析 JSON 派生（调用方应先 `validate_doc_json`）。
 pub fn derive_from_value(root: &Value) -> Result<RichDocDerived, RichDocV2Error> {
@@ -213,5 +207,5 @@ pub fn normalize_for_search(plain: &str) -> String {
 }
 
 #[cfg(test)]
-#[path = "../../../../tests/unit/domain/content/rich_doc_v2/extract/tests.rs"]
+#[path = "../../../../../tests/unit/domain/content/policy/rich_doc_v2/extract/tests.rs"]
 mod tests;

@@ -64,7 +64,7 @@ fn card(server_id: &str, seq: u64) -> IMMessage {
     card.conversation_id = "group-1".into();
     card.conversation_seq = seq;
     card.content = Some(crate::domain::Elem::Custom(
-        crate::domain::content::message_elem::CustomElem {
+        crate::domain::content::model::message_elem::CustomElem {
             r#type: "flare.plugin.message.v1".into(),
             payload: serde_json::to_vec(&serde_json::json!({
                 "pluginId": "example.poll", "contributionId": "example.poll.card",

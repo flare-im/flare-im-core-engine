@@ -716,7 +716,7 @@ where
         extra_headers,
     )
     .await?;
-    crate::domain::util::json::from_slice(&bytes)
+    crate::domain::content::policy::json::from_slice(&bytes)
         .map_err(|e| CoreSdkError::system(format!("parse http json failed: {e}")))
 }
 

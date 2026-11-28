@@ -265,7 +265,7 @@ fn card(server_id: &str) -> crate::domain::IMMessage {
     card.client_msg_id = format!("client-{server_id}");
     card.conversation_id = "group-1".into();
     card.content = Some(crate::domain::Elem::Custom(
-        crate::domain::content::message_elem::CustomElem {
+        crate::domain::content::model::message_elem::CustomElem {
             r#type: "flare.plugin.message.v1".into(),
             payload: serde_json::to_vec(&poll()).unwrap(),
             description: String::new(),

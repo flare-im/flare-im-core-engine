@@ -136,7 +136,7 @@ impl PageRequest {
 pub(crate) fn parse_page(request: Value) -> Result<PageRequest> {
     bounded(&request)?;
     let mut parsed: PageRequest =
-        crate::domain::util::json::from_value(request).map_err(|_| invalid())?;
+        crate::domain::content::policy::json::from_value(request).map_err(|_| invalid())?;
     if let Some(previous) = &parsed.previous {
         let previous_conversation = match previous.get("conversationId") {
             None | Some(Value::Null) => None,
@@ -377,7 +377,7 @@ pub(crate) fn is_page_action(request: &Value) -> bool {
 pub(crate) fn parse_page_action(request: Value) -> Result<PageActionRequest> {
     bounded(&request)?;
     let parsed: PageActionRequest =
-        crate::domain::util::json::from_value(request).map_err(|_| invalid())?;
+        crate::domain::content::policy::json::from_value(request).map_err(|_| invalid())?;
     if !valid_id(&parsed.page.plugin_id)
         || !valid_id(&parsed.page.page)
         || parsed.locale.len() > 32

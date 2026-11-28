@@ -160,7 +160,7 @@ fn valid_message_id(id: &Option<String>) -> bool {
 pub(crate) fn parse_present(request: Value) -> Result<PresentRequest> {
     bounded(&request)?;
     let parsed: PresentRequest =
-        crate::domain::util::json::from_value(request).map_err(|_| invalid())?;
+        crate::domain::content::policy::json::from_value(request).map_err(|_| invalid())?;
     parsed.message.validate().map_err(|_| invalid())?;
     if !valid_message_id(&parsed.message_id) || !valid_locale(&parsed.locale) {
         return Err(invalid());
@@ -170,7 +170,7 @@ pub(crate) fn parse_present(request: Value) -> Result<PresentRequest> {
 pub(crate) fn parse_detail(request: Value) -> Result<DetailRequest> {
     bounded(&request)?;
     let parsed: DetailRequest =
-        crate::domain::util::json::from_value(request).map_err(|_| invalid())?;
+        crate::domain::content::policy::json::from_value(request).map_err(|_| invalid())?;
     parsed.message.validate().map_err(|_| invalid())?;
     if !valid_message_id(&parsed.message_id)
         || !valid_locale(&parsed.locale)
@@ -190,7 +190,7 @@ pub(crate) fn parse_detail(request: Value) -> Result<DetailRequest> {
 pub(crate) fn parse_invoke(request: Value) -> Result<InvokeRequest> {
     bounded(&request)?;
     let parsed: InvokeRequest =
-        crate::domain::util::json::from_value(request).map_err(|_| invalid())?;
+        crate::domain::content::policy::json::from_value(request).map_err(|_| invalid())?;
     parsed.message.validate().map_err(|_| invalid())?;
     if parsed
         .conversation_id
@@ -244,7 +244,7 @@ pub(crate) struct ComposerActionsRequest {
 pub(crate) fn parse_composer_actions(request: Value) -> Result<ComposerActionsRequest> {
     bounded(&request)?;
     let parsed: ComposerActionsRequest =
-        crate::domain::util::json::from_value(request).map_err(|_| invalid())?;
+        crate::domain::content::policy::json::from_value(request).map_err(|_| invalid())?;
     if !valid_locale(&parsed.locale) {
         return Err(invalid());
     }
@@ -539,14 +539,16 @@ pub(crate) fn parse_catalog(data: &Value, vocabulary: &UiVocabulary) -> Option<U
             .map(|items| {
                 items
                     .iter()
-                    .filter_map(|item| crate::domain::util::json::from_value(item.clone()).ok())
+                    .filter_map(|item| {
+                        crate::domain::content::policy::json::from_value(item.clone()).ok()
+                    })
                     .collect()
             })
             .unwrap_or_default(),
         // Unreadable: no provider, so no payment is confirmed.
         payment_provider: object
             .get("paymentProvider")
-            .and_then(|value| crate::domain::util::json::from_value(value.clone()).ok()),
+            .and_then(|value| crate::domain::content::policy::json::from_value(value.clone()).ok()),
     };
     for raw in object.get("plugins")?.as_array()? {
         // The plugin is read without its contributions, which are read one by one.
@@ -556,7 +558,7 @@ pub(crate) fn parse_catalog(data: &Value, vocabulary: &UiVocabulary) -> Option<U
             .and_then(Value::as_array_mut)
             .map(std::mem::take)
             .unwrap_or_default();
-        match crate::domain::util::json::from_value::<ClientPlugin>(shell) {
+        match crate::domain::content::policy::json::from_value::<ClientPlugin>(shell) {
             Ok(mut plugin) => {
                 let (mut upgrades, mut dropped) = (0usize, 0usize);
                 for contribution in &contributions {
@@ -636,7 +638,7 @@ pub(crate) fn resolve(
 ) -> Result<Value> {
     bounded(&request)?;
     let request: ResolveRequest =
-        crate::domain::util::json::from_value(request).map_err(|_| invalid())?;
+        crate::domain::content::policy::json::from_value(request).map_err(|_| invalid())?;
     let catalog = host_catalog(&request.catalog, vocabulary, clock)?;
     serde_json::to_value(catalog.resolve_with_context(
         &request.message,
@@ -663,7 +665,7 @@ pub(crate) fn action(
 ) -> Result<Value> {
     bounded(&request)?;
     let request: ActionRequest =
-        crate::domain::util::json::from_value(request).map_err(|_| invalid())?;
+        crate::domain::content::policy::json::from_value(request).map_err(|_| invalid())?;
     let catalog = host_catalog(&request.catalog, vocabulary, clock)?;
     let target = catalog
         .action(

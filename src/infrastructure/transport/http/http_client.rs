@@ -1095,7 +1095,7 @@ impl HttpClient {
         core_epoch: Option<u64>,
     ) -> Result<T> {
         self.ensure_request_scope(core_epoch).await?;
-        crate::domain::util::json::from_slice(bytes)
+        crate::domain::content::policy::json::from_slice(bytes)
             .map_err(|error| CoreSdkError::system(format!("parse http json failed: {error}")))
     }
 

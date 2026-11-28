@@ -263,7 +263,7 @@ impl CapabilityApi {
         bundle_session: Option<&str>,
     ) -> Result<Value> {
         let request: CapabilityInvokeRequest =
-            crate::domain::util::json::from_value(request).map_err(|_| invalid())?;
+            crate::domain::content::policy::json::from_value(request).map_err(|_| invalid())?;
         if !valid_id(&request.plugin_id)
             || request.locale.len() > 64
             || request.into.as_deref().is_some_and(|id| !valid_id(id))
@@ -938,7 +938,7 @@ impl IMClient {
     /// longer waiting (answered, timed out, or its session ended).
     pub async fn complete_plugin_capability_request(&self, request: Value) -> Result<()> {
         let completion: CapabilityCompletion =
-            crate::domain::util::json::from_value(request).map_err(|_| invalid())?;
+            crate::domain::content::policy::json::from_value(request).map_err(|_| invalid())?;
         let slot = self.plugin_host_slot().await;
         if slot
             .capability_host

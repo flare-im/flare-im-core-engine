@@ -69,7 +69,7 @@ use async_trait::async_trait;
 
 use super::*;
 use crate::domain::IMMessage;
-use crate::domain::content::message_elem::{Elem, NotificationElem};
+use crate::domain::content::model::message_elem::{Elem, NotificationElem};
 
 struct CountingHandler {
     expected_type: &'static str,

@@ -2,7 +2,7 @@ use super::*;
 use serde_json::json;
 
 fn card(message_id: &str, refresh_on: serde_json::Value, interval: u32) -> ViewerCard {
-    let contribution: UiContribution = crate::domain::util::json::from_value(json!({
+    let contribution: UiContribution = crate::domain::content::policy::json::from_value(json!({
         "kind": "message-content", "id": "example.poll.card", "schemaVersion": 1,
         "requiredPermissions": [], "entityPath": "/pollId", "schema": {"title": "t"},
         "viewerState": {"operation": "example.poll.view", "input": {"pollId": "/pollId"},
@@ -18,7 +18,7 @@ fn card(message_id: &str, refresh_on: serde_json::Value, interval: u32) -> Viewe
     ViewerCard {
         message_id: message_id.into(),
         conversation_id: "group-1".into(),
-        message: crate::domain::util::json::from_value(json!({
+        message: crate::domain::content::policy::json::from_value(json!({
             "pluginId": "example.poll", "contributionId": "example.poll.card",
             "schemaVersion": 1, "summary": "s", "payload": {"pollId": "p-1"}
         }))

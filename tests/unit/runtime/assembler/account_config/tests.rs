@@ -50,7 +50,7 @@ fn direct_init_keeps_full_runtime_configuration() {
 /// 没给保留构建期的，两边都没有就保持为空——绝不回退成假版本号。
 #[test]
 fn app_overlay_merges_onto_configured_config() {
-    let overlay: SdkConfigOverlay = crate::domain::util::json::from_value(serde_json::json!({
+    let overlay: SdkConfigOverlay = crate::domain::content::policy::json::from_value(serde_json::json!({
             "app": { "version": "3.2.1", "build": 30201, "distribution": "appstore", "channel": "stable" }
         }))
         .expect("camelCase app object");

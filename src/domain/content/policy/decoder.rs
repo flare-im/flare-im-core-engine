@@ -1,7 +1,7 @@
 //! 消息内容解码与预览 — 直接使用 message_content.proto 的 Content，仅做薄包装与预览
 
-use crate::domain::content::message_elem::{decoded_content_to_elem, elem_plain_summary};
-use crate::domain::content::preview_storage;
+use crate::domain::content::model::message_elem::{decoded_content_to_elem, elem_plain_summary};
+use crate::domain::content::policy::preview_storage;
 use crate::domain::message::model::Message;
 use crate::error::Result;
 use flare_proto::MessageContentExt;
@@ -17,7 +17,7 @@ pub enum DecodedContent {
 }
 
 impl DecodedContent {
-    /// 列表/搜索用短文案：与 [`crate::domain::content::message_elem::elem_plain_summary`] 一致（JSON 载荷，稳定 `k` + `a`）。
+    /// 列表/搜索用短文案：与 [`crate::domain::content::model::message_elem::elem_plain_summary`] 一致（JSON 载荷，稳定 `k` + `a`）。
     pub fn text_preview(&self) -> String {
         match self {
             DecodedContent::Content(_) => decoded_content_to_elem(self)
@@ -117,11 +117,12 @@ fn sanitize_inbound_content(
     let Content::RichText(ref rich) = content else {
         return content;
     };
-    if rich.content_schema != crate::domain::content::rich_doc_v2::pipeline::CONTENT_SCHEMA_RICH_DOC
+    if rich.content_schema
+        != crate::domain::content::policy::rich_doc_v2::pipeline::CONTENT_SCHEMA_RICH_DOC
     {
         return content;
     }
-    match crate::domain::content::rich_doc_v2::validate_doc_json(&rich.doc_json) {
+    match crate::domain::content::policy::rich_doc_v2::validate_doc_json(&rich.doc_json) {
         Ok(()) => content,
         Err(error) => {
             tracing::warn!(
@@ -138,5 +139,5 @@ fn sanitize_inbound_content(
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/content/decoder/inbound_hardening_tests.rs"]
+#[path = "../../../../tests/unit/domain/content/policy/decoder/inbound_hardening_tests.rs"]
 mod inbound_hardening_tests;

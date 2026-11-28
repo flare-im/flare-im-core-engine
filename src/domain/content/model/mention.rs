@@ -176,5 +176,5 @@ pub fn mentions_from_content(content: &flare_proto::common::MessageContent) -> P
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/content/mention/tests.rs"]
+#[path = "../../../../tests/unit/domain/content/model/mention/tests.rs"]
 mod tests;

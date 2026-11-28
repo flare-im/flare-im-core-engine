@@ -2,9 +2,9 @@
 
 use serde_json::Value;
 
-use crate::domain::content::url_safety::is_safe_link_href;
+use crate::domain::content::policy::url_safety::is_safe_link_href;
 
-use super::RichDocV2Error;
+use crate::domain::content::policy::rich_doc_v2::RichDocV2Error;
 
 const BLOCK: &[&str] = &[
     "paragraph",
@@ -316,5 +316,5 @@ fn validate_mark(v: &Value) -> Result<(), RichDocV2Error> {
 }
 
 #[cfg(test)]
-#[path = "../../../../tests/unit/domain/content/rich_doc_v2/validate/tests.rs"]
+#[path = "../../../../../tests/unit/domain/content/policy/rich_doc_v2/validate/tests.rs"]
 mod tests;

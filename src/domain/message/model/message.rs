@@ -24,12 +24,12 @@ use schemars::JsonSchema;
 use serde::ser::{SerializeStruct, Serializer};
 use serde::{Deserialize, Serialize};
 
-use crate::domain::content::decoder::decode_content_bytes;
-use crate::domain::content::message_elem::{
+use crate::domain::content::model::message_elem::{
     Elem, PLUGIN_MESSAGE_CARD_TYPE, decoded_content_to_elem, elem_plain_summary,
     elem_preview_storage_payload, elem_to_message_content,
 };
-use crate::domain::content::preview_storage::is_redundant_content_text_extra;
+use crate::domain::content::policy::decoder::decode_content_bytes;
+use crate::domain::content::policy::preview_storage::is_redundant_content_text_extra;
 use crate::domain::display_name::DisplayName;
 use prost::Message as ProstMessage;
 
@@ -378,12 +378,12 @@ impl Serialize for IMMessage {
 impl IMMessage {
     /// Reads a message from JSON text.
     pub fn from_json_str(json: &str) -> serde_json::Result<Self> {
-        crate::domain::util::json::from_str(json)
+        crate::domain::content::policy::json::from_str(json)
     }
 
     /// Reads a message from a JSON value.
     pub fn from_json_value(value: serde_json::Value) -> serde_json::Result<Self> {
-        crate::domain::util::json::from_value(value)
+        crate::domain::content::policy::json::from_value(value)
     }
 }
 
@@ -672,7 +672,7 @@ impl IMMessage {
             Some(_) => return None,
             None => Self::wire_plugin_card_payload(&self.encoded_content)?,
         };
-        crate::domain::content::message_elem::plugin_card_envelope(&payload)
+        crate::domain::content::model::message_elem::plugin_card_envelope(&payload)
     }
 
     /// 顶层是不是插件卡（APP_CARD `flare.plugin.message.v1`），不论信封是否合法。有编码缓存时以缓存
@@ -905,7 +905,7 @@ impl IMMessage {
         Self::compare_for_timeline_asc(right, left)
     }
 
-    /// 供 `messages.text` 与 `conversations.last_message_preview`：JSON 字符串形态的 [`crate::domain::content::preview_storage::PreviewStoragePayload`]（稳定 `k` + 参数 `a`），供应用端 i18n；与 [`elem_plain_summary`] / [`elem_preview_storage_payload`](crate::domain::content::message_elem::elem_preview_storage_payload) 一致。
+    /// 供 `messages.text` 与 `conversations.last_message_preview`：JSON 字符串形态的 [`crate::domain::content::policy::preview_storage::PreviewStoragePayload`]（稳定 `k` + 参数 `a`），供应用端 i18n；与 [`elem_plain_summary`] / [`elem_preview_storage_payload`](crate::domain::content::model::message_elem::elem_preview_storage_payload) 一致。
     pub fn text_for_storage(&self) -> Option<String> {
         self.content.as_ref().and_then(|e| {
             let p = elem_preview_storage_payload(e);

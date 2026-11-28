@@ -32,7 +32,7 @@ struct Submit {
     expected_tenant_id: Option<String>,
 }
 fn parse<T: serde::de::DeserializeOwned>(v: Value) -> Result<T> {
-    crate::domain::util::json::from_value(v).map_err(|_| {
+    crate::domain::content::policy::json::from_value(v).map_err(|_| {
         CoreSdkError::localized(
             ErrorCode::InvalidParameter,
             "sdk.plugin_command.invalid_request",
@@ -192,12 +192,14 @@ impl CapabilityApi {
                     ));
                 }
                 let observation: CommandObservation =
-                    crate::domain::util::json::from_value(response.data).map_err(|_| {
-                        CoreSdkError::localized(
-                            ErrorCode::ServiceUnavailable,
-                            "sdk.plugin_command.invalid_observation",
-                        )
-                    })?;
+                    crate::domain::content::policy::json::from_value(response.data).map_err(
+                        |_| {
+                            CoreSdkError::localized(
+                                ErrorCode::ServiceUnavailable,
+                                "sdk.plugin_command.invalid_observation",
+                            )
+                        },
+                    )?;
                 let digest = configuration_digest(&command.payload)
                     .map_err(|_| CoreSdkError::system("plugin command digest"))?;
                 if observation.command_id != command.command_id

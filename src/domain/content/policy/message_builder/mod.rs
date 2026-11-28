@@ -10,11 +10,13 @@ use flare_proto::common::{MessageSource, OfflinePushInfo};
 mod requests;
 mod service;
 
-pub use requests::{
+pub use crate::domain::content::policy::message_builder::requests::{
     BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildMiniProgramRequest,
     BuildRichDocRequest, BuildScheduleRequest, BuildStickerRequest, validate_coordinate,
 };
-pub use service::{MessageBuilderServiceFor, forward_sender_name};
+pub use crate::domain::content::policy::message_builder::service::{
+    MessageBuilderServiceFor, forward_sender_name,
+};
 
 /// 消息构建器
 #[derive(Clone, Debug)]
@@ -111,7 +113,7 @@ impl<C: MessageIdentity> MessageBuilderFor<C> {
         sender_id: impl Into<String>,
         text: impl AsRef<str>,
     ) -> Result<Message> {
-        let content = super::ContentBuilder::text(text.as_ref()).build();
+        let content = crate::domain::content::ContentBuilder::text(text.as_ref()).build();
         Self::new(conversation_id, sender_id)
             .content(content)
             .build()

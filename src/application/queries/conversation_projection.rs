@@ -1,5 +1,5 @@
 use crate::application::InboundSource;
-use crate::domain::content::message_elem::MessagePreviewElem;
+use crate::domain::content::model::message_elem::MessagePreviewElem;
 use crate::domain::conversation::model::ConversationType;
 use crate::domain::conversation::model::id as conversation_id;
 use crate::domain::transaction::StorePorts;

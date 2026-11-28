@@ -98,7 +98,7 @@ impl Journal {
             let entries: Vec<Intent> = if data.is_empty() {
                 vec![]
             } else {
-                crate::domain::util::json::from_slice(&data)
+                crate::domain::content::policy::json::from_slice(&data)
                     .map_err(|_| failure(ErrorCode::DatabaseError))?
             };
             if entries.len() > 64

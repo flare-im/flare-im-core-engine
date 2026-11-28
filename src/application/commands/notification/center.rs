@@ -33,7 +33,7 @@ use super::AlertLedger;
 use super::local_time::local_minute_of_week;
 use super::render::{AlertCopy, MessageFacts};
 use crate::application::queries::names::{NameBook, NameRequest};
-use crate::domain::content::message_elem::Elem;
+use crate::domain::content::model::message_elem::Elem;
 use crate::domain::conversation::model::ConversationType;
 use crate::domain::link::port::{Clock, timeout};
 #[cfg(not(target_arch = "wasm32"))]

@@ -1,5 +1,5 @@
 use super::{IMMessage, MessageLocalState, MessageStatus};
-use crate::domain::content::message_elem::{Elem, LinkCardElem, TextElem};
+use crate::domain::content::model::message_elem::{Elem, LinkCardElem, TextElem};
 use flare_proto::common::Message as ProtoMessage;
 use std::collections::HashMap;
 
@@ -206,13 +206,13 @@ fn only_an_app_card_is_a_plugin_card_never_a_custom_of_the_same_type() {
     };
     assert_eq!(
         placeholder.reason,
-        crate::domain::content::message_elem::UNSUPPORTED_CONTENT_REASON
+        crate::domain::content::model::message_elem::UNSUPPORTED_CONTENT_REASON
     );
     assert!(placeholder.payload.is_empty() && placeholder.fallback_text.is_empty());
     // The wire form decides, even with the card projection put back in its place.
     let mut dressed = forged.clone();
     dressed.content = Some(Elem::Custom(
-        crate::domain::content::message_elem::CustomElem {
+        crate::domain::content::model::message_elem::CustomElem {
             r#type: "flare.plugin.message.v1".to_string(),
             payload: envelope.clone(),
             description: String::new(),

@@ -138,7 +138,7 @@ impl MessageApi {
                     )
                 })?;
                 let request: crate::domain::conversation::port::ReadReceiptMembersRequest =
-                    crate::domain::util::json::from_value(request).map_err(|_| {
+                    crate::domain::content::policy::json::from_value(request).map_err(|_| {
                         CoreSdkError::localized(
                             ErrorCode::InvalidParameter,
                             "sdk.read_receipt.invalid_request",

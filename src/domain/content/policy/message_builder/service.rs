@@ -1,8 +1,8 @@
 //! 消息构建服务：封装 `ContentBuilder + MessageBuilder` 组合，产出 `IMMessage`。
 
-use super::MessageBuilderFor;
-use crate::domain::content::message_elem::{elem_plain_text, elem_to_message_content};
-use crate::domain::content::url_safety::is_safe_remote_url;
+use crate::domain::content::model::message_elem::{elem_plain_text, elem_to_message_content};
+use crate::domain::content::policy::message_builder::MessageBuilderFor;
+use crate::domain::content::policy::url_safety::is_safe_remote_url;
 use crate::domain::content::{
     BuiltContent, ContentBuilder, DEFAULT_STICKER_DISPLAY_SIDE, MentionCandidate, TextMention,
     resolve_mentions,
@@ -13,7 +13,7 @@ use crate::error::{CoreSdkError, ErrorCode, Result};
 use flare_proto::common::{ForwardItem, ForwardMode, ImageInfo};
 use std::collections::HashMap;
 
-use super::requests::*;
+use crate::domain::content::policy::message_builder::requests::*;
 
 pub struct MessageBuilderServiceFor<C: MessageIdentity>(std::marker::PhantomData<C>);
 
@@ -687,5 +687,5 @@ fn forward_item_from_source(source: &IMMessage) -> Result<ForwardItem> {
 }
 
 #[cfg(test)]
-#[path = "../../../../tests/unit/domain/content/message_builder/tests.rs"]
+#[path = "../../../../../tests/unit/domain/content/policy/message_builder/tests.rs"]
 mod tests;

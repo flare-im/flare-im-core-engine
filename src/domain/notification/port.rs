@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 
 use crate::domain::IMMessage;
-use crate::domain::content::message_elem::{Elem, NotificationElem};
+use crate::domain::content::model::message_elem::{Elem, NotificationElem};
 
 /// Delivery intent is explicit: batching alone cannot distinguish live catch-up from history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

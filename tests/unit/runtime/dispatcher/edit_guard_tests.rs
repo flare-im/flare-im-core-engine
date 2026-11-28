@@ -137,7 +137,7 @@ fn text(text: &str) -> MessageContent {
 fn card() -> MessageContent {
     MessageContent {
         content: Some(Content::AppCard(AppCardContent {
-            card_type: crate::domain::content::message_elem::PLUGIN_MESSAGE_CARD_TYPE.into(),
+            card_type: crate::domain::content::model::message_elem::PLUGIN_MESSAGE_CARD_TYPE.into(),
             payload: br#"{"pluginId":"example.poll","contributionId":"example.poll.card","schemaVersion":1,"summary":"Poll","payload":{"pollId":"p1"}}"#.to_vec(),
             ..Default::default()
         })),

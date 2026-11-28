@@ -148,8 +148,9 @@ impl CapabilityApi {
     /// `plugin_bundle_open`), or `{}`: draw the declarative variant.
     pub fn plugin_bundle_open_request(&self, request: Value) -> PluginCallFuture<'_> {
         Box::pin(async move {
-            let place: choices::BundlePlace = crate::domain::util::json::from_value(request)
-                .map_err(|_| crate::extension::capability::ui::invalid())?;
+            let place: choices::BundlePlace =
+                crate::domain::content::policy::json::from_value(request)
+                    .map_err(|_| crate::extension::capability::ui::invalid())?;
             let offered = CapabilityApi::plugin_client(self)
                 .descriptor
                 .bundle
@@ -174,8 +175,9 @@ impl CapabilityApi {
     /// declaratively from now on, until the catalog may have changed.
     pub fn plugin_bundle_fell_back(&self, request: Value) -> PluginCallFuture<'_> {
         Box::pin(async move {
-            let fallback: BundleFallback = crate::domain::util::json::from_value(request)
-                .map_err(|_| crate::extension::capability::ui::invalid())?;
+            let fallback: BundleFallback =
+                crate::domain::content::policy::json::from_value(request)
+                    .map_err(|_| crate::extension::capability::ui::invalid())?;
             let declarative = self.plugin_host.bundles.choices.fell_back(
                 &fallback.plugin_id,
                 &fallback.contribution_id,
@@ -193,7 +195,7 @@ impl CapabilityApi {
     #[inline(never)]
     pub fn plugin_bundle_prefetch_when_idle(&self, request: Value) -> PluginCallFuture<'_> {
         Box::pin(async move {
-            let idle: IdlePrefetch = crate::domain::util::json::from_value(request)
+            let idle: IdlePrefetch = crate::domain::content::policy::json::from_value(request)
                 .map_err(|_| crate::extension::capability::ui::invalid())?;
             let choices = &self.plugin_host.bundles.choices;
             let round = choices.next_prefetch_round();

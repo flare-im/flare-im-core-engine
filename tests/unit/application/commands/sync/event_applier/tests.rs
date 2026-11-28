@@ -337,7 +337,7 @@ async fn replay_edits_never_make_or_unmake_a_plugin_card() {
     };
     let card = MessageContent {
             content: Some(Content::AppCard(AppCardContent {
-                card_type: crate::domain::content::message_elem::PLUGIN_MESSAGE_CARD_TYPE.into(),
+                card_type: crate::domain::content::model::message_elem::PLUGIN_MESSAGE_CARD_TYPE.into(),
                 payload: br#"{"pluginId":"example.poll","contributionId":"example.poll.card","schemaVersion":1,"summary":"Poll","payload":{"pollId":"p1"}}"#.to_vec(),
                 ..Default::default()
             })),
@@ -471,7 +471,7 @@ async fn replay_plugin_state_waits_for_its_card_then_applies_newer_versions_only
     card.conversation_id = "conv-1".to_string();
     card.conversation_seq = 8;
     card.content = Some(crate::domain::Elem::Custom(
-        crate::domain::content::message_elem::CustomElem {
+        crate::domain::content::model::message_elem::CustomElem {
             r#type: "flare.plugin.message.v1".into(),
             payload: serde_json::to_vec(&envelope).unwrap(),
             description: String::new(),

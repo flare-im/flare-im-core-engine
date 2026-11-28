@@ -291,14 +291,15 @@ impl ConversationViewAssembler {
             };
             conversation.last_message_preview = preview.clone();
             conversation.last_sender_id = Some(message.sender_id.clone());
-            conversation.last_message =
-                Some(crate::domain::content::message_elem::MessagePreviewElem {
+            conversation.last_message = Some(
+                crate::domain::content::model::message_elem::MessagePreviewElem {
                     message_id: conversation.last_message_id.clone().unwrap_or_default(),
                     sender_id: message.sender_id.clone(),
                     r#type: message.message_type,
                     text: preview.unwrap_or_default(),
                     time: message.display_time_ms(),
-                });
+                },
+            );
         }
     }
 

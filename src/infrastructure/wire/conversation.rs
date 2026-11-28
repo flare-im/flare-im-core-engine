@@ -5,7 +5,7 @@ use flare_proto::common::{
     ConversationParticipant as WireParticipant, ConversationSummary, MessagePreview,
 };
 
-use crate::domain::content::message_elem::MessagePreviewElem;
+use crate::domain::content::model::message_elem::MessagePreviewElem;
 use crate::domain::conversation::model::{Conversation, ConversationParticipant, ConversationType};
 
 fn proto_ms_to_u64(ms: i64) -> u64 {

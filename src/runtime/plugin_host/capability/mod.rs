@@ -687,7 +687,7 @@ impl CapabilityApi {
             return;
         }
         let local = response.data.get("messageState").and_then(|raw| {
-            match crate::domain::util::json::from_value::<
+            match crate::domain::content::policy::json::from_value::<
                 flare_im_plugin_protocol::ui::PluginMessageState,
             >(raw.clone())
             {

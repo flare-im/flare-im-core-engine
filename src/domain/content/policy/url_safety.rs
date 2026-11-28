@@ -51,5 +51,5 @@ fn classify_scheme(input: &str) -> SchemeClass {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/content/url_safety/tests.rs"]
+#[path = "../../../../tests/unit/domain/content/policy/url_safety/tests.rs"]
 mod tests;

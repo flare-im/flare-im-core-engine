@@ -75,7 +75,8 @@ impl<T> HttpApiResponse<T> {
 /// message 或 HTTP headers。跨语言调用方不能凭“发生了异常”推断权限拒绝。
 pub fn http_error_from_response_status(status: u16, body: &str) -> CoreSdkError {
     let parsed =
-        crate::domain::util::json::from_str::<HttpApiResponse<serde_json::Value>>(body).ok();
+        crate::domain::content::policy::json::from_str::<HttpApiResponse<serde_json::Value>>(body)
+            .ok();
     let mut metadata = std::collections::HashMap::new();
     metadata.insert("httpStatus".to_string(), status.to_string());
     let detail = if let Some(parsed) = parsed {

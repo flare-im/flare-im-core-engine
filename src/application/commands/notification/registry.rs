@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use tokio::sync::RwLock;
 use tracing::warn;
 
-use crate::domain::content::message_elem::NotificationElem;
+use crate::domain::content::model::message_elem::NotificationElem;
 use crate::domain::notification::port::{
     InboundNotificationView, NotificationDispatchReport, NotificationHandleResult,
     NotificationHandler, NotificationPreviewProvider, NotificationPreviewText,

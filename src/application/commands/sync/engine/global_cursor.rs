@@ -74,7 +74,7 @@ impl DeviceGlobalSyncPointStore {
         let Some(raw) = self.cursors.get_raw(&key).await? else {
             return Ok(None);
         };
-        crate::domain::util::json::from_str(&raw)
+        crate::domain::content::policy::json::from_str(&raw)
             .map(Some)
             .map_err(|error| {
                 CoreSdkError::general_error(format!("invalid global sync point: {error}"))

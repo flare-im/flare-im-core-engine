@@ -116,7 +116,7 @@ impl CapabilityApi {
     }
     async fn plugin_file_upload_now(&self, value: Value) -> Result<Value> {
         let request: PluginFileUploadRequest =
-            crate::domain::util::json::from_value(value).map_err(|_| invalid())?;
+            crate::domain::content::policy::json::from_value(value).map_err(|_| invalid())?;
         if !valid_id(&request.page.plugin_id)
             || !valid_id(&request.page.page)
             || !valid_id(&request.input_id)
@@ -211,7 +211,7 @@ impl CapabilityApi {
                     return Err(unavailable());
                 }
                 let resolved: Vec<UiInput> =
-                    crate::domain::util::json::from_value(view["inputs"].clone())
+                    crate::domain::content::policy::json::from_value(view["inputs"].clone())
                         .map_err(|_| unavailable())?;
                 let form_values = request.form_values.as_ref().unwrap_or(&Value::Null);
                 if form_values.as_object().is_some_and(|values| {
@@ -273,7 +273,8 @@ impl CapabilityApi {
                     return Err(unavailable());
                 }
                 let prepared: PreparedFile =
-                    crate::domain::util::json::from_value(prepared.data).map_err(|_| invalid())?;
+                    crate::domain::content::policy::json::from_value(prepared.data)
+                        .map_err(|_| invalid())?;
                 let reference = UiFileReference {
                     file_id: prepared.file_id,
                 };
@@ -333,7 +334,8 @@ impl CapabilityApi {
                     return Err(unavailable());
                 }
                 let completed: UiFileReference =
-                    crate::domain::util::json::from_value(complete.data).map_err(|_| invalid())?;
+                    crate::domain::content::policy::json::from_value(complete.data)
+                        .map_err(|_| invalid())?;
                 if completed != reference || !completed.is_valid() {
                     return Err(invalid());
                 }

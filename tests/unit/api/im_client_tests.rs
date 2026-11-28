@@ -122,7 +122,7 @@ impl crate::domain::notification::port::NotificationPreviewProvider for Noop {
 
     fn preview(
         &self,
-        _notification: &crate::domain::content::message_elem::NotificationElem,
+        _notification: &crate::domain::content::model::message_elem::NotificationElem,
         _language: &str,
     ) -> Option<crate::domain::notification::port::NotificationPreviewText> {
         None

@@ -64,7 +64,7 @@ fn invalid() -> CoreSdkError {
 }
 
 fn parse<T: serde::de::DeserializeOwned>(value: Value) -> Result<T> {
-    crate::domain::util::json::from_value(value).map_err(|_| invalid())
+    crate::domain::content::policy::json::from_value(value).map_err(|_| invalid())
 }
 
 fn state_answer(state: Option<PluginFileState>) -> Value {
@@ -112,7 +112,9 @@ struct InputRef {
 }
 
 fn session_key(id: &str) -> Result<u64> {
-    id.strip_prefix("pf-").and_then(|n| n.parse().ok()).ok_or_else(unknown_session)
+    id.strip_prefix("pf-")
+        .and_then(|n| n.parse().ok())
+        .ok_or_else(unknown_session)
 }
 
 impl PluginFileSessions {
@@ -139,7 +141,14 @@ impl PluginFileSessions {
             sessions.pop_first();
         }
         let stamp = stamp_of(page.data.as_ref());
-        sessions.insert(key, Session { page, stamp, inputs: PluginFileInputs::default() });
+        sessions.insert(
+            key,
+            Session {
+                page,
+                stamp,
+                inputs: PluginFileInputs::default(),
+            },
+        );
         Ok(json!({ "sessionId": format!("pf-{key}") }))
     }
 
@@ -161,14 +170,19 @@ impl PluginFileSessions {
         let request: PickedRequest = parse(request)?;
         let command_id = uuid::Uuid::new_v4().to_string();
         let state = self.with(&request.session_id, |session| {
-            session.inputs.picked(&request.input_id, request.file, request.error, command_id)
+            session
+                .inputs
+                .picked(&request.input_id, request.file, request.error, command_id)
         })?;
         Ok(state_answer(state))
     }
 
     /// The `capability.plugin_file_upload` request of an `uploading` input
     /// of `{sessionId, inputId}`, or its state when there is none to send.
-    pub fn take_upload(&self, request: Value) -> Result<std::result::Result<(String, PluginFileUpload, Value), Value>> {
+    pub fn take_upload(
+        &self,
+        request: Value,
+    ) -> Result<std::result::Result<(String, PluginFileUpload, Value), Value>> {
         let request: InputRef = parse(request)?;
         self.with(&request.session_id, |session| {
             let Some(upload) = session.inputs.take_upload(&request.input_id) else {
@@ -196,7 +210,12 @@ impl PluginFileSessions {
     }
 
     /// The upload's answer (`{fileId}`) or failure, as `{state}`.
-    pub fn settle(&self, session_id: &str, upload: &PluginFileUpload, answer: Result<Value>) -> Result<Value> {
+    pub fn settle(
+        &self,
+        session_id: &str,
+        upload: &PluginFileUpload,
+        answer: Result<Value>,
+    ) -> Result<Value> {
         let outcome = match answer {
             Ok(value) => parse(value).map_err(|_| ErrorCode::InvalidParameter),
             Err(error) => Err(error.code().unwrap_or(ErrorCode::InternalError)),

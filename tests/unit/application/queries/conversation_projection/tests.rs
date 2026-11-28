@@ -362,7 +362,7 @@ fn text_message(server_id: &str, conversation_seq: u64, text: &str) -> IMMessage
     message.created_at = conversation_seq;
     message.client_created_at = conversation_seq;
     message.content = Some(crate::domain::Elem::Text(
-        crate::domain::content::message_elem::TextElem {
+        crate::domain::content::model::message_elem::TextElem {
             text: text.to_string(),
             mentions: Vec::new(),
         },

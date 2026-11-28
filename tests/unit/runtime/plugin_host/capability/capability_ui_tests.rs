@@ -876,7 +876,7 @@ fn plugin_card(server_id: &str, client_msg_id: &str, envelope: Value) -> crate::
     card.client_msg_id = client_msg_id.into();
     card.conversation_id = "conversation-1".into();
     card.content = Some(crate::domain::Elem::Custom(
-        crate::domain::content::message_elem::CustomElem {
+        crate::domain::content::model::message_elem::CustomElem {
             r#type: "flare.plugin.message.v1".into(),
             payload: serde_json::to_vec(&envelope).unwrap(),
             description: String::new(),

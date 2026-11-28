@@ -1,7 +1,5 @@
 //! 领域层可用的纯工具：ID、时间、JSON 读取、常量、租户与命名空间规则。
 
-pub mod json;
-
 pub const DEFAULT_TENANT_ID: &str = "0";
 
 #[inline]

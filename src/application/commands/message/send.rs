@@ -2,7 +2,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::application::commands::SendMessageCommand;
-use crate::domain::content::message_elem::{AudioInfoElem, Elem, ImageInfoElem, VideoInfoElem};
+use crate::domain::content::model::message_elem::{
+    AudioInfoElem, Elem, ImageInfoElem, VideoInfoElem,
+};
 use crate::domain::link::port::{Clock, timeout as with_timeout};
 use crate::domain::media::port::MediaProbe;
 use crate::domain::media::port::{

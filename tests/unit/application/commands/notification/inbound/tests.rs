@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::content::message_elem::{Elem, NotificationElem};
+use crate::domain::content::model::message_elem::{Elem, NotificationElem};
 use crate::domain::notification::port::{NotificationHandleResult, NotificationHandler};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::sync::mpsc;
@@ -157,7 +157,7 @@ fn business_pipeline(bus: EventBus, handled: Arc<AtomicUsize>) -> NotificationIn
 fn system_message(id: &str) -> IMMessage {
     let mut message = plain_message(id, 1);
     message.content = Some(Elem::System(
-        crate::domain::content::message_elem::SystemElem {
+        crate::domain::content::model::message_elem::SystemElem {
             event_kind: "product.short_kind".into(),
             body: "visible timeline".into(),
             data: std::collections::HashMap::from([(

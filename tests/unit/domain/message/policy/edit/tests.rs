@@ -6,7 +6,7 @@ use prost::Message as _;
 fn card_content() -> MessageContent {
     MessageContent {
             content: Some(Content::AppCard(AppCardContent {
-                card_type: crate::domain::content::message_elem::PLUGIN_MESSAGE_CARD_TYPE.into(),
+                card_type: crate::domain::content::model::message_elem::PLUGIN_MESSAGE_CARD_TYPE.into(),
                 payload: br#"{"pluginId":"example.poll","contributionId":"example.poll.card","schemaVersion":1,"summary":"Poll","payload":{"pollId":"p1"}}"#.to_vec(),
                 ..Default::default()
             })),
@@ -53,7 +53,7 @@ fn edits_never_make_or_unmake_a_plugin_card() {
     // A same-named Custom is not a plugin card.
     let custom = MessageContent {
         content: Some(Content::Custom(flare_proto::common::CustomContent {
-            r#type: crate::domain::content::message_elem::PLUGIN_MESSAGE_CARD_TYPE.into(),
+            r#type: crate::domain::content::model::message_elem::PLUGIN_MESSAGE_CARD_TYPE.into(),
             ..Default::default()
         })),
     };

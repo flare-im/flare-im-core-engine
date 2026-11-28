@@ -194,7 +194,7 @@ async fn search_filters_types_before_limit_and_honors_global_keyword() {
         m.created_at = 1000 - index as u64;
         m.conversation_seq = 1000 - index as u64;
         m.content = Some(crate::domain::Elem::Text(
-            crate::domain::content::message_elem::TextElem {
+            crate::domain::content::model::message_elem::TextElem {
                 text: "needle 11".into(),
                 mentions: vec![],
             },
@@ -731,9 +731,9 @@ async fn update_last_message_accepts_newer_time_when_summary_max_seq_is_ahead() 
 #[tokio::test]
 async fn plugin_message_state_is_monotonic_and_survives_ack_and_sync() {
     let state = |version: u64, status: &str| {
-        crate::domain::util::json::from_value::<flare_im_plugin_protocol::ui::PluginMessageState>(
-            serde_json::json!({"version": version, "values": {"status": status}}),
-        )
+        crate::domain::content::policy::json::from_value::<
+            flare_im_plugin_protocol::ui::PluginMessageState,
+        >(serde_json::json!({"version": version, "values": {"status": status}}))
         .unwrap()
     };
     let status = |message: &IMMessage| {

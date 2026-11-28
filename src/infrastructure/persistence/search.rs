@@ -1,4 +1,4 @@
-use crate::domain::content::message_elem::{AudioInfoElem, ImageInfoElem, VideoInfoElem};
+use crate::domain::content::model::message_elem::{AudioInfoElem, ImageInfoElem, VideoInfoElem};
 use crate::domain::{Elem, MessageSearchKind, decode_content_bytes, decoded_content_to_elem};
 use flare_proto::common::MessageType;
 

@@ -5,7 +5,7 @@
 use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 use serde_json::{Value, json};
 
-use super::RichDocV2Error;
+use crate::domain::content::policy::rich_doc_v2::RichDocV2Error;
 
 pub fn markdown_to_doc_value(md: &str) -> Result<Value, RichDocV2Error> {
     let mut opts = Options::empty();

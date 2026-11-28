@@ -4,7 +4,7 @@ use tokio::sync::RwLock;
 
 use super::MessageBuildApi;
 use crate::content::MessageBuilderService;
-use crate::domain::content::message_elem::Elem;
+use crate::domain::content::model::message_elem::Elem;
 use crate::domain::{UserProfile, UserWriter};
 use crate::infrastructure::persistence::MemoryUserProfileStore;
 use crate::infrastructure::persistence::memory_im::MemoryConversationStore;
@@ -100,7 +100,7 @@ fn text(server_id: &str, status: i32) -> crate::domain::message::model::IMMessag
 }
 
 fn card(server_id: &str, plugin: &str, name: &str) -> crate::domain::message::model::IMMessage {
-    use crate::domain::content::message_elem::{CustomElem, PLUGIN_MESSAGE_CARD_TYPE};
+    use crate::domain::content::model::message_elem::{CustomElem, PLUGIN_MESSAGE_CARD_TYPE};
     let mut message = text(server_id, 3);
     // As a host hands a card over: its JSON carries the Custom projection and no encoded content.
     message.encoded_content.clear();

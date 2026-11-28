@@ -27,7 +27,7 @@ fn card(server_id: &str, plugin_id: &str) -> IMMessage {
     message.conversation_id = "group-1".into();
     message.conversation_seq = 1;
     message.content = Some(crate::domain::Elem::Custom(
-        crate::domain::content::message_elem::CustomElem {
+        crate::domain::content::model::message_elem::CustomElem {
             r#type: "flare.plugin.message.v1".into(),
             payload: serde_json::to_vec(&envelope).unwrap(),
             description: String::new(),

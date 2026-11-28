@@ -65,7 +65,7 @@ impl CapabilityApi {
             return Err(denied());
         }
         if let Some(response) = record.response {
-            let response = crate::domain::util::json::from_value(response)
+            let response = crate::domain::content::policy::json::from_value(response)
                 .map_err(|_| CoreSdkError::system("invalid journal response"))?;
             return Ok((response, record.command.continuation));
         }
@@ -90,7 +90,8 @@ impl CapabilityApi {
             return Err(unknown());
         }
         let observation: CommandObservation<ObservedCommandResult> =
-            crate::domain::util::json::from_value(response.data).map_err(|_| unknown())?;
+            crate::domain::content::policy::json::from_value(response.data)
+                .map_err(|_| unknown())?;
         let digest = flare_im_plugin_protocol::runtime::configuration_digest(&command.payload)
             .map_err(|_| CoreSdkError::system("plugin command digest"))?;
         if observation.command_id != command.command_id
@@ -127,7 +128,7 @@ impl CapabilityApi {
             .ok_or_else(|| CoreSdkError::system("page command store missing"))?
             .complete(scope, command, raw)
             .await?;
-        let response = crate::domain::util::json::from_value(
+        let response = crate::domain::content::policy::json::from_value(
             saved
                 .response
                 .ok_or_else(|| CoreSdkError::system("page response missing"))?,
@@ -299,7 +300,7 @@ impl CapabilityApi {
             .filter(|record| record.command == command)
             .ok_or_else(|| CoreSdkError::system("page command missing"))?;
         let response = if let Some(v) = existing.response {
-            crate::domain::util::json::from_value(v)
+            crate::domain::content::policy::json::from_value(v)
                 .map_err(|_| CoreSdkError::system("invalid journal response"))?
         } else {
             let response = match self
@@ -346,7 +347,7 @@ impl CapabilityApi {
                 ));
             }
             let saved = store.complete(&scope, &command, raw).await?;
-            crate::domain::util::json::from_value(
+            crate::domain::content::policy::json::from_value(
                 saved
                     .response
                     .ok_or_else(|| CoreSdkError::system("page response missing"))?,

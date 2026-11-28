@@ -1,7 +1,7 @@
 use super::*;
 use crate::content::MessageBuilderService;
-use crate::domain::content::message_elem::Elem;
-use crate::domain::content::rich_doc_v2::pipeline::CONTENT_SCHEMA_RICH_DOC;
+use crate::domain::content::model::message_elem::Elem;
+use crate::domain::content::policy::rich_doc_v2::pipeline::CONTENT_SCHEMA_RICH_DOC;
 use flare_proto::common::{ImageFormat, MessageType};
 
 fn location_at(latitude: f64, longitude: f64) -> Result<IMMessage> {
@@ -513,7 +513,7 @@ fn built_notification_roundtrips_through_binding_message_json() {
     assert_eq!(value["content"]["title"], "Notice");
     assert_eq!(value["content"]["body"], "Body");
 
-    let decoded: IMMessage = crate::domain::util::json::from_value(value)
+    let decoded: IMMessage = crate::domain::content::policy::json::from_value(value)
         .expect("deserialize binding notification message");
 
     assert_message_shape(
@@ -565,7 +565,7 @@ fn build_message_type_constraints_are_enforced() {
 /// `forwardable`, such as a red packet, is refused there and never reaches the builder.
 #[test]
 fn a_forward_record_carries_readable_words_and_sender_names() {
-    use crate::domain::content::message_elem::{CustomElem, PLUGIN_MESSAGE_CARD_TYPE};
+    use crate::domain::content::model::message_elem::{CustomElem, PLUGIN_MESSAGE_CARD_TYPE};
     let text = |display: &str, snapshot: &str| {
         let mut source =
             MessageBuilderService::build_text("conv-src", "u-bob", "今晚七点见", None, false, &[])

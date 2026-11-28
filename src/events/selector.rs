@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use flare_proto::common::CustomEvent;
 
 use crate::domain::IMMessage;
-use crate::domain::content::message_elem::Elem;
+use crate::domain::content::model::message_elem::Elem;
 
 use super::types::{
     ConnectionEvent, ConversationEvent, ExtensionEvent, MessageEvent, NotificationEvent,

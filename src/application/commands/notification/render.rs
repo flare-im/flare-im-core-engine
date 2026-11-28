@@ -14,8 +14,8 @@ use flare_im_notify_rules::text::{
 };
 
 use crate::domain::IMMessage;
-use crate::domain::content::message_elem::{Elem, elem_preview_storage_payload};
-use crate::domain::content::preview_storage::keys;
+use crate::domain::content::model::message_elem::{Elem, elem_preview_storage_payload};
+use crate::domain::content::policy::preview_storage::keys;
 use crate::domain::notification::NotificationPreview;
 use crate::extension::encryption::E2EE_PLACEHOLDER_REASON;
 

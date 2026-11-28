@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::content::message_elem::{
+use crate::domain::content::model::message_elem::{
     ImageElem, NotificationElem, PlaceholderElem, TextElem,
 };
 

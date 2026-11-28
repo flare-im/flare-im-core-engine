@@ -2,14 +2,15 @@ use super::*;
 
 #[test]
 fn storage_config_deserializes_without_encryption_for_existing_json() {
-    let config: StorageConfig = crate::domain::util::json::from_value(serde_json::json!({
-        "kind": "sqlite",
-        "namespace": "flare",
-        "tenant_id": "0",
-        "user_id": "alice",
-        "path": null
-    }))
-    .expect("storage config");
+    let config: StorageConfig =
+        crate::domain::content::policy::json::from_value(serde_json::json!({
+            "kind": "sqlite",
+            "namespace": "flare",
+            "tenant_id": "0",
+            "user_id": "alice",
+            "path": null
+        }))
+        .expect("storage config");
 
     assert_eq!(config.kind, StorageKind::Sqlite);
     assert!(!config.encryption.is_enabled());

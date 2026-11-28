@@ -37,7 +37,7 @@ pub(crate) mod infrastructure;
 pub(crate) mod runtime;
 
 /// Reading JSON text the way the browser bundle keeps small ([`shared::util::json`]).
-pub use crate::domain::util::json;
+pub use crate::domain::content::policy::json;
 /// Re-export serialization crates for platform binding runtimes that must share
 /// the exact same serde/serde_json crate instances as SDK model types.
 pub use schemars;
@@ -78,21 +78,25 @@ pub mod client {
 
 /// Message content construction, decoding, preview, and rich document support.
 pub mod content {
+    pub use crate::domain::content::model::{mention, message_elem};
+    pub use crate::domain::content::policy::{
+        builder as content_builder, decoder, preview_storage, rich_doc_v2, url_safety,
+    };
     pub use crate::domain::content::*;
 
     /// Builds drafts with the platform clock and client id generator.
-    pub type MessageBuilder = crate::domain::content::message_builder::MessageBuilderFor<
+    pub type MessageBuilder = crate::domain::content::policy::message_builder::MessageBuilderFor<
         crate::runtime::executor::PlatformClock,
     >;
 
     pub type MessageBuilderService =
-        crate::domain::content::message_builder::MessageBuilderServiceFor<
+        crate::domain::content::policy::message_builder::MessageBuilderServiceFor<
             crate::runtime::executor::PlatformClock,
         >;
 
     pub mod message_builder {
         pub use super::{MessageBuilder, MessageBuilderService};
-        pub use crate::domain::content::message_builder::{
+        pub use crate::domain::content::policy::message_builder::{
             BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildMiniProgramRequest,
             BuildRichDocRequest, BuildScheduleRequest, BuildStickerRequest, validate_coordinate,
         };

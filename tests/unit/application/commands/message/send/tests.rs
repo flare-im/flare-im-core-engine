@@ -256,7 +256,7 @@ impl ReliableSendQueuePort for CapturingReliableQueue {
     }
 }
 
-fn bare_message(content: crate::domain::content::content_builder::BuiltContent) -> IMMessage {
+fn bare_message(content: crate::domain::content::policy::builder::BuiltContent) -> IMMessage {
     IMMessage::new(
         MessageBuilder::new("conv-media", "hugo")
             .single_chat()
@@ -267,7 +267,7 @@ fn bare_message(content: crate::domain::content::content_builder::BuiltContent) 
     )
 }
 
-fn file_of(message: &IMMessage) -> &crate::domain::content::message_elem::FileElem {
+fn file_of(message: &IMMessage) -> &crate::domain::content::model::message_elem::FileElem {
     match message.content.as_ref().expect("content") {
         Elem::File(file) => file,
         other => panic!("expected file, got {other:?}"),
@@ -441,7 +441,7 @@ fn temp_media_file(test: &str, name: &str, bytes: &[u8]) -> std::path::PathBuf {
     path
 }
 
-fn video_of(message: &IMMessage) -> &crate::domain::content::message_elem::VideoElem {
+fn video_of(message: &IMMessage) -> &crate::domain::content::model::message_elem::VideoElem {
     match message.content.as_ref().expect("content") {
         Elem::Video(video) => video,
         other => panic!("expected video, got {other:?}"),
@@ -537,7 +537,7 @@ fn a_local_m4a_voice_gets_its_container_duration() {
     std::fs::remove_dir_all(path.parent().unwrap()).ok();
 }
 
-fn audio_of(message: &IMMessage) -> &crate::domain::content::message_elem::AudioElem {
+fn audio_of(message: &IMMessage) -> &crate::domain::content::model::message_elem::AudioElem {
     match message.content.as_ref().expect("content") {
         Elem::Audio(audio) => audio,
         other => panic!("expected audio, got {other:?}"),

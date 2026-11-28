@@ -6,7 +6,7 @@ use serde_json::Value;
 #[cfg(all(not(target_arch = "wasm32"), feature = "rich-doc-html"))]
 use serde_json::json;
 
-use super::RichDocV2Error;
+use crate::domain::content::policy::rich_doc_v2::RichDocV2Error;
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "rich-doc-html"))]
 use ego_tree::NodeRef;

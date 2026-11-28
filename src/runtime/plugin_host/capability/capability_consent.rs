@@ -187,7 +187,7 @@ impl CapabilityApi {
         let request: ConsentListRequest = if request.is_null() {
             ConsentListRequest { plugin_id: None }
         } else {
-            crate::domain::util::json::from_value(request).map_err(|_| invalid())?
+            crate::domain::content::policy::json::from_value(request).map_err(|_| invalid())?
         };
         self.session_guard
             .run_with_user(|user| async move {
@@ -212,7 +212,7 @@ impl CapabilityApi {
     }
     async fn revoke_plugin_capability_consent_now(&self, request: Value) -> Result<Value> {
         let request: ConsentRevokeRequest =
-            crate::domain::util::json::from_value(request).map_err(|_| invalid())?;
+            crate::domain::content::policy::json::from_value(request).map_err(|_| invalid())?;
         self.session_guard
             .run_with_user(|user| async move {
                 let user = user.ok_or_else(session_required)?;
@@ -248,7 +248,7 @@ impl CapabilityApi {
                 #[serde(default)]
                 locale: String,
             }
-            let listing: Listing = crate::domain::util::json::from_value(request)
+            let listing: Listing = crate::domain::content::policy::json::from_value(request)
                 .map_err(|_| crate::extension::capability::ui::invalid())?;
             let waiting = self.plugin_host.capability_host.requests.waiting();
             // Offline the names fall back to the ids; the prompts still show.

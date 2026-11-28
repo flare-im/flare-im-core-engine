@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::content::message_elem::{FileElem, ImageGroupElem};
+use crate::domain::content::model::message_elem::{FileElem, ImageGroupElem};
 
 fn info(image_id: &str, uuid: &str, url: &str) -> ImageInfoElem {
     ImageInfoElem {

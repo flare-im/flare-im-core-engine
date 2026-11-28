@@ -1,6 +1,6 @@
 use super::*;
 use crate::application::commands::notification::AlertSkip;
-use crate::domain::content::message_elem::TextElem;
+use crate::domain::content::model::message_elem::TextElem;
 use crate::domain::notification::QuietHours;
 use crate::events::EventReceiver;
 use crate::extension::storage::StoreProvider;
@@ -572,7 +572,7 @@ fn alert_class_and_mentions_follow_the_server() {
     assert_eq!(mentioned(&message, "me"), Mentioned::Yes);
     message.mention_all = false;
     message.content = Some(Elem::Placeholder(
-        crate::domain::content::message_elem::PlaceholderElem {
+        crate::domain::content::model::message_elem::PlaceholderElem {
             reason: E2EE_PLACEHOLDER_REASON.to_owned(),
             payload: vec![],
             fallback_text: String::new(),
@@ -583,7 +583,7 @@ fn alert_class_and_mentions_follow_the_server() {
     let notice = |play_sound, show_badge| {
         let mut message = text("g1", 1, "ann", "");
         message.content = Some(Elem::Notification(
-            crate::domain::content::message_elem::NotificationElem {
+            crate::domain::content::model::message_elem::NotificationElem {
                 title: String::new(),
                 body: String::new(),
                 notification_type: "x".into(),

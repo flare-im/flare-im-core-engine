@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::application::commands::MessageDeduper;
 use crate::domain::IMMessage;
-use crate::domain::content::message_elem::Elem;
+use crate::domain::content::model::message_elem::Elem;
 use crate::domain::notification::UserSettingsChange;
 use crate::events::port::EventPublisher;
 use crate::events::{EventBus, MessageEvent, NotificationEvent, SdkEvent};

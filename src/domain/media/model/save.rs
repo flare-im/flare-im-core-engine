@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::domain::content::Elem;
-use crate::domain::content::message_elem::ImageInfoElem;
+use crate::domain::content::model::message_elem::ImageInfoElem;
 
 /// `media.save_message_media` 与 `media.save_plan` 的请求。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

@@ -1,6 +1,6 @@
 //! 构建请求：位置 / 卡片 / 贴纸 / 链接卡片 / 小程序 / 富文档 / 日程，以及字段校验。
 
-use crate::domain::content::url_safety::is_safe_remote_url;
+use crate::domain::content::policy::url_safety::is_safe_remote_url;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use std::collections::HashMap;
 

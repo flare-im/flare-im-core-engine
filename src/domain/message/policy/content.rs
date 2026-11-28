@@ -1,8 +1,8 @@
-use crate::domain::content::decoder::decode_content_bytes;
-use crate::domain::content::message_elem::{Elem, elem_to_message_content};
-use crate::domain::content::rich_doc_v2::pipeline::CONTENT_SCHEMA_RICH_DOC;
-use crate::domain::content::rich_doc_v2::validate_doc_json;
-use crate::domain::content::url_safety::is_safe_remote_url;
+use crate::domain::content::model::message_elem::{Elem, elem_to_message_content};
+use crate::domain::content::policy::decoder::decode_content_bytes;
+use crate::domain::content::policy::rich_doc_v2::pipeline::CONTENT_SCHEMA_RICH_DOC;
+use crate::domain::content::policy::rich_doc_v2::validate_doc_json;
+use crate::domain::content::policy::url_safety::is_safe_remote_url;
 use crate::domain::message::model::IMMessage;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use flare_proto::common::message_content::Content as ProtoContent;

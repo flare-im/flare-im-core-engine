@@ -132,7 +132,9 @@ async fn group_text_and_forward_count_unread_once_per_message() {
     let forwarded = stored(&stores, &cid, "b", 2).await;
     assert!(matches!(
         forwarded.content,
-        Some(crate::domain::content::message_elem::Elem::Forward(_))
+        Some(crate::domain::content::model::message_elem::Elem::Forward(
+            _
+        ))
     ));
     let conversation = stores
         .conversations
