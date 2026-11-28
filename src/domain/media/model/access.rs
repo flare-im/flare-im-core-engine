@@ -5,7 +5,7 @@ pub struct MediaAccessUrl {
     pub cdn_url: Option<String>,
 }
 
-/// [`crate::domain::media::port::MediaServicePort::resolve_media_access`] 结果：优先本地缓存，否则返回短时远程地址。
+/// 媒体访问结果。优先返回本地缓存路径，缓存未命中时返回短时远程地址。
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaResolvedAccess {

@@ -280,7 +280,7 @@
       ]
     },
     "tlsCaCert": {
-      "description": "内联信任 CA（PEM 或 base64 DER），见 [`crate::domain::config::SdkConfig::tls_ca_cert`]。",
+      "description": "内联信任 CA，支持 PEM 或 Base64 编码的 DER。",
       "type": [
         "string",
         "null"

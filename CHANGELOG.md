@@ -181,6 +181,11 @@
 
 ### 变更
 
+- Core Engine 的源码按固定子域组织。应用层分别持有命令与查询，运行时负责装配、会话任务、链路、事件分发和实时视图。账号总线分别统计回调溢出，退役会话中的任务与重放按原会话隔离。
+- Rust 宿主通过 `StoreProvider`、`storage::AccountStoreOpener` 和 `IMClientBuilder::media_service` 或 `media_upload` 注入适配器。SQLite 可通过 `SqliteAccountStore::open_with_config` 打开仓储，IndexedDB 经 `storage::cache` 在宿主事务提交后更新热缓存。
+- 通用 HTTP 通过 `IMClient::service_http` 和受控路由调用。插件私有上传使用 `plugin_file_origin` 或 `set_plugin_file_origin` 配置可信地址。
+- 服务器读回验证工具通过 `cargo run --features dev-proofs --example partition_message_proof` 启动。
+
 - `plugin_ui_invoke`、`plugin_ui_action` 与页面动作不再接受 `nativeAllowlist`，原生能力以宿主资料为准；
   `plugin_ui_resolve`、`plugin_ui_action` 里宿主交回的目录按宿主资料的词汇读取。
 
@@ -307,6 +312,12 @@
   它删掉这条下载记录并返回 `null`，客户端据此把「在文件夹中显示」换回「下载」。
 
 ### 移除
+
+- 根级 `delay`。Rust 扩展可使用 `spi::delay`。
+- `prelude::{Codec, DownlinkPayload, ProtobufCodec, PacketSender}` 与 `IMClientBuilder::codec`。自定义内容和实时包通过 `spi::ContentCodec`、`spi::RealtimePacketHandler` 扩展。
+- Rust 传输实现和凭据上下文的公开出口，包括 `HttpClient`、`HttpRequestContext`、`HttpCredential*`、`media_http_client`、`plugin_file_http`、`set_plugin_file_http` 和 `http_request_context`。
+- `RuntimeAssembler`、`NativeRuntimeAssembler`、`RuntimeComponents`、`RuntimeConfig`、`SqliteRuntimeAssembler` 与 `IMClientBuilder::runtime`。Core 按类型化输入装配平台实现。
+- Rust 发行接口中的 `generate_core_token`、`CoreTokenConfig`、可变内存仓储实现、测试密钥存储和 `storage::spawn_background`。本地签发代码归入开发支持。`storage::in_memory_im_provider` 继续提供完整的内存仓储契约。
 
 - 回落到 id 的名字访问器：`UserProfile::display_name()`（没有资料名时返回 user_id）、`IMMessage::display_name()`、
   `Conversation::last_sender_display_name()`，以及「我」页摘要的 `ProfileCenterSummary.display_name`（名字只在

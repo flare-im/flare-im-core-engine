@@ -1,6 +1,7 @@
 pub mod model;
 pub(crate) mod policy;
 
+pub use crate::domain::conversation::model::ConversationUnreadState;
 pub use crate::domain::conversation::model::id::*;
 pub use crate::domain::conversation::model::identity::{
     ConversationIdRewrite, ConversationIdentityService, USER_INBOX_PREFIX, is_user_inbox,
@@ -22,7 +23,7 @@ pub use crate::domain::conversation::policy::summary_merge::{
     merge_incoming_conversation_summary, preserve_local_remark, preserve_local_single_chat_channel,
 };
 pub use crate::domain::conversation::policy::unread_total::{
-    ConversationUnreadState, total_unread, unread_counted_in_total,
+    total_unread, unread_counted_in_total,
 };
 pub(crate) use model::ConversationReadDecision;
 
