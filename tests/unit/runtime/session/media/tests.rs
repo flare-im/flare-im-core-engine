@@ -41,7 +41,9 @@ impl MediaServicePort for ResolvingMediaService {
         _options: Option<UploadOptions>,
         _progress: Option<UploadProgressSink>,
     ) -> Result<UploadedMedia> {
-        Err(crate::infrastructure::platform::ports::media::unsupported_media_operation("upload"))
+        Err(crate::domain::media::port::unsupported_media_operation(
+            "upload",
+        ))
     }
 
     async fn resolve_media_access(

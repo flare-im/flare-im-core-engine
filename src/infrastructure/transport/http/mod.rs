@@ -21,13 +21,6 @@ pub use media_dto::{
     PresignDirectUploadPartsHttpRequest, PresignDirectUploadPartsHttpResponse,
     PresignedUploadPartHttp, UploadFileHttpResponse, UploadFileMetadataHttp, UploadedPartInfoHttp,
 };
-pub use service_http::{
-    HttpInterceptor, HttpRequestParts, HttpResponseParts, RouteTokenProvider, ServiceHttp,
-    ServiceRequest, ServiceTarget,
-};
-pub use service_transfer::{
-    MultipartData, MultipartForm, MultipartPart, ServiceBody, ServiceTransfer,
-};
 
 use crate::error::{CoreSdkError, ErrorCode, Result};
 

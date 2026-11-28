@@ -26,3 +26,5 @@ pub use downlink::DownlinkPayload;
 pub use packet_sender::PacketSender;
 
 mod packet_sender;
+
+pub(crate) mod wire;

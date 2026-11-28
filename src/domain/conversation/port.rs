@@ -1,0 +1,70 @@
+//! Application-side transport contract for read receipts.
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+
+use crate::domain::MessageReadSummary;
+use crate::error::Result;
+
+/// Core 的一页摘要。`summaries` 只含本会话、调用者本人发出、未撤回或删除的消息。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct SummaryPage {
+    pub available: bool,
+    pub summaries: Vec<(String, MessageReadSummary)>,
+}
+
+/// 名单里的哪一侧。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MessageReaderState {
+    Read,
+    Unread,
+}
+impl MessageReaderState {
+    pub(crate) fn wire(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Unread => "unread",
+        }
+    }
+}
+
+/// 名单查询（绑定入参）。
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReadReceiptMembersRequest {
+    pub conversation_id: String,
+    pub server_msg_id: String,
+    pub state: MessageReaderState,
+    #[serde(default)]
+    pub cursor: Option<String>,
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+/// 名单的一页（绑定出参）：按 user_id 升序，`nextCursor` 在 `hasMore` 时给出。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadReceiptMembersPage {
+    pub conversation_id: String,
+    pub server_msg_id: String,
+    /// false：非群聊或超大群，名单不可用（`userIds` 为空）。
+    pub available: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<MessageReadSummary>,
+    pub user_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub has_more: bool,
+}
+
+/// 访问 Core 已读摘要与名单的传输。
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+pub(crate) trait ReadReceiptTransport: Send + Sync {
+    async fn summaries(
+        &self,
+        conversation_id: &str,
+        server_msg_ids: &[String],
+    ) -> Result<SummaryPage>;
+    async fn members(&self, request: &ReadReceiptMembersRequest) -> Result<ReadReceiptMembersPage>;
+}

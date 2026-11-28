@@ -61,7 +61,10 @@ struct Queue {
     workers: usize,
 }
 
+use crate::domain::session::port::TaskSpawner;
+
 pub(crate) struct PluginStateRefetch {
+    tasks: &'static dyn TaskSpawner,
     lookup: Arc<dyn RemoteMessageLookup>,
     messages: Arc<dyn MessageStore>,
     bus: EventBus,
@@ -71,12 +74,14 @@ pub(crate) struct PluginStateRefetch {
 
 impl PluginStateRefetch {
     pub(crate) fn new(
+        tasks: &'static dyn TaskSpawner,
         lookup: Arc<dyn RemoteMessageLookup>,
         messages: Arc<dyn MessageStore>,
         bus: EventBus,
         current_user: Arc<dyn CurrentUser>,
     ) -> Self {
         Self {
+            tasks,
             lookup,
             messages,
             bus,
@@ -119,9 +124,8 @@ impl PluginStateRefetch {
         queue.workers += 1;
         drop(queue);
         let this = self.clone();
-        crate::infrastructure::util::background::spawn_background(
-            async move { this.drain().await },
-        );
+        self.tasks
+            .detach(Box::pin(async move { this.drain().await }));
     }
 
     async fn drain(self: Arc<Self>) {

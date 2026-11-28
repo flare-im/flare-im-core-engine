@@ -233,7 +233,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     forbid_contains_any(
         &mut errors,
-        &sdk_root.join("src/application/commands/message/transport_mapper.rs"),
+        &sdk_root.join("src/infrastructure/protocol/wire/message_action.rs"),
         "message mutation transport mapper",
         &["EventReadReceipt", "ReadReceiptEvent"],
     );

@@ -1,10 +1,10 @@
-//! Streaming bodies, multipart, progress and cancellation for [`super::ServiceHttp`] (contracts §6 H7).
+//! Streaming bodies, multipart, progress and cancellation for [`crate::domain::config::port::ServiceHttp`] (contracts §6 H7).
 //!
 //! Uploads reuse the media transport's chunked bodies and sent-bytes reports
 //! ([`super::SentBytesCallback`]); downloads report like media saves
 //! ([`FileDownloadProgressCallback`]) and land through a hidden temporary sibling that is
 //! renamed only on success. A transfer with an id can be cancelled with
-//! [`super::ServiceHttp::cancel_transfer`].
+//! [`crate::domain::config::port::ServiceHttp::cancel_transfer`].
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -12,115 +12,9 @@ use std::sync::Mutex;
 
 use futures::future::AbortHandle;
 
-use super::SentBytesCallback;
-use crate::domain::FileDownloadProgressCallback;
+use crate::domain::config::port::{MultipartData, MultipartForm, MultipartPart};
+
 use crate::error::{CoreSdkError, ErrorCode, Result};
-
-/// A request body that is not a plain byte buffer.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ServiceBody {
-    /// The file at `path`, streamed (native only).
-    File {
-        path: PathBuf,
-        content_type: Option<String>,
-    },
-    /// `multipart/form-data`.
-    Multipart(MultipartForm),
-}
-
-/// Where a multipart part's bytes come from.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum MultipartData {
-    Bytes(Vec<u8>),
-    /// Streamed from disk (native only).
-    File(PathBuf),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MultipartPart {
-    pub name: String,
-    pub filename: Option<String>,
-    pub content_type: Option<String>,
-    pub data: MultipartData,
-}
-
-/// A `multipart/form-data` body: text fields and file parts, in order.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct MultipartForm {
-    pub parts: Vec<MultipartPart>,
-}
-
-impl MultipartForm {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// A text field.
-    pub fn text(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
-        self.parts.push(MultipartPart {
-            name: name.into(),
-            filename: None,
-            content_type: None,
-            data: MultipartData::Bytes(value.into().into_bytes()),
-        });
-        self
-    }
-
-    /// A file part from memory.
-    pub fn bytes(
-        mut self,
-        name: impl Into<String>,
-        filename: impl Into<String>,
-        content_type: Option<String>,
-        data: Vec<u8>,
-    ) -> Self {
-        self.parts.push(MultipartPart {
-            name: name.into(),
-            filename: Some(filename.into()),
-            content_type,
-            data: MultipartData::Bytes(data),
-        });
-        self
-    }
-
-    /// A file part streamed from `path`; the file name defaults to the path's last component.
-    pub fn file(
-        mut self,
-        name: impl Into<String>,
-        path: impl Into<PathBuf>,
-        filename: Option<String>,
-        content_type: Option<String>,
-    ) -> Self {
-        let path = path.into();
-        let filename = filename.or_else(|| {
-            path.file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-        });
-        self.parts.push(MultipartPart {
-            name: name.into(),
-            filename,
-            content_type,
-            data: MultipartData::File(path),
-        });
-        self
-    }
-}
-
-/// What a request adds beyond [`super::ServiceRequest`]: a streamed body, progress,
-/// a download target and a cancel id.
-#[derive(Clone, Default)]
-pub struct ServiceTransfer {
-    /// Replaces `ServiceRequest::body`; setting both is an error.
-    pub body: Option<ServiceBody>,
-    /// Bytes handed to the connection so far; the total once the server answered.
-    pub on_upload: Option<SentBytesCallback>,
-    /// Streams the response body into this file instead of memory (native only); the
-    /// response then carries an empty body.
-    pub download_to: Option<PathBuf>,
-    pub on_download: Option<FileDownloadProgressCallback>,
-    /// Lets [`super::ServiceHttp::cancel_transfer`] stop this request.
-    pub transfer_id: Option<String>,
-}
 
 /// Abort handles of running transfers, keyed by the handle's namespace and the transfer id.
 #[derive(Default)]
@@ -292,7 +186,8 @@ pub(crate) mod native {
 
     use futures_util::{StreamExt as _, TryStreamExt as _};
 
-    use super::{MultipartForm, Segment, ServiceBody, multipart_segments};
+    use super::{MultipartForm, Segment, multipart_segments};
+    use crate::domain::config::port::ServiceBody;
     use crate::error::{CoreSdkError, ErrorCode, Result};
     use crate::infrastructure::transport::http::SentBytesCallback;
 

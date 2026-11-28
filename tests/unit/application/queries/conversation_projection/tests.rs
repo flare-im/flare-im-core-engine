@@ -877,6 +877,7 @@ async fn failed_projection_is_replayed_after_message_storage_and_survives_a_new_
     let make_applier = || {
         let bus = EventBus::new();
         SyncApplyUseCase::new(
+            crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
             stores.store_ports(),
             bus.clone(),
             EventDeduper::new(Some(32)),

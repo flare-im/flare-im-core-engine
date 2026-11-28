@@ -34,13 +34,14 @@ pub struct SyncApplyUseCase {
 
 impl SyncApplyUseCase {
     pub(crate) fn new(
+        make_ack: fn(&IMMessage) -> crate::domain::message::model::SendAck,
         stores: StorePorts,
         bus: EventBus,
         event_deduper: EventDeduper,
         notification_pipeline: NotificationInboundPipeline,
     ) -> Self {
         let event_applier = SyncEventApplier::new(stores.clone(), bus.clone(), event_deduper);
-        let inbound = ApplyInbound::new(&stores, &bus, None);
+        let inbound = ApplyInbound::new(make_ack, &stores, &bus, None);
         Self {
             stores,
             bus,

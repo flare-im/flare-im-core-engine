@@ -14,11 +14,11 @@ impl NotifyCenter {
         let key = format!("notification_settings:{}:{tenant}:{user}", tenant.len());
         if self.settings_scope.set(key).is_ok() {
             let center = self.me.clone();
-            spawn_background(async move {
+            self.tasks.detach(Box::pin(async move {
                 if let Some(center) = center.upgrade() {
                     center.restore_settings().await;
                 }
-            });
+            }));
         }
     }
 
@@ -143,20 +143,20 @@ impl NotifyCenter {
             if known.is_some_and(|version| version >= changed.settings_version) {
                 return;
             }
-            spawn_background(async move {
+            self.tasks.detach(Box::pin(async move {
                 if let Some(center) = center.upgrade()
                     && let Err(error) = center.refresh_settings().await
                 {
                     tracing::debug!(%error, "re-reading user notification settings failed");
                 }
-            });
+            }));
         } else {
             let value = changed.notify_all;
-            spawn_background(async move {
+            self.tasks.detach(Box::pin(async move {
                 if let Some(center) = center.upgrade() {
                     center.apply_notify_all(&conversation_id, value).await;
                 }
-            });
+            }));
         }
     }
 

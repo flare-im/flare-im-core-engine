@@ -193,7 +193,7 @@ pub(crate) fn verify_media_processing_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/infrastructure/platform/ports/media.rs"),
+        &sdk_root.join("src/domain/media/port.rs"),
         "SDK media processing port",
         &[
             "pub trait MediaProcessorPort",

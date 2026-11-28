@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::transport_mapper::event_from_transport_action;
 use crate::domain::IMMessage;
 use crate::domain::message::model::{MarkType, ReactionAction};
+use crate::domain::message::port::MessageTransportPort;
 use crate::domain::session::port::CurrentUser;
 use crate::domain::{
     ConversationStore, DELETE_SCOPE_CONVERSATION_GLOBAL, DELETE_SCOPE_USER_PRIVATE,
@@ -14,7 +14,6 @@ use crate::domain::{
 };
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, MessageEvent, SdkEvent};
-use crate::infrastructure::protocol::PacketSender;
 use flare_proto::common::{MessageDeleteEvent, PinEvent, UnpinEvent};
 
 const REQUEST_TIMEOUT_SECS: u64 = 15;
@@ -28,7 +27,7 @@ fn timeout() -> Duration {
 }
 
 pub struct MessageMutationUseCase {
-    sender: Arc<PacketSender>,
+    sender: Arc<dyn MessageTransportPort>,
     store: Arc<dyn MessageStore>,
     conversation_store: Arc<dyn ConversationStore>,
     current_user_id: Arc<dyn CurrentUser>,
@@ -41,8 +40,8 @@ pub struct MessageMutationUseCase {
 }
 
 impl MessageMutationUseCase {
-    pub fn new(
-        sender: Arc<PacketSender>,
+    pub(crate) fn new(
+        sender: Arc<dyn MessageTransportPort>,
         store: Arc<dyn MessageStore>,
         conversation_store: Arc<dyn ConversationStore>,
         current_user_id: Arc<dyn CurrentUser>,
@@ -505,9 +504,7 @@ impl MessageMutationUseCase {
     }
 
     async fn dispatch_transport_action(&self, action: &MessageTransportAction) -> Result<()> {
-        self.sender
-            .send_event(&event_from_transport_action(action), timeout())
-            .await
+        self.sender.send_action(action, timeout()).await
     }
 }
 

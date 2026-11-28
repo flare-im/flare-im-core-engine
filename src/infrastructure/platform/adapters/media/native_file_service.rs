@@ -31,6 +31,10 @@ use tokio::io::AsyncWriteExt;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, SeekFrom};
 use tokio::sync::RwLock;
 
+use crate::domain::media::port::{
+    MediaMetadata, MediaProcessorPort, MediaServicePort, MediaSourceDescriptor, MediaSourceKind,
+    MediaUploaderPort, ProcessedMedia, UploadProgressSink,
+};
 use crate::domain::{
     DirectUploadTransportKindVo, MediaCacheAdmin, MediaCacheEntryVo, MediaCacheStore,
     MediaUploadManifestVo, UploadManifestState, UploadManifestStore, UploadSourceKind,
@@ -39,10 +43,6 @@ use crate::domain::{
 use crate::domain::{MediaAccessUrl, MediaResolvedAccess, UploadOptions, UploadedMedia};
 use crate::domain::{UploadPhase, UploadProgress, UploadProgressCallback, UserFileDownloadRequest};
 use crate::error::{CoreSdkError, ErrorCode, Result};
-use crate::infrastructure::platform::ports::media::{
-    MediaMetadata, MediaProcessorPort, MediaServicePort, MediaSourceDescriptor, MediaSourceKind,
-    MediaUploaderPort, ProcessedMedia, UploadProgressSink,
-};
 use crate::infrastructure::transport::{
     CommitDirectUploadPartsHttpRequest, CommitDirectUploadPartsHttpResponse,
     CompleteDirectUploadHttpRequest, DeleteFileHttpRequest, DeleteFileHttpResponse,
@@ -1247,12 +1247,10 @@ impl MediaUploaderPort for MediaService {
 impl MediaServicePort for MediaService {
     fn upload_recovery(
         &self,
-        source: &crate::infrastructure::platform::ports::media::MediaSourceKind,
+        source: &crate::domain::media::port::MediaSourceKind,
     ) -> crate::domain::media::MediaUploadRecovery {
-        let resume = matches!(
-            source,
-            crate::infrastructure::platform::ports::media::MediaSourceKind::Path
-        ) && self.upload_manifest_store.is_some();
+        let resume = matches!(source, crate::domain::media::port::MediaSourceKind::Path)
+            && self.upload_manifest_store.is_some();
         crate::domain::media::MediaUploadRecovery {
             same_session: resume,
             after_restart: resume,
@@ -1280,7 +1278,7 @@ impl MediaServicePort for MediaService {
         &self,
         file_id: &str,
         expires_in: i32,
-        reference: Option<&crate::infrastructure::platform::ports::media::MessageMediaReference>,
+        reference: Option<&crate::domain::media::port::MessageMediaReference>,
     ) -> Result<MediaAccessUrl> {
         self.get_access_url(
             file_id,
@@ -1391,7 +1389,7 @@ impl MediaServicePort for MediaService {
         file_id: &str,
         expires_in: i32,
         auto_cache: bool,
-        reference: Option<&crate::infrastructure::platform::ports::media::MessageMediaReference>,
+        reference: Option<&crate::domain::media::port::MessageMediaReference>,
     ) -> Result<MediaResolvedAccess> {
         let Some(reference) = reference else {
             return MediaService::resolve_media_access_opts(self, file_id, expires_in, auto_cache)

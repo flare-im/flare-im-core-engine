@@ -20,16 +20,15 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
-use async_trait::async_trait;
-use serde::{Deserialize, Serialize};
-
+use crate::domain::conversation::port::{
+    ReadReceiptMembersPage, ReadReceiptMembersRequest, ReadReceiptTransport, SummaryPage,
+};
 use crate::domain::message::model::{ConversationType, MessageStatus};
-use crate::domain::session::port::CurrentUser;
+use crate::domain::session::port::{CurrentUser, TaskSpawner};
 use crate::domain::util::{delay, now_millis};
 use crate::domain::{IMMessage, MessageReadSummary};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, MessageEvent, SdkEvent};
-use crate::infrastructure::util::spawn_background;
 
 /// 一次摘要请求的消息数上限（与 Core 一致）。
 pub(crate) const MAX_SUMMARY_BATCH: usize = 50;
@@ -54,70 +53,6 @@ const MAX_WANTED: usize = 200;
 /// 名单分页大小（与 Core 一致：默认 50，最大 200）。
 const DEFAULT_MEMBERS_LIMIT: u32 = 50;
 const MAX_MEMBERS_LIMIT: u32 = 200;
-
-/// Core 的一页摘要。`summaries` 只含本会话、调用者本人发出、未撤回或删除的消息。
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct SummaryPage {
-    pub available: bool,
-    pub summaries: Vec<(String, MessageReadSummary)>,
-}
-
-/// 名单里的哪一侧。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum MessageReaderState {
-    Read,
-    Unread,
-}
-impl MessageReaderState {
-    pub(crate) fn wire(self) -> &'static str {
-        match self {
-            Self::Read => "read",
-            Self::Unread => "unread",
-        }
-    }
-}
-
-/// 名单查询（绑定入参）。
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ReadReceiptMembersRequest {
-    pub conversation_id: String,
-    pub server_msg_id: String,
-    pub state: MessageReaderState,
-    #[serde(default)]
-    pub cursor: Option<String>,
-    #[serde(default)]
-    pub limit: Option<u32>,
-}
-
-/// 名单的一页（绑定出参）：按 user_id 升序，`nextCursor` 在 `hasMore` 时给出。
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ReadReceiptMembersPage {
-    pub conversation_id: String,
-    pub server_msg_id: String,
-    /// false：非群聊或超大群，名单不可用（`userIds` 为空）。
-    pub available: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub summary: Option<MessageReadSummary>,
-    pub user_ids: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub next_cursor: Option<String>,
-    pub has_more: bool,
-}
-
-/// 访问 Core 已读摘要与名单的传输。
-#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-pub(crate) trait ReadReceiptTransport: Send + Sync {
-    async fn summaries(
-        &self,
-        conversation_id: &str,
-        server_msg_ids: &[String],
-    ) -> Result<SummaryPage>;
-    async fn members(&self, request: &ReadReceiptMembersRequest) -> Result<ReadReceiptMembersPage>;
-}
 
 #[derive(Debug, Clone, Copy)]
 struct Cached {
@@ -219,6 +154,7 @@ impl State {
 }
 
 pub(crate) struct ReadSummaryService {
+    tasks: &'static dyn TaskSpawner,
     transport: Arc<dyn ReadReceiptTransport>,
     bus: EventBus,
     current_user: Arc<dyn CurrentUser>,
@@ -266,18 +202,20 @@ fn is_transient(error: &CoreSdkError) -> bool {
 
 impl ReadSummaryService {
     pub(crate) fn new(
+        tasks: &'static dyn TaskSpawner,
         transport: Arc<dyn ReadReceiptTransport>,
         bus: EventBus,
         current_user: Arc<dyn CurrentUser>,
     ) -> Arc<Self> {
         let service = Arc::new_cyclic(|me| Self {
+            tasks,
             transport,
             bus: bus.clone(),
             current_user,
             state: Mutex::new(State::default()),
             me: me.clone(),
         });
-        Self::listen_read_receipts(Arc::downgrade(&service), bus);
+        service.listen_read_receipts(bus);
         service
     }
 
@@ -355,12 +293,12 @@ impl ReadSummaryService {
         };
         let conversation_id = conversation_id.to_owned();
         let user = user.to_owned();
-        spawn_background(async move {
+        self.tasks.detach(Box::pin(async move {
             if wait > 0 {
                 delay(Duration::from_millis(wait)).await;
             }
             me.run_pass(&conversation_id, &user).await;
-        });
+        }));
     }
 
     async fn run_pass(&self, conversation_id: &str, user: &str) {
@@ -534,9 +472,10 @@ impl ReadSummaryService {
         self.schedule(conversation_id, &user, READ_EVENT_DEBOUNCE_MS);
     }
 
-    fn listen_read_receipts(service: Weak<Self>, bus: EventBus) {
+    fn listen_read_receipts(&self, bus: EventBus) {
+        let service = self.me.clone();
         let mut events = bus.subscribe();
-        spawn_background(async move {
+        self.tasks.detach(Box::pin(async move {
             while let Ok(event) = events.recv().await {
                 let SdkEvent::Message(MessageEvent::ReadReceipt {
                     conversation_id,
@@ -550,7 +489,7 @@ impl ReadSummaryService {
                 };
                 service.on_read_receipt(&conversation_id, &event.user_id, event.read_seq);
             }
-        });
+        }));
     }
 
     /// 已读 / 未读成员的一页（ReadReceiptSheet）。返回的摘要顺带刷新缓存。

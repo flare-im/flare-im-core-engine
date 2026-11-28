@@ -4,6 +4,8 @@
 //! 形状一致，宿主只认一种；用户级设置与协议里的 `UserNotificationSettings` 一一对应，
 //! 由核心存储、经同步通道读写。
 
+pub(crate) mod port;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -244,5 +246,5 @@ pub(crate) trait NotificationSettingsRemote: Send + Sync {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/domain/notification/tests.rs"]
+#[path = "../../../tests/unit/domain/notification/tests.rs"]
 mod tests;

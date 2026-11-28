@@ -40,7 +40,7 @@ pub(crate) use message_deduper::MessageDeduper;
 pub(crate) use plugin_file_sessions::PluginFileSessions;
 pub(crate) use plugin_shared_state::{PluginSharedStateOutcome, apply_plugin_shared_state};
 pub(crate) use plugin_state_refetch::{PluginStateRefetch, RemoteMessageLookup};
-pub(crate) use read_summaries::{ReadReceiptTransport, ReadSummaryService};
+pub(crate) use read_summaries::ReadSummaryService;
 pub use recall_message::RecallMessageCommand;
 pub use send_message::SendMessageCommand;
 pub use sync::SyncApplyUseCase;

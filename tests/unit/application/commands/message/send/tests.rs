@@ -10,6 +10,9 @@ use tokio::sync::{Mutex, RwLock, oneshot, watch};
 
 use crate::domain::ReliableSendQueuePort;
 use crate::domain::content::{ContentBuilder, Elem, MessageBuilder};
+use crate::domain::media::port::{
+    MediaServicePort, MediaSourceKind, ProcessedMedia, UploadProgressSink,
+};
 use crate::domain::message::model::{IMMessage, MessageStatus, SendAck};
 use crate::domain::session::port::CurrentUser;
 use crate::domain::{ConversationStore, MessageStore};
@@ -19,9 +22,6 @@ use crate::domain::{
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 use crate::extension::middleware::MiddlewareChain;
-use crate::infrastructure::platform::ports::media::{
-    MediaServicePort, MediaSourceKind, ProcessedMedia, UploadProgressSink,
-};
 use crate::storage::{MemoryConversationStore, MemoryMessageStore};
 
 struct TestHarness {
@@ -50,6 +50,8 @@ impl TestHarness {
         let media = Arc::new(ControlledMediaService::new(media_result));
         let current_user_id: Arc<dyn CurrentUser> = Arc::new(RwLock::new("hugo".to_string()));
         let usecase = MessageSendUseCase::new(
+            &crate::runtime::executor::PlatformTasks,
+            &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
             messages.clone(),
             conversations.clone(),
             Arc::new(MiddlewareChain::new()),
@@ -336,7 +338,10 @@ fn a_pending_file_shows_its_name_size_and_type_before_upload() {
         )
         .build(),
     );
-    attach_local_media_preview(&mut message);
+    attach_local_media_preview(
+        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &mut message,
+    );
     let file = file_of(&message);
     assert_eq!(file.file_name, "报告 v2.pdf");
     assert_eq!(file.file_size, 1234);
@@ -348,7 +353,10 @@ fn a_data_url_without_a_declared_size_is_measured() {
     // "hello" → aGVsbG8=（5 字节）
     let mut message =
         bare_message(ContentBuilder::file("data:text/plain;name=a.txt;base64,aGVsbG8=").build());
-    attach_local_media_preview(&mut message);
+    attach_local_media_preview(
+        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &mut message,
+    );
     let file = file_of(&message);
     assert_eq!(file.file_size, 5);
     assert_eq!(file.file_name, "a.txt");
@@ -362,7 +370,10 @@ fn a_local_path_gives_the_real_name_and_size() {
     let path = dir.join("季度报表.xlsx");
     std::fs::write(&path, [0u8; 10]).unwrap();
     let mut message = bare_message(ContentBuilder::file(path.to_str().unwrap()).build());
-    attach_local_media_preview(&mut message);
+    attach_local_media_preview(
+        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &mut message,
+    );
     let file = file_of(&message);
     assert_eq!(file.file_name, "季度报表.xlsx");
     assert_eq!(file.file_size, 10);
@@ -376,7 +387,10 @@ fn a_local_path_gives_the_real_name_and_size() {
 #[test]
 fn declared_metadata_is_not_overwritten() {
     let mut message = local_file_message("data:image/png;name=other.png;size=9;base64,AAAA");
-    attach_local_media_preview(&mut message);
+    attach_local_media_preview(
+        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &mut message,
+    );
     let file = file_of(&message);
     assert_eq!(file.file_name, "demo.png");
     assert_eq!(file.file_size, 100);
@@ -387,7 +401,10 @@ fn a_pending_image_and_video_carry_size_and_type() {
     let mut image = bare_message(
         ContentBuilder::image("data:image/png;name=p.png;size=77;base64,AAAA").build(),
     );
-    attach_local_media_preview(&mut image);
+    attach_local_media_preview(
+        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &mut image,
+    );
     let Some(Elem::Image(image)) = image.content.as_ref() else {
         panic!("expected image")
     };
@@ -397,7 +414,10 @@ fn a_pending_image_and_video_carry_size_and_type() {
     let mut video = bare_message(
         ContentBuilder::video("data:video/mp4;name=v.mp4;size=88;base64,AAAA").build(),
     );
-    attach_local_media_preview(&mut video);
+    attach_local_media_preview(
+        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &mut video,
+    );
     let Some(Elem::Video(video)) = video.content.as_ref() else {
         panic!("expected video")
     };
@@ -503,7 +523,10 @@ fn a_local_m4a_voice_gets_its_container_duration() {
         &crate::infrastructure::util::media_duration::mp4::tests::tiny_mp4(44_100, 44_100 * 7),
     );
     let mut message = bare_message(ContentBuilder::audio(path.to_str().unwrap()).build());
-    attach_local_media_preview(&mut message);
+    attach_local_media_preview(
+        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &mut message,
+    );
     let Some(Elem::Audio(audio)) = message.content.as_ref() else {
         panic!("expected audio")
     };
@@ -599,7 +622,10 @@ fn a_declared_duration_is_kept_and_an_unreadable_file_leaves_zero() {
             })
             .build(),
     );
-    attach_local_media_preview(&mut declared);
+    attach_local_media_preview(
+        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &mut declared,
+    );
     assert_eq!(
         video_of(&declared).source.as_ref().unwrap().duration_ms,
         1234
@@ -611,7 +637,10 @@ fn a_declared_duration_is_kept_and_an_unreadable_file_leaves_zero() {
         &[0x1A, 0x45, 0xDF, 0xA3, 0x9F, 0x42, 0x86, 0x81],
     );
     let mut unreadable = bare_message(ContentBuilder::video(webm.to_str().unwrap()).build());
-    attach_local_media_preview(&mut unreadable);
+    attach_local_media_preview(
+        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &mut unreadable,
+    );
     let source = video_of(&unreadable).source.as_ref().unwrap();
     assert_eq!(source.duration_ms, 0);
     assert_eq!(source.url, webm.to_str().unwrap(), "still previewable");
@@ -784,7 +813,10 @@ fn uploaded_media_display_url_ignores_local_upload_locator() {
 #[test]
 fn attach_local_media_preview_keeps_optimistic_sources_renderable() {
     let mut file = local_file_message("/tmp/demo.png");
-    attach_local_media_preview(&mut file);
+    attach_local_media_preview(
+        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &mut file,
+    );
     let Elem::File(file_content) = file.content.as_ref().expect("file content") else {
         panic!("expected file content")
     };
@@ -792,7 +824,10 @@ fn attach_local_media_preview_keeps_optimistic_sources_renderable() {
     assert_eq!(file_content.url, "/tmp/demo.png");
 
     let mut group = local_image_group_message(&["/tmp/one.png", "/tmp/two.png"]);
-    attach_local_media_preview(&mut group);
+    attach_local_media_preview(
+        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &mut group,
+    );
     let Elem::ImageGroup(group_content) = group.content.as_ref().expect("image group") else {
         panic!("expected image group")
     };

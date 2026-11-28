@@ -12,13 +12,11 @@ pub use native::NativeRuntimeAssembler;
 
 use crate::domain::config::SdkConfig;
 use crate::domain::link::port::Clock;
+use crate::domain::media::port::{MediaProcessorPort, MediaServicePort, MediaUploaderPort};
 use crate::domain::session::port::TaskSpawner;
 use crate::error::Result;
 use crate::extension::storage::StoreProvider;
 use crate::infrastructure::platform::ports::crypto::CryptoPort;
-use crate::infrastructure::platform::ports::media::{
-    MediaProcessorPort, MediaServicePort, MediaUploaderPort,
-};
 use crate::infrastructure::transport::SocketTransport;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

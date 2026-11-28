@@ -16,6 +16,7 @@ use crate::application::queries::ConversationViewAssembler;
 use crate::application::queries::MessageViewAssembler;
 use crate::domain::ReliableSendQueuePort;
 use crate::domain::config::SdkConfig;
+use crate::domain::media::port::MediaServicePort;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::EventBus;
 use crate::extension::ExtensionRuntime;
@@ -25,10 +26,11 @@ use crate::extension::middleware::MiddlewareChain;
 use crate::extension::realtime::RealtimeHandlers;
 use crate::extension::storage::StoreProvider;
 use crate::infrastructure::platform::adapters::media::{MediaService, UploadOnlyMediaService};
-use crate::infrastructure::platform::ports::media::MediaServicePort;
-use crate::infrastructure::platform::runtime::RuntimeComponents;
-use crate::infrastructure::protocol::{Codec, ProtobufCodec};
-use crate::infrastructure::transport::{HttpClient, HttpRequestContext, SocketTransport};
+pub(crate) use crate::infrastructure::platform::runtime::RuntimeComponents;
+pub(crate) use crate::infrastructure::protocol::Codec;
+use crate::infrastructure::protocol::ProtobufCodec;
+use crate::infrastructure::transport::SocketTransport;
+pub(crate) use crate::infrastructure::transport::{HttpClient, HttpRequestContext};
 use crate::runtime::plugin_host::{
     AppIdentity,
     capability::{CapabilityApi, TenantNotices},
@@ -463,6 +465,8 @@ fn assemble_session_apis(
         }
     }));
     let message_send_use_case = Arc::new(MessageSendUseCase::new(
+        &crate::runtime::executor::PlatformTasks,
+        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
         store_ref.messages.clone(),
         store_ref.conversations.clone(),
         chain_ref,
@@ -480,6 +484,7 @@ fn assemble_session_apis(
         Some(bus.clone()),
     ));
     let read_summaries = crate::application::commands::ReadSummaryService::new(
+        &crate::runtime::executor::PlatformTasks,
         Arc::new(
             crate::infrastructure::transport::http::read_receipt_api::HttpReadReceiptTransport::new(
                 core_http.clone(),
@@ -695,6 +700,7 @@ fn assemble_capability_api(
         )
         .with_message_state(store_ref.messages.clone(), bus.clone())
         .with_plugin_state_refetch(Arc::new(PluginStateRefetch::new(
+            &crate::runtime::executor::PlatformTasks,
             plugin_state_lookup,
             store_ref.messages.clone(),
             bus.clone(),
@@ -703,4 +709,10 @@ fn assemble_capability_api(
         // Last: the viewer-layer driver dispatches through a clone of the API built so far.
         .with_viewer_state(Arc::clone(current_user_id)),
     )
+}
+
+pub(crate) fn connect_platform() -> String {
+    crate::infrastructure::transport::socket::socket_client::connect_device_platform()
+        .as_str()
+        .to_owned()
 }

@@ -180,11 +180,8 @@ fn request(file_id: &str, name: &str) -> UserFileDownloadRequest {
 #[tokio::test]
 async fn message_media_preview_forwards_reference_without_attachment_disposition() {
     let f = fixture().await;
-    let reference = crate::infrastructure::platform::ports::media::MessageMediaReference::new(
-        "chat-1".into(),
-        7,
-    )
-    .unwrap();
+    let reference =
+        crate::domain::media::port::MessageMediaReference::new("chat-1".into(), 7).unwrap();
     let url = MediaServicePort::get_file_url_with_reference(
         &f.service,
         "ok-message-preview",

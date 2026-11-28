@@ -2,7 +2,7 @@ use super::*;
 use async_trait::async_trait;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::infrastructure::platform::ports::media::{MediaMetadata, MediaSourceDescriptor};
+use crate::domain::media::port::{MediaMetadata, MediaSourceDescriptor};
 
 struct RecordingProcessor {
     called: Arc<AtomicBool>,

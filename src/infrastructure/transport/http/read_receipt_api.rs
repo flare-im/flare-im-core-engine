@@ -9,10 +9,10 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use super::{HttpApiResponse, HttpClient, unwrap_api_response};
-use crate::application::commands::read_summaries::{
+use crate::domain::MessageReadSummary;
+use crate::domain::conversation::port::{
     ReadReceiptMembersPage, ReadReceiptMembersRequest, ReadReceiptTransport, SummaryPage,
 };
-use crate::domain::MessageReadSummary;
 use crate::error::Result;
 
 pub(crate) struct HttpReadReceiptTransport {

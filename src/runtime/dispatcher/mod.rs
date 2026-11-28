@@ -140,9 +140,14 @@ impl Dispatcher {
             .clone()
             .map(|queue| -> Arc<dyn ReliableSendQueuePort> { queue });
         let stores = stores.as_ref().map(StoreProvider::store_ports);
-        let inbound = stores
-            .as_ref()
-            .map(|stores| ApplyInbound::new(stores, &bus, reliable_queue_port));
+        let inbound = stores.as_ref().map(|stores| {
+            ApplyInbound::new(
+                crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+                stores,
+                &bus,
+                reliable_queue_port,
+            )
+        });
         Self {
             bus,
             reliable_queue,

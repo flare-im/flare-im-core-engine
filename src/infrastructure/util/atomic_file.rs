@@ -49,3 +49,15 @@ pub(crate) fn remove_if_present(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 #[path = "../../../tests/unit/infrastructure/util/atomic_file/tests.rs"]
 mod tests;
+
+pub(crate) struct AtomicSnapshotFiles;
+
+impl crate::domain::notification::port::SnapshotFiles for AtomicSnapshotFiles {
+    fn write(&self, path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+        write_atomic(path, bytes)
+    }
+
+    fn remove(&self, path: &std::path::Path) -> std::io::Result<()> {
+        remove_if_present(path)
+    }
+}

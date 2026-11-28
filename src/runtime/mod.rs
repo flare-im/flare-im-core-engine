@@ -8,6 +8,7 @@ pub(crate) mod assembler;
 pub(crate) mod bundle_bridge;
 mod dispatcher;
 mod engine;
+pub(crate) mod executor;
 pub(crate) mod link;
 pub(crate) mod plugin_host;
 pub(crate) mod presence;

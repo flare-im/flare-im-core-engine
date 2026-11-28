@@ -1,12 +1,8 @@
-use std::sync::Arc;
 use std::time::Duration;
 
-use crate::domain::MessageStore;
-use crate::domain::event::{Event, EventType};
+use crate::domain::message::port::MessageTransportPort;
+use crate::domain::{MessageStore, MessageTransportAction};
 use crate::error::Result;
-use crate::infrastructure::protocol::PacketSender;
-use flare_proto::common::MessageRecallEvent;
-use flare_proto::common::event::Payload as EventPayload;
 
 const TIMEOUT_SECS: u64 = 15;
 
@@ -16,24 +12,17 @@ pub struct RecallMessageCommand {
 }
 
 impl RecallMessageCommand {
-    pub async fn execute(
+    pub(crate) async fn execute(
         &self,
-        sender: &Arc<PacketSender>,
+        sender: &dyn MessageTransportPort,
         store: &dyn MessageStore,
     ) -> Result<()> {
-        let event = Event {
+        let action = MessageTransportAction::Recall {
             conversation_id: self.conversation_id.clone(),
-            r#type: EventType::EventMessageRecall as i32,
-            payload: Some(EventPayload::Recall(MessageRecallEvent {
-                server_msg_id: self.server_msg_id.clone(),
-                reason: String::new(),
-                time_limit_seconds: None,
-                allow_admin_recall: None,
-            })),
-            ..Default::default()
+            server_msg_id: self.server_msg_id.clone(),
         };
         sender
-            .send_event(&event, Duration::from_secs(TIMEOUT_SECS))
+            .send_action(&action, Duration::from_secs(TIMEOUT_SECS))
             .await?;
         store
             .update_status(

@@ -190,9 +190,7 @@ impl IMClient {
     }
 
     /// Generic HTTP over namespace service routes (host handle: may register routes and interceptors).
-    pub async fn service_http(
-        &self,
-    ) -> Result<crate::infrastructure::transport::http::ServiceHttp> {
+    pub async fn service_http(&self) -> Result<crate::domain::config::port::ServiceHttp> {
         let transport = self
             .http_client(crate::infrastructure::transport::http::router::CoreHttpService::CoreApi)
             .await?;

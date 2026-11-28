@@ -355,6 +355,17 @@ pub mod prelude {
         NotificationPreviewText,
     };
     pub use crate::domain::SdkState;
+    pub use crate::domain::config::port::{
+        HttpInterceptor, HttpRequestParts, HttpResponseParts, MultipartData, MultipartForm,
+        MultipartPart, RouteTokenProvider, ServiceBody, ServiceHttp, ServiceRequest, ServiceTarget,
+        ServiceTransfer,
+    };
+    pub use crate::domain::media::port::{
+        MediaByteStream, MediaDeliverMeta, MediaDeliveryResult, MediaHost, MediaHttp,
+        MediaHttpRequest, MediaHttpResponse, MediaMetadata, MediaProfile, MediaServicePort,
+        MediaSink, MediaSinkCapabilities, MediaSourceDescriptor, MediaSourceKind,
+        MediaSourceReader, MediaTranscoder, TranscodedMedia,
+    };
     pub use crate::domain::{
         Conversation, IMMessage, MediaDestinationDescriptor, MediaDestinationKind, MessageStatus,
         MessageType, RenderableMedia, RenderableMediaKind, SendAck, UploadedMedia,
@@ -408,12 +419,6 @@ pub mod prelude {
     pub use crate::infrastructure::persistence::{
         in_memory_empty_im_provider, in_memory_im_provider,
     };
-    pub use crate::infrastructure::platform::ports::media::{
-        MediaByteStream, MediaDeliverMeta, MediaDeliveryResult, MediaHost, MediaHttp,
-        MediaHttpRequest, MediaHttpResponse, MediaMetadata, MediaProfile, MediaServicePort,
-        MediaSink, MediaSinkCapabilities, MediaSourceDescriptor, MediaSourceKind,
-        MediaSourceReader, MediaTranscoder, TranscodedMedia,
-    };
     pub use crate::infrastructure::platform::ports::storage::{
         LOCAL_DATABASE_KEY_BYTES, SecureKeyDescriptor, SecureKeyStore, SecureSecret,
         VolatileSecureKeyStore, load_or_create_local_database_key, validate_local_database_key,
@@ -428,11 +433,8 @@ pub mod prelude {
     };
     pub use crate::infrastructure::transport::{
         HttpApiResponse, HttpClient, HttpCredentialLease, HttpCredentialOwner,
-        HttpCredentialSource, HttpCredentials, HttpInterceptor, HttpRequestContext,
-        HttpRequestParts, HttpResponseParts, MultipartData, MultipartForm, MultipartPart,
-        RouteTokenProvider, SentBytesCallback, ServiceBody, ServiceHttp, ServiceRequest,
-        ServiceTarget, ServiceTransfer, unwrap_api_response, unwrap_optional_api_response,
-        unwrap_void_api_response,
+        HttpCredentialSource, HttpCredentials, HttpRequestContext, SentBytesCallback,
+        unwrap_api_response, unwrap_optional_api_response, unwrap_void_api_response,
     };
     #[cfg(all(test, feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
     pub use crate::infrastructure::util::open_sqlite_store_for_user_with_secure_key_store;

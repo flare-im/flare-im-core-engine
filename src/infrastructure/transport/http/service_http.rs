@@ -14,7 +14,11 @@ use flare_access_contract::ParsedUrl;
 use super::HttpClient;
 use super::http_client::HttpRequestContext;
 use super::router::{CoreHttpService, HttpRouter};
-use super::service_transfer::{ActiveTransfers, ServiceBody, ServiceTransfer, cancelled};
+use super::service_transfer::{ActiveTransfers, cancelled};
+use crate::domain::config::port::{
+    HttpInterceptor, HttpRequestParts, HttpResponseParts, RouteTokenProvider, ServiceBody,
+    ServiceHttpPort, ServiceRequest, ServiceTarget, ServiceTransfer,
+};
 use crate::domain::config::{CoreEndpoints, RouteCredential, ServiceRoute};
 use crate::domain::link::port::LinkEndpoints;
 use crate::error::{CoreSdkError, ErrorCode, Result};
@@ -22,60 +26,6 @@ use crate::error::{CoreSdkError, ErrorCode, Result};
 /// Request headers the SDK injects; callers cannot set them.
 const IDENTITY_HEADERS: [&str; 4] = ["x-user-id", "x-tenant-id", "x-session-id", "cookie"];
 const MAX_REDIRECTS: usize = 5;
-
-/// A request as interceptors see it: before credentials are injected.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HttpRequestParts {
-    pub method: String,
-    pub url: String,
-    pub headers: BTreeMap<String, String>,
-    pub body: Option<Vec<u8>>,
-}
-
-/// A raw response: every header except `Set-Cookie`, and the body as sent.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HttpResponseParts {
-    pub status: u16,
-    pub headers: BTreeMap<String, String>,
-    pub body: Vec<u8>,
-}
-
-/// Host-registered request hook: change headers, sign, or answer without sending.
-pub trait HttpInterceptor: Send + Sync {
-    /// `namespace` is the route the request belongs to, if any.
-    fn on_request(
-        &self,
-        namespace: Option<&str>,
-        request: &mut HttpRequestParts,
-    ) -> Option<HttpResponseParts>;
-}
-
-/// Supplies the bearer of a `delegated` or `host` route.
-#[async_trait::async_trait]
-pub trait RouteTokenProvider: Send + Sync {
-    /// A bearer for `namespace` bound to `audience`, the origin the request goes to.
-    async fn token(&self, namespace: &str, audience: &str) -> Result<String>;
-}
-
-/// Where a request goes: a route id with a relative path, or a full URL.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ServiceTarget {
-    Route { id: String, path: String },
-    Url(String),
-}
-
-#[derive(Debug, Clone)]
-pub struct ServiceRequest {
-    pub target: ServiceTarget,
-    pub method: String,
-    pub headers: BTreeMap<String, String>,
-    pub body: Option<Vec<u8>>,
-    /// Overrides the route's credential; `session` is still limited to trusted origins.
-    pub credential: Option<RouteCredential>,
-    /// For a full URL: treat it as this route's request.
-    pub as_route: Option<String>,
-    pub timeout_ms: Option<u64>,
-}
 
 struct RegisteredRoute {
     route: ServiceRoute,
@@ -161,7 +111,7 @@ impl ServiceRoutes {
 /// a handle bound to one namespace (from an extension context) can only use that route
 /// and full URLs.
 #[derive(Clone)]
-pub struct ServiceHttp {
+pub(crate) struct ServiceHttpAdapter {
     connection: Arc<dyn LinkEndpoints>,
     routes: Arc<ServiceRoutes>,
     context: Arc<HttpRequestContext>,
@@ -169,7 +119,7 @@ pub struct ServiceHttp {
     bound: Option<String>,
 }
 
-impl ServiceHttp {
+impl ServiceHttpAdapter {
     /// `transport` carries the TLS roots and the request context; it is used anonymously.
     pub(crate) fn new(
         connection: Arc<dyn LinkEndpoints>,
@@ -186,19 +136,6 @@ impl ServiceHttp {
             transport: transport.anonymous_clone(),
             bound: None,
         })
-    }
-
-    /// A handle limited to the route of `namespace`.
-    pub(crate) fn bound_to(&self, namespace: &str) -> Self {
-        Self {
-            bound: Some(namespace.to_owned()),
-            ..self.clone()
-        }
-    }
-
-    /// The namespace this handle is bound to; `None` for the host handle.
-    pub fn namespace(&self) -> Option<&str> {
-        self.bound.as_deref()
     }
 
     fn router(&self, namespace: &str) -> HttpRouter {
@@ -225,85 +162,6 @@ impl ServiceHttp {
             ))),
             _ => Ok(()),
         }
-    }
-
-    /// The base URL route `id` resolves to now: its registered base, else
-    /// `endpoints.serviceBaseUrls[id]`. Missing → `ConfigurationError`.
-    pub fn route_base(&self, id: &str) -> Result<String> {
-        self.may_use(id)?;
-        Ok(self.router(id).route(&[], None)?.base)
-    }
-
-    /// Register or replace the route of `namespace`. Host code only.
-    pub fn register_route(
-        &self,
-        namespace: &str,
-        route: ServiceRoute,
-        tokens: Option<Arc<dyn RouteTokenProvider>>,
-    ) -> Result<()> {
-        self.host_only()?;
-        self.router(namespace)
-            .register_route(namespace, route, tokens)
-    }
-
-    /// Remove the route of `namespace`; false when none was registered. Host code only.
-    pub fn unregister_route(&self, namespace: &str) -> Result<bool> {
-        self.host_only()?;
-        Ok(self.router(namespace).unregister_route(namespace))
-    }
-
-    /// Add an interceptor for route `scope` or `"*"` (every request). Host code only.
-    pub fn add_interceptor(
-        &self,
-        scope: &str,
-        interceptor: Arc<dyn HttpInterceptor>,
-    ) -> Result<()> {
-        self.host_only()?;
-        if scope != "*" && !crate::domain::config::is_route_id(scope) {
-            return Err(config_error(format!("invalid interceptor scope: {scope}")));
-        }
-        self.routes.add_interceptor(scope.to_owned(), interceptor);
-        Ok(())
-    }
-
-    /// Whether a request finally sent to `url` may carry the session bearer.
-    pub fn session_allowed(&self, url: &str) -> bool {
-        self.connection
-            .endpoint_snapshot()
-            .is_ok_and(|snapshot| self.routes.session_allowed(url, &snapshot.endpoints))
-    }
-
-    /// Send one request. Missing route → `ConfigurationError`; unreachable address →
-    /// `ServiceUnavailable`; failed token → `AuthenticationFailed`. Never falls back to another route.
-    pub async fn request(&self, request: ServiceRequest) -> Result<HttpResponseParts> {
-        self.request_with(request, ServiceTransfer::default()).await
-    }
-
-    /// [`Self::request`] with a streamed or multipart body, progress, a download target and a
-    /// cancel id. Interceptors see `body: None` for a streamed body (its `Content-Type` is set).
-    pub async fn request_with(
-        &self,
-        request: ServiceRequest,
-        transfer: ServiceTransfer,
-    ) -> Result<HttpResponseParts> {
-        let Some(id) = transfer.transfer_id.clone() else {
-            return self.exchange(request, transfer).await;
-        };
-        let (handle, registration) = futures::future::AbortHandle::new_pair();
-        let _active = self
-            .routes
-            .transfers
-            .admit(self.bound.as_deref(), &id, handle)?;
-        futures::future::Abortable::new(self.exchange(request, transfer), registration)
-            .await
-            .unwrap_or_else(|_| Err(cancelled()))
-    }
-
-    /// Stop the transfer started with `transfer_id` on this handle; false when none runs.
-    pub fn cancel_transfer(&self, transfer_id: &str) -> bool {
-        self.routes
-            .transfers
-            .cancel(self.bound.as_deref(), transfer_id)
     }
 
     async fn exchange(
@@ -850,6 +708,92 @@ fn denied(reason: String) -> CoreSdkError {
 }
 fn invalid(reason: String) -> CoreSdkError {
     CoreSdkError::localized(ErrorCode::InvalidParameter, reason)
+}
+
+#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+impl ServiceHttpPort for ServiceHttpAdapter {
+    /// A handle limited to the route of `namespace`.
+    fn bound_to(&self, namespace: &str) -> Arc<dyn ServiceHttpPort> {
+        Arc::new(Self {
+            bound: Some(namespace.to_owned()),
+            ..self.clone()
+        })
+    }
+
+    /// The namespace this handle is bound to; `None` for the host handle.
+    fn namespace(&self) -> Option<&str> {
+        self.bound.as_deref()
+    }
+
+    /// The base URL route `id` resolves to now: its registered base, else
+    /// `endpoints.serviceBaseUrls[id]`. Missing → `ConfigurationError`.
+    fn route_base(&self, id: &str) -> Result<String> {
+        self.may_use(id)?;
+        Ok(self.router(id).route(&[], None)?.base)
+    }
+
+    /// Register or replace the route of `namespace`. Host code only.
+    fn register_route(
+        &self,
+        namespace: &str,
+        route: ServiceRoute,
+        tokens: Option<Arc<dyn RouteTokenProvider>>,
+    ) -> Result<()> {
+        self.host_only()?;
+        self.router(namespace)
+            .register_route(namespace, route, tokens)
+    }
+
+    /// Remove the route of `namespace`; false when none was registered. Host code only.
+    fn unregister_route(&self, namespace: &str) -> Result<bool> {
+        self.host_only()?;
+        Ok(self.router(namespace).unregister_route(namespace))
+    }
+
+    /// Add an interceptor for route `scope` or `"*"` (every request). Host code only.
+    fn add_interceptor(&self, scope: &str, interceptor: Arc<dyn HttpInterceptor>) -> Result<()> {
+        self.host_only()?;
+        if scope != "*" && !crate::domain::config::is_route_id(scope) {
+            return Err(config_error(format!("invalid interceptor scope: {scope}")));
+        }
+        self.routes.add_interceptor(scope.to_owned(), interceptor);
+        Ok(())
+    }
+
+    /// Whether a request finally sent to `url` may carry the session bearer.
+    fn session_allowed(&self, url: &str) -> bool {
+        self.connection
+            .endpoint_snapshot()
+            .is_ok_and(|snapshot| self.routes.session_allowed(url, &snapshot.endpoints))
+    }
+
+    /// A request with a streamed or multipart body, progress, a download target and a
+    /// cancel id. Interceptors see `body: None` for a streamed body (its `Content-Type` is set).
+    async fn request_with(
+        &self,
+        request: ServiceRequest,
+        transfer: ServiceTransfer,
+    ) -> Result<HttpResponseParts> {
+        let Some(id) = transfer.transfer_id.clone() else {
+            return self.exchange(request, transfer).await;
+        };
+        let (handle, registration) = futures::future::AbortHandle::new_pair();
+        let _active = self
+            .routes
+            .transfers
+            .admit(self.bound.as_deref(), &id, handle)?;
+        futures::future::Abortable::new(self.exchange(request, transfer), registration)
+            .await
+            .unwrap_or_else(|_| Err(cancelled()))
+    }
+
+    /// Stop the transfer started with `transfer_id` on this handle; false when none runs.
+    fn cancel_transfer(&self, transfer_id: &str) -> bool {
+        self.routes
+            .transfers
+            .cancel(self.bound.as_deref(), transfer_id)
+    }
 }
 
 #[cfg(test)]

@@ -28,8 +28,20 @@ pub trait SessionGeneration: Send + Sync {
 
 pub type BoxFutureResult = Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>>;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub type TaskFuture = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
+#[cfg(target_arch = "wasm32")]
+pub type TaskFuture = Pin<Box<dyn Future<Output = ()> + 'static>>;
+
+/// Cancellation handle for session-owned workers.
+pub trait TaskHandle: Send + Sync {
+    fn abort(&self);
+}
+
 pub trait TaskSpawner: Send + Sync {
     fn spawn(&self, name: &'static str, task: BoxFutureResult);
+    fn detach(&self, task: TaskFuture);
+    fn track(&self, task: TaskFuture) -> Box<dyn TaskHandle>;
 }
 
 /// 宿主托管令牌时的连接令牌续期回调。

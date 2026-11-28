@@ -22,11 +22,11 @@ pub use delivery::{
     SendFailure, classified_send_error,
 };
 pub use draft::MessageDraftService;
+pub(crate) use edit_policy::inbound_edit_allowed;
 pub use forward::{
     ForwardMessagesRequest, ForwardMessagesResponse, ForwardRefusal, ForwardRefusalScope,
     ForwardUnit, forward_refusal_scope, plan_forward_units,
 };
-pub(crate) use edit_policy::inbound_edit_allowed;
 pub use locator::MessageLocatorService;
 pub(crate) use mutation::{
     DELETE_SCOPE_CONVERSATION_GLOBAL, DELETE_SCOPE_USER_PRIVATE, DELETE_TYPE_SOFT,
@@ -34,3 +34,5 @@ pub(crate) use mutation::{
 pub use mutation::{MessageLocalUpdate, MessageMutationPlan, MessageMutationService};
 pub use reactions::normalized_reactions;
 pub use transport::MessageTransportAction;
+
+pub mod port;

@@ -3,8 +3,14 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::application::commands::SendMessageCommand;
 use crate::domain::content::message_elem::{AudioInfoElem, Elem, ImageInfoElem, VideoInfoElem};
+use crate::domain::media::port::MediaProbe;
+use crate::domain::media::port::{
+    MediaMetadata, MediaServicePort, MediaSourceDescriptor, MediaSourceKind, ProcessedMedia,
+    UploadProgressSink,
+};
 use crate::domain::message::model::{IMMessage, MessageLocalState, MessageStatus, SendAck};
 use crate::domain::session::port::CurrentUser;
+use crate::domain::session::port::TaskSpawner;
 use crate::domain::{
     ConversationIdentityService, ConversationStore, MessageActor, MessageDraftService, MessageStore,
 };
@@ -13,11 +19,6 @@ use crate::domain::{UploadPhase, UploadProgress, UploadProgressCallback};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 use crate::extension::middleware::MiddlewareChain;
-use crate::infrastructure::platform::ports::media::{
-    MediaMetadata, MediaServicePort, MediaSourceDescriptor, MediaSourceKind, ProcessedMedia,
-    UploadProgressSink,
-};
-use crate::infrastructure::util::spawn_background;
 use base64::Engine as _;
 use flare_proto::common::ImageFormat;
 
@@ -51,6 +52,8 @@ impl From<SendReceipt> for SendAck {
 }
 
 pub struct MessageSendUseCase {
+    tasks: &'static dyn TaskSpawner,
+    media_probe: &'static dyn MediaProbe,
     store: Arc<dyn MessageStore>,
     conversation_store: Arc<dyn ConversationStore>,
     chain: Arc<MiddlewareChain>,
@@ -64,6 +67,8 @@ pub struct MessageSendUseCase {
 impl MessageSendUseCase {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
+        tasks: &'static dyn TaskSpawner,
+        media_probe: &'static dyn MediaProbe,
         store: Arc<dyn MessageStore>,
         conversation_store: Arc<dyn ConversationStore>,
         chain: Arc<MiddlewareChain>,
@@ -73,6 +78,8 @@ impl MessageSendUseCase {
         bus: EventBus,
     ) -> Self {
         Self {
+            tasks,
+            media_probe,
             store,
             conversation_store,
             chain,
@@ -257,7 +264,7 @@ impl MessageSendUseCase {
             upload_progress: 0,
             sort_ts,
         };
-        attach_local_media_preview(&mut message);
+        attach_local_media_preview(self.media_probe, &mut message);
         message.materialize_encoded_content_from_elem();
         self.ensure_optimistic_conversation(&message).await?;
         persist_local_message_update(&self.store, &self.conversation_store, &self.bus, &message)
@@ -373,6 +380,7 @@ impl MessageSendUseCase {
         let conversation_store = self.conversation_store.clone();
         let bus = self.bus.clone();
         let last_persisted = Arc::new(AtomicU32::new(0));
+        let tasks = self.tasks;
         Arc::new(move |progress: UploadProgress| {
             if bus.lifetime().retired() {
                 return;
@@ -394,7 +402,7 @@ impl MessageSendUseCase {
             let conversation_store = conversation_store.clone();
             let bus = bus.clone();
             let uploading = uploading.clone();
-            spawn_background(async move {
+            tasks.detach(Box::pin(async move {
                 bus.lifetime()
                     .until_retired(async {
                         let active = uploading.lock().await;
@@ -431,7 +439,7 @@ impl MessageSendUseCase {
                         .await;
                     })
                     .await;
-            });
+            }));
         })
     }
 
@@ -660,7 +668,7 @@ fn upload_progress_percent(progress: &UploadProgress) -> u32 {
     }
 }
 
-fn attach_local_media_preview(message: &mut IMMessage) {
+fn attach_local_media_preview(probe: &dyn MediaProbe, message: &mut IMMessage) {
     let Some(ref mut content) = message.content else {
         return;
     };
@@ -673,7 +681,7 @@ fn attach_local_media_preview(message: &mut IMMessage) {
             }
             // 上传完成前气泡就要有文件名、大小、类型：以前要等上传结果回填，
             // 上传期间文件气泡只有一个没名字的图标。
-            if let Some(facts) = local_media_facts(&file.file_id) {
+            if let Some(facts) = local_media_facts(probe, &file.file_id) {
                 if file.file_name.trim().is_empty() {
                     file.file_name = facts.file_name;
                 }
@@ -689,6 +697,7 @@ fn attach_local_media_preview(message: &mut IMMessage) {
             if let Some(source) = image.source.as_mut() {
                 attach_image_preview(source);
                 fill_local_facts(
+                    probe,
                     &source.image_id.clone(),
                     &mut source.mime_type,
                     &mut source.size,
@@ -705,7 +714,7 @@ fn attach_local_media_preview(message: &mut IMMessage) {
             for image in &mut group.images {
                 attach_image_preview(image);
                 let locator = image.image_id.clone();
-                fill_local_facts(&locator, &mut image.mime_type, &mut image.size);
+                fill_local_facts(probe, &locator, &mut image.mime_type, &mut image.size);
             }
         }
         Elem::Video(video) => {
@@ -724,8 +733,13 @@ fn attach_local_media_preview(message: &mut IMMessage) {
             }
             if let Some(source) = video.source.as_mut() {
                 attach_video_preview(source, &video.video_id);
-                fill_local_facts(&video.video_id, &mut source.mime_type, &mut source.size);
-                fill_local_duration(&video.video_id, &source.url, &mut source.duration_ms);
+                fill_local_facts(
+                    probe,
+                    &video.video_id,
+                    &mut source.mime_type,
+                    &mut source.size,
+                );
+                fill_local_duration(probe, &video.video_id, &source.url, &mut source.duration_ms);
             }
         }
         Elem::Audio(audio) => {
@@ -742,8 +756,13 @@ fn attach_local_media_preview(message: &mut IMMessage) {
             }
             if let Some(source) = audio.source.as_mut() {
                 attach_audio_preview(source, &audio.audio_id);
-                fill_local_facts(&audio.audio_id, &mut source.mime_type, &mut source.size);
-                fill_local_duration(&audio.audio_id, &source.url, &mut source.duration_ms);
+                fill_local_facts(
+                    probe,
+                    &audio.audio_id,
+                    &mut source.mime_type,
+                    &mut source.size,
+                );
+                fill_local_duration(probe, &audio.audio_id, &source.url, &mut source.duration_ms);
             }
         }
         _ => {}
@@ -790,8 +809,8 @@ struct LocalMediaFacts {
     mime_type: String,
 }
 
-fn fill_local_facts(locator: &str, mime_type: &mut String, size: &mut i64) {
-    if let Some(facts) = local_media_facts(locator) {
+fn fill_local_facts(probe: &dyn MediaProbe, locator: &str, mime_type: &mut String, size: &mut i64) {
+    if let Some(facts) = local_media_facts(probe, locator) {
         if mime_type.trim().is_empty() {
             *mime_type = facts.mime_type;
         }
@@ -806,34 +825,34 @@ fn fill_local_facts(locator: &str, mime_type: &mut String, size: &mut i64) {
 /// 宿主按本地路径发音视频通常不传时长（Flutter `createMedia(path, 'video')`、kit 录的
 /// pcm16 `.wav` 语音都没有），以前气泡在各端都显示 00:00。只读容器头；webm、截断文件、
 /// 非本地路径（`data:`、`content://`、`blob:`）读不出就维持 0，绝不因此让发送失败。
-fn fill_local_duration(media_id: &str, preview_url: &str, duration_ms: &mut i64) {
+fn fill_local_duration(
+    probe: &dyn MediaProbe,
+    media_id: &str,
+    preview_url: &str,
+    duration_ms: &mut i64,
+) {
     if *duration_ms > 0 {
         return;
     }
-    if let Some(ms) =
-        local_container_duration_ms(media_id).or_else(|| local_container_duration_ms(preview_url))
+    if let Some(ms) = local_container_duration_ms(probe, media_id)
+        .or_else(|| local_container_duration_ms(probe, preview_url))
     {
         *duration_ms = ms;
     }
 }
 
-fn local_container_duration_ms(locator: &str) -> Option<i64> {
+fn local_container_duration_ms(probe: &dyn MediaProbe, locator: &str) -> Option<i64> {
     let source = extract_media_source(locator)?;
     if !matches!(source.kind, MediaSourceKind::Path) {
         return None;
     }
-    #[cfg(not(target_arch = "wasm32"))]
-    let duration = crate::infrastructure::util::media_duration::file_duration_ms(
-        std::path::Path::new(&source.locator),
-    );
-    #[cfg(target_arch = "wasm32")]
-    let duration: Option<u64> = None;
+    let duration = probe.duration_ms(std::path::Path::new(&source.locator));
     duration.and_then(|ms| i64::try_from(ms).ok())
 }
 
 /// `data:<mime>;name=<编码后的文件名>;size=<字节数>;base64,…` 读头部；本地路径读文件名，
 /// 原生端再读文件大小。认不出的来源（blob:、content:// 等）返回 `None`，交给上传结果回填。
-fn local_media_facts(locator: &str) -> Option<LocalMediaFacts> {
+fn local_media_facts(probe: &dyn MediaProbe, locator: &str) -> Option<LocalMediaFacts> {
     let source = extract_media_source(locator)?;
     match source.kind {
         MediaSourceKind::Bytes if source.locator.starts_with("data:") => {
@@ -874,12 +893,7 @@ fn local_media_facts(locator: &str) -> Option<LocalMediaFacts> {
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            #[cfg(not(target_arch = "wasm32"))]
-            let size = std::fs::metadata(path)
-                .map(|meta| meta.len() as i64)
-                .unwrap_or(0);
-            #[cfg(target_arch = "wasm32")]
-            let size = 0;
+            let size = probe.file_size(path);
             let mime_type = mime_type_for_name(&file_name);
             Some(LocalMediaFacts {
                 file_name,

@@ -82,7 +82,5 @@ impl IMClient {
 /// IM SDK 等上层 SDK 在宿主没给平台时用它填 `x-flare-platform`，HTTP 门禁与 CONNECT 门禁就按同一个
 /// 平台判定。
 pub fn connect_platform() -> String {
-    crate::infrastructure::transport::socket::socket_client::connect_device_platform()
-        .as_str()
-        .to_string()
+    crate::runtime::assembler::connect_platform()
 }

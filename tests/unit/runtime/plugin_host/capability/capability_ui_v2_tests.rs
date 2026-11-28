@@ -1114,6 +1114,7 @@ async fn presenting_a_card_without_its_shared_layer_reads_it_back_once() {
     });
     f.api = f.api.clone().with_plugin_state_refetch(Arc::new(
         crate::application::commands::PluginStateRefetch::new(
+            &crate::runtime::executor::PlatformTasks,
             lookup.clone(),
             f.store.clone(),
             f.bus.clone(),

@@ -22,7 +22,7 @@ use uuid::Uuid;
 /// 直传上传的进度回调：参数是已经交给网络层的累计字节数。
 ///
 /// 单次 PUT 以前只能报「开始」和「完成」两个点，大文件上传期间进度条一直停在 0。
-pub type SentBytesCallback = Arc<dyn Fn(u64) + Send + Sync>;
+pub use crate::domain::config::port::SentBytesCallback;
 
 /// 原生端流式上传的分块大小：进度粒度，也是每次交给 hyper 的最大块。
 #[cfg(not(target_arch = "wasm32"))]

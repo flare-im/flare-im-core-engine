@@ -4,12 +4,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use flare_access_contract::network::NetPrint;
 
+use crate::domain::config::port::ServiceHttp;
 use crate::domain::config::{CoreEndpoints, EndpointUpdate};
 use crate::domain::link::{model::EndpointSnapshot, port::LinkEndpoints};
 use crate::error::{CoreSdkError, ErrorCode, Result};
+use crate::infrastructure::transport::http::HttpClient;
 use crate::infrastructure::transport::http::router::{CoreHttpService, HttpRouter};
-use crate::infrastructure::transport::http::service_http::ServiceRoutes;
-use crate::infrastructure::transport::http::{HttpClient, ServiceHttp};
+use crate::infrastructure::transport::http::service_http::{ServiceHttpAdapter, ServiceRoutes};
 use crate::runtime::link::endpoint_store::EndpointStore;
 
 use super::heartbeat_learning::HeartbeatLearning;
@@ -64,7 +65,8 @@ impl ConnectionRuntime {
     }
 
     pub(crate) fn service_http(self: &Arc<Self>, transport: &HttpClient) -> Result<ServiceHttp> {
-        ServiceHttp::new(self.clone(), self.service_routes.clone(), transport)
+        ServiceHttpAdapter::new(self.clone(), self.service_routes.clone(), transport)
+            .map(ServiceHttp::new)
     }
 
     pub fn new(endpoints: Option<CoreEndpoints>, allow_cleartext: bool) -> Self {

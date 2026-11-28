@@ -1,0 +1,20 @@
+//! Outbound message mutation transport.
+use async_trait::async_trait;
+use std::time::Duration;
+
+use crate::domain::MessageTransportAction;
+use crate::error::Result;
+
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+pub(crate) trait MessageTransportPort: Send + Sync {
+    async fn send_action(&self, action: &MessageTransportAction, timeout: Duration) -> Result<()>;
+    async fn send_read_ack(&self, device_id: &str, conversation_id: &str, seq: u64) -> Result<()>;
+    async fn send_typing_best_effort(
+        &self,
+        conversation_id: &str,
+        user_id: &str,
+        device_id: &str,
+        typing: bool,
+    ) -> Result<()>;
+}

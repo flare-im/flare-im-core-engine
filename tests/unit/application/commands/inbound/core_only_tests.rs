@@ -40,7 +40,12 @@ fn text(value: &str) -> Content {
 }
 
 async fn apply(stores: &StoreProvider, messages: Vec<IMMessage>) {
-    let inbound = ApplyInbound::new(&stores.store_ports(), &EventBus::new(), None);
+    let inbound = ApplyInbound::new(
+        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+        &stores.store_ports(),
+        &EventBus::new(),
+        None,
+    );
     let batch = inbound
         .prepare(ME, messages, InboundSource::RealtimePush)
         .await

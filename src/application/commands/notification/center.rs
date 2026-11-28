@@ -35,11 +35,14 @@ use super::render::{AlertCopy, MessageFacts};
 use crate::application::queries::names::{NameBook, NameRequest};
 use crate::domain::content::message_elem::Elem;
 use crate::domain::conversation::model::ConversationType;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::domain::notification::port::SnapshotFiles;
 use crate::domain::notification::{
     MultiDeviceAlertPolicy, NotificationPresentation, NotificationPreview,
     NotificationSettingsRemote, UpdateUserNotificationSettingsRequest, UserNotificationSettings,
     UserSettingsChange,
 };
+use crate::domain::session::port::{TaskHandle, TaskSpawner};
 use crate::domain::transaction::StorePorts;
 use crate::domain::util::timeout;
 use crate::domain::util::{delay, now_millis};
@@ -51,8 +54,6 @@ use crate::events::{
     SdkEvent, SdkEventKind, SdkEventType, SyncNotify,
 };
 use crate::extension::encryption::E2EE_PLACEHOLDER_REASON;
-use crate::infrastructure::util::BackgroundTask;
-use crate::infrastructure::util::{spawn_background, spawn_background_task};
 
 /// 服务端经用户收件箱 `inbox:<用户>` 下发的「用户设置变了」信号（`RealtimeControlPacket.custom.type`）。
 pub(crate) const USER_SETTINGS_CHANGED_TYPE: &str = "flare.user_settings_changed";
@@ -153,6 +154,9 @@ impl NotificationHost {
 
 /// 建 NotifyCenter 要的东西。
 pub(crate) struct NotifyCenterParts {
+    pub tasks: &'static dyn TaskSpawner,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub snapshot_files: &'static dyn SnapshotFiles,
     pub bus: EventBus,
     pub stores: StorePorts,
     pub reach: Arc<dyn AlertReach>,
@@ -262,6 +266,9 @@ enum Order {
 
 /// 链路在线时的提示决策点，属于一个登录会话（与提示台账同生命周期）。
 pub(crate) struct NotifyCenter {
+    tasks: &'static dyn TaskSpawner,
+    #[cfg(not(target_arch = "wasm32"))]
+    snapshot_files: &'static dyn SnapshotFiles,
     me: Weak<NotifyCenter>,
     bus: EventBus,
     stores: StorePorts,
@@ -279,7 +286,7 @@ pub(crate) struct NotifyCenter {
     /// 设置页「提醒」三组的乐观保存（alert_store.rs）。
     pub(super) alert_store: super::AlertStore,
     badge: Mutex<BadgeState>,
-    watcher: Mutex<Option<BackgroundTask>>,
+    watcher: Mutex<Option<Box<dyn TaskHandle>>>,
     /// 会话已结束（登出、断开）：撤掉全部通知只做一次。
     ended: AtomicBool,
     /// 给 iOS 通知扩展的通知快照（浏览器里没有）。
@@ -304,6 +311,9 @@ impl NotifyCenter {
     /// 建好并开始盯着会话与撤回事件（已读修正、撤回替换、角标）。
     pub(crate) fn start(parts: NotifyCenterParts) -> Arc<Self> {
         let NotifyCenterParts {
+            tasks,
+            #[cfg(not(target_arch = "wasm32"))]
+            snapshot_files,
             bus,
             stores,
             reach,
@@ -313,6 +323,9 @@ impl NotifyCenter {
             previews,
         } = parts;
         let center = Arc::new_cyclic(|me| Self {
+            tasks,
+            #[cfg(not(target_arch = "wasm32"))]
+            snapshot_files,
             me: me.clone(),
             bus,
             stores,
@@ -799,12 +812,12 @@ impl NotifyCenter {
     fn schedule_tail(&self, conversation_id: String, due_ms: i64) {
         let wait = due_ms.saturating_sub(now_millis() as i64).max(0) as u64;
         let center = self.me.clone();
-        spawn_background(async move {
+        self.tasks.detach(Box::pin(async move {
             delay(Duration::from_millis(wait)).await;
             if let Some(center) = center.upgrade() {
                 center.on_tail_due(conversation_id, due_ms).await;
             }
-        });
+        }));
     }
 
     /// 尾部刷新到期：静默替换成最新一条与正确计数。被读、被取消、换了登记的到期不算数。

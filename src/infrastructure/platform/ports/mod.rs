@@ -5,5 +5,4 @@
 //! and Electron provide concrete adapters.
 
 pub mod crypto;
-pub mod media;
 pub mod storage;

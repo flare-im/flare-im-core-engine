@@ -461,6 +461,37 @@ fn decode_sync_error(data: &CustomData) -> CoreSdkError {
     error
 }
 
+#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+impl crate::domain::message::port::MessageTransportPort for PacketSender {
+    async fn send_action(
+        &self,
+        action: &crate::domain::MessageTransportAction,
+        timeout: Duration,
+    ) -> Result<()> {
+        self.send_event(
+            &super::wire::message_action::event_from_transport_action(action),
+            timeout,
+        )
+        .await
+    }
+
+    async fn send_read_ack(&self, device_id: &str, conversation_id: &str, seq: u64) -> Result<()> {
+        PacketSender::send_read_ack(self, device_id, conversation_id, seq).await
+    }
+
+    async fn send_typing_best_effort(
+        &self,
+        conversation_id: &str,
+        user_id: &str,
+        device_id: &str,
+        typing: bool,
+    ) -> Result<()> {
+        PacketSender::send_typing_best_effort(self, conversation_id, user_id, device_id, typing)
+            .await
+    }
+}
+
 #[cfg(test)]
 #[path = "../../../tests/unit/infrastructure/protocol/packet_sender/tests.rs"]
 mod tests;

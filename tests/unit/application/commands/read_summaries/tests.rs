@@ -1,4 +1,6 @@
 use super::*;
+use crate::domain::conversation::port::MessageReaderState;
+use async_trait::async_trait;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::sync::RwLock;
 
@@ -80,7 +82,15 @@ fn group_message(server_id: &str, sender: &str, seq: u64) -> IMMessage {
 fn service(transport: Arc<FakeTransport>) -> (Arc<ReadSummaryService>, EventBus) {
     let bus = EventBus::new();
     let user: Arc<dyn CurrentUser> = Arc::new(RwLock::new("me".into()));
-    (ReadSummaryService::new(transport, bus.clone(), user), bus)
+    (
+        ReadSummaryService::new(
+            &crate::runtime::executor::PlatformTasks,
+            transport,
+            bus.clone(),
+            user,
+        ),
+        bus,
+    )
 }
 
 async fn settle() {

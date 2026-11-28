@@ -551,3 +551,5 @@ pub(crate) fn inline_ca_cert_der(value: &str) -> crate::error::Result<Vec<u8>> {
 #[cfg(test)]
 #[path = "../../../tests/unit/domain/config/mod/inline_ca_tests.rs"]
 mod inline_ca_tests;
+
+pub mod port;

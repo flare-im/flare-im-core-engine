@@ -13,13 +13,11 @@
 
 use std::cmp::Reverse;
 use std::collections::HashSet;
-use std::path::Path;
 
 use flare_im_notify_rules::text::{Phrase, phrase};
 use serde::Serialize;
 
 use super::*;
-use crate::infrastructure::util::atomic_file::{remove_if_present, write_atomic};
 
 /// 快照的文件名（在宿主给的目录下）。
 const SNAPSHOT_FILE: &str = "snapshot.json";
@@ -43,7 +41,7 @@ pub(super) struct SnapshotSlot {
     /// 那时引擎可能已经释放，所以锁单独共享出去。
     io: Arc<tokio::sync::Mutex<()>>,
     /// 盯着联系人显示名变化的任务。
-    watcher: Mutex<Option<BackgroundTask>>,
+    watcher: Mutex<Option<Box<dyn TaskHandle>>>,
 }
 
 #[derive(Default)]
@@ -275,7 +273,7 @@ impl NotifyCenter {
     pub(super) fn start_snapshot_watcher(&self) {
         let names = self.bus.subscribe_name_changes();
         let center = self.me.clone();
-        let task = spawn_background_task(async move {
+        let task = self.tasks.track(Box::pin(async move {
             loop {
                 let _ = names.recv().await;
                 let Some(center) = center.upgrade() else {
@@ -286,7 +284,7 @@ impl NotifyCenter {
                 }
                 center.snapshot_changed();
             }
-        });
+        }));
         *self
             .snapshot
             .watcher
@@ -330,14 +328,14 @@ impl NotifyCenter {
             state.scheduled = true;
         }
         let center = self.me.clone();
-        spawn_background(async move {
+        self.tasks.detach(Box::pin(async move {
             if !after.is_zero() {
                 delay(after).await;
             }
             if let Some(center) = center.upgrade() {
                 center.write_snapshot().await;
             }
-        });
+        }));
     }
 
     async fn write_snapshot(&self) {
@@ -391,7 +389,10 @@ impl NotifyCenter {
         if self.ended() {
             return;
         }
-        match write_atomic(&directory.join(SNAPSHOT_FILE), &bytes) {
+        match self
+            .snapshot_files
+            .write(&directory.join(SNAPSHOT_FILE), &bytes)
+        {
             Ok(()) => self.snapshot.lock_state().written = Some(digest),
             Err(error) => {
                 tracing::debug!(%error, "writing the notification snapshot failed");
@@ -489,17 +490,13 @@ impl NotifyCenter {
             return;
         };
         let io = self.snapshot.io.clone();
-        spawn_background(async move {
+        let files = self.snapshot_files;
+        self.tasks.detach(Box::pin(async move {
             let _io = io.lock().await;
-            delete_snapshot_file(&directory);
-        });
-    }
-}
-
-/// 删掉 `directory` 下的快照。
-fn delete_snapshot_file(directory: &Path) {
-    if let Err(error) = remove_if_present(&directory.join(SNAPSHOT_FILE)) {
-        tracing::debug!(%error, "deleting the notification snapshot failed");
+            if let Err(error) = files.remove(&directory.join(SNAPSHOT_FILE)) {
+                tracing::debug!(%error, "deleting the notification snapshot failed");
+            }
+        }));
     }
 }
 

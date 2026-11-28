@@ -129,23 +129,25 @@ impl MessageApi {
         &self,
         request: serde_json::Value,
     ) -> Result<serde_json::Value> {
-        self.session_guard.run(async {
-            let read_receipts = self.read_receipts.as_ref().ok_or_else(|| {
-                CoreSdkError::localized(
-                    ErrorCode::OperationNotSupported,
-                    "sdk.read_receipt.unavailable",
-                )
-            })?;
-            let request: crate::application::commands::read_summaries::ReadReceiptMembersRequest =
-                crate::domain::util::json::from_value(request).map_err(|_| {
+        self.session_guard
+            .run(async {
+                let read_receipts = self.read_receipts.as_ref().ok_or_else(|| {
                     CoreSdkError::localized(
-                        ErrorCode::InvalidParameter,
-                        "sdk.read_receipt.invalid_request",
+                        ErrorCode::OperationNotSupported,
+                        "sdk.read_receipt.unavailable",
                     )
                 })?;
-            let page = read_receipts.members(request).await?;
-            serde_json::to_value(page).map_err(|error| CoreSdkError::system(error.to_string()))
-        }).await
+                let request: crate::domain::conversation::port::ReadReceiptMembersRequest =
+                    crate::domain::util::json::from_value(request).map_err(|_| {
+                        CoreSdkError::localized(
+                            ErrorCode::InvalidParameter,
+                            "sdk.read_receipt.invalid_request",
+                        )
+                    })?;
+                let page = read_receipts.members(request).await?;
+                serde_json::to_value(page).map_err(|error| CoreSdkError::system(error.to_string()))
+            })
+            .await
     }
 
     /// Lets [`Self::action_availability`] offer "forward" on a plugin card only

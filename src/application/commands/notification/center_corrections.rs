@@ -18,7 +18,7 @@ impl NotifyCenter {
                 MessageEventType::Recalled,
             )));
         let center = self.me.clone();
-        let task = spawn_background_task(async move {
+        let task = self.tasks.track(Box::pin(async move {
             loop {
                 let event = tokio::select! {
                     event = conversations.recv() => event,
@@ -32,7 +32,7 @@ impl NotifyCenter {
                 };
                 center.on_event(event).await;
             }
-        });
+        }));
         *self
             .watcher
             .lock()
@@ -312,13 +312,13 @@ impl NotifyCenter {
     /// 链路上线：读一次用户级通知设置；登录后的第一次上线另外报一次角标。
     pub(crate) fn on_link_up(&self, first: bool) {
         let center = self.me.clone();
-        spawn_background(async move {
+        self.tasks.detach(Box::pin(async move {
             if let Some(center) = center.upgrade()
                 && let Err(error) = center.refresh_settings().await
             {
                 tracing::debug!(%error, "reading user notification settings failed; using the last known");
             }
-        });
+        }));
         if first {
             self.schedule_badge(true);
         }
@@ -365,12 +365,12 @@ impl NotifyCenter {
             badge.scheduled = true;
         }
         let center = self.me.clone();
-        spawn_background(async move {
+        self.tasks.detach(Box::pin(async move {
             delay(BADGE_DEBOUNCE).await;
             if let Some(center) = center.upgrade() {
                 center.flush_badge().await;
             }
-        });
+        }));
     }
 
     async fn flush_badge(&self) {

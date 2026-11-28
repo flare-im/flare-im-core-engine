@@ -102,6 +102,7 @@ fn fixture(lookup: Arc<FakeLookup>) -> Fixture {
     let bus = EventBus::new();
     let events = bus.subscribe();
     let refetch = Arc::new(PluginStateRefetch::new(
+        &crate::runtime::executor::PlatformTasks,
         lookup,
         store.clone(),
         bus,
@@ -275,6 +276,7 @@ async fn a_changed_session_writes_nothing() {
     let store = Arc::new(MemoryMessageStore::new());
     let user = Arc::new(RwLock::new("u1".to_string()));
     let refetch = Arc::new(PluginStateRefetch::new(
+        &crate::runtime::executor::PlatformTasks,
         lookup.clone(),
         store.clone(),
         EventBus::new(),

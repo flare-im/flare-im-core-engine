@@ -305,6 +305,7 @@ impl SyncProtocolAdapter {
         metrics: MetricsRecorder,
     ) -> Self {
         let sync_apply_use_case = SyncApplyUseCase::new(
+            crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
             stores.store_ports(),
             bus.clone(),
             event_deduper,

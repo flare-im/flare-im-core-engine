@@ -4,6 +4,7 @@ use std::sync::{Arc, RwLock};
 
 use crate::domain::IMMessage;
 use crate::domain::ReliableSendQueuePort;
+use crate::domain::message::model::SendAck;
 use crate::domain::{
     ConversationIdRewrite, ConversationIdentityService, ConversationStore,
     IncomingMessageConvergenceDecision, MessageDeliveryService, MessageStore,
@@ -13,6 +14,7 @@ use crate::events::{EventBus, MessageEvent, SdkEvent};
 
 #[derive(Clone)]
 pub(crate) struct IncomingMessageConverger {
+    make_ack: fn(&IMMessage) -> SendAck,
     message_store: Arc<dyn MessageStore>,
     conversation_store: Arc<dyn ConversationStore>,
     bus: EventBus,
@@ -21,12 +23,14 @@ pub(crate) struct IncomingMessageConverger {
 
 impl IncomingMessageConverger {
     pub(crate) fn new(
+        make_ack: fn(&IMMessage) -> SendAck,
         message_store: Arc<dyn MessageStore>,
         conversation_store: Arc<dyn ConversationStore>,
         bus: EventBus,
         reliable_queue: Option<Arc<dyn ReliableSendQueuePort>>,
     ) -> Self {
         Self {
+            make_ack,
             message_store,
             conversation_store,
             bus,
@@ -100,10 +104,7 @@ impl IncomingMessageConverger {
                     if source == InboundSource::RealtimePush {
                         continue;
                     }
-                    let ack =
-                        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming(
-                            &message,
-                        );
+                    let ack = (self.make_ack)(&message);
                     let reliable_queue = self
                         .reliable_queue
                         .read()

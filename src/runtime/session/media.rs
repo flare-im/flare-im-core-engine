@@ -1,4 +1,4 @@
-//! 媒体 Facade — 委托 [`crate::infrastructure::platform::ports::media::MediaServicePort`]（上传与下载）。
+//! 媒体 Facade — 委托 [`crate::domain::media::port::MediaServicePort`]（上传与下载）。
 
 use futures::future::{AbortHandle, Abortable};
 use std::collections::HashMap;
@@ -10,6 +10,11 @@ use tokio::sync::RwLock;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use crate::domain::UserFileDownloadRequest;
+pub use crate::domain::media::port::MessageMediaReference;
+use crate::domain::media::port::{
+    MediaMetadata, MediaServicePort, MediaSourceDescriptor, MediaSourceKind, ProcessedMedia,
+    UploadProgressSink,
+};
 pub use crate::domain::{
     FileDownloadProgress, FileDownloadProgressCallback, UploadPhase, UploadProgress,
     UploadProgressCallback,
@@ -25,11 +30,6 @@ use crate::domain::{
 pub use crate::domain::{UserDownloadDirectoryVo, UserFileDownloadResultVo};
 use crate::error::Result;
 use crate::infrastructure::platform::adapters::media::MediaService;
-pub use crate::infrastructure::platform::ports::media::MessageMediaReference;
-use crate::infrastructure::platform::ports::media::{
-    MediaMetadata, MediaServicePort, MediaSourceDescriptor, MediaSourceKind, ProcessedMedia,
-    UploadProgressSink,
-};
 use crate::infrastructure::transport::HttpClient;
 use crate::runtime::session_guard::SessionGuard;
 
@@ -361,7 +361,7 @@ impl MediaApi {
         &self,
         file_id: &str,
         expires_in: i32,
-        reference: Option<&crate::infrastructure::platform::ports::media::MessageMediaReference>,
+        reference: Option<&crate::domain::media::port::MessageMediaReference>,
     ) -> Result<MediaAccessUrl> {
         let handler = self.handler.clone();
         self.run_session_bound(async move {
@@ -377,7 +377,7 @@ impl MediaApi {
         file_id: &str,
         expires_in: i32,
         auto_cache: bool,
-        reference: Option<&crate::infrastructure::platform::ports::media::MessageMediaReference>,
+        reference: Option<&crate::domain::media::port::MessageMediaReference>,
     ) -> Result<MediaResolvedAccess> {
         let handler = self.handler.clone();
         self.run_session_bound(async move {

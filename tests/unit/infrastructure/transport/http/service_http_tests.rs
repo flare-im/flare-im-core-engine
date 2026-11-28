@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use super::super::service_transfer::MultipartForm;
 use super::*;
+use crate::domain::config::port::{MultipartForm, ServiceHttp};
 use crate::domain::config::{CoreEndpoints, RouteCredential, ServiceRoute};
 use crate::runtime::link::ConnectionRuntime;
 

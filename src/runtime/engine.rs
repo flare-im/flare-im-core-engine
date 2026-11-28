@@ -171,6 +171,9 @@ impl SdkEngine {
         let reach = Arc::new(DeviceReach::new(profile));
         let alerts = Arc::new(AlertLedger::new());
         let notify = NotifyCenter::start(NotifyCenterParts {
+            tasks: &crate::runtime::executor::PlatformTasks,
+            #[cfg(not(target_arch = "wasm32"))]
+            snapshot_files: &crate::infrastructure::util::atomic_file::AtomicSnapshotFiles,
             bus: bus.clone(),
             stores: stores.store_ports(),
             reach: reach.clone(),

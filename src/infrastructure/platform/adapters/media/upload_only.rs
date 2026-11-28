@@ -4,11 +4,11 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use crate::domain::{UploadOptions, UploadedMedia};
-use crate::error::Result;
-use crate::infrastructure::platform::ports::media::{
+use crate::domain::media::port::{
     MediaProcessorPort, MediaServicePort, MediaUploaderPort, ProcessedMedia, UploadProgressSink,
 };
+use crate::domain::{UploadOptions, UploadedMedia};
+use crate::error::Result;
 
 /// Adapter used when a host can upload media but does not implement media
 /// cache/download administration yet.

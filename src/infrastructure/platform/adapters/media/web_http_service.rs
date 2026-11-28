@@ -23,16 +23,16 @@ use super::upload_shared::{
     single_put_progress, upload_file_to_uploaded_media,
 };
 use super::web_file_range::{MAX_WEB_FILE_SIZE, WEB_FILE_PART_SIZE, WebFileRange};
+use crate::domain::media::port::{
+    MediaMetadata, MediaProcessorPort, MediaServicePort, MediaSourceDescriptor, MediaSourceKind,
+    MediaUploaderPort, ProcessedMedia, UploadProgressSink,
+};
 use crate::domain::util::delay;
 use crate::domain::{
     DirectUploadTransportKindVo, UploadPhase, UploadProgress, UploadProgressCallback,
 };
 use crate::domain::{MediaAccessUrl, MediaResolvedAccess, UploadOptions, UploadedMedia};
 use crate::error::{CoreSdkError, ErrorCode, Result};
-use crate::infrastructure::platform::ports::media::{
-    MediaMetadata, MediaProcessorPort, MediaServicePort, MediaSourceDescriptor, MediaSourceKind,
-    MediaUploaderPort, ProcessedMedia, UploadProgressSink,
-};
 use crate::infrastructure::transport::http::http_client::is_core_bearer_expired;
 use crate::infrastructure::transport::{
     CommitDirectUploadPartsHttpRequest, CommitDirectUploadPartsHttpResponse,
@@ -270,7 +270,7 @@ impl MediaService {
         file_id: &str,
         expires_in: i32,
         download: bool,
-        reference: Option<&crate::infrastructure::platform::ports::media::MessageMediaReference>,
+        reference: Option<&crate::domain::media::port::MessageMediaReference>,
     ) -> Result<MediaAccessUrl> {
         let req = GetFileUrlHttpRequest {
             file_id: file_id.to_string(),
@@ -917,7 +917,7 @@ impl MediaUploaderPort for MediaService {
 impl MediaServicePort for MediaService {
     fn upload_recovery(
         &self,
-        source: &crate::infrastructure::platform::ports::media::MediaSourceKind,
+        source: &crate::domain::media::port::MediaSourceKind,
     ) -> crate::domain::media::MediaUploadRecovery {
         let blob = matches!(source, MediaSourceKind::Blob);
         crate::domain::media::MediaUploadRecovery {
@@ -947,7 +947,7 @@ impl MediaServicePort for MediaService {
         &self,
         file_id: &str,
         expires_in: i32,
-        reference: Option<&crate::infrastructure::platform::ports::media::MessageMediaReference>,
+        reference: Option<&crate::domain::media::port::MessageMediaReference>,
     ) -> Result<MediaAccessUrl> {
         self.file_url(file_id, expires_in, false, reference).await
     }

@@ -52,6 +52,7 @@ pub(crate) struct ApplyInbound {
 
 impl ApplyInbound {
     pub(crate) fn new(
+        make_ack: fn(&IMMessage) -> crate::domain::message::model::SendAck,
         stores: &StorePorts,
         bus: &EventBus,
         queue: Option<Arc<dyn ReliableSendQueuePort>>,
@@ -60,6 +61,7 @@ impl ApplyInbound {
             bus: bus.clone(),
             messages: stores.messages.clone(),
             converger: IncomingMessageConverger::new(
+                make_ack,
                 stores.messages.clone(),
                 stores.conversations.clone(),
                 bus.clone(),

@@ -634,7 +634,7 @@ pub struct ExtensionContext {
     /// The namespace this context is granted to; `None` for an ungranted context.
     namespace: Option<String>,
     /// HTTP bound to the route of `namespace`.
-    http: Option<crate::infrastructure::transport::http::ServiceHttp>,
+    http: Option<crate::domain::config::port::ServiceHttp>,
     /// The app's foreground state as the host reports it.
     app_foreground: Option<tokio::sync::watch::Receiver<bool>>,
 }
@@ -677,16 +677,13 @@ impl ExtensionContext {
         self.app_foreground.clone()
     }
 
-    pub(crate) fn with_http(
-        mut self,
-        http: crate::infrastructure::transport::http::ServiceHttp,
-    ) -> Self {
+    pub(crate) fn with_http(mut self, http: crate::domain::config::port::ServiceHttp) -> Self {
         self.http = Some(http);
         self
     }
 
     /// HTTP bound to this extension's namespace route; Err before the client is initialised.
-    pub fn http(&self) -> Result<&crate::infrastructure::transport::http::ServiceHttp> {
+    pub fn http(&self) -> Result<&crate::domain::config::port::ServiceHttp> {
         self.http.as_ref().ok_or_else(|| {
             CoreSdkError::localized(
                 ErrorCode::ConfigurationError,

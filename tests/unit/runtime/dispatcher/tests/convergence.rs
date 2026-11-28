@@ -39,6 +39,7 @@ async fn realtime_and_sync_replay_share_event_deduper() {
         MetricsRecorder::disabled(),
     );
     let sync_apply = SyncApplyUseCase::new(
+        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
         stores.store_ports(),
         bus.clone(),
         deduper,
@@ -122,6 +123,7 @@ async fn realtime_and_sync_message_replay_share_message_deduper() {
         MetricsRecorder::disabled(),
     );
     let sync_apply = SyncApplyUseCase::new(
+        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
         stores.store_ports(),
         bus.clone(),
         deduper,
@@ -228,6 +230,7 @@ async fn sync_page_cursor_stops_before_failed_event_seq() {
     let notification_pipeline =
         test_notification_pipeline_with_deduper(bus.clone(), message_deduper.clone());
     let sync_apply = SyncApplyUseCase::new(
+        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
         stores.store_ports(),
         bus.clone(),
         deduper,
@@ -343,6 +346,7 @@ async fn clamped_cursor_save_proves_only_window_above_prior_cursor() {
         bus.clone(),
     );
     let sync_apply = SyncApplyUseCase::new(
+        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
         stores.store_ports(),
         bus.clone(),
         deduper,
@@ -432,6 +436,7 @@ async fn cursor_advances_past_seqs_the_server_proved_have_no_message() {
         bus.clone(),
     );
     let sync_apply = SyncApplyUseCase::new(
+        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
         stores.store_ports(),
         bus.clone(),
         deduper,
@@ -516,6 +521,7 @@ async fn cursor_still_stops_at_messages_that_failed_to_persist() {
     let notification_pipeline =
         test_notification_pipeline_with_deduper(bus.clone(), message_deduper.clone());
     let sync_apply = SyncApplyUseCase::new(
+        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
         stores.store_ports(),
         bus.clone(),
         deduper,
@@ -590,6 +596,7 @@ async fn watermark_cursor_save_persists_pseudo_keys_that_clamped_save_skips() {
     let notification_pipeline =
         test_notification_pipeline_with_deduper(bus.clone(), message_deduper.clone());
     let sync_apply = SyncApplyUseCase::new(
+        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
         stores.store_ports(),
         bus.clone(),
         deduper,
@@ -655,6 +662,7 @@ async fn snapshot_row_apply_persists_messages_and_returns_cutover_seq() {
     let notification_pipeline =
         test_notification_pipeline_with_deduper(bus.clone(), message_deduper.clone());
     let sync_apply = SyncApplyUseCase::new(
+        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
         stores.store_ports(),
         bus.clone(),
         deduper,

@@ -44,6 +44,7 @@ async fn terminal_snapshots_in_one_batch_reach_consumers_only_once() {
     });
     let messages = Arc::new(MemoryMessageStore::new());
     let converger = IncomingMessageConverger::new(
+        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
         messages,
         Arc::new(MemoryConversationStore::new()),
         EventBus::new(),
@@ -76,6 +77,7 @@ async fn canonicalizes_single_chat_messages_and_migrates_existing_local_rows() {
     conversations.save_one(&old_conversation).await.unwrap();
 
     let converger = IncomingMessageConverger::new(
+        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
         messages.clone(),
         conversations.clone(),
         EventBus::new(),
@@ -122,8 +124,13 @@ async fn an_unprojected_stored_message_refreshes_status_and_stays_replayable() {
 
     let mut incoming = single_message("server-1", &conversation_id, peer, 7);
     incoming.status = MessageStatus::Created as i32;
-    let converger =
-        IncomingMessageConverger::new(messages.clone(), conversations, EventBus::new(), None);
+    let converger = IncomingMessageConverger::new(
+        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+        messages.clone(),
+        conversations,
+        EventBus::new(),
+        None,
+    );
 
     let fresh = converger
         .converge_messages(current_user, vec![incoming], InboundSource::SyncReplay)
@@ -166,8 +173,13 @@ async fn projected_duplicate_applies_redaction_without_receiving_or_unreading_ag
         .unwrap();
     let bus = EventBus::new();
     let mut events = bus.subscribe();
-    let converger =
-        IncomingMessageConverger::new(messages.clone(), conversations.clone(), bus, None);
+    let converger = IncomingMessageConverger::new(
+        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+        messages.clone(),
+        conversations.clone(),
+        bus,
+        None,
+    );
     let mut snapshot = local.clone();
     snapshot.is_read = false;
     snapshot.encoded_content.clear();
