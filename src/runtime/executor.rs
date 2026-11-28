@@ -399,6 +399,6 @@ impl crate::domain::message::port::MessageIdentity for PlatformClock {
         let ts = now_millis();
         let seq = SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let random = rand::thread_rng().r#gen::<u128>();
-        crate::domain::util::id::client_msg_id(ts, seq, random)
+        crate::domain::message::policy::id::client_msg_id(ts, seq, random)
     }
 }

@@ -110,7 +110,7 @@ pub fn message_action_availability(
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/domain/message_actions/tests.rs"]
+#[path = "../../../../tests/unit/domain/message/policy/actions/tests.rs"]
 mod tests;
 /// 一条**自己发出的**消息该显示什么送达状态。
 ///

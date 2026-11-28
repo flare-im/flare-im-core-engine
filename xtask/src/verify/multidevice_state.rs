@@ -227,7 +227,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     forbid_contains_any(
         &mut errors,
-        &sdk_root.join("src/domain/message/transport.rs"),
+        &sdk_root.join("src/domain/message/model/transport.rs"),
         "message mutation transport action",
         &["ReadReceipt {"],
     );

@@ -253,5 +253,5 @@ impl MessageMutationService {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/message/mutation/tests.rs"]
+#[path = "../../../../tests/unit/domain/message/policy/mutation/tests.rs"]
 mod tests;

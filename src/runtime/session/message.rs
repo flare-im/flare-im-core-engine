@@ -536,7 +536,7 @@ impl MessageApi {
         is_failed: bool,
         is_pinned: bool,
         is_connected: bool,
-    ) -> Result<crate::domain::message_actions::MessageActionAvailability> {
+    ) -> Result<crate::domain::message::policy::actions::MessageActionAvailability> {
         // An unknown message offers no action.
         let Some(message) = self.get(message_id).await? else {
             return Ok(Default::default());
@@ -546,7 +546,7 @@ impl MessageApi {
             (Some(card), Some(plugin_cards)) => plugin_cards.plugin_card_forwardable(&card).await,
             _ => false,
         };
-        let ctx = crate::domain::message_actions::MessageActionContext {
+        let ctx = crate::domain::message::policy::actions::MessageActionContext {
             current_user_id: self.current_user_id().await.unwrap_or_default(),
             is_connected,
             multi_select_mode,
@@ -555,9 +555,7 @@ impl MessageApi {
             is_pinned,
             plugin_forwardable,
         };
-        Ok(crate::domain::message_actions::message_action_availability(
-            &message, &ctx,
-        ))
+        Ok(crate::domain::message::policy::actions::message_action_availability(&message, &ctx))
     }
 
     pub async fn get(&self, message_id: &str) -> Result<Option<IMMessage>> {

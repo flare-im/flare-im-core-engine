@@ -452,5 +452,5 @@ impl MessageDeliveryService {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/message/delivery/tests.rs"]
+#[path = "../../../../tests/unit/domain/message/policy/delivery/tests.rs"]
 mod tests;

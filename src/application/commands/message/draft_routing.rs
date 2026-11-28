@@ -67,7 +67,7 @@ impl MessageDraftRouting {
         self
     }
 
-    /// 转发的每条源消息都必须能转发（[`crate::domain::message_actions::message_forwardable`]，菜单的
+    /// 转发的每条源消息都必须能转发（[`crate::domain::message::policy::actions::message_forwardable`]，菜单的
     /// 「转发」读的是同一条规则）：有一条不能就整个拒掉，并按 id（服务端 id，没有时客户端 id，每条一次）
     /// 点名在 `refusedMessageIds` 里，不静默跳过——跳过的话，选了几条、记录里少几条，用户无从知道。
     pub(crate) async fn refuse_unforwardable(&self, sources: &[IMMessage]) -> Result<()> {
@@ -77,7 +77,10 @@ impl MessageDraftRouting {
                 (Some(card), Some(cards)) => cards.forwardable(&card).await,
                 _ => false,
             };
-            if !crate::domain::message_actions::message_forwardable(source, plugin_forwardable) {
+            if !crate::domain::message::policy::actions::message_forwardable(
+                source,
+                plugin_forwardable,
+            ) {
                 let server_id = source.server_id.trim();
                 let id = if server_id.is_empty() {
                     source.client_msg_id.trim()

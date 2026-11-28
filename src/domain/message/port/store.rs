@@ -947,5 +947,5 @@ pub trait MessageStore: MessageReader + MessageWriter {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/repository/message_repository/tests.rs"]
+#[path = "../../../../tests/unit/domain/message/port/store/tests.rs"]
 mod tests;

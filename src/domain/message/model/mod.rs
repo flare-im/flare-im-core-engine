@@ -1,0 +1,12 @@
+pub(crate) mod actor;
+pub(crate) mod draft;
+pub(crate) mod locator;
+mod message;
+pub(crate) mod outbox;
+pub(crate) mod reactions;
+pub mod receipt;
+pub mod search;
+pub(crate) mod state;
+pub(crate) mod transport;
+
+pub use message::*;

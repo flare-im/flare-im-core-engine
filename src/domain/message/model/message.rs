@@ -74,7 +74,7 @@ fn strip_local_message_state(attributes: &mut HashMap<String, String>) {
             && !key.starts_with("lastReactionEventSeq:")
     });
     // The view-only read summary never crosses the wire either way.
-    attributes.remove(crate::domain::receipt::READ_SUMMARY_JSON_KEY);
+    attributes.remove(crate::domain::message::model::receipt::READ_SUMMARY_JSON_KEY);
 }
 
 /// Core 在历史、同步与实时下发里给「不是实体绑定那条」的插件卡片（伪造或转发的副本）挂上的标记，
@@ -338,16 +338,19 @@ impl Serialize for IMMessage {
         state.serialize_field("mentionAll", &self.mention_all)?;
         if self
             .attributes
-            .contains_key(crate::domain::receipt::READ_SUMMARY_JSON_KEY)
+            .contains_key(crate::domain::message::model::receipt::READ_SUMMARY_JSON_KEY)
         {
             let mut attributes = self.attributes.clone();
-            attributes.remove(crate::domain::receipt::READ_SUMMARY_JSON_KEY);
+            attributes.remove(crate::domain::message::model::receipt::READ_SUMMARY_JSON_KEY);
             state.serialize_field("attributes", &attributes)?;
         } else {
             state.serialize_field("attributes", &self.attributes)?;
         }
         state.serialize_field("extensions", &self.extensions)?;
-        state.serialize_field("reactions", &super::normalized_reactions(&self.reactions))?;
+        state.serialize_field(
+            "reactions",
+            &crate::domain::message::normalized_reactions(&self.reactions),
+        )?;
         state.serialize_field("version", &self.version)?;
         state.serialize_field("updatedAt", &self.updated_at)?;
         state.serialize_field("localState", &self.local_state)?;
@@ -933,5 +936,5 @@ pub use flare_proto::common::{
 };
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/message/model/tests.rs"]
+#[path = "../../../../tests/unit/domain/message/model/message/tests.rs"]
 mod tests;

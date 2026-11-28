@@ -1,6 +1,6 @@
 //! 消息反应交给宿主前的整理。
 
-use super::model::ReactionEntry;
+use crate::domain::message::model::ReactionEntry;
 
 /// 交给宿主的反应列表：表情去空白、空表情和 0 次的去掉，用户 id 去空白后排序，
 /// 次数不少于用户数，按表情排序。各端直接渲染，不再自己整理。
@@ -35,5 +35,5 @@ pub fn normalized_reactions(reactions: &[ReactionEntry]) -> Vec<ReactionEntry> {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/message/reactions/tests.rs"]
+#[path = "../../../../tests/unit/domain/message/model/reactions/tests.rs"]
 mod tests;

@@ -1,4 +1,4 @@
-//! 群聊已读摘要：给视图里本人发出的群消息补上 `receipt.readSummary`（见 `crate::domain::receipt`）。
+//! 群聊已读摘要：给视图里本人发出的群消息补上 `receipt.readSummary`（见 `crate::domain::message::model::receipt`）。
 //!
 //! 数据来自 Core 的已读摘要查询（[`ReadReceiptTransport`]）。规则：
 //! - 只为视图里正在展示的消息取：时间线、搜索等视图消息经 `MessageViewAssembler` 水合时调用

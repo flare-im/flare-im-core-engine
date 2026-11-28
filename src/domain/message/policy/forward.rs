@@ -116,5 +116,5 @@ pub fn forward_refusal_scope(refused: &[String], source_count: usize) -> Forward
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/message/forward/tests.rs"]
+#[path = "../../../../tests/unit/domain/message/policy/forward/tests.rs"]
 mod tests;

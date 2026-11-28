@@ -13,15 +13,10 @@ pub mod fsm;
 pub mod link;
 pub mod media;
 pub mod message;
-pub mod message_actions;
 pub mod notification;
 mod notification_alert;
-mod pending_send;
-pub mod receipt;
 pub mod references;
-mod reliable_send_queue;
 mod repository;
-pub mod search;
 pub mod session;
 pub mod sync;
 mod sync_cursor;
@@ -50,6 +45,7 @@ pub use crate::domain::media::model::upload_manifest::{
     DirectUploadTransportKindVo, MediaUploadManifestVo, MediaUploadPartVo, UploadManifestState,
     UploadSourceKind,
 };
+pub use crate::domain::message::model::outbox::PendingSendVo;
 pub use conversation::*;
 pub use display_name::{
     ConversationTitleInput, DisplayName, MAX_TITLE_MEMBER_NAMES, NameEntity, NameSource,
@@ -58,7 +54,6 @@ pub use display_name::{
     resolve_conversation_title, resolve_person_name, stored_name_is_an_id,
 };
 pub use message::*;
-pub use pending_send::PendingSendVo;
 pub use repository::plugin_bundle_storage_repository::{
     bundle_storage_error, bundle_storage_quota_exceeded, is_bundle_storage_quota_error,
 };
@@ -80,6 +75,13 @@ pub use crate::domain::media::model::progress::{
     FileDownloadProgress, FileDownloadProgressCallback, UploadPhase, UploadProgress,
     UploadProgressCallback, UserFileDownloadRequest,
 };
+pub use crate::domain::message::model::receipt::{
+    MessageReadSummary, MessageReceiptStatus, MessageReceiptView,
+};
+pub use crate::domain::message::model::search::{
+    ConversationListQuery, MessageSearchKind, MessageSearchQuery,
+};
+pub use crate::domain::message::port::queue::ReliableSendQueuePort;
 pub use content::{
     BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildMiniProgramRequest,
     BuildRichDocRequest, BuildScheduleRequest, BuildStickerRequest, BuiltContent, ContentBuilder,
@@ -101,10 +103,7 @@ pub use message::model::{
     ConversationType, DeleteScope, DeleteType, IMMessage, MarkType, Message, MessageSource,
     MessageStatus, MessageType, ReactionAction, SendAck,
 };
-pub use receipt::{MessageReadSummary, MessageReceiptStatus, MessageReceiptView};
 pub use references::{ConfirmationRequest, MemberRef, MessageKey, SendConfirmation, UserRef};
-pub use reliable_send_queue::ReliableSendQueuePort;
-pub use search::{ConversationListQuery, MessageSearchKind, MessageSearchQuery};
 pub use session::{model::SdkState, port::ConnectTokenRefresher};
 pub use sync::model::{
     ConversationHistoryBackfillResponse, ConversationVersion, StartupHomeSyncRequest,

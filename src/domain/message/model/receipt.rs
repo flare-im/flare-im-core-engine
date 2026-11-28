@@ -121,5 +121,5 @@ impl IMMessage {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/domain/receipt/tests.rs"]
+#[path = "../../../../tests/unit/domain/message/model/receipt/tests.rs"]
 mod tests;

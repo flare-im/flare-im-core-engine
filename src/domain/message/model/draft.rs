@@ -61,5 +61,5 @@ impl MessageDraftService {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/message/draft/tests.rs"]
+#[path = "../../../../tests/unit/domain/message/model/draft/tests.rs"]
 mod tests;

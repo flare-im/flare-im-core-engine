@@ -231,5 +231,5 @@ fn validate_required_remote_url(field: &'static str, url: &str) -> Result<()> {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/message/content_policy/tests.rs"]
+#[path = "../../../../tests/unit/domain/message/policy/content/tests.rs"]
 mod tests;

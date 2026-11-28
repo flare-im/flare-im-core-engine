@@ -14,5 +14,5 @@ pub(crate) fn inbound_edit_allowed(stored: &IMMessage, new_content: &MessageCont
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/message/edit_policy/tests.rs"]
+#[path = "../../../../tests/unit/domain/message/policy/edit/tests.rs"]
 mod tests;
