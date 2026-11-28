@@ -6,6 +6,7 @@ use crate::application::commands::MessageDeduper;
 use crate::domain::IMMessage;
 use crate::domain::content::message_elem::Elem;
 use crate::domain::notification::UserSettingsChange;
+use crate::events::port::EventPublisher;
 use crate::events::{EventBus, MessageEvent, NotificationEvent, SdkEvent};
 
 use super::center::NotifyCenter;
@@ -109,7 +110,7 @@ impl NotificationInboundPipeline {
             let should_publish_as_message = view.persistent || view.show_in_list;
             if delivery == InboundDelivery::Live {
                 self.bus
-                    .publish(SdkEvent::Notification(NotificationEvent::Received {
+                    .emit(SdkEvent::Notification(NotificationEvent::Received {
                         message: Box::new(message.clone()),
                     }));
             }
@@ -124,7 +125,7 @@ impl NotificationInboundPipeline {
     }
 
     fn publish_received_message(&self, message: IMMessage) {
-        self.bus.publish(SdkEvent::Message(MessageEvent::Received {
+        self.bus.emit(SdkEvent::Message(MessageEvent::Received {
             message: Box::new(message),
         }));
     }
@@ -167,7 +168,7 @@ impl NotificationInboundPipeline {
         }
         if !received_messages.is_empty() {
             self.bus
-                .publish(SdkEvent::Message(MessageEvent::ReceivedBatch {
+                .emit(SdkEvent::Message(MessageEvent::ReceivedBatch {
                     messages: received_messages,
                 }));
         }

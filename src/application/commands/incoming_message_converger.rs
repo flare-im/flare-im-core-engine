@@ -10,6 +10,7 @@ use crate::domain::{
     IncomingMessageConvergenceDecision, MessageDeliveryService, MessageStore,
 };
 use crate::error::Result;
+use crate::events::port::EventPublisher;
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 
 #[derive(Clone)]
@@ -120,7 +121,7 @@ impl IncomingMessageConverger {
                         self.message_store
                             .update_after_ack(&message.client_msg_id, &merged)
                             .await?;
-                        self.bus.publish(SdkEvent::Message(MessageEvent::SendAck {
+                        self.bus.emit(SdkEvent::Message(MessageEvent::SendAck {
                             ack: Box::new(ack),
                         }));
                     }
@@ -148,7 +149,7 @@ impl IncomingMessageConverger {
                             || message.extensions != local.extensions
                         {
                             self.message_store.save_one(&message).await?;
-                            self.bus.publish(SdkEvent::Conversation(
+                            self.bus.emit(SdkEvent::Conversation(
                                 crate::events::ConversationEvent::Synced {
                                     conversation_ids: vec![message.conversation_id.clone()],
                                 },

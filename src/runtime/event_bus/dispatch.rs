@@ -1,13 +1,13 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use tracing::warn;
 
-use super::super::types::SdkEvent;
-use super::{EventRoute, FnAny};
+use super::EventRoute;
 #[cfg(target_arch = "wasm32")]
 use crate::domain::util::delay;
+use crate::events::port::{FnAny, SessionLifetime};
+use crate::events::types::SdkEvent;
 #[cfg(target_arch = "wasm32")]
 use crate::infrastructure::util::spawn_background;
 #[cfg(target_arch = "wasm32")]
@@ -16,23 +16,22 @@ use std::time::Duration;
 const CALLBACK_DISPATCH_CAPACITY: usize = 8192;
 const REPLAY_DISPATCH_CAPACITY: usize = 1024;
 const REPLAY_DELAY_MS: u64 = 10;
-static CALLBACK_DISPATCH_DROPPED: AtomicU64 = AtomicU64::new(0);
-static REPLAY_DISPATCH_DROPPED: AtomicU64 = AtomicU64::new(0);
-/// 已丢弃但尚未向应用层通报的回调数（见 [`take_unreported_callback_drops`]）。
-static CALLBACK_DROP_UNREPORTED: AtomicU64 = AtomicU64::new(0);
+#[cfg(not(target_arch = "wasm32"))]
+type CallbackJob = Box<dyn FnOnce() + Send>;
+
+#[cfg(not(target_arch = "wasm32"))]
+type ReplayJob = (SessionLifetime, CallbackJob);
 
 /// Single long-lived event dispatch thread sender.
 ///
 /// Replaces per-publish thread spawning with a bounded FIFO queue. Callback
 /// invocation order follows publish order and callback panics are contained per job.
 #[cfg(not(target_arch = "wasm32"))]
-fn event_dispatch_sender() -> &'static std::sync::mpsc::SyncSender<Box<dyn FnOnce() + Send>> {
+fn event_dispatch_sender() -> &'static std::sync::mpsc::SyncSender<CallbackJob> {
     use std::sync::OnceLock;
-    static DISPATCH: OnceLock<std::sync::mpsc::SyncSender<Box<dyn FnOnce() + Send>>> =
-        OnceLock::new();
+    static DISPATCH: OnceLock<std::sync::mpsc::SyncSender<CallbackJob>> = OnceLock::new();
     DISPATCH.get_or_init(|| {
-        let (tx, rx) =
-            std::sync::mpsc::sync_channel::<Box<dyn FnOnce() + Send>>(CALLBACK_DISPATCH_CAPACITY);
+        let (tx, rx) = std::sync::mpsc::sync_channel::<CallbackJob>(CALLBACK_DISPATCH_CAPACITY);
         if let Err(error) = std::thread::Builder::new()
             .name("flare-sdk-event-dispatch".into())
             .spawn(move || {
@@ -48,47 +47,42 @@ fn event_dispatch_sender() -> &'static std::sync::mpsc::SyncSender<Box<dyn FnOnc
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn spawn_callback(f: impl FnOnce() + Send + 'static) {
+fn spawn_callback(lifetime: &SessionLifetime, f: impl FnOnce() + Send + 'static) {
     let job = Box::new(move || {
         if catch_unwind(AssertUnwindSafe(f)).is_err() {
             warn!("EventBus callback panicked; continuing");
         }
-    }) as Box<dyn FnOnce() + Send>;
-    match event_dispatch_sender().try_send(job) {
+    });
+    enqueue_callback(event_dispatch_sender(), lifetime, job);
+}
+
+/// The dispatch queue is process-wide, but loss belongs to the originating session.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn enqueue_callback(
+    sender: &std::sync::mpsc::SyncSender<CallbackJob>,
+    lifetime: &SessionLifetime,
+    job: CallbackJob,
+) {
+    match sender.try_send(job) {
         Ok(()) => {}
         Err(std::sync::mpsc::TrySendError::Full(_)) => {
-            let dropped = CALLBACK_DISPATCH_DROPPED.fetch_add(1, Ordering::Relaxed) + 1;
-            CALLBACK_DROP_UNREPORTED.fetch_add(1, Ordering::Relaxed);
+            let dropped = lifetime.callback_dropped();
             if dropped == 1 || dropped.is_multiple_of(1024) {
                 warn!(
-                    total_dropped = dropped,
+                    session_dropped = dropped,
                     "EventBus callback dispatch queue full; callback dropped"
                 );
             }
         }
         Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
-            CALLBACK_DROP_UNREPORTED.fetch_add(1, Ordering::Relaxed);
+            lifetime.callback_dropped();
             warn!("EventBus dispatch thread unavailable; callback dropped");
         }
     }
 }
 
-/// 取走「尚未向应用层通报」的回调丢弃计数（取走即清零）。
-///
-/// 回调队列满时丢弃是有意的削峰，但 `on_message` 这类 `Fn` 回调消费者一旦丢了就是丢了
-/// （raw subscriber 有 lag→ResyncNeeded 兜底，回调没有）→ 消息不上屏且无重同步提示。
-/// `EventBus::publish` 在下一次发布前取走该计数并补发一条 `ResyncNeeded`。
-///
-/// **进程级语义**：分发队列本身是进程级单例（一条 `flare-sdk-event-dispatch` 线程供所有
-/// EventBus 共用），故计数也是进程级——由**下一个发布的 bus** 通报。单 client（当前唯一的
-/// 构造路径 `client/builder.rs`）下等价于按 bus 归属；若将来支持多账号多 bus 并存，需把
-/// 计数下放到 bus 并由 `dispatch_callbacks*` 逐层传入，否则 A 号的丢弃会通报到 B 号。
-pub(super) fn take_unreported_callback_drops() -> u64 {
-    CALLBACK_DROP_UNREPORTED.swap(0, Ordering::AcqRel)
-}
-
 #[cfg(target_arch = "wasm32")]
-pub(super) fn spawn_callback(f: impl FnOnce() + 'static) {
+fn spawn_callback(_lifetime: &SessionLifetime, f: impl FnOnce() + 'static) {
     spawn_background(async move {
         if catch_unwind(AssertUnwindSafe(f)).is_err() {
             warn!("EventBus callback panicked; continuing");
@@ -97,14 +91,17 @@ pub(super) fn spawn_callback(f: impl FnOnce() + 'static) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn replay_after_dispatch_window(f: impl FnOnce() + Send + 'static) {
-    match replay_dispatch_sender().try_send(Box::new(f)) {
+pub(super) fn replay_after_dispatch_window(
+    lifetime: &SessionLifetime,
+    f: impl FnOnce() + Send + 'static,
+) {
+    match replay_dispatch_sender().try_send((lifetime.clone(), Box::new(f))) {
         Ok(()) => {}
         Err(std::sync::mpsc::TrySendError::Full(_)) => {
-            let dropped = REPLAY_DISPATCH_DROPPED.fetch_add(1, Ordering::Relaxed) + 1;
+            let dropped = lifetime.replay_dropped();
             if dropped == 1 || dropped.is_multiple_of(1024) {
                 warn!(
-                    total_dropped = dropped,
+                    session_dropped = dropped,
                     "EventBus replay dispatch queue full; replay callback dropped"
                 );
             }
@@ -116,21 +113,19 @@ pub(super) fn replay_after_dispatch_window(f: impl FnOnce() + Send + 'static) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn replay_dispatch_sender() -> &'static std::sync::mpsc::SyncSender<Box<dyn FnOnce() + Send>> {
+fn replay_dispatch_sender() -> &'static std::sync::mpsc::SyncSender<ReplayJob> {
     use std::sync::OnceLock;
-    static REPLAY: OnceLock<std::sync::mpsc::SyncSender<Box<dyn FnOnce() + Send>>> =
-        OnceLock::new();
+    static REPLAY: OnceLock<std::sync::mpsc::SyncSender<ReplayJob>> = OnceLock::new();
     REPLAY.get_or_init(|| {
-        let (tx, rx) =
-            std::sync::mpsc::sync_channel::<Box<dyn FnOnce() + Send>>(REPLAY_DISPATCH_CAPACITY);
+        let (tx, rx) = std::sync::mpsc::sync_channel::<ReplayJob>(REPLAY_DISPATCH_CAPACITY);
         if let Err(error) = std::thread::Builder::new()
             .name("flare-sdk-event-replay".into())
             .spawn(move || {
-                while let Ok(first) = rx.recv() {
+                while let Ok((lifetime, first)) = rx.recv() {
                     std::thread::sleep(std::time::Duration::from_millis(REPLAY_DELAY_MS));
-                    spawn_callback(first);
-                    while let Ok(job) = rx.try_recv() {
-                        spawn_callback(job);
+                    spawn_callback(&lifetime, first);
+                    while let Ok((lifetime, job)) = rx.try_recv() {
+                        spawn_callback(&lifetime, job);
                     }
                 }
             })
@@ -142,7 +137,10 @@ fn replay_dispatch_sender() -> &'static std::sync::mpsc::SyncSender<Box<dyn FnOn
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(super) fn replay_after_dispatch_window(f: impl FnOnce() + 'static) {
+pub(super) fn replay_after_dispatch_window(
+    _lifetime: &SessionLifetime,
+    f: impl FnOnce() + 'static,
+) {
     spawn_background(async move {
         delay(Duration::from_millis(REPLAY_DELAY_MS)).await;
         if catch_unwind(AssertUnwindSafe(f)).is_err() {
@@ -189,7 +187,7 @@ fn callback_snapshot<T: Clone>(callbacks: &Arc<RwLock<Vec<T>>>) -> Vec<T> {
 }
 
 pub(super) fn dispatch_callbacks<T, F>(
-    lifetime: &super::SessionLifetime,
+    lifetime: &SessionLifetime,
     callbacks: &Arc<RwLock<Vec<T>>>,
     invoke: F,
 ) -> usize
@@ -203,10 +201,10 @@ where
         return 0;
     }
 
-    let lifetime = lifetime.clone();
-    spawn_callback(move || {
+    let callback_lifetime = lifetime.clone();
+    spawn_callback(lifetime, move || {
         for callback in callbacks {
-            if lifetime.retired() {
+            if callback_lifetime.retired() {
                 break;
             }
             invoke(&callback);
@@ -216,7 +214,7 @@ where
 }
 
 pub(super) fn dispatch_callbacks_with<T, P, M, F>(
-    lifetime: &super::SessionLifetime,
+    lifetime: &SessionLifetime,
     callbacks: &Arc<RwLock<Vec<T>>>,
     make_payload: M,
     invoke: F,
@@ -234,10 +232,10 @@ where
     }
 
     let payload = make_payload();
-    let lifetime = lifetime.clone();
-    spawn_callback(move || {
+    let callback_lifetime = lifetime.clone();
+    spawn_callback(lifetime, move || {
         for callback in callbacks {
-            if lifetime.retired() {
+            if callback_lifetime.retired() {
                 break;
             }
             invoke(&callback, &payload);
@@ -247,7 +245,7 @@ where
 }
 
 pub(super) fn dispatch_any_callbacks(
-    lifetime: &super::SessionLifetime,
+    lifetime: &SessionLifetime,
     callbacks: &Arc<RwLock<Vec<FnAny>>>,
     event: SdkEvent,
 ) -> usize {
@@ -258,10 +256,10 @@ pub(super) fn dispatch_any_callbacks(
     }
 
     let event = Arc::new(event);
-    let lifetime = lifetime.clone();
-    spawn_callback(move || {
+    let callback_lifetime = lifetime.clone();
+    spawn_callback(lifetime, move || {
         for callback in callbacks {
-            if lifetime.retired() {
+            if callback_lifetime.retired() {
                 break;
             }
             callback(Arc::clone(&event));
@@ -271,7 +269,7 @@ pub(super) fn dispatch_any_callbacks(
 }
 
 pub(super) fn dispatch_route_callbacks(
-    lifetime: &super::SessionLifetime,
+    lifetime: &SessionLifetime,
     routes: &Arc<RwLock<Vec<EventRoute>>>,
     event: &SdkEvent,
 ) -> usize {
@@ -289,10 +287,10 @@ pub(super) fn dispatch_route_callbacks(
     }
 
     let event = Arc::new(event.clone());
-    let lifetime = lifetime.clone();
-    spawn_callback(move || {
+    let callback_lifetime = lifetime.clone();
+    spawn_callback(lifetime, move || {
         for callback in callbacks {
-            if lifetime.retired() {
+            if callback_lifetime.retired() {
                 break;
             }
             callback(Arc::clone(&event));

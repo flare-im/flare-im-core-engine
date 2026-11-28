@@ -32,6 +32,7 @@ pub(super) use crate::application::queries::timeline_view_state::{
 use crate::application::queries::{ConversationViewAssembler, MessageViewAssembler};
 use crate::domain::conversation::model::ConversationType;
 use crate::domain::message::model::ReactionEntry;
+use crate::domain::people::event::NameChange;
 use crate::domain::sync::model::{
     SyncReason, SyncRunContext, SyncScope, SyncTrigger, SyncVisibility,
 };
@@ -44,9 +45,7 @@ use crate::domain::{
 };
 use crate::domain::{MessageReader, MessageStore, MessageWriter, SeqRange};
 use crate::error::{CoreSdkError, ErrorCode, Result};
-use crate::events::{
-    EventBus, EventReceiver, MessageEvent, NameChange, SdkEvent, SyncNotify, SyncPhase,
-};
+use crate::events::{EventBus, EventReceiver, MessageEvent, SdkEvent, SyncNotify, SyncPhase};
 use crate::infrastructure::persistence::{StoreProvider, in_memory_im_provider};
 use crate::runtime::session::CurrentUserIdStore;
 use crate::runtime::session_guard::SessionGuard;

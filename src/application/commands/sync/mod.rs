@@ -25,6 +25,7 @@ use crate::domain::{
     local_cleared_through_seq,
 };
 use crate::error::Result;
+use crate::events::port::EventPublisher;
 use crate::events::{ConversationEvent, EventBus, SdkEvent};
 
 pub struct SyncApplyUseCase {
@@ -381,7 +382,7 @@ impl SyncApplyUseCase {
                     .await
                     && updated.unread_count != previous_unread
                 {
-                    self.bus.publish(SdkEvent::Conversation(
+                    self.bus.emit(SdkEvent::Conversation(
                         ConversationEvent::UnreadCountChanged {
                             conversation_id: conversation.conversation_id.clone(),
                             unread_count: updated.unread_count,
@@ -415,7 +416,7 @@ impl SyncApplyUseCase {
         }
 
         self.bus
-            .publish(SdkEvent::Conversation(ConversationEvent::Synced {
+            .emit(SdkEvent::Conversation(ConversationEvent::Synced {
                 conversation_ids: conversation_ids.clone(),
             }));
 

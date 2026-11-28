@@ -25,6 +25,7 @@ use crate::domain::IMMessage;
 use crate::domain::session::port::CurrentUser;
 use crate::domain::{MessageStore, OperationApplyResult};
 use crate::error::Result;
+use crate::events::port::EventPublisher;
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 
 /// 同时在途的补读。
@@ -196,7 +197,7 @@ impl PluginStateRefetch {
         {
             Ok(OperationApplyResult::Applied) => {
                 self.bus
-                    .publish(SdkEvent::Message(MessageEvent::PluginStateChanged {
+                    .emit(SdkEvent::Message(MessageEvent::PluginStateChanged {
                         conversation_id: target.conversation_id.clone(),
                         message_id: target.server_id.clone(),
                         version: state.version,

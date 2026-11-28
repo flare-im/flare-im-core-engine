@@ -50,6 +50,7 @@ use crate::runtime::view::handle::ViewApi;
 use crate::runtime::{SdkEngine, SdkEngineConfig};
 
 pub(crate) mod account_config;
+mod event_bus;
 mod extensions;
 
 pub(crate) use extensions::ExtensionComponents;

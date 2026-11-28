@@ -230,7 +230,8 @@ pub mod spi {
         RecordScope, RecordWrite,
     };
 
-    pub use crate::extension::committed::{CommitNotice, CommitSubscription, CommittedMessage};
+    pub use crate::domain::message::event::CommittedMessage;
+    pub use crate::extension::committed::{CommitNotice, CommitSubscription};
 }
 
 /// SDK capability plugin facade.

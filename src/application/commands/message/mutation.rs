@@ -13,6 +13,7 @@ use crate::domain::{
     ResolvedMessage,
 };
 use crate::error::{CoreSdkError, ErrorCode, Result};
+use crate::events::port::EventPublisher;
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 use flare_proto::common::{MessageDeleteEvent, PinEvent, UnpinEvent};
 
@@ -160,7 +161,7 @@ impl MessageMutationUseCase {
         // 少了 recompute + publish：`edit` / `delete_for_self` 都有，唯独 recall 没有。
         self.recompute_conversation_latest(&conversation_id).await?;
         if let Some(bus) = &self.bus {
-            bus.publish(SdkEvent::Message(MessageEvent::Recalled {
+            bus.emit(SdkEvent::Message(MessageEvent::Recalled {
                 conversation_id,
                 event: flare_proto::common::MessageRecallEvent {
                     server_msg_id,
@@ -191,7 +192,7 @@ impl MessageMutationUseCase {
         self.apply_local_update(plan.local_update).await?;
         self.recompute_conversation_latest(conversation_id).await?;
         if let Some(bus) = &self.bus {
-            bus.publish(SdkEvent::Message(MessageEvent::Edited {
+            bus.emit(SdkEvent::Message(MessageEvent::Edited {
                 conversation_id: conversation_id.to_string(),
                 server_msg_id: resolved.server_id().to_string(),
             }));
@@ -213,7 +214,7 @@ impl MessageMutationUseCase {
         self.apply_local_update(plan.local_update).await?;
         self.recompute_conversation_latest(&conversation_id).await?;
         if let Some(bus) = &self.bus {
-            bus.publish(SdkEvent::Message(MessageEvent::Deleted {
+            bus.emit(SdkEvent::Message(MessageEvent::Deleted {
                 conversation_id,
                 event: MessageDeleteEvent {
                     server_msg_id,
@@ -246,7 +247,7 @@ impl MessageMutationUseCase {
         self.apply_local_update(plan.local_update).await?;
         self.recompute_conversation_latest(&conversation_id).await?;
         if let Some(bus) = &self.bus {
-            bus.publish(SdkEvent::Message(MessageEvent::Deleted {
+            bus.emit(SdkEvent::Message(MessageEvent::Deleted {
                 conversation_id,
                 event: MessageDeleteEvent {
                     server_msg_id,
@@ -330,7 +331,7 @@ impl MessageMutationUseCase {
             )
             .await?;
         if let Some(bus) = &self.bus {
-            bus.publish(SdkEvent::Message(MessageEvent::ReactionChanged {
+            bus.emit(SdkEvent::Message(MessageEvent::ReactionChanged {
                 conversation_id: resolved.conversation_id().to_string(),
                 server_msg_id: resolved.server_id().to_string(),
                 user_id: actor.user_id.clone(),
@@ -356,7 +357,7 @@ impl MessageMutationUseCase {
             .await?;
         self.apply_local_update(plan.local_update).await?;
         if let Some(bus) = &self.bus {
-            bus.publish(SdkEvent::Message(MessageEvent::Pinned {
+            bus.emit(SdkEvent::Message(MessageEvent::Pinned {
                 conversation_id: conversation_id.to_string(),
                 event: PinEvent {
                     server_msg_id: resolved.server_id().to_string(),
@@ -384,7 +385,7 @@ impl MessageMutationUseCase {
             .await?;
         self.apply_local_update(plan.local_update).await?;
         if let Some(bus) = &self.bus {
-            bus.publish(SdkEvent::Message(MessageEvent::Unpinned {
+            bus.emit(SdkEvent::Message(MessageEvent::Unpinned {
                 conversation_id: conversation_id.to_string(),
                 event: UnpinEvent {
                     server_msg_id: resolved.server_id().to_string(),

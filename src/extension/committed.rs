@@ -4,13 +4,7 @@ use crate::domain::session::port::SessionScope;
 use std::sync::Arc;
 use tokio::sync::{broadcast, watch};
 
-#[derive(Clone, Debug)]
-pub struct CommittedMessage {
-    pub conversation_id: String,
-    pub server_id: String,
-    pub client_msg_id: String,
-    pub seq: u64,
-}
+use crate::domain::message::event::CommittedMessage;
 
 pub enum CommitNotice {
     Messages(Arc<[CommittedMessage]>),

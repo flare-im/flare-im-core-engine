@@ -123,3 +123,5 @@ pub use timeline::model::{
     ViewOpenResponse, ViewSnapshot, ViewUpdate, ViewUpdateKind, normalized_conversation_limit,
     normalized_message_limit,
 };
+
+pub(crate) mod people;

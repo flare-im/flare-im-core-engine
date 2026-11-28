@@ -2,10 +2,12 @@
 
 use std::collections::BTreeSet;
 
+use crate::domain::people::event::NameChange;
 use crate::domain::transaction::StorePorts;
 use crate::domain::{ParticipantDisplaySnapshot, UserProfile};
 use crate::error::Result;
-use crate::events::{ConversationEvent, EventBus, NameChange, SdkEvent};
+use crate::events::port::EventPublisher;
+use crate::events::{ConversationEvent, EventBus, SdkEvent};
 
 pub(crate) async fn apply_user_profiles(
     stores: &StorePorts,
@@ -40,7 +42,7 @@ pub(crate) async fn apply_participant_display(
 
 fn publish_conversation_updates(bus: &EventBus, affected: impl IntoIterator<Item = String>) {
     for conversation_id in affected {
-        bus.publish(SdkEvent::Conversation(ConversationEvent::Updated {
+        bus.emit(SdkEvent::Conversation(ConversationEvent::Updated {
             conversation_id,
         }));
     }

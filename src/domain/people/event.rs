@@ -3,13 +3,10 @@
 //! The core projects the names of conversation titles and message senders when it reads them,
 //! from the identity cache (profile name, alias) and the member nicknames of conversations. When
 //! those inputs are written, the open views reread the rows that show the people concerned. The
-//! notice only travels inside the process to the views: it is not an [`super::SdkEvent`], so it
+//! notice only travels inside the process to the views: it is not an `SdkEvent`, so it
 //! never reaches the bindings or the host.
 
 use std::collections::BTreeSet;
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
-
-use tokio::sync::Notify;
 
 /// Whose names may read differently now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -112,82 +109,3 @@ impl NameChange {
         )
     }
 }
-
-/// One listener's pending changes: everything published since it last took them, merged into
-/// one change, so a burst of writes costs one slot and nothing is ever dropped.
-#[derive(Default)]
-struct NameChangeInbox {
-    pending: Mutex<NameChange>,
-    wake: Notify,
-}
-
-impl NameChangeInbox {
-    fn pending(&self) -> MutexGuard<'_, NameChange> {
-        self.pending
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-}
-
-/// The receiving end of one listener (the view refresh worker).
-pub(crate) struct NameChangeReceiver {
-    inbox: Arc<NameChangeInbox>,
-}
-
-impl NameChangeReceiver {
-    /// Waits until names change, then takes everything that changed since the last take.
-    pub async fn recv(&self) -> NameChange {
-        loop {
-            if let Some(change) = self.try_recv() {
-                return change;
-            }
-            self.inbox.wake.notified().await;
-        }
-    }
-
-    /// Takes what changed since the last take, if anything did.
-    pub fn try_recv(&self) -> Option<NameChange> {
-        let change = std::mem::take(&mut *self.inbox.pending());
-        (!change.is_empty()).then_some(change)
-    }
-}
-
-/// The in-process listeners of [`NameChange`] notices.
-#[derive(Clone, Default)]
-pub(crate) struct NameChangeListeners {
-    inboxes: Arc<Mutex<Vec<Weak<NameChangeInbox>>>>,
-}
-
-impl NameChangeListeners {
-    pub fn subscribe(&self) -> NameChangeReceiver {
-        let inbox = Arc::new(NameChangeInbox::default());
-        self.inboxes().push(Arc::downgrade(&inbox));
-        NameChangeReceiver { inbox }
-    }
-
-    /// Merges the change into every listener's pending changes and wakes it; listeners that
-    /// went away are dropped. An empty change is not handed out.
-    pub fn publish(&self, change: NameChange) {
-        if change.is_empty() {
-            return;
-        }
-        self.inboxes().retain(|inbox| match inbox.upgrade() {
-            Some(inbox) => {
-                inbox.pending().merge(change.clone());
-                inbox.wake.notify_one();
-                true
-            }
-            None => false,
-        });
-    }
-
-    fn inboxes(&self) -> MutexGuard<'_, Vec<Weak<NameChangeInbox>>> {
-        self.inboxes
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-}
-
-#[cfg(test)]
-#[path = "../../tests/unit/events/name_change/tests.rs"]
-mod tests;

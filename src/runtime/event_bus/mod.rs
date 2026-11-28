@@ -13,41 +13,28 @@ use flare_proto::common::{
 use crate::domain::IMMessage;
 use tokio::sync::mpsc;
 
-use super::name_change::{NameChange, NameChangeListeners, NameChangeReceiver};
-use super::selector::EventFilter;
-use super::types::{
+use self::name_change::NameChangeListeners;
+use crate::domain::SyncState;
+use crate::domain::link::event::ConnectionStatus;
+use crate::domain::message::event::CommittedMessage;
+use crate::domain::people::event::NameChange;
+use crate::events::port::*;
+use crate::events::selector::EventFilter;
+use crate::events::types::{
     ConnectionEvent, ConversationEvent, MessageEvent, NotificationEvent, SdkEvent, SyncNotify,
     SyncPhase,
 };
-use crate::domain::SyncState;
-use crate::domain::link::event::ConnectionStatus;
 use crate::extension::metrics::MetricsRecorder;
 use crate::extension::middleware::MiddlewareChain;
 use tracing::warn;
 
-/// 每个 raw 订阅者的默认队列容量。慢消费者超过容量时会被丢事件保护 SDK 内存。
-const BUS_CAPACITY: usize = 2048;
-static RAW_SUBSCRIBER_DROPPED: AtomicU64 = AtomicU64::new(0);
-
 mod dispatch;
 mod listeners;
-mod receivers;
+mod name_change;
 use dispatch::{
     RecoverableRwLock, dispatch_any_callbacks, dispatch_callbacks, dispatch_callbacks_with,
-    dispatch_route_callbacks, take_unreported_callback_drops,
+    dispatch_route_callbacks,
 };
-pub use receivers::{
-    EventReceiveError, EventReceiver, FilteredEventReceiver, RawSdkEvent, SharedEventReceiver,
-};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PublishOutcome {
-    Published { receiver_count: usize },
-    DroppedSilentSync,
-    DroppedByMiddleware,
-    NoReceivers,
-}
-
 /// 释放 `reporting_callback_drops` 门的 RAII 卫兵：即便补发路径 panic 也不会把门
 /// 永久留在占用态（那会让此后所有回调丢弃都不再被通报）。
 struct ReportingGuard<'a>(&'a AtomicBool);
@@ -65,27 +52,6 @@ fn same_arc<T: ?Sized>(left: &Arc<T>, right: &Arc<T>) -> bool {
 fn same_event_route(left: &EventRoute, right: &EventRoute) -> bool {
     left.filter == right.filter && Arc::ptr_eq(&left.callback, &right.callback)
 }
-
-// 回调存储：Arc 便于 clone 后传入 spawn_blocking，不阻塞分发循环
-type FnConnected = Arc<dyn Fn() + Send + Sync>;
-type FnConnectionStatus = Arc<dyn Fn(ConnectionStatus) + Send + Sync>;
-type FnSyncStateChanged = Arc<dyn Fn(SyncState) + Send + Sync>;
-type FnMessage = Arc<dyn Fn(IMMessage) + Send + Sync>;
-type FnMessageBatch = Arc<dyn Fn(Vec<IMMessage>) + Send + Sync>;
-type FnSendAck = Arc<dyn Fn(SendAck) + Send + Sync>;
-type FnSendFailed = Arc<dyn Fn(String, String) + Send + Sync>;
-type FnRecalled = Arc<dyn Fn(String, MessageRecallEvent) + Send + Sync>;
-type FnTyping = Arc<dyn Fn(String, TypingStatePacket) + Send + Sync>;
-type FnTypingAggregate = Arc<dyn Fn(String, TypingAggregatePacket) + Send + Sync>;
-type FnReadReceipt = Arc<dyn Fn(String, ReadReceiptEvent) + Send + Sync>;
-type FnConversationIds = Arc<dyn Fn(Vec<String>) + Send + Sync>;
-type FnConversationId = Arc<dyn Fn(String) + Send + Sync>;
-type FnConversationUnreadCountChanged = Arc<dyn Fn(String, u32) + Send + Sync>;
-type FnExtension = Arc<dyn Fn(String, String, Vec<u8>) + Send + Sync>;
-type FnNotification = Arc<dyn Fn(IMMessage) + Send + Sync>;
-type FnSyncPhase = Arc<dyn Fn(SyncPhase) + Send + Sync>;
-type FnSyncProgress = Arc<dyn Fn(String, f32, String) + Send + Sync>;
-type FnAny = Arc<dyn Fn(Arc<SdkEvent>) + Send + Sync>;
 
 #[derive(Clone)]
 struct EventRoute {
@@ -109,41 +75,9 @@ struct SharedRawSubscriber {
     dropped_events: Arc<AtomicU64>,
 }
 
-/// Shared by an engine, queued deliveries and binding receivers for its account.
-#[derive(Clone)]
-pub(crate) struct SessionLifetime(tokio::sync::watch::Sender<bool>);
+type CommitSender = tokio::sync::broadcast::Sender<Arc<[CommittedMessage]>>;
 
-impl Default for SessionLifetime {
-    fn default() -> Self {
-        Self(tokio::sync::watch::channel(false).0)
-    }
-}
-
-impl SessionLifetime {
-    pub(crate) fn retired(&self) -> bool {
-        *self.0.borrow()
-    }
-    pub(crate) fn retire(&self) {
-        self.0.send_replace(true);
-    }
-    pub(crate) async fn until_retired<T>(
-        &self,
-        operation: impl std::future::Future<Output = T>,
-    ) -> Option<T> {
-        let mut rx = self.0.subscribe();
-        tokio::select! {
-            biased;
-            _ = rx.wait_for(|retired| *retired) => None,
-            value = operation => (!self.retired()).then_some(value),
-        }
-    }
-}
-
-type CommitSender =
-    tokio::sync::broadcast::Sender<Arc<[crate::extension::committed::CommittedMessage]>>;
-
-#[derive(Clone)]
-pub struct EventBus {
+pub(crate) struct DispatchBus {
     committed: Arc<std::sync::OnceLock<CommitSender>>,
     lifetime: SessionLifetime,
     middleware: Arc<MiddlewareChain>,
@@ -195,28 +129,8 @@ pub struct EventBus {
     metrics: MetricsRecorder,
 }
 
-impl EventBus {
-    pub fn new() -> Self {
-        Self::with_capacity(BUS_CAPACITY)
-    }
-
-    pub fn with_capacity(capacity: usize) -> Self {
-        Self::with_middleware_and_capacity(Arc::new(MiddlewareChain::new()), capacity)
-    }
-
-    pub fn with_middleware(middleware: Arc<MiddlewareChain>) -> Self {
-        Self::with_middleware_and_capacity(middleware, BUS_CAPACITY)
-    }
-
-    pub fn with_middleware_and_capacity(middleware: Arc<MiddlewareChain>, capacity: usize) -> Self {
-        Self::with_middleware_capacity_and_metrics(
-            middleware,
-            capacity,
-            MetricsRecorder::disabled(),
-        )
-    }
-
-    pub(crate) fn with_middleware_capacity_and_metrics(
+impl DispatchBus {
+    pub(crate) fn new(
         middleware: Arc<MiddlewareChain>,
         capacity: usize,
         metrics: MetricsRecorder,
@@ -298,18 +212,6 @@ impl EventBus {
             name_changes: NameChangeListeners::default(),
             metrics,
         }
-    }
-
-    /// 名字投影的输入变了（身份缓存的资料名与别名、会话内成员昵称）：交给打开中的视图重读受影响
-    /// 的行。只在进程内传递，不经 `publish`，宿主与绑定层都收不到。
-    pub(crate) fn publish_name_change(&self, change: NameChange) {
-        if !self.lifetime.retired() {
-            self.name_changes.publish(change);
-        }
-    }
-
-    pub(crate) fn subscribe_name_changes(&self) -> NameChangeReceiver {
-        self.name_changes.subscribe()
     }
 
     fn publish_to_subscribers(&self, event: &SdkEvent) -> usize {
@@ -397,10 +299,6 @@ impl EventBus {
         }
 
         delivered
-    }
-
-    pub fn raw_subscriber_dropped_total() -> u64 {
-        RAW_SUBSCRIBER_DROPPED.load(Ordering::Relaxed)
     }
 
     fn dispatch_typed_callbacks(&self, ev: &SdkEvent) -> usize {
@@ -690,51 +588,20 @@ impl EventBus {
             return;
         }
         let _guard = ReportingGuard(&self.reporting_callback_drops);
-        let dropped_events = take_unreported_callback_drops();
+        let dropped_events = self.lifetime.take_callback_drops();
         if dropped_events == 0 {
             return;
         }
-        self.publish(SdkEvent::Sync(SyncNotify::ResyncNeeded {
+        self.emit(SdkEvent::Sync(SyncNotify::ResyncNeeded {
             scope: "global".to_string(),
             reason: "callback_dispatch_dropped".to_string(),
             dropped_events,
         }));
     }
+}
 
-    pub(crate) fn committed_receiver(
-        &self,
-    ) -> tokio::sync::broadcast::Receiver<Arc<[crate::extension::committed::CommittedMessage]>>
-    {
-        self.committed
-            .get_or_init(|| tokio::sync::broadcast::channel(self.raw_subscriber_capacity).0)
-            .subscribe()
-    }
-
-    /// Messages whose durable row is committed: inbound applies and acknowledged sends.
-    pub(crate) fn notify_committed(&self, messages: &[crate::domain::IMMessage]) {
-        let Some(sender) = self.committed.get().filter(|s| s.receiver_count() > 0) else {
-            return;
-        };
-        if self.lifetime.retired() {
-            return;
-        }
-        let rows = messages
-            .iter()
-            .map(|m| crate::extension::committed::CommittedMessage {
-                conversation_id: m.conversation_id.clone(),
-                server_id: m.server_id.clone(),
-                client_msg_id: m.client_msg_id.clone(),
-                seq: m.conversation_seq,
-            })
-            .collect::<Vec<_>>();
-        let _ = sender.send(rows.into());
-    }
-
-    pub(crate) fn lifetime(&self) -> &SessionLifetime {
-        &self.lifetime
-    }
-
-    pub fn publish(&self, mut event: SdkEvent) -> PublishOutcome {
+impl EventPublisher for DispatchBus {
+    fn emit(&self, mut event: SdkEvent) -> PublishOutcome {
         if self.lifetime.retired() {
             return PublishOutcome::NoReceivers;
         }
@@ -784,22 +651,14 @@ impl EventBus {
             PublishOutcome::Published { receiver_count }
         }
     }
+}
 
-    pub fn publish_extension(
-        &self,
-        source: impl Into<String>,
-        event_type: impl Into<String>,
-        payload: impl Into<Vec<u8>>,
-    ) -> PublishOutcome {
-        self.publish(SdkEvent::custom_extension(source, event_type, payload))
+impl EventBusBackend for DispatchBus {
+    fn register(&self, callback: Callback) -> Subscription {
+        self.register_callback(callback)
     }
 
-    pub fn subscribe(&self) -> EventReceiver {
-        self.subscribe_filter(EventFilter::Any)
-    }
-
-    pub fn subscribe_filter(&self, filter: impl Into<EventFilter>) -> FilteredEventReceiver {
-        let filter = filter.into();
+    fn subscribe(&self, filter: EventFilter) -> EventReceiver {
         let (tx, rx) = mpsc::channel(self.raw_subscriber_capacity);
         let lagged = Arc::new(AtomicBool::new(false));
         let dropped_events = Arc::new(AtomicU64::new(0));
@@ -814,12 +673,7 @@ impl EventBus {
         EventReceiver::new(rx, filter, lagged, dropped_events).with_lifetime(self.lifetime.clone())
     }
 
-    pub fn subscribe_shared_raw(&self) -> SharedEventReceiver {
-        self.subscribe_shared_filter(EventFilter::Any)
-    }
-
-    pub fn subscribe_shared_filter(&self, filter: impl Into<EventFilter>) -> SharedEventReceiver {
-        let filter = filter.into();
+    fn subscribe_shared(&self, filter: EventFilter) -> SharedEventReceiver {
         let (tx, rx) = mpsc::channel(self.raw_subscriber_capacity);
         let lagged = Arc::new(AtomicBool::new(false));
         let dropped_events = Arc::new(AtomicU64::new(0));
@@ -834,31 +688,49 @@ impl EventBus {
         SharedEventReceiver::new(rx, filter, lagged, dropped_events)
             .with_lifetime(self.lifetime.clone())
     }
-}
 
-impl Default for EventBus {
-    fn default() -> Self {
-        Self::new()
+    fn lifetime(&self) -> &SessionLifetime {
+        &self.lifetime
     }
-}
 
-/// Callback subscription handle.
-///
-/// Dropping the handle removes the callback from the EventBus. This keeps
-/// hot-reload, screen remount, and long-running app sessions from accumulating
-/// stale host callbacks.
-pub struct Subscription {
-    cleanup: Option<Box<dyn FnOnce() + Send + 'static>>,
-}
-
-impl Drop for Subscription {
-    fn drop(&mut self) {
-        if let Some(cleanup) = self.cleanup.take() {
-            cleanup();
+    /// 名字投影的输入变了（身份缓存的资料名与别名、会话内成员昵称）：交给打开中的视图重读受影响
+    /// 的行。只在进程内传递，不经 `publish`，宿主与绑定层都收不到。
+    fn publish_name_change(&self, change: NameChange) {
+        if !self.lifetime.retired() {
+            self.name_changes.publish(change);
         }
+    }
+
+    fn subscribe_name_changes(&self) -> NameChangeReceiver {
+        self.name_changes.subscribe()
+    }
+
+    fn committed_receiver(&self) -> tokio::sync::broadcast::Receiver<Arc<[CommittedMessage]>> {
+        self.committed
+            .get_or_init(|| tokio::sync::broadcast::channel(self.raw_subscriber_capacity).0)
+            .subscribe()
+    }
+
+    fn notify_committed(&self, messages: &[crate::domain::IMMessage]) {
+        let Some(sender) = self.committed.get().filter(|s| s.receiver_count() > 0) else {
+            return;
+        };
+        if self.lifetime.retired() {
+            return;
+        }
+        let rows = messages
+            .iter()
+            .map(|m| CommittedMessage {
+                conversation_id: m.conversation_id.clone(),
+                server_id: m.server_id.clone(),
+                client_msg_id: m.client_msg_id.clone(),
+                seq: m.conversation_seq,
+            })
+            .collect::<Vec<_>>();
+        let _ = sender.send(rows.into());
     }
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/events/event_bus/tests.rs"]
+#[path = "../../../tests/unit/runtime/event_bus/tests.rs"]
 mod tests;

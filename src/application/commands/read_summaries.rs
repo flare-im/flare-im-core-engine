@@ -28,6 +28,7 @@ use crate::domain::session::port::{CurrentUser, TaskSpawner};
 use crate::domain::util::{delay, now_millis};
 use crate::domain::{IMMessage, MessageReadSummary};
 use crate::error::{CoreSdkError, ErrorCode, Result};
+use crate::events::port::EventPublisher;
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 
 /// 一次摘要请求的消息数上限（与 Core 一致）。
@@ -392,7 +393,7 @@ impl ReadSummaryService {
             changed.sort();
             changed.dedup();
             self.bus
-                .publish(SdkEvent::Message(MessageEvent::ReadSummariesChanged {
+                .emit(SdkEvent::Message(MessageEvent::ReadSummariesChanged {
                     conversation_id: conversation_id.to_owned(),
                     message_ids: changed,
                 }));
@@ -547,7 +548,7 @@ impl ReadSummaryService {
                 );
                 if !changed.is_empty() {
                     self.bus
-                        .publish(SdkEvent::Message(MessageEvent::ReadSummariesChanged {
+                        .emit(SdkEvent::Message(MessageEvent::ReadSummariesChanged {
                             conversation_id: request.conversation_id.clone(),
                             message_ids: changed,
                         }));

@@ -11,11 +11,12 @@ use super::harness::{
     CONVERSATION, Harness, ReadCounts, Req, Setup, TimelineApply, TimelineViewState, row, seqs,
 };
 use crate::domain::UserProfile;
+use crate::domain::people::event::NameChange;
 use crate::domain::{
     IMMessage, TimelineViewPageResponse, TimelineViewRequest, TimelineViewSnapshot, ViewDelta,
     ViewSnapshot, ViewUpdate, ViewUpdateKind,
 };
-use crate::events::{ConversationEvent, MessageEvent, NameChange, SdkEvent};
+use crate::events::{ConversationEvent, MessageEvent, SdkEvent};
 
 fn setup(page_size: u32, max_seq: u64, local: &'static [[u64; 2]]) -> Setup<'static> {
     Setup {

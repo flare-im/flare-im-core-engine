@@ -5,6 +5,7 @@ use crate::application::commands::{EventClaim, EventDeduper};
 use crate::domain::transaction::StorePorts;
 use crate::domain::{EditApplyResult, OperationApplyResult, SyncPolicy, local_cleared_through_seq};
 use crate::error::Result;
+use crate::events::port::EventPublisher;
 use crate::events::{ConversationEvent, EventBus, ExtensionEvent, MessageEvent, SdkEvent};
 
 use super::models::ReplayMode;
@@ -97,7 +98,7 @@ impl SyncEventApplier {
                 .update_status(&recall.server_msg_id, MessageStatus::Recalled as i32)
                 .await?;
             if matches!(mode, ReplayMode::SingleConversation) {
-                self.bus.publish(SdkEvent::Message(MessageEvent::Recalled {
+                self.bus.emit(SdkEvent::Message(MessageEvent::Recalled {
                     conversation_id: event.conversation_id.clone(),
                     event: recall.clone(),
                 }));
@@ -144,7 +145,7 @@ impl SyncEventApplier {
                 Ok(EditApplyResult::Applied) => {}
                 Err(error) => return Err(error),
             }
-            self.bus.publish(SdkEvent::Message(MessageEvent::Edited {
+            self.bus.emit(SdkEvent::Message(MessageEvent::Edited {
                 conversation_id: event.conversation_id.clone(),
                 server_msg_id: edit.server_msg_id.clone(),
             }));
@@ -176,7 +177,7 @@ impl SyncEventApplier {
                 Err(error) => return Err(error),
             }
             self.bus
-                .publish(SdkEvent::Message(MessageEvent::ReactionChanged {
+                .emit(SdkEvent::Message(MessageEvent::ReactionChanged {
                     conversation_id: event.conversation_id.clone(),
                     server_msg_id: reaction.server_msg_id.clone(),
                     user_id: reaction.user_id.clone(),
@@ -208,12 +209,12 @@ impl SyncEventApplier {
                     Ok(OperationApplyResult::Applied) => {}
                     Err(error) => return Err(error),
                 }
-                self.bus.publish(SdkEvent::Message(MessageEvent::Deleted {
+                self.bus.emit(SdkEvent::Message(MessageEvent::Deleted {
                     conversation_id: event.conversation_id.clone(),
                     event: delete.clone(),
                 }));
                 if matches!(mode, ReplayMode::SingleConversation) {
-                    self.bus.publish(SdkEvent::Extension(ExtensionEvent {
+                    self.bus.emit(SdkEvent::Extension(ExtensionEvent {
                         source: "sync_replay".to_string(),
                         event_type: "message_delete".to_string(),
                         payload: delete.encode_to_vec(),
@@ -244,11 +245,10 @@ impl SyncEventApplier {
                     .mark_outgoing_read_upto_seq(&event.conversation_id, user_id, read.read_seq)
                     .await?;
             }
-            self.bus
-                .publish(SdkEvent::Message(MessageEvent::ReadReceipt {
-                    conversation_id: event.conversation_id.clone(),
-                    event: read.clone(),
-                }));
+            self.bus.emit(SdkEvent::Message(MessageEvent::ReadReceipt {
+                conversation_id: event.conversation_id.clone(),
+                event: read.clone(),
+            }));
             self.publish_extension_if_needed(event, mode, false);
             return Ok(true);
         }
@@ -286,7 +286,7 @@ impl SyncEventApplier {
                 Err(error) => return Err(error),
             }
             self.bus
-                .publish(SdkEvent::Message(MessageEvent::RetentionScheduled {
+                .emit(SdkEvent::Message(MessageEvent::RetentionScheduled {
                     conversation_id: event.conversation_id.clone(),
                     event: retention_scheduled.clone(),
                 }));
@@ -323,7 +323,7 @@ impl SyncEventApplier {
                 Err(error) => return Err(error),
             }
             self.bus
-                .publish(SdkEvent::Message(MessageEvent::RetentionExpired {
+                .emit(SdkEvent::Message(MessageEvent::RetentionExpired {
                     conversation_id: event.conversation_id.clone(),
                     event: retention_expired.clone(),
                 }));
@@ -360,7 +360,7 @@ impl SyncEventApplier {
                 Err(error) => return Err(error),
             }
             self.bus
-                .publish(SdkEvent::Message(MessageEvent::RetentionPurged {
+                .emit(SdkEvent::Message(MessageEvent::RetentionPurged {
                     conversation_id: event.conversation_id.clone(),
                     event: retention_purged.clone(),
                 }));
@@ -388,7 +388,7 @@ impl SyncEventApplier {
                 Ok(OperationApplyResult::IgnoredStale) => return Ok(true),
                 Err(error) => return Err(error),
             }
-            self.bus.publish(SdkEvent::Message(MessageEvent::Pinned {
+            self.bus.emit(SdkEvent::Message(MessageEvent::Pinned {
                 conversation_id: event.conversation_id.clone(),
                 event: pin.clone(),
             }));
@@ -416,7 +416,7 @@ impl SyncEventApplier {
                 Ok(OperationApplyResult::IgnoredStale) => return Ok(true),
                 Err(error) => return Err(error),
             }
-            self.bus.publish(SdkEvent::Message(MessageEvent::Unpinned {
+            self.bus.emit(SdkEvent::Message(MessageEvent::Unpinned {
                 conversation_id: event.conversation_id.clone(),
                 event: unpin.clone(),
             }));
@@ -450,7 +450,7 @@ impl SyncEventApplier {
                 Ok(OperationApplyResult::IgnoredStale) => return Ok(true),
                 Err(error) => return Err(error),
             }
-            self.bus.publish(SdkEvent::Message(MessageEvent::Marked {
+            self.bus.emit(SdkEvent::Message(MessageEvent::Marked {
                 conversation_id: event.conversation_id.clone(),
                 event: mark.clone(),
             }));
@@ -480,7 +480,7 @@ impl SyncEventApplier {
                 Ok(OperationApplyResult::IgnoredStale) => return Ok(true),
                 Err(error) => return Err(error),
             }
-            self.bus.publish(SdkEvent::Message(MessageEvent::Unmarked {
+            self.bus.emit(SdkEvent::Message(MessageEvent::Unmarked {
                 conversation_id: event.conversation_id.clone(),
                 event: unmark.clone(),
             }));
@@ -498,7 +498,7 @@ impl SyncEventApplier {
                     version,
                 } => {
                     self.bus
-                        .publish(SdkEvent::Message(MessageEvent::PluginStateChanged {
+                        .emit(SdkEvent::Message(MessageEvent::PluginStateChanged {
                             conversation_id: if event.conversation_id.trim().is_empty() {
                                 conversation_id
                             } else {
@@ -517,7 +517,7 @@ impl SyncEventApplier {
             return Ok(true);
         }
         if let Some(DomainEventPayload::Custom(custom)) = &event.payload {
-            self.bus.publish(SdkEvent::Message(MessageEvent::Custom {
+            self.bus.emit(SdkEvent::Message(MessageEvent::Custom {
                 conversation_id: event.conversation_id.clone(),
                 event: custom.clone(),
             }));
@@ -538,7 +538,7 @@ impl SyncEventApplier {
                 );
             }
             self.bus
-                .publish(SdkEvent::Conversation(ConversationEvent::Deleted {
+                .emit(SdkEvent::Conversation(ConversationEvent::Deleted {
                     conversation_id: event.conversation_id.clone(),
                 }));
             self.publish_extension_if_needed(event, mode, false);
@@ -546,7 +546,7 @@ impl SyncEventApplier {
         }
         if let Some(DomainEventPayload::Conversation(_)) = &event.payload {
             self.bus
-                .publish(SdkEvent::Conversation(ConversationEvent::Updated {
+                .emit(SdkEvent::Conversation(ConversationEvent::Updated {
                     conversation_id: event.conversation_id.clone(),
                 }));
             self.publish_extension_if_needed(event, mode, false);
@@ -612,7 +612,7 @@ impl SyncEventApplier {
                 }
                 match event.r#type {
                     11..=15 | 99 => {
-                        self.bus.publish(SdkEvent::Extension(ExtensionEvent {
+                        self.bus.emit(SdkEvent::Extension(ExtensionEvent {
                             source: "sync_replay".to_string(),
                             event_type: format!("event_type_{}", event.r#type),
                             payload: event.encode_to_vec(),
@@ -622,7 +622,7 @@ impl SyncEventApplier {
                 }
             }
             ReplayMode::CriticalEvents => {
-                self.bus.publish(SdkEvent::Extension(ExtensionEvent {
+                self.bus.emit(SdkEvent::Extension(ExtensionEvent {
                     source: "sync_query_events".to_string(),
                     event_type: format!("event_type_{}", event.r#type),
                     payload: event.encode_to_vec(),

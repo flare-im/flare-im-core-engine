@@ -12,13 +12,13 @@ use serde_json::Value;
 
 use super::harness::{CONVERSATION, Harness, ReadCounts, Setup, row};
 use crate::domain::conversation::model::ConversationType;
+use crate::domain::people::event::NameChange;
 use crate::domain::{
     Conversation, ConversationParticipant, IMMessage, MessagePreviewElem,
     OpenConversationListViewRequest, OpenTimelineViewRequest, TimelineViewRequest, ViewDelta,
     ViewDeltaKind, ViewSnapshot, ViewUpdate, ViewUpdateKind,
 };
 use crate::domain::{DisplayName, NameSource, ParticipantDisplaySnapshot, UserProfile};
-use crate::events::NameChange;
 use crate::extension::ExtensionContext;
 
 fn setup(max_seq: u64) -> Setup<'static> {

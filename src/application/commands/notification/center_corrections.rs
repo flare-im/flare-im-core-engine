@@ -342,7 +342,7 @@ impl NotifyCenter {
         };
         self.publish_clear(Vec::new(), true);
         self.bus
-            .publish(SdkEvent::Notification(NotificationEvent::Badge {
+            .emit(SdkEvent::Notification(NotificationEvent::Badge {
                 count: 0,
             }));
     }
@@ -406,7 +406,7 @@ impl NotifyCenter {
         };
         if changed || force {
             self.bus
-                .publish(SdkEvent::Notification(NotificationEvent::Badge { count }));
+                .emit(SdkEvent::Notification(NotificationEvent::Badge { count }));
         }
     }
 }

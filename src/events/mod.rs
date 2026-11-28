@@ -36,12 +36,11 @@
 //! client.on_any(|ev| { ... });
 //! ```
 
-mod event_bus;
-mod name_change;
-mod selector;
-mod types;
+pub(crate) mod port;
+pub(crate) mod selector;
+pub(crate) mod types;
 
-pub use event_bus::{
+pub use port::{
     EventBus, EventReceiver, FilteredEventReceiver, PublishOutcome, RawSdkEvent,
     SharedEventReceiver, Subscription,
 };
@@ -59,8 +58,6 @@ pub use types::{
 pub use crate::domain::link::event::{
     ActionRequiredReason, ConnectionPhase, ConnectionStatus, LinkQuality, SwitchReason,
 };
-
-pub(crate) use name_change::NameChange;
 
 use std::sync::Arc;
 

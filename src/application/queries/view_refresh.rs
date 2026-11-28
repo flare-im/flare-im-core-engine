@@ -6,11 +6,12 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::application::queries::timeline_window::json_changed;
+use crate::domain::people::event::NameChange;
 use crate::domain::{
     Conversation, HomeTimelineSnapshot, IMMessage, ViewDelta, ViewDeltaKind, ViewDeltaOp,
     ViewSnapshot, ViewUpdate, ViewUpdateKind,
 };
-use crate::events::{ConversationEvent, MessageEvent, NameChange, SdkEvent, SyncNotify};
+use crate::events::{ConversationEvent, MessageEvent, SdkEvent, SyncNotify};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ViewRefreshTarget {

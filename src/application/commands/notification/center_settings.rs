@@ -182,7 +182,7 @@ impl NotifyCenter {
             return;
         }
         self.bus
-            .publish(SdkEvent::Conversation(ConversationEvent::Updated {
+            .emit(SdkEvent::Conversation(ConversationEvent::Updated {
                 conversation_id: conversation_id.to_owned(),
             }));
     }

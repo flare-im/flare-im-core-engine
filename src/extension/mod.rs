@@ -14,11 +14,12 @@ use crate::domain::conversation::{
     port::ClearLocalHistory,
 };
 use crate::domain::notification::port::{NotificationHandler, NotificationPreviewProvider};
+use crate::domain::people::event::NameChange;
 use crate::domain::transaction::StorePorts;
 use crate::domain::{Conversation, IMMessage};
 use crate::domain::{ConversationIdentityService, UserProfile};
 use crate::error::{CoreSdkError, ErrorCode, Result};
-use crate::events::{ConversationEvent, EventBus, NameChange, SdkEvent};
+use crate::events::{ConversationEvent, EventBus, SdkEvent};
 use crate::extension::sync::SyncTask;
 pub mod storage;
 pub(crate) mod sync;

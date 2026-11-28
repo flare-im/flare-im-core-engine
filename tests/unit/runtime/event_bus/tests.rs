@@ -1,16 +1,27 @@
-use super::{EventBus, PublishOutcome, RecoverableRwLock, ReportingGuard};
+use super::{DispatchBus, RecoverableRwLock, ReportingGuard};
 use crate::domain::fsm::SyncState;
 use crate::domain::sync::model::SyncRunContext;
 use crate::events::{
     ConnectionEvent, ConnectionEventType, ConnectionPhase, ConnectionStatus, CustomEventDefinition,
     MessageEvent, MessageEventType, SdkEvent, SyncNotify,
 };
+use crate::events::{EventBus, PublishOutcome};
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
 };
 use std::time::Duration;
 use tokio::sync::mpsc::{self, error::TryRecvError};
+
+fn inspected_bus() -> (EventBus, Arc<DispatchBus>) {
+    let dispatch = Arc::new(DispatchBus::new(
+        Arc::new(crate::extension::middleware::MiddlewareChain::new()),
+        2048,
+        crate::extension::metrics::MetricsRecorder::disabled(),
+    ));
+    let bus = EventBus::from_backend(dispatch.clone());
+    (bus, dispatch)
+}
 
 /// 测试用的连接状态事件（上线）。
 fn online() -> SdkEvent {
@@ -302,56 +313,62 @@ async fn filtered_subscribers_are_isolated_under_burst() {
 
 #[test]
 fn closed_raw_subscriber_is_pruned_on_next_publish() {
-    let bus = EventBus::new();
+    let (bus, dispatch) = inspected_bus();
     let rx = bus.subscribe_raw();
 
-    assert_eq!(bus.subscribers.safe_read("event_bus").len(), 1);
+    assert_eq!(dispatch.subscribers.safe_read("event_bus").len(), 1);
     drop(rx);
     bus.publish(online());
-    assert_eq!(bus.subscribers.safe_read("event_bus").len(), 0);
+    assert_eq!(dispatch.subscribers.safe_read("event_bus").len(), 0);
 }
 
 #[test]
 fn dropping_subscription_removes_registered_callback() {
-    let bus = EventBus::new();
+    let (bus, dispatch) = inspected_bus();
     let subscription = bus.on_connection_status(|_| {});
 
-    assert_eq!(bus.on_connection_status.safe_read("event_bus").len(), 1);
+    assert_eq!(
+        dispatch.on_connection_status.safe_read("event_bus").len(),
+        1
+    );
     drop(subscription);
-    assert_eq!(bus.on_connection_status.safe_read("event_bus").len(), 0);
+    assert_eq!(
+        dispatch.on_connection_status.safe_read("event_bus").len(),
+        0
+    );
 }
 
 #[test]
 fn callback_dispatch_gates_track_subscription_lifecycle() {
-    let bus = EventBus::new();
+    let (bus, dispatch) = inspected_bus();
 
-    assert!(!bus.has_typed_callbacks());
-    assert!(!bus.has_route_callbacks());
-    assert!(!bus.has_any_callbacks());
+    assert!(!dispatch.has_typed_callbacks());
+    assert!(!dispatch.has_route_callbacks());
+    assert!(!dispatch.has_any_callbacks());
 
     let typed = bus.on_connection_status(|_| {});
     let route = bus.on_event_type(ConnectionEventType::Status.into(), |_| {});
     let any = bus.on_any(|_| {});
 
-    assert!(bus.has_typed_callbacks());
-    assert!(bus.has_route_callbacks());
-    assert!(bus.has_any_callbacks());
-    assert_eq!(bus.typed_callback_count.load(Ordering::Acquire), 1);
-    assert_eq!(bus.route_callback_count.load(Ordering::Acquire), 1);
-    assert_eq!(bus.any_callback_count.load(Ordering::Acquire), 1);
+    assert!(dispatch.has_typed_callbacks());
+    assert!(dispatch.has_route_callbacks());
+    assert!(dispatch.has_any_callbacks());
+    assert_eq!(dispatch.typed_callback_count.load(Ordering::Acquire), 1);
+    assert_eq!(dispatch.route_callback_count.load(Ordering::Acquire), 1);
+    assert_eq!(dispatch.any_callback_count.load(Ordering::Acquire), 1);
 
     drop(typed);
     drop(route);
     drop(any);
 
-    assert!(!bus.has_typed_callbacks());
-    assert!(!bus.has_route_callbacks());
-    assert!(!bus.has_any_callbacks());
+    assert!(!dispatch.has_typed_callbacks());
+    assert!(!dispatch.has_route_callbacks());
+    assert!(!dispatch.has_any_callbacks());
 }
 
 #[tokio::test]
 async fn raw_only_publish_keeps_callback_gates_closed() {
-    let bus = EventBus::new();
+    let (bus, dispatch) = inspected_bus();
     let mut rx = bus.subscribe_raw();
 
     let outcome = bus.publish(online());
@@ -360,9 +377,9 @@ async fn raw_only_publish_keeps_callback_gates_closed() {
         outcome,
         PublishOutcome::Published { receiver_count } if receiver_count == 1
     ));
-    assert!(!bus.has_typed_callbacks());
-    assert!(!bus.has_route_callbacks());
-    assert!(!bus.has_any_callbacks());
+    assert!(!dispatch.has_typed_callbacks());
+    assert!(!dispatch.has_route_callbacks());
+    assert!(!dispatch.has_any_callbacks());
     assert!(matches!(
         rx.try_recv().expect("raw subscriber receives event"),
         SdkEvent::Connection(ConnectionEvent::Status(_))
@@ -404,12 +421,12 @@ async fn connected_callback_replays_last_state_after_registration() {
 
 #[test]
 fn dropping_filtered_subscription_removes_registered_route() {
-    let bus = EventBus::new();
+    let (bus, dispatch) = inspected_bus();
     let subscription = bus.on_event_type(ConnectionEventType::Status.into(), |_| {});
 
-    assert_eq!(bus.routes.safe_read("event_bus").len(), 1);
+    assert_eq!(dispatch.routes.safe_read("event_bus").len(), 1);
     drop(subscription);
-    assert_eq!(bus.routes.safe_read("event_bus").len(), 0);
+    assert_eq!(dispatch.routes.safe_read("event_bus").len(), 0);
 }
 
 #[tokio::test]
@@ -557,4 +574,69 @@ fn reporting_guard_releases_gate_even_on_panic() {
         !gate.load(Ordering::Acquire),
         "gate must be released so later drops are still reported"
     );
+}
+
+#[tokio::test]
+async fn switching_accounts_does_not_report_the_previous_bus_callback_loss() {
+    use crate::api::{IMClient, LoginDbKind, SdkConfigOverlay};
+    use crate::events::{SdkEventType, SyncEventType};
+    use crate::storage::in_memory_im_provider;
+
+    let client = IMClient::new();
+    let root = std::env::temp_dir().join(format!("callback-scope-{}", uuid::Uuid::new_v4()));
+    client
+        .init(
+            None,
+            Some(SdkConfigOverlay {
+                data_url: Some(root.display().to_string()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+    client
+        .prepare("alice", LoginDbKind::provided(in_memory_im_provider()))
+        .await
+        .unwrap();
+    let alice = client.bus().await.unwrap();
+    let resync = SdkEventType::Sync(SyncEventType::ResyncNeeded);
+    let mut alice_notices = alice.subscribe_event_type(resync.clone());
+    let (blocked_queue, _receiver) = std::sync::mpsc::sync_channel(0);
+
+    // No receiver is polling this rendezvous queue, so the actual enqueue path loses the job.
+    super::dispatch::enqueue_callback(&blocked_queue, alice.lifetime(), Box::new(|| {}));
+    alice.publish(online());
+    assert!(matches!(
+        alice_notices.try_recv(),
+        Ok(SdkEvent::Sync(SyncNotify::ResyncNeeded { reason, dropped_events: 1, .. }))
+            if reason == "callback_dispatch_dropped"
+    ));
+
+    super::dispatch::enqueue_callback(&blocked_queue, alice.lifetime(), Box::new(|| {}));
+    client
+        .prepare("bob", LoginDbKind::provided(in_memory_im_provider()))
+        .await
+        .unwrap();
+    let bob = client.bus().await.unwrap();
+    let mut bob_notices = bob.subscribe_event_type(resync);
+    // A replay queued before the switch can lose its dispatch slot after retirement.
+    super::dispatch::enqueue_callback(&blocked_queue, alice.lifetime(), Box::new(|| {}));
+    bob.publish(online());
+    assert!(matches!(bob_notices.try_recv(), Err(TryRecvError::Empty)));
+    assert!(matches!(
+        alice_notices.try_recv(),
+        Err(TryRecvError::Disconnected)
+    ));
+    assert_eq!(alice.publish(online()), PublishOutcome::NoReceivers);
+
+    super::dispatch::enqueue_callback(&blocked_queue, bob.lifetime(), Box::new(|| {}));
+    bob.publish(online());
+    assert!(matches!(
+        bob_notices.try_recv(),
+        Ok(SdkEvent::Sync(SyncNotify::ResyncNeeded { reason, dropped_events: 1, .. }))
+            if reason == "callback_dispatch_dropped"
+    ));
+
+    client.logout().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
 }

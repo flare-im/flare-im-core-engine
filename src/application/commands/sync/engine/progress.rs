@@ -5,6 +5,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use crate::events::port::EventPublisher;
 use crate::events::{EventBus, SdkEvent, SyncNotify};
 
 use crate::domain::sync::{model::SyncRunContext, port::SyncProgressReporter};
@@ -73,7 +74,7 @@ impl EventBusProgressReporter {
     }
 
     fn publish(&self, progress: &SyncProgress) {
-        self.bus.publish(SdkEvent::Sync(SyncNotify::Progress {
+        self.bus.emit(SdkEvent::Sync(SyncNotify::Progress {
             run: self.run.clone(),
             task: progress.current_task.clone(),
             progress: progress.percent(),
@@ -94,7 +95,7 @@ impl SyncProgressReporter for EventBusProgressReporter {
         if let Ok(mut g) = self.progress.lock() {
             g.completed_weight = g.completed_weight.saturating_add(weight);
             g.current_task = task_id.to_string();
-            self.bus.publish(SdkEvent::Sync(SyncNotify::Progress {
+            self.bus.emit(SdkEvent::Sync(SyncNotify::Progress {
                 run: self.run.clone(),
                 task: g.current_task.clone(),
                 progress: g.percent(),

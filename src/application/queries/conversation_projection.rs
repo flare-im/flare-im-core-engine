@@ -6,6 +6,7 @@ use crate::domain::transaction::StorePorts;
 use crate::domain::{Conversation, IMMessage};
 use crate::domain::{ConversationIdentityService, ReadPosition};
 use crate::error::Result;
+use crate::events::port::EventPublisher;
 use crate::events::{ConversationEvent, EventBus, SdkEvent};
 
 pub(crate) struct ConversationProjectionApplier {
@@ -193,7 +194,7 @@ impl ConversationProjectionApplier {
                     .await?
                 {
                     if projected.unread_count != previous.unread_count {
-                        self.bus.publish(SdkEvent::Conversation(
+                        self.bus.emit(SdkEvent::Conversation(
                             ConversationEvent::UnreadCountChanged {
                                 conversation_id: conversation_id.to_owned(),
                                 unread_count: projected.unread_count,

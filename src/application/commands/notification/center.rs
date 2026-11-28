@@ -49,6 +49,7 @@ use crate::domain::util::{delay, now_millis};
 use crate::domain::{Conversation, IMMessage, notify_all, total_unread};
 use crate::domain::{DisplayName, member_nicknames_apply, resolve_person_name};
 use crate::error::{CoreSdkError, ErrorCode, Result};
+use crate::events::port::EventPublisher;
 use crate::events::{
     ConversationEvent, EventBus, EventFilter, MessageEvent, MessageEventType, NotificationEvent,
     SdkEvent, SdkEventKind, SdkEventType, SyncNotify,
@@ -789,7 +790,7 @@ impl NotifyCenter {
 
     fn publish_presentation(&self, presentation: NotificationPresentation) {
         self.bus
-            .publish(SdkEvent::Notification(NotificationEvent::Present(
+            .emit(SdkEvent::Notification(NotificationEvent::Present(
                 Box::new(presentation),
             )));
     }
@@ -799,7 +800,7 @@ impl NotifyCenter {
             return;
         }
         self.bus
-            .publish(SdkEvent::Notification(NotificationEvent::Clear {
+            .emit(SdkEvent::Notification(NotificationEvent::Clear {
                 collapse_ids,
                 all,
             }));

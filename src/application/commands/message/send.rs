@@ -17,6 +17,7 @@ use crate::domain::{
 use crate::domain::{MessageKey, ReliableSendQueuePort, UploadedMedia};
 use crate::domain::{UploadPhase, UploadProgress, UploadProgressCallback};
 use crate::error::{CoreSdkError, ErrorCode, Result};
+use crate::events::port::EventPublisher;
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 use crate::extension::middleware::MiddlewareChain;
 use base64::Engine as _;
@@ -329,12 +330,11 @@ impl MessageSendUseCase {
                     &failed,
                 )
                 .await?;
-                self.bus
-                    .publish(SdkEvent::Message(MessageEvent::SendFailed {
-                        client_msg_id: key.client_msg_id,
-                        reason: error.to_string(),
-                        error: crate::domain::SendFailure::from_error(&error),
-                    }));
+                self.bus.emit(SdkEvent::Message(MessageEvent::SendFailed {
+                    client_msg_id: key.client_msg_id,
+                    reason: error.to_string(),
+                    error: crate::domain::SendFailure::from_error(&error),
+                }));
                 return Err(error);
             }
         };
@@ -359,12 +359,11 @@ impl MessageSendUseCase {
                     &failed,
                 )
                 .await?;
-                self.bus
-                    .publish(SdkEvent::Message(MessageEvent::SendFailed {
-                        client_msg_id: failed.client_msg_id.clone(),
-                        reason: error.to_string(),
-                        error: crate::domain::SendFailure::from_error(&error),
-                    }));
+                self.bus.emit(SdkEvent::Message(MessageEvent::SendFailed {
+                    client_msg_id: failed.client_msg_id.clone(),
+                    reason: error.to_string(),
+                    error: crate::domain::SendFailure::from_error(&error),
+                }));
                 Err(error)
             }
         }
@@ -585,7 +584,7 @@ async fn persist_local_message_update(
 ) -> Result<()> {
     store.save_one(message).await?;
     update_local_conversation_projection(conversation_store, message).await?;
-    bus.publish(SdkEvent::Message(MessageEvent::ReceivedBatch {
+    bus.emit(SdkEvent::Message(MessageEvent::ReceivedBatch {
         messages: vec![message.clone()],
     }));
     Ok(())
