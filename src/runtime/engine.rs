@@ -60,6 +60,7 @@ pub struct SdkEngine {
     sender: Arc<PacketSender>,
     transport: SocketTransport,
     current_user_id: CurrentUserIdStore,
+    pub(crate) startup_convergence: Arc<std::sync::atomic::AtomicBool>,
     sync_manager: Arc<SyncManager>,
     session_sync: Option<Arc<dyn SessionSyncRunner>>,
     conversation_summary_sync: Option<Arc<dyn ConversationSummarySync>>,
@@ -226,6 +227,7 @@ impl SdkEngine {
             sender,
             transport,
             current_user_id,
+            startup_convergence: Arc::default(),
             sync_manager,
             session_sync,
             conversation_summary_sync,
@@ -313,20 +315,22 @@ impl SdkEngine {
         (self.link.clone(), self.current_user_id.clone())
     }
 
-    pub(crate) async fn deactivate_local_session(&self) {
-        self.notify.end_session();
+    pub(crate) fn retire_local_session(&self) {
+        if self.bus.lifetime().retired() {
+            return;
+        }
+        self.bus.lifetime().retire();
         self.link_driver.abort_anti_entropy_probe();
         self.sync_manager.stop_sync();
         if let Some(queue) = &self.reliable_queue {
             queue.shutdown();
         }
-        *self.current_user_id.write().await = String::new();
     }
 
-    pub async fn disconnect(&mut self) -> crate::error::Result<()> {
-        self.link.stop().await;
-        self.deactivate_local_session().await;
-        Ok(())
+    pub(crate) async fn deactivate_local_session(&self) {
+        self.retire_local_session();
+        self.notify.end_session();
+        *self.current_user_id.write().await = String::new();
     }
 
     /// 当前连接状态（由链路状态机驱动）
@@ -402,6 +406,12 @@ impl SdkEngine {
     /// 当前已连接用户 ID（未连接时为空）
     pub async fn current_user_id(&self) -> String {
         self.current_user_id.read().await.clone()
+    }
+}
+
+impl Drop for SdkEngine {
+    fn drop(&mut self) {
+        self.retire_local_session();
     }
 }
 
@@ -801,90 +811,5 @@ impl LinkDriver for EngineLinkDriver {
 use crate::runtime::Dispatcher;
 
 #[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use tokio::sync::RwLock;
-    use tokio::time::{Duration, timeout};
-
-    use super::{SdkEngine, SdkEngineConfig};
-    use crate::application::commands::notification::{
-        NotificationHandlerRegistry, NotificationInboundPipeline,
-    };
-    use crate::application::commands::{EventDeduper, MessageDeduper};
-    use crate::domain::CurrentUserIdStore;
-    use crate::domain::IMMessage;
-    use crate::domain::config::SdkConfig;
-    use crate::events::EventBus;
-    use crate::extension::metrics::MetricsRecorder;
-    use crate::extension::middleware::MiddlewareChain;
-    use crate::infrastructure::persistence::memory_im::in_memory_im_provider;
-    use crate::infrastructure::protocol::{Codec, ProtobufCodec};
-    use crate::infrastructure::transport::SocketTransport;
-    use crate::runtime::link::{ConnectionPhase, ConnectionRuntime};
-
-    fn test_engine(current_user_id: CurrentUserIdStore) -> SdkEngine {
-        let stores = in_memory_im_provider();
-        let bus = EventBus::new();
-        let message_deduper = MessageDeduper::new(Some(8));
-        SdkEngine::new(SdkEngineConfig {
-            stores,
-            chain: Arc::new(MiddlewareChain::new()),
-            transport: SocketTransport::new(SdkConfig::default()),
-            current_user_id,
-            codec: Arc::new(ProtobufCodec) as Arc<dyn Codec>,
-            bus: bus.clone(),
-            sync_response_handler: None,
-            session_sync: None,
-            conversation_summary_sync: None,
-            event_deduper: EventDeduper::new(Some(8)),
-            message_deduper: message_deduper.clone(),
-            notification_pipeline: NotificationInboundPipeline::new(
-                Arc::new(NotificationHandlerRegistry::new()),
-                message_deduper,
-                bus,
-            ),
-            ack_timeout_secs: Some(60),
-            ack_max_retries: Some(3),
-            ack_max_in_flight: Some(4),
-            metrics: MetricsRecorder::disabled(),
-            connection: Arc::new(ConnectionRuntime::default()),
-            network_available: true,
-            device_id: "device-1".to_string(),
-            locale: None,
-            realtime_handlers: None,
-        })
-    }
-
-    #[tokio::test]
-    async fn a_new_engine_is_idle_until_a_session_starts_its_link() {
-        let engine = test_engine(Arc::new(RwLock::new(String::new())));
-        assert_eq!(engine.connection_status().phase, ConnectionPhase::Idle);
-        assert_eq!(engine.state(), crate::domain::SdkState::Disconnected);
-    }
-
-    #[tokio::test]
-    async fn deactivate_local_session_clears_user_and_stops_reliable_queue() {
-        let current_user_id = Arc::new(RwLock::new("u1".to_string()));
-        let engine = test_engine(current_user_id.clone());
-        let queue = engine
-            .reliable_queue()
-            .expect("in-memory provider exposes pending send store");
-
-        engine.deactivate_local_session().await;
-
-        assert_eq!(engine.current_user_id().await, "");
-        assert_eq!(current_user_id.read().await.as_str(), "");
-
-        let mut message = IMMessage::new(flare_proto::common::Message::default());
-        message.client_msg_id = "client-after-logout".to_string();
-        message.conversation_id = "conv-after-logout".to_string();
-        message.sender_id = "u1".to_string();
-
-        let result = timeout(Duration::from_millis(200), queue.enqueue(message)).await;
-        assert!(
-            matches!(result, Ok(Err(_))),
-            "shutdown queue must reject stale enqueue attempts"
-        );
-    }
-}
+#[path = "../../tests/unit/runtime/engine/tests.rs"]
+mod tests;

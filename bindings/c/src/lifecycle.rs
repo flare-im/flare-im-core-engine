@@ -138,13 +138,8 @@ pub extern "C" fn flare_sdk_uninit(
         };
 
         let ctx = CallbackContext::new(context, callback);
-        let client = instance.client.clone();
-        let session = instance.im_session.clone();
-
-        execute_async_unit(instance, ctx, async move {
-            session.clear().await;
-            client.uninit().await
-        });
+        let uninit = instance.client.uninit();
+        execute_async_unit(instance, ctx, uninit);
 
         0
     })
@@ -196,13 +191,10 @@ pub extern "C" fn flare_sdk_login(
         let inst = instance.clone();
 
         execute_async_unit(instance, ctx, async move {
-            inst.im_session.clear().await;
             if let Some(config) = login_config {
                 inst.client.init(None, Some(config)).await?;
-                inst.im_session.clear().await;
             }
-            let apis = inst
-                .client
+            inst.client
                 .login(
                     &user_id,
                     Some(token.as_str()),
@@ -210,7 +202,6 @@ pub extern "C" fn flare_sdk_login(
                     |_, _| {},
                 )
                 .await?;
-            inst.im_session.install(&inst.client, apis).await;
             Ok(())
         });
 
@@ -258,10 +249,8 @@ pub extern "C" fn flare_sdk_prepare(
         let inst = instance.clone();
 
         execute_async_unit(instance, ctx, async move {
-            inst.im_session.clear().await;
             if let Some(config) = prepare_config {
                 inst.client.init(None, Some(config)).await?;
-                inst.im_session.clear().await;
             }
             inst.client
                 .prepare(&user_id, flare_im_core_engine_storage_sqlite_im::sqlite())
@@ -272,7 +261,8 @@ pub extern "C" fn flare_sdk_prepare(
     })
 }
 
-/// 连接已 [`flare_sdk_prepare`] 预热好的会话并完成首次同步（登录的网络半段）。
+/// 启动已 [`flare_sdk_prepare`] 预热好的账号链路或恢复已断开的链路。
+/// `token` 为 NULL 或空字符串时使用当前会话凭据或托管鉴权。
 #[unsafe(no_mangle)]
 pub extern "C" fn flare_sdk_connect(
     handle: FlareHandle,
@@ -296,7 +286,7 @@ pub extern "C" fn flare_sdk_connect(
             }
         };
 
-        let token = match c_str_to_string(token) {
+        let token = match abi::read_c_str_opt(token) {
             Ok(s) => s,
             Err(code) => {
                 let ctx = CallbackContext::new(context, callback);
@@ -306,13 +296,8 @@ pub extern "C" fn flare_sdk_connect(
         };
 
         let ctx = CallbackContext::new(context, callback);
-        let inst = instance.clone();
-
-        execute_async_unit(instance, ctx, async move {
-            let apis = inst.client.connect(&user_id, Some(token.as_str())).await?;
-            inst.im_session.install(&inst.client, apis).await;
-            Ok(())
-        });
+        let connect = instance.client.connect(&user_id, token.as_deref());
+        execute_async_unit(instance, ctx, async move { connect.await.map(|_| ()) });
 
         0
     })
@@ -331,12 +316,8 @@ pub extern "C" fn flare_sdk_logout(
         };
 
         let ctx = CallbackContext::new(context, callback);
-        let inst = instance.clone();
-
-        execute_async_unit(instance, ctx, async move {
-            inst.im_session.clear().await;
-            inst.client.logout().await
-        });
+        let logout = instance.client.logout();
+        execute_async_unit(instance, ctx, logout);
 
         0
     })
@@ -377,9 +358,13 @@ pub extern "C" fn flare_sdk_update_access_token(
         let ctx = CallbackContext::new(context, callback);
         let client = instance.client.clone();
 
+        let generation = client.session_generation_snapshot();
         execute_async_unit(instance, ctx, async move {
             client
-                .update_access_token(access_token, tenant_id.as_deref())
+                .in_session_generation(
+                    generation,
+                    client.update_access_token(access_token, tenant_id.as_deref()),
+                )
                 .await
         });
 

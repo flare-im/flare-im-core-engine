@@ -35,45 +35,6 @@ impl InvokeSession for SdkInstance {
     fn client(&self) -> flare_im_core_engine::client::IMClient {
         self.client.clone()
     }
-
-    async fn message_api(
-        &self,
-    ) -> flare_im_core_engine::Result<flare_im_core_engine::client::api::MessageApi> {
-        self.message_api().await
-    }
-
-    async fn message_build_api(
-        &self,
-    ) -> flare_im_core_engine::Result<
-        std::sync::Arc<flare_im_core_engine::client::api::MessageBuildApi>,
-    > {
-        self.message_build_api().await
-    }
-
-    async fn conversation_api(
-        &self,
-    ) -> flare_im_core_engine::Result<flare_im_core_engine::client::api::ConversationApi> {
-        self.conversation_api().await
-    }
-
-    async fn media_api(
-        &self,
-    ) -> flare_im_core_engine::Result<std::sync::Arc<flare_im_core_engine::client::api::MediaApi>>
-    {
-        self.media_api().await
-    }
-
-    async fn capability_api(
-        &self,
-    ) -> flare_im_core_engine::Result<
-        std::sync::Arc<flare_im_core_engine::client::api::CapabilityApi>,
-    > {
-        self.capability_api().await
-    }
-
-    async fn after_disconnect(&self) {
-        self.im_session.clear().await;
-    }
 }
 
 pub(crate) fn json_dispatch_entry(
@@ -177,10 +138,19 @@ pub(crate) fn typed_invoke_unit(
     params_json: String,
 ) {
     let inst = instance.clone();
+    let scoped = flare_im_core_engine_bindings_runtime::is_session_scoped_operation(api_id);
+    let generation = inst.client.session_generation_snapshot();
     let api_id = api_id.to_string();
     execute_async_unit(instance, ctx, async move {
-        let _ = invoke_api_id_json(inst.as_ref(), &api_id, &params_json).await?;
-        Ok(())
+        let invoke = async {
+            invoke_api_id_json(inst.as_ref(), &api_id, &params_json).await?;
+            Ok(())
+        };
+        if scoped {
+            inst.client.in_session_generation(generation, invoke).await
+        } else {
+            invoke.await
+        }
     });
 }
 

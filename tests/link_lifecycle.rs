@@ -24,6 +24,344 @@ async fn one_access_point(case: &str) -> (AccessPoint, Arc<Mutex<Ledger>>, std::
     (a, ledger, data_root("link-lifecycle", case))
 }
 
+#[cfg(feature = "lifecycle-sqlite")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn prepared_handle_confirms_the_same_sqlite_outbox_message_after_reconnect() {
+    use flare_im_core_engine::model::{ConfirmationRequest, MessageKey, SendConfirmation};
+
+    let (ap, ledger, root) = one_access_point("prepared-outbox").await;
+    let client = IMClient::new();
+    client
+        .init(
+            Some("development".into()),
+            Some(SdkConfigOverlay {
+                data_url: Some(root.display().to_string()),
+                endpoints: Some(development_endpoints(ap.ws_url())),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+    client
+        .notify_network_change(NetworkChangeEvent::default())
+        .await
+        .unwrap();
+    client
+        .prepare(USER_ID, flare_im_core_engine_storage_sqlite_im::sqlite())
+        .await
+        .unwrap();
+    let session = client.connected_apis().await.unwrap();
+    let generation = session.session_generation();
+    let id = send_text(&client, "queued before the first connection").await;
+    let request = ConfirmationRequest {
+        key: MessageKey {
+            conversation_id: CONVERSATION_ID.into(),
+            sender_id: USER_ID.into(),
+            client_msg_id: id.clone(),
+        },
+        timeout_ms: 20_000,
+    };
+    let pending = client.stores().unwrap().pending_send_reader.unwrap();
+    assert!(pending.get(&id).await.unwrap().is_some());
+    let local = session
+        .message_api
+        .get_by_key(request.key.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(local.local_state.sending);
+    assert_eq!(ap.relay.accepted(), 0);
+
+    ap.ingest.silent.store(true, Ordering::SeqCst);
+    connect(&client).await;
+    assert_eq!(client.session_generation_snapshot(), generation);
+    client
+        .notify_network_change(NetworkChangeEvent {
+            available: true,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    wait_until(
+        "gateway accepts the first attempt without replying",
+        Duration::from_secs(10),
+        || async { ledger.lock().unwrap().received_total == 1 },
+    )
+    .await;
+    assert!(pending.get(&id).await.unwrap().is_some());
+    ap.ingest.silent.store(false, Ordering::SeqCst);
+    ap.relay.cut().await;
+    assert_eq!(
+        session
+            .message_api
+            .await_confirmation(request.clone())
+            .await
+            .unwrap(),
+        SendConfirmation::Persisted {
+            server_id: format!("server-{id}"),
+            conversation_seq: 1,
+        }
+    );
+    assert_eq!(client.session_generation_snapshot(), generation);
+    assert!(pending.get(&id).await.unwrap().is_none());
+    let persisted = session
+        .message_api
+        .get_by_key(request.key.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(persisted.conversation_seq, 1);
+    assert!(!persisted.local_state.sending);
+    {
+        let ledger = ledger.lock().unwrap();
+        assert_eq!(ledger.first_arrivals, [id]);
+        assert_eq!(ledger.received_total, 2);
+    }
+
+    client.logout().await.unwrap();
+    assert!(!client.session_active_sync());
+    assert!(client.current_user_id().await.is_none());
+    assert!(session.message_api.get_by_key(request.key).await.is_err());
+    drop(pending);
+    drop(session);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(feature = "lifecycle-sqlite")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn explicit_disconnect_keeps_local_session_and_confirmations_until_logout() {
+    use flare_im_core_engine::event::{
+        ConnectionEvent, ConnectionEventType, SdkEvent, SdkEventType,
+    };
+    use flare_im_core_engine::model::{ConfirmationRequest, MessageKey, SendConfirmation};
+
+    let (ap, ledger, root) = one_access_point("explicit-disconnect").await;
+    let client = IMClient::new();
+    client
+        .init(
+            Some("development".into()),
+            Some(SdkConfigOverlay {
+                data_url: Some(root.display().to_string()),
+                endpoints: Some(development_endpoints(ap.ws_url())),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+    client
+        .prepare(USER_ID, flare_im_core_engine_storage_sqlite_im::sqlite())
+        .await
+        .unwrap();
+    let session = client.connected_apis().await.unwrap();
+    let bus = client.bus().await.unwrap();
+    let mut status =
+        bus.subscribe_event_type(SdkEventType::Connection(ConnectionEventType::Status));
+    let pending = client.stores().unwrap().pending_send_reader.unwrap();
+    let confirmation = |id: &str| ConfirmationRequest {
+        key: MessageKey {
+            conversation_id: CONVERSATION_ID.into(),
+            sender_id: USER_ID.into(),
+            client_msg_id: id.into(),
+        },
+        timeout_ms: 20_000,
+    };
+
+    connect(&client).await;
+    wait_phase(&client, ConnectionPhase::Online, Duration::from_secs(10)).await;
+    assert!(client.is_connected().await);
+    ap.ingest.silent.store(true, Ordering::SeqCst);
+    let in_flight = send_text(&client, "accepted before disconnect").await;
+    wait_until(
+        "first send reaches gateway",
+        Duration::from_secs(10),
+        || async { ledger.lock().unwrap().received_total == 1 },
+    )
+    .await;
+    let in_flight_request = confirmation(&in_flight);
+    let confirmation_wait = session
+        .message_api
+        .await_confirmation(in_flight_request.clone());
+    tokio::pin!(confirmation_wait);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(25), &mut confirmation_wait)
+            .await
+            .is_err()
+    );
+
+    client.disconnect().await.unwrap();
+    assert_eq!(
+        client.connection_status().await.phase,
+        ConnectionPhase::Idle
+    );
+    assert!(client.session_active_sync());
+    assert!(!client.is_connected().await);
+    assert_eq!(client.current_user_id().await.as_deref(), Some(USER_ID));
+    assert_eq!(
+        client.session_generation_snapshot(),
+        session.session_generation()
+    );
+    assert_eq!(client.access_token().await.as_deref(), Some("token"));
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if matches!(status.recv().await.unwrap(), SdkEvent::Connection(ConnectionEvent::Status(value)) if value.phase == ConnectionPhase::Idle) {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("existing status subscription receives idle");
+
+    let offline = send_text(&client, "queued after disconnect").await;
+    let offline_request = confirmation(&offline);
+    let cached = session
+        .message_api
+        .get_by_key(offline_request.key.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(cached.local_state.sending);
+    assert!(
+        session
+            .conversation_api
+            .get(CONVERSATION_ID)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(pending.get(&in_flight).await.unwrap().is_some());
+    assert!(pending.get(&offline).await.unwrap().is_some());
+    let accepted = ap.relay.accepted();
+    client.reconnect_now().await.unwrap();
+    client
+        .notify_network_change(NetworkChangeEvent {
+            available: true,
+            interface: Some("wifi".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    client.disconnect().await.unwrap();
+    assert_eq!(
+        client.connection_status().await.phase,
+        ConnectionPhase::Idle
+    );
+    assert_eq!(ap.relay.accepted(), accepted);
+    assert_eq!(ledger.lock().unwrap().received_total, 1);
+
+    ap.ingest.silent.store(false, Ordering::SeqCst);
+    client.connect(USER_ID, None).await.unwrap();
+    assert_eq!(
+        client.session_generation_snapshot(),
+        session.session_generation()
+    );
+    assert_eq!(
+        confirmation_wait.await.unwrap(),
+        SendConfirmation::Persisted {
+            server_id: format!("server-{in_flight}"),
+            conversation_seq: 1,
+        }
+    );
+    assert_eq!(
+        session
+            .message_api
+            .await_confirmation(offline_request.clone())
+            .await
+            .unwrap(),
+        SendConfirmation::Persisted {
+            server_id: format!("server-{offline}"),
+            conversation_seq: 2,
+        }
+    );
+    assert!(pending.get(&in_flight).await.unwrap().is_none());
+    assert!(pending.get(&offline).await.unwrap().is_none());
+    assert_eq!(ledger.lock().unwrap().first_arrivals, [in_flight, offline]);
+
+    client.disconnect().await.unwrap();
+    client.logout().await.unwrap();
+    assert!(!client.session_active_sync());
+    assert!(client.current_user_id().await.is_none());
+    assert!(client.access_token().await.is_none());
+    assert!(client.connect(USER_ID, None).await.is_err());
+    assert!(
+        session
+            .message_api
+            .get_by_key(offline_request.key)
+            .await
+            .is_err()
+    );
+    assert!(status.recv().await.is_err());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn account_switch_cancels_old_confirmation_and_retires_the_old_event_bus() {
+    use flare_im_core_engine::event::{
+        ConnectionEvent, ConnectionEventType, PublishOutcome, SdkEvent, SdkEventType,
+    };
+    use flare_im_core_engine::model::{ConfirmationRequest, MessageKey};
+
+    let (ap, _, root) = one_access_point("account-switch").await;
+    let client = lab_client(development_endpoints(ap.ws_url()), &root, |_| {}).await;
+    let old = client.connected_apis().await.unwrap();
+    let bus = client.bus().await.unwrap();
+    let clock_event = SdkEventType::Connection(ConnectionEventType::ServerClock);
+    let mut old_events = bus.subscribe_event_type(clock_event.clone());
+    let id = send_text(&client, "only Alice can see this").await;
+    let request = ConfirmationRequest {
+        key: MessageKey {
+            conversation_id: CONVERSATION_ID.into(),
+            sender_id: USER_ID.into(),
+            client_msg_id: id,
+        },
+        timeout_ms: 5_000,
+    };
+    let wait = old.message_api.await_confirmation(request.clone());
+    tokio::pin!(wait);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), &mut wait)
+            .await
+            .is_err()
+    );
+
+    client
+        .prepare("bob", LoginDbKind::provided(in_memory_im_provider()))
+        .await
+        .unwrap();
+    assert!(client.session_generation_snapshot() > old.session_generation());
+    assert_eq!(client.current_user_id().await.as_deref(), Some("bob"));
+    let bob = client.connected_apis().await.unwrap();
+    assert!(
+        bob.message_api
+            .get_by_key(request.key)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(1), wait)
+            .await
+            .unwrap()
+            .unwrap_err()
+            .code(),
+        Some(ErrorCode::NotConnected)
+    );
+    assert!(old_events.recv().await.is_err());
+    let new_bus = client.bus().await.unwrap();
+    let mut new_events = new_bus.subscribe_event_type(clock_event);
+    let clock = |offset_ms| SdkEvent::Connection(ConnectionEvent::ServerClock { offset_ms });
+    assert!(matches!(
+        bus.publish(clock(42)),
+        PublishOutcome::NoReceivers
+    ));
+    new_bus.publish(clock(7));
+    assert!(matches!(
+        new_events.recv().await.unwrap(),
+        SdkEvent::Connection(ConnectionEvent::ServerClock { offset_ms: 7 })
+    ));
+    client.logout().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// 断网：没有任何别的路径去复活连接——发送不会自己重连；链路按退避重建，断线期间发出的消息
 /// 在新连接上发出且只发一次；全程同时最多一条连接。
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

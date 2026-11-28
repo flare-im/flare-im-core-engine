@@ -1,6 +1,6 @@
 use anyhow::{Result, bail};
-use serde_json::{Value, json};
 use regex::Regex;
+use serde_json::{Value, json};
 use std::{collections::BTreeSet, path::Path};
 
 use super::platform_adapter_send::{
@@ -711,7 +711,10 @@ fn emit_kotlin_map_adapter(spec: &Value, module: &Value) -> String {
         let decoder = adapter_response_decoder(response, spec);
         lines.push(String::new());
         if is_send_message_with_callback(module, method) {
-            lines.extend(kotlin_send_message(&descriptor, str_field(method, "operation")));
+            lines.extend(kotlin_send_message(
+                &descriptor,
+                str_field(method, "operation"),
+            ));
             continue;
         }
         lines.push(format!("    override suspend fun {name}({arg}): {res} {{"));
@@ -782,7 +785,10 @@ fn emit_swift_map_adapter(spec: &Value, module: &Value) -> String {
         let decoder = adapter_response_decoder(response, spec);
         lines.push(String::new());
         if is_send_message_with_callback(module, method) {
-            lines.extend(swift_send_message(&descriptor, str_field(method, "operation")));
+            lines.extend(swift_send_message(
+                &descriptor,
+                str_field(method, "operation"),
+            ));
             continue;
         }
         lines.push(format!(
@@ -968,8 +974,7 @@ fn emit_arkts_map_adapter(spec: &Value, module: &Value) -> String {
 
     let mut lines = vec![
         "// GENERATED. Do not edit by hand.".to_string(),
-        "import { NativeBridge, NativeCallMap } from '../../contract/BridgeContract';"
-            .to_string(),
+        "import { NativeBridge, NativeCallMap } from '../../contract/BridgeContract';".to_string(),
     ];
     if body.contains("FlareSdkException(") {
         lines.extend([
@@ -977,7 +982,9 @@ fn emit_arkts_map_adapter(spec: &Value, module: &Value) -> String {
             "import { FlareSdkException } from '../../bridge/FlareSdkException';".to_string(),
         ]);
     }
-    lines.push(format!("import type {{ {iface} }} from '../../api/modules/{key}';"));
+    lines.push(format!(
+        "import type {{ {iface} }} from '../../api/modules/{key}';"
+    ));
     if body.contains("MessageSendCallback") {
         lines.push("import type { MessageSendCallback } from '../../listener';".into());
     }

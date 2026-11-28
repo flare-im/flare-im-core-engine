@@ -5,7 +5,7 @@
 //! `bootstrap_startup_home`（只读本地，首屏可交互）。不连网络。
 //!
 //! 需要 `FLARE_COLD_START_ROOT`（数据目录）才会跑；输出一行 `COLD_START {json}`（微秒）。
-//! `FLARE_COLD_START_FRESH=1` 先清空数据目录（首次安装），否则沿用（再次启动）。
+//! 首次安装用新的临时目录，再次启动沿用上次测量的目录。
 //! `cargo test -p flare-im-core-engine --features lifecycle-sqlite --test cold_start_baseline -- --ignored --nocapture`
 
 #![cfg(all(not(target_arch = "wasm32"), feature = "lifecycle-sqlite"))]
@@ -73,13 +73,9 @@ fn overlay(root: &std::path::Path) -> SdkConfigOverlay {
 #[test]
 #[ignore = "baseline harness: run once per process from the comparison script"]
 fn cold_start_once() {
-    let Some(root) = std::env::var_os("FLARE_COLD_START_ROOT").map(std::path::PathBuf::from) else {
-        eprintln!("FLARE_COLD_START_ROOT is not set; nothing measured");
-        return;
-    };
-    if std::env::var_os("FLARE_COLD_START_FRESH").is_some() {
-        let _ = std::fs::remove_dir_all(&root);
-    }
+    let root = std::env::var_os("FLARE_COLD_START_ROOT")
+        .map(std::path::PathBuf::from)
+        .expect("set FLARE_COLD_START_ROOT to a temporary benchmark directory");
     std::fs::create_dir_all(&root).expect("data root");
     // 宿主自己的运行时（与 SDK 无关），不计入。
     let runtime = tokio::runtime::Builder::new_multi_thread()

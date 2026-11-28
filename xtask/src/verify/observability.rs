@@ -38,6 +38,14 @@ pub(crate) fn verify_observability_gate(root: &Path) -> Result<()> {
         "runtime health API",
         &[
             "pub async fn runtime_health_snapshot",
+            "self.collect_runtime_health().await",
+        ],
+    );
+    require_contains_all(
+        &mut errors,
+        &sdk_root.join("src/runtime/session/client.rs"),
+        "runtime health collection",
+        &[
             "metrics_enabled",
             "raw_subscriber_dropped_total",
             "metrics: g.metrics.snapshot()",

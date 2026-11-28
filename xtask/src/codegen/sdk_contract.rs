@@ -165,7 +165,10 @@ fn emit_typescript(c: &ContractConstants) -> String {
     lines.push("/** Event constants keyed by `<domain><Name>`. */".to_string());
     lines.push("export const SdkEvents = {".to_string());
     for (domain, name) in &c.events {
-        lines.push(format!("  {}: '{name}',", camel_const(&format!("{domain}_{name}"))));
+        lines.push(format!(
+            "  {}: '{name}',",
+            camel_const(&format!("{domain}_{name}"))
+        ));
     }
     lines.push("} as const;".to_string());
     lines.join("\n")
@@ -174,7 +177,10 @@ fn emit_typescript(c: &ContractConstants) -> String {
 fn emit_arkts(c: &ContractConstants) -> String {
     let mut lines = vec![
         "// GENERATED. Do not edit by hand.".to_string(),
-        format!("export const ffiContractVersion: string = '{}';", c.ffi_version),
+        format!(
+            "export const ffiContractVersion: string = '{}';",
+            c.ffi_version
+        ),
         String::new(),
         "export const SdkOperations = {".to_string(),
     ];
@@ -194,13 +200,19 @@ fn emit_arkts(c: &ContractConstants) -> String {
 fn emit_dart(c: &ContractConstants) -> String {
     let mut lines = vec![
         "// GENERATED. Do not edit by hand.".to_string(),
-        format!("const String kFlareFfiContractVersion = '{}';", c.ffi_version),
+        format!(
+            "const String kFlareFfiContractVersion = '{}';",
+            c.ffi_version
+        ),
         String::new(),
         "abstract final class SdkOperations {".to_string(),
         "  const SdkOperations._();".to_string(),
     ];
     for op in &c.operations {
-        lines.push(format!("  static const String {} = '{op}';", camel_const(op)));
+        lines.push(format!(
+            "  static const String {} = '{op}';",
+            camel_const(op)
+        ));
     }
     lines.push("}".to_string());
     lines.push(String::new());
@@ -219,7 +231,10 @@ fn emit_kotlin(c: &ContractConstants) -> String {
         String::new(),
         "/** GENERATED. Do not edit by hand. */".to_string(),
         "object SdkContract {".to_string(),
-        format!("    const val FFI_CONTRACT_VERSION: String = \"{}\"", c.ffi_version),
+        format!(
+            "    const val FFI_CONTRACT_VERSION: String = \"{}\"",
+            c.ffi_version
+        ),
         "}".to_string(),
         String::new(),
         "object SdkOperations {".to_string(),
@@ -257,7 +272,10 @@ fn emit_swift(c: &ContractConstants) -> String {
         String::new(),
         "/// GENERATED. Do not edit by hand.".to_string(),
         "public enum SdkContract {".to_string(),
-        format!("    public static let ffiContractVersion = \"{}\"", c.ffi_version),
+        format!(
+            "    public static let ffiContractVersion = \"{}\"",
+            c.ffi_version
+        ),
         "}".to_string(),
         String::new(),
         "public enum SdkOperations {".to_string(),

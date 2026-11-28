@@ -201,7 +201,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/api/modules/conversation.rs"),
+        &sdk_root.join("src/runtime/session/conversation.rs"),
         "conversation state client API",
         &[
             "pub async fn mark_read",
@@ -239,22 +239,26 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/api/builder.rs"),
-        "client builder device identity wiring",
-        &["self.config.effective_device_id()"],
+        &sdk_root.join("src/runtime/assembler/mod.rs"),
+        "client assembler device identity wiring",
+        &["options.config.effective_device_id()"],
     );
-    // 原生端与 Web 的在线状态自 745e53f 起是同一份实现（presence/http.rs，原 web.rs；
-    // native.rs 已删除），所有目标都经 Core API 网关。锚点随之只查这一份，并要求模块声明
-    // 不按目标分流，否则某一端换回另一份实现时这里查不到。
+    // Keep one presence implementation for native and Web.
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/api/modules/mod.rs"),
+        &sdk_root.join("src/api/presence.rs"),
+        "presence facade",
+        &["crate::runtime::presence::handle"],
+    );
+    require_contains_all(
+        &mut errors,
+        &sdk_root.join("src/runtime/presence/mod.rs"),
         "presence module wiring",
-        &["#[path = \"presence/http.rs\"]\nmod presence;"],
+        &["pub(crate) mod handle;"],
     );
     forbid_contains_any(
         &mut errors,
-        &sdk_root.join("src/api/modules/mod.rs"),
+        &sdk_root.join("src/runtime/presence/mod.rs"),
         "presence module wiring",
         &["presence/native.rs", "presence/web.rs"],
     );

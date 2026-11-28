@@ -98,20 +98,10 @@ impl Dispatcher {
                     .map_err(|e| {
                         flare_im_transport::error::TransportError::system(e.to_string())
                     })?;
-                let durable_for_persist = batch.durable.clone();
-                let inbound = batch.into_notifications();
-                if !inbound.is_empty() {
-                    // A2/BX-02：先投递到可观察视图（下一帧上屏），再持久化，使「收到→上屏」延迟脱离磁盘 I/O。
-                    // 持久化失败时同步游标不前进，既有 seq-gap 补拉（repair_message_seq_after_persist）会重取，
-                    // 无需额外对账路径。仅克隆 durable 子集供持久化借用；durable+ephemeral move 进 finish_batch。
-                    self.notification_pipeline
-                        .finish_batch(inbound, &current_user_id)
-                        .await;
-                    // win#2：装载了 worker 则投递到有界串行后台 worker（满则在 send().await 背压，
-                    // 只压上行读取——视图已先行投递）；未装载（测试 harness）则内联持久化，保持同步语义。
+                if batch.len() != 0 {
                     let job = PersistJob {
                         link,
-                        messages: durable_for_persist,
+                        batch,
                         user_id: current_user_id,
                         delivery_due,
                     };
@@ -422,15 +412,9 @@ impl Dispatcher {
         };
         // 复用统一持久化管线（save_batch → 会话投影 → seq 补偿）；失败回滚去重键，
         // 事件下次重放（幂等）。
-        if !self
-            .persist_durable_batch(&batch.durable, current_user_id)
-            .await
-        {
+        if !self.commit_inbound_batch(batch, current_user_id).await {
             return;
         }
-        self.notification_pipeline
-            .finish_batch(batch.into_notifications(), current_user_id)
-            .await;
         for reservation in reservations {
             reservation.complete();
         }
@@ -481,15 +465,9 @@ impl Dispatcher {
                     return false;
                 }
             };
-            if !self
-                .persist_durable_batch(&batch.durable, &current_user_id)
-                .await
-            {
+            if !self.commit_inbound_batch(batch, &current_user_id).await {
                 return false;
             }
-            self.notification_pipeline
-                .finish_batch(batch.into_notifications(), &current_user_id)
-                .await;
         }
         let conversation_id = Self::event_conversation_id(ev);
         if let Some(p) = &ev.payload {

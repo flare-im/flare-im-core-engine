@@ -46,6 +46,7 @@ pub use sqlite::{
 pub(crate) mod search;
 
 #[cfg(test)]
+#[path = "../../../tests/unit/infrastructure/persistence/message_store_regression_tests.rs"]
 mod message_store_regression_tests;
 
 pub mod message_snapshot;

@@ -36,8 +36,8 @@ pub(crate) mod presence;
 pub(crate) mod timeline_reader;
 pub mod timeline_view_state;
 pub(crate) mod timeline_window;
-pub(crate) mod view_refresh;
 pub mod user_profile;
+pub(crate) mod view_refresh;
 
 pub use conversation_display::{
     ConversationDisplayProjectionApplier, ConversationDisplaySnapshot, resolve_display_name,
@@ -45,6 +45,8 @@ pub use conversation_display::{
 pub(crate) use conversation_projection::ConversationProjectionApplier;
 pub use conversation_view::ConversationViewAssembler;
 pub use message_view::MessageViewAssembler;
-pub(crate) use timeline_reader::TimelineReader;
 pub use participant_display::ParticipantDisplayProjectionApplier;
+pub(crate) use timeline_reader::TimelineReader;
 pub use user_profile::UserProfileProjectionApplier;
+
+pub mod profile_center;

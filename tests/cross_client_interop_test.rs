@@ -1,8 +1,6 @@
 //! 跨端互通：核心层判据。
 //!
-//! 五端（web / Tauri / Flutter / iOS / Android）共用同一个 Rust 核心，所以"功能通不通"
-//! 由核心与协议决定，一套测试即可覆盖五端；真正会分叉的是各端 UI 接线，那部分靠
-//! 逐端对照，不靠把同一个核心测五遍。
+//! 验证两个 Rust Core 会话之间的协议行为。各端绑定和设备行为另有对应的验收。
 //!
 //! 本用例开两个真实会话（观察端 A + 动作端 B）连生产网关，B 依次执行动作，
 //! 断言 A 端收到对应事件。**只认推送**：任何断言都不靠主动 sync 兜底，
@@ -12,7 +10,7 @@
 //!   FLARE_E2E_WS_URL=ws://<host>/ws \
 //!   FLARE_E2E_USER_A=<观察端> FLARE_E2E_TOKEN_A="$(ssh <server> mint_token.py <a>)" \
 //!   FLARE_E2E_USER_B=<动作端> FLARE_E2E_TOKEN_B="$(ssh <server> mint_token.py <b>)" \
-//!   cargo test --features lifecycle-sqlite --test cross_client_interop_test -- --nocapture
+//!   cargo test --features lifecycle-sqlite --test cross_client_interop_test -- --ignored --nocapture
 
 use std::env;
 use std::time::Duration;
@@ -123,6 +121,7 @@ fn text_of(message: &flare_im_core_engine::model::IMMessage) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires a live gateway and credentials for two test accounts"]
 async fn cross_client_actions_reach_the_other_side() {
     let (Some(ws), Some(ua), Some(ta), Some(ub), Some(tb)) = (
         env_var("FLARE_E2E_WS_URL"),
@@ -131,7 +130,7 @@ async fn cross_client_actions_reach_the_other_side() {
         env_var("FLARE_E2E_USER_B"),
         env_var("FLARE_E2E_TOKEN_B"),
     ) else {
-        return;
+        panic!("set FLARE_E2E_WS_URL and FLARE_E2E_USER_A/B and FLARE_E2E_TOKEN_A/B");
     };
 
     let _ = tracing_subscriber::fmt()

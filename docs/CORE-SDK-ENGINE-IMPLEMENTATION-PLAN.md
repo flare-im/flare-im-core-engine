@@ -279,7 +279,7 @@ Server Writer 已将新写入台账的归档状态和时间合入 INSERT。单�
 | 0.1 构建与契约 | Engine 与绑定维护方记录 Engine、协议、Core SDK、IM SDK 的验证版本。复核审计 R1、R6，修复仍存在的 SQLite 测试 feature 门控及业务层对内部配置入口的直接依赖。 | 下列基线命令通过。独立开启 `storage-sqlite` 可以运行对应测试。生成器检查无漂移，业务层通过公开 SPI 编译并通过边界检查。 |
 | 0.2 数据与性能样本 | Engine 与平台适配方固定一组 SQLite 旧库、IndexedDB 旧库、未完成 outbox、已撤回消息、可信卡与未知内容。记录测试机、数据量、冷启 p95、批提交 p95、队列峰值及 WASM 体积。 | 样本可重复加载。预先记录允许的性能变化和测量方法，作为阶段 4 的比较基准。 |
 
-0.1 可从 Engine 根目录运行下列检查。跨仓 SPI 检查应在同级检出 IM SDK 的布局中执行。[SQLite 旧库测试](../storage/sqlite-im/src/repos/message_repo/tests.rs#L1747) · [业务层架构检查](../tests/architecture_boundary_test.rs#L554)
+0.1 可从 Engine 根目录运行下列检查。跨仓 SPI 验收在公开契约与消费方同批迁移时执行。[SQLite 旧库测试](../storage/sqlite-im/src/repos/message_repo/tests.rs#L1747) · [公开契约实施顺序](API-BOUNDARY-DESIGN.md#7-实施顺序与验收)
 
 ```bash
 rtk cargo test --locked --lib --features storage-sqlite,e2ee
@@ -307,7 +307,7 @@ rtk cargo check --locked --target wasm32-unknown-unknown -p flare-im-core-engine
 
 Native 与生产浏览器均由 prepare 选择租户和账号。开库前记录登录代次，发布新引擎前再比对。按账号打开的后端保留该账号自己的待发队列。登录、凭证续期、消息、会话和媒体门面绑定代次，旧事件订阅随引擎退休关闭。网关交接同时作废旧链路已排队的持久化及送达确认。[会话装配](../src/api/im_client/session_lifecycle.rs) · [浏览器适配](../storage/indexeddb/src/lib.rs) · [链路代次](../src/runtime/link/epoch.rs)
 
-统一验证时运行相同两条发信样本，在断网时只读第一条。先检查冷库的读位 1、未读 1、待上报 1、消息与发件箱，再联网等待权威确认清除待上报字段。另运行同账号慢开库、旧门面、旧事件订阅和双链交接用例。生产浏览器的会话投影改由宿主 `commitProjection` 在同一个 IndexedDB readwrite 事务内比对并写入；冲突时返回另一标签页已提交的行，Rust 侧据此替换内存镜像，避免两个标签页各按内存摘要覆盖对方的已读水位。统一验证时运行双客户端同版本只提交一次的用例。当前无本轮运行结果。[事务入口](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.ts) · [双标签页用例](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.test.ts)[双端脚本](../tests/storage_parity/offline_read.mjs) · [登录代次用例](../src/api/im_client/tests.rs)
+统一验证时运行相同两条发信样本，在断网时只读第一条。先检查冷库的读位 1、未读 1、待上报 1、消息与发件箱，再联网等待权威确认清除待上报字段。另运行同账号慢开库、旧门面、旧事件订阅和双链交接用例。生产浏览器的会话投影改由宿主 `commitProjection` 在同一个 IndexedDB readwrite 事务内比对并写入；冲突时返回另一标签页已提交的行，Rust 侧据此替换内存镜像，避免两个标签页各按内存摘要覆盖对方的已读水位。统一验证时运行双客户端同版本只提交一次的用例。当前无本轮运行结果。[事务入口](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.ts) · [双标签页用例](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.test.ts)[双端脚本](../tests/storage_parity/offline_read.mjs) · [登录代次用例](../tests/unit/runtime/session/client/tests.rs)
 
 ### 业务层联动待办
 

@@ -125,7 +125,7 @@ fn outline_modules(source: &str) -> Vec<OutlineModule> {
     let mut path = None;
     for (idx, line) in source.lines().enumerate() {
         let trimmed = line.trim();
-        if trimmed == "#[cfg(test)]" {
+        if trimmed == "#[cfg(test)]" || trimmed.starts_with("#[cfg(all(test,") {
             cfg_test = true;
             continue;
         }
@@ -347,7 +347,7 @@ fn split_top_level_group_items(input: &str) -> Vec<&str> {
     items
 }
 
-fn core_sdk_roots_after_path(input: &str) -> Vec<String> {
+fn roots_after_crate_path(input: &str) -> Vec<String> {
     let input = input.trim_start();
     let Some(group) = input.strip_prefix('{') else {
         return vec![take_ident(input).unwrap_or("<crate-root>").to_string()];
@@ -370,39 +370,10 @@ fn core_sdk_roots_after_path(input: &str) -> Vec<String> {
 }
 
 #[derive(Debug)]
-struct CoreSdkReference {
-    line: usize,
-    root: String,
-    snippet: String,
-}
-
-#[derive(Debug)]
 struct CrateReference {
     line: usize,
     root: String,
     snippet: String,
-}
-
-fn collect_core_sdk_references(source: &str) -> Vec<CoreSdkReference> {
-    const PREFIX: &str = "flare_im_core_engine::";
-
-    let mut refs = Vec::new();
-    let mut search_from = 0;
-    while let Some(relative_idx) = source[search_from..].find(PREFIX) {
-        let start = search_from + relative_idx;
-        let after_prefix = start + PREFIX.len();
-        let line = line_number_at(source, start);
-        let snippet = line_snippet(source, line);
-        for root in core_sdk_roots_after_path(&source[after_prefix..]) {
-            refs.push(CoreSdkReference {
-                line,
-                root,
-                snippet: snippet.clone(),
-            });
-        }
-        search_from = after_prefix;
-    }
-    refs
 }
 
 fn collect_crate_references(source: &str) -> Vec<CrateReference> {
@@ -415,7 +386,7 @@ fn collect_crate_references(source: &str) -> Vec<CrateReference> {
         let after_prefix = start + PREFIX.len();
         let line = line_number_at(source, start);
         let snippet = line_snippet(source, line);
-        for root in core_sdk_roots_after_path(&source[after_prefix..]) {
+        for root in roots_after_crate_path(&source[after_prefix..]) {
             refs.push(CrateReference {
                 line,
                 root,
@@ -533,6 +504,58 @@ fn engine_source_keeps_the_target_layout() {
     );
 }
 
+fn test_attribute_lines(source: &str) -> impl Iterator<Item = usize> + '_ {
+    source.lines().enumerate().filter_map(|(index, line)| {
+        let attribute = line.trim_start().strip_prefix("#[")?;
+        let name = attribute.split(['(', ']', ' ']).next()?;
+        matches!(
+            name,
+            "test" | "tokio::test" | "wasm_bindgen_test" | "rstest"
+        )
+        .then_some(index + 1)
+    })
+}
+
+#[test]
+fn engine_unit_test_implementations_live_outside_src() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .canonicalize()
+        .unwrap();
+    let files = rust_files_under(&src);
+    let mut violations = Vec::new();
+    for file in &files {
+        let source = fs::read_to_string(file).expect("read engine source");
+        for line in test_attribute_lines(&source) {
+            violations.push(format!(
+                "{}:{line} contains a test implementation",
+                file.display()
+            ));
+        }
+    }
+    for file in cfg_test_module_files(&files) {
+        if file.starts_with(&src) {
+            violations.push(format!("{} is a test module inside src", file.display()));
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "move tests under tests/unit:\n{}",
+        violations.join("\n")
+    );
+}
+
+#[test]
+fn test_location_guard_detects_inline_test_implementations() {
+    let source = "#[cfg(test)]\nmod cases {\n    #[test]\n    fn sync_case() {}\n    #[tokio::test(flavor = \"current_thread\")]\n    async fn async_case() {}\n}\n";
+    assert_eq!(test_attribute_lines(source).collect::<Vec<_>>(), [3, 5]);
+    assert_eq!(
+        test_attribute_lines("#[cfg(test)]\n#[path = \"../tests/unit/cases.rs\"]\nmod cases;")
+            .count(),
+        0
+    );
+}
+
 #[test]
 fn platform_bindings_do_not_construct_resync_markers_directly() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -596,68 +619,7 @@ fn core_source_does_not_depend_on_business_or_plugin_crates() {
     );
 }
 
-#[test]
-#[ignore = "The IM SDK is out of Core scope until it adapts to the current Core API"]
-fn business_production_code_uses_spi_for_core_extension_boundaries() {
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let root = manifest.parent().expect("flare-im root");
-    let Some(business_src) = [
-        root.join("flare-im-sdk/src"),
-        root.join("flare-im-server/flare-im-sdk/src"),
-    ]
-    .into_iter()
-    .find(|src| src.is_dir()) else {
-        return;
-    };
-
-    let violations: Vec<_> = core_sdk_facade_violations(&business_src)
-        .into_iter()
-        .map(|violation| {
-            format!(
-                "{}:{} uses flare_im_core_engine::{} outside the extension facade: {}",
-                violation.file.display(),
-                violation.line,
-                violation.root,
-                violation.snippet
-            )
-        })
-        .collect();
-
-    assert!(
-        violations.is_empty(),
-        "business production code may only use flare_im_core_engine::{{spi, model, prelude}}:\n{}",
-        violations.join("\n")
-    );
-}
-
-/// 扩展门面：核心之外的生产代码只经这几个根用核心 SDK。
-const CORE_SDK_FACADE_ROOTS: [&str; 3] = ["spi", "model", "prelude"];
-
-struct FacadeViolation {
-    file: PathBuf,
-    line: usize,
-    root: String,
-    snippet: String,
-}
-
-fn core_sdk_facade_violations(src: &Path) -> Vec<FacadeViolation> {
-    let mut violations = Vec::new();
-    for (file, production_source) in production_sources_under(src) {
-        for reference in collect_core_sdk_references(&production_source) {
-            if !CORE_SDK_FACADE_ROOTS.contains(&reference.root.as_str()) {
-                violations.push(FacadeViolation {
-                    file: file.clone(),
-                    line: reference.line,
-                    root: reference.root,
-                    snippet: reference.snippet,
-                });
-            }
-        }
-    }
-    violations
-}
-
-/// 临时源码树：给门面检查喂固定的文件布局，结束时删掉。
+/// Temporary source tree for the architecture gate's forward and reverse checks.
 struct SourceTree {
     root: PathBuf,
 }
@@ -676,18 +638,14 @@ impl SourceTree {
         Self { root }
     }
 
-    /// 门面检查报出的 (相对路径, 根)，按路径排序。
-    fn violations(&self) -> Vec<(String, String)> {
-        let mut found: Vec<_> = core_sdk_facade_violations(&self.root)
+    fn production_files(&self) -> Vec<String> {
+        let mut found: Vec<_> = production_sources_under(&self.root)
             .into_iter()
-            .map(|violation| {
-                let file = violation
-                    .file
-                    .strip_prefix(&self.root)
-                    .expect("violation inside the fixture")
+            .map(|(file, _)| {
+                file.strip_prefix(&self.root)
+                    .unwrap()
                     .to_string_lossy()
-                    .replace('\\', "/");
-                (file, violation.root)
+                    .into_owned()
             })
             .collect();
         found.sort();
@@ -701,15 +659,8 @@ impl Drop for SourceTree {
     }
 }
 
-fn pairs(items: &[(&str, &str)]) -> Vec<(String, String)> {
-    items
-        .iter()
-        .map(|(file, root)| (file.to_string(), root.to_string()))
-        .collect()
-}
-
 #[test]
-fn facade_check_excludes_cfg_test_outline_modules_as_whole_files() {
+fn source_scan_excludes_cfg_test_outline_modules_as_whole_files() {
     let tree = SourceTree::new(
         "cfg-test-outline",
         &[
@@ -745,11 +696,14 @@ fn facade_check_excludes_cfg_test_outline_modules_as_whole_files() {
         ],
     );
 
-    assert_eq!(tree.violations(), pairs(&[]));
+    assert_eq!(
+        tree.production_files(),
+        ["lib.rs", "names.rs", "store/mod.rs"]
+    );
 }
 
 #[test]
-fn facade_check_still_checks_outline_modules_without_cfg_test() {
+fn source_scan_keeps_outline_modules_without_cfg_test() {
     let tree = SourceTree::new(
         "plain-outline",
         &[
@@ -774,17 +728,13 @@ fn facade_check_still_checks_outline_modules_without_cfg_test() {
     );
 
     assert_eq!(
-        tree.violations(),
-        pairs(&[
-            ("extra.rs", "client"),
-            ("geo/location.rs", "event"),
-            ("geo/mod.rs", "delay"),
-        ])
+        tree.production_files(),
+        ["extra.rs", "geo/location.rs", "geo/mod.rs", "lib.rs"]
     );
 }
 
 #[test]
-fn facade_check_still_strips_inline_cfg_test_modules() {
+fn source_scan_strips_inline_cfg_test_modules() {
     let source = "pub fn wait() {}\n\n#[cfg(test)]\nmod tests {\n    use flare_im_core_engine::event::EventBus;\n\n    fn helper() {\n        let _ = 1;\n    }\n}\n\npub fn after() {}\n";
     assert_eq!(
         strip_cfg_test_modules(source),
@@ -799,7 +749,10 @@ fn facade_check_still_strips_inline_cfg_test_modules() {
         )],
     );
 
-    assert_eq!(tree.violations(), pairs(&[("lib.rs", "client")]));
+    let [(file, source)] = production_sources_under(&tree.root).try_into().unwrap();
+    assert!(file.ends_with("lib.rs"));
+    assert!(source.contains("flare_im_core_engine::client::ImClient"));
+    assert!(!source.contains("flare_im_core_engine::event::EventBus"));
 }
 
 #[test]
@@ -888,9 +841,10 @@ fn sdk_crates_do_not_enable_tokio_full() {
 
 #[test]
 fn view_refresh_worker_does_not_self_retain_view_api() {
-    let source =
-        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime/view/refresh.rs"))
-            .expect("read view refresh source");
+    let source = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime/view/refresh.rs"),
+    )
+    .expect("read view refresh source");
     let engine =
         fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime/view/mod.rs"))
             .expect("read view engine source");
@@ -1145,9 +1099,9 @@ fn platform_event_fanout_isolation_and_unknown_event_codes_are_structural() {
         android_template.contains("dispatchSafely"),
         "Android event template must isolate listener failures per subscriber"
     );
-    let dart_events = fs::read_to_string(client_sdk.join(
-        "packages/flare-core-flutter-sdk/lib/src/bridge/default_events_api.dart",
-    ))
+    let dart_events = fs::read_to_string(
+        client_sdk.join("packages/flare-core-flutter-sdk/lib/src/bridge/default_events_api.dart"),
+    )
     .expect("read Flutter event API");
     assert!(
         dart_events.contains("_reportListenerError"),
@@ -1164,7 +1118,8 @@ fn platform_event_fanout_isolation_and_unknown_event_codes_are_structural() {
 #[test]
 fn im_session_watchers_do_not_self_retain_client_or_event_bus() {
     let source = fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/api/im_client/session_watchers.rs"),
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src/runtime/session/client/session_watchers.rs"),
     )
     .expect("read session watcher source");
 
@@ -1190,7 +1145,7 @@ fn engine_normal_dependency_closure_is_database_independent() {
             "tree",
             "--locked",
             "-p",
-            "flare-im-core-sdk",
+            "flare-im-core-engine",
             "--all-features",
             "--target",
             "all",
@@ -1213,7 +1168,7 @@ fn engine_normal_dependency_closure_is_database_independent() {
         .lines()
         .filter_map(|line| line.split_whitespace().next())
         .collect();
-    assert!(packages.contains("flare-im-core-sdk"));
+    assert!(packages.contains("flare-im-core-engine"));
     for concrete in [
         "sqlx",
         "sqlx-sqlite",
@@ -1298,7 +1253,9 @@ fn init_calls_without_data_root(source: &str) -> Vec<usize> {
 #[test]
 fn integration_tests_give_every_init_its_own_data_root() {
     assert_eq!(
-        init_calls_without_data_root("client.init(None, None).await;\nok.init(None, Some(overlay(&root)));"),
+        init_calls_without_data_root(
+            "client.init(None, None).await;\nok.init(None, Some(overlay(&root)));"
+        ),
         vec![1],
         "the scan must catch an init without a data root"
     );

@@ -18,14 +18,25 @@ use std::sync::Arc;
 /// Session APIs required for contract invoke (implemented by Tauri [`SdkState`] and C [`SdkInstance`]).
 pub trait InvokeSession: Send + Sync {
     fn client(&self) -> IMClient;
-    fn message_api(&self) -> impl Future<Output = Result<MessageApi>> + Send;
-    fn message_build_api(&self) -> impl Future<Output = Result<Arc<MessageBuildApi>>> + Send;
-    fn conversation_api(&self) -> impl Future<Output = Result<ConversationApi>> + Send;
-    fn media_api(&self) -> impl Future<Output = Result<Arc<MediaApi>>> + Send;
-    fn capability_api(&self) -> impl Future<Output = Result<Arc<CapabilityApi>>> + Send;
+    fn message_api(&self) -> impl Future<Output = Result<MessageApi>> + Send {
+        async move { Ok(self.client().connected_apis().await?.message_api) }
+    }
 
-    /// Clears binding-layer API caches after [`IMClient::disconnect`].
-    fn after_disconnect(&self) -> impl Future<Output = ()> + Send;
+    fn message_build_api(&self) -> impl Future<Output = Result<Arc<MessageBuildApi>>> + Send {
+        async move { Ok(self.client().connected_apis().await?.message_build_api) }
+    }
+
+    fn conversation_api(&self) -> impl Future<Output = Result<ConversationApi>> + Send {
+        async move { Ok(self.client().connected_apis().await?.conversation_api) }
+    }
+
+    fn media_api(&self) -> impl Future<Output = Result<Arc<MediaApi>>> + Send {
+        async move { Ok(self.client().connected_apis().await?.media_api) }
+    }
+
+    fn capability_api(&self) -> impl Future<Output = Result<Arc<CapabilityApi>>> + Send {
+        async move { Ok(self.client().connected_apis().await?.capability_api) }
+    }
 
     /// The handle's extension state, handed to extension dispatchers: the client's slots.
     fn extensions(&self) -> crate::ExtensionSlots {
@@ -42,15 +53,22 @@ pub async fn invoke_api_id_json(
 ) -> Result<BindingResponse> {
     crate::dispatch_support::validate_json_request_size(api_id, request_json)?;
     if let Some(dispatcher) = crate::extension_dispatcher_for(api_id) {
+        let client = session.client();
+        let generation = client.session_generation_snapshot();
         let extensions = session.extensions();
-        return crate::extension::dispatch(
+        let lifecycle = dispatcher.is_lifecycle(api_id);
+        let dispatch = crate::extension::dispatch(
             dispatcher,
-            session.client(),
+            client.clone(),
             &extensions,
             api_id,
             request_json,
-        )
-        .await;
+        );
+        return if lifecycle {
+            dispatch.await
+        } else {
+            client.in_session_generation(generation, dispatch).await
+        };
     }
     if let Some(unavailable) = crate::extension::extension_unavailable(api_id) {
         return Err(unavailable);
@@ -220,7 +238,19 @@ pub async fn invoke_normalized_json(
 ) -> Result<BindingResponse> {
     crate::dispatch_support::validate_json_request_size(route, request_json)?;
     let dispatch = dispatch_normalized_json(session, route, request_json);
-    let family = route.split('.').next().unwrap_or_default();
+    if is_session_scoped_operation(route) {
+        let client = session.client();
+        return client
+            .in_session_generation(client.session_generation_snapshot(), dispatch)
+            .await;
+    }
+    dispatch.await
+}
+
+/// Operations that must run against the generation captured by the binding at submission.
+/// Login and logout own session transitions and are fenced by the lifecycle itself.
+pub fn is_session_scoped_operation(operation: &str) -> bool {
+    let family = operation.split('.').next().unwrap_or_default();
     if matches!(
         family,
         "message"
@@ -234,14 +264,18 @@ pub async fn invoke_normalized_json(
             | "notification"
             | "user"
             | "presence"
-    ) || route == "sdk.update_access_token"
-    {
-        let client = session.client();
-        return client
-            .in_session_generation(client.session_generation_snapshot(), dispatch)
-            .await;
+    ) || matches!(
+        operation,
+        "connection.disconnect"
+            | "connection.reconnect_now"
+            | "sdk.update_access_token"
+            | "rich_doc_v2.create_message"
+            | "rich_doc_v2.edit_message"
+    ) {
+        return true;
     }
-    dispatch.await
+    crate::extension_dispatcher_for(operation)
+        .is_some_and(|dispatcher| !dispatcher.is_lifecycle(operation))
 }
 
 async fn dispatch_normalized_json(
@@ -427,8 +461,6 @@ mod tests {
         async fn capability_api(&self) -> Result<Arc<CapabilityApi>> {
             unreachable!("direct route tests must not require capability api")
         }
-
-        async fn after_disconnect(&self) {}
     }
 
     struct Counter;
@@ -480,7 +512,6 @@ mod tests {
         async fn capability_api(&self) -> Result<Arc<CapabilityApi>> {
             unreachable!()
         }
-        async fn after_disconnect(&self) {}
         fn extensions(&self) -> crate::ExtensionSlots {
             self.slots.clone()
         }
@@ -542,9 +573,11 @@ mod tests {
         let core_missing = invoke_api_id_json(&session, "connection.no_such_op", "{}")
             .await
             .unwrap_err();
-        assert!(crate::sdk_error_details(&core_missing)
-            .get("unavailableExtension")
-            .is_none());
+        assert!(
+            crate::sdk_error_details(&core_missing)
+                .get("unavailableExtension")
+                .is_none()
+        );
         let status = invoke_api_id_json(&session, "connection.get_status", "{}")
             .await
             .unwrap();
@@ -843,6 +876,50 @@ mod tests {
 
         assert_eq!(connected, serde_json::json!(false));
         assert_eq!(active, serde_json::json!(false));
+    }
+
+    #[tokio::test]
+    async fn direct_disconnect_keeps_binding_session_until_uninit() {
+        use flare_im_core_engine::client::{LoginDbKind, SdkConfigOverlay};
+        use flare_im_core_engine::prelude::in_memory_im_provider;
+
+        let session = DirectOnlySession::new();
+        let root =
+            std::env::temp_dir().join(format!("flare-direct-session-{}", std::process::id()));
+        session
+            .client
+            .init(
+                None,
+                Some(SdkConfigOverlay {
+                    data_url: Some(root.to_string_lossy().into_owned()),
+                    ..Default::default()
+                }),
+            )
+            .await
+            .unwrap();
+        session
+            .client
+            .prepare("alice", LoginDbKind::provided(in_memory_im_provider()))
+            .await
+            .unwrap();
+        let active = session.client.connected_apis().await.unwrap();
+        invoke_api_id_json(&session, "connection.disconnect", "{}")
+            .await
+            .unwrap();
+        assert_eq!(
+            session
+                .client
+                .connected_apis()
+                .await
+                .unwrap()
+                .session_generation(),
+            active.session_generation()
+        );
+        invoke_api_id_json(&session, "sdk.uninit", "{}")
+            .await
+            .unwrap();
+        assert!(session.client.connected_apis().await.is_err());
+        assert!(active.message_api.search("hello", 10).await.is_err());
     }
 
     #[tokio::test]

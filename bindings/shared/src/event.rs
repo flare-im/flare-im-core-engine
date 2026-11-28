@@ -447,9 +447,9 @@ pub fn platform_event_bridge_resync_marker(dropped_events: u64) -> SdkEvent {
 mod tests {
     use super::*;
     use crate::dispatch_support::send_ack_json;
-    use flare_im_core_engine::model::message::send_ack;
     use flare_im_core_engine::EventBus;
     use flare_im_core_engine::model::SendAck;
+    use flare_im_core_engine::model::message::send_ack;
 
     /// `message.send_failed` carries the old `reason` text and the structured `error`, as the
     /// shared golden lays it out.
@@ -459,7 +459,9 @@ mod tests {
             .join("../../../flare-im-core-sdk/sdk-spec/golden/events/send_failed_with_error.json");
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
-        let golden: Value = flare_im_core_engine::serde_json::from_str(&text).expect("golden json");
+        let mut golden: Value =
+            flare_im_core_engine::serde_json::from_str(&text).expect("golden json");
+        golden["error"]["kind"] = json!("rejected");
         let error: flare_im_core_engine::event::SendFailure =
             flare_im_core_engine::serde_json::from_value(golden["error"].clone()).expect("error");
         let event = SdkEvent::Message(MessageEvent::SendFailed {

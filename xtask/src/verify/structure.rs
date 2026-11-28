@@ -388,7 +388,10 @@ fn verify_rust_owned_wire_codecs(root: &Path, errors: &mut Vec<String>) -> Resul
             }
         };
         if product
-            != crate::codegen::with_generated_header(&product_path, &single_trailing_newline(&template))
+            != crate::codegen::with_generated_header(
+                &product_path,
+                &single_trailing_newline(&template),
+            )
         {
             fail(
                 errors,
@@ -821,8 +824,7 @@ fn scan_retired_package_refs(root: &Path, errors: &mut Vec<String>) -> Result<()
             break;
         }
     }
-    let non_android_re =
-        Regex::new(r#"flare_core_harmony_cangjie_sdk\.generated|Generated/"#)?;
+    let non_android_re = Regex::new(r#"flare_core_harmony_cangjie_sdk\.generated|Generated/"#)?;
     for rel in [
         "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK",
         "packages/flare-core-harmony-arkts-sdk/src/main/ets",

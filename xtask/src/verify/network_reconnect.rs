@@ -20,14 +20,22 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
         ],
     );
 
-    // The link supervisor owns reconnecting; a network change only updates the fingerprint and
-    // tells the supervisor.
+    // Network reports go through the device runtime to the link supervisor.
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/api/im_client/session_lifecycle.rs"),
-        "network change runtime",
+        &sdk_root.join("src/api/connection.rs"),
+        "network change entry",
         &[
             "pub async fn notify_network_change",
+            "self.report_network_change(event).await",
+        ],
+    );
+    require_contains_all(
+        &mut errors,
+        &sdk_root.join("src/runtime/session/client/session_lifecycle.rs"),
+        "network change runtime",
+        &[
+            "pub(crate) async fn report_network_change",
             ".report_network(",
             "link.network_changed(event.available, changed)",
         ],
@@ -185,7 +193,7 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
 
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/api/im_client/tests.rs"),
+        &sdk_root.join("tests/unit/runtime/session/client/tests.rs"),
         "network change regression test",
         &["network_change_without_session_only_updates_the_fingerprint"],
     );

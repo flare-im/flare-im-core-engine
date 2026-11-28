@@ -70,7 +70,7 @@ contract/direct_invoke.json              IMClient/sync/presence routes → direc
 ../xtask/src/core_codegen.rs             Rust-owned event/direct-invoke/platform glue generation
 shared/src/dispatch_support.rs           shared JSON helpers
 shared/src/invoke.rs                     normalize_operation + invoke_api_id_json
-shared/src/session.rs                    generation-aware ConnectedApis cache
+Core IMClient::connected_apis            generation-bound account snapshot used by all bindings
 c/src/dispatch_common.rs             C async JSON entry helpers
 c/src/{lifecycle,media,message,...}  non-JSON ABI (upload bytes, login, send_ack, …)
 tauri/src/commands/lifecycle.rs      AppHandle / event forward (not JSON invoke)

@@ -18,7 +18,8 @@ pub mod invoke;
 pub mod js_error;
 pub mod operation;
 pub mod request;
-pub mod session;
+#[cfg(test)]
+mod session_tests;
 pub mod task_slot;
 
 pub use contract::{
@@ -47,12 +48,13 @@ pub use generated::{
     CONVERSATION_DISPATCH_OPERATIONS, MEDIA_DISPATCH_OPERATIONS, MESSAGE_BUILD_OPERATIONS,
     MESSAGE_DISPATCH_OPERATIONS,
 };
-pub use invoke::{InvokeSession, binding_response_to_value, invoke_api_id_json};
+pub use invoke::{
+    InvokeSession, binding_response_to_value, invoke_api_id_json, is_session_scoped_operation,
+};
 #[cfg(target_arch = "wasm32")]
 pub use js_error::{boundary_error_js, sdk_error_js};
 pub use operation::{NormalizedOperation, message_build_catalog, normalize_operation};
 pub use request::{BindingRequest, BindingResponse};
-pub use session::SessionSlot;
 pub use task_slot::SessionTaskSlot;
 
 pub fn contract_json() -> String {

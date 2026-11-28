@@ -236,7 +236,9 @@ fn print_help() {
     eprintln!("  typescript-adapter   Generate Rust-owned TypeScript adapter code");
     eprintln!("  typescript-adapter-check  Fail if Rust-owned TypeScript adapter code drifts");
     eprintln!("  codegen              Run codegen with Rust-owned artifact post-processing");
-    eprintln!("  codegen-check        Regenerate into a scratch copy and fail on drift; never writes");
+    eprintln!(
+        "  codegen-check        Regenerate into a scratch copy and fail on drift; never writes"
+    );
     eprintln!(
         "  extension-codegen    --spec <dir> --out <dir> [--check]: platform packages of an extension spec pack"
     );

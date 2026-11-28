@@ -1659,8 +1659,7 @@ fn emit_typescript_adapter_module_api(
     }
     let mut lines = vec![
         "// GENERATED. Do not edit by hand.".to_string(),
-        "import { NativeBridge, NativeCallMap } from '../../contract/bridge_contract';"
-            .to_string(),
+        "import { NativeBridge, NativeCallMap } from '../../contract/bridge_contract';".to_string(),
         format!(
             "import type {{ {iface} }} from '../../api/modules/{}';",
             str_field(module, "key")

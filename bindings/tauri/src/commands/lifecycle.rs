@@ -131,9 +131,7 @@ pub async fn sdk_login(
 ) -> std::result::Result<(), super::CommandError> {
     let client = state.client();
     let event_bridge = state.event_bridge();
-    event_bridge.clear();
-    let event_bridge_for_login = event_bridge.clone();
-    let login_result = client
+    client
         .login(
             &user_id,
             token.as_deref(),
@@ -141,18 +139,11 @@ pub async fn sdk_login(
             move |bus, _msg_store| {
                 let rx = bus.subscribe_shared_raw();
                 let app = app.clone();
-                spawn_event_bridge(app, rx, event_bridge_for_login.clone());
+                spawn_event_bridge(app, rx, event_bridge);
             },
         )
-        .await;
-    let apis = match login_result {
-        Ok(apis) => apis,
-        Err(err) => {
-            event_bridge.clear();
-            return Err(super::map_sdk_err(err));
-        }
-    };
-    state.install_session(apis).await;
+        .await
+        .map_err(super::map_sdk_err)?;
 
     info!(user_id = %user_id, "sdk_login ok");
     Ok(())
@@ -169,14 +160,10 @@ pub async fn sdk_prepare(
 ) -> std::result::Result<(), super::CommandError> {
     let client = state.client();
     let event_bridge = state.event_bridge();
-    event_bridge.clear();
-    client
-        .prepare(&user_id, flare_im_core_engine_storage_sqlite_im::sqlite())
+    let rx = client
+        .prepare_with_event_receiver(&user_id, flare_im_core_engine_storage_sqlite_im::sqlite())
         .await
         .map_err(super::map_sdk_err)?;
-    // 预热后订阅事件总线 → webview（等价 login 闭包在 connect 前所做）。
-    let bus = client.bus().await.map_err(super::map_sdk_err)?;
-    let rx = bus.subscribe_shared_raw();
     spawn_event_bridge(app, rx, event_bridge);
     info!(user_id = %user_id, "sdk_prepare ok");
     Ok(())
@@ -190,11 +177,10 @@ pub async fn sdk_connect(
     token: Option<String>,
 ) -> std::result::Result<(), super::CommandError> {
     let client = state.client();
-    let apis = client
+    client
         .connect(&user_id, token.as_deref())
         .await
         .map_err(super::map_sdk_err)?;
-    state.install_session(apis).await;
     info!(user_id = %user_id, "sdk_connect ok");
     Ok(())
 }
@@ -202,9 +188,14 @@ pub async fn sdk_connect(
 /// EventBus → 契约事件名（`im://*`、`connection://status`、`access://*`），独立任务避免阻塞登录路径。
 fn spawn_event_bridge(app: tauri::AppHandle, rx: SharedEventReceiver, bridge: SessionTaskSlot) {
     let (cancel_tx, cancel_rx) = oneshot::channel();
-    bridge.replace(move || {
-        let _ = cancel_tx.send(());
-    });
+    if !bridge.replace_if(
+        || !rx.is_retired(),
+        move || {
+            let _ = cancel_tx.send(());
+        },
+    ) {
+        return;
+    }
     tauri::async_runtime::spawn(async move {
         forward_event_rx_to_webview(app, rx, cancel_rx).await;
     });
@@ -224,6 +215,9 @@ async fn forward_event_rx_to_webview(
                     Ok(e) => e,
                     Err(_) => break,
                 };
+                if rx.is_retired() {
+                    break;
+                }
                 if missed_events > 0 {
                     let marker = platform_event_bridge_resync_marker(missed_events);
                     if emit_event_to_webview(&app, &marker) {
@@ -238,6 +232,9 @@ async fn forward_event_rx_to_webview(
                     }
                 }
 
+                if rx.is_retired() {
+                    break;
+                }
                 if !emit_event_to_webview(&app, ev.event()) {
                     missed_events = missed_events.saturating_add(1);
                     warn!(missed_events, "failed to emit SDK event to Tauri webview");

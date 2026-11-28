@@ -74,14 +74,12 @@ struct WaterlinePullState {
     pending_target_seq: u64,
 }
 
-/// 持久化 worker 的有界队列容量：视图已先行投递（A2 win#1），此队列只为「socket 读循环 vs 落盘 I/O」
-/// 解耦 + 背压。满时 `dispatch` 在 `send().await` 上自然背压（只压上行读取，视图已先行更新）。
+/// Buffer socket reads while the account worker commits and publishes inbound messages.
 const PERSIST_QUEUE_CAP: usize = 256;
 
-/// 后台串行持久化任务：一批 durable 消息 + 当时的用户 id。
 struct PersistJob {
     link: Option<crate::runtime::link::epoch::ConnectionLease>,
-    messages: Vec<IMMessage>,
+    batch: InboundBatch,
     user_id: String,
     delivery_due: Vec<(String, u64)>,
 }
@@ -293,22 +291,37 @@ impl Dispatcher {
     }
 
     async fn persist_and_confirm(&self, job: PersistJob) {
-        let write = self.bus.lifetime().until_retired(async {
-            if self
-                .persist_durable_batch(&job.messages, &job.user_id)
-                .await
-            {
-                self.confirm_delivered(job.delivery_due);
-            }
-        });
-        match job.link {
-            Some(lease) => {
-                lease.while_current(write).await;
-            }
-            None => {
-                write.await;
-            }
+        self.bus
+            .lifetime()
+            .until_retired(async {
+                let current_link = || job.link.as_ref().is_none_or(|lease| lease.is_current());
+                if !current_link() {
+                    return;
+                }
+                // Once accepted by the account worker, a commit can publish across link handover.
+                // Its transport acknowledgment still belongs to the original link.
+                if self.commit_inbound_batch(job.batch, &job.user_id).await && current_link() {
+                    self.confirm_delivered(job.delivery_due);
+                }
+            })
+            .await;
+    }
+
+    /// Realtime timeline facts are published only after both local writes succeed.
+    /// Transient notifications do not depend on either write.
+    async fn commit_inbound_batch(&self, batch: InboundBatch, user_id: &str) -> bool {
+        let committed = self.persist_durable_batch(&batch.durable, user_id).await;
+        let notifications = if committed {
+            batch.into_notifications()
+        } else {
+            batch.into_ephemeral()
+        };
+        if !notifications.is_empty() {
+            self.notification_pipeline
+                .finish_batch(notifications, user_id)
+                .await;
         }
+        committed
     }
 
     /// 启动有界**串行**持久化 worker（A2 win#2）。生产路径在建连后调用一次；测试 harness 不调用
@@ -331,10 +344,10 @@ impl Dispatcher {
                     break;
                 };
                 let mut batch = job;
-                while batch.messages.len() < PERSIST_WORKER_BATCH_MAX_MESSAGES {
+                while batch.batch.len() < PERSIST_WORKER_BATCH_MAX_MESSAGES {
                     match rx.try_recv() {
                         Ok(next) if next.user_id == batch.user_id && next.link == batch.link => {
-                            batch.messages.extend(next.messages);
+                            batch.batch.append(next.batch);
                             batch.delivery_due.extend(next.delivery_due);
                         }
                         Ok(next) => {
@@ -631,12 +644,15 @@ mod applied_events;
 mod delivery;
 mod dispatch;
 #[cfg(test)]
+#[path = "../../../tests/unit/runtime/dispatcher/edit_guard_tests.rs"]
 mod edit_guard_tests;
 mod plugin_packets;
 #[cfg(test)]
+#[path = "../../../tests/unit/runtime/dispatcher/plugin_state_tests.rs"]
 mod plugin_state_tests;
 mod seq_repair;
 #[cfg(test)]
+#[path = "../../../tests/unit/runtime/dispatcher/tests.rs"]
 mod tests;
 mod typing_presence;
 mod waterline;

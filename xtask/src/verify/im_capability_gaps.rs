@@ -44,7 +44,7 @@ pub(crate) fn verify_e2ee_contract_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/api/builder.rs"),
+        &sdk_root.join("src/api/im_client.rs"),
         "SDK builder E2EE wiring",
         &[
             "pub fn conversation_encryption",
@@ -221,7 +221,7 @@ pub(crate) fn verify_media_processing_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/api/builder.rs"),
+        &sdk_root.join("src/runtime/assembler/mod.rs"),
         "SDK media processor builder wiring",
         &["media_processor", "UploadOnlyMediaService::with_processor"],
     );

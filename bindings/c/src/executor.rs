@@ -115,9 +115,18 @@ pub fn execute_async<T, F, G>(
     ctx.enabled = Some(instance.callbacks_enabled.clone());
     let mut invocation = instance.invocations.begin(operation);
     let cancellable = invocation.is_cancellable();
+    let scoped = flare_im_core_engine_bindings_runtime::is_session_scoped_operation(operation)
+        || cancellable;
     let generation = instance.client.session_generation_snapshot();
     let runtime = instance.runtime.clone();
     runtime.spawn(async move {
+        let op = async {
+            if scoped {
+                instance.client.in_session_generation(generation, op).await
+            } else {
+                op.await
+            }
+        };
         let result = if cancellable {
             tokio::select! {
                 biased;
@@ -136,7 +145,7 @@ pub fn execute_async<T, F, G>(
             ctx.fired.store(true, Ordering::Release);
             return;
         }
-        let result = if cancellable && generation != instance.client.session_generation_snapshot() {
+        let result = if scoped && generation != instance.client.session_generation_snapshot() {
             Err(flare_im_core_engine::CoreSdkError::localized(
                 flare_im_core_engine::ErrorCode::NotConnected, "Session changed before operation completed",
             ))
@@ -239,7 +248,6 @@ mod tests {
         let handle = crate::registry::register_instance(Arc::new(SdkInstance {
             client: flare_im_core_engine::client::IMClient::new(),
             runtime: tokio::runtime::Handle::current(),
-            im_session: Default::default(),
             invocations: Default::default(),
             callbacks_enabled: Arc::new(AtomicBool::new(true)),
         }));

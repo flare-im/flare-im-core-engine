@@ -302,7 +302,8 @@ fn emit_dart_api_module(spec: &Value, module: &Value) -> String {
 }
 
 fn emit_kotlin_api_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTarget> {
-    let api_root = root.join("packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/api");
+    let api_root =
+        root.join("packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/api");
     let mut targets = Vec::new();
     for module in child_arr(spec, "modules") {
         targets.push(GeneratedTextTarget {
@@ -423,7 +424,8 @@ fn emit_kotlin_api_module(spec: &Value, module: &Value) -> String {
 }
 
 fn emit_swift_api_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTarget> {
-    let api_root = root.join("packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Api");
+    let api_root =
+        root.join("packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Api");
     let mut targets = Vec::new();
     for module in child_arr(spec, "modules") {
         let iface = ts_api_interface_name(module);

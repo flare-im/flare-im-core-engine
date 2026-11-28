@@ -5,7 +5,9 @@
 //! a wasm32 build never configures, attaches or reconciles, and reports `disabled`. Those
 //! paths return before any journal, URL or HTTP work, which keeps that code out of the
 //! web bundle.
-pub use crate::application::commands::push::{ClearPushTokenRequest, PushLifecycleStatus, PushTokenInput, SetPushPermissionRequest};
+pub use crate::application::commands::push::{
+    ClearPushTokenRequest, PushLifecycleStatus, PushTokenInput, SetPushPermissionRequest,
+};
 use crate::{
     error::{CoreSdkError, ErrorCode, Result},
     infrastructure::transport::http::{HttpApiResponse, HttpClient, unwrap_api_response},
@@ -23,6 +25,7 @@ use std::{
 };
 mod journal;
 #[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "../../../tests/unit/runtime/push/lifecycle/tests.rs"]
 pub(crate) mod tests;
 use journal::{Intent, Journal};
 

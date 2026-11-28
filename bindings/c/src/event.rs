@@ -234,11 +234,25 @@ fn spawn_event_forwarder(
     mut cancel_rx: tokio::sync::oneshot::Receiver<()>,
 ) {
     let client = instance.client.clone();
+    let generation = client.session_generation_snapshot();
+    let generation = client.session_active_sync().then_some(generation);
 
     instance.runtime.spawn(async move {
         let mut rx = loop {
-            match client.bus().await {
+            let bus = match generation {
+                Some(generation) => client.in_session_generation(generation, client.bus()).await,
+                None => client.bus().await,
+            };
+            match bus {
                 Ok(bus) => break bus.subscribe_shared_raw(),
+                Err(_)
+                    if generation
+                        .is_some_and(|bound| bound != client.session_generation_snapshot()) =>
+                {
+                    state.stop();
+                    EVENT_SUBSCRIPTIONS.remove(&subscription_id);
+                    return;
+                }
                 Err(e) => {
                     tracing::warn!(error = %e, "event bus not ready yet, retrying");
                     tokio::select! {
@@ -268,6 +282,11 @@ fn spawn_event_forwarder(
                             if !state.is_active() {
                                 break;
                             }
+                            if rx.is_retired() {
+                                state.stop();
+                                EVENT_SUBSCRIPTIONS.remove(&subscription_id);
+                                break;
+                            }
                             match delivery {
                                 EventDelivery::Single(callback) => {
                                     emit_single_event(
@@ -275,6 +294,7 @@ fn spawn_event_forwarder(
                                         &state,
                                         callback,
                                         user_context,
+                                        &rx,
                                         event.as_ref(),
                                     );
                                 }
@@ -285,6 +305,7 @@ fn spawn_event_forwarder(
                                         &state,
                                         callback,
                                         user_context,
+                                        &rx,
                                         &batch,
                                     );
                                 }
@@ -325,6 +346,7 @@ fn emit_single_event(
     state: &Arc<EventSubscriptionState>,
     callback: FlareEventCallback,
     user_context: usize,
+    receiver: &SharedEventReceiver,
     event: &RawSdkEvent,
 ) {
     let Some(_callback_guard) = state.begin_callback() else {
@@ -336,6 +358,9 @@ fn emit_single_event(
     }
 
     let event_json = event.cached_json(sdk_event_json);
+    if receiver.is_retired() {
+        return;
+    }
     let event_json = string_to_flare(event_json.as_ref().to_owned());
 
     abi::invoke_user_c_callback("FlareEventCallback", || {
@@ -349,6 +374,7 @@ fn emit_event_batch(
     state: &Arc<EventSubscriptionState>,
     callback: FlareEventBatchCallback,
     user_context: usize,
+    receiver: &SharedEventReceiver,
     batch: &[Arc<RawSdkEvent>],
 ) {
     let Some(_callback_guard) = state.begin_callback() else {
@@ -359,6 +385,9 @@ fn emit_event_batch(
     else {
         return;
     };
+    if receiver.is_retired() {
+        return;
+    }
     let events_json = string_to_flare(events_json);
 
     abi::invoke_user_c_callback("FlareEventBatchCallback", || {

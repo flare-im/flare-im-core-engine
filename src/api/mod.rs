@@ -1,15 +1,16 @@
-//! 客户端壳层：配置与生命周期、[`IMClient`]、消息/会话 Facade（[`modules`]）、引擎组装（[`builder`]）、事件订阅（[`events`]）。
-//!
-//! 与「消息/会话领域逻辑」的分界：业务命令在 [`modules`] → `application`；此处只做句柄、连接与 `EventBus` 订阅入口。
+//! Stable client entry points for the device and its prepared account.
 
-pub mod builder;
-pub mod connected_apis;
+mod connection;
+mod conversation;
 pub mod events;
 pub mod im_client;
-pub mod lifecycle;
-pub(crate) mod modules;
-pub mod profile_center;
-pub mod token_broker;
+mod media;
+mod message;
+mod notification;
+mod people;
+mod presence;
+pub(crate) mod session;
+mod view;
 
 pub use crate::domain::config::{
     CoreEndpoints, EndpointUpdate, RouteCredential, SdkAppConfig, SdkAuthConfig, SdkConfig,
@@ -19,32 +20,40 @@ pub use crate::domain::{
     MediaAccessUrl, MediaCacheEntryVo, MediaCacheStatsVo, MediaResolvedAccess, UploadOptions,
     UploadedMedia,
 };
+pub use crate::extension::capability::CapabilityDispatchResult;
 pub use crate::extension::{
     ExtensionLifecycle, ExtensionLifecycleContext, ExtensionRegistry, ExtensionSlots, SdkExtension,
 };
-pub use builder::IMClientBuilder;
-pub use connected_apis::ConnectedApis;
+pub use connection::{NetworkChangeEvent, ServerClockEstimate, connect_platform};
+pub use conversation::ConversationApi;
 pub use flare_im_transport::{HeartbeatAppState, TlsConfig};
-pub use im_client::{IMClient, NetworkChangeEvent, RuntimeHealthSnapshot, ServerClockEstimate};
-pub use lifecycle::{
-    LoginDbKind, SdkConfigOverlay, default_sdk_data_root, dev_data_dir_relative_to_cwd,
-    merge_sdk_config, parse_data_url_to_path, resolve_connect_token, resolve_sdk_data_root,
-    sanitize_user_id_for_dir,
+pub use im_client::{IMClient, IMClientBuilder};
+pub use media::{
+    FileDownloadProgress, FileDownloadProgressCallback, MediaApi, UploadPhase, UploadProgress,
+    UploadProgressCallback,
 };
-pub use modules::{
-    CapabilityApi, CapabilityDescriptorDto, CapabilityDispatchResult, ConversationApi,
+pub use message::{
     CreateLocationRequest, CreateRichDocRequest, CreateStickerRequest, EditRichDocRequest,
-    FileDownloadProgress, FileDownloadProgressCallback, MediaApi, MessageApi, MessageBuildApi,
-    PluginCapabilityHost, UploadPhase, UploadProgress, UploadProgressCallback,
+    MessageApi, MessageBuildApi,
 };
-pub use token_broker::HostTokenBroker;
+pub use session::ConnectedApis;
+pub use session::HostTokenBroker;
+pub use session::{CapabilityApi, CapabilityDescriptorDto, PluginCapabilityHost};
+pub use session::{
+    LoginDbKind, RuntimeHealthSnapshot, SdkConfigOverlay, default_sdk_data_root,
+    dev_data_dir_relative_to_cwd, merge_sdk_config, parse_data_url_to_path, resolve_connect_token,
+    resolve_sdk_data_root, sanitize_user_id_for_dir,
+};
 
-/// 这台设备在 CONNECT 里报的平台（`web`、`pc`、`ios`、`android`、`harmonyos`）。
-///
-/// IM SDK 等上层 SDK 在宿主没给平台时用它填 `x-flare-platform`，HTTP 门禁与 CONNECT 门禁就按同一个
-/// 平台判定。
-pub fn connect_platform() -> String {
-    crate::infrastructure::transport::socket::socket_client::connect_device_platform()
-        .as_str()
-        .to_string()
+pub(crate) mod handles {
+    pub use super::session::{
+        CapabilityApi, CapabilityConsentPrompt, CapabilityDescriptorDto, CapabilityHostAnswer,
+        CapabilityHostRequests, CapturedFile, ConfirmationDriver, ConfirmationExchange,
+        ConfirmationStep, ConsentDecision, DocumentCapturePrompt, FilePickPrompt, LocationFix,
+        LocationPrompt, PaymentConfirmationError, PaymentConfirmationPrompt, PaymentSettled,
+        PluginCapabilityHost, PluginFileUploadPage, PluginFileUploadRequest, manifest_major,
+    };
+    pub use super::{conversation::*, media::*, message::*, presence::*, view::*};
+    pub use crate::extension::capability::CapabilityDispatchResult;
+    pub use crate::extension::capability::ui::PluginComposerAction;
 }

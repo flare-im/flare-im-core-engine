@@ -857,5 +857,5 @@ fn invalid(reason: String) -> CoreSdkError {
 }
 
 #[cfg(test)]
-#[path = "service_http_tests.rs"]
+#[path = "../../../../tests/unit/infrastructure/transport/http/service_http_tests.rs"]
 mod tests;

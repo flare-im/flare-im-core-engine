@@ -400,4 +400,5 @@ impl ParticipantDisplaySnapshot {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/domain/display_name/tests.rs"]
 mod tests;

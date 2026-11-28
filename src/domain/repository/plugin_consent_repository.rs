@@ -35,8 +35,7 @@ pub struct PluginConsent {
     /// The capability's wire name (`documentCapture`, ...).
     pub capability: String,
     /// The compatibility class of the plugin version it was given under:
-    /// `"2"` for 2.x, `"0.9"` for 0.9.x (see
-    /// [`crate::api::modules::manifest_major`]).
+    /// `"2"` for 2.x and `"0.9"` for 0.9.x.
     pub manifest_major: String,
     /// The most sensitive parameters it covers (`0` for a capability without
     /// levels; `1` for a fine location against `0` for a coarse one).

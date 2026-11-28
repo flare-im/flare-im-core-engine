@@ -1,0 +1,774 @@
+use super::*;
+use crate::domain::{DEFAULT_MEDIA_CACHE_MAX_BYTES, MediaCacheAdmin};
+use crate::infrastructure::persistence::sqlite::{
+    SqliteMediaCacheRepo, SqliteUserFileDownloadRepo, init_schema,
+};
+use sqlx::SqlitePool;
+use std::sync::atomic::AtomicUsize;
+use tokio::io::{AsyncBufReadExt, BufReader};
+
+const PNG: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4, 5, 6, 7, 8,
+];
+
+/// 假网关：`POST /api/v1/medias/file-url` 返回指向自己的 `/blob/<fileId>`；
+/// `GET /blob/ok-*` 返回 PNG 字节，`GET /blob/broken-*` 返回 500。记录 blob 被取的次数。
+/// 直传三步（initiate → `PUT /put/<fileId>` → complete）按单次 PUT 应答，fileId 为 `ok-up-<本地上传 id>`。
+async fn fake_gateway() -> (String, Arc<AtomicUsize>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let hits = Arc::new(AtomicUsize::new(0));
+    let (base_c, hits_c) = (base.clone(), hits.clone());
+    tokio::spawn(async move {
+        loop {
+            let Ok((socket, _)) = listener.accept().await else {
+                return;
+            };
+            let (base, hits) = (base_c.clone(), hits_c.clone());
+            tokio::spawn(async move {
+                let mut reader = BufReader::new(socket);
+                let mut request_line = String::new();
+                reader.read_line(&mut request_line).await.unwrap();
+                let mut len = 0usize;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).await.unwrap();
+                    let line = line.trim_end();
+                    if line.is_empty() {
+                        break;
+                    }
+                    if let Some((k, v)) = line.split_once(':')
+                        && k.eq_ignore_ascii_case("content-length")
+                    {
+                        len = v.trim().parse().unwrap_or(0);
+                    }
+                }
+                let mut body = vec![0u8; len];
+                reader.read_exact(&mut body).await.unwrap();
+                let path = request_line
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("/")
+                    .to_string();
+                let (status, ctype, payload): (&str, &str, Vec<u8>) =
+                    if path.starts_with("/api/v1/medias/file-url") {
+                        let req: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                        let fid = req["file_id"].as_str().unwrap_or_default();
+                        if fid == "ok-message-reference" || fid == "ok-message-preview" {
+                            assert_eq!(req["conversation_id"], "chat-1");
+                            assert_eq!(req["message_seq"], 7);
+                            assert_eq!(req["download"], fid == "ok-message-reference");
+                        }
+                        let json = serde_json::json!({
+                            "code": 0,
+                            "data": { "url": format!("{base}/blob/{fid}") }
+                        });
+                        ("200 OK", "application/json", json.to_string().into_bytes())
+                    } else if path.starts_with("/api/v1/medias/uploads/initiate") {
+                        let req: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                        let local = req["metadata"]["upload_id"].as_str().unwrap_or_default();
+                        let fid = format!("ok-up-{local}");
+                        let json = serde_json::json!({
+                            "code": 0,
+                            "data": {
+                                "upload_id": fid,
+                                "file_id": fid,
+                                "transport_kind": "single_put",
+                                "bucket": "flare-media",
+                                "object_key": fid,
+                                "storage_upload_id": null,
+                                "part_size": req["metadata"]["file_size"],
+                                "total_parts": 1,
+                                "upload_url": format!("{base}/put/{fid}"),
+                                "success": true,
+                                "error_message": null
+                            }
+                        });
+                        ("200 OK", "application/json", json.to_string().into_bytes())
+                    } else if path.starts_with("/put/") {
+                        ("200 OK", "text/plain", Vec::new())
+                    } else if path.starts_with("/api/v1/medias/uploads/complete") {
+                        let req: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                        let fid = req["upload_id"].as_str().unwrap_or_default();
+                        let json = serde_json::json!({
+                            "code": 0,
+                            "data": {
+                                "file_id": fid,
+                                "url": null,
+                                "cdn_url": null,
+                                "success": true,
+                                "error_message": null,
+                                "info": null
+                            }
+                        });
+                        ("200 OK", "application/json", json.to_string().into_bytes())
+                    } else if path.starts_with("/blob/broken") {
+                        hits.fetch_add(1, Ordering::SeqCst);
+                        ("500 Internal Server Error", "text/plain", b"boom".to_vec())
+                    } else {
+                        hits.fetch_add(1, Ordering::SeqCst);
+                        ("200 OK", "image/png", PNG.to_vec())
+                    };
+                let head = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    payload.len()
+                );
+                let socket = reader.get_mut();
+                socket.write_all(head.as_bytes()).await.unwrap();
+                socket.write_all(&payload).await.unwrap();
+            });
+        }
+    });
+    (base, hits)
+}
+
+struct Fixture {
+    service: MediaService,
+    cache_admin: Arc<SqliteMediaCacheRepo>,
+    root: PathBuf,
+    hits: Arc<AtomicUsize>,
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+async fn fixture() -> Fixture {
+    let (base, hits) = fake_gateway().await;
+    let root = std::env::temp_dir().join(format!("flare-media-{}", uuid::Uuid::new_v4().simple()));
+    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    init_schema(&pool).await.unwrap();
+    let cache = Arc::new(
+        SqliteMediaCacheRepo::create(pool.clone(), root.join("media_cache"))
+            .await
+            .unwrap(),
+    );
+    let downloads =
+        Arc::new(SqliteUserFileDownloadRepo::new(pool).with_fallback_root(root.join("downloads")));
+    let service = MediaService::new(
+        HttpClient::new(base),
+        Arc::new(RwLock::new("u1".to_string())),
+        None,
+        Some(cache.clone() as Arc<dyn MediaCacheStore>),
+        Some(cache.clone() as Arc<dyn MediaCacheAdmin>),
+        Some(downloads as Arc<dyn UserFileDownloadStore>),
+    );
+    Fixture {
+        service,
+        cache_admin: cache,
+        root,
+        hits,
+    }
+}
+
+fn request(file_id: &str, name: &str) -> UserFileDownloadRequest {
+    UserFileDownloadRequest {
+        download_key: String::new(),
+        display_file_name: name.to_string(),
+        source_path: None,
+        source_http_url: None,
+        remote_file_id: Some(file_id.to_string()),
+        message_conversation_id: None,
+        message_seq: None,
+        expires_in: 600,
+        on_progress: None,
+    }
+}
+
+#[tokio::test]
+async fn message_media_preview_forwards_reference_without_attachment_disposition() {
+    let f = fixture().await;
+    let reference = crate::infrastructure::platform::ports::media::MessageMediaReference::new(
+        "chat-1".into(),
+        7,
+    )
+    .unwrap();
+    let url = MediaServicePort::get_file_url_with_reference(
+        &f.service,
+        "ok-message-preview",
+        600,
+        Some(&reference),
+    )
+    .await
+    .unwrap();
+    assert!(!url.url.is_empty());
+    assert_eq!(f.hits.load(Ordering::SeqCst), 0);
+    f.cache_admin.clear_media_cache().await.unwrap();
+    let resolved = MediaServicePort::resolve_media_access_opts_with_reference(
+        &f.service,
+        "ok-message-preview",
+        600,
+        true,
+        Some(&reference),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        tokio::fs::read(resolved.local_path.unwrap()).await.unwrap(),
+        PNG
+    );
+    assert_eq!(f.hits.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn message_bound_download_forwards_the_exact_reference_and_rejects_partial_hints() {
+    let f = fixture().await;
+    let mut valid = request("ok-message-reference", "attachment.txt");
+    valid.message_conversation_id = Some("chat-1".into());
+    valid.message_seq = Some(7);
+    let saved = f
+        .service
+        .download_to_user_directory(valid.clone())
+        .await
+        .expect("scoped download");
+    assert_eq!(tokio::fs::read(&saved.path).await.unwrap(), PNG);
+    assert_eq!(f.hits.load(Ordering::SeqCst), 1);
+    for mode in 0..4 {
+        let mut bad = valid.clone();
+        match mode {
+            0 => bad.message_seq = None,
+            1 => bad.message_seq = Some(0),
+            2 => bad.message_conversation_id = Some(" chat-1".into()),
+            _ => bad.source_http_url = Some("https://other.test/file".into()),
+        }
+        assert!(f.service.download_to_user_directory(bad).await.is_err());
+    }
+    assert_eq!(
+        f.hits.load(Ordering::SeqCst),
+        1,
+        "invalid hints must fail before HTTP/cache writes"
+    );
+}
+
+fn leftovers(dir: &Path) -> Vec<String> {
+    std::fs::read_dir(dir)
+        .map(|it| {
+            it.filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.ends_with(".flaredownload"))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn saves_into_chosen_directory_and_reuses_the_cache() {
+    let f = fixture().await;
+    let chosen = f.root.join("我的下载");
+    let info = f
+        .service
+        .user_download_set_directory(Some(&chosen.to_string_lossy()))
+        .await
+        .unwrap();
+    assert!(info.is_custom);
+    assert_eq!(PathBuf::from(&info.directory), chosen);
+
+    let first = f
+        .service
+        .download_to_user_directory(request("ok-1", "截图.png"))
+        .await
+        .unwrap();
+    assert_eq!(PathBuf::from(&first.path), chosen.join("截图.png"));
+    assert_eq!(std::fs::read(&first.path).unwrap(), PNG);
+    assert!(!first.from_cache);
+    assert_eq!(first.download_key, "ok-1");
+    assert_eq!(f.hits.load(Ordering::SeqCst), 1);
+    assert!(leftovers(&chosen).is_empty());
+
+    // 远端图片保存时顺带进了缓存：再保存一次不走网络，同名文件带序号。
+    let second = f
+        .service
+        .download_to_user_directory(request("ok-1", "截图.png"))
+        .await
+        .unwrap();
+    assert!(second.from_cache);
+    assert_eq!(second.file_name, "截图 (1).png");
+    assert_eq!(f.hits.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        f.service
+            .user_download_get_saved_path("ok-1")
+            .await
+            .unwrap(),
+        Some(second.path.clone())
+    );
+}
+
+#[tokio::test]
+async fn a_saved_file_deleted_by_the_user_is_forgotten() {
+    let f = fixture().await;
+    let chosen = f.root.join("gone");
+    f.service
+        .user_download_set_directory(Some(&chosen.to_string_lossy()))
+        .await
+        .unwrap();
+    let saved = f
+        .service
+        .download_to_user_directory(request("ok-gone", "合同.pdf"))
+        .await
+        .unwrap();
+    assert_eq!(
+        f.service
+            .user_download_get_saved_path("ok-gone")
+            .await
+            .unwrap(),
+        Some(saved.path.clone())
+    );
+
+    std::fs::remove_file(&saved.path).unwrap();
+    assert_eq!(
+        f.service
+            .user_download_get_saved_path("ok-gone")
+            .await
+            .unwrap(),
+        None
+    );
+
+    // 再下载一次回到原名（旧文件已不在），记录指向新文件。
+    let again = f
+        .service
+        .download_to_user_directory(request("ok-gone", "合同.pdf"))
+        .await
+        .unwrap();
+    assert_eq!(again.file_name, "合同.pdf");
+    assert_eq!(
+        f.service
+            .user_download_get_saved_path("ok-gone")
+            .await
+            .unwrap(),
+        Some(again.path)
+    );
+}
+
+#[tokio::test]
+async fn a_name_without_extension_gets_one_from_the_media_type() {
+    let f = fixture().await;
+    let chosen = f.root.join("ext");
+    f.service
+        .user_download_set_directory(Some(&chosen.to_string_lossy()))
+        .await
+        .unwrap();
+    let saved = f
+        .service
+        .download_to_user_directory(request("ok-ext", "IMG_20260927"))
+        .await
+        .unwrap();
+    assert_eq!(saved.file_name, "IMG_20260927.png");
+    // 名字自带扩展名时原样保留。
+    let named = f
+        .service
+        .download_to_user_directory(request("ok-ext2", "报告.pdf"))
+        .await
+        .unwrap();
+    assert_eq!(named.file_name, "报告.pdf");
+    assert!(leftovers(&chosen).is_empty());
+}
+
+#[tokio::test]
+async fn default_directory_and_reset() {
+    let f = fixture().await;
+    let info = f.service.user_download_get_directory().await.unwrap();
+    assert!(!info.is_custom);
+    assert_eq!(info.custom_directory, None);
+    assert_eq!(info.directory, info.default_directory);
+    assert!(info.directory.ends_with("flare"), "{}", info.directory);
+
+    assert!(
+        f.service
+            .user_download_set_directory(Some("relative/dir"))
+            .await
+            .is_err(),
+        "相对路径必须拒绝"
+    );
+    let chosen = f.root.join("picked");
+    f.service
+        .user_download_set_directory(Some(&chosen.to_string_lossy()))
+        .await
+        .unwrap();
+    let reset = f.service.user_download_set_directory(None).await.unwrap();
+    assert!(!reset.is_custom);
+    assert_eq!(reset.directory, info.default_directory);
+}
+
+#[tokio::test]
+async fn failed_download_leaves_nothing_behind() {
+    let f = fixture().await;
+    let chosen = f.root.join("out");
+    f.service
+        .user_download_set_directory(Some(&chosen.to_string_lossy()))
+        .await
+        .unwrap();
+    let err = f
+        .service
+        .download_to_user_directory(request("broken-1", "坏文件.pdf"))
+        .await;
+    assert!(err.is_err());
+    assert!(!chosen.join("坏文件.pdf").exists());
+    assert!(leftovers(&chosen).is_empty(), "{:?}", leftovers(&chosen));
+    assert_eq!(
+        f.service
+            .user_download_get_saved_path("broken-1")
+            .await
+            .unwrap(),
+        None
+    );
+}
+
+#[tokio::test]
+async fn displayed_images_are_cached_in_the_background() {
+    let f = fixture().await;
+    let (first, task) = f
+        .service
+        .resolve_media_access_caching("ok-auto", 600, true)
+        .await
+        .unwrap();
+    assert!(first.local_path.is_none());
+    task.expect("an image shown before it is cached is cached in the background")
+        .await
+        .unwrap();
+    let (again, none) = f
+        .service
+        .resolve_media_access_caching("ok-auto", 600, true)
+        .await
+        .unwrap();
+    let local = again.local_path.expect("自动缓存应在后台完成");
+    assert!(none.is_none(), "a cached image starts no fetch");
+    assert_eq!(std::fs::read(local).unwrap(), PNG);
+    // 后台只拉一次；之后都读本地。
+    assert_eq!(f.hits.load(Ordering::SeqCst), 1);
+
+    // 不开自动缓存则从不落盘。
+    let (plain, none) = f
+        .service
+        .resolve_media_access_caching("ok-plain", 600, false)
+        .await
+        .unwrap();
+    assert!(plain.local_path.is_none());
+    assert!(none.is_none(), "without auto cache nothing is fetched");
+    assert_eq!(f.hits.load(Ordering::SeqCst), 1);
+}
+
+/// 显示方先看到「没缓存」、再去网关要地址，这期间同一张图的上一次后台缓存可能刚好写完
+/// 缓存并让出名额。此刻再排后台任务，缓存里已经有了：不能再拉一遍。
+#[tokio::test]
+async fn an_image_cached_while_it_was_resolved_is_not_fetched_again() {
+    let f = fixture().await;
+    let remote = f
+        .service
+        .resolve_media_access("ok-race", 600)
+        .await
+        .unwrap()
+        .remote
+        .expect("not cached yet");
+    // The earlier background task: it finished and gave its slot back.
+    f.service.cache_remote_media("ok-race", 600).await.unwrap();
+    assert_eq!(f.hits.load(Ordering::SeqCst), 1);
+
+    f.service
+        .spawn_auto_cache("ok-race", pick_download_url(&remote))
+        .expect("no task for the file is in flight")
+        .await
+        .unwrap();
+    assert_eq!(
+        f.hits.load(Ordering::SeqCst),
+        1,
+        "the cached image was fetched again"
+    );
+    // The slot is given back, and a file that is not cached is still fetched.
+    f.service
+        .spawn_auto_cache("ok-other", pick_download_url(&remote))
+        .expect("the slot is free again")
+        .await
+        .unwrap();
+    assert_eq!(f.hits.load(Ordering::SeqCst), 2);
+    assert!(
+        f.cache_admin
+            .get_cached("ok-other")
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn cache_has_a_default_cap_and_clears_staging() {
+    let f = fixture().await;
+    let stats = f.cache_admin.media_cache_stats().await.unwrap();
+    assert_eq!(stats.max_bytes, DEFAULT_MEDIA_CACHE_MAX_BYTES);
+    assert!(stats.max_bytes_is_default);
+
+    let entry = f.service.cache_remote_media("ok-2", 600).await.unwrap();
+    assert_eq!(entry.mime_type, "image/png");
+    assert_eq!(entry.size_bytes, PNG.len() as i64);
+    let staging = f.root.join("media_cache").join(".staging");
+    std::fs::write(staging.join("orphan.part"), b"x").unwrap();
+    f.cache_admin.clear_media_cache().await.unwrap();
+    assert!(!staging.exists());
+    assert_eq!(
+        f.cache_admin.media_cache_stats().await.unwrap().entry_count,
+        0
+    );
+
+    f.cache_admin.set_media_cache_max_bytes(10).await.unwrap();
+    let stats = f.cache_admin.media_cache_stats().await.unwrap();
+    assert_eq!(stats.max_bytes, 10);
+    assert!(!stats.max_bytes_is_default);
+}
+
+/// 发送方选中的一张图：PNG 头 + 一段可区分的字节（与假网关 blob 返回的不同）。
+fn picked_image(dir: &Path, name: &str) -> (PathBuf, Vec<u8>) {
+    std::fs::create_dir_all(dir).unwrap();
+    let mut bytes = PNG[..8].to_vec();
+    bytes.extend((0..4096u32).map(|i| (i % 251) as u8));
+    let path = dir.join(name);
+    std::fs::write(&path, &bytes).unwrap();
+    (path, bytes)
+}
+
+/// `message.send` 上传本地来源的方式：路径来源、不带载荷。
+fn from_path(path: &Path) -> ProcessedMedia {
+    ProcessedMedia {
+        source: MediaSourceDescriptor::path(path.to_string_lossy().into_owned()),
+        metadata: MediaMetadata::default(),
+        payload: None,
+    }
+}
+
+/// `data:` 来源解码后的上传方式：字节载荷。
+fn from_payload(name: &str, bytes: &[u8]) -> ProcessedMedia {
+    let metadata = MediaMetadata {
+        file_name: name.to_string(),
+        mime_type: "image/png".to_string(),
+        size: bytes.len() as u64,
+        ..Default::default()
+    };
+    ProcessedMedia {
+        source: MediaSourceDescriptor::bytes("data:image/png;base64,", metadata.clone()),
+        metadata,
+        payload: Some(bytes.to_vec()),
+    }
+}
+
+#[tokio::test]
+async fn a_sent_local_image_resolves_to_a_local_copy() {
+    let f = fixture().await;
+    let (src, bytes) = picked_image(&f.root.join("相册"), "IMG_0001.png");
+
+    // message.send 上传本地来源走的入口。
+    let uploaded =
+        <MediaService as MediaServicePort>::upload(&f.service, from_path(&src), None, None)
+            .await
+            .unwrap();
+    assert!(
+        uploaded.file_id.starts_with("ok-up-"),
+        "{}",
+        uploaded.file_id
+    );
+
+    let (access, fetch) = f
+        .service
+        .resolve_media_access_caching(&uploaded.file_id, 600, true)
+        .await
+        .unwrap();
+    assert_eq!(access.source, "local");
+    assert!(fetch.is_none(), "a cached image starts no fetch");
+    let local = PathBuf::from(
+        access
+            .local_path
+            .expect("发送方自己刚发的图应直接命中本地缓存"),
+    );
+    assert_ne!(local, src, "缓存里是一份副本，不是用户的原文件");
+    assert_eq!(std::fs::read(&local).unwrap(), bytes);
+    // 原文件原样留在原处。
+    assert_eq!(std::fs::read(&src).unwrap(), bytes);
+    assert_eq!(
+        f.service
+            .user_download_get_saved_path(&uploaded.file_id)
+            .await
+            .unwrap(),
+        Some(src.to_string_lossy().into_owned())
+    );
+    let entry = f
+        .cache_admin
+        .get_cached(&uploaded.file_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(entry.mime_type, "image/png");
+    assert_eq!(entry.size_bytes, bytes.len() as i64);
+    std::fs::remove_file(src).unwrap();
+    assert_eq!(
+        f.service
+            .user_download_get_saved_path(&uploaded.file_id)
+            .await
+            .unwrap(),
+        Some(local.to_string_lossy().into_owned())
+    );
+
+    // 直接调 media.upload_image 也一样。
+    let (src2, bytes2) = picked_image(&f.root.join("相册"), "IMG_0002.png");
+    let direct = f
+        .service
+        .upload_image_from_path_with_progress(&src2, None, None)
+        .await
+        .unwrap();
+    let access2 = f
+        .service
+        .resolve_media_access(&direct.file_id, 600)
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(access2.local_path.unwrap()).unwrap(), bytes2);
+    assert_eq!(
+        f.cache_admin.media_cache_stats().await.unwrap().entry_count,
+        2
+    );
+
+    // 没有为自己刚发出的图再从网络下载一遍。
+    assert_eq!(f.hits.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn an_uploaded_payload_resolves_to_a_local_copy() {
+    let f = fixture().await;
+    let mut bytes = PNG[..8].to_vec();
+    bytes.extend_from_slice(b"pasted screenshot");
+    let uploaded = <MediaService as MediaServicePort>::upload(
+        &f.service,
+        from_payload("paste.png", &bytes),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    let access = f
+        .service
+        .resolve_media_access(&uploaded.file_id, 600)
+        .await
+        .unwrap();
+    let local = access.local_path.expect("上传的字节应进缓存");
+    assert_eq!(std::fs::read(local).unwrap(), bytes);
+    assert_eq!(f.hits.load(Ordering::SeqCst), 0);
+}
+
+/// 每次写入都失败的缓存（磁盘满、目录不可写）：记下写入被尝试的次数。
+#[derive(Default)]
+struct FailingCache {
+    writes: AtomicUsize,
+}
+
+#[async_trait]
+impl MediaCacheStore for FailingCache {
+    async fn get_cached(&self, _file_id: &str) -> Result<Option<MediaCacheEntryVo>> {
+        Ok(None)
+    }
+
+    async fn put_bytes(
+        &self,
+        _file_id: &str,
+        _data: &[u8],
+        _mime_type: &str,
+    ) -> Result<MediaCacheEntryVo> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        Err(CoreSdkError::system("media cache write: disk full"))
+    }
+
+    async fn remove(&self, _file_id: &str) -> Result<()> {
+        Ok(())
+    }
+
+    async fn staging_dir(&self) -> Result<PathBuf> {
+        Err(CoreSdkError::system("media cache mkdir: disk full"))
+    }
+
+    async fn put_file(
+        &self,
+        _file_id: &str,
+        _source: &Path,
+        _mime_type: &str,
+        _move_source: bool,
+    ) -> Result<MediaCacheEntryVo> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        Err(CoreSdkError::system("media cache write: disk full"))
+    }
+}
+
+#[tokio::test]
+async fn a_cache_failure_never_fails_the_upload() {
+    let (base, _hits) = fake_gateway().await;
+    let cache = Arc::new(FailingCache::default());
+    let service = MediaService::new(
+        HttpClient::new(base),
+        Arc::new(RwLock::new("u1".to_string())),
+        None,
+        Some(cache.clone() as Arc<dyn MediaCacheStore>),
+        None,
+        None,
+    );
+    let dir = std::env::temp_dir().join(format!("flare-media-{}", uuid::Uuid::new_v4().simple()));
+    let (src, bytes) = picked_image(&dir, "IMG_0003.png");
+
+    let uploaded =
+        <MediaService as MediaServicePort>::upload(&service, from_path(&src), None, None)
+            .await
+            .expect("缓存写不进去也不能让发送失败");
+    assert!(
+        uploaded.file_id.starts_with("ok-up-"),
+        "{}",
+        uploaded.file_id
+    );
+    assert_eq!(
+        cache.writes.load(Ordering::SeqCst),
+        1,
+        "上传成功后应尝试写缓存"
+    );
+    assert_eq!(std::fs::read(&src).unwrap(), bytes);
+
+    <MediaService as MediaServicePort>::upload(
+        &service,
+        from_payload("paste.png", &bytes),
+        None,
+        None,
+    )
+    .await
+    .expect("字节上传同理");
+    assert_eq!(cache.writes.load(Ordering::SeqCst), 2);
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn uploads_over_the_per_entry_limit_are_not_cached() {
+    let f = fixture().await;
+    let (src, _) = picked_image(&f.root.join("相册"), "big.png");
+    let uploaded = UploadedMedia {
+        file_id: "ok-up-big".to_string(),
+        file_name: "big.png".to_string(),
+        mime_type: "image/png".to_string(),
+        size: 0,
+        url: None,
+        cdn_url: None,
+    };
+    f.service
+        .cache_uploaded_file(&uploaded, &src, AUTO_CACHE_MAX_ENTRY_BYTES + 1)
+        .await;
+    assert!(
+        f.cache_admin
+            .get_cached("ok-up-big")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    f.service
+        .cache_uploaded_file(&uploaded, &src, AUTO_CACHE_MAX_ENTRY_BYTES)
+        .await;
+    assert!(
+        f.cache_admin
+            .get_cached("ok-up-big")
+            .await
+            .unwrap()
+            .is_some()
+    );
+    // 用户的原文件始终留在原处。
+    assert!(src.exists());
+}

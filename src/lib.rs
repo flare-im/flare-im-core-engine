@@ -54,6 +54,16 @@ pub mod event {
 /// (`client::api`), engine assembly (`builder`) and event subscription (`events`).
 pub mod client {
     pub use crate::api::*;
+    pub use crate::application::queries::profile_center;
+    /// Client configuration and account storage inputs.
+    pub mod lifecycle {
+        pub use crate::api::session::{
+            AccountStoreOpener, LoginDbKind, SdkConfigOverlay, default_sdk_data_root,
+            dev_data_dir_relative_to_cwd, merge_sdk_config, merge_sdk_config_onto,
+            parse_data_url_to_path, resolve_connect_token, resolve_sdk_data_root,
+            sanitize_user_id_for_dir,
+        };
+    }
     pub use crate::application::commands::push::{
         ClearPushTokenRequest, HandleRemoteMessageRequest, NotificationTapResult,
         PushLifecycleStatus, PushTokenInput, RemoteMessageOutcome, ResolveNotificationTapRequest,
@@ -62,7 +72,7 @@ pub mod client {
 
     /// Message, conversation, media, view and capability facades.
     pub mod api {
-        pub use crate::api::modules::*;
+        pub use crate::api::handles::*;
     }
 }
 
@@ -91,8 +101,12 @@ pub mod model {
         pub use crate::domain::timeline::model::*;
     }
 
+    pub use crate::application::queries::timeline_view_state::{TimelineApply, TimelineViewState};
     pub use crate::domain::conversation::{
         USER_INBOX_PREFIX, is_user_inbox, user_inbox_id, user_inbox_owner,
+    };
+    pub use crate::domain::message::{
+        ForwardMessagesRequest, ForwardMessagesResponse, ForwardRefusal, ForwardRefusalScope,
     };
     pub use crate::domain::{
         BootstrapHomeTimelineRequest, BuiltContent, CloseViewRequest, CloseViewResponse,
@@ -120,10 +134,6 @@ pub mod model {
         normalized_message_limit, notify_all, set_notify_all, set_notify_all_in, total_unread,
         unread_counted_in_total, user_settings_version, validate_doc_json,
     };
-    pub use crate::application::queries::timeline_view_state::{TimelineApply, TimelineViewState};
-    pub use crate::domain::message::{
-        ForwardMessagesRequest, ForwardMessagesResponse, ForwardRefusal, ForwardRefusalScope,
-    };
     pub use crate::domain::{
         MediaSaveKind, MediaSavePlanItem, MediaSavePlanResponse, MediaSavedKeyRequest,
         MediaSavedKeyResponse, SaveMessageMediaRequest, SaveMessageMediaResponse, SavedMediaFile,
@@ -142,7 +152,7 @@ pub mod spi {
     };
     pub use crate::domain::{PluginConsent, PluginConsentScope, PluginConsentStore};
 
-    pub use crate::api::token_broker::HostTokenBroker;
+    pub use crate::api::HostTokenBroker;
     pub use crate::api::{connect_platform, merge_sdk_config};
     pub use crate::application::commands::{
         ApplyOutcome, ConvergencePriority, DomainCursor, DomainDelta, DomainId, DomainItem,
@@ -238,7 +248,7 @@ pub mod plugin {
 /// Product/business extensions should prefer `spi::ExtensionStore`; this
 /// module is for SDK storage adapters such as SQLite or IndexedDB.
 pub mod storage {
-    pub use crate::api::lifecycle::AccountStoreOpener;
+    pub use crate::api::session::AccountStoreOpener;
     pub use crate::domain::util::now_millis;
     pub use crate::domain::{
         ConversationParticipantStore, DEFAULT_MEDIA_CACHE_MAX_BYTES, DirectUploadTransportKindVo,
@@ -307,8 +317,6 @@ pub mod storage {
 pub use crate::domain::SdkState;
 /// 跨平台异步延时（wasm 用 JS 定时器，native 用 tokio）。供 SDK 上层做有界重试等。
 pub use crate::domain::util::time::delay;
-/// Unix wall clock in milliseconds; `Date.now()` on wasm, where `SystemTime::now` panics.
-pub use flare_im_transport::wall_clock_ms;
 /// Connect failures the link recovers from by itself: `login` / `connect` succeed and the session stays.
 pub use crate::error::{CoreSdkError, ErrorCode, Result, link_keeps_session};
 /// An error naming the messages an operation refused (`refusedMessageIds` in the binding error).
@@ -324,6 +332,8 @@ pub use crate::events::{
     SharedEventReceiver,
 };
 pub use client::*;
+/// Unix wall clock in milliseconds; `Date.now()` on wasm, where `SystemTime::now` panics.
+pub use flare_im_transport::wall_clock_ms;
 
 /// App-facing imports for the production SDK surface.
 pub mod prelude {

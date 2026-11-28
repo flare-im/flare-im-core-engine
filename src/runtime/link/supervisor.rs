@@ -21,7 +21,6 @@ use std::time::Duration;
 
 use arc_swap::ArcSwap;
 use flare_im_transport::client::link::{ConnectFailure, ConnectReport, DisconnectReason};
-use flare_im_transport::config_types::TransportProtocol;
 use rand::Rng;
 use tokio::sync::{mpsc, oneshot};
 
@@ -34,21 +33,22 @@ use crate::events::{ConnectionEvent, EventBus, SdkEvent};
 use crate::infrastructure::util::BackgroundTask;
 use crate::infrastructure::util::{spawn_background, spawn_background_task};
 
-use super::connection::{ConnectionRuntime, ProtocolMode, now_ms};
+use super::connection::{ConnectionRuntime, now_ms};
 use super::driver::{
-    DeviceLinkState, LinkDriver, LinkFuture, LinkHeartbeat, LinkTarget, LinkUp, OpenRequest, boxed,
+    DeviceLinkState, LinkDriver, LinkFuture, LinkHeartbeat, LinkTarget, LinkUp, boxed,
 };
 use super::epoch::ConnectionEpoch;
 use super::failover::{
-    Backoff, CONNECTION_BACKOFF, LinkLoss, RejectionKind, RetryContext, between, classify_loss,
-    classify_rejection, duration_ms, plan_retry, unattended_round_allowed,
+    Backoff, LinkLoss, between, classify_loss, duration_ms, unattended_round_allowed,
 };
-use super::heartbeat_learning::{BeatOutcome, HeartbeatTrial, learned_heartbeat};
+use super::heartbeat_learning::{BeatOutcome, HeartbeatTrial};
 use super::reach::{BackgroundMode, DeviceReach, ReachProfile};
 use super::status::{
     ActionRequiredReason, ConnectionStatus, LinkFacts, LinkPhase, SwitchReason, project,
 };
 use super::token::{ConnectToken, LinkTokenSource};
+
+mod connect;
 
 /// 命令通道容量：命令来自宿主 API（重连、网络、前后台），量小；满了说明 actor 卡住，调用方等待即可。
 const COMMAND_CAPACITY: usize = 32;
@@ -61,8 +61,6 @@ const POOR_RTT_MS: u32 = 1_500;
 /// 验活窗口之外再留的余量：窗口内没有判死就认为收到了 PONG。
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const PROBE_GRACE_MS: i64 = 1_000;
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
-const RACE_STAGGER: Duration = Duration::from_millis(300);
 /// 一次推送唤醒最长给多久：系统给的后台时间里最长的是 iOS 后台刷新任务（约 25 秒）。
 const WAKE_BUDGET_CAP: Duration = Duration::from_secs(30);
 /// 等托管交接收尾的总时限。交接本身每一步都有时限（冲刷 2 秒、等应答 1 秒、最后一批确认 0.5 秒），
@@ -77,7 +75,7 @@ pub(crate) enum LinkCommand {
         reply: oneshot::Sender<Result<()>>,
     },
     Stop {
-        reply: oneshot::Sender<()>,
+        reply: oneshot::Sender<bool>,
     },
     /// 横幅「立即重试」：重置退避，立即一轮。
     ReconnectNow,
@@ -159,19 +157,6 @@ impl LinkSignals {
         &self.epoch
     }
 
-    /// 测试用：一个独立的信号通道与代数。
-    #[cfg(test)]
-    pub fn channel(capacity: usize) -> (Self, mpsc::Receiver<LinkSignal>) {
-        let (tx, rx) = mpsc::channel(capacity);
-        (
-            Self {
-                tx,
-                epoch: ConnectionEpoch::new(),
-            },
-            rx,
-        )
-    }
-
     /// 发一个信号。通道满时转到后台任务排队，绝不在传输层的读循环里等：
     /// 关旧连接时传输层会等读循环收尾，而读循环若卡在这里等状态机，状态机又在等关连接，就互相等死。
     pub fn send(&self, signal: LinkSignal) {
@@ -248,6 +233,7 @@ impl LinkHandle {
                 ..LinkFacts::default()
             },
             session: None,
+            stopped_user: None,
             live: None,
             round: None,
             op: None,
@@ -320,10 +306,11 @@ impl LinkHandle {
         })
     }
 
-    pub async fn stop(&self) {
+    /// Stop link work and report whether a started link was stopped.
+    pub async fn stop(&self) -> bool {
         let (reply, rx) = oneshot::channel();
         self.command(LinkCommand::Stop { reply }).await;
-        let _ = rx.await;
+        rx.await.unwrap_or(false)
     }
 
     pub async fn reconnect_now(&self) {
@@ -470,6 +457,8 @@ struct Supervisor {
     phase: LinkPhase,
     facts: LinkFacts,
     session: Option<Session>,
+    // Retain the last loss time for receipt replay when this account explicitly connects again.
+    stopped_user: Option<String>,
     live: Option<LiveLink>,
     round: Option<Round>,
     op: Option<LinkFuture<OpResult>>,
@@ -660,8 +649,8 @@ impl Supervisor {
                 reply,
             } => self.on_start(user_id, tokens, reply).await,
             LinkCommand::Stop { reply } => {
-                self.stop_session().await;
-                let _ = reply.send(());
+                let stopped = self.stop_session().await;
+                let _ = reply.send(stopped);
             }
             LinkCommand::ReconnectNow => {
                 if self.session.is_none() {
@@ -773,11 +762,15 @@ impl Supervisor {
         if self.session.is_some() {
             self.stop_session().await;
         }
+        let online_once = self.stopped_user.take().as_deref() == Some(user_id.as_str());
+        if !online_once {
+            self.link_lost_at = None;
+        }
         self.session = Some(Session {
             user_id,
             tokens,
             start_reply: Some(reply),
-            online_once: false,
+            online_once,
             auth_renewed: false,
         });
         self.facts = LinkFacts {
@@ -788,7 +781,6 @@ impl Supervisor {
         self.failed_rounds = 0;
         self.background_rounds = 0;
         self.wake_until = None;
-        self.link_lost_at = None;
         if !self.network_available {
             // 没网：会话照常开始，等网络回来再连；登录成功，状态是 waitingForNetwork。
             tracing::info!("the device has no network; the session waits for it");
@@ -799,7 +791,10 @@ impl Supervisor {
         self.begin_round();
     }
 
-    async fn stop_session(&mut self) {
+    async fn stop_session(&mut self) -> bool {
+        let Some(session) = self.session.take() else {
+            return false;
+        };
         self.epoch.advance();
         self.op = None;
         self.hand_over = None;
@@ -809,14 +804,22 @@ impl Supervisor {
         self.round = None;
         self.retry_at = None;
         self.degraded_until = None;
+        self.degraded_by_rtt = false;
+        self.resume_after_probe = false;
         self.next_maintenance = None;
-        self.live = None;
-
-        self.answer_start(Err(CoreSdkError::localized(
-            ErrorCode::NotConnected,
-            "the session was disconnected",
-        )));
-        self.session = None;
+        if self.live.take().is_some() {
+            self.link_lost_at = Some(now_ms());
+        }
+        self.stopped_user = session.online_once.then_some(session.user_id);
+        if let Some(reply) = session.start_reply {
+            let _ = reply.send(Err(CoreSdkError::localized(
+                ErrorCode::NotConnected,
+                "the link was disconnected",
+            )));
+        }
+        if !self.bus.lifetime().retired() {
+            self.driver.link_down().await;
+        }
         self.driver.close().await;
         self.driver.stop().await;
 
@@ -825,6 +828,7 @@ impl Supervisor {
             ..LinkFacts::default()
         };
         self.set_phase(LinkPhase::Idle);
+        true
     }
 
     async fn on_network(&mut self, available: bool, changed: bool) {
@@ -1146,433 +1150,6 @@ impl Supervisor {
         true
     }
 
-    // ---------------------------------------------------------------- 一轮建连
-
-    fn begin_round(&mut self) {
-        if self.session.is_none() {
-            return;
-        }
-        if !self.foreground {
-            self.background_rounds = self.background_rounds.saturating_add(1);
-        }
-        self.retry_at = None;
-        self.op = None;
-        // 新的一轮取代上一条连接，连同它没做完的托管交接。
-        self.hand_over = None;
-        self.round = Some(Round {
-            token: None,
-            attempted: false,
-            last_error: None,
-        });
-        self.facts.next_retry_at = None;
-        self.set_phase(LinkPhase::Resolving);
-        self.continue_round();
-    }
-
-    fn continue_round(&mut self) {
-        if self.session.is_none() {
-            return;
-        }
-        let Some(session) = self.session.as_ref() else {
-            return;
-        };
-        if self
-            .round
-            .as_ref()
-            .is_some_and(|round| round.token.is_none())
-        {
-            let tokens = session.tokens.clone();
-            self.op = Some(boxed(async move {
-                OpResult::Token(tokens.token_for_connect().await)
-            }));
-            return;
-        }
-        self.next_attempt();
-    }
-
-    fn next_attempt(&mut self) {
-        let Some(user_id) = self.session.as_ref().map(|session| session.user_id.clone()) else {
-            return;
-        };
-        let Some(round) = self.round.as_mut() else {
-            return;
-        };
-        let Some(token) = round.token.clone() else {
-            return;
-        };
-        let Ok(store) = self.connection.endpoint_store() else {
-            return;
-        };
-        let endpoints = &store.snapshot().endpoints;
-        let mut protocols = Vec::with_capacity(2);
-        let mode = self.connection.protocol_mode();
-        if cfg!(all(feature = "quic", not(target_arch = "wasm32")))
-            && mode != ProtocolMode::WebSocket
-            && let Some(url) = &endpoints.quic_url
-        {
-            protocols.push((TransportProtocol::QUIC, url.clone()));
-        }
-        self.facts.protocol = Some(if protocols.is_empty() { "ws" } else { "quic" }.into());
-        if protocols.is_empty() || mode != ProtocolMode::Quic {
-            protocols.push((
-                TransportProtocol::WebSocket,
-                endpoints.websocket_url.clone(),
-            ));
-        }
-        let heartbeat = LinkHeartbeat::default();
-        let heartbeat = if self.learns_heartbeat() {
-            learned_heartbeat(
-                &self.connection.heartbeat_learning,
-                heartbeat,
-                self.connection.net(),
-                now_ms(),
-            )
-        } else {
-            heartbeat
-        };
-        let target = LinkTarget {
-            protocols,
-            stagger: RACE_STAGGER,
-            connect_timeout: CONNECT_TIMEOUT,
-            probe_timeout: PROBE_TIMEOUT,
-            heartbeat,
-        };
-        self.open_target(user_id, token, target);
-    }
-
-    fn open_target(&mut self, user_id: String, token: String, target: LinkTarget) {
-        if let Some(round) = &mut self.round {
-            round.attempted = true;
-        }
-        self.facts.attempt = self.failed_rounds + 1;
-        let epoch = self.epoch.advance();
-        let driver = self.driver.clone();
-        let request = OpenRequest {
-            epoch,
-            user_id,
-            token,
-            target: target.clone(),
-            foreground: self.foreground,
-            device_state: self.device_state(),
-        };
-        self.op = Some(boxed(async move {
-            let result = Box::new(driver.open(request).await);
-            OpResult::Opened {
-                epoch,
-                target,
-                result,
-            }
-        }));
-        self.set_phase(LinkPhase::Connecting);
-    }
-
-    async fn apply_endpoints(&mut self, endpoints: CoreEndpoints) -> Result<EndpointUpdate> {
-        let store = self.connection.endpoint_store()?;
-        let before = store.snapshot();
-        let transport_changed = before.endpoints.transport_changed(&endpoints);
-        if !transport_changed
-            || self.session.is_none()
-            || self.phase == LinkPhase::Terminated
-            || before.revision == u32::MAX
-        {
-            let result = self.connection.replace_endpoints(endpoints)?;
-            self.publish();
-            return Ok(result);
-        }
-        // Retire the connection before exposing the new group to HTTP/auth.
-        // This also invalidates a handshake that is still in progress.
-        let parked = self.phase == LinkPhase::Parked;
-        self.epoch.advance();
-        self.op = None;
-        self.hand_over = None;
-        self.round = None;
-        self.retry_at = None;
-        self.next_maintenance = None;
-        self.degraded_until = None;
-        self.resume_after_probe = false;
-        if self.live.take().is_some() {
-            self.link_lost_at = Some(now_ms());
-        }
-
-        self.driver.link_down().await;
-        self.driver.close().await;
-        let update = self.connection.replace_endpoints(endpoints)?;
-        self.backoff.reset();
-        self.failed_rounds = 0;
-        self.facts.next_retry_at = None;
-        self.facts.protocol = None;
-        self.facts.rtt_ms = None;
-        self.facts.switch_reason = Some(SwitchReason::Manual);
-        if parked {
-            self.publish();
-        } else if self.network_available && !self.stops_unattended_retry() {
-            self.begin_round();
-        } else if !self.network_available {
-            self.answer_start(Ok(()));
-            self.set_phase(LinkPhase::Suspended);
-        }
-        Ok(update)
-    }
-
-    fn round_exhausted(&mut self) {
-        let round = self.round.take();
-        self.facts.retry_reason = round
-            .as_ref()
-            .filter(|round| round.attempted)
-            .map(|_| "transportUnavailable");
-        let last_error = round.and_then(|round| round.last_error).unwrap_or_else(|| {
-            CoreSdkError::localized(
-                ErrorCode::ConnectionFailed,
-                "the transport is currently unavailable",
-            )
-        });
-        // 链路保留会话、按退避重试：首轮的失败不报给登录（它会自己恢复），只记日志与状态。
-        tracing::info!(error = %last_error, "connect round failed; the link keeps the session and retries");
-        debug_assert!(
-            crate::error::link_keeps_session(&last_error),
-            "a failure the link retries must be in the recoverable set: {last_error}"
-        );
-        self.answer_start(Ok(()));
-        self.failed_rounds += 1;
-        self.schedule_retry(None);
-    }
-
-    /// 按退避安排下一轮（去相关抖动，考虑服务端窗口）。
-    fn schedule_retry(&mut self, server_window_ms: Option<(u64, u64)>) {
-        if self.stops_unattended_retry() {
-            return;
-        }
-        let plan = plan_retry(
-            &mut self.backoff,
-            &CONNECTION_BACKOFF,
-            RetryContext {
-                foreground: self.foreground,
-                failed_rounds: self.failed_rounds,
-                server_window_ms,
-                now_ms: now_ms(),
-            },
-            unit(),
-            unit(),
-        );
-        self.retry_at = Some(plan.at_ms);
-        self.facts.attempt = self.failed_rounds;
-        self.facts.next_retry_at = Some(plan.at_ms);
-        self.set_phase(plan.phase);
-    }
-
-    // ---------------------------------------------------------------- 异步操作完成
-
-    async fn on_op(&mut self, result: OpResult) {
-        match result {
-            OpResult::Token(ConnectToken::Ready(token)) => {
-                if let Some(round) = self.round.as_mut() {
-                    round.token = Some(token);
-                }
-                self.next_attempt();
-            }
-            OpResult::Token(ConnectToken::Unreachable(error)) => {
-                // 签发或换新令牌没走通（多半是网络）：与连不上任何接入点一样，退避后下一轮再取。
-                tracing::warn!(%error, "no connect token yet; retrying with backoff");
-                if let Some(round) = self.round.as_mut() {
-                    round.last_error = Some(error);
-                }
-                self.round_exhausted();
-            }
-            OpResult::Token(ConnectToken::Unavailable) => {
-                self.terminate(ActionRequiredReason::Expired).await
-            }
-            OpResult::Renewed(Some(token)) => {
-                tracing::info!("connect token renewed after the gateway rejected it; reconnecting");
-                if let Some(round) = self.round.as_mut() {
-                    round.token = Some(token);
-                }
-                self.next_attempt();
-            }
-            OpResult::Renewed(None) => self.terminate(ActionRequiredReason::Expired).await,
-            OpResult::Opened {
-                epoch,
-                target,
-                result,
-            } => {
-                if !self.epoch.is_current(epoch) {
-                    return;
-                }
-                match *result {
-                    Ok(report) => self.on_connected(epoch, target, report).await,
-                    Err(failure) => self.on_attempt_failed(failure).await,
-                }
-            }
-            OpResult::Synced { epoch } => {
-                if self.live.as_ref().is_some_and(|live| live.epoch == epoch) {
-                    self.on_ready();
-                }
-            }
-        }
-    }
-
-    async fn on_connected(&mut self, epoch: u64, target: LinkTarget, report: ConnectReport) {
-        if let Some(server_time_ms) = report.ack.server_time_ms {
-            self.driver.observe_server_time(server_time_ms);
-        }
-        let protocol = if report.protocol == TransportProtocol::QUIC {
-            "quic"
-        } else {
-            "ws"
-        };
-        tracing::info!(
-            protocol,
-            handshake_ms = duration_ms(report.handshake),
-            gateway = ?report.ack.gateway_id,
-            "link established"
-        );
-        self.live = Some(LiveLink {
-            epoch,
-            syncing: true,
-        });
-        // 后台心跳学习从这条连接建连时的节奏开始计。
-        self.heartbeat.begin(
-            epoch,
-            self.connection.net(),
-            target.heartbeat,
-            target.probe_timeout,
-            LinkHeartbeat::default().background_interval.as_secs() as u32,
-            now_ms(),
-        );
-        self.round = None;
-        self.retry_at = None;
-        self.facts.protocol = Some(protocol.to_owned());
-        self.facts.rtt_ms = Some(duration_ms(report.handshake));
-        self.last_rtt = None;
-        self.facts.next_retry_at = None;
-        self.background_rounds = 0;
-        self.set_phase(LinkPhase::Syncing);
-        self.answer_start(Ok(()));
-        // CONNECT 里只带状态本身，而且是发起建连那一刻的：连上后按此刻的状态完整报一次（含角标）。
-        self.driver.report_device_state(self.device_state());
-        let up = match self.session.as_ref() {
-            Some(session) if session.online_once => LinkUp::Reconnected {
-                lost_at_ms: self.link_lost_at.take(),
-            },
-            _ => LinkUp::First,
-        };
-        if self.network_available {
-            self.driver.resume_outbox().await;
-        } else {
-            // 设备报告没有网络却连上了（挂起时点了重试）：等网络回来、验活通过后再恢复发件箱。
-            self.resume_after_probe = true;
-        }
-        let driver = self.driver.clone();
-        self.op = Some(boxed(async move {
-            let ready = driver.link_up(up).await;
-            ready.await;
-            OpResult::Synced { epoch }
-        }));
-    }
-
-    fn on_ready(&mut self) {
-        let Some(live) = self.live.as_mut() else {
-            return;
-        };
-        live.syncing = false;
-        if let Some(session) = self.session.as_mut() {
-            session.online_once = true;
-            session.auth_renewed = false;
-        }
-        self.backoff.reset();
-        self.failed_rounds = 0;
-        self.facts.was_online = true;
-        self.facts.attempt = 0;
-        self.facts.switch_reason = None;
-        self.next_maintenance = Some(now_ms() + MAINTENANCE_INTERVAL_MS);
-        self.set_phase(if !self.network_available {
-            // 补同步在「网络不可用」之后才收尾：仍在等网络，发件箱保持暂停，恢复时先验活。
-            LinkPhase::Suspended
-        } else if self.degraded_until.is_some() {
-            LinkPhase::Degraded
-        } else {
-            LinkPhase::Ready
-        });
-        // 唤醒（后台刷新、推送）等的就是这一刻：连上并补完了同步。
-        self.answer_wake(true);
-    }
-
-    async fn on_attempt_failed(&mut self, failure: ConnectFailure) {
-        let error = connect_error(&failure);
-        tracing::warn!(%error, "connect attempt failed");
-        if let Some(round) = self.round.as_mut() {
-            round.last_error = Some(error);
-        }
-        if let Some(rejection) = failure.rejection() {
-            match classify_rejection(rejection) {
-                RejectionKind::Overloaded { retry_after_ms } => {
-                    self.round = None;
-                    self.answer_start(Ok(()));
-                    if !self.stops_unattended_retry() {
-                        let at = now_ms()
-                            + retry_after_ms.unwrap_or(super::failover::DEFAULT_OVERLOAD_WAIT_MS)
-                                as i64;
-                        self.retry_at = Some(at);
-                        self.facts.next_retry_at = Some(at);
-                        self.facts.attempt = self.failed_rounds + 1;
-                        self.facts.retry_reason = Some("overloaded");
-                        self.set_phase(LinkPhase::Backoff);
-                    }
-                    return;
-                }
-                RejectionKind::Auth => {
-                    let rejected = self.round.as_ref().and_then(|round| round.token.clone());
-                    let renewal = match (self.session.as_mut(), rejected) {
-                        (Some(session), Some(rejected)) if !session.auth_renewed => {
-                            session.auth_renewed = true;
-                            Some((session.tokens.clone(), rejected))
-                        }
-                        _ => None,
-                    };
-                    match renewal {
-                        Some((tokens, rejected)) => {
-                            self.set_phase(LinkPhase::Authenticating);
-                            self.op = Some(boxed(async move {
-                                OpResult::Renewed(tokens.renew_after_rejection(&rejected).await)
-                            }));
-                        }
-                        None => self.terminate(ActionRequiredReason::Expired).await,
-                    }
-                    return;
-                }
-                RejectionKind::Terminal(reason) => {
-                    self.terminate(reason).await;
-                    return;
-                }
-                RejectionKind::Retry => {}
-            }
-        }
-        self.round_exhausted();
-    }
-
-    async fn terminate(&mut self, reason: ActionRequiredReason) {
-        tracing::warn!(
-            reason = reason.as_str(),
-            "link terminated; only a user action can recover"
-        );
-        self.epoch.advance();
-        self.op = None;
-        self.hand_over = None;
-        self.wake_until = None;
-        self.answer_wake(false);
-        self.heartbeat.clear();
-        self.round = None;
-        self.retry_at = None;
-        self.degraded_until = None;
-        self.next_maintenance = None;
-        self.live = None;
-
-        self.driver.close().await;
-        self.driver.link_down().await;
-        self.answer_start(Err(action_error(reason)));
-        self.facts.action_reason = Some(reason);
-        self.set_phase(LinkPhase::Terminated);
-    }
-
     // ---------------------------------------------------------------- 连接信号
 
     async fn on_signal(&mut self, signal: LinkSignal) {
@@ -1771,38 +1348,6 @@ impl Supervisor {
     }
 }
 
-/// 建连失败转成给宿主的错误：服务端明确拒绝的类别原样保留，其余是连不上。
-fn connect_error(failure: &ConnectFailure) -> CoreSdkError {
-    let error = CoreSdkError::from(flare_im_transport::error::TransportError::from(
-        failure.clone(),
-    ));
-    let code = match error.code() {
-        Some(
-            code @ (ErrorCode::AuthenticationFailed
-            | ErrorCode::AuthenticationExpired
-            | ErrorCode::AuthenticationInvalid
-            | ErrorCode::TokenInvalid
-            | ErrorCode::TokenExpired
-            | ErrorCode::PermissionDenied
-            | ErrorCode::ServiceUnavailable
-            | ErrorCode::Overloaded
-            | ErrorCode::UpgradeRequired
-            | ErrorCode::ProtocolVersionMismatch
-            | ErrorCode::ConnectionTimeout),
-        ) => code,
-        _ => ErrorCode::ConnectionFailed,
-    };
-    let error = CoreSdkError::localized(code, error.to_string());
-    // 过载拒绝带着网关给的等待时间：宿主（OverloadedException 等）据此安排重试提示。
-    match failure
-        .rejection()
-        .filter(|rejection| rejection.is_overloaded())
-        .and_then(|rejection| rejection.retry_after_ms)
-    {
-        Some(retry_after_ms) => crate::error::retrying_after(error, retry_after_ms),
-        None => error,
-    }
-}
-
 #[cfg(test)]
+#[path = "../../../tests/unit/runtime/link/supervisor/tests.rs"]
 mod tests;

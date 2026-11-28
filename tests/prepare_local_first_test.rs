@@ -106,3 +106,130 @@ async fn prepare_rejects_an_incomplete_account_backend_before_exposing_apis() {
     client.uninit().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn prepare_is_invisible_during_outbox_recovery_and_after_a_recovery_failure() {
+    use flare_im_core_engine::storage::{PendingSendReader, PendingSendVo};
+    use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+    use tokio::sync::Notify;
+
+    #[derive(Default)]
+    struct FailingOutbox {
+        seeded: AtomicBool,
+        started: Notify,
+        release: Notify,
+    }
+
+    #[async_trait::async_trait]
+    impl PendingSendReader for FailingOutbox {
+        async fn get(&self, _id: &str) -> Result<Option<PendingSendVo>> {
+            Ok(None)
+        }
+
+        async fn list(&self) -> Result<Vec<PendingSendVo>> {
+            // The queue reads once to seed its enqueue clock, then again to recover.
+            if !self.seeded.swap(true, Ordering::AcqRel) {
+                return Ok(Vec::new());
+            }
+            self.started.notify_one();
+            self.release.notified().await;
+            Err(CoreSdkError::localized(
+                ErrorCode::DatabaseError,
+                "outbox read failed",
+            ))
+        }
+    }
+
+    let root = std::env::temp_dir().join(format!("prepare-failure-{}", uuid::Uuid::new_v4()));
+    let client = IMClient::new();
+    client
+        .init(
+            None,
+            Some(flare_im_core_engine::prelude::SdkConfigOverlay {
+                data_url: Some(root.display().to_string()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+    let outbox = Arc::new(FailingOutbox::default());
+    let mut stores = in_memory_im_provider();
+    stores.pending_send_reader = Some(outbox.clone());
+    let check_candidate = async {
+        outbox.started.notified().await;
+        assert!(!client.session_active_sync());
+        assert!(client.connected_apis().await.is_err());
+        assert!(client.bus().await.is_err());
+        outbox.release.notify_one();
+    };
+    let (failure, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            client.prepare("alice", LoginDbKind::provided(stores)),
+            check_candidate
+        )
+    })
+    .await
+    .expect("candidate recovery is exercised");
+    assert_eq!(failure.unwrap_err().code(), Some(ErrorCode::DatabaseError));
+    assert!(client.current_user_id().await.is_none());
+    assert!(!client.session_active_sync());
+    assert!(client.connected_apis().await.is_err());
+
+    client
+        .prepare("alice", LoginDbKind::provided(in_memory_im_provider()))
+        .await
+        .unwrap();
+    assert!(client.session_active_sync());
+    client.logout().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[tokio::test]
+async fn deferred_lifecycle_calls_are_rejected_after_same_account_is_prepared_again() {
+    use flare_im_core_engine::ErrorCode;
+
+    let client = IMClient::new();
+    let root = std::env::temp_dir().join(format!("deferred-lifecycle-{}", uuid::Uuid::new_v4()));
+    client
+        .init(
+            None,
+            Some(flare_im_core_engine::client::SdkConfigOverlay {
+                data_url: Some(root.display().to_string()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+    let old_events = client
+        .prepare_with_event_receiver("alice", LoginDbKind::provided(in_memory_im_provider()))
+        .await
+        .unwrap();
+    let connect = client.connect("alice", Some("previous-session"));
+    let disconnect = client.disconnect();
+    let reconnect = client.reconnect_now();
+    let logout = client.logout();
+    let uninit = client.uninit();
+
+    client
+        .prepare("alice", LoginDbKind::provided(in_memory_im_provider()))
+        .await
+        .unwrap();
+    let generation = client.session_generation_snapshot();
+    for stale in [
+        connect.await.map(|_| ()),
+        disconnect.await,
+        reconnect.await,
+        logout.await,
+        uninit.await,
+    ] {
+        assert_eq!(stale.unwrap_err().code(), Some(ErrorCode::NotConnected));
+    }
+    assert_eq!(client.session_generation_snapshot(), generation);
+    assert!(client.session_active_sync());
+    assert_eq!(client.current_user_id().await.as_deref(), Some("alice"));
+    assert!(old_events.is_retired());
+    client.logout().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}

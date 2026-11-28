@@ -286,7 +286,6 @@ pub(crate) fn offered(
 }
 
 impl BundleBridge {
-
     pub(crate) async fn open(&self, host: &dyn BundleHost, request: Value) -> Result<Value> {
         if !self.plugin_host.bundles.can_open() {
             return Err(bundle_error("unsupported"));
@@ -499,7 +498,8 @@ impl BundleBridge {
             )));
         };
         let outcome = self
-            .run_bridge_request(host, 
+            .run_bridge_request(
+                host,
                 &context,
                 &call.session_id,
                 &hello,
@@ -559,20 +559,12 @@ impl BundleBridge {
         let fixed = |code: BridgeErrorCode| now(Outcome::Done(Err(BridgeError::new(code))));
         match request {
             BridgeRequest::PluginQuery(params) => Box::pin(async move {
-                Outcome::Done(
-                    host.query(context, &params.operation, params.input)
-                        .await,
-                )
+                Outcome::Done(host.query(context, &params.operation, params.input).await)
             }),
             BridgeRequest::PluginCommand(params) => Box::pin(async move {
                 Outcome::Done(
-                    host.command(
-                        context,
-                        &params.operation,
-                        params.input,
-                        params.command_id,
-                    )
-                    .await,
+                    host.command(context, &params.operation, params.input, params.command_id)
+                        .await,
                 )
             }),
             BridgeRequest::UiNavigate(params) => match params.page.clone() {
@@ -613,7 +605,8 @@ impl BundleBridge {
                 }
                 Box::pin(async move {
                     Outcome::Done(
-                        self.bundle_capability(host, 
+                        self.bundle_capability(
+                            host,
                             context,
                             session_id,
                             hello,
@@ -640,13 +633,9 @@ impl BundleBridge {
                     plugin_id: context.plugin_id.clone(),
                 };
                 Outcome::Done(
-                    bundle::storage::run_storage(
-                        self.storage.as_ref(),
-                        &scope,
-                        &request,
-                    )
-                    .await
-                    .map_err(BridgeError::new),
+                    bundle::storage::run_storage(self.storage.as_ref(), &scope, &request)
+                        .await
+                        .map_err(BridgeError::new),
                 )
             }),
             // Answered by the broker itself.
@@ -796,7 +785,12 @@ impl BundleBridge {
         .map_err(|_| BridgeError::new(BridgeErrorCode::Internal))
     }
 
-    async fn offers_page(&self, host: &dyn BundleHost, context: &SessionContext, page: &str) -> bool {
+    async fn offers_page(
+        &self,
+        host: &dyn BundleHost,
+        context: &SessionContext,
+        page: &str,
+    ) -> bool {
         let Ok(catalog) = host.catalog().await else {
             return false;
         };
@@ -972,10 +966,7 @@ impl BundleBridge {
         }
         self.unwatch_entity_state();
         if let Some(user) = user.filter(|u| !u.is_empty())
-            && let Err(error) = self
-                .storage
-                .clear_user(&self.tenant_id, user)
-                .await
+            && let Err(error) = self.storage.clear_user(&self.tenant_id, user).await
         {
             tracing::warn!(target: "flare_sdk.plugin", %error, "bundle storage not cleared");
         }
@@ -1032,7 +1023,8 @@ impl BundleBridge {
                     let (conversation_id, message_id) =
                         (conversation_id.clone(), message_id.clone());
                     crate::infrastructure::util::background::spawn_background(async move {
-                        bridge.forward_entity_state(&conversation_id, &message_id)
+                        bridge
+                            .forward_entity_state(&conversation_id, &message_id)
                             .await;
                     });
                 }
@@ -1080,7 +1072,6 @@ impl BundleBridge {
 pub(crate) const MAX_BUNDLE_MEDIA_BYTES: usize =
     flare_im_plugin_protocol::bundle::MAX_WEB_BUNDLE_FILE_BYTES as usize;
 
-
 /// What `media.read` read.
 pub(crate) enum MediaBytes {
     /// The bytes and the type the local cache recorded, if any.
@@ -1088,7 +1079,6 @@ pub(crate) enum MediaBytes {
     /// Over [`MAX_BUNDLE_MEDIA_BYTES`]; not read.
     TooLarge,
 }
-
 
 /// The type of an image by its first bytes: PNG, JPEG, GIF, WebP.
 fn sniff_content_type(bytes: &[u8]) -> Option<&'static str> {
@@ -1150,4 +1140,5 @@ fn revoke_name(reason: RevokeReason) -> &'static str {
 }
 
 #[cfg(test)]
+#[path = "../../../tests/unit/runtime/bundle_bridge/media_tests.rs"]
 mod media_tests;

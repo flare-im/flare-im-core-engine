@@ -42,9 +42,14 @@ fn parse_request(request_json: &str) -> Result<Value, JsValue> {
 
 fn spawn_event_bridge(rx: SharedEventReceiver, bridge: SessionTaskSlot, runtime_id: u64) {
     let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
-    bridge.replace(move || {
-        let _ = cancel_tx.send(());
-    });
+    if !bridge.replace_if(
+        || !rx.is_retired(),
+        move || {
+            let _ = cancel_tx.send(());
+        },
+    ) {
+        return;
+    }
     tokio_runtime::spawn_detached(forward_event_rx_to_js(runtime_id, rx, cancel_rx));
 }
 
@@ -149,10 +154,23 @@ impl FlareImWasmRuntime {
         let request_json = request_json.to_string();
         let state = self.state.clone();
         let mut invocation = state.invocations.begin(&operation);
+        let generation = state.client().session_generation_snapshot();
+        let scoped = flare_im_core_engine_bindings_runtime::is_session_scoped_operation(&operation)
+            || matches!(
+                operation.as_str(),
+                "sdk.connect" | "sdk.logout" | "sdk.uninit"
+            );
         future_to_promise(async move {
             tokio_runtime::run_sdk(async move {
                 if state.disposed.load(Ordering::Acquire) {
                     return Err(js_error("wasm.disposed", &operation, "runtime disposed"));
+                }
+                if scoped && state.client().session_generation_snapshot() != generation {
+                    let error = flare_im_core_engine::CoreSdkError::localized(
+                        flare_im_core_engine::ErrorCode::NotConnected,
+                        "Session changed before operation started",
+                    );
+                    return Err(map_sdk_err(&operation, error));
                 }
                 tokio::select! {
                     biased;
@@ -160,7 +178,8 @@ impl FlareImWasmRuntime {
                         "wasm.operation_cancelled", &operation,
                         "Local operation cancelled; remote writes may already have committed",
                     )),
-                    result = invoke_impl(state, &operation, &request_json) => result,
+                    // Keep the dispatch future off the browser's Wasm stack when scheduling it.
+                    result = Box::pin(invoke_impl(state, &operation, &request_json)) => result,
                 }
             })
             .await
@@ -231,30 +250,20 @@ async fn invoke_impl(
                 Some(token.as_str())
             };
             let client = state.client();
-            let session_state = state.clone();
-            let event_bridge = session_state.event_bridge();
-            event_bridge.clear();
-            let event_bridge_for_login = event_bridge.clone();
+            let event_bridge = state.event_bridge();
             let runtime_id = state.runtime_id;
-            let login_result = client
+            client
                 .login(
                     &user_id,
                     token,
                     LoginDbKind::Open(Arc::new(IndexedDbAccountStore)),
                     move |bus, _| {
                         let rx = bus.subscribe_shared_raw();
-                        spawn_event_bridge(rx, event_bridge_for_login.clone(), runtime_id);
+                        spawn_event_bridge(rx, event_bridge, runtime_id);
                     },
                 )
-                .await;
-            let apis = match login_result {
-                Ok(apis) => apis,
-                Err(err) => {
-                    event_bridge.clear();
-                    return Err(map_sdk_err(operation, err));
-                }
-            };
-            session_state.install_session(apis).await;
+                .await
+                .map_err(|err| map_sdk_err(operation, err))?;
             Ok(Value::Null)
         }
         "sdk.prepare" => {
@@ -268,14 +277,13 @@ async fn invoke_impl(
                 .to_string();
             let client = state.client();
             let event_bridge = state.event_bridge();
-            event_bridge.clear();
-            client
-                .prepare(&user_id, LoginDbKind::Open(Arc::new(IndexedDbAccountStore)))
+            let rx = client
+                .prepare_with_event_receiver(
+                    &user_id,
+                    LoginDbKind::Open(Arc::new(IndexedDbAccountStore)),
+                )
                 .await
                 .map_err(|e| map_sdk_err(operation, e))?;
-            // 预热后立即订阅事件总线 → 转发 JS（等价 login 闭包在 connect 前所做）。
-            let bus = client.bus().await.map_err(|e| map_sdk_err(operation, e))?;
-            let rx = bus.subscribe_shared_raw();
             spawn_event_bridge(rx, event_bridge, state.runtime_id);
             Ok(Value::Null)
         }
@@ -299,12 +307,10 @@ async fn invoke_impl(
                 Some(token.as_str())
             };
             let client = state.client();
-            let session_state = state.clone();
-            let apis = client
+            client
                 .connect(&user_id, token)
                 .await
                 .map_err(|e| map_sdk_err(operation, e))?;
-            session_state.install_session(apis).await;
             Ok(Value::Null)
         }
         "sdk.logout" => {
@@ -315,8 +321,6 @@ async fn invoke_impl(
             Ok(Value::Null)
         }
         "sdk.uninit" => {
-            state.clear_event_bridge();
-            state.clear_session().await;
             state
                 .client()
                 .uninit()
@@ -327,7 +331,6 @@ async fn invoke_impl(
         "sdk.dispose" | "sdk.hard_reset" => {
             clear_event_callback(state.runtime_id);
             state.clear_event_bridge();
-            state.clear_session().await;
             let _ = state.client().logout().await;
             Ok(Value::Null)
         }

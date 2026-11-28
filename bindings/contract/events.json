@@ -8,6 +8,7 @@
     "Tauri emits im://* names with camelCase SDK JSON payloads; the public connection status is connection://status.",
     "Connection state has exactly one event (connection.status): kicked / token expiry are its actionRequired phase, not separate events.",
     "Notification events are separate from chat message events.",
+    "Persistent inbound message rows in message.received or message.received_batch are published after local message and conversation projection writes succeed. Transient notification content is explicitly marked by its content flags.",
     "Extension payload bytes are opaque and interpreted by the owning extension."
   ],
   "cAbi": {

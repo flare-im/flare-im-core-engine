@@ -16,9 +16,26 @@ pub struct SessionTaskSlot {
 
 impl SessionTaskSlot {
     pub fn replace(&self, cancel: impl FnOnce() + Send + 'static) {
-        self.clear();
-        let mut guard = self.cancel.lock().expect("session task slot poisoned");
-        *guard = Some(Box::new(cancel));
+        self.replace_if(|| true, cancel);
+    }
+
+    /// Adopt a task only if its account is still the active one when it owns the slot.
+    pub fn replace_if(
+        &self,
+        is_current: impl FnOnce() -> bool,
+        cancel: impl FnOnce() + Send + 'static,
+    ) -> bool {
+        let previous = {
+            let mut guard = self.cancel.lock().expect("session task slot poisoned");
+            if !is_current() {
+                return false;
+            }
+            guard.replace(Box::new(cancel))
+        };
+        if let Some(previous) = previous {
+            previous();
+        }
+        true
     }
 
     pub fn clear(&self) {
@@ -59,5 +76,20 @@ mod tests {
 
         slot.clear();
         assert_eq!(cancelled.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn retired_registration_cannot_replace_the_active_task() {
+        let slot = SessionTaskSlot::default();
+        let cancelled = Arc::new(AtomicUsize::new(0));
+        let active = cancelled.clone();
+        slot.replace(move || {
+            active.fetch_add(1, Ordering::SeqCst);
+        });
+
+        assert!(!slot.replace_if(|| false, || panic!("retired task was installed")));
+        assert_eq!(cancelled.load(Ordering::SeqCst), 0);
+        slot.clear();
+        assert_eq!(cancelled.load(Ordering::SeqCst), 1);
     }
 }

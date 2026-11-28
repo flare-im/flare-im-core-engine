@@ -4,6 +4,7 @@
 //! actors to application use cases. Runtime may depend on application services;
 //! the application layer never depends on runtime.
 
+pub(crate) mod assembler;
 pub(crate) mod bundle_bridge;
 mod dispatcher;
 mod engine;

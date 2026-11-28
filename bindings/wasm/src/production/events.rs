@@ -60,6 +60,9 @@ pub async fn forward_event_rx_to_js(
                         break;
                     },
                 };
+                if rx.is_retired() {
+                    break;
+                }
                 emit_sdk_event_to_js(runtime_id, ev.event());
             }
         }

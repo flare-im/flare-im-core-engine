@@ -1,0 +1,195 @@
+use super::*;
+use crate::application::commands::notification::{
+    NotificationHandlerRegistry, NotificationInboundPipeline,
+};
+use crate::application::commands::{EventDeduper, MessageDeduper};
+use crate::events::EventBus;
+use crate::extension::metrics::MetricsRecorder;
+use crate::infrastructure::protocol::ProtobufCodec;
+use crate::runtime::link::ReachProfile;
+use flare_im_transport::protocol::{Reliability, builder, frame_with_system_command};
+use flare_proto::common::DeviceAppState;
+use tokio::sync::RwLock;
+
+fn handler(
+    bus: &EventBus,
+) -> (
+    SocketHandler,
+    tokio::sync::mpsc::Receiver<LinkSignal>,
+    crate::runtime::link::ConnectionEpoch,
+) {
+    let dispatcher = Dispatcher::new(
+        bus.clone(),
+        None,
+        None,
+        None,
+        None,
+        Arc::new(RwLock::new("u1".to_string())),
+        EventDeduper::new(Some(64)),
+        NotificationInboundPipeline::new(
+            Arc::new(NotificationHandlerRegistry::new()),
+            MessageDeduper::new(Some(64)),
+            bus.clone(),
+        ),
+        MetricsRecorder::disabled(),
+    );
+    let (signals, rx) = LinkSignals::channel(8);
+    let epoch = signals.epoch().clone();
+    let current = epoch.advance();
+    (
+        SocketHandler::new(
+            Arc::new(dispatcher),
+            Arc::new(ProtobufCodec),
+            current,
+            signals,
+            Arc::new(DeviceReach::new(ReachProfile::for_platform("ios"))),
+        ),
+        rx,
+        epoch,
+    )
+}
+
+fn device_state_ack(state: DeviceAppState) -> Frame {
+    let ack = DeviceStateAck {
+        state: state as i32,
+        server_time: 1_700_000_000_000,
+    };
+    frame_with_system_command(
+        builder::device_state_ack(ack.encode_to_vec()),
+        Reliability::AtLeastOnce,
+    )
+}
+
+/// 托管的应答经这条连接的监听器记进可达状态：之后到的帧不再确认。别的状态的应答不算。
+#[tokio::test]
+async fn the_parking_ack_hands_the_link_over() {
+    let bus = EventBus::new();
+    let (handler, _rx, _epoch) = handler(&bus);
+    handler.reach.begin_parking();
+
+    handler
+        .on_message(&device_state_ack(DeviceAppState::Standby))
+        .await
+        .unwrap();
+    assert!(handler.reach.parking_pending());
+    assert!(handler.reach.confirms_deliveries());
+
+    handler
+        .on_message(&device_state_ack(DeviceAppState::Parking))
+        .await
+        .unwrap();
+    assert!(!handler.reach.parking_pending());
+    assert!(!handler.reach.confirms_deliveries(), "应答之后到的帧不确认");
+}
+
+/// 被取代的连接迟到的托管应答不算数。
+#[tokio::test]
+async fn a_parking_ack_from_a_superseded_connection_is_ignored() {
+    let bus = EventBus::new();
+    let (handler, _rx, epoch) = handler(&bus);
+    handler.reach.begin_parking();
+    epoch.advance();
+
+    handler
+        .on_message(&device_state_ack(DeviceAppState::Parking))
+        .await
+        .unwrap();
+    assert!(handler.reach.parking_pending());
+}
+
+/// 连接结束原样（类型化原因 + 连接代数）交给链路状态机，不再在这里按文本猜踢线、令牌过期。
+#[tokio::test]
+async fn the_end_of_the_current_connection_reaches_the_supervisor_typed() {
+    let bus = EventBus::new();
+    let (handler, mut rx, _epoch) = handler(&bus);
+    let kicked = DisconnectReason::Kicked {
+        reason: "DEVICE_CONFLICT".into(),
+        ends_session: true,
+    };
+    handler.on_disconnect(&kicked).await.unwrap();
+    match rx.try_recv().expect("the supervisor hears about it") {
+        LinkSignal::Lost { epoch, reason } => {
+            assert_eq!(epoch, handler.epoch);
+            assert_eq!(reason, kicked);
+        }
+        other => panic!("unexpected signal {other:?}"),
+    }
+}
+
+/// 换了连接之后，旧连接迟到的断开与帧一律丢弃。
+#[tokio::test]
+async fn a_superseded_connection_is_ignored() {
+    let bus = EventBus::new();
+    let (handler, mut rx, epoch) = handler(&bus);
+    epoch.advance();
+    handler
+        .on_disconnect(&DisconnectReason::HeartbeatTimeout)
+        .await
+        .unwrap();
+    assert!(rx.try_recv().is_err(), "旧连接的断开不能让新连接被当成断了");
+
+    let mut stamped = flare_im_transport::protocol::frame_with_payload_command(
+        flare_im_transport::protocol::PayloadCommand {
+            r#type: PayloadType::Data as i32,
+            ..Default::default()
+        },
+        Reliability::AtLeastOnce,
+    );
+    stamped.timestamp = crate::domain::util::now_millis() - 300_000;
+    handler.on_message(&stamped).await.unwrap();
+    assert_eq!(
+        handler.dispatcher.server_clock().offset_ms(),
+        0,
+        "旧连接的帧连服务端时钟样本都不算"
+    );
+}
+
+/// 后台里的 PONG 告诉链路状态机一次后台心跳得到了应答；前台的不报（心跳学习只学后台）。
+#[tokio::test]
+async fn background_pongs_reach_the_supervisor_as_beats() {
+    let bus = EventBus::new();
+    let (handler, mut rx, _epoch) = handler(&bus);
+    let pong = frame_with_system_command(builder::pong(), Reliability::BestEffort);
+    handler.on_message(&pong).await.unwrap();
+    assert!(rx.try_recv().is_err(), "前台的心跳不报");
+    handler.reach.set_foreground(false);
+    handler.on_message(&pong).await.unwrap();
+    match rx.try_recv().expect("a beat") {
+        LinkSignal::Beat { epoch } => assert_eq!(epoch, handler.epoch),
+        other => panic!("unexpected signal {other:?}"),
+    }
+}
+
+/// 服务端打包的载荷帧带着服务端时间戳，是服务端时钟的样本；系统帧不算（本机传输会用本机时钟
+/// 合成 PONG），没填时间戳的帧也不算。
+#[tokio::test]
+async fn payload_frames_sample_the_server_clock() {
+    let bus = EventBus::new();
+    let (handler, _rx, _epoch) = handler(&bus);
+    let device_now = crate::domain::util::now_millis();
+    let mut pong = frame_with_system_command(builder::pong(), Reliability::BestEffort);
+    pong.timestamp = device_now + 3_600_000;
+    handler.on_message(&pong).await.unwrap();
+    assert_eq!(handler.dispatcher.server_clock().offset_ms(), 0);
+
+    let mut unstamped = flare_im_transport::protocol::frame_with_payload_command(
+        flare_im_transport::protocol::PayloadCommand {
+            r#type: PayloadType::Data as i32,
+            ..Default::default()
+        },
+        Reliability::AtLeastOnce,
+    );
+    unstamped.timestamp = 0;
+    handler.on_message(&unstamped).await.unwrap();
+    assert_eq!(handler.dispatcher.server_clock().offset_ms(), 0);
+
+    // The server clock is five minutes behind the device.
+    let mut stamped = unstamped.clone();
+    stamped.timestamp = device_now - 300_000;
+    handler.on_message(&stamped).await.unwrap();
+    let offset = handler.dispatcher.server_clock().offset_ms();
+    assert!(
+        (-301_000..=-299_000).contains(&offset),
+        "offset {offset} ms from a frame five minutes behind"
+    );
+}

@@ -86,7 +86,11 @@ pub fn open_request(place: &BundlePlace) -> Value {
         request["arguments"] = Value::Object(arguments);
     }
     if let Some(id) = non_blank(&place.conversation_id) {
-        let kind = if place.conversation_type.as_deref() == Some("group") { "group" } else { "single" };
+        let kind = if place.conversation_type.as_deref() == Some("group") {
+            "group"
+        } else {
+            "single"
+        };
         request["conversation"] = json!({ "id": id, "type": kind });
     }
     request
@@ -128,7 +132,10 @@ impl BundleChoices {
     }
 
     pub fn forget(&self) {
-        self.declarative.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        self.declarative
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
         self.prefetch_round.fetch_add(1, Ordering::Relaxed);
     }
 
@@ -143,31 +150,5 @@ impl BundleChoices {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_detail_carries_its_card_and_a_form_its_conversation() {
-        let place: BundlePlace = serde_json::from_value(json!({
-            "presentation": "detail", "pluginId": "p", "contributionId": "c", "locale": "en",
-            "conversationId": "g1", "conversationType": "group", "messageId": "m1",
-            "payload": {"amount": 1, "messageId": "forged"}
-        }))
-        .unwrap();
-        let request = open_request(&place);
-        assert_eq!(request["arguments"], json!({"amount": 1, "messageId": "m1"}));
-        assert_eq!(request["conversation"], json!({"id": "g1", "type": "group"}));
-        let form = BundlePlace { presentation: BridgePresentation::ComposerForm, payload: None, ..place };
-        assert_eq!(open_request(&form)["arguments"], json!({"conversationId": "g1"}));
-    }
-
-    #[test]
-    fn only_plain_refusals_are_remembered() {
-        let choices = BundleChoices::default();
-        assert!(!choices.fell_back("p", "c", "crashed"));
-        assert!(choices.fell_back("p", "c", "not_offered"));
-        assert!(choices.is_declarative("p", "c"));
-        choices.forget();
-        assert!(!choices.is_declarative("p", "c"));
-    }
-}
+#[path = "../../../../tests/unit/extension/capability/bundle/choices/tests.rs"]
+mod tests;

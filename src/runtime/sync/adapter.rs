@@ -1296,9 +1296,9 @@ mod runs;
 use runs::is_cold_start_tail_snapshot;
 
 #[cfg(test)]
-#[path = "adapter_tests.rs"]
+#[path = "../../../tests/unit/runtime/sync/adapter_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "adapter_coverage_tests.rs"]
+#[path = "../../../tests/unit/runtime/sync/adapter_coverage_tests.rs"]
 mod coverage_tests;

@@ -7,6 +7,30 @@ ready. Logout, account replacement and authentication termination invalidate old
 facades. Each facade snapshot carries the generation at which it was captured;
 bindings must never label an old snapshot with the current generation.
 
+Account-scoped operations are fenced before execution and at result delivery.
+A queued connect, disconnect, reconnect, logout or uninit for a retired
+generation fails with `NotConnected`, including after a same-account prepare.
+An event bridge for a retired account cannot replace a newer bridge.
+
+## Explicit lifecycle
+
+- `connection.disconnect` takes no input and succeeds after the link is idle.
+  Repeated calls succeed, including with no active account. The operation stops
+  link recovery until an explicit `sdk.connect`. Account credentials, local
+  query and send APIs, queued sends and subscriptions remain available.
+- `sdk.connect` takes the prepared account's `userId` and an optional
+  `token`. Omit the token to reuse the active credential or managed auth.
+  Connecting without a prepared account or with a different account returns
+  `NotConnected`. A successful call can leave the link waiting for the network
+  or retrying. Observe `connection://status` for readiness. The outbox resumes
+  after link authentication and retries unconfirmed messages by the same ID.
+- `sdk.logout` takes no input. It ends the account session, clears its local
+  credentials and retires its handles and subscriptions. Once it returns,
+  prepare a session again before calling `sdk.connect`.
+- `sdk.is_connected` and `sdk.session_active` are local snapshots of link and
+  account state. After an explicit disconnect, an active account reports
+  `false` for the link and `true` for the session.
+
 ## Web/WASM
 
 The TypeScript adapter serializes invocations and reports the existing operation

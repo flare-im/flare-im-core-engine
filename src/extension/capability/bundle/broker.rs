@@ -382,5 +382,5 @@ impl BundleSessions {
 }
 
 #[cfg(test)]
-#[path = "broker_tests.rs"]
+#[path = "../../../../tests/unit/extension/capability/bundle/broker_tests.rs"]
 mod tests;

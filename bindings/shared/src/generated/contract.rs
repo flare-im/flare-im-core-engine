@@ -35,7 +35,7 @@ pub struct ErrorCode {
 }
 
 pub const BINDING_CONTRACT_VERSION: &str = "flare-im-core-ffi/v2";
-pub const API_CONTRACT_VERSION: &str = "flare-im-core-api/v2";
+pub const API_CONTRACT_VERSION: &str = "flare-im-core-api/v3";
 pub const EVENT_CONTRACT_VERSION: &str = "flare-im-core-events/v2";
 pub const ERROR_CONTRACT_VERSION: &str = "flare-im-core-errors/v2";
 
@@ -268,7 +268,7 @@ pub const API_OPERATIONS: &[ApiOperation] = &[
     ApiOperation {
         id: "sdk.is_connected",
         module: "session",
-        core: Some("IMClient::is_connected/state"),
+        core: Some("IMClient::is_connected"),
         c_symbol: Some("flare_sdk_is_connected"),
         c_dispatch_op: None,
         tauri: Some("sdk_is_connected"),

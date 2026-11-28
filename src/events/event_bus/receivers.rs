@@ -140,6 +140,11 @@ pub struct SharedEventReceiver {
 }
 
 impl SharedEventReceiver {
+    /// True when the account retired, including callbacks already queued by a binding.
+    pub fn is_retired(&self) -> bool {
+        self.lifetime.retired()
+    }
+
     pub fn new(
         rx: mpsc::Receiver<Arc<RawSdkEvent>>,
         filter: EventFilter,

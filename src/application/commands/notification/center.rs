@@ -1078,7 +1078,7 @@ mod settings;
 mod snapshot;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
-#[path = "center_tests.rs"]
+#[path = "../../../../tests/unit/application/commands/notification/center_tests.rs"]
 mod tests;
 
 /// The language a [`super::NotificationPreviewProvider`] renders for.

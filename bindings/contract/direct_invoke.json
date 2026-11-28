@@ -11,7 +11,7 @@
       "route": "sdk.uninit",
       "result": "unit",
       "skip_client": true,
-      "body": "\n            session.after_disconnect().await;\n            session.client().uninit().await?;\n        "
+      "body": "\n            session.client().uninit().await?;\n        "
     },
     {
       "route": "sync.conversation_summaries",
@@ -109,7 +109,7 @@
     {
       "route": "connection.disconnect",
       "result": "unit",
-      "body": "\n            session.after_disconnect().await;\n            client.disconnect().await?;\n        "
+      "body": "\n            client.disconnect().await?;\n        "
     },
     {
       "route": "sdk.is_connected",

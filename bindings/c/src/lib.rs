@@ -14,7 +14,6 @@ pub mod generated;
 mod helpers;
 mod lifecycle;
 mod registry;
-mod session;
 mod token_refresh;
 pub mod types;
 

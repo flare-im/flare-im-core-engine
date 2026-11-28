@@ -1,13 +1,18 @@
 {
   "schemaVersion": 1,
-  "apiContractVersion": "flare-im-core-api/v2",
+  "apiContractVersion": "flare-im-core-api/v3",
   "rules": [
     "Canonical API ids are singular dot-separated operation ids matching the Rust binding runtime route.",
     "C direct functions are preferred for hot lifecycle, media, and simple message paths; conversation APIs use the canonical contract invoke boundary.",
     "C JSON dispatch is used for large or fast-evolving request shapes.",
     "Tauri commands mirror the same canonical ids but use command names prefixed with sdk_.",
     "Bindings must not implement business rules; they only validate boundary inputs and forward to core APIs.",
-    "All complex C payloads are UTF-8 JSON with camelCase SDK wire fields."
+    "All complex C payloads are UTF-8 JSON with camelCase SDK wire fields.",
+    "connection.disconnect stops the current link and automatic recovery until sdk.connect. The account session, credentials, local APIs, event subscriptions, and outbox stay active.",
+    "sdk.connect reuses the prepared account session and its credential when omitted. The outbox resumes on an authenticated link.",
+    "sdk.logout retires the account session and clears its credentials. sdk.session_active reports account availability, and sdk.is_connected reports an online link.",
+    "Account operations queued by a binding apply only to the session generation captured at submission. Re-preparing the same user also retires that generation.",
+    "Message send operations use the same atomic outbox. A successful send result describes local acceptance; use message.await_confirmation for the committed server result."
   ],
   "cAbi": {
     "asyncReturn": "i32 immediate_submit_code",
@@ -174,7 +179,7 @@
         },
         {
           "id": "sdk.is_connected",
-          "core": "IMClient::is_connected/state",
+          "core": "IMClient::is_connected",
           "c": "flare_sdk_is_connected",
           "tauri": "sdk_is_connected"
         },

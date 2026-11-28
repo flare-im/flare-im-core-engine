@@ -7,7 +7,7 @@ use crate::domain::message::model::{IMMessage, MessageLocalState, MessageStatus,
 use crate::domain::{
     ConversationIdentityService, ConversationStore, MessageActor, MessageDraftService, MessageStore,
 };
-use crate::domain::{CurrentUserIdStore, ReliableSendQueuePort, UploadedMedia};
+use crate::domain::{CurrentUserIdStore, MessageKey, ReliableSendQueuePort, UploadedMedia};
 use crate::domain::{UploadPhase, UploadProgress, UploadProgressCallback};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, MessageEvent, SdkEvent};
@@ -16,18 +16,45 @@ use crate::infrastructure::platform::ports::media::{
     MediaMetadata, MediaServicePort, MediaSourceDescriptor, MediaSourceKind, ProcessedMedia,
     UploadProgressSink,
 };
-use crate::infrastructure::protocol::PacketSender;
 use crate::infrastructure::util::spawn_background;
 use base64::Engine as _;
 use flare_proto::common::ImageFormat;
 
+pub(crate) enum SendMedia {
+    Ready,
+    UploadIfNeeded(Option<UploadProgressCallback>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SendDurability {
+    Durable,
+    Volatile,
+}
+
+#[derive(Debug)]
+pub(crate) struct SendReceipt {
+    pub(crate) key: MessageKey,
+    pub(crate) durability: SendDurability,
+}
+
+impl From<SendReceipt> for SendAck {
+    fn from(receipt: SendReceipt) -> Self {
+        tracing::trace!(durability = ?receipt.durability, "outgoing message accepted locally");
+        Self {
+            client_msg_id: receipt.key.client_msg_id,
+            conversation_id: receipt.key.conversation_id,
+            ack_id: None,
+            result: None,
+        }
+    }
+}
+
 pub struct MessageSendUseCase {
-    sender: Arc<PacketSender>,
     store: Arc<dyn MessageStore>,
     conversation_store: Arc<dyn ConversationStore>,
     chain: Arc<MiddlewareChain>,
     current_user_id: CurrentUserIdStore,
-    reliable_queue: Option<Arc<dyn ReliableSendQueuePort>>,
+    outbox: Option<(Arc<dyn ReliableSendQueuePort>, SendDurability)>,
     media_service: Arc<dyn MediaServicePort>,
     bus: EventBus,
     draft_service: MessageDraftService,
@@ -35,23 +62,21 @@ pub struct MessageSendUseCase {
 
 impl MessageSendUseCase {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        sender: Arc<PacketSender>,
+    pub(crate) fn new(
         store: Arc<dyn MessageStore>,
         conversation_store: Arc<dyn ConversationStore>,
         chain: Arc<MiddlewareChain>,
         current_user_id: CurrentUserIdStore,
-        reliable_queue: Option<Arc<dyn ReliableSendQueuePort>>,
+        outbox: Option<(Arc<dyn ReliableSendQueuePort>, SendDurability)>,
         media_service: Arc<dyn MediaServicePort>,
         bus: EventBus,
     ) -> Self {
         Self {
-            sender,
             store,
             conversation_store,
             chain,
             current_user_id,
-            reliable_queue,
+            outbox,
             media_service,
             bus,
             draft_service: MessageDraftService::default(),
@@ -70,10 +95,23 @@ impl MessageSendUseCase {
         MessageActor::require(self.current_user_id().await?)
     }
 
-    pub async fn send(&self, message: IMMessage) -> Result<SendAck> {
-        let (_actor, message) = self.prepare_outbound_identity(message).await?;
-        self.draft_service.validate_outbound_message(&message)?;
-        self.dispatch_prepared_message(message).await
+    pub(crate) async fn submit(&self, message: IMMessage, media: SendMedia) -> Result<SendReceipt> {
+        let (queue, durability) = self.outbox.as_ref().ok_or_else(|| {
+            CoreSdkError::localized(ErrorCode::ConfigurationError, "missing account outbox")
+        })?;
+        let mut message = self.prepare_outbound_identity(message).await?;
+        if message.local_state.is_local && message.server_id == message.client_msg_id {
+            message.server_id.clear();
+        }
+        if let SendMedia::UploadIfNeeded(on_progress) = media {
+            message.status = MessageStatus::Created as i32;
+            if requires_media_upload(message.content.as_ref()) {
+                return self
+                    .upload_and_enqueue(message, on_progress, queue.as_ref(), *durability)
+                    .await;
+            }
+        }
+        self.enqueue(message, queue.as_ref(), *durability).await
     }
 
     /// Waits until the server confirms a message that `send` queued, or the send fails
@@ -86,6 +124,12 @@ impl MessageSendUseCase {
     ) -> Result<crate::domain::SendConfirmation> {
         use crate::domain::SendConfirmation;
         use crate::events::{SdkEventKind, SyncNotify};
+        if self.current_user_id().await? != key.sender_id {
+            return Err(CoreSdkError::localized(
+                ErrorCode::InvalidParameter,
+                "sdk.message.not_found",
+            ));
+        }
         // Subscribe before the first read so a confirmation landing in between is seen.
         let mut events = self.bus.subscribe_kind(SdkEventKind::Message);
         let wait = async {
@@ -97,15 +141,11 @@ impl MessageSendUseCase {
                     CoreSdkError::localized(ErrorCode::NotConnected, "sdk.message.session_changed")
                 })?;
                 match event {
-                    SdkEvent::Message(MessageEvent::SendFailed {
-                        client_msg_id,
-                        reason,
-                        ..
-                    }) if client_msg_id == key.client_msg_id => {
-                        return Ok(SendConfirmation::Failed { reason });
-                    }
+                    SdkEvent::Message(MessageEvent::SendFailed { client_msg_id, .. })
+                        if client_msg_id == key.client_msg_id => {}
                     SdkEvent::Message(MessageEvent::SendAck { ack })
-                        if ack.client_msg_id == key.client_msg_id => {}
+                        if ack.client_msg_id == key.client_msg_id
+                            && ack.conversation_id == key.conversation_id => {}
                     // Missed events after a lag: the committed row is still authoritative.
                     SdkEvent::Sync(SyncNotify::ResyncNeeded { .. }) => {}
                     _ => continue,
@@ -138,7 +178,7 @@ impl MessageSendUseCase {
             Some(SendConfirmation::Failed {
                 reason: "send failed".to_owned(),
             })
-        } else if !state.sending && !message.server_id.is_empty() {
+        } else if !state.sending && !state.is_local && !message.server_id.is_empty() {
             Some(SendConfirmation::Persisted {
                 server_id: message.server_id,
                 conversation_seq: message.conversation_seq,
@@ -148,12 +188,8 @@ impl MessageSendUseCase {
         })
     }
 
-    async fn prepare_outbound_identity(
-        &self,
-        message: IMMessage,
-    ) -> Result<(MessageActor, IMMessage)> {
+    async fn prepare_outbound_identity(&self, mut message: IMMessage) -> Result<IMMessage> {
         let actor = self.actor().await?;
-        let mut message = message;
         if let Some(rewrite) = ConversationIdentityService::canonicalize_single_chat_message(
             &mut message,
             &actor.user_id,
@@ -165,40 +201,22 @@ impl MessageSendUseCase {
                 .merge_conversation_identity(&rewrite.from, &rewrite.to)
                 .await?;
         }
-        let message = self
-            .draft_service
-            .prepare_outbound_identity(&actor, message)?;
-        Ok((actor, message))
+        self.draft_service
+            .prepare_outbound_identity(&actor, message)
     }
 
-    async fn dispatch_prepared_message(&self, message: IMMessage) -> Result<SendAck> {
-        if self
-            .reliable_queue
-            .as_ref()
-            .is_none_or(|queue| !queue.projects_outgoing_conversation())
-        {
-            self.ensure_optimistic_conversation(&message).await?;
-        }
-        if let Some(queue) = &self.reliable_queue {
-            // 仅取构建 ack 所需的两个 id，避免在发送热路径整体 clone IMMessage
-            // （含 encoded_content/attributes，文本消息小、媒体消息可达 KB 级）。
-            let client_msg_id = message.client_msg_id.clone();
-            let conversation_id = message.conversation_id.clone();
-            SendMessageCommand::new(message)
-                .execute_via_queue(queue.as_ref(), &self.chain)
-                .await?;
-            Ok(SendAck {
-                client_msg_id,
-                conversation_id,
-                ack_id: None,
-                result: None,
-            })
-        } else {
-            // 存储不带 PendingSend 仓储时的直发：没有暂时性重试，见 SendMessageCommand::execute。
-            SendMessageCommand::new(message)
-                .execute(&self.sender, self.store.as_ref(), &self.chain)
-                .await
-        }
+    async fn enqueue(
+        &self,
+        mut message: IMMessage,
+        queue: &dyn ReliableSendQueuePort,
+        durability: SendDurability,
+    ) -> Result<SendReceipt> {
+        message.materialize_encoded_content_from_elem();
+        self.draft_service.validate_outbound_message(&message)?;
+        let key = SendMessageCommand::new(message)
+            .execute(queue, &self.chain)
+            .await?;
+        Ok(SendReceipt { key, durability })
     }
 
     async fn ensure_optimistic_conversation(&self, message: &IMMessage) -> Result<()> {
@@ -221,26 +239,13 @@ impl MessageSendUseCase {
         self.conversation_store.save_batch(&[conversation]).await
     }
 
-    pub async fn send_with_media(
+    async fn upload_and_enqueue(
         &self,
-        message: IMMessage,
+        mut message: IMMessage,
         on_progress: Option<UploadProgressCallback>,
-    ) -> Result<SendAck> {
-        let (_actor, mut message) = self.prepare_outbound_identity(message).await?;
-        if message.local_state.is_local && message.server_id == message.client_msg_id {
-            // The stored local row ID is not a server-assigned ID on a retry.
-            message.server_id.clear();
-        }
-        let atomic_queue = self
-            .reliable_queue
-            .as_ref()
-            .is_some_and(|queue| queue.projects_outgoing_conversation());
-        if atomic_queue && !requires_media_upload(message.content.as_ref()) {
-            message.status = MessageStatus::Created as i32;
-            message.materialize_encoded_content_from_elem();
-            self.draft_service.validate_outbound_message(&message)?;
-            return self.dispatch_prepared_message(message).await;
-        }
+        queue: &dyn ReliableSendQueuePort,
+        durability: SendDurability,
+    ) -> Result<SendReceipt> {
         let sort_ts = message.timeline_sort_ts();
         message.status = MessageStatus::Created as i32;
         message.local_state = MessageLocalState {
@@ -257,10 +262,14 @@ impl MessageSendUseCase {
         persist_local_message_update(&self.store, &self.conversation_store, &self.bus, &message)
             .await?;
 
-        let client_msg_id = message.client_msg_id.clone();
+        let key = message.message_key().ok_or_else(|| {
+            CoreSdkError::localized(
+                ErrorCode::InvalidParameter,
+                "incomplete outgoing message key",
+            )
+        })?;
         let uploading = Arc::new(tokio::sync::Mutex::new(true));
-        let progress =
-            self.upload_progress_callback(client_msg_id.clone(), on_progress, uploading.clone());
+        let progress = self.upload_progress_callback(key.clone(), on_progress, uploading.clone());
         let result = self
             .normalize_message_media_with_progress(message.clone(), Some(progress))
             .await;
@@ -279,7 +288,7 @@ impl MessageSendUseCase {
                     sort_ts,
                 };
                 normalized.materialize_encoded_content_from_elem();
-                if !atomic_queue {
+                if !queue.projects_outgoing_conversation() {
                     persist_local_message_update(
                         &self.store,
                         &self.conversation_store,
@@ -293,7 +302,7 @@ impl MessageSendUseCase {
             Err(error) => {
                 let mut failed = self
                     .store
-                    .get_by_client_msg_id(&client_msg_id)
+                    .get_by_message_key(&key)
                     .await?
                     .unwrap_or(message);
                 failed.status = MessageStatus::Failed as i32;
@@ -314,7 +323,7 @@ impl MessageSendUseCase {
                 .await?;
                 self.bus
                     .publish(SdkEvent::Message(MessageEvent::SendFailed {
-                        client_msg_id,
+                        client_msg_id: key.client_msg_id,
                         reason: error.to_string(),
                         error: crate::domain::SendFailure::from_error(&error),
                     }));
@@ -322,8 +331,7 @@ impl MessageSendUseCase {
             }
         };
 
-        self.draft_service.validate_outbound_message(&normalized)?;
-        match self.dispatch_prepared_message(normalized.clone()).await {
+        match self.enqueue(normalized.clone(), queue, durability).await {
             Ok(ack) => Ok(ack),
             Err(error) => {
                 let mut failed = normalized;
@@ -356,7 +364,7 @@ impl MessageSendUseCase {
 
     fn upload_progress_callback(
         &self,
-        client_msg_id: String,
+        key: MessageKey,
         external: Option<UploadProgressCallback>,
         uploading: Arc<tokio::sync::Mutex<bool>>,
     ) -> UploadProgressCallback {
@@ -365,6 +373,9 @@ impl MessageSendUseCase {
         let bus = self.bus.clone();
         let last_persisted = Arc::new(AtomicU32::new(0));
         Arc::new(move |progress: UploadProgress| {
+            if bus.lifetime().retired() {
+                return;
+            }
             if let Some(callback) = external.as_ref() {
                 callback(progress.clone());
             }
@@ -377,35 +388,48 @@ impl MessageSendUseCase {
                 return;
             }
             last_persisted.store(next_progress, Ordering::Relaxed);
-            let client_msg_id = client_msg_id.clone();
+            let key = key.clone();
             let store = store.clone();
             let conversation_store = conversation_store.clone();
             let bus = bus.clone();
             let uploading = uploading.clone();
             spawn_background(async move {
-                let active = uploading.lock().await;
-                if !*active {
-                    return;
-                }
-                let Ok(Some(mut current)) = store.get_by_client_msg_id(&client_msg_id).await else {
-                    return;
-                };
-                if current.local_state.failed || current.status == MessageStatus::Failed as i32 {
-                    return;
-                }
-                if !current.local_state.uploading && current.local_state.upload_progress >= 100 {
-                    return;
-                }
-                if next_progress < current.local_state.upload_progress {
-                    return;
-                }
-                current.local_state.sending = true;
-                current.local_state.failed = false;
-                current.local_state.is_local = true;
-                current.local_state.uploading = true;
-                current.local_state.upload_progress = next_progress;
-                let _ =
-                    persist_local_message_update(&store, &conversation_store, &bus, &current).await;
+                bus.lifetime()
+                    .until_retired(async {
+                        let active = uploading.lock().await;
+                        if !*active {
+                            return;
+                        }
+                        let Ok(Some(mut current)) = store.get_by_message_key(&key).await else {
+                            return;
+                        };
+                        if current.local_state.failed
+                            || current.status == MessageStatus::Failed as i32
+                        {
+                            return;
+                        }
+                        if !current.local_state.uploading
+                            && current.local_state.upload_progress >= 100
+                        {
+                            return;
+                        }
+                        if next_progress < current.local_state.upload_progress {
+                            return;
+                        }
+                        current.local_state.sending = true;
+                        current.local_state.failed = false;
+                        current.local_state.is_local = true;
+                        current.local_state.uploading = true;
+                        current.local_state.upload_progress = next_progress;
+                        let _ = persist_local_message_update(
+                            &store,
+                            &conversation_store,
+                            &bus,
+                            &current,
+                        )
+                        .await;
+                    })
+                    .await;
             });
         })
     }
@@ -1248,1150 +1272,5 @@ fn default_file_name_for_mime(mime_type: &str) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        ImageFormat, MessageSendUseCase, attach_local_media_preview, extract_media_source,
-        processed_media_from_source, uploaded_media_display_url,
-        uploaded_media_to_image_descriptor,
-    };
-    use async_trait::async_trait;
-    use flare_proto::common::ImageInfo;
-    use std::sync::Arc;
-    use tokio::sync::{Mutex, RwLock, oneshot, watch};
-
-    use crate::domain::content::{ContentBuilder, Elem, MessageBuilder};
-    use crate::domain::message::model::{IMMessage, MessageStatus, SendAck};
-    use crate::domain::{ConversationStore, MessageStore};
-    use crate::domain::{CurrentUserIdStore, ReliableSendQueuePort};
-    use crate::domain::{
-        MediaAccessUrl, MediaCacheEntryVo, MediaResolvedAccess, UploadOptions, UploadedMedia,
-    };
-    use crate::error::{CoreSdkError, ErrorCode, Result};
-    use crate::events::{EventBus, MessageEvent, SdkEvent};
-    use crate::extension::middleware::MiddlewareChain;
-    use crate::infrastructure::platform::ports::media::{
-        MediaServicePort, MediaSourceKind, ProcessedMedia, UploadProgressSink,
-    };
-    use crate::infrastructure::protocol::{PacketSender, ProtobufCodec};
-    use crate::storage::{MemoryConversationStore, MemoryMessageStore};
-
-    struct TestHarness {
-        usecase: MessageSendUseCase,
-        messages: Arc<dyn MessageStore>,
-        _conversations: Arc<dyn ConversationStore>,
-        queue: Arc<CapturingReliableQueue>,
-        media: Arc<ControlledMediaService>,
-    }
-
-    impl TestHarness {
-        fn new(media_result: MediaResult) -> Self {
-            Self::with_stores(
-                media_result,
-                Arc::new(MemoryMessageStore::new()),
-                Arc::new(MemoryConversationStore::new()),
-            )
-        }
-
-        fn with_stores(
-            media_result: MediaResult,
-            messages: Arc<dyn MessageStore>,
-            conversations: Arc<dyn ConversationStore>,
-        ) -> Self {
-            let queue = Arc::new(CapturingReliableQueue::default());
-            let media = Arc::new(ControlledMediaService::new(media_result));
-            let sender = Arc::new(PacketSender::new(
-                Arc::new(Mutex::new(None)),
-                Arc::new(ProtobufCodec),
-            ));
-            let current_user_id: CurrentUserIdStore = Arc::new(RwLock::new("hugo".to_string()));
-            let usecase = MessageSendUseCase::new(
-                sender,
-                messages.clone(),
-                conversations.clone(),
-                Arc::new(MiddlewareChain::new()),
-                current_user_id,
-                Some(queue.clone()),
-                media.clone(),
-                EventBus::new(),
-            );
-            Self {
-                usecase,
-                messages,
-                _conversations: conversations,
-                queue,
-                media,
-            }
-        }
-    }
-
-    #[derive(Clone)]
-    enum MediaResult {
-        Uploaded(UploadedMedia),
-        Failed,
-    }
-
-    struct ControlledMediaService {
-        result: Mutex<MediaResult>,
-        started_tx: watch::Sender<bool>,
-        started_rx: watch::Receiver<bool>,
-        release_tx: Mutex<Option<oneshot::Sender<()>>>,
-        release_rx: Mutex<Option<oneshot::Receiver<()>>>,
-    }
-
-    impl ControlledMediaService {
-        fn new(result: MediaResult) -> Self {
-            let (release_tx, release_rx) = oneshot::channel();
-            let (started_tx, started_rx) = watch::channel(false);
-            Self {
-                result: Mutex::new(result),
-                started_tx,
-                started_rx,
-                release_tx: Mutex::new(Some(release_tx)),
-                release_rx: Mutex::new(Some(release_rx)),
-            }
-        }
-
-        async fn wait_until_upload_started(&self) {
-            let mut started_rx = self.started_rx.clone();
-            if *started_rx.borrow() {
-                return;
-            }
-            let _ = started_rx.changed().await;
-        }
-
-        async fn finish_upload(&self) {
-            if let Some(tx) = self.release_tx.lock().await.take() {
-                let _ = tx.send(());
-            }
-        }
-    }
-
-    #[async_trait]
-    impl MediaServicePort for ControlledMediaService {
-        async fn upload(
-            &self,
-            media: ProcessedMedia,
-            _options: Option<UploadOptions>,
-            progress: Option<UploadProgressSink>,
-        ) -> Result<UploadedMedia> {
-            if let Some(progress) = &progress {
-                progress(crate::domain::UploadProgress {
-                    file_name: media.source.locator.clone(),
-                    upload_id: "upload-test".to_string(),
-                    phase: crate::domain::UploadPhase::Uploading,
-                    uploaded_bytes: 50,
-                    total_bytes: 100,
-                    chunk_index: Some(1),
-                    total_chunks: Some(2),
-                });
-            }
-            let _ = self.started_tx.send(true);
-            if let Some(rx) = self.release_rx.lock().await.take() {
-                let _ = rx.await;
-            }
-            match &*self.result.lock().await {
-                MediaResult::Uploaded(uploaded) => {
-                    if let Some(progress) = &progress {
-                        progress(crate::domain::UploadProgress {
-                            file_name: uploaded.file_name.clone(),
-                            upload_id: "upload-test".to_string(),
-                            phase: crate::domain::UploadPhase::Finished,
-                            uploaded_bytes: 100,
-                            total_bytes: 100,
-                            chunk_index: Some(2),
-                            total_chunks: Some(2),
-                        });
-                    }
-                    Ok(uploaded.clone())
-                }
-                MediaResult::Failed => Err(CoreSdkError::localized(
-                    ErrorCode::GeneralError,
-                    "controlled upload failed",
-                )),
-            }
-        }
-
-        async fn delete_file(&self, _file_id: &str, _hard_delete: bool) -> Result<bool> {
-            Ok(true)
-        }
-
-        async fn get_file_url(&self, file_id: &str, _expires_in: i32) -> Result<MediaAccessUrl> {
-            Ok(MediaAccessUrl {
-                url: format!("https://media.example/{file_id}"),
-                cdn_url: None,
-            })
-        }
-
-        async fn get_temp_url_for_file_download(
-            &self,
-            file_id: &str,
-            expires_in: i32,
-        ) -> Result<MediaAccessUrl> {
-            self.get_file_url(file_id, expires_in).await
-        }
-
-        async fn resolve_media_access(
-            &self,
-            file_id: &str,
-            expires_in: i32,
-        ) -> Result<MediaResolvedAccess> {
-            Ok(MediaResolvedAccess {
-                source: "remote".to_string(),
-                local_path: None,
-                remote: Some(self.get_file_url(file_id, expires_in).await?),
-            })
-        }
-
-        async fn cache_remote_media(
-            &self,
-            file_id: &str,
-            expires_in: i32,
-        ) -> Result<MediaCacheEntryVo> {
-            Ok(MediaCacheEntryVo {
-                file_id: file_id.to_string(),
-                local_path: String::new(),
-                mime_type: String::new(),
-                size_bytes: 0,
-                updated_at_ms: expires_in as i64,
-            })
-        }
-    }
-
-    #[derive(Default)]
-    struct CapturingReliableQueue {
-        enqueued: Mutex<Vec<IMMessage>>,
-    }
-
-    impl CapturingReliableQueue {
-        async fn enqueued(&self) -> Vec<IMMessage> {
-            self.enqueued.lock().await.clone()
-        }
-    }
-
-    #[async_trait]
-    impl ReliableSendQueuePort for CapturingReliableQueue {
-        async fn enqueue(&self, message: IMMessage) -> Result<()> {
-            self.enqueued.lock().await.push(message);
-            Ok(())
-        }
-
-        async fn on_ack(&self, _ack: SendAck) -> Result<()> {
-            Ok(())
-        }
-
-        async fn reset_pending_on_login(&self) -> Result<Vec<String>> {
-            Ok(Vec::new())
-        }
-    }
-
-    fn bare_message(content: crate::domain::content::content_builder::BuiltContent) -> IMMessage {
-        IMMessage::new(
-            MessageBuilder::new("conv-media", "hugo")
-                .single_chat()
-                .channel("peer-1")
-                .content(content)
-                .build()
-                .expect("message"),
-        )
-    }
-
-    fn file_of(message: &IMMessage) -> &crate::domain::content::message_elem::FileElem {
-        match message.content.as_ref().expect("content") {
-            Elem::File(file) => file,
-            other => panic!("expected file, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn image_group_progress_advances_across_images() {
-        use super::{image_group_progress, upload_progress_percent};
-        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let sink = seen.clone();
-        let callback: crate::domain::UploadProgressCallback =
-            Arc::new(move |progress: crate::domain::UploadProgress| {
-                sink.lock().unwrap().push((
-                    upload_progress_percent(&progress),
-                    matches!(progress.phase, crate::domain::UploadPhase::Finished),
-                ));
-            });
-        let step = |index, phase, uploaded| {
-            image_group_progress(callback.clone(), index, 2)(crate::domain::UploadProgress {
-                file_name: String::new(),
-                upload_id: String::new(),
-                phase,
-                uploaded_bytes: uploaded,
-                total_bytes: 10,
-                chunk_index: None,
-                total_chunks: None,
-            })
-        };
-        step(0, crate::domain::UploadPhase::Uploading, 5);
-        step(0, crate::domain::UploadPhase::Finished, 10);
-        step(1, crate::domain::UploadPhase::Uploading, 5);
-        step(1, crate::domain::UploadPhase::Finished, 10);
-        assert_eq!(
-            seen.lock().unwrap().clone(),
-            vec![(25, false), (50, false), (75, false), (100, true)]
-        );
-    }
-
-    #[test]
-    fn progress_is_persisted_in_five_point_steps_and_never_backwards() {
-        use super::progress_worth_persisting;
-        // 逐块上报 0..=99：只有跨过 5 个百分点才落库
-        let mut last = 0;
-        let mut written = Vec::new();
-        for next in 0..=99 {
-            if progress_worth_persisting(last, next) {
-                written.push(next);
-                last = next;
-            }
-        }
-        assert_eq!(
-            written,
-            vec![
-                5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 99
-            ]
-        );
-        // 大跨步照写；完成必写；回退与重复不写
-        assert!(progress_worth_persisting(0, 50));
-        assert!(progress_worth_persisting(99, 100));
-        assert!(progress_worth_persisting(97, 99));
-        assert!(!progress_worth_persisting(50, 40));
-        assert!(!progress_worth_persisting(99, 99));
-    }
-
-    #[test]
-    fn a_pending_file_shows_its_name_size_and_type_before_upload() {
-        let mut message = bare_message(
-            ContentBuilder::file(
-                "data:application/pdf;name=%E6%8A%A5%E5%91%8A%20v2.pdf;size=1234;base64,AAAA",
-            )
-            .build(),
-        );
-        attach_local_media_preview(&mut message);
-        let file = file_of(&message);
-        assert_eq!(file.file_name, "报告 v2.pdf");
-        assert_eq!(file.file_size, 1234);
-        assert_eq!(file.mime_type, "application/pdf");
-    }
-
-    #[test]
-    fn a_data_url_without_a_declared_size_is_measured() {
-        // "hello" → aGVsbG8=（5 字节）
-        let mut message = bare_message(
-            ContentBuilder::file("data:text/plain;name=a.txt;base64,aGVsbG8=").build(),
-        );
-        attach_local_media_preview(&mut message);
-        let file = file_of(&message);
-        assert_eq!(file.file_size, 5);
-        assert_eq!(file.file_name, "a.txt");
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn a_local_path_gives_the_real_name_and_size() {
-        let dir = std::env::temp_dir().join(format!("flare-local-facts-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("季度报表.xlsx");
-        std::fs::write(&path, [0u8; 10]).unwrap();
-        let mut message = bare_message(ContentBuilder::file(path.to_str().unwrap()).build());
-        attach_local_media_preview(&mut message);
-        let file = file_of(&message);
-        assert_eq!(file.file_name, "季度报表.xlsx");
-        assert_eq!(file.file_size, 10);
-        assert_eq!(
-            file.mime_type,
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        );
-        std::fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn declared_metadata_is_not_overwritten() {
-        let mut message = local_file_message("data:image/png;name=other.png;size=9;base64,AAAA");
-        attach_local_media_preview(&mut message);
-        let file = file_of(&message);
-        assert_eq!(file.file_name, "demo.png");
-        assert_eq!(file.file_size, 100);
-    }
-
-    #[test]
-    fn a_pending_image_and_video_carry_size_and_type() {
-        let mut image = bare_message(
-            ContentBuilder::image("data:image/png;name=p.png;size=77;base64,AAAA").build(),
-        );
-        attach_local_media_preview(&mut image);
-        let Some(Elem::Image(image)) = image.content.as_ref() else {
-            panic!("expected image")
-        };
-        let source = image.source.as_ref().expect("source");
-        assert_eq!((source.size, source.mime_type.as_str()), (77, "image/png"));
-
-        let mut video = bare_message(
-            ContentBuilder::video("data:video/mp4;name=v.mp4;size=88;base64,AAAA").build(),
-        );
-        attach_local_media_preview(&mut video);
-        let Some(Elem::Video(video)) = video.content.as_ref() else {
-            panic!("expected video")
-        };
-        let source = video.source.as_ref().expect("source");
-        assert_eq!((source.size, source.mime_type.as_str()), (88, "video/mp4"));
-    }
-
-    /// 写一个本测试独占的临时文件（并行测试互不踩）。
-    #[cfg(not(target_arch = "wasm32"))]
-    fn temp_media_file(test: &str, name: &str, bytes: &[u8]) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "flare-local-duration-{test}-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(name);
-        std::fs::write(&path, bytes).unwrap();
-        path
-    }
-
-    fn video_of(message: &IMMessage) -> &crate::domain::content::message_elem::VideoElem {
-        match message.content.as_ref().expect("content") {
-            Elem::Video(video) => video,
-            other => panic!("expected video, got {other:?}"),
-        }
-    }
-
-    /// 宿主按本地路径建视频消息不带时长（Flutter `createMedia(path, 'video')`），
-    /// 以前各端气泡都是 00:00：上屏的乐观消息和上传后真正发出去的消息都要带容器时长，
-    /// 且落在各端读的 `content.source.durationMs`（毫秒）。
-    #[cfg(not(target_arch = "wasm32"))]
-    #[tokio::test]
-    async fn a_local_mp4_video_built_without_duration_goes_out_with_its_container_duration() {
-        use crate::domain::content::MessageBuilderService;
-        let path = temp_media_file(
-            "video-send",
-            "clip.mp4",
-            &crate::infrastructure::util::media_duration::mp4::tiny_mp4(1000, 4000),
-        );
-        let message = MessageBuilderService::build_video(
-            "conv-media",
-            "hugo",
-            path.to_str().unwrap(),
-            Some("peer-1"),
-        )
-        .expect("video message");
-        assert!(
-            video_of(&message).source.is_none(),
-            "builder carries no duration"
-        );
-        let client_msg_id = message.client_msg_id.clone();
-        let harness = TestHarness::new(MediaResult::Uploaded(UploadedMedia {
-            file_id: "remote-video-1".to_string(),
-            file_name: "clip.mp4".to_string(),
-            mime_type: "video/mp4".to_string(),
-            size: 208,
-            url: None,
-            cdn_url: None,
-        }));
-
-        let send_task = harness.usecase.send_with_media(message, None);
-        tokio::pin!(send_task);
-        tokio::select! {
-            _ = harness.media.wait_until_upload_started() => {}
-            result = &mut send_task => panic!("send finished before upload could be inspected: {result:?}"),
-        }
-        let optimistic = harness
-            .messages
-            .get_by_client_msg_id(&client_msg_id)
-            .await
-            .expect("store read")
-            .expect("optimistic message");
-        let source = video_of(&optimistic)
-            .source
-            .as_ref()
-            .expect("preview source");
-        assert_eq!(source.duration_ms, 4000, "uploading bubble shows 0:04");
-
-        harness.media.finish_upload().await;
-        send_task.await.expect("send");
-        let queued = harness.queue.enqueued().await;
-        assert_eq!(queued.len(), 1);
-        let video = video_of(&queued[0]);
-        assert_eq!(video.video_id, "remote-video-1");
-        assert_eq!(
-            video.source.as_ref().expect("uploaded source").duration_ms,
-            4000,
-            "the upload result must not drop the duration read before upload"
-        );
-        let wire = serde_json::to_value(queued[0].content.as_ref().unwrap()).unwrap();
-        assert_eq!(wire["source"]["durationMs"], 4000);
-        std::fs::remove_dir_all(path.parent().unwrap()).ok();
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn a_local_m4a_voice_gets_its_container_duration() {
-        let path = temp_media_file(
-            "audio",
-            "voice.m4a",
-            &crate::infrastructure::util::media_duration::mp4::tiny_mp4(44_100, 44_100 * 7),
-        );
-        let mut message = bare_message(ContentBuilder::audio(path.to_str().unwrap()).build());
-        attach_local_media_preview(&mut message);
-        let Some(Elem::Audio(audio)) = message.content.as_ref() else {
-            panic!("expected audio")
-        };
-        assert_eq!(audio.source.as_ref().expect("source").duration_ms, 7000);
-        std::fs::remove_dir_all(path.parent().unwrap()).ok();
-    }
-
-    fn audio_of(message: &IMMessage) -> &crate::domain::content::message_elem::AudioElem {
-        match message.content.as_ref().expect("content") {
-            Elem::Audio(audio) => audio,
-            other => panic!("expected audio, got {other:?}"),
-        }
-    }
-
-    /// kit 录的语音是 16kHz 单声道 pcm16 `.wav`，宿主只给路径不给时长：
-    /// 上屏和上传后发出去的消息都要带从 WAV 头算出来的 `content.source.durationMs`。
-    #[cfg(not(target_arch = "wasm32"))]
-    #[tokio::test]
-    async fn a_local_wav_voice_built_without_duration_goes_out_with_its_duration() {
-        use crate::domain::content::MessageBuilderService;
-        let path = temp_media_file(
-            "voice-send",
-            "flare-voice.wav",
-            &crate::infrastructure::util::media_duration::wav::tiny_wav(32_000, 80_000),
-        );
-        let message = MessageBuilderService::build_audio(
-            "conv-media",
-            "hugo",
-            path.to_str().unwrap(),
-            Some("peer-1"),
-        )
-        .expect("audio message");
-        assert!(
-            audio_of(&message).source.is_none(),
-            "builder carries no duration"
-        );
-        let client_msg_id = message.client_msg_id.clone();
-        let harness = TestHarness::new(MediaResult::Uploaded(UploadedMedia {
-            file_id: "remote-voice-1".to_string(),
-            file_name: "flare-voice.wav".to_string(),
-            mime_type: "audio/wav".to_string(),
-            size: 80_044,
-            url: None,
-            cdn_url: None,
-        }));
-
-        let send_task = harness.usecase.send_with_media(message, None);
-        tokio::pin!(send_task);
-        tokio::select! {
-            _ = harness.media.wait_until_upload_started() => {}
-            result = &mut send_task => panic!("send finished before upload could be inspected: {result:?}"),
-        }
-        let optimistic = harness
-            .messages
-            .get_by_client_msg_id(&client_msg_id)
-            .await
-            .expect("store read")
-            .expect("optimistic message");
-        assert_eq!(
-            audio_of(&optimistic).source.as_ref().unwrap().duration_ms,
-            2500,
-            "uploading voice bubble shows 2.5s"
-        );
-
-        harness.media.finish_upload().await;
-        send_task.await.expect("send");
-        let queued = harness.queue.enqueued().await;
-        assert_eq!(queued.len(), 1);
-        let audio = audio_of(&queued[0]);
-        assert_eq!(audio.audio_id, "remote-voice-1");
-        assert_eq!(audio.source.as_ref().unwrap().duration_ms, 2500);
-        let wire = serde_json::to_value(queued[0].content.as_ref().unwrap()).unwrap();
-        assert_eq!(wire["source"]["durationMs"], 2500);
-        std::fs::remove_dir_all(path.parent().unwrap()).ok();
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn a_declared_duration_is_kept_and_an_unreadable_file_leaves_zero() {
-        let mp4 = temp_media_file(
-            "declared",
-            "clip.mp4",
-            &crate::infrastructure::util::media_duration::mp4::tiny_mp4(1000, 4000),
-        );
-        let mut declared = bare_message(
-            ContentBuilder::video(mp4.to_str().unwrap())
-                .video_source(flare_proto::common::VideoInfo {
-                    uuid: mp4.to_str().unwrap().to_string(),
-                    duration_ms: 1234,
-                    ..Default::default()
-                })
-                .build(),
-        );
-        attach_local_media_preview(&mut declared);
-        assert_eq!(
-            video_of(&declared).source.as_ref().unwrap().duration_ms,
-            1234
-        );
-
-        let webm = temp_media_file(
-            "declared",
-            "clip.webm",
-            &[0x1A, 0x45, 0xDF, 0xA3, 0x9F, 0x42, 0x86, 0x81],
-        );
-        let mut unreadable = bare_message(ContentBuilder::video(webm.to_str().unwrap()).build());
-        attach_local_media_preview(&mut unreadable);
-        let source = video_of(&unreadable).source.as_ref().unwrap();
-        assert_eq!(source.duration_ms, 0);
-        assert_eq!(source.url, webm.to_str().unwrap(), "still previewable");
-        std::fs::remove_dir_all(mp4.parent().unwrap()).ok();
-    }
-
-    fn local_file_message(path: &str) -> IMMessage {
-        let message = MessageBuilder::new("conv-media", "hugo")
-            .single_chat()
-            .channel("peer-1")
-            .content(
-                ContentBuilder::file(path)
-                    .file_name("demo.png")
-                    .mime_type("image/png")
-                    .file_size(100)
-                    .build(),
-            )
-            .build()
-            .expect("message");
-        IMMessage::new(message)
-    }
-
-    fn local_image_group_message(paths: &[&str]) -> IMMessage {
-        let images = paths
-            .iter()
-            .map(|path| ImageInfo {
-                uuid: (*path).to_string(),
-                image_id: (*path).to_string(),
-                url: String::new(),
-                mime_type: "image/png".to_string(),
-                size: 100,
-                width: 0,
-                height: 0,
-                format: ImageFormat::Png as i32,
-                animated: false,
-                blurhash: String::new(),
-            })
-            .collect();
-        let message = MessageBuilder::new("conv-media", "hugo")
-            .single_chat()
-            .channel("peer-1")
-            .content(
-                ContentBuilder::image_group_with_details(images, "album", Default::default())
-                    .build(),
-            )
-            .build()
-            .expect("message");
-        IMMessage::new(message)
-    }
-
-    #[test]
-    fn extract_media_source_accepts_filesystem_inputs() {
-        assert_eq!(
-            extract_media_source("/tmp/demo.png").map(|source| source.locator),
-            Some("/tmp/demo.png".to_string())
-        );
-        assert_eq!(
-            extract_media_source("./demo.png").map(|source| source.locator),
-            Some("./demo.png".to_string())
-        );
-        assert_eq!(
-            extract_media_source("file:///tmp/demo.png").map(|source| source.locator),
-            Some("/tmp/demo.png".to_string())
-        );
-        assert_eq!(
-            extract_media_source(r"C:\data\demo.png").map(|source| source.locator),
-            Some(r"C:\data\demo.png".to_string())
-        );
-        assert_eq!(
-            extract_media_source("file:///C:/data/demo.png").map(|source| source.locator),
-            Some("C:/data/demo.png".to_string())
-        );
-    }
-
-    #[test]
-    fn extract_media_source_accepts_host_platform_inputs() {
-        assert!(matches!(
-            extract_media_source("content://media/external/images/1").map(|source| source.kind),
-            Some(MediaSourceKind::Uri)
-        ));
-        assert!(matches!(
-            extract_media_source("ph://asset-id").map(|source| source.kind),
-            Some(MediaSourceKind::Asset)
-        ));
-        assert!(matches!(
-            extract_media_source("blob:https://example.com/id").map(|source| source.kind),
-            Some(MediaSourceKind::Blob)
-        ));
-        assert!(matches!(
-            extract_media_source("data:image/png;base64,AAA").map(|source| source.kind),
-            Some(MediaSourceKind::Bytes)
-        ));
-    }
-
-    #[test]
-    fn extract_media_source_rejects_remote_and_empty_inputs() {
-        assert!(extract_media_source("").is_none());
-        assert!(extract_media_source("https://example.com/demo.png").is_none());
-        assert!(extract_media_source("media-file-id").is_none());
-    }
-
-    #[test]
-    fn data_media_source_builds_payload_and_metadata_for_web_upload() {
-        let source =
-            extract_media_source("data:image/png;name=real%20image.png;size=3;base64,QUJD")
-                .expect("data source");
-
-        let media = processed_media_from_source(source).expect("processed media");
-
-        assert_eq!(media.payload.as_deref(), Some(&b"ABC"[..]));
-        assert_eq!(media.metadata.file_name, "real image.png");
-        assert_eq!(media.metadata.mime_type, "image/png");
-        assert_eq!(media.metadata.size, 3);
-    }
-
-    #[test]
-    fn uploaded_image_descriptor_keeps_stable_metadata() {
-        let uploaded = UploadedMedia {
-            file_id: "img-1".to_string(),
-            file_name: "demo.png".to_string(),
-            mime_type: "image/png".to_string(),
-            size: 123,
-            url: Some("https://origin.example.com/demo.png".to_string()),
-            cdn_url: Some("https://cdn.example.com/demo.png".to_string()),
-        };
-
-        let source = uploaded_media_to_image_descriptor(&uploaded).expect("image descriptor");
-
-        assert_eq!(source.uuid, "img-1");
-        assert_eq!(source.image_id, "img-1");
-        assert_eq!(source.url, "");
-        assert_eq!(source.mime_type, "image/png");
-        assert_eq!(source.size, 123);
-        assert_eq!(source.format, ImageFormat::Png as i32);
-        assert!(!source.animated);
-    }
-
-    /// An uploaded file goes out as its id alone: the upload response's `url` expires (presigned) and its `cdn_url`
-    /// is unsigned, so neither may be stamped into a message everyone keeps. Readers resolve the id.
-    #[test]
-    fn uploaded_media_goes_out_as_its_id_not_the_upload_response_address() {
-        let uploaded = UploadedMedia {
-            file_id: "img-1".to_string(),
-            file_name: "demo.png".to_string(),
-            mime_type: "image/png".to_string(),
-            size: 123,
-            url: Some("https://origin.example.com/demo.png?X-Amz-Signature=abc".to_string()),
-            cdn_url: Some("https://cdn.example.com/media/demo.png".to_string()),
-        };
-
-        let source = uploaded_media_to_image_descriptor(&uploaded).expect("image descriptor");
-
-        assert_eq!(source.image_id, "img-1");
-        assert_eq!(source.url, "");
-        assert_eq!(uploaded_media_display_url(&uploaded), "");
-    }
-
-    #[test]
-    fn uploaded_media_display_url_ignores_local_upload_locator() {
-        let uploaded = UploadedMedia {
-            file_id: "file-1".to_string(),
-            file_name: "demo.txt".to_string(),
-            mime_type: "text/plain".to_string(),
-            size: 12,
-            url: Some("/tmp/demo.txt".to_string()),
-            cdn_url: None,
-        };
-
-        assert_eq!(uploaded_media_display_url(&uploaded), "");
-    }
-
-    #[test]
-    fn attach_local_media_preview_keeps_optimistic_sources_renderable() {
-        let mut file = local_file_message("/tmp/demo.png");
-        attach_local_media_preview(&mut file);
-        let Elem::File(file_content) = file.content.as_ref().expect("file content") else {
-            panic!("expected file content")
-        };
-        assert_eq!(file_content.file_id, "/tmp/demo.png");
-        assert_eq!(file_content.url, "/tmp/demo.png");
-
-        let mut group = local_image_group_message(&["/tmp/one.png", "/tmp/two.png"]);
-        attach_local_media_preview(&mut group);
-        let Elem::ImageGroup(group_content) = group.content.as_ref().expect("image group") else {
-            panic!("expected image group")
-        };
-        assert_eq!(group_content.images[0].image_id, "/tmp/one.png");
-        assert_eq!(group_content.images[0].url, "/tmp/one.png");
-        assert_eq!(group_content.images[1].url, "/tmp/two.png");
-    }
-
-    /// 上传进度必须写回 message store（进而经总线下发给各端渲染），
-    /// 并且同时透传给调用方传入的外部回调。
-    ///
-    /// 这条链路此前没有任何测试：`upload_progress_callback` 在后台任务里更新消息，
-    /// 一旦它断了，UI 只会看到一个不动的「上传中」，而没有任何报错。
-    #[tokio::test]
-    async fn upload_progress_is_written_back_to_the_stored_message() {
-        let uploaded = UploadedMedia {
-            file_id: "remote-file-2".to_string(),
-            file_name: "remote-demo.png".to_string(),
-            mime_type: "image/png".to_string(),
-            size: 100,
-            url: Some("https://origin.example/demo.png".to_string()),
-            cdn_url: Some("https://cdn.example/demo.png".to_string()),
-        };
-        let harness = TestHarness::new(MediaResult::Uploaded(uploaded));
-        let message = local_file_message("/tmp/demo.png");
-        let client_msg_id = message.client_msg_id.clone();
-
-        // 外部回调：验证调用方也能拿到进度（原生端据此做自定义 UI）
-        let seen: Arc<std::sync::Mutex<Vec<u64>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let seen_for_cb = seen.clone();
-        let external: crate::domain::UploadProgressCallback =
-            Arc::new(move |progress: crate::domain::UploadProgress| {
-                seen_for_cb
-                    .lock()
-                    .expect("lock")
-                    .push(progress.uploaded_bytes);
-            });
-
-        let send_task = harness.usecase.send_with_media(message, Some(external));
-        tokio::pin!(send_task);
-        tokio::select! {
-            _ = harness.media.wait_until_upload_started() => {}
-            result = &mut send_task => panic!("upload 尚未开始 send 就返回了: {result:?}"),
-        }
-
-        // 进度写回发生在后台任务里，轮询等待而不是硬 sleep
-        let mut mid_progress = 0;
-        for _ in 0..200 {
-            if let Ok(Some(stored)) = harness.messages.get_by_client_msg_id(&client_msg_id).await
-                && stored.local_state.upload_progress > 0
-            {
-                mid_progress = stored.local_state.upload_progress;
-                assert!(
-                    stored.local_state.uploading,
-                    "上传中期间 uploading 必须为真"
-                );
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
-        assert!(
-            (1..=99).contains(&mid_progress),
-            "上传中期的进度应落在 1..=99（实际 {mid_progress}）：未完成前不能显示 100%"
-        );
-
-        harness.media.finish_upload().await;
-        send_task.await.expect("send");
-
-        let stored = harness
-            .messages
-            .get_by_client_msg_id(&client_msg_id)
-            .await
-            .expect("store read")
-            .expect("message");
-        assert!(
-            !stored.local_state.uploading,
-            "上传结束后 uploading 必须归假"
-        );
-        assert_eq!(stored.local_state.upload_progress, 100);
-        assert!(
-            stored.local_state.sending,
-            "上传完成后进入发送中，直到 ack 才落定"
-        );
-
-        let observed = seen.lock().expect("lock").clone();
-        assert!(
-            observed.contains(&50),
-            "外部进度回调没有收到中间进度（实际 {observed:?}）"
-        );
-    }
-
-    #[tokio::test]
-    async fn send_with_media_persists_uploading_message_before_upload_finishes() {
-        let uploaded = UploadedMedia {
-            file_id: "remote-file-1".to_string(),
-            file_name: "remote-demo.png".to_string(),
-            mime_type: "image/png".to_string(),
-            size: 100,
-            url: Some("https://origin.example/demo.png".to_string()),
-            cdn_url: Some("https://cdn.example/demo.png".to_string()),
-        };
-        let harness = TestHarness::new(MediaResult::Uploaded(uploaded));
-        let message = local_file_message("/tmp/demo.png");
-        let client_msg_id = message.client_msg_id.clone();
-        let mut events = harness.usecase.bus.subscribe();
-
-        let send_task = harness.usecase.send_with_media(message, None);
-        tokio::pin!(send_task);
-        tokio::select! {
-            _ = harness.media.wait_until_upload_started() => {}
-            result = &mut send_task => panic!("send finished before upload could be inspected: {result:?}"),
-        }
-
-        let stored = harness
-            .messages
-            .get_by_client_msg_id(&client_msg_id)
-            .await
-            .expect("store read")
-            .expect("optimistic uploading message");
-        assert_eq!(stored.client_msg_id, client_msg_id);
-        assert_eq!(stored.status, MessageStatus::Created as i32);
-        assert!(stored.local_state.is_local);
-        assert!(stored.local_state.sending);
-        assert!(stored.local_state.uploading);
-        assert!(stored.local_state.upload_progress <= 99);
-        let Elem::File(file) = stored.content.as_ref().expect("file content") else {
-            panic!("expected file content")
-        };
-        assert_eq!(file.file_id, "/tmp/demo.png");
-        assert_eq!(file.url, "/tmp/demo.png");
-
-        harness.media.finish_upload().await;
-        let ack = send_task.await.expect("send");
-        assert_eq!(ack.client_msg_id, client_msg_id);
-
-        let queued = harness.queue.enqueued().await;
-        assert_eq!(queued.len(), 1);
-        assert_eq!(queued[0].client_msg_id, client_msg_id);
-        let Elem::File(file) = queued[0].content.as_ref().expect("file content") else {
-            panic!("expected queued file content")
-        };
-        assert_eq!(file.file_id, "remote-file-1");
-        assert_eq!(file.file_name, "remote-demo.png");
-        assert!(
-            file.url.is_empty(),
-            "an uploaded file goes out as its id alone, readers resolve it (got {:?})",
-            file.url
-        );
-
-        let final_local = harness
-            .messages
-            .get_by_client_msg_id(&client_msg_id)
-            .await
-            .expect("store read")
-            .expect("final local message");
-        assert!(!final_local.local_state.failed);
-        assert!(!final_local.local_state.uploading);
-        assert_eq!(final_local.local_state.upload_progress, 100);
-
-        let mut received_updates = 0;
-        while let Ok(event) = events.try_recv() {
-            if let SdkEvent::Message(MessageEvent::ReceivedBatch { messages }) = event
-                && messages
-                    .iter()
-                    .any(|message| message.client_msg_id == client_msg_id)
-            {
-                received_updates += 1;
-            }
-        }
-        assert!(
-            received_updates >= 2,
-            "uploading and uploaded states should be emitted as timeline deltas"
-        );
-    }
-
-    #[tokio::test]
-    async fn send_with_media_retries_the_same_message_after_upload_fails() {
-        let harness = TestHarness::new(MediaResult::Failed);
-        let message = local_file_message("/tmp/fail.png");
-        let client_msg_id = message.client_msg_id.clone();
-
-        let send_task = harness.usecase.send_with_media(message, None);
-        tokio::pin!(send_task);
-        tokio::select! {
-            _ = harness.media.wait_until_upload_started() => {}
-            result = &mut send_task => panic!("send finished before upload could be inspected: {result:?}"),
-        }
-        harness.media.finish_upload().await;
-
-        let err = send_task.await.expect_err("upload should fail");
-        assert!(err.to_string().contains("controlled upload failed"));
-        assert!(harness.queue.enqueued().await.is_empty());
-
-        let stored = harness
-            .messages
-            .get_by_client_msg_id(&client_msg_id)
-            .await
-            .expect("store read")
-            .expect("failed optimistic message");
-        assert_eq!(stored.client_msg_id, client_msg_id);
-        assert_eq!(stored.status, MessageStatus::Failed as i32);
-        assert!(stored.local_state.failed);
-        assert!(!stored.local_state.sending);
-        assert!(!stored.local_state.uploading);
-        let Elem::File(file) = stored.content.as_ref().expect("file content") else {
-            panic!("expected file content")
-        };
-        assert_eq!(file.file_id, "/tmp/fail.png");
-        assert_eq!(file.url, "/tmp/fail.png");
-
-        let sort_ts = stored.local_state.sort_ts;
-        *harness.media.result.lock().await = MediaResult::Uploaded(UploadedMedia {
-            file_id: "retry-upload".into(),
-            file_name: "fail.png".into(),
-            mime_type: "image/png".into(),
-            size: 100,
-            url: None,
-            cdn_url: None,
-        });
-        let ack = harness.usecase.send_with_media(stored, None).await.unwrap();
-        assert_eq!(ack.client_msg_id, client_msg_id);
-        let [sent] = harness
-            .queue
-            .enqueued()
-            .await
-            .try_into()
-            .expect("exactly one queued send");
-        let sent: IMMessage = sent;
-        assert_eq!(sent.client_msg_id, client_msg_id);
-        assert_eq!(sent.local_state.sort_ts, sort_ts);
-        assert_eq!(sent.local_state.upload_progress, 100);
-    }
-
-    #[cfg(all(feature = "storage-sqlite", not(target_arch = "wasm32")))]
-    #[tokio::test]
-    async fn failed_uploads_survive_sqlite_reopen_and_retry_the_original_row() {
-        use super::upload_progress_percent;
-        use crate::domain::MessageReader;
-        use crate::infrastructure::persistence::sqlite::{
-            SqliteConversationRepo, SqliteMessageRepo, init_schema,
-        };
-        use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-        use std::sync::atomic::{AtomicU32, Ordering};
-
-        let path =
-            std::env::temp_dir().join(format!("flare-file-retry-{}.db", uuid::Uuid::new_v4()));
-        let options = SqliteConnectOptions::new()
-            .filename(&path)
-            .create_if_missing(true);
-        let pool = SqlitePoolOptions::new()
-            .connect_with(options.clone())
-            .await
-            .unwrap();
-        init_schema(&pool).await.unwrap();
-        let harness = TestHarness::with_stores(
-            MediaResult::Failed,
-            Arc::new(SqliteMessageRepo::new(pool.clone())),
-            Arc::new(SqliteConversationRepo::new(pool.clone())),
-        );
-        let first = local_file_message("/tmp/first-file.txt");
-        let second = local_file_message("/tmp/second-file.txt");
-        let first_key = format!("client:{}", first.client_msg_id);
-        let second_key = format!("client:{}", second.client_msg_id);
-        harness.media.finish_upload().await;
-        for message in [first.clone(), second] {
-            let error = harness
-                .usecase
-                .send_with_media(message, None)
-                .await
-                .unwrap_err();
-            assert!(error.to_string().contains("controlled upload failed"));
-        }
-        let failed_ids: Vec<String> = sqlx::query_scalar(
-            "SELECT client_msg_id FROM messages WHERE is_local = 1 AND failed = 1",
-        )
-        .fetch_all(&pool)
-        .await
-        .unwrap();
-        assert_eq!(
-            failed_ids.len(),
-            2,
-            "both failures must be written to SQLite"
-        );
-
-        // Exercise an upgrade with one surviving failure from the old SQLite writer.
-        sqlx::query("UPDATE messages SET server_id = '' WHERE client_msg_id = ?")
-            .bind(&first.client_msg_id)
-            .execute(&pool)
-            .await
-            .unwrap();
-        drop(harness);
-        pool.close().await;
-
-        let pool = SqlitePoolOptions::new()
-            .connect_with(options)
-            .await
-            .unwrap();
-        let messages = Arc::new(SqliteMessageRepo::new(pool.clone()));
-        let recovered = messages
-            .get_by_client_msg_id(&first.client_msg_id)
-            .await
-            .unwrap()
-            .expect("the second failed upload must not overwrite the first");
-        assert_eq!(recovered.timeline_key(), first_key);
-        assert!(recovered.local_state.failed);
-        let Elem::File(file) = recovered.content.as_ref().unwrap() else {
-            panic!("expected the original file");
-        };
-        assert_eq!(file.file_id, "/tmp/first-file.txt");
-        let conversation_id = recovered.conversation_id.clone();
-        let sort_ts = recovered.local_state.sort_ts;
-        let harness = TestHarness::with_stores(
-            MediaResult::Uploaded(UploadedMedia {
-                file_id: "uploaded-file".into(),
-                file_name: "first-file.txt".into(),
-                mime_type: "text/plain".into(),
-                size: 100,
-                url: None,
-                cdn_url: None,
-            }),
-            messages.clone(),
-            Arc::new(SqliteConversationRepo::new(pool.clone())),
-        );
-        let progress = Arc::new(AtomicU32::new(0));
-        let callback = progress.clone();
-        let send = harness.usecase.send_with_media(
-            recovered,
-            Some(Arc::new(move |update| {
-                callback.store(upload_progress_percent(&update), Ordering::Relaxed);
-            })),
-        );
-        tokio::pin!(send);
-        tokio::select! {
-            _ = harness.media.wait_until_upload_started() => {}
-            result = &mut send => panic!("retry finished before upload could be inspected: {result:?}"),
-        }
-        let uploading = messages
-            .get_by_client_msg_id(&first.client_msg_id)
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(uploading.timeline_key(), first_key);
-        assert!(uploading.local_state.uploading);
-        assert!(!uploading.local_state.failed);
-        assert_eq!(progress.load(Ordering::Relaxed), 50);
-        harness.media.finish_upload().await;
-        let ack = send.await.unwrap();
-        assert_eq!(ack.client_msg_id, first.client_msg_id);
-        let rows = messages
-            .get_by_conversation(&conversation_id, 0, 10)
-            .await
-            .unwrap();
-        assert_eq!(rows.len(), 2);
-        let sent = rows
-            .iter()
-            .find(|row| row.timeline_key() == first_key)
-            .unwrap();
-        assert_eq!(sent.local_state.upload_progress, 100);
-        assert_eq!(sent.local_state.sort_ts, sort_ts);
-        assert!(
-            rows.iter()
-                .any(|row| row.timeline_key() == second_key && row.local_state.failed)
-        );
-        let queued = harness.queue.enqueued().await;
-        assert_eq!(queued.len(), 1);
-        assert!(queued[0].server_id.is_empty());
-        pool.close().await;
-        std::fs::remove_file(path).unwrap();
-    }
-}
+#[path = "../../../../tests/unit/application/commands/message/send/tests.rs"]
+mod tests;

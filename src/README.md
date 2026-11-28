@@ -8,14 +8,14 @@ canonical path，`lib.rs` 里的 `client`、`content`、`model`、`spi`、`event
 ## Top-Level Layers
 
 ```text
-api/                IMClient, builder, config, lifecycle, connected APIs, push; facades in api/modules/
+api/                Device and account entry points, builder, capability facades
 domain/             models aligned with flare_proto, content building/decoding, invariants,
                     repository traits, FSMs, error contract, pure utilities
 application/
   commands/         write side: send, recall, conversation writes, inbound convergence,
                     notification routing, sync apply, the sync engine and its tasks
   queries/          read side: query parameters, view assemblers, display projections
-runtime/            engine composition, dispatcher, link supervisor, reliable queue, server clock
+runtime/            assembler, account lifecycle, dispatcher, link, outbox, sync and views
 infrastructure/     protocol, socket/http clients, persistence, platform ports/adapters, IO utilities
 extension/          business extension registration, capability plugins, middleware, metrics
 events/             SDK event bus and public event contracts
@@ -128,7 +128,7 @@ Each public facade keeps one canonical API name. Platform variants live under th
 
 - `domain` must not depend on `api`, `application`, `events`, `extension`, `infrastructure`, `runtime` or the public facades.
 - `application` orchestrates use cases and depends on domain repositories plus infrastructure ports only.
-- `api::builder` is the composition root for `IMClient`; it wires runtime components into application use cases and facades.
+- `api/im_client.rs` exposes the client and builder. `runtime/assembler` wires platform adapters, services and the account's capability handles. `api/session.rs` exposes the prepared account and its generation.
 - `infrastructure` implements concrete persistence, protocol, HTTP, and socket details.
 - `infrastructure::platform::adapters` is for platform IO differences, not business policy.
 - Stable core semantics use typed fields and enums, not `metadata`.

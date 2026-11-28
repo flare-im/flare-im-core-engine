@@ -28,7 +28,6 @@ def build_harness():
 
 def measure(executable, case, root, marker):
     env = dict(os.environ, FLARE_COLD_START_ROOT=str(root))
-    env.pop("FLARE_COLD_START_FRESH", None)
     output = subprocess.check_output(
         [executable, "--ignored", "--exact", case, "--nocapture"],
         env=env, cwd=ROOT, text=True,

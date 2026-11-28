@@ -162,7 +162,6 @@ pub async fn dispatch_direct(
             Ok(BindingResponse::unit())
         }
         "sdk.uninit" => {
-            session.after_disconnect().await;
             session.client().uninit().await?;
             Ok(BindingResponse::unit())
         }
@@ -288,7 +287,6 @@ pub async fn dispatch_direct(
         }
         "connection.disconnect" => {
             let client = session.client();
-            session.after_disconnect().await;
             client.disconnect().await?;
             Ok(BindingResponse::unit())
         }

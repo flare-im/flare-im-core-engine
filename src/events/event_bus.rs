@@ -860,4 +860,5 @@ impl Drop for Subscription {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/events/event_bus/tests.rs"]
 mod tests;

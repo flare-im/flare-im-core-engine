@@ -9,14 +9,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::error_convert::FLARE_ERR_INVALID_HANDLE;
-use crate::session::ImSessionSlot;
 use crate::types::FlareHandle;
 
 /// SDK 实例包装
 pub struct SdkInstance {
     pub client: IMClient,
     pub runtime: tokio::runtime::Handle,
-    pub im_session: ImSessionSlot,
     pub invocations: flare_im_core_engine_bindings_runtime::invocation::InvocationRegistry,
     pub callbacks_enabled: Arc<AtomicBool>,
 }
@@ -25,7 +23,7 @@ impl SdkInstance {
     pub async fn message_api(
         &self,
     ) -> flare_im_core_engine::Result<flare_im_core_engine::client::api::MessageApi> {
-        self.im_session.message_api(&self.client).await
+        flare_im_core_engine_bindings_runtime::InvokeSession::message_api(self).await
     }
 
     pub async fn message_build_api(
@@ -33,20 +31,14 @@ impl SdkInstance {
     ) -> flare_im_core_engine::Result<
         std::sync::Arc<flare_im_core_engine::client::api::MessageBuildApi>,
     > {
-        self.im_session.message_build_api(&self.client).await
-    }
-
-    pub async fn conversation_api(
-        &self,
-    ) -> flare_im_core_engine::Result<flare_im_core_engine::client::api::ConversationApi> {
-        self.im_session.conversation_api(&self.client).await
+        flare_im_core_engine_bindings_runtime::InvokeSession::message_build_api(self).await
     }
 
     pub async fn media_api(
         &self,
     ) -> flare_im_core_engine::Result<std::sync::Arc<flare_im_core_engine::client::api::MediaApi>>
     {
-        self.im_session.media_api(&self.client).await
+        flare_im_core_engine_bindings_runtime::InvokeSession::media_api(self).await
     }
 
     pub async fn capability_api(
@@ -54,7 +46,7 @@ impl SdkInstance {
     ) -> flare_im_core_engine::Result<
         std::sync::Arc<flare_im_core_engine::client::api::CapabilityApi>,
     > {
-        self.im_session.capability_api(&self.client).await
+        flare_im_core_engine_bindings_runtime::InvokeSession::capability_api(self).await
     }
 }
 
@@ -64,7 +56,6 @@ impl SdkInstance {
         Ok(Self {
             client,
             runtime: crate::ffi_runtime::sdk_runtime_handle()?,
-            im_session: crate::session::ImSessionSlot::default(),
             invocations: Default::default(),
             callbacks_enabled: Arc::new(AtomicBool::new(true)),
         })

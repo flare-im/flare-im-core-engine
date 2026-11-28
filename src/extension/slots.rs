@@ -3,7 +3,7 @@
 
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, PoisonError};
 
 type Slots = Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>;
 
@@ -53,38 +53,8 @@ impl ExtensionSlots {
     pub fn clear(&self) {
         self.slots().clear();
     }
-
-    pub(crate) fn downgrade(&self) -> WeakExtensionSlots {
-        WeakExtensionSlots(Arc::downgrade(&self.0))
-    }
-}
-
-#[derive(Clone)]
-pub(crate) struct WeakExtensionSlots(Weak<Slots>);
-
-impl WeakExtensionSlots {
-    pub(crate) fn upgrade(&self) -> Option<ExtensionSlots> {
-        self.0.upgrade().map(ExtensionSlots)
-    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn slots_hold_one_value_per_type() {
-        struct State(u32);
-        let slots = ExtensionSlots::default();
-        assert!(slots.get::<State>().is_none());
-        assert_eq!(slots.get_or_insert_with(|| State(1)).0, 1);
-        assert_eq!(slots.get_or_insert_with(|| State(2)).0, 1);
-        let shared = slots.clone();
-        assert_eq!(shared.insert(Arc::new(State(3))).map(|old| old.0), Some(1));
-        assert_eq!(slots.get::<State>().map(|state| state.0), Some(3));
-        assert_eq!(slots.remove::<State>().map(|state| state.0), Some(3));
-        slots.insert(Arc::new(7_u8));
-        slots.clear();
-        assert!(shared.get::<u8>().is_none());
-    }
-}
+#[path = "../../tests/unit/extension/slots/tests.rs"]
+mod tests;

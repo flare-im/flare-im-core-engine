@@ -1,0 +1,216 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use super::*;
+
+fn reach(platform: &str) -> DeviceReach {
+    DeviceReach::new(ReachProfile::for_platform(platform))
+}
+
+/// 只有 iOS 进后台托管；Android 与鸿蒙保留链路但算手机；桌面与 Web 不算。
+#[test]
+fn platforms_map_onto_their_background_behaviour() {
+    assert_eq!(
+        ReachProfile::for_platform("ios"),
+        ReachProfile {
+            background: BackgroundMode::Park,
+            mobile: true,
+        }
+    );
+    for phone in ["android", "harmony", "harmonyos"] {
+        assert_eq!(
+            ReachProfile::for_platform(phone),
+            ReachProfile {
+                background: BackgroundMode::Standby,
+                mobile: true,
+            },
+            "{phone}"
+        );
+    }
+    for other in ["pc", "web", "h5", "something-else", ""] {
+        assert_eq!(
+            ReachProfile::for_platform(other),
+            ReachProfile {
+                background: BackgroundMode::Standby,
+                mobile: false,
+            },
+            "{other}"
+        );
+    }
+}
+
+/// 后台状态：手机没有后台展示方是 DEFERRED，接上了是 STANDBY；桌面与 Web 总是 STANDBY。
+/// 前台都是 ACTIVE。
+#[test]
+fn the_background_state_follows_the_platform_and_the_presenter() {
+    for phone in ["ios", "android", "harmonyos"] {
+        let reach = reach(phone);
+        assert_eq!(reach.link_state(), DeviceLinkState::Active, "{phone}");
+        reach.set_foreground(false);
+        assert_eq!(reach.link_state(), DeviceLinkState::Deferred, "{phone}");
+        reach.set_background_presenter(true);
+        assert_eq!(reach.link_state(), DeviceLinkState::Standby, "{phone}");
+        assert_eq!(
+            reach.background_state(),
+            DeviceLinkState::Standby,
+            "{phone}"
+        );
+        reach.set_foreground(true);
+        assert_eq!(reach.link_state(), DeviceLinkState::Active, "{phone}");
+    }
+    for desktop in ["pc", "web"] {
+        let reach = reach(desktop);
+        reach.set_foreground(false);
+        assert_eq!(reach.link_state(), DeviceLinkState::Standby, "{desktop}");
+        reach.set_background_presenter(true);
+        assert_eq!(reach.link_state(), DeviceLinkState::Standby, "{desktop}");
+    }
+}
+
+/// 在哪里提示：前台一律应用内；后台的桌面与 Web、接上展示方的手机出系统通知；后台没有展示方的
+/// 手机与托管应答之后不提示（归推送）。
+#[test]
+fn the_alert_surface_follows_who_confirms() {
+    for platform in ["ios", "android", "harmonyos", "pc", "web"] {
+        let reach = reach(platform);
+        assert_eq!(
+            reach.alert_surface(),
+            Some(AlertSurface::InApp),
+            "{platform}"
+        );
+        reach.set_foreground(false);
+        let expected = if reach.profile().mobile {
+            None
+        } else {
+            Some(AlertSurface::System)
+        };
+        assert_eq!(reach.alert_surface(), expected, "{platform}");
+        reach.set_background_presenter(true);
+        assert_eq!(
+            reach.alert_surface(),
+            Some(AlertSurface::System),
+            "{platform}"
+        );
+        reach.begin_parking();
+        reach.on_state_ack(DeviceAppState::Parking);
+        assert_eq!(reach.alert_surface(), None, "{platform} parked");
+    }
+}
+
+/// 谁确认谁负责提示：只在 ACTIVE 与 STANDBY 确认。前台都确认；后台手机（DEFERRED）不确认，接上
+/// 后台展示方（STANDBY）才确认；桌面与 Web 后台照常确认。
+#[test]
+fn a_backgrounded_phone_confirms_only_with_a_presenter() {
+    for phone in ["ios", "android", "harmonyos"] {
+        let reach = reach(phone);
+        assert!(reach.confirms_deliveries(), "{phone} in the foreground");
+        reach.set_foreground(false);
+        assert!(!reach.confirms_deliveries(), "{phone} in the background");
+        reach.set_background_presenter(true);
+        assert!(reach.confirms_deliveries(), "{phone} with a presenter");
+        reach.set_background_presenter(false);
+        reach.set_foreground(true);
+        assert!(
+            reach.confirms_deliveries(),
+            "{phone} back in the foreground"
+        );
+    }
+    for desktop in ["pc", "web"] {
+        let reach = reach(desktop);
+        reach.set_foreground(false);
+        assert!(reach.confirms_deliveries(), "{desktop} in the background");
+    }
+}
+
+/// 托管应答之后到的帧不确认，哪怕后台展示方已接上；作废托管后恢复。
+#[test]
+fn nothing_is_confirmed_after_the_parking_ack() {
+    let reach = reach("ios");
+    reach.set_foreground(false);
+    reach.set_background_presenter(true);
+    reach.begin_parking();
+    assert!(reach.parking_pending());
+    assert!(reach.confirms_deliveries(), "应答之前到的帧照常确认");
+
+    reach.on_state_ack(DeviceAppState::Parking);
+    assert!(!reach.parking_pending());
+    assert!(!reach.confirms_deliveries());
+
+    reach.end_parking();
+    assert!(reach.confirms_deliveries());
+}
+
+/// 没在等的应答不算数：别的状态的应答、托管作废之后才到的 `PARKING` 应答。
+#[test]
+fn a_stray_ack_does_not_hand_the_link_over() {
+    let reach = reach("ios");
+    reach.on_state_ack(DeviceAppState::Parking);
+    assert!(reach.confirms_deliveries());
+
+    reach.begin_parking();
+    reach.on_state_ack(DeviceAppState::Active);
+    reach.on_state_ack(DeviceAppState::Standby);
+    assert!(reach.parking_pending());
+
+    reach.end_parking();
+    reach.on_state_ack(DeviceAppState::Parking);
+    assert!(
+        reach.confirms_deliveries(),
+        "用户已经回来，迟到的应答不能让前台停止确认"
+    );
+}
+
+/// 等应答：先到后等、先等后到都能等到；上一次托管留下的许可不会让下一次提前返回。
+#[tokio::test]
+async fn the_parking_ack_wakes_the_waiter() {
+    let reach = Arc::new(reach("ios"));
+    reach.begin_parking();
+    reach.on_state_ack(DeviceAppState::Parking);
+    tokio::time::timeout(Duration::from_secs(1), reach.parking_acked())
+        .await
+        .expect("an ack that came first is not missed");
+
+    // 上一次的许可还留着：新一次托管不能凭它返回。
+    reach.end_parking();
+    reach.begin_parking();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), reach.parking_acked())
+            .await
+            .is_err(),
+        "no ack yet for the second hand-over"
+    );
+    let waiter = {
+        let reach = reach.clone();
+        tokio::spawn(async move { reach.parking_acked().await })
+    };
+    tokio::task::yield_now().await;
+    reach.on_state_ack(DeviceAppState::Parking);
+    tokio::time::timeout(Duration::from_secs(1), waiter)
+        .await
+        .expect("the waiter is woken")
+        .unwrap();
+}
+
+/// 上报载荷：前台 ACTIVE + ATTENTIVE，后台 STANDBY、DEFERRED 或 PARKING 且不报注意力。
+#[test]
+fn reports_carry_the_state_attention_and_badge() {
+    let active = device_state_report(DeviceLinkState::Active, 7, 1_700_000_000_000);
+    assert_eq!(active.state(), DeviceAppState::Active);
+    assert_eq!(active.attention(), DeviceAttention::Attentive);
+    assert_eq!(active.badge, 7);
+    assert_eq!(active.reported_at, 1_700_000_000_000);
+
+    let standby = device_state_report(DeviceLinkState::Standby, 0, 1);
+    assert_eq!(standby.state(), DeviceAppState::Standby);
+    assert_eq!(standby.attention(), DeviceAttention::Unspecified);
+
+    let deferred = device_state_report(DeviceLinkState::Deferred, 5, 1);
+    assert_eq!(deferred.state(), DeviceAppState::Deferred);
+    assert_eq!(deferred.attention(), DeviceAttention::Unspecified);
+    assert_eq!(deferred.badge, 5);
+
+    let parking = device_state_report(DeviceLinkState::Parking, 3, 1);
+    assert_eq!(parking.state(), DeviceAppState::Parking);
+    assert_eq!(parking.attention(), DeviceAttention::Unspecified);
+    assert_eq!(parking.badge, 3);
+}

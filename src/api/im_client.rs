@@ -1,521 +1,260 @@
-//! [`IMClient`]：初始化、登录、登出与消息/会话 API（单一入口）。
-//!
-//! 内部为 [`tokio::sync::RwLock`]：同步读路径使用 `try_read`（禁止 `blocking_read`），避免在 `#[tokio::main]` 或异步任务中 panic。
+//! Device-level client and construction inputs.
 
-use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::{Arc, Weak};
+use crate::runtime::assembler::account_config::{LoginDbKind, SdkConfigOverlay};
+use crate::runtime::session::{ConnectedApis, RuntimeHealthSnapshot};
 
-use arc_swap::ArcSwapOption;
-use tokio::sync::RwLock;
+use std::sync::Arc;
 
-use crate::CoreSdkError;
-use crate::api::builder::{IMClientBuilder, IMClientExtensionComponents};
-use crate::api::connected_apis::ConnectedApis;
-use crate::api::lifecycle::{SdkConfigOverlay, resolve_sdk_data_root};
-use crate::api::modules::{
-    CapabilityApi, ConversationApi, MediaApi, MessageApi, MessageBuildApi, PresenceApi, ViewApi,
+use crate::application::commands::notification::NotificationHandler;
+use crate::application::commands::{SyncDomain, SyncTask};
+use crate::domain::config::SdkConfig;
+use crate::error::Result;
+use crate::extension::capability::SdkCapabilityPlugin;
+use crate::extension::encryption::{
+    ContentEncryptionInterceptor, ConversationEncryptionPolicyResolver,
 };
-use crate::application::commands::LocalIdentityRepairService;
-use crate::application::commands::notification::NotificationHandlerRegistry;
-use crate::domain::SdkState;
-use crate::domain::message::model::MessageLocalState;
-use crate::error::{ErrorCode, Result};
-use crate::events::{EventBus, MessageEvent, SdkEvent};
-use crate::extension::ExtensionRuntime;
-use crate::extension::capability::SdkCapabilityRegistry;
-use crate::extension::metrics::{MetricsRecorder, MetricsSnapshot};
+use crate::extension::metrics::MetricsSink;
+use crate::extension::middleware::{EventInterceptor, MessageInterceptor};
+use crate::extension::{ContentCodec, ConversationProjectionSource, ProfileProvider, SdkExtension};
 use crate::infrastructure::persistence::StoreProvider;
-use crate::infrastructure::transport::http::HttpRequestContext;
-use crate::runtime::SdkEngine;
-use crate::runtime::session::{SessionEndSignal, SessionEndWatch};
-use flare_im_transport::HeartbeatAppState;
-use flare_proto::common::MessageStatus;
-use std::future::Future;
+use crate::infrastructure::platform::runtime::RuntimeComponents;
+use crate::infrastructure::protocol::Codec;
+use crate::infrastructure::transport::{HttpClient, HttpRequestContext};
+use crate::runtime::assembler::{AssemblyOptions, assemble};
 
-use crate::infrastructure::util::spawn_background;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
-
-mod async_accessors;
-mod extension_lifecycle;
-mod facades;
-mod link_api;
-mod notification_api;
-mod push_api;
-mod refresh_vault;
-mod session_lifecycle;
-mod session_watchers;
-mod sync_api;
-
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct NetworkChangeEvent {
-    /// Whether the host currently has a usable network route.
-    pub available: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub interface: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expensive: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub metered: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-    /// 平台给的粗粒度网络标识（原生：Wi-Fi 网关 IP 前缀 / 蜂窝 MCC-MNC；Web：`navigator.connection.type`）。
-    /// 只在本地与 `interface` 一起哈希成网络指纹，健康记录按它分开；不上报，不要传 SSID。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fingerprint_hint: Option<String>,
-}
-
-/// 服务端时钟的估计（[`IMClient::server_clock`]）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ServerClockEstimate {
-    /// 服务端时钟减本机时钟（毫秒）；还没有估计时为 0，即本机时钟。
-    pub offset_ms: i64,
-    /// 是否已有估计：本次会话收到过服务端打了时间戳的载荷帧。
-    pub estimated: bool,
-}
-
-#[derive(Debug, Clone)]
-pub struct RuntimeHealthSnapshot {
-    pub metrics_enabled: bool,
-    pub state: SdkState,
-    pub session_generation: u64,
-    pub raw_subscriber_dropped_total: u64,
-    pub metrics: MetricsSnapshot,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn spawn_im_background<F>(future: F)
-where
-    F: Future + Send + 'static,
-    F::Output: Send + 'static,
-{
-    spawn_background(async move {
-        let _ = future.await;
-    });
-}
-
-#[cfg(target_arch = "wasm32")]
-fn spawn_im_background<F>(future: F)
-where
-    F: Future<Output = ()> + 'static,
-{
-    spawn_background(future);
-}
-
-#[derive(Default)]
-pub(crate) struct IMClientInner {
-    pub environment: Option<String>,
-    pub sdk_config: Option<SdkConfigOverlay>,
-    /// 构建期传入的完整配置。登录重建会话时以它为底叠 overlay，而不是以默认值为底——
-    /// 否则宿主在构建期配好的接入配置等会在登录那一刻被默认值顶掉。
-    pub configured_config: Option<crate::domain::config::SdkConfig>,
-    /// 接入运行时（目录、健康簿、选路）。跨会话共用：属于设备与网络，不属于某次登录。
-    pub connection: Option<Arc<crate::runtime::link::ConnectionRuntime>>,
-    /// 宿主最后一次报的网络状态（`notify_network_change` 的完整输入）。平台常在登录之前首报、之后对
-    /// 相同状态去重不再重报：之后新建的接入运行时与链路状态机都从它起步。没报过为 `None`（视为可用）。
-    pub last_network: Option<NetworkChangeEvent>,
-    /// 上一个准备过的会话用户：同一用户重新 prepare 时恢复发件箱，换了用户才清空。
-    pub last_session_user: Option<String>,
-    pub data_root: Option<PathBuf>,
-    pub current_user_id: Option<String>,
-    pub connect_token: Option<String>,
-    /// 长效刷新令牌（SDK 托管形态由网关下发）。接入令牌过期后凭它换新，支撑 7x24。
-    pub refresh_token: Option<String>,
-    /// 刷新令牌在宿主安全存储里的保管处（以加密本地库登录时才有）：进程重启后无界面也能凭它
-    /// 换出连接令牌。属于这一次 prepare 的用户。
-    pub refresh_token_vault: Option<refresh_vault::RefreshTokenVault>,
-    /// 宿主托管令牌时的续期回调（见 [`crate::domain::ConnectTokenRefresher`]）。
-    pub connect_token_refresher: Option<Arc<dyn crate::domain::ConnectTokenRefresher>>,
-    pub engine: Option<SdkEngine>,
-    pub message_api: Option<MessageApi>,
-    pub media_api: Option<Arc<MediaApi>>,
-    pub capability_api: Option<Arc<CapabilityApi>>,
-    pub presence_api: Option<Arc<PresenceApi>>,
-    pub capability_registry: Option<Arc<SdkCapabilityRegistry>>,
-    pub notification_registry: Option<Arc<NotificationHandlerRegistry>>,
-    pub extension_runtime: Option<Arc<ExtensionRuntime>>,
-    pub extension_components: IMClientExtensionComponents,
-    pub message_build_api: Option<Arc<MessageBuildApi>>,
-    pub conversation_api: Option<Arc<ConversationApi>>,
-    pub view_api: Option<Arc<ViewApi>>,
-    pub http_request_context: Option<Arc<HttpRequestContext>>,
-    /// 宿主声明的插件界面资料（`plugin.set_host_profile`）。属于宿主，跨会话共用：每个会话的
-    /// [`CapabilityApi`] 拿同一个槽。
-    pub plugin_host: Arc<crate::api::modules::PluginHostSlot>,
-    pub session_generation: u64,
-    pub metrics: MetricsRecorder,
-}
-
-/// 唯一 SDK 句柄：[`Self::init`] → [`Self::login`]，或 [`Self::builder`] → [`Self::connect`]。
-#[derive(Clone)]
-pub struct IMClient {
-    pub(crate) inner: Arc<RwLock<IMClientInner>>,
-    session_snapshot: Arc<ArcSwapOption<ConnectedApis>>,
-    state_snapshot: Arc<AtomicU8>,
-    session_generation_snapshot: Arc<AtomicU64>,
-    /// 宿主最近报的前后台（true 为前台），跨会话保留；扩展经 [`IMClient::app_foreground`] 观察。
-    app_foreground: Arc<tokio::sync::watch::Sender<bool>>,
-    startup_convergence_in_flight: Arc<AtomicBool>,
-    session_end: Arc<SessionEndSignal>,
-    push_lifecycle: Arc<crate::runtime::push::lifecycle::PushLifecycle>,
-    /// 远程推送的无界面入口（`handleRemoteMessage`）持有的会话事实，不拿客户端的锁就能读。
-    push_inbox: Arc<crate::runtime::push::inbox::PushInbox>,
-    /// 宿主报的通知事实（正在看的会话、后台展示方），跨登录保留，每次建连交给引擎。
-    notification_host: Arc<crate::application::commands::notification::NotificationHost>,
-    /// Extensions' per-client state ([`Self::extension_state`]).
-    extension_slots: crate::extension::ExtensionSlots,
-}
-
-#[derive(Clone)]
-pub(crate) struct WeakIMClient {
-    inner: Weak<RwLock<IMClientInner>>,
-    session_snapshot: Weak<ArcSwapOption<ConnectedApis>>,
-    state_snapshot: Weak<AtomicU8>,
-    session_generation_snapshot: Weak<AtomicU64>,
-    app_foreground: Weak<tokio::sync::watch::Sender<bool>>,
-    startup_convergence_in_flight: Weak<AtomicBool>,
-    session_end: Weak<SessionEndSignal>,
-    push_lifecycle: Weak<crate::runtime::push::lifecycle::PushLifecycle>,
-    push_inbox: Weak<crate::runtime::push::inbox::PushInbox>,
-    notification_host: Weak<crate::application::commands::notification::NotificationHost>,
-    extension_slots: crate::extension::WeakExtensionSlots,
-}
-
-impl WeakIMClient {
-    pub(crate) fn upgrade(&self) -> Option<IMClient> {
-        Some(IMClient {
-            inner: self.inner.upgrade()?,
-            session_snapshot: self.session_snapshot.upgrade()?,
-            state_snapshot: self.state_snapshot.upgrade()?,
-            session_generation_snapshot: self.session_generation_snapshot.upgrade()?,
-            app_foreground: self.app_foreground.upgrade()?,
-            startup_convergence_in_flight: self.startup_convergence_in_flight.upgrade()?,
-            session_end: self.session_end.upgrade()?,
-            push_lifecycle: self.push_lifecycle.upgrade()?,
-            push_inbox: self.push_inbox.upgrade()?,
-            notification_host: self.notification_host.upgrade()?,
-            extension_slots: self.extension_slots.upgrade()?,
-        })
-    }
-}
+pub use crate::runtime::session::IMClient;
 
 impl IMClient {
-    /// 创建一个空的 SDK 客户端句柄。
-    ///
-    /// 仅创建内存中的客户端壳，不会触发网络连接或磁盘初始化；
-    /// 需后续调用 [`Self::init`] + [`Self::login`]（或 builder 路径）进入可用态。
-    #[must_use]
-    pub fn new() -> Self {
-        Self {
-            inner: Arc::new(RwLock::new(IMClientInner::default())),
-            session_snapshot: Arc::new(ArcSwapOption::empty()),
-            state_snapshot: Arc::new(AtomicU8::new(SdkState::Disconnected.as_u8())),
-            session_generation_snapshot: Arc::new(AtomicU64::new(0)),
-            app_foreground: Arc::new(tokio::sync::watch::Sender::new(true)),
-            startup_convergence_in_flight: Arc::new(AtomicBool::new(false)),
-            session_end: Arc::new(SessionEndSignal::new()),
-            push_lifecycle: Arc::new(crate::runtime::push::lifecycle::PushLifecycle::default()),
-            push_inbox: Arc::new(crate::runtime::push::inbox::PushInbox::default()),
-            notification_host: Arc::default(),
-            extension_slots: Default::default(),
-        }
-    }
-
-    /// This client's state of type `T`, created with `init` on first use and shared by
-    /// every clone of the client. Extensions keep their per-client state here.
-    pub fn extension_state<T: std::any::Any + Send + Sync>(
-        &self,
-        init: impl FnOnce() -> T,
-    ) -> Arc<T> {
-        self.extension_slots.get_or_insert_with(init)
-    }
-
-    /// All extension state of this client, as the bindings hand it to extension dispatchers.
-    pub fn extension_slots(&self) -> crate::extension::ExtensionSlots {
-        self.extension_slots.clone()
-    }
-
-    /// 返回链式构建器，用于自定义存储、编解码器与中间件后再构建 [`IMClient`]。
+    /// Configure a client with explicit storage, platform adapters and extensions.
     pub fn builder() -> IMClientBuilder {
         IMClientBuilder::new()
     }
+}
 
-    pub(crate) fn from_inner(inner: IMClientInner) -> Self {
-        let generation = inner.session_generation;
-        let state = inner
-            .engine
-            .as_ref()
-            .map(|engine| engine.state())
-            .unwrap_or(SdkState::Disconnected);
+/// IMClient 构建器
+///
+/// 核心只构建消息和会话能力，其他功能通过扩展注入：
+/// - `add_sync_task`: 注册自定义同步任务（extension sync tasks）
+/// - `add_message_interceptor`: 消息拦截（端到端加密、内容过滤等）
+/// - `add_event_interceptor`: 事件拦截（日志、审计等）
+///
+/// ```ignore
+/// let client = IMClient::builder()
+///     .config(SdkConfig::builder().endpoints(CoreEndpoints {
+///         base_url: "https://im.example.com".into(),
+///         websocket_url: "wss://im.example.com/ws".into(),
+///         quic_url: None,
+///         media_base_url: None,
+///         service_base_urls: Default::default(),
+///     }).build())
+///     .stores(stores)
+///     .add_sync_task(MyBusinessSync::new())    // 扩展：业务同步任务
+///     .add_message_interceptor(E2EEncryption::new()) // 扩展：端到端加密
+///     .build()?;
+/// ```
+pub struct IMClientBuilder {
+    options: AssemblyOptions,
+}
+
+impl IMClientBuilder {
+    /// Create a builder with the default SDK configuration.
+    pub fn new() -> Self {
         Self {
-            inner: Arc::new(RwLock::new(inner)),
-            session_snapshot: Arc::new(ArcSwapOption::empty()),
-            state_snapshot: Arc::new(AtomicU8::new(state.as_u8())),
-            session_generation_snapshot: Arc::new(AtomicU64::new(generation)),
-            app_foreground: Arc::new(tokio::sync::watch::Sender::new(true)),
-            startup_convergence_in_flight: Arc::new(AtomicBool::new(false)),
-            session_end: Arc::new(SessionEndSignal::new()),
-            push_lifecycle: Arc::new(crate::runtime::push::lifecycle::PushLifecycle::default()),
-            push_inbox: Arc::new(crate::runtime::push::inbox::PushInbox::default()),
-            notification_host: Arc::default(),
-            extension_slots: Default::default(),
+            options: AssemblyOptions::default(),
         }
     }
 
-    pub(crate) fn downgrade(&self) -> WeakIMClient {
-        WeakIMClient {
-            inner: Arc::downgrade(&self.inner),
-            session_snapshot: Arc::downgrade(&self.session_snapshot),
-            state_snapshot: Arc::downgrade(&self.state_snapshot),
-            session_generation_snapshot: Arc::downgrade(&self.session_generation_snapshot),
-            app_foreground: Arc::downgrade(&self.app_foreground),
-            startup_convergence_in_flight: Arc::downgrade(&self.startup_convergence_in_flight),
-            session_end: Arc::downgrade(&self.session_end),
-            push_lifecycle: Arc::downgrade(&self.push_lifecycle),
-            push_inbox: Arc::downgrade(&self.push_inbox),
-            notification_host: Arc::downgrade(&self.notification_host),
-            extension_slots: self.extension_slots.downgrade(),
+    /// 设置 SDK 基础配置（网络、超时、重连等）。
+    pub fn config(mut self, config: SdkConfig) -> Self {
+        self.options.config = config;
+        self
+    }
+
+    /// 注入存储实现（必填）。
+    ///
+    /// 未设置时 [`Self::build`] 返回配置错误。
+    pub fn stores(mut self, stores: StoreProvider) -> Self {
+        self.options.stores = Some(stores);
+        self
+    }
+
+    /// 注入已装配好的运行时组件。
+    ///
+    /// 这是 Web/RN/uni-app/Electron/Android/iOS/鸿蒙等平台 adapter 的主接入点。
+    /// 原生测试和服务端内嵌场景可直接使用 `.stores(...)` 注入内存或 SQLite 存储。
+    pub fn runtime(mut self, runtime: RuntimeComponents) -> Self {
+        self.options.runtime = Some(runtime);
+        self
+    }
+
+    /// 使用已有的接入运行时（跨会话共用健康簿与熔断状态）。
+    /// Use the named environment when validating the deployment endpoints.
+    pub fn environment(mut self, environment: Option<String>) -> Self {
+        self.options.environment = environment;
+        self
+    }
+
+    /// 宿主此前设过的插件界面资料（`plugin.set_host_profile`）：登录重建时交给新会话。
+    /// Provide the trusted origin for plugin private-file uploads.
+    pub fn plugin_file_http(mut self, http: Option<HttpClient>) -> Self {
+        self.options.plugin_file_http = http;
+        self
+    }
+
+    /// 宿主此前报过的网络可用性：登录重建引擎时交给新的链路状态机。
+    /// 注入共享 HTTP 鉴权上下文（与扩展的按域凭据客户端、媒体 HTTP 共用身份与链路头）。
+    pub fn http_request_context(mut self, context: Arc<HttpRequestContext>) -> Self {
+        self.options.http_request_context = Some(context);
+        self
+    }
+
+    /// 设置编解码器实现；未设置时默认使用 `ProtobufCodec`。
+    pub fn codec(mut self, codec: Arc<dyn Codec>) -> Self {
+        self.options.codec = Some(codec);
+        self
+    }
+
+    /// 注册自定义同步任务（支持同步/异步完成）
+    pub fn add_sync_task(mut self, task: impl SyncTask + 'static) -> Self {
+        self.options.extensions.sync_tasks.push(Arc::new(task));
+        self
+    }
+
+    /// 注册已装箱的同步任务实现。
+    pub fn add_sync_task_arc(mut self, task: Arc<dyn SyncTask>) -> Self {
+        self.options.extensions.sync_tasks.push(task);
+        self
+    }
+
+    /// 注册领域无关同步领域（业务/群/好友等）。实现 [`SyncDomain`] 即接入收敛内核，
+    /// 白拿冷启/热启/重连/追赶/优先级/缺口修复——core 不认识其业务规则。
+    pub fn add_sync_domain(mut self, domain: impl SyncDomain + 'static) -> Self {
+        self.options.extensions.sync_domains.push(Arc::new(domain));
+        self
+    }
+
+    /// 注册已装箱的同步领域实现。
+    pub fn add_sync_domain_arc(mut self, domain: Arc<dyn SyncDomain>) -> Self {
+        self.options.extensions.sync_domains.push(domain);
+        self
+    }
+
+    /// 注册消息拦截器（加密/过滤/富化）
+    pub fn add_message_interceptor(
+        mut self,
+        interceptor: impl MessageInterceptor + 'static,
+    ) -> Self {
+        self.options
+            .extensions
+            .message_interceptors
+            .push(Arc::new(interceptor));
+        self
+    }
+
+    /// 注册事件拦截器
+    pub fn add_event_interceptor(mut self, interceptor: impl EventInterceptor + 'static) -> Self {
+        self.options
+            .extensions
+            .event_interceptors
+            .push(Arc::new(interceptor));
+        self
+    }
+
+    /// 注册自定义能力插件。
+    ///
+    /// 插件命名空间由 manifest 声明，注册表负责所有权冲突校验。
+    ///
+    /// 每个命名空间只能有一个插件所有者；冲突会使 SDK 构建失败。
+    pub fn add_capability_plugin(mut self, plugin: impl SdkCapabilityPlugin + 'static) -> Self {
+        self.options
+            .extensions
+            .capability_plugins
+            .push(Arc::new(plugin));
+        self
+    }
+
+    /// 注册已装箱能力插件。
+    pub fn add_capability_plugin_arc(mut self, plugin: Arc<dyn SdkCapabilityPlugin>) -> Self {
+        self.options.extensions.capability_plugins.push(plugin);
+        self
+    }
+
+    pub fn add_notification_handler_arc(mut self, handler: Arc<dyn NotificationHandler>) -> Self {
+        self.options.extensions.notification_handlers.push(handler);
+        self
+    }
+
+    pub fn add_profile_provider_arc(mut self, provider: Arc<dyn ProfileProvider>) -> Self {
+        self.options.extensions.profile_providers.push(provider);
+        self
+    }
+
+    pub fn add_conversation_projection_source_arc(
+        mut self,
+        source: Arc<dyn ConversationProjectionSource>,
+    ) -> Self {
+        self.options
+            .extensions
+            .conversation_projection_sources
+            .push(source);
+        self
+    }
+
+    pub fn add_content_codec_arc(mut self, codec: Arc<dyn ContentCodec>) -> Self {
+        self.options.extensions.content_codecs.push(codec);
+        self
+    }
+
+    /// 注册会话加密策略与内容编解码器。
+    ///
+    /// `Transport` / `None` 档位不改写消息内容；`E2e` 档位会在发送前使用
+    /// `codec` 将明文 `MessageContent` 封装为 typed encrypted placeholder。
+    pub fn conversation_encryption(
+        mut self,
+        resolver: Arc<dyn ConversationEncryptionPolicyResolver>,
+        codec: Arc<dyn ContentCodec>,
+    ) -> Self {
+        self.options.extensions.content_codecs.push(codec.clone());
+        self.options
+            .extensions
+            .message_interceptors
+            .push(Arc::new(ContentEncryptionInterceptor::new(resolver, codec)));
+        self
+    }
+
+    /// Inject a host metrics exporter. The exporter is used only when
+    /// `SdkConfig.enable_metrics` is true; diagnostics still keep an in-memory
+    /// snapshot for platform SDKs.
+    pub fn metrics_sink_arc(mut self, sink: Arc<dyn MetricsSink>) -> Self {
+        self.options.metrics_sink = Some(sink);
+        self
+    }
+
+    /// Register a namespaced extension for each account opened by this client.
+    pub fn add_extension(mut self, extension: impl SdkExtension + 'static) -> Self {
+        if let Err(error) = self.options.extensions.install(&extension) {
+            self.options.builder_errors.push(error);
         }
+        self
     }
 
-    pub(crate) fn into_inner(self) -> Result<IMClientInner> {
-        match Arc::try_unwrap(self.inner) {
-            Ok(rw) => Ok(rw.into_inner()),
-            Err(_) => Err(CoreSdkError::localized(
-                ErrorCode::InternalError,
-                "IMClient must be uniquely owned",
-            )),
-        }
+    /// Assemble a client without authenticating or opening a link.
+    pub fn build(self) -> Result<IMClient> {
+        assemble(self.options).map(IMClient::from_inner)
     }
+}
 
-    fn not_connected() -> CoreSdkError {
-        CoreSdkError::localized(ErrorCode::NotConnected, "SDK not connected")
+impl Default for IMClientBuilder {
+    fn default() -> Self {
+        Self::new()
     }
+}
 
-    fn lock_busy() -> CoreSdkError {
-        CoreSdkError::localized(ErrorCode::InternalError, "IMClient lock busy")
-    }
+#[cfg(test)]
+#[path = "../../tests/unit/api/im_client_tests.rs"]
+mod tests;
 
-    fn resolve_tenant_id(g: &IMClientInner) -> String {
-        g.sdk_config
-            .as_ref()
-            .and_then(|c| c.tenant_id.clone())
-            .filter(|t| !t.is_empty())
-            .or_else(|| {
-                g.configured_config
-                    .as_ref()
-                    .and_then(|config| config.tenant_id.clone())
-                    .filter(|tenant| !tenant.is_empty())
-            })
-            .map(crate::domain::util::normalize_tenant_id)
-            .unwrap_or_else(|| "0".to_string())
-    }
-
-    fn store_state_snapshot(&self, state: SdkState) {
-        self.state_snapshot.store(state.as_u8(), Ordering::Release);
-    }
-
-    fn load_state_snapshot(&self) -> SdkState {
-        SdkState::from_u8(self.state_snapshot.load(Ordering::Acquire))
-    }
-
-    fn store_session_generation_snapshot(&self, generation: u64) {
-        self.session_generation_snapshot
-            .store(generation, Ordering::Release);
-        // 世代一变，上一代会话的监视器就该收手（登出、断开、重新登录、终止都走这里）。
-        self.session_end.notify();
-    }
-
-    /// 给第 `generation` 代会话的监视器用：会话结束（世代变化或客户端销毁）时返回。
-    fn session_end_watch(&self, generation: u64) -> SessionEndWatch {
-        self.session_end
-            .watch(&self.session_generation_snapshot, generation)
-    }
-
-    fn load_session_generation_snapshot(&self) -> u64 {
-        self.session_generation_snapshot.load(Ordering::Acquire)
-    }
-
-    fn store_heartbeat_app_state_snapshot(&self, state: HeartbeatAppState) {
-        self.app_foreground
-            .send_replace(matches!(state, HeartbeatAppState::Foreground));
-    }
-
-    fn is_app_foreground_snapshot(&self) -> bool {
-        *self.app_foreground.borrow()
-    }
-
-    /// 应用前后台（true 为前台），宿主经 `lifecycle.set_app_state` 报来；没报过时为前台。
-    /// 扩展据此决定只在前台做的事（如活动轮询）：`changed().await` 等下一次变化，
-    /// 不用再让宿主把前后台另传一遍。
-    pub fn app_foreground(&self) -> tokio::sync::watch::Receiver<bool> {
-        self.app_foreground.subscribe()
-    }
-
-    fn clear_session_snapshot(&self) {
-        self.push_lifecycle.detach();
-        self.push_inbox.detach();
-        self.push_inbox.receipts().detach();
-        self.session_snapshot.store(None);
-    }
-
-    fn store_connected_apis_snapshot(&self, apis: ConnectedApis) {
-        self.session_snapshot.store(Some(Arc::new(apis)));
-    }
-
-    fn active_connected_apis_snapshot(&self) -> Option<ConnectedApis> {
-        self.session_snapshot
-            .load_full()
-            .filter(|apis| apis.session_generation() == self.load_session_generation_snapshot())
-            .map(|apis| (*apis).clone())
-    }
-
-    /// Run one operation against its captured login, including same-account relogins.
-    /// Dropping the losing future cancels pending reads before they can publish a result.
-    pub async fn in_session_generation<T>(
-        &self,
-        generation: u64,
-        operation: impl std::future::Future<Output = Result<T>>,
-    ) -> Result<T> {
-        let watch = self.session_end_watch(generation);
-        tokio::select! {
-            biased;
-            _ = watch.ended() => Err(Self::not_connected()),
-            result = operation => {
-                if watch.is_ended() { Err(Self::not_connected()) } else { result }
-            }
-        }
-    }
-
-    fn connected_apis_from_inner(&self, g: &IMClientInner) -> Result<ConnectedApis> {
-        let watch = self.session_end_watch(g.session_generation);
-        Ok(ConnectedApis {
-            session_generation: g.session_generation,
-            message_api: g
-                .message_api
-                .clone()
-                .ok_or_else(Self::not_connected)?
-                .for_session(watch.clone()),
-            conversation_api: g
-                .conversation_api
-                .as_ref()
-                .map(|a| a.as_ref().clone().for_session(watch.clone()))
-                .ok_or_else(Self::not_connected)?,
-            media_api: Arc::new(
-                g.media_api
-                    .as_deref()
-                    .ok_or_else(Self::not_connected)?
-                    .clone()
-                    .for_session(watch.clone()),
-            ),
-            capability_api: Arc::new(
-                g.capability_api
-                    .as_deref()
-                    .ok_or_else(Self::not_connected)?
-                    .clone()
-                    .for_session(watch.clone()),
-            ),
-            presence_api: Arc::new(
-                g.presence_api
-                    .as_deref()
-                    .ok_or_else(Self::not_connected)?
-                    .clone()
-                    .for_session(watch.clone()),
-            ),
-            message_build_api: Arc::new(
-                g.message_build_api
-                    .as_deref()
-                    .ok_or_else(Self::not_connected)?
-                    .clone()
-                    .for_session(watch.clone()),
-            ),
-            view_api: Arc::new(
-                g.view_api
-                    .as_deref()
-                    .ok_or_else(Self::not_connected)?
-                    .clone()
-                    .for_session(watch.clone()),
-            ),
-            capability_registry: Arc::new(
-                g.capability_registry
-                    .as_deref()
-                    .ok_or_else(Self::not_connected)?
-                    .clone()
-                    .for_session(watch),
-            ),
-        })
-    }
-
-    fn connected_apis_sync(&self) -> Result<ConnectedApis> {
-        if let Some(apis) = self.active_connected_apis_snapshot() {
-            return Ok(apis);
-        }
-
-        let g = self.read_active_inner()?;
-        let apis = self.connected_apis_from_inner(&g)?;
-        self.store_connected_apis_snapshot(apis.clone());
-        drop(g);
-        Ok(apis)
-    }
-
-    // Local APIs belong to the prepared user session, not to a socket state.
-    // Remote operations enforce their own transport requirements.
-    fn inner_session_active(&self, g: &IMClientInner) -> bool {
-        g.current_user_id
-            .as_ref()
-            .is_some_and(|id| !id.trim().is_empty())
-    }
-
-    /// 同步 API 使用的读锁：在 Tokio worker 上 **禁止** `blocking_read`，必须用 `try_read`。
-    pub(crate) fn read_inner(&self) -> Result<tokio::sync::RwLockReadGuard<'_, IMClientInner>> {
-        self.inner.try_read().map_err(|_| Self::lock_busy())
-    }
-
-    fn read_active_inner(&self) -> Result<tokio::sync::RwLockReadGuard<'_, IMClientInner>> {
-        let g = self.read_inner()?;
-        if self.inner_session_active(&g) {
-            Ok(g)
-        } else {
-            Err(Self::not_connected())
-        }
-    }
-
-    /// 异步读锁：IPC 热路径应优先使用，避免 `try_read` 在写锁排队时返回 lock busy。
-    pub(crate) async fn read_inner_async(
-        &self,
-    ) -> Result<tokio::sync::RwLockReadGuard<'_, IMClientInner>> {
-        Ok(self.inner.read().await)
-    }
-
-    pub(crate) fn with_engine<R>(&self, f: impl FnOnce(&SdkEngine) -> R) -> Result<R> {
-        let g = self.read_inner()?;
-        let e = g.engine.as_ref().ok_or_else(Self::not_connected)?;
-        Ok(f(e))
-    }
-
-    pub(crate) async fn with_engine_async<R>(&self, f: impl FnOnce(&SdkEngine) -> R) -> Result<R> {
-        let g = self.read_inner_async().await?;
-        let e = g.engine.as_ref().ok_or_else(Self::not_connected)?;
-        Ok(f(e))
-    }
-
-    /// 登录成功后导出 Facade 快照，供 Tauri `SdkState` 缓存（避免每条 IPC 抢 `IMClient` 锁）。
-    pub async fn connected_apis(&self) -> Result<ConnectedApis> {
-        if let Some(apis) = self.active_connected_apis_snapshot() {
-            return Ok(apis);
-        }
-
-        let g = self.read_inner_async().await?;
-        if !self.inner_session_active(&g) {
-            return Err(Self::not_connected());
-        }
-        let apis = self.connected_apis_from_inner(&g)?;
-        self.store_connected_apis_snapshot(apis.clone());
-        drop(g);
-        Ok(apis)
-    }
-
+impl IMClient {
     /// 初始化运行环境与 SDK 配置快照。
     ///
     /// - 更新本地配置，不建立 IM 连接；配置稳定设备和 Core HTTP 后可恢复旧推送撤销；
@@ -527,427 +266,105 @@ impl IMClient {
         environment: Option<String>,
         sdk_config: Option<SdkConfigOverlay>,
     ) -> Result<()> {
-        let mut g = self.inner.write().await;
-        let merged = crate::api::lifecycle::merge_sdk_config_onto(
-            g.configured_config.clone().unwrap_or_default(),
-            sdk_config.as_ref(),
-        );
-        let environment = environment.or_else(|| g.environment.clone());
-        let allow_cleartext = matches!(environment.as_deref(), Some("development" | "dev"));
-        let direct = merged
-            .endpoints
-            .clone()
-            .map(|value| value.validate(allow_cleartext))
-            .transpose()?;
-        if self.session_active_sync() {
-            return Err(CoreSdkError::localized(
-                ErrorCode::InvalidParameter,
-                "end the active session before reinitialising; use connection.replaceEndpoints to change addresses",
-            ));
-        }
-        // SDK 托管令牌只走 Core API：签发路径写成绝对地址等在这里就报配置错误，不等到登录。
-        if let Some(auth) = merged.auth.as_ref() {
-            auth.token_path()?;
-        }
-        let data_root =
-            resolve_sdk_data_root(sdk_config.as_ref().and_then(|cfg| cfg.data_url.as_deref()))?;
-        // Synchronous dir creation: this runs inside a host command future (e.g. the Tauri
-        // tokio runtime), and core's `tokio::fs` (a possibly different tokio version) would
-        // look up its own runtime handle and panic with "no reactor running". A one-time
-        // mkdir needs no async anyway.
-        #[cfg(not(target_arch = "wasm32"))]
-        std::fs::create_dir_all(&data_root).map_err(|e| {
-            CoreSdkError::localized(
-                ErrorCode::InvalidParameter,
-                format!("sdk data root create_dir_all failed: {}", e),
-            )
-        })?;
-        let connection = Arc::new(crate::runtime::link::ConnectionRuntime::new(
-            direct,
-            allow_cleartext,
-        ));
-        // Invalidate an account open started against the preceding configuration.
-        g.session_generation = g.session_generation.wrapping_add(1);
-        self.store_session_generation_snapshot(g.session_generation);
-        self.push_lifecycle.detach();
-        g.environment = environment;
-        if let Some(previous) = &g.connection {
-            connection.set_protocol_mode(previous.protocol_mode());
-        }
-        if let Some(network) = g.last_network.as_ref() {
-            connection.report_network(
-                network.available,
-                network.interface.as_deref(),
-                network.fingerprint_hint.as_deref(),
-            );
-        }
-        // 后台心跳按网络学到的间隔存在数据根下，换了进程也接着用。
-        #[cfg(not(target_arch = "wasm32"))]
-        connection.heartbeat_learning.persist_under(&data_root);
-        g.connection = Some(connection);
-        g.data_root = Some(data_root);
-        g.sdk_config = sdk_config;
-        drop(g);
-        self.configure_push_transport().await;
-        self.reconcile_push_in_background();
-        Ok(())
+        self.initialize(environment, sdk_config).await
     }
 
-    /// Set the host's trusted HTTP origin for plugin private-file uploads.
-    pub async fn set_plugin_file_http(&self, http: crate::infrastructure::transport::HttpClient) {
-        self.inner
-            .read()
+    /// 登录入口：按用户初始化存储、建立连接并切换为新会话。
+    ///
+    /// - 会先执行一次 [`Self::logout`]，确保会话隔离；
+    /// - `before_connect` 可在建连前注册事件监听；
+    /// - 被踢下线 / token 过期将由内部 watcher 自动终止会话（等价登出）。
+    ///
+    /// 准备登录会话：打开 per-user 本地库、装配引擎，但**不连网**。
+    ///
+    /// 配合 [`Self::connect`] 实现「初始化前置、登录只做网络」：App 启动即可对
+    /// 「上次登录用户」调用 `prepare`，把开库 / 迁移 / 建引擎 / 待发队列恢复等本地重活
+    /// 移出登录关键路径；待拿到 token 再 [`Self::connect`]，登录仅剩连接 + 首次同步。
+    ///
+    /// 幂等：对任意 user 重复调用都会先清理旧会话、丢弃未连接引擎，再按新 user 重建本地栈。
+    pub async fn prepare(&self, user_id: &str, db: LoginDbKind) -> Result<()> {
+        self.prepare_account(user_id, db).await
+    }
+
+    /// Prepares and subscribes to the exact account published by this call.
+    #[doc(hidden)]
+    pub async fn prepare_with_event_receiver(
+        &self,
+        user_id: &str,
+        db: LoginDbKind,
+    ) -> Result<crate::events::SharedEventReceiver> {
+        self.prepare_account_events(user_id, db).await
+    }
+
+    /// 一步登录：[`Self::prepare`] + [`Self::connect`] 的组合，供不做预热的调用方使用。
+    ///
+    /// `before_connect` 在 `prepare` 之后、建连之前回调，可在此注册事件监听
+    /// （预热路径下等价于在 `prepare` 与 `connect` 之间订阅事件）。
+    pub async fn login<F>(
+        &self,
+        user_id: &str,
+        explicit_token: Option<&str>,
+        db: LoginDbKind,
+        before_connect: F,
+    ) -> Result<ConnectedApis>
+    where
+        F: FnOnce(crate::events::EventBus, Arc<dyn crate::domain::MessageStore>) + Send + 'static,
+    {
+        self.login_account(user_id, explicit_token, db, before_connect)
             .await
-            .plugin_host
-            .set_file_http(Some(http));
     }
 
-    /// Install native bundle delivery for this client before opening a session.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub async fn install_bundle_delivery(
-        &self,
-        delivery: Arc<dyn crate::extension::capability::bundle::provider::BundleDelivery>,
-    ) -> Result<()> {
-        let inner = self.inner.write().await;
-        if self.session_active_sync() || !inner.plugin_host.bundles.install_delivery(delivery) {
-            return Err(CoreSdkError::localized(
-                ErrorCode::InvalidParameter,
-                "install bundle delivery once, before opening a session",
-            ));
-        }
-        Ok(())
-    }
-
-    /// Install the composition's confirmation driver before publishing any account.
-    pub async fn install_confirmation_driver(
-        &self,
-        driver: Arc<dyn crate::api::modules::ConfirmationDriver>,
-    ) -> Result<()> {
-        let inner = self.inner.write().await;
-        if inner.current_user_id.is_some()
-            || inner
-                .plugin_host
-                .capability_host
-                .confirmation_driver
-                .set(driver)
-                .is_err()
-        {
-            return Err(CoreSdkError::localized(
-                ErrorCode::InvalidParameter,
-                "install confirmation driver once before login",
-            ));
-        }
-        Ok(())
-    }
-
-    /// 绑定 / 读取本客户端 CONNECT 时上报的设备标识。
+    /// 启动或恢复当前准备好的账号的链路，返回该账号的 API 快照。
     ///
-    /// **契约**：该值必须与登录时签进 `im_connect_token` 的 `device_id` 一致——网关在两侧
-    /// 都非空且不相等时直接拒绝连接（设备绑定校验）。组合入口（如IM SDK 的
-    /// `FlareAppClient`）应在登录**之前**用本方法确定唯一值，再把同一个值同时用于业务层登录
-    /// 与本连接，避免两处各自取值而漂移。
-    ///
-    /// - 传 `Some` 非空值：写入配置并回显（须在 [`Self::login`] / 建连之前调用）；
-    /// - 传 `None` 或空值：只读，返回当前已配置值；未配置则返回 `None`，届时连接会回退到
-    ///   进程级临时标识（跨重启会变，token 绑定与多端互踢不可用，见 `SdkConfig::effective_device_id`）。
-    pub async fn bind_device_id(&self, device_id: Option<String>) -> Option<String> {
-        let requested = device_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|id| !id.is_empty())
-            .map(ToOwned::to_owned);
-        let mut g = self.inner.write().await;
-        if let Some(id) = requested {
-            g.sdk_config.get_or_insert_with(Default::default).device_id = Some(id.clone());
-            drop(g);
-            self.configure_push_transport().await;
-            self.reconcile_push_in_background();
-            return Some(id);
-        }
-        g.sdk_config
-            .as_ref()
-            .and_then(|cfg| cfg.device_id.as_deref())
-            .map(str::trim)
-            .filter(|id| !id.is_empty())
-            .map(ToOwned::to_owned)
-    }
-
-    /// 返回当前配置的 SDK 数据根目录（未传 `dataUrl` 时为 SDK 默认系统数据目录）。
-    pub async fn data_root(&self) -> Option<PathBuf> {
-        self.inner.read().await.data_root.clone()
-    }
-
-    /// 基于数据根目录解析一个子路径并确保父目录存在。
-    ///
-    /// 常用于上层保存附件、缓存或导出文件。若尚未 `init`，会使用 SDK 默认系统数据目录。
-    pub async fn resolve_data_subpath(
+    /// [`Self::disconnect`] 后可省略 token，继续使用当前会话凭据。
+    /// 使用 [`Self::connection_status`] 跟踪链路就绪，认证成功后发件箱自动续发。
+    pub fn connect(
         &self,
-        relative: impl AsRef<std::path::Path>,
-    ) -> Result<PathBuf> {
-        let root = self
-            .data_root()
-            .await
-            .unwrap_or_else(crate::infrastructure::util::default_sdk_data_root);
-        let p = root.join(relative.as_ref());
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(parent) = p.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| {
-                CoreSdkError::localized(
-                    ErrorCode::InvalidParameter,
-                    format!("resolve_data_subpath create_dir_all failed: {}", e),
-                )
-            })?;
+        user_id: &str,
+        explicit_token: Option<&str>,
+    ) -> impl std::future::Future<Output = Result<ConnectedApis>> + use<> {
+        let client = self.clone();
+        let generation = self.session_generation_snapshot();
+        let user_id = user_id.to_owned();
+        let token = explicit_token.map(str::to_owned);
+        async move {
+            client
+                .connect_account(&user_id, token.as_deref(), generation)
+                .await
         }
-        Ok(p)
     }
 
-    /// 返回当前生效的 `(environment, sdkConfig)` 快照。
-    pub async fn config_snapshot(&self) -> (Option<String>, Option<SdkConfigOverlay>) {
-        let g = self.inner.read().await;
-        (g.environment.clone(), g.sdk_config.clone())
+    /// 主动停止链路及自动重连，直至再次调用 [`Self::connect`]。
+    /// 当前账号、凭据、本地 API、事件订阅和离线发件箱继续可用。
+    pub fn disconnect(&self) -> impl std::future::Future<Output = Result<()>> + use<> {
+        let client = self.clone();
+        let generation = self.session_generation_snapshot();
+        async move { client.stop_link(generation).await }
+    }
+
+    /// 主动退出登录并清空 SDK 会话上下文。
+    ///
+    /// 该操作会断开链路、清除凭据并撤销当前账号的 API 句柄。
+    /// 通过 [`Self::login`] 或 [`Self::prepare`] 后接 [`Self::connect`] 开启新会话。
+    pub fn logout(&self) -> impl std::future::Future<Output = Result<()>> + use<> {
+        let client = self.clone();
+        let generation = self.session_generation_snapshot();
+        async move { client.end_account(generation).await }
+    }
+
+    /// 反初始化 SDK 运行态。
+    ///
+    /// 与 [`Self::logout`] 的区别：`logout` 只结束当前用户会话并保留 `init` 配置；
+    /// `uninit` 会在结束会话后清空环境、配置、数据根与宿主 HTTP 上下文，允许同一 client
+    /// 以新的 `SdkConfigOverlay` 重新 [`Self::init`]。
+    pub fn uninit(&self) -> impl std::future::Future<Output = Result<()>> + use<> {
+        let client = self.clone();
+        let generation = self.session_generation_snapshot();
+        async move { client.uninitialize(generation).await }
     }
 
     /// Runtime health snapshot for diagnostics surfaces and platform SDKs.
     pub async fn runtime_health_snapshot(&self) -> RuntimeHealthSnapshot {
-        let g = self.inner.read().await;
-        RuntimeHealthSnapshot {
-            metrics_enabled: g.metrics.is_enabled(),
-            state: g
-                .engine
-                .as_ref()
-                .map(|engine| engine.state())
-                .unwrap_or_else(|| self.load_state_snapshot()),
-            session_generation: g.session_generation,
-            raw_subscriber_dropped_total: EventBus::raw_subscriber_dropped_total(),
-            metrics: g.metrics.snapshot(),
-        }
-    }
-
-    /// 服务端时钟的估计，从长连接下行帧的服务端时间戳得来（见 [`crate::runtime::ServerClock`]）。
-    ///
-    /// 服务端签发的时刻（截止时间、倒计时的终点、冷却结束的时刻）是服务端时钟上的值：宿主拿它们和
-    /// 「本机时间 + `offset_ms`」比，而不是和本机时间比，设备时钟快了慢了都不会提前或推迟到点。
-    /// 没有会话、或本次会话还没收到服务端的载荷帧时 `estimated` 为 false、`offset_ms` 为 0；宿主此时
-    /// 沿用自己上一次拿到的估计，没有就用本机时钟。
-    pub async fn server_clock(&self) -> ServerClockEstimate {
-        let g = self.inner.read().await;
-        let estimate = session_watchers::server_clock_of(&g).estimate_ms();
-        ServerClockEstimate {
-            offset_ms: estimate.unwrap_or(0),
-            estimated: estimate.is_some(),
-        }
-    }
-
-    /// prepare 时处理发件箱。
-    ///
-    /// - 同一用户（包括进程被杀后的冷启动）：原样恢复，链路上线后按原 `client_msg_id` 继续发送——
-    ///   与「切换线路」语义一致；只有创建时间早于 [`PENDING_RESUME_MAX_AGE_MS`] 的标为失败、等用户手动重发，
-    ///   避免几天前的消息突然被发出。
-    /// - 换了用户：清空，全部标为失败并通知界面。
-    async fn prepare_outbox(&self, same_user: bool) -> Result<()> {
-        if !same_user {
-            return self.reset_pending_queue_on_login().await;
-        }
-        let Some(queue) = self.with_engine_async(|e| e.reliable_queue()).await? else {
-            return Ok(());
-        };
-        let expired = queue
-            .expire_stale_pending(PENDING_RESUME_MAX_AGE_MS)
-            .await?;
-        if !expired.is_empty() {
-            tracing::info!(
-                expired = expired.len(),
-                "pending sends older than the resume window were marked failed"
-            );
-        }
-        Ok(())
-    }
-
-    /// 登录专属队列重置：清空历史 pending，并将对应本地消息收敛为 failed。
-    ///
-    /// 设计目标：
-    /// - 登录视为新会话边界，不继承历史待发队列；
-    /// - 重连路径不触发该逻辑，仍保留同账号历史待发消息继续发送。
-    async fn reset_pending_queue_on_login(&self) -> Result<()> {
-        let mut should_publish_failed = true;
-        let dropped_client_ids =
-            if let Some(queue) = self.with_engine_async(|e| e.reliable_queue()).await? {
-                // 由队列 actor 原子处理 in_flight + pending，避免与后台 tick 竞态。
-                should_publish_failed = false;
-                queue.reset_pending_on_login().await?
-            } else {
-                // 兜底分支：无可靠队列实现时，沿用仓储清理逻辑。
-                let current_user_id = self.current_user_id().await.unwrap_or_default();
-                if current_user_id.trim().is_empty() {
-                    return Ok(());
-                }
-                let stores = self.stores_async().await?;
-                let Some((pending_reader, pending_writer)) = stores.pending_sends() else {
-                    return Ok(());
-                };
-                let pending_entries = pending_reader.list().await?;
-                if pending_entries.is_empty() {
-                    return Ok(());
-                }
-                let pending_ids = pending_entries
-                    .iter()
-                    .map(|entry| entry.client_msg_id.clone())
-                    .collect::<Vec<_>>();
-                let mut local_by_id = stores
-                    .messages
-                    .get_by_client_msg_ids(&pending_ids)
-                    .await?
-                    .into_iter()
-                    .map(|message| (message.client_msg_id.clone(), message))
-                    .collect::<HashMap<_, _>>();
-                let mut dropped_client_ids = Vec::with_capacity(pending_entries.len());
-                let mut failed_messages = Vec::new();
-                for entry in pending_entries {
-                    let _ = pending_writer.pop(&entry.client_msg_id).await?;
-                    if let Some(mut local) = local_by_id.remove(&entry.client_msg_id) {
-                        local.server_id = local.client_msg_id.clone();
-                        local.local_state = MessageLocalState {
-                            sending: false,
-                            failed: true,
-                            is_local: true,
-                            uploading: false,
-                            upload_progress: 0,
-                            sort_ts: local.local_state.sort_ts,
-                        };
-                        local.status = MessageStatus::Failed as i32;
-                        failed_messages.push(local);
-                    }
-                    dropped_client_ids.push(entry.client_msg_id);
-                }
-                if !failed_messages.is_empty() {
-                    stores.messages.save_batch(&failed_messages).await?;
-                }
-                dropped_client_ids
-            };
-
-        if dropped_client_ids.is_empty() {
-            return Ok(());
-        }
-
-        if !should_publish_failed {
-            return Ok(());
-        }
-
-        let bus = self.bus().await?;
-        for client_msg_id in dropped_client_ids {
-            bus.publish(SdkEvent::Message(MessageEvent::SendFailed {
-                client_msg_id,
-                reason: PENDING_DROPPED_ON_LOGIN_RESET.to_string(),
-                error: crate::domain::SendFailure::local_reason(PENDING_DROPPED_ON_LOGIN_RESET),
-            }));
-        }
-        Ok(())
-    }
-
-    async fn repair_local_conversation_identities_on_login(&self, user_id: &str) -> Result<()> {
-        let stores = self.stores_async().await?;
-        let report =
-            LocalIdentityRepairService::new(stores.messages.clone(), stores.conversations.clone())
-                .repair_single_chat_identities(user_id)
-                .await?;
-        if report.has_changes() {
-            tracing::info!(
-                target: "flare_sdk.identity",
-                scanned_conversations = report.scanned_conversations,
-                rewritten_conversations = report.rewritten_conversations,
-                moved_messages = report.moved_messages,
-                "repaired local conversation identities on login"
-            );
-        }
-        Ok(())
-    }
-
-    /// 获取底层存储提供者（Message/Conversation/Cursor/PendingSend）。
-    ///
-    /// 通常用于诊断、调试或高级扩展场景。
-    pub fn stores(&self) -> Result<StoreProvider> {
-        self.with_engine(|e| e.stores().clone())
-    }
-
-    pub async fn stores_async(&self) -> Result<StoreProvider> {
-        self.with_engine_async(|e| e.stores().clone()).await
-    }
-
-    /// 业务端**推送**用户资料(名称/头像)到本地身份缓存,并刷新受影响会话的展示。
-    ///
-    /// "读多写少"下身份的写入口:业务同步好友/用户(有变化时)调用本方法把变更写进缓存;
-    /// 读路径(消息/会话)直接对缓存批量 join 渲染**当前身份**,无需逐条组装。缓存 miss 时
-    /// 消息回退内嵌的发送时快照,再没有就是结构化的「无名」(`sender` / `title`),名字不会是裸 ID。
-    /// `alias`(当前用户给这个人的私有标签,如好友备注)一并写入,人名解析链里排第一。
-    ///
-    /// IM core 不拥有用户身份;名字/头像的数据源由业务端提供(本方法 push,或 `ProfileProvider` pull)。
-    pub async fn upsert_user_profiles(
-        &self,
-        profiles: Vec<crate::domain::UserProfile>,
-    ) -> Result<()> {
-        let profiles: Vec<crate::domain::UserProfile> = profiles
-            .into_iter()
-            .filter(|p| !p.user_id.trim().is_empty())
-            .collect();
-        if profiles.is_empty() {
-            return Ok(());
-        }
-        let stores = self.stores_async().await?;
-        let mut affected: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-        for profile in &profiles {
-            for conversation_id in stores.apply_user_profile(profile).await? {
-                affected.insert(conversation_id);
-            }
-        }
-        // 通知受影响会话刷新展示;打开中的视图只重读这些人发出的行与以他们命名的会话。
-        if let Ok(bus) = self.bus().await {
-            for conversation_id in affected {
-                bus.publish(SdkEvent::Conversation(
-                    crate::events::ConversationEvent::Updated { conversation_id },
-                ));
-            }
-            bus.publish_name_change(crate::events::NameChange::users(
-                profiles.iter().map(|profile| profile.user_id.as_str()),
-            ));
-        }
-        Ok(())
-    }
-
-    /// 业务端推送会话内成员昵称（业务层里的群昵称）：时间线与会话列表投影人名时，群与频道
-    /// 会话里它排在别名之后、资料名之前。空昵称表示清除。受影响会话收到 `ConversationUpdated`；
-    /// 打开中的这些会话的时间线只重读这些人发出的行。
-    pub async fn upsert_participant_display_snapshots(
-        &self,
-        snapshots: Vec<crate::domain::ParticipantDisplaySnapshot>,
-    ) -> Result<()> {
-        let stores = self.stores_async().await?;
-        let affected = stores.apply_participant_display(&snapshots).await?;
-        if let Ok(bus) = self.bus().await {
-            bus.publish_name_change(crate::events::NameChange::written_member_nicknames(
-                &snapshots, &affected,
-            ));
-            for conversation_id in affected {
-                bus.publish(SdkEvent::Conversation(
-                    crate::events::ConversationEvent::Updated { conversation_id },
-                ));
-            }
-        }
-        Ok(())
+        self.collect_runtime_health().await
     }
 }
-
-const PENDING_DROPPED_ON_LOGIN_RESET: &str = "pending queue dropped during login session reset";
-
-/// 同一用户重新 prepare 时，待发消息最多保留这么久；更早的标为失败、由用户决定是否重发。
-pub(crate) const PENDING_RESUME_MAX_AGE_MS: u64 = 24 * 60 * 60 * 1000;
-
-impl Default for IMClient {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod push_journal_tests;
-#[cfg(test)]
-mod tests;

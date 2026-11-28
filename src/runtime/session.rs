@@ -1,11 +1,56 @@
-//! 会话世代的结束信号：入口层的客户端句柄推进世代，各 Facade、注册表与扩展的会话监视器等它结束。
+//! Account preparation and the cancellation signal shared by account-scoped work.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
 use tokio::sync::Notify;
 
-/// 会话结束信号：会话世代每变一次（登出、断开、重新登录、终止会话）唤醒所有在等的会话监视器；
+use super::SdkEngine;
+use crate::application::commands::LocalIdentityRepairService;
+use crate::error::{CoreSdkError, ErrorCode, Result};
+
+/// A prepared account only resumes pending messages inside this window.
+pub(crate) const PENDING_RESUME_MAX_AGE_MS: u64 = 24 * 60 * 60 * 1000;
+
+impl SdkEngine {
+    /// Recover the candidate's local state before publishing any account handles.
+    pub(crate) async fn prepare_account(&self, user_id: &str, resume_outbox: bool) -> Result<()> {
+        let stores = self.stores();
+        let report =
+            LocalIdentityRepairService::new(stores.messages.clone(), stores.conversations.clone())
+                .repair_single_chat_identities(user_id)
+                .await?;
+        if report.has_changes() {
+            tracing::info!(
+                scanned_conversations = report.scanned_conversations,
+                rewritten_conversations = report.rewritten_conversations,
+                moved_messages = report.moved_messages,
+                "repaired local conversation identities on prepare"
+            );
+        }
+
+        let queue = self.reliable_queue().ok_or_else(|| {
+            CoreSdkError::localized(ErrorCode::ConfigurationError, "missing account outbox")
+        })?;
+        self.adopt_local_session_identity(user_id).await;
+        if resume_outbox {
+            let expired = queue
+                .expire_stale_pending(PENDING_RESUME_MAX_AGE_MS)
+                .await?;
+            if !expired.is_empty() {
+                tracing::info!(
+                    expired = expired.len(),
+                    "pending sends older than the resume window were marked failed"
+                );
+            }
+        } else {
+            queue.reset_pending_on_login().await?;
+        }
+        Ok(())
+    }
+}
+
+/// 会话结束信号：会话世代每变一次（登出、重新登录、终止会话）唤醒所有在等的会话监视器；
 /// 最后一个 `IMClient` 句柄释放（客户端销毁）时也唤醒一次。
 ///
 /// 监视器只持有里面的 [`Notify`]，不持有本结构，所以句柄全部释放时 `Drop` 一定会跑到。
@@ -45,6 +90,20 @@ pub(crate) struct SessionEndWatch {
 }
 
 impl SessionEndWatch {
+    pub(crate) async fn run<T>(
+        &self,
+        operation: impl std::future::Future<Output = Result<T>>,
+    ) -> Result<T> {
+        let ended = || CoreSdkError::localized(ErrorCode::NotConnected, "SDK not connected");
+        tokio::select! {
+            biased;
+            _ = self.ended() => Err(ended()),
+            result = operation => {
+                if self.is_ended() { Err(ended()) } else { result }
+            }
+        }
+    }
+
     /// 会话世代已不是监视器所属的那一代，或客户端已销毁。
     pub(crate) fn is_ended(&self) -> bool {
         self.generation_snapshot
@@ -66,3 +125,15 @@ impl SessionEndWatch {
         }
     }
 }
+
+pub(crate) mod client;
+pub(crate) mod conversation;
+mod handle;
+pub(crate) mod media;
+pub(crate) mod message;
+pub(crate) mod message_build;
+pub(crate) mod token_broker;
+
+pub(crate) use client::IMClientInner;
+pub use client::{IMClient, NetworkChangeEvent, RuntimeHealthSnapshot, ServerClockEstimate};
+pub use handle::ConnectedApis;

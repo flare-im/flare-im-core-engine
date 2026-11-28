@@ -679,5 +679,5 @@ fn forward_item_from_source(source: &IMMessage) -> Result<ForwardItem> {
 }
 
 #[cfg(test)]
-#[path = "tests.rs"]
+#[path = "../../../../tests/unit/domain/content/message_builder/tests.rs"]
 mod tests;

@@ -1,7 +1,7 @@
 //! Binding-neutral UI evaluation. Native adapters render the result through the
 //! design kit and execute only a returned target after explicit host consent.
 #[cfg(test)]
-#[path = "ui_scan_tests.rs"]
+#[path = "../../../tests/unit/extension/capability/ui_scan_tests.rs"]
 mod scan_tests;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use flare_im_plugin_protocol::{
@@ -415,7 +415,11 @@ pub(crate) fn scan_handlers(
 /// `upgrade` set and no page.
 /// What a host prompt calls `plugin_id` in `locale`: the title of its "Me"
 /// entry, else of its first page, else the id itself.
-pub(crate) fn plugin_display_name(catalog: Option<&UiCatalog>, plugin_id: &str, locale: &str) -> String {
+pub(crate) fn plugin_display_name(
+    catalog: Option<&UiCatalog>,
+    plugin_id: &str,
+    locale: &str,
+) -> String {
     let contributions = catalog
         .and_then(|catalog| catalog.plugins.iter().find(|p| p.plugin_id == plugin_id))
         .map(|plugin| plugin.extensions.contributions.as_slice())

@@ -41,8 +41,7 @@ impl Dispatcher {
 
     /// 持久化一批 durable 消息（save_batch → 会话投影），成功后推进同步游标。
     /// 返回是否 durable：事件批据此完成去重，实时下行据此发送送达确认。
-    /// A2：已与视图投递（finish_batch）解耦；win#2 将把对本方法的调用移到有界串行后台 worker，
-    /// 使 socket 读循环不再被持久化 I/O 头阻塞。单 worker 串行可保持游标推进无竞态。
+    /// The realtime worker calls this before publishing the timeline batch.
     pub(super) async fn persist_durable_batch(
         &self,
         durable_messages: &[IMMessage],

@@ -293,8 +293,6 @@ pub(crate) mod native {
     use futures_util::{StreamExt as _, TryStreamExt as _};
 
     use super::{MultipartForm, Segment, ServiceBody, multipart_segments};
-    #[cfg(test)]
-    use super::{boundary_of, multipart_content_type};
     use crate::error::{CoreSdkError, ErrorCode, Result};
     use crate::infrastructure::transport::http::SentBytesCallback;
 
@@ -364,23 +362,8 @@ pub(crate) mod native {
             });
         Ok((reqwest::Body::wrap_stream(stream), total))
     }
-
-    /// The whole multipart body read into memory (for tests).
-    #[cfg(test)]
-    pub(crate) async fn collect(form: &MultipartForm) -> Result<(Vec<u8>, String)> {
-        let content_type = multipart_content_type();
-        let segments = multipart_segments(form, boundary_of(&content_type).unwrap())?;
-        let mut out = Vec::new();
-        for segment in segments {
-            match segment {
-                Segment::Bytes(bytes) => out.extend_from_slice(&bytes),
-                Segment::File(path) => out.extend(tokio::fs::read(path).await.unwrap()),
-            }
-        }
-        Ok((out, content_type))
-    }
 }
 
 #[cfg(test)]
-#[path = "service_transfer_tests.rs"]
+#[path = "../../../../tests/unit/infrastructure/transport/http/service_transfer_tests.rs"]
 mod tests;

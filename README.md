@@ -90,11 +90,11 @@ behavior lives in seven crate-private directories (workspace standard, layout §
 
 | Module | Responsibility |
 | --- | --- |
-| `api/` | `IMClient` lifecycle, builder, login session, config, push; message / conversation / media / view / capability facades in `api/modules/` |
+| `api/` | Device entry and builder, prepared session, flat message / conversation / media / view / notification facades |
 | `domain/` | Models aligned with `flare_proto`, content building and decoding, business invariants, repository ports, FSMs, error contract |
 | `application/commands/` | Write side: send, recall, conversation writes, inbound convergence, notification routing, sync apply, the sync engine and its tasks |
 | `application/queries/` | Read side: query parameters, conversation / message view assemblers, display projections |
-| `runtime/` | Engine assembly, dispatcher, link supervisor, reliable send queue, server clock |
+| `runtime/` | Engine assembly, account lifecycle, dispatcher, link supervisor, reliable send queue, sync and view windows |
 | `infrastructure/` | protobuf codec, packet sender, socket/http transport, in-memory stores, platform ports and adapters, IO utilities |
 | `extension/` | Capability registry, plugin UI and pages, middleware, records, encryption, metrics |
 | `events/` | Event bus, SDK event types, selectors, link status |
@@ -261,6 +261,12 @@ Typing indicators are best effort: while disconnected they are dropped and the
 call still returns `Ok`.
 
 ### Network recovery
+
+Use `connection.disconnect` to stop the link and automatic recovery. The current
+account, local queries, event subscriptions, and outbox remain active. Call
+`sdk.connect` for that account to resume sending and confirming queued messages.
+An omitted token reuses the session credential or managed authentication.
+`sdk.logout` ends the account session and clears its credentials.
 
 Platform adapters report network availability through `connection.notify_network_change`. Core probes a surviving connection before it resumes the outbox, and reconnects to the configured transport address when it needs a fresh link. A host can submit a new address group while a session is active. The status event includes the accepted `endpointRevision` so a commercial host can associate a failed attempt with the correct address group.
 

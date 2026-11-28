@@ -1426,20 +1426,27 @@ fn timeline_snapshot_update(view_id: &str, registration: &TimelineViewRegistrati
 }
 
 #[cfg(test)]
+#[path = "../../../tests/unit/runtime/view/tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "testing.rs"]
+#[path = "../../../tests/unit/runtime/view/testing.rs"]
 mod harness;
 
 #[cfg(test)]
+#[path = "../../../tests/unit/runtime/view/paging_tests.rs"]
 mod paging_tests;
 
 #[cfg(test)]
+#[path = "../../../tests/unit/runtime/view/open_tests.rs"]
 mod open_tests;
 
 #[cfg(test)]
+#[path = "../../../tests/unit/runtime/view/window_tests.rs"]
 mod window_tests;
 
 #[cfg(test)]
+#[path = "../../../tests/unit/runtime/view/name_tests.rs"]
 mod name_tests;
+
+pub(crate) mod handle;

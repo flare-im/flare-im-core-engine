@@ -190,5 +190,5 @@ impl TimelineViewState {
 }
 
 #[cfg(test)]
-#[path = "timeline_view_state_tests.rs"]
+#[path = "../../../tests/unit/application/queries/timeline_view_state_tests.rs"]
 mod tests;

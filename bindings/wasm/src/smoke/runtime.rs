@@ -104,10 +104,32 @@ impl FlareImWasmRuntime {
             "sdk.uninit" => {
                 self.initialized = false;
                 self.connected = false;
+                self.current_user_id = None;
                 Ok(Value::Null)
             }
-            "sdk.login" => self.login(request),
-            "sdk.logout" | "connection.disconnect" => {
+            "sdk.prepare" | "sdk.login" => {
+                self.prepare(operation, request)?;
+                self.connected = operation == "sdk.login";
+                Ok(Value::Null)
+            }
+            "sdk.connect" => {
+                let user_id = string_field(&request, "userId");
+                if user_id.is_none() || user_id != self.current_user_id {
+                    return Err(js_message(
+                        "notConnected",
+                        operation,
+                        "prepare or log in first",
+                    ));
+                }
+                self.connected = true;
+                Ok(Value::Null)
+            }
+            "sdk.logout" => {
+                self.current_user_id = None;
+                self.connected = false;
+                Ok(Value::Null)
+            }
+            "connection.disconnect" => {
                 self.connected = false;
                 Ok(Value::Null)
             }
@@ -122,7 +144,8 @@ impl FlareImWasmRuntime {
             "sdk.current_user_id" => {
                 Ok(json!({ "userId": self.current_user_id.clone().unwrap_or_default() }))
             }
-            "sdk.is_connected" | "sdk.session_active" => Ok(json!(self.connected)),
+            "sdk.is_connected" => Ok(json!(self.connected)),
+            "sdk.session_active" => Ok(json!(self.current_user_id.is_some())),
             "sdk.update_access_token" => Ok(Value::Null),
             "connection.get_status" => {
                 let mut status = ConnectionStatus::idle(false);
@@ -430,16 +453,15 @@ impl FlareImWasmRuntime {
         }
     }
 
-    fn login(&mut self, request: Value) -> Result<Value, JsValue> {
+    fn prepare(&mut self, operation: &str, request: Value) -> Result<(), JsValue> {
+        let user_id = string_field(&request, "userId")
+            .ok_or_else(|| js_message("invalidParameter", operation, "userId is required"))?;
         if !self.initialized {
             self.initialized = true;
         }
-        let user_id = string_field(&request, "userId")
-            .ok_or_else(|| js_message("invalidParameter", "sdk.login", "userId is required"))?;
         self.current_user_id = Some(user_id.clone());
-        self.connected = true;
         self.ensure_seed_conversation(&user_id);
-        Ok(Value::Null)
+        Ok(())
     }
 
     fn current_user_or_default(&self) -> String {
@@ -651,6 +673,7 @@ impl FlareImWasmRuntime {
             sender_name: sender_id.to_string(),
             sender_avatar: String::new(),
             sender_display_name: sender_id.to_string(),
+            sender: Default::default(),
             status: 2,
             is_read: !unread,
             is_recalled: false,
@@ -662,6 +685,7 @@ impl FlareImWasmRuntime {
             offline_push_info: None,
             reply_to: None,
             quote_preview: None,
+            thread_id: None,
             attributes: Default::default(),
             extensions: Default::default(),
             reactions: Vec::new(),
@@ -914,6 +938,7 @@ impl FlareImWasmRuntime {
             sender_name: sender_id.clone(),
             sender_avatar: String::new(),
             sender_display_name: sender_id,
+            sender: Default::default(),
             status: 1,
             is_read: false,
             is_recalled: false,
@@ -925,6 +950,7 @@ impl FlareImWasmRuntime {
             offline_push_info: None,
             reply_to: None,
             quote_preview: None,
+            thread_id: string_field(request, "threadId"),
             attributes: Default::default(),
             extensions: Default::default(),
             reactions: Vec::new(),
@@ -1079,8 +1105,10 @@ impl FlareImWasmRuntime {
             sender_avatar: string_field(value, "senderAvatar").unwrap_or_default(),
             sender_display_name: string_field(value, "senderDisplayName")
                 .unwrap_or_else(|| sender_id.clone()),
+            sender: Default::default(),
             reply_to: None,
             quote_preview: None,
+            thread_id: string_field(value, "threadId"),
             status: value.get("status").and_then(Value::as_i64).unwrap_or(1) as i32,
             is_read: value
                 .get("isRead")
