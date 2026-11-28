@@ -161,8 +161,12 @@ pub(crate) fn send_ack_stage(ack: &SendAck) -> &'static str {
 }
 
 pub fn json_send_ack(ack: SendAck) -> Result<BindingResponse> {
-    let ack_id = canonical_send_ack_id(&ack).to_string();
-    let (server_msg_id, seq, timestamp, success, error_code, error_message) =
+    Ok(BindingResponse::json(send_ack_json(&ack)))
+}
+
+/// The wire shape of a send result: the `message.send` answer and the `send_ack` event alike.
+pub(crate) fn send_ack_json(ack: &SendAck) -> Value {
+    let (server_msg_id, seq, timestamp, success, error_code, error_message, error_detail) =
         match ack.result.as_ref() {
             Some(send_ack::Result::Accepted(accepted)) => (
                 accepted.server_msg_id.clone(),
@@ -171,6 +175,7 @@ pub fn json_send_ack(ack: SendAck) -> Result<BindingResponse> {
                 true,
                 0,
                 String::new(),
+                Value::Null,
             ),
             Some(send_ack::Result::Error(error)) => (
                 String::new(),
@@ -179,24 +184,31 @@ pub fn json_send_ack(ack: SendAck) -> Result<BindingResponse> {
                 false,
                 error.code,
                 error.message.clone(),
+                serde_json::json!({
+                    "code": error.code,
+                    "reason": error.reason,
+                    "message": error.message,
+                    "track": error.track,
+                }),
             ),
             // Reliable queue sends resolve once the message is accepted into the local
             // queue; the durable SendAck arrives later through EventBus. Treat the empty
             // result as an accepted enqueue, not as a send failure.
-            None => (String::new(), 0, 0, true, 0, String::new()),
+            None => (String::new(), 0, 0, true, 0, String::new(), Value::Null),
         };
-    Ok(BindingResponse::json(serde_json::json!({
+    serde_json::json!({
         "clientMsgId": ack.client_msg_id,
         "serverId": server_msg_id,
         "seq": seq,
         "conversationId": ack.conversation_id,
-        "ackId": ack_id,
+        "ackId": canonical_send_ack_id(ack),
         "timestamp": timestamp,
         "success": success,
-        "stage": send_ack_stage(&ack),
+        "stage": send_ack_stage(ack),
         "errorCode": error_code,
         "errorMessage": error_message,
-    })))
+        "errorDetail": error_detail,
+    })
 }
 
 pub fn conversation_id(value: &Value) -> Result<String> {

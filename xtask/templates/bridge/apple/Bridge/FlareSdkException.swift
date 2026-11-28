@@ -6,7 +6,9 @@ import Foundation
 /// `code` is the core error code (`PERMISSION_DENIED`), `reason` the localized key
 /// (`sdk.plugin.disabled`), `machineReason` Core's or the plugin's code (`PLUGIN_DISABLED`,
 /// `CALL_FULL`), `httpStatus` and `remoteCode` Core's answer, `refusedMessageIds` the messages the
-/// operation refused, `sendFailureKind` what a failed send means for the sender (sends only).
+/// operation refused, `sendFailureKind` what a failed send means for the sender (sends only),
+/// `unavailableExtension` the extension namespace no pack in this build answers (with
+/// `OPERATION_NOT_SUPPORTED`: hide the feature, do not retry).
 /// Read these, never `message`. The failures a host handles by kind
 /// (overloaded, upgrade required, network uncertain) also carry `kind`.
 public struct FlareSdkException: Error, LocalizedError, Sendable {
@@ -23,6 +25,7 @@ public struct FlareSdkException: Error, LocalizedError, Sendable {
     /// How long an overloaded server asked to wait, when it said.
     public let retryAfterMs: Int?
     public let sendFailureKind: MessageSendFailureKind?
+    public let unavailableExtension: String?
 
     public init(
         code: String,
@@ -36,7 +39,8 @@ public struct FlareSdkException: Error, LocalizedError, Sendable {
         machineReason: String? = nil,
         refusedMessageIds: [String]? = nil,
         retryAfterMs: Int? = nil,
-        sendFailureKind: MessageSendFailureKind? = nil
+        sendFailureKind: MessageSendFailureKind? = nil,
+        unavailableExtension: String? = nil
     ) {
         self.code = code
         self.message = message
@@ -50,6 +54,7 @@ public struct FlareSdkException: Error, LocalizedError, Sendable {
         self.refusedMessageIds = refusedMessageIds
         self.retryAfterMs = retryAfterMs
         self.sendFailureKind = sendFailureKind
+        self.unavailableExtension = unavailableExtension
     }
 
     /// The typed failure behind `code`, when it is one a host handles by kind.
@@ -89,7 +94,8 @@ public struct FlareSdkException: Error, LocalizedError, Sendable {
             machineReason: structured["machineReason"] as? String,
             refusedMessageIds: (structured["refusedMessageIds"] as? [String]).flatMap { $0.isEmpty ? nil : $0 },
             retryAfterMs: (structured["retryAfterMs"] as? NSNumber)?.intValue,
-            sendFailureKind: (structured["sendFailureKind"] as? String).flatMap(MessageSendFailureKind.init(rawValue:))
+            sendFailureKind: (structured["sendFailureKind"] as? String).flatMap(MessageSendFailureKind.init(rawValue:)),
+            unavailableExtension: (structured["unavailableExtension"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         )
     }
 

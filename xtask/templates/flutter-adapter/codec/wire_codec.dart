@@ -1289,6 +1289,50 @@ SendMessageResponse sendAckFromJson(Object? value) {
     stage: MessageSendStage.values.where((stage) => stage.name == json['stage']).firstOrNull,
     errorCode: json['errorCode'] == null ? 0 : intValue(json['errorCode']),
     errorMessage: json['errorMessage']?.toString() ?? '',
+    errorDetail: json['errorDetail'] == null
+        ? null
+        : sendErrorDetailFromJson(json['errorDetail']),
+  );
+}
+
+SendErrorDetail sendErrorDetailFromJson(Object? value) {
+  final json = _requiredWireObject(value, 'SendMessageResponse.errorDetail');
+  return SendErrorDetail(
+    code: requiredIntField(json, 'code', 'SendErrorDetail'),
+    reason: requiredStringField(json, 'reason', 'SendErrorDetail'),
+    message: requiredStringField(json, 'message', 'SendErrorDetail'),
+    track: requiredStringField(json, 'track', 'SendErrorDetail'),
+  );
+}
+
+Map<String, Object?> messageActionAvailabilityRequestToMap(
+  MessageActionAvailabilityRequest request,
+) =>
+    {
+      'messageId': request.messageId,
+      'multiSelectMode': request.multiSelectMode,
+      'isPending': request.isPending,
+      'isFailed': request.isFailed,
+      'isPinned': request.isPinned,
+      'isConnected': request.isConnected,
+    };
+
+MessageActionAvailability messageActionAvailabilityFromJson(Object? value) {
+  final json = _requiredWireObject(value, 'MessageActionAvailability');
+  const c = 'MessageActionAvailability';
+  return MessageActionAvailability(
+    canReply: _requiredBoolField(json, 'canReply', c),
+    canForward: _requiredBoolField(json, 'canForward', c),
+    canCopy: _requiredBoolField(json, 'canCopy', c),
+    canEdit: _requiredBoolField(json, 'canEdit', c),
+    canDelete: _requiredBoolField(json, 'canDelete', c),
+    canRecall: _requiredBoolField(json, 'canRecall', c),
+    canPin: _requiredBoolField(json, 'canPin', c),
+    canUnpin: _requiredBoolField(json, 'canUnpin', c),
+    canReact: _requiredBoolField(json, 'canReact', c),
+    canMultiSelect: _requiredBoolField(json, 'canMultiSelect', c),
+    canSave: _requiredBoolField(json, 'canSave', c),
+    canResend: _requiredBoolField(json, 'canResend', c),
   );
 }
 

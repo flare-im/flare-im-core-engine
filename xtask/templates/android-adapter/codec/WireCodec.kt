@@ -413,6 +413,8 @@ fun messageContentToMap(request: MessageContent): Map<String, Any?> = buildMap {
 fun createTextMessageRequestToMap(request: CreateTextMessageRequest): Map<String, Any?> = buildMap {
     put("conversationId", request.conversationId)
     put("text", request.text)
+    request.mentionUsers?.let { put("mentionUsers", it) }
+    request.mentionAll?.let { put("mentionAll", it) }
 }
 
 fun sendMessageResponseToMap(request: SendMessageResponse): Map<String, Any?> = buildMap {
@@ -1633,6 +1635,45 @@ fun sendAckFromJson(value: Any?): SendMessageResponse {
         stage = MessageSendStage.entries.firstOrNull { it.name.lowercase() == json["stage"] },
         errorCode = requiredLongField(json, "errorCode", "SendMessageResponse").toInt(),
         errorMessage = stringValue(field(json, "errorMessage")),
+        errorDetail = field(json, "errorDetail")?.let(::sendErrorDetailFromJson),
+    )
+}
+
+fun sendErrorDetailFromJson(value: Any?): SendErrorDetail {
+    val json = requiredWireObject(value, "SendMessageResponse.errorDetail")
+    return SendErrorDetail(
+        code = wireInt(json, "code", "SendErrorDetail"),
+        reason = requiredStringField(json, "reason", "SendErrorDetail"),
+        message = requiredStringField(json, "message", "SendErrorDetail"),
+        track = requiredStringField(json, "track", "SendErrorDetail"),
+    )
+}
+
+fun messageActionAvailabilityRequestToMap(request: MessageActionAvailabilityRequest): Map<String, Any?> = buildMap {
+    put("messageId", request.messageId)
+    put("multiSelectMode", request.multiSelectMode)
+    put("isPending", request.isPending)
+    put("isFailed", request.isFailed)
+    put("isPinned", request.isPinned)
+    put("isConnected", request.isConnected)
+}
+
+fun messageActionAvailabilityFromJson(value: Any?): MessageActionAvailability {
+    val json = requiredWireObject(value, "MessageActionAvailability")
+    val c = "MessageActionAvailability"
+    return MessageActionAvailability(
+        canReply = requiredBooleanField(json, "canReply", c),
+        canForward = requiredBooleanField(json, "canForward", c),
+        canCopy = requiredBooleanField(json, "canCopy", c),
+        canEdit = requiredBooleanField(json, "canEdit", c),
+        canDelete = requiredBooleanField(json, "canDelete", c),
+        canRecall = requiredBooleanField(json, "canRecall", c),
+        canPin = requiredBooleanField(json, "canPin", c),
+        canUnpin = requiredBooleanField(json, "canUnpin", c),
+        canReact = requiredBooleanField(json, "canReact", c),
+        canMultiSelect = requiredBooleanField(json, "canMultiSelect", c),
+        canSave = requiredBooleanField(json, "canSave", c),
+        canResend = requiredBooleanField(json, "canResend", c),
     )
 }
 

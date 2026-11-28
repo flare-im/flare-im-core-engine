@@ -779,7 +779,12 @@ final class _DefaultMessagesApi implements MessagesApi {
   Future<Message> createTextMessage(CreateTextMessageRequest request) async {
     final raw = await _bridge.invoke<Map<String, Object?>>(
       NativeCallMap.messageCreateText,
-      {'conversationId': request.conversationId, 'text': request.text},
+      {
+        'conversationId': request.conversationId,
+        'text': request.text,
+        if (request.mentionUsers != null) 'mentionUsers': request.mentionUsers,
+        if (request.mentionAll != null) 'mentionAll': request.mentionAll,
+      },
     );
     return messageFromJson(raw);
   }
@@ -988,6 +993,17 @@ final class _DefaultMessagesApi implements MessagesApi {
       forwardMessagesRequestToMap(request),
     );
     return forwardMessagesResponseFromJson(raw);
+  }
+
+  @override
+  Future<MessageActionAvailability> actionAvailability(
+    MessageActionAvailabilityRequest request,
+  ) async {
+    final raw = await _dispatchMap(
+      NativeCallMap.messageActionAvailability,
+      messageActionAvailabilityRequestToMap(request),
+    );
+    return messageActionAvailabilityFromJson(raw);
   }
 
   @override

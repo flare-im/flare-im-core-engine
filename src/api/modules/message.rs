@@ -529,9 +529,10 @@ impl MessageApi {
         is_failed: bool,
         is_pinned: bool,
         is_connected: bool,
-    ) -> Result<serde_json::Value> {
+    ) -> Result<crate::domain::message_actions::MessageActionAvailability> {
+        // An unknown message offers no action.
         let Some(message) = self.get(message_id).await? else {
-            return Ok(serde_json::json!({}));
+            return Ok(Default::default());
         };
         // Plugin cards are bound to their conversation unless the catalog says otherwise.
         let plugin_forwardable = match (message.plugin_message(), &self.plugin_cards) {
@@ -547,9 +548,7 @@ impl MessageApi {
             is_pinned,
             plugin_forwardable,
         };
-        let availability =
-            crate::domain::message_actions::message_action_availability(&message, &ctx);
-        Ok(serde_json::to_value(availability).unwrap_or_else(|_| serde_json::json!({})))
+        Ok(crate::domain::message_actions::message_action_availability(&message, &ctx))
     }
 
     pub async fn get(&self, message_id: &str) -> Result<Option<IMMessage>> {

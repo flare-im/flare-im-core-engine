@@ -1284,6 +1284,20 @@ export function sendAckFromJson(value: unknown | undefined): SendMessageResponse
     stage: Object.values(MessageSendStage).find(stage => stage === json.stage),
     errorCode: intValue(field(json, 'errorCode')),
     errorMessage: stringValue(field(json, 'errorMessage')),
+    errorDetail: json.errorDetail == null ? undefined : sendErrorDetailFromJson(json.errorDetail),
+  };
+}
+
+export function sendErrorDetailFromJson(value: unknown): SendErrorDetail {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new FlareSdkException('invalidParameter', 'SendMessageResponse.errorDetail must be an object', 'wire.decode', { field: 'SendMessageResponse.errorDetail', expected: 'object' });
+  }
+  const json = value as Record<string, unknown>;
+  return {
+    code: intValue(field(json, 'code')),
+    reason: requiredStringField(json, 'reason', 'SendErrorDetail'),
+    message: requiredStringField(json, 'message', 'SendErrorDetail'),
+    track: requiredStringField(json, 'track', 'SendErrorDetail'),
   };
 }
 

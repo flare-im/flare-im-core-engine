@@ -537,10 +537,13 @@ func messageContentToMap(_ request: MessageContent) -> [String: AnySendable] {
     ]
 }
 func createTextMessageRequestToMap(_ request: CreateTextMessageRequest) -> [String: AnySendable] {
-    [
+    var map = [
         "conversationId": wrapSendable(request.conversationId),
         "text": wrapSendable(request.text),
     ]
+    if let value = request.mentionUsers { map["mentionUsers"] = wrapSendable(value) }
+    if let value = request.mentionAll { map["mentionAll"] = wrapSendable(value) }
+    return map
 }
 func sendMessageResponseToMap(_ request: SendMessageResponse) -> [String: AnySendable] {
     [
@@ -2068,7 +2071,48 @@ func sendAckFromJson(_ value: [String: AnySendable]) throws -> SendMessageRespon
         success: try boolValue(json["success"]),
         stage: (json["stage"] as? String).flatMap(MessageSendStage.init(rawValue:)),
         errorCode: Int32(try intValue(json["errorCode"])),
-        errorMessage: try stringValue(json["errorMessage"])
+        errorMessage: try stringValue(json["errorMessage"]),
+        errorDetail: try json["errorDetail"].flatMap { $0 is NSNull ? nil : try sendErrorDetailFromJson($0) }
+    )
+}
+
+func sendErrorDetailFromJson(_ value: Any) throws -> SendErrorDetail {
+    let json = try wireObject(value, "SendMessageResponse.errorDetail")
+    return SendErrorDetail(
+        code: try wireInt32(json, "code", "SendErrorDetail"),
+        reason: try requiredStringField(json, "reason", "SendErrorDetail"),
+        message: try requiredStringField(json, "message", "SendErrorDetail"),
+        track: try requiredStringField(json, "track", "SendErrorDetail")
+    )
+}
+
+func messageActionAvailabilityRequestToMap(_ request: MessageActionAvailabilityRequest) -> [String: AnySendable] {
+    [
+        "messageId": wrapSendable(request.messageId),
+        "multiSelectMode": wrapSendable(request.multiSelectMode),
+        "isPending": wrapSendable(request.isPending),
+        "isFailed": wrapSendable(request.isFailed),
+        "isPinned": wrapSendable(request.isPinned),
+        "isConnected": wrapSendable(request.isConnected),
+    ]
+}
+
+func messageActionAvailabilityFromJson(_ value: [String: AnySendable]) throws -> MessageActionAvailability {
+    let json = plainMap(value)
+    let c = "MessageActionAvailability"
+    return MessageActionAvailability(
+        canReply: try requiredBoolField(json, "canReply", c),
+        canForward: try requiredBoolField(json, "canForward", c),
+        canCopy: try requiredBoolField(json, "canCopy", c),
+        canEdit: try requiredBoolField(json, "canEdit", c),
+        canDelete: try requiredBoolField(json, "canDelete", c),
+        canRecall: try requiredBoolField(json, "canRecall", c),
+        canPin: try requiredBoolField(json, "canPin", c),
+        canUnpin: try requiredBoolField(json, "canUnpin", c),
+        canReact: try requiredBoolField(json, "canReact", c),
+        canMultiSelect: try requiredBoolField(json, "canMultiSelect", c),
+        canSave: try requiredBoolField(json, "canSave", c),
+        canResend: try requiredBoolField(json, "canResend", c)
     )
 }
 

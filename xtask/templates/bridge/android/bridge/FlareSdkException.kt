@@ -10,7 +10,9 @@ import org.json.JSONObject
  * [code] is the core error code (`PERMISSION_DENIED`), [reason] the localized key
  * (`sdk.plugin.disabled`), [machineReason] Core's or the plugin's code (`PLUGIN_DISABLED`,
  * `CALL_FULL`), [httpStatus] and [remoteCode] Core's answer, [refusedMessageIds] the messages
- * the operation refused, [sendFailureKind] what a failed send means for the sender (sends only).
+ * the operation refused, [sendFailureKind] what a failed send means for the sender (sends only),
+ * [unavailableExtension] the extension namespace no pack in this build answers (with
+ * `OPERATION_NOT_SUPPORTED`: hide the feature, do not retry).
  * Read these, never [message]. The failures a host handles by kind are
  * subclasses: [OverloadedException], [UpgradeRequiredException], [NetworkUncertainException].
  */
@@ -26,6 +28,7 @@ open class FlareSdkException(
     val machineReason: String? = null,
     val refusedMessageIds: List<String>? = null,
     val sendFailureKind: MessageSendFailureKind? = null,
+    val unavailableExtension: String? = null,
 ) : RuntimeException(message) {
     companion object {
         /**
@@ -45,6 +48,7 @@ open class FlareSdkException(
             refusedMessageIds: List<String>? = null,
             retryAfterMs: Long? = null,
             sendFailureKind: MessageSendFailureKind? = null,
+            unavailableExtension: String? = null,
         ): FlareSdkException = when (code) {
             "OVERLOADED", "overloaded" -> OverloadedException(
                 message, operation, details, reason, retryable, httpStatus, remoteCode, machineReason, retryAfterMs,
@@ -60,7 +64,7 @@ open class FlareSdkException(
             )
             else -> FlareSdkException(
                 code, message, operation, details, reason, retryable, httpStatus, remoteCode, machineReason,
-                refusedMessageIds, sendFailureKind,
+                refusedMessageIds, sendFailureKind, unavailableExtension,
             )
         }
 
@@ -114,6 +118,7 @@ open class FlareSdkException(
                     "unknown" -> MessageSendFailureKind.UNKNOWN
                     else -> null
                 },
+                unavailableExtension = string("unavailableExtension"),
             )
         }
     }

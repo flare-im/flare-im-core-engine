@@ -20,6 +20,8 @@ export interface FlareSdkErrorDetails {
   refusedMessageIds?: string[];
   /** What a failed send means for the sender (message.send and its variants only). */
   sendFailureKind?: MessageSendFailureKind;
+  /** With `OPERATION_NOT_SUPPORTED`: the extension namespace no pack in this build answers. Hide the feature, do not retry. */
+  unavailableExtension?: string;
 }
 
 /** Stable TypeScript error surfaced by platform bridges. */
@@ -35,6 +37,7 @@ export class FlareSdkException extends Error {
   readonly machineReason?: string;
   readonly refusedMessageIds?: string[];
   readonly sendFailureKind?: MessageSendFailureKind;
+  readonly unavailableExtension?: string;
 
   constructor(
     code: string,
@@ -55,6 +58,7 @@ export class FlareSdkException extends Error {
     this.machineReason = sdk.machineReason;
     this.refusedMessageIds = sdk.refusedMessageIds;
     this.sendFailureKind = sdk.sendFailureKind;
+    this.unavailableExtension = sdk.unavailableExtension;
   }
 
   /**
@@ -81,6 +85,10 @@ export class FlareSdkException extends Error {
         machineReason: typeof value.machineReason === 'string' ? value.machineReason : undefined,
         refusedMessageIds: stringList(value.refusedMessageIds),
         sendFailureKind: sendFailureKind(value.sendFailureKind),
+        unavailableExtension:
+          typeof value.unavailableExtension === 'string' && value.unavailableExtension
+            ? value.unavailableExtension
+            : undefined,
       },
     );
   }

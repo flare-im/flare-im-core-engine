@@ -5,7 +5,6 @@ use flare_im_core_engine::event::{
     ConnectionEvent, ConversationEvent, MessageEvent, NotificationEvent, PluginEvent,
     ReadinessStage, SdkEvent, SyncNotify, SyncPhase,
 };
-use flare_im_core_engine::model::message::send_ack;
 use flare_im_core_engine::model::notification::{NotificationBadgeEvent, NotificationClearEvent};
 use flare_im_core_engine::prelude::SyncRunContext;
 use flare_im_core_engine::serde_json::{self, Value, json};
@@ -13,60 +12,6 @@ use std::fmt::Write as _;
 
 fn message_json(message: &flare_im_core_engine::model::IMMessage) -> Value {
     serde_json::to_value(message).unwrap_or_else(|_| json!({}))
-}
-
-fn send_ack_id(ack: &flare_im_core_engine::model::SendAck) -> &str {
-    ack.ack_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or(ack.client_msg_id.as_str())
-}
-
-fn send_ack_json(ack: &flare_im_core_engine::model::SendAck) -> Value {
-    let (server_msg_id, seq, timestamp, success, error_code, error_message, error_detail) =
-        match ack.result.as_ref() {
-            Some(send_ack::Result::Accepted(accepted)) => (
-                accepted.server_msg_id.clone(),
-                accepted.conversation_seq,
-                accepted.server_time,
-                true,
-                0,
-                String::new(),
-                Value::Null,
-            ),
-            Some(send_ack::Result::Error(error)) => (
-                String::new(),
-                0,
-                0,
-                false,
-                error.code,
-                error.message.clone(),
-                json!({
-                    "code": error.code,
-                    "reason": error.reason,
-                    "message": error.message,
-                    "track": error.track,
-                }),
-            ),
-            // Reliable queue sends can emit an ack before the durable server result is
-            // available. Match the dispatch response contract: empty result means the
-            // message was accepted into the local send queue, not rejected.
-            None => (String::new(), 0, 0, true, 0, String::new(), Value::Null),
-        };
-    json!({
-        "clientMsgId": ack.client_msg_id,
-        "serverId": server_msg_id,
-        "seq": seq,
-        "conversationId": ack.conversation_id,
-        "ackId": send_ack_id(ack),
-        "timestamp": timestamp,
-        "success": success,
-        "stage": crate::dispatch_support::send_ack_stage(ack),
-        "errorCode": error_code,
-        "errorMessage": error_message,
-        "errorDetail": error_detail,
-    })
 }
 
 fn sync_run_json(run: &SyncRunContext) -> Value {
@@ -125,7 +70,7 @@ pub fn sdk_event_payload(ev: &SdkEvent) -> Option<(&'static str, Value)> {
         ),
         SdkEvent::Message(MessageEvent::SendAck { ack }) => (
             "message.send_ack",
-            json!({ "ack": send_ack_json(ack.as_ref()) }),
+            json!({ "ack": crate::dispatch_support::send_ack_json(ack.as_ref()) }),
         ),
         SdkEvent::Message(MessageEvent::SendFailed {
             client_msg_id,
@@ -501,6 +446,8 @@ pub fn platform_event_bridge_resync_marker(dropped_events: u64) -> SdkEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dispatch_support::send_ack_json;
+    use flare_im_core_engine::model::message::send_ack;
     use flare_im_core_engine::EventBus;
     use flare_im_core_engine::model::SendAck;
 
