@@ -11,7 +11,7 @@ mod native;
 pub use native::NativeRuntimeAssembler;
 
 use super::device_config::SocketTransport;
-pub use crate::domain::config::model::{
+pub use crate::domain::config::model::platform::{
     MediaRuntimeConfig, MediaRuntimeKind, PlatformKind, StorageConfig, StorageEncryptionConfig,
     StorageKind,
 };

@@ -1,6 +1,6 @@
 //! Media adapter capability profile.
 
-use crate::domain::config::model::PlatformKind;
+use crate::domain::config::model::platform::PlatformKind;
 use crate::infrastructure::platform::adapters::{AdapterPlatform, AdapterProvisioning};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

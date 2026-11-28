@@ -1,6 +1,5 @@
 //! 领域层可用的纯工具：ID、时间、JSON 读取、常量、租户与命名空间规则。
 
-pub mod constants;
 pub mod id;
 pub mod json;
 
@@ -14,7 +13,7 @@ pub fn normalize_tenant_id(tenant_id: impl AsRef<str>) -> String {
     }
 }
 
-pub use constants::{
+pub use crate::domain::config::model::defaults::{
     RELIABLE_QUEUE_MAX_IN_FLIGHT, RELIABLE_QUEUE_MAX_RETRIES, RELIABLE_QUEUE_TIMEOUT_SECS,
     REQUEST_TIMEOUT_SECS, WAIT_ACK_TIMEOUT_SECS,
 };

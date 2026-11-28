@@ -49,7 +49,7 @@ pub struct ServiceRoute {
 
 impl ServiceRoute {
     pub(crate) fn validate(mut self, namespace: &str, allow_cleartext: bool) -> Result<Self> {
-        if !super::is_route_id(namespace) {
+        if !crate::domain::config::is_route_id(namespace) {
             return Err(config_error(format!("invalid route id: {namespace}")));
         }
         if self.credential == RouteCredential::Session && !self.trust_session {
@@ -68,7 +68,7 @@ impl ServiceRoute {
             } else {
                 &["https"]
             };
-            self.base_url = Some(super::endpoints::endpoint(
+            self.base_url = Some(crate::domain::config::model::endpoints::endpoint(
                 &format!("routes.{namespace}.baseUrl"),
                 &base,
                 schemes,
@@ -89,5 +89,5 @@ fn config_error(reason: String) -> CoreSdkError {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/config/service_route/tests.rs"]
+#[path = "../../../../tests/unit/domain/config/service_route/tests.rs"]
 mod tests;

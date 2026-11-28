@@ -120,5 +120,5 @@ pub struct EndpointUpdate {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/config/endpoints/tests.rs"]
+#[path = "../../../../tests/unit/domain/config/endpoints/tests.rs"]
 mod tests;

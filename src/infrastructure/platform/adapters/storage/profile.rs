@@ -1,6 +1,6 @@
 //! Storage adapter capability profile.
 
-use crate::domain::config::model::{PlatformKind, StorageKind};
+use crate::domain::config::model::platform::{PlatformKind, StorageKind};
 use crate::infrastructure::platform::adapters::{AdapterPlatform, AdapterProvisioning};
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

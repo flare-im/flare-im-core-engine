@@ -3,7 +3,7 @@
 //! `PlatformKind` is the exact runtime reported by the host. `AdapterPlatform`
 //! is the coarser family used to select media/storage adapter capabilities.
 
-use crate::domain::config::model::PlatformKind;
+use crate::domain::config::model::platform::PlatformKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
