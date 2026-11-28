@@ -22,7 +22,7 @@ use crate::domain::{
 use crate::error::Result;
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 use crate::extension::metrics::MetricsRecorder;
-use crate::infrastructure::persistence::StoreProvider;
+use crate::extension::storage::StoreProvider;
 use crate::infrastructure::persistence::memory_im::MemoryConversationStore;
 use crate::infrastructure::protocol::DownlinkPayload;
 use crate::infrastructure::protocol::{Codec, PacketSender, ProtobufCodec};

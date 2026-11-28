@@ -2,7 +2,7 @@
 
 use crate::domain::UserProfile;
 use crate::error::Result;
-use crate::infrastructure::persistence::StoreProvider;
+use crate::extension::storage::StoreProvider;
 
 /// 将用户资料写入本地 IM store，并同步关联的会话参与者与会话展示字段。
 pub struct UserProfileProjectionApplier;
@@ -21,15 +21,11 @@ impl UserProfileProjectionApplier {
         stores: &StoreProvider,
         profile: &UserProfile,
     ) -> Result<Vec<String>> {
-        if let Some(participants) = &stores.conversation_participants {
-            participants
-                .patch_user_avatar(&profile.user_id, &profile.avatar_url)
-                .await?;
-        }
-
-        stores
-            .conversations
-            .apply_user_profile_snapshot(&profile.user_id, &profile.nickname, &profile.avatar_url)
-            .await
+        crate::extension::storage::apply_profile_views(
+            stores.conversations.as_ref(),
+            stores.conversation_participants.as_deref(),
+            profile,
+        )
+        .await
     }
 }

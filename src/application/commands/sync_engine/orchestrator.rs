@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::domain::util::now_millis;
 use crate::events::{EventBus, ReadinessStage, SdkEvent, SyncNotify, SyncPhase};
-use crate::infrastructure::persistence::StoreProvider;
+use crate::extension::storage::StoreProvider;
 use crate::infrastructure::util::BackgroundTask;
 use crate::infrastructure::util::spawn_background_task;
 #[cfg(not(target_arch = "wasm32"))]

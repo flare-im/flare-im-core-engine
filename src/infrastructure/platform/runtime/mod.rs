@@ -14,7 +14,7 @@ use crate::domain::config::SdkConfig;
 use crate::domain::link::port::Clock;
 use crate::domain::session::port::TaskSpawner;
 use crate::error::Result;
-use crate::infrastructure::persistence::StoreProvider;
+use crate::extension::storage::StoreProvider;
 use crate::infrastructure::platform::ports::crypto::CryptoPort;
 use crate::infrastructure::platform::ports::media::{
     MediaProcessorPort, MediaServicePort, MediaUploaderPort,

@@ -23,13 +23,14 @@ use crate::application::commands::notification::{
 use crate::application::commands::{EventClaim, EventDeduper, EventReservation, MessageDeduper};
 use crate::domain::IMMessage;
 use crate::domain::ReliableSendQueuePort;
+use crate::domain::transaction::StorePorts;
 use crate::domain::util::time::{delay, now_millis};
 use crate::domain::{DEFAULT_SYNC_LIMIT, SyncCursorVo, local_cleared_through_seq};
 use crate::events::{
     ConversationEvent, EventBus, ExtensionEvent, MessageEvent, PluginEvent, SdkEvent,
 };
 use crate::extension::metrics::{MetricLabel, MetricsRecorder};
-use crate::infrastructure::persistence::StoreProvider;
+use crate::extension::storage::StoreProvider;
 use crate::infrastructure::protocol::{DeliveryAcks, DownlinkPayload};
 use crate::infrastructure::util::spawn_background;
 use crate::runtime::ReliableSendQueue;
@@ -92,7 +93,7 @@ pub struct Dispatcher {
     sync_response_handler: Option<Arc<dyn SyncResponseHandler>>,
     session_sync: Option<Arc<dyn SessionSyncRunner>>,
     /// 用于推送消息落库，使双端/查库与事件一致
-    stores: Option<StoreProvider>,
+    stores: Option<StorePorts>,
     current_user_id: Arc<RwLock<String>>,
     event_deduper: EventDeduper,
     notification_pipeline: NotificationInboundPipeline,
@@ -138,6 +139,7 @@ impl Dispatcher {
         let reliable_queue_port: Option<Arc<dyn ReliableSendQueuePort>> = reliable_queue
             .clone()
             .map(|queue| -> Arc<dyn ReliableSendQueuePort> { queue });
+        let stores = stores.as_ref().map(StoreProvider::store_ports);
         let inbound = stores
             .as_ref()
             .map(|stores| ApplyInbound::new(stores, &bus, reliable_queue_port));
@@ -528,7 +530,7 @@ fn prune_seq_repair_state(states: &mut HashMap<String, SeqRepairState>, now_ms: 
 /// 游标未覆盖 target 时，用「本地消息行 + 已应用事件 seq」动态验证 `(cursor, target]`
 /// 连续填充，避免每条操作事件都触发一次全量单会话同步。
 async fn local_waterline_reached_with_stores(
-    stores: &Option<StoreProvider>,
+    stores: &Option<StorePorts>,
     applied_event_seqs: &AppliedEventSeqs,
     user_id: &str,
     conversation_id: &str,

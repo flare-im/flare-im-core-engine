@@ -2,10 +2,10 @@ use flare_proto::common::{MessageStatus, event::Payload as DomainEventPayload};
 use prost::Message;
 
 use crate::application::commands::{EventClaim, EventDeduper};
+use crate::domain::transaction::StorePorts;
 use crate::domain::{EditApplyResult, OperationApplyResult, SyncPolicy, local_cleared_through_seq};
 use crate::error::Result;
 use crate::events::{ConversationEvent, EventBus, ExtensionEvent, MessageEvent, SdkEvent};
-use crate::infrastructure::persistence::StoreProvider;
 
 use super::models::ReplayMode;
 
@@ -18,13 +18,13 @@ fn message_pin_visible_to_user(scope: i32, actor_user_id: &str, current_user_id:
 }
 
 pub(crate) struct SyncEventApplier {
-    stores: StoreProvider,
+    stores: StorePorts,
     bus: EventBus,
     event_deduper: EventDeduper,
 }
 
 impl SyncEventApplier {
-    pub(crate) fn new(stores: StoreProvider, bus: EventBus, event_deduper: EventDeduper) -> Self {
+    pub(crate) fn new(stores: StorePorts, bus: EventBus, event_deduper: EventDeduper) -> Self {
         Self {
             stores,
             bus,

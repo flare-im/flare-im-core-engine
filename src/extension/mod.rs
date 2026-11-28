@@ -16,11 +16,12 @@ use crate::application::commands::notification::{
 use crate::application::{
     ConversationLocalLifecycle, LocalConversationClearResult, LocalConversationVisibility,
 };
+use crate::domain::transaction::StorePorts;
 use crate::domain::{Conversation, IMMessage};
 use crate::domain::{ConversationIdentityService, UserProfile};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{ConversationEvent, EventBus, NameChange, SdkEvent};
-use crate::infrastructure::persistence::StoreProvider;
+pub mod storage;
 
 pub mod capability;
 pub mod committed;
@@ -417,7 +418,7 @@ impl ExtensionRuntime {
         let grant = self.projection_grant(namespace)?;
         let records = match (&scope.records, &scope.current_user_id) {
             (Some(account), Some(user)) => Some(PartitionSource {
-                backend: scope.stores.extension_records.clone(),
+                backend: account.backend.clone(),
                 scope: records::RecordScope {
                     tenant: account.tenant.clone(),
                     user: user.clone(),
@@ -772,7 +773,7 @@ impl ExtensionContext {
     /// A namespaced context: its writes stop once the extension is disabled, and
     /// disabling waits for writes already admitted.
     pub(crate) fn from_core_granted(
-        stores: StoreProvider,
+        stores: StorePorts,
         bus: EventBus,
         grant: Option<ProjectionGrant>,
     ) -> Self {
@@ -819,7 +820,7 @@ pub struct ExtensionLifecycleContext {
 /// its own namespace; a disabled extension's hooks are skipped.
 #[derive(Clone)]
 pub struct LifecycleScope {
-    pub(crate) stores: StoreProvider,
+    pub(crate) stores: StorePorts,
     pub(crate) bus: EventBus,
     pub(crate) current_user_id: Option<String>,
     /// The signed-in session partitions are opened for; None outside a session.
@@ -828,6 +829,7 @@ pub struct LifecycleScope {
 
 #[derive(Clone)]
 pub(crate) struct AccountRecords {
+    pub(crate) backend: Option<Arc<dyn records::RecordBackend>>,
     pub(crate) tenant: String,
     pub(crate) session: Arc<dyn crate::domain::session::port::SessionScope>,
 }
@@ -894,7 +896,7 @@ pub trait ExtensionLifecycle: Send + Sync {
 }
 
 struct CoreExtensionStore {
-    stores: StoreProvider,
+    stores: StorePorts,
     /// 身份缓存与成员昵称写入后，告诉打开中的视图重读受影响的行。
     bus: EventBus,
     grant: Option<ProjectionGrant>,
@@ -1001,8 +1003,10 @@ impl ExtensionStore for CoreExtensionStore {
         visibility: LocalConversationVisibility,
     ) -> Result<Option<LocalConversationClearResult>> {
         self.in_write(async {
-            ConversationLocalLifecycle::clear_history_boundary(
-                &self.stores,
+            ConversationLocalLifecycle::clear_history_boundary_with_ports(
+                self.stores.conversations.as_ref(),
+                Some(self.stores.cursors.as_ref()),
+                Some(self.stores.timeline_coverage.as_ref()),
                 current_user_id,
                 conversation_id,
                 visibility,
@@ -1014,7 +1018,7 @@ impl ExtensionStore for CoreExtensionStore {
 
     async fn save_user_profiles(&self, profiles: &[UserProfile]) -> Result<()> {
         self.in_write(async {
-            self.stores.save_user_profiles(profiles).await?;
+            storage::save_core_profiles(&self.stores, profiles).await?;
             self.bus.publish_name_change(NameChange::users(
                 profiles.iter().map(|profile| profile.user_id.as_str()),
             ));
@@ -1025,7 +1029,7 @@ impl ExtensionStore for CoreExtensionStore {
 
     async fn apply_user_profile(&self, profile: &UserProfile) -> Result<Vec<String>> {
         self.in_write(async {
-            let affected = self.stores.apply_user_profile(profile).await?;
+            let affected = storage::apply_core_profile(&self.stores, profile).await?;
             self.bus
                 .publish_name_change(NameChange::users([profile.user_id.as_str()]));
             Ok(affected)
@@ -1035,8 +1039,7 @@ impl ExtensionStore for CoreExtensionStore {
 
     async fn get_user_profiles(&self, user_ids: &[String]) -> Result<HashMap<String, UserProfile>> {
         self.in_account(async {
-            self.stores
-                .user_profiles_or_memory()
+            storage::profile_reader(self.stores.user_profiles_reader.as_ref())
                 .get_many(user_ids)
                 .await
         })
@@ -1048,7 +1051,9 @@ impl ExtensionStore for CoreExtensionStore {
         snapshots: &[crate::domain::ParticipantDisplaySnapshot],
     ) -> Result<Vec<String>> {
         self.in_write(async {
-            let changed = self.stores.apply_participant_display(snapshots).await?;
+            let changed =
+                storage::apply_participant_display(self.stores.conversations.as_ref(), snapshots)
+                    .await?;
             self.bus
                 .publish_name_change(NameChange::written_member_nicknames(snapshots, &changed));
             Ok(changed)

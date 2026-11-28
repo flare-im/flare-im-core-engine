@@ -15,7 +15,7 @@ use crate::error::{ErrorCode, Result};
 use crate::events::EventBus;
 use crate::extension::ExtensionRuntime;
 use crate::extension::metrics::{MetricsRecorder, MetricsSnapshot};
-use crate::infrastructure::persistence::StoreProvider;
+use crate::extension::storage::StoreProvider;
 use crate::infrastructure::transport::http::HttpRequestContext;
 use crate::runtime::SdkEngine;
 use crate::runtime::assembler::ExtensionComponents;
@@ -645,8 +645,10 @@ impl IMClient {
         self.with_engine_async(|e| e.stores().clone()).await
     }
 
-    pub(crate) async fn profile_projection_scope(&self) -> Result<(StoreProvider, EventBus)> {
-        self.with_engine_async(|engine| (engine.stores().clone(), engine.bus().clone()))
+    pub(crate) async fn profile_projection_scope(
+        &self,
+    ) -> Result<(crate::domain::transaction::StorePorts, EventBus)> {
+        self.with_engine_async(|engine| (engine.stores().store_ports(), engine.bus().clone()))
             .await
     }
 }

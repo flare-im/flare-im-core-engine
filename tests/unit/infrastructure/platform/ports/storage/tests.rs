@@ -1,4 +1,5 @@
 use super::*;
+use crate::error::ErrorCode;
 
 #[tokio::test]
 async fn local_database_key_is_generated_once_and_reused() {

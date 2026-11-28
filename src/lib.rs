@@ -290,6 +290,7 @@ pub mod storage {
     pub use crate::domain::{
         copy_message_projection, message_projection_matches, projected_business_type,
     };
+    pub use crate::extension::storage::{MemoryUserProfileStore, StoreProvider};
     pub use crate::infrastructure::persistence::memory_im::{
         MemoryConversationStore, MemoryMessageStore, MemoryOutgoingStore,
     };
@@ -302,8 +303,8 @@ pub mod storage {
     pub use crate::infrastructure::persistence::sqlite::SqlitePluginConsentRepo;
     pub use crate::infrastructure::persistence::{
         CursorBackedTimelineCoverageStore, MemoryPendingSendStore, MemoryPluginConsentStore,
-        MemorySyncCursorStore, MemoryTimelineCoverageStore, MemoryUserProfileStore, StoreProvider,
-        in_memory_empty_im_provider, in_memory_im_provider,
+        MemorySyncCursorStore, MemoryTimelineCoverageStore, in_memory_empty_im_provider,
+        in_memory_im_provider,
     };
     pub use crate::infrastructure::platform::ports::storage::{
         LOCAL_DATABASE_KEY_BYTES, SecureKeyDescriptor, SecureKeyStore, SecureSecret,
@@ -395,6 +396,7 @@ pub mod prelude {
         HistogramSnapshot, InMemoryMetricsSink, MetricLabel, MetricsRecorder, MetricsSink,
         MetricsSnapshot,
     };
+    pub use crate::extension::storage::StoreProvider;
     pub use crate::extension::{
         ContentCodec, ConversationProjectionReport, ConversationProjectionSource, ExtensionContent,
         ExtensionContext, ExtensionDescriptor, ExtensionLifecycle, ExtensionLifecycleContext,
@@ -404,7 +406,7 @@ pub mod prelude {
     #[cfg(all(test, feature = "storage-sqlite", not(target_arch = "wasm32")))]
     pub use crate::infrastructure::persistence::sqlite_init_schema;
     pub use crate::infrastructure::persistence::{
-        StoreProvider, in_memory_empty_im_provider, in_memory_im_provider,
+        in_memory_empty_im_provider, in_memory_im_provider,
     };
     pub use crate::infrastructure::platform::ports::media::{
         MediaByteStream, MediaDeliverMeta, MediaDeliveryResult, MediaHost, MediaHttp,

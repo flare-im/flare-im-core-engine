@@ -7,5 +7,5 @@
 
 mod profile;
 
-pub use crate::infrastructure::persistence::StoreProvider as CoreStoreProvider;
+pub use crate::extension::storage::StoreProvider as CoreStoreProvider;
 pub use profile::StorageAdapterProfile;

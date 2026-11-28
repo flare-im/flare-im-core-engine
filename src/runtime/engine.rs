@@ -23,7 +23,7 @@ use crate::events::{
 };
 use crate::extension::metrics::MetricsRecorder;
 use crate::extension::middleware::MiddlewareChain;
-use crate::infrastructure::persistence::StoreProvider;
+use crate::extension::storage::StoreProvider;
 use crate::infrastructure::protocol::{Codec, DeliveryAcks, PacketSender};
 use crate::infrastructure::transport::socket::socket_client::connect_device_platform;
 use crate::infrastructure::transport::{SocketHandler, SocketTransport};
@@ -172,7 +172,7 @@ impl SdkEngine {
         let alerts = Arc::new(AlertLedger::new());
         let notify = NotifyCenter::start(NotifyCenterParts {
             bus: bus.clone(),
-            stores: stores.clone(),
+            stores: stores.store_ports(),
             reach: reach.clone(),
             alerts: alerts.clone(),
             settings_remote: Arc::new(SyncRequestUseCase::new(sender.clone(), device_id)),

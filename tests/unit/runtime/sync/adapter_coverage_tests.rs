@@ -195,7 +195,7 @@ async fn a_cursor_advance_proves_the_seqs_it_passes() {
     set_cursor(&stores, 10).await;
     local_rows(&stores, 11..=15).await;
     crate::application::queries::ConversationProjectionApplier::new(
-        stores.clone(),
+        stores.store_ports(),
         EventBus::new(),
     )
     .apply_messages(

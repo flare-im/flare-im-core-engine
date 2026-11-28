@@ -7,7 +7,7 @@
 use crate::domain::Conversation;
 use crate::domain::conversation::model::ConversationType;
 use crate::error::Result;
-use crate::infrastructure::persistence::StoreProvider;
+use crate::extension::storage::StoreProvider;
 
 #[derive(Clone, Debug)]
 pub struct ConversationDisplaySnapshot {

@@ -6,8 +6,6 @@
 //! - **sqlite**（feature `storage-sqlite`）：SQLite 仓储实现，并实现 MessageStore/ConversationStore 适配。
 //! - **layered**：仅 PendingSend 的内存缓存 + 后端分层。
 
-pub mod db;
-
 pub mod empty_stores;
 pub mod memory;
 mod memory_extension_records;
@@ -23,10 +21,10 @@ pub mod layered;
 #[cfg(all(test, feature = "storage-sqlite", not(target_arch = "wasm32")))]
 pub(crate) use crate::sqlite_test_adapter::repos as sqlite;
 
-pub use db::StoreProvider;
+pub use crate::extension::storage::{MemoryUserProfileStore, StoreProvider};
 pub use empty_stores::MemorySyncCursorStore;
 pub use layered::LayeredPendingSendStore;
-pub use memory::{MemoryPendingSendStore, MemoryUserProfileStore};
+pub use memory::MemoryPendingSendStore;
 pub use memory_im::in_memory_im_provider;
 pub use minimal_provider::in_memory_empty_im_provider;
 pub use plugin_bundle_storage_memory::MemoryPluginBundleStorage;

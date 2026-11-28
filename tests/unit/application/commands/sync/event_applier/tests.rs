@@ -6,7 +6,7 @@ use crate::domain::{
 };
 use crate::error::Result;
 use crate::events::EventBus;
-use crate::infrastructure::persistence::StoreProvider;
+use crate::extension::storage::StoreProvider;
 use crate::infrastructure::persistence::{SqliteMessageRepo, sqlite_init_schema};
 use async_trait::async_trait;
 use sqlx::SqlitePool;
@@ -158,7 +158,7 @@ async fn an_in_flight_recall_stays_outside_the_sync_cursor_and_can_retry_after_f
         extension_records: None,
     };
     let deduper = EventDeduper::new(Some(32));
-    let applier = SyncEventApplier::new(stores, EventBus::new(), deduper.clone());
+    let applier = SyncEventApplier::new(stores.store_ports(), EventBus::new(), deduper.clone());
     let event = flare_proto::common::Event {
         event_id: "recall-in-flight".into(),
         conversation_id: "conv-1".into(),

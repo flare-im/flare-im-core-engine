@@ -7,7 +7,7 @@ use std::pin::Pin;
 
 use crate::error::Result;
 use crate::events::EventBus;
-use crate::infrastructure::persistence::StoreProvider;
+use crate::extension::storage::StoreProvider;
 
 use super::task::{SyncTrigger, SyncVisibility};
 

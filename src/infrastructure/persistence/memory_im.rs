@@ -8,7 +8,7 @@ use tokio::sync::RwLock;
 
 use super::StoreProvider;
 use super::empty_stores::MemorySyncCursorStore;
-use super::memory::{MemoryPendingSendStore, MemoryUserProfileStore};
+use super::{MemoryPendingSendStore, MemoryUserProfileStore};
 #[path = "memory_message_rows.rs"]
 mod memory_message_rows;
 use crate::domain::message::model::ReactionEntry;

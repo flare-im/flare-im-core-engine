@@ -16,16 +16,16 @@ use crate::domain::IMMessage;
 use crate::domain::ReliableSendQueuePort;
 use crate::domain::sync::{ConversationsPage, SnapshotRow, SyncPage};
 use crate::domain::timeline::{contiguous_page_range, cursor_advance_range, snapshot_rows_range};
+use crate::domain::transaction::StorePorts;
 use crate::domain::{
     ConversationIdRewrite, ConversationIdentityService, SeqRange, SyncCursorVo,
     local_cleared_through_seq,
 };
 use crate::error::Result;
 use crate::events::{ConversationEvent, EventBus, SdkEvent};
-use crate::infrastructure::persistence::StoreProvider;
 
 pub struct SyncApplyUseCase {
-    stores: StoreProvider,
+    stores: StorePorts,
     bus: EventBus,
     event_applier: SyncEventApplier,
     notification_pipeline: NotificationInboundPipeline,
@@ -33,8 +33,8 @@ pub struct SyncApplyUseCase {
 }
 
 impl SyncApplyUseCase {
-    pub fn new(
-        stores: StoreProvider,
+    pub(crate) fn new(
+        stores: StorePorts,
         bus: EventBus,
         event_deduper: EventDeduper,
         notification_pipeline: NotificationInboundPipeline,
@@ -176,7 +176,7 @@ impl SyncApplyUseCase {
     }
 
     pub(crate) async fn apply_remote_read(
-        stores: &StoreProvider,
+        stores: &StorePorts,
         user_id: &str,
         id: &str,
         server_seq: u64,

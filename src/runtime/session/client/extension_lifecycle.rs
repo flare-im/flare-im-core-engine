@@ -33,10 +33,11 @@ impl IMClient {
     fn lifecycle_scope(&self, g: &super::IMClientInner) -> Option<LifecycleScope> {
         let engine = g.engine.as_ref()?;
         Some(LifecycleScope {
-            stores: engine.stores().clone(),
+            stores: engine.stores().store_ports(),
             bus: engine.bus().clone(),
             current_user_id: g.current_user_id.clone(),
             records: Some(AccountRecords {
+                backend: engine.stores().extension_records.clone(),
                 tenant: Self::resolve_tenant_id(g),
                 session: Arc::new(self.session_end_watch(g.session_generation)),
             }),

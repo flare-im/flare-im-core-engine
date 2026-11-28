@@ -3,6 +3,7 @@ use crate::application::commands::notification::AlertSkip;
 use crate::domain::content::message_elem::TextElem;
 use crate::domain::notification::QuietHours;
 use crate::events::EventReceiver;
+use crate::extension::storage::StoreProvider;
 use crate::infrastructure::persistence::memory_im::in_memory_im_provider;
 
 /// 没有连接：读写用户级设置一律失败，决策用默认设置。
@@ -57,7 +58,7 @@ fn harness_with_stores(surface: Option<AlertSurface>, stores: StoreProvider) -> 
     alerts.scope("0");
     let center = NotifyCenter::start(NotifyCenterParts {
         bus,
-        stores: stores.clone(),
+        stores: stores.store_ports(),
         reach: reach.clone(),
         alerts: alerts.clone(),
         settings_remote: Arc::new(Offline),

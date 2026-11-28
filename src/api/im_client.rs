@@ -15,8 +15,8 @@ use crate::extension::encryption::{
 };
 use crate::extension::metrics::MetricsSink;
 use crate::extension::middleware::{EventInterceptor, MessageInterceptor};
+use crate::extension::storage::StoreProvider;
 use crate::extension::{ContentCodec, ConversationProjectionSource, ProfileProvider, SdkExtension};
-use crate::infrastructure::persistence::StoreProvider;
 use crate::infrastructure::platform::runtime::RuntimeComponents;
 use crate::infrastructure::protocol::Codec;
 use crate::infrastructure::transport::{HttpClient, HttpRequestContext};

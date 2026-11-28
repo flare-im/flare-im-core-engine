@@ -2,19 +2,19 @@ use crate::application::InboundSource;
 use crate::domain::content::message_elem::MessagePreviewElem;
 use crate::domain::conversation::id as conversation_id;
 use crate::domain::conversation::model::ConversationType;
+use crate::domain::transaction::StorePorts;
 use crate::domain::{Conversation, IMMessage};
 use crate::domain::{ConversationIdentityService, ReadPosition};
 use crate::error::Result;
 use crate::events::{ConversationEvent, EventBus, SdkEvent};
-use crate::infrastructure::persistence::StoreProvider;
 
 pub(crate) struct ConversationProjectionApplier {
-    stores: StoreProvider,
+    stores: StorePorts,
     bus: EventBus,
 }
 
 impl ConversationProjectionApplier {
-    pub(crate) fn new(stores: StoreProvider, bus: EventBus) -> Self {
+    pub(crate) fn new(stores: StorePorts, bus: EventBus) -> Self {
         Self { stores, bus }
     }
 

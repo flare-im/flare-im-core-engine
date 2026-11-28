@@ -4,7 +4,7 @@
 
 use crate::domain::ParticipantDisplaySnapshot;
 use crate::error::Result;
-use crate::infrastructure::persistence::StoreProvider;
+use crate::extension::storage::StoreProvider;
 
 pub struct ParticipantDisplayProjectionApplier;
 
@@ -15,9 +15,10 @@ impl ParticipantDisplayProjectionApplier {
         stores: &StoreProvider,
         snapshots: &[ParticipantDisplaySnapshot],
     ) -> Result<Vec<String>> {
-        if snapshots.is_empty() {
-            return Ok(Vec::new());
-        }
-        stores.conversations.save_member_nicknames(snapshots).await
+        crate::extension::storage::apply_participant_display(
+            stores.conversations.as_ref(),
+            snapshots,
+        )
+        .await
     }
 }

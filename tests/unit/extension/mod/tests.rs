@@ -56,7 +56,7 @@ async fn extension_runtime_dispatches_lifecycle_hooks() {
         partitions: Vec::new(),
     }]);
     let context = LifecycleScope {
-        stores: in_memory_empty_im_provider(),
+        stores: in_memory_empty_im_provider().store_ports(),
         bus: EventBus::new(),
         current_user_id: Some("u1".to_string()),
         records: None,
@@ -87,7 +87,7 @@ async fn granted_context_publishes_events_under_its_namespace() {
     let bus = EventBus::new();
     let mut events = bus.subscribe();
     let scope = LifecycleScope {
-        stores: in_memory_empty_im_provider(),
+        stores: in_memory_empty_im_provider().store_ports(),
         bus: bus.clone(),
         current_user_id: Some("u1".to_string()),
         records: None,
@@ -115,7 +115,10 @@ async fn granted_context_publishes_events_under_its_namespace() {
 
 impl ExtensionContext {
     /// Ungranted, for tests that drive the store directly.
-    pub(crate) fn from_core(stores: StoreProvider, bus: EventBus) -> Self {
-        Self::from_core_granted(stores, bus, None)
+    pub(crate) fn from_core(
+        stores: crate::extension::storage::StoreProvider,
+        bus: EventBus,
+    ) -> Self {
+        Self::from_core_granted(stores.store_ports(), bus, None)
     }
 }

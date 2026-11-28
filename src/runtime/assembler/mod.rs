@@ -23,7 +23,7 @@ use crate::extension::capability::{SdkCapabilityPlugin, SdkCapabilityRegistry};
 use crate::extension::metrics::{MetricsRecorder, MetricsSink};
 use crate::extension::middleware::MiddlewareChain;
 use crate::extension::realtime::RealtimeHandlers;
-use crate::infrastructure::persistence::StoreProvider;
+use crate::extension::storage::StoreProvider;
 use crate::infrastructure::platform::adapters::media::{MediaService, UploadOnlyMediaService};
 use crate::infrastructure::platform::ports::media::MediaServicePort;
 use crate::infrastructure::platform::runtime::RuntimeComponents;

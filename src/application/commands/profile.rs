@@ -2,19 +2,19 @@
 
 use std::collections::BTreeSet;
 
+use crate::domain::transaction::StorePorts;
 use crate::domain::{ParticipantDisplaySnapshot, UserProfile};
 use crate::error::Result;
 use crate::events::{ConversationEvent, EventBus, NameChange, SdkEvent};
-use crate::infrastructure::persistence::StoreProvider;
 
 pub(crate) async fn apply_user_profiles(
-    stores: &StoreProvider,
+    stores: &StorePorts,
     bus: &EventBus,
     profiles: &[UserProfile],
 ) -> Result<()> {
     let mut affected = BTreeSet::new();
     for profile in profiles {
-        affected.extend(stores.apply_user_profile(profile).await?);
+        affected.extend(crate::extension::storage::apply_core_profile(stores, profile).await?);
     }
     publish_conversation_updates(bus, affected);
     bus.publish_name_change(NameChange::users(
@@ -24,11 +24,15 @@ pub(crate) async fn apply_user_profiles(
 }
 
 pub(crate) async fn apply_participant_display(
-    stores: &StoreProvider,
+    stores: &StorePorts,
     bus: &EventBus,
     snapshots: &[ParticipantDisplaySnapshot],
 ) -> Result<()> {
-    let affected = stores.apply_participant_display(snapshots).await?;
+    let affected = crate::extension::storage::apply_participant_display(
+        stores.conversations.as_ref(),
+        snapshots,
+    )
+    .await?;
     bus.publish_name_change(NameChange::written_member_nicknames(snapshots, &affected));
     publish_conversation_updates(bus, affected);
     Ok(())

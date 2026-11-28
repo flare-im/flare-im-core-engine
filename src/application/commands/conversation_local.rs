@@ -10,7 +10,7 @@ use crate::domain::{
     local_cleared_through_seq,
 };
 use crate::error::Result;
-use crate::infrastructure::persistence::StoreProvider;
+use crate::extension::storage::StoreProvider;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LocalConversationVisibility {

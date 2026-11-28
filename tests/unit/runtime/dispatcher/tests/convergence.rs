@@ -39,7 +39,7 @@ async fn realtime_and_sync_replay_share_event_deduper() {
         MetricsRecorder::disabled(),
     );
     let sync_apply = SyncApplyUseCase::new(
-        stores,
+        stores.store_ports(),
         bus.clone(),
         deduper,
         test_notification_pipeline(bus.clone()),
@@ -121,7 +121,12 @@ async fn realtime_and_sync_message_replay_share_message_deduper() {
         notification_pipeline.clone(),
         MetricsRecorder::disabled(),
     );
-    let sync_apply = SyncApplyUseCase::new(stores, bus.clone(), deduper, notification_pipeline);
+    let sync_apply = SyncApplyUseCase::new(
+        stores.store_ports(),
+        bus.clone(),
+        deduper,
+        notification_pipeline,
+    );
 
     let proto_message = flare_proto::common::Message {
         server_id: "server-msg-1".to_string(),
@@ -222,7 +227,12 @@ async fn sync_page_cursor_stops_before_failed_event_seq() {
     };
     let notification_pipeline =
         test_notification_pipeline_with_deduper(bus.clone(), message_deduper.clone());
-    let sync_apply = SyncApplyUseCase::new(stores, bus.clone(), deduper, notification_pipeline);
+    let sync_apply = SyncApplyUseCase::new(
+        stores.store_ports(),
+        bus.clone(),
+        deduper,
+        notification_pipeline,
+    );
 
     let message_at = |seq: u64| flare_proto::common::Message {
         server_id: format!("server-msg-{seq}"),
@@ -329,10 +339,15 @@ async fn clamped_cursor_save_proves_only_window_above_prior_cursor() {
     let notification_pipeline =
         test_notification_pipeline_with_deduper(bus.clone(), message_deduper.clone());
     let projection = crate::application::queries::ConversationProjectionApplier::new(
-        stores.clone(),
+        stores.store_ports(),
         bus.clone(),
     );
-    let sync_apply = SyncApplyUseCase::new(stores, bus.clone(), deduper, notification_pipeline);
+    let sync_apply = SyncApplyUseCase::new(
+        stores.store_ports(),
+        bus.clone(),
+        deduper,
+        notification_pipeline,
+    );
 
     // 旧游标 5（例如快照切换建立），本地只有 6..=8，1..=4 缺失。
     cursor_store
@@ -413,10 +428,15 @@ async fn cursor_advances_past_seqs_the_server_proved_have_no_message() {
     let notification_pipeline =
         test_notification_pipeline_with_deduper(bus.clone(), message_deduper.clone());
     let projection = crate::application::queries::ConversationProjectionApplier::new(
-        stores.clone(),
+        stores.store_ports(),
         bus.clone(),
     );
-    let sync_apply = SyncApplyUseCase::new(stores, bus.clone(), deduper, notification_pipeline);
+    let sync_apply = SyncApplyUseCase::new(
+        stores.store_ports(),
+        bus.clone(),
+        deduper,
+        notification_pipeline,
+    );
 
     cursor_store
         .save_conversation_cursor(&SyncCursorVo {
@@ -495,7 +515,12 @@ async fn cursor_still_stops_at_messages_that_failed_to_persist() {
     };
     let notification_pipeline =
         test_notification_pipeline_with_deduper(bus.clone(), message_deduper.clone());
-    let sync_apply = SyncApplyUseCase::new(stores, bus.clone(), deduper, notification_pipeline);
+    let sync_apply = SyncApplyUseCase::new(
+        stores.store_ports(),
+        bus.clone(),
+        deduper,
+        notification_pipeline,
+    );
 
     cursor_store
         .save_conversation_cursor(&SyncCursorVo {
@@ -564,7 +589,12 @@ async fn watermark_cursor_save_persists_pseudo_keys_that_clamped_save_skips() {
     };
     let notification_pipeline =
         test_notification_pipeline_with_deduper(bus.clone(), message_deduper.clone());
-    let sync_apply = SyncApplyUseCase::new(stores, bus.clone(), deduper, notification_pipeline);
+    let sync_apply = SyncApplyUseCase::new(
+        stores.store_ports(),
+        bus.clone(),
+        deduper,
+        notification_pipeline,
+    );
 
     // 钳制保存：伪 key 无消息行 → 连续位点 0 → 静默跳过（这是它的既定语义）。
     sync_apply
@@ -624,7 +654,12 @@ async fn snapshot_row_apply_persists_messages_and_returns_cutover_seq() {
     };
     let notification_pipeline =
         test_notification_pipeline_with_deduper(bus.clone(), message_deduper.clone());
-    let sync_apply = SyncApplyUseCase::new(stores, bus.clone(), deduper, notification_pipeline);
+    let sync_apply = SyncApplyUseCase::new(
+        stores.store_ports(),
+        bus.clone(),
+        deduper,
+        notification_pipeline,
+    );
 
     let row = flare_proto::common::SnapshotConversationRow {
         conversation_id: "conv-1".to_string(),

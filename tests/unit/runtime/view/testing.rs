@@ -558,7 +558,7 @@ impl Harness {
             SessionGuard::new(user, "conversation"),
         );
         let sync_apply = SyncApplyUseCase::new(
-            stores.clone(),
+            stores.store_ports(),
             bus.clone(),
             EventDeduper::new(Some(64)),
             NotificationInboundPipeline::new(

@@ -1,5 +1,6 @@
 use super::*;
 use crate::domain::MessageKey;
+use crate::extension::storage::StoreProvider;
 use crate::extension::{generate_group_conversation_id, generate_single_chat_conversation_id};
 use crate::infrastructure::persistence::in_memory_im_provider;
 use flare_proto::common::message_content::Content;
@@ -39,7 +40,7 @@ fn text(value: &str) -> Content {
 }
 
 async fn apply(stores: &StoreProvider, messages: Vec<IMMessage>) {
-    let inbound = ApplyInbound::new(stores, &EventBus::new(), None);
+    let inbound = ApplyInbound::new(&stores.store_ports(), &EventBus::new(), None);
     let batch = inbound
         .prepare(ME, messages, InboundSource::RealtimePush)
         .await

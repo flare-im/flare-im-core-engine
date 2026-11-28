@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use crate::events::EventBus;
-use crate::infrastructure::persistence::StoreProvider;
+use crate::extension::storage::StoreProvider;
 use crate::infrastructure::util::BackgroundTask;
 
 use super::orchestrator::Orchestrator;

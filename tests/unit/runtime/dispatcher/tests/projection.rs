@@ -56,7 +56,7 @@ async fn snapshot_projection_failure_does_not_return_a_cutover_watermark() {
     stores.conversations = Arc::new(SqliteConversationRepo::new(pool.clone()));
     let bus = EventBus::new();
     let sync_apply = SyncApplyUseCase::new(
-        stores.clone(),
+        stores.store_ports(),
         bus.clone(),
         EventDeduper::new(Some(32)),
         test_notification_pipeline(bus),
@@ -305,7 +305,7 @@ async fn stored_message_with_failed_projection_blocks_both_cursors_until_replay(
     );
     let bus = EventBus::new();
     let sync_apply = SyncApplyUseCase::new(
-        stores.clone(),
+        stores.store_ports(),
         bus.clone(),
         EventDeduper::new(Some(32)),
         test_notification_pipeline(bus),

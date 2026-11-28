@@ -32,6 +32,7 @@ pub mod session;
 pub mod sync;
 mod sync_cursor;
 pub mod timeline;
+pub mod transaction;
 pub mod types;
 mod upload_manifest;
 mod user_profile;

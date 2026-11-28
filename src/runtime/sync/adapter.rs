@@ -35,7 +35,7 @@ use crate::domain::{
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, SdkEvent, SyncNotify};
 use crate::extension::metrics::{MetricLabel, MetricsRecorder};
-use crate::infrastructure::persistence::StoreProvider;
+use crate::extension::storage::StoreProvider;
 use crate::infrastructure::protocol::PacketSender;
 
 #[derive(Debug, Clone, Default)]
@@ -305,7 +305,7 @@ impl SyncProtocolAdapter {
         metrics: MetricsRecorder,
     ) -> Self {
         let sync_apply_use_case = SyncApplyUseCase::new(
-            stores.clone(),
+            stores.store_ports(),
             bus.clone(),
             event_deduper,
             notification_pipeline,

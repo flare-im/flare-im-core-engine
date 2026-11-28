@@ -509,7 +509,7 @@ impl IMClient {
 /// 历史补齐的 `before`：接着最新消息的那一段已证实区间（并入可见下限）的起点；
 /// 为 1 表示已到会话起点。没有任何区间时取会话已知最新 seq 之上一位。
 async fn history_backfill_boundary(
-    stores: &crate::infrastructure::persistence::StoreProvider,
+    stores: &crate::extension::storage::StoreProvider,
     conversation_id: &str,
 ) -> Result<u64> {
     let conversation = stores.conversations.get(conversation_id).await?;

@@ -40,6 +40,7 @@ use crate::domain::notification::{
     NotificationSettingsRemote, UpdateUserNotificationSettingsRequest, UserNotificationSettings,
     UserSettingsChange,
 };
+use crate::domain::transaction::StorePorts;
 use crate::domain::util::timeout;
 use crate::domain::util::{delay, now_millis};
 use crate::domain::{Conversation, IMMessage, notify_all, total_unread};
@@ -50,7 +51,6 @@ use crate::events::{
     SdkEvent, SdkEventKind, SdkEventType, SyncNotify,
 };
 use crate::extension::encryption::E2EE_PLACEHOLDER_REASON;
-use crate::infrastructure::persistence::StoreProvider;
 use crate::infrastructure::util::BackgroundTask;
 use crate::infrastructure::util::{spawn_background, spawn_background_task};
 
@@ -154,7 +154,7 @@ impl NotificationHost {
 /// 建 NotifyCenter 要的东西。
 pub(crate) struct NotifyCenterParts {
     pub bus: EventBus,
-    pub stores: StoreProvider,
+    pub stores: StorePorts,
     pub reach: Arc<dyn AlertReach>,
     pub alerts: Arc<AlertLedger>,
     /// 用户级通知设置的远端读写。
@@ -264,7 +264,7 @@ enum Order {
 pub(crate) struct NotifyCenter {
     me: Weak<NotifyCenter>,
     bus: EventBus,
-    stores: StoreProvider,
+    stores: StorePorts,
     reach: Arc<dyn AlertReach>,
     alerts: Arc<AlertLedger>,
     settings_remote: Arc<dyn NotificationSettingsRemote>,
@@ -761,7 +761,8 @@ impl NotifyCenter {
                 &message.sender_id,
             );
         }
-        let profiles = self.stores.user_profiles_or_memory();
+        let profiles =
+            crate::extension::storage::profile_reader(self.stores.user_profiles_reader.as_ref());
         request
             .load(profiles.as_ref(), Some(self.stores.conversations.as_ref()))
             .await

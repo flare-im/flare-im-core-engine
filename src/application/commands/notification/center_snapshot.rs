@@ -412,7 +412,8 @@ impl NotifyCenter {
         for conversation in &conversations {
             request.conversation(conversation, user_id);
         }
-        let profiles = self.stores.user_profiles_or_memory();
+        let profiles =
+            crate::extension::storage::profile_reader(self.stores.user_profiles_reader.as_ref());
         let book = match timeout(
             SNAPSHOT_READ_CAP,
             request.load(profiles.as_ref(), Some(self.stores.conversations.as_ref())),

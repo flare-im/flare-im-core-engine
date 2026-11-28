@@ -8,8 +8,8 @@ use crate::application::queries::ConversationProjectionApplier;
 use crate::domain::IMMessage;
 use crate::domain::MessageStore;
 use crate::domain::ReliableSendQueuePort;
+use crate::domain::transaction::StorePorts;
 use crate::events::EventBus;
-use crate::infrastructure::persistence::StoreProvider;
 
 pub(crate) struct InboundBatch {
     pub(crate) durable: Vec<IMMessage>,
@@ -52,7 +52,7 @@ pub(crate) struct ApplyInbound {
 
 impl ApplyInbound {
     pub(crate) fn new(
-        stores: &StoreProvider,
+        stores: &StorePorts,
         bus: &EventBus,
         queue: Option<Arc<dyn ReliableSendQueuePort>>,
     ) -> Self {
