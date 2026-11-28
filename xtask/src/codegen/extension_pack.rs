@@ -101,6 +101,8 @@ struct Field {
     ty: Ty,
     optional: bool,
     description: Option<String>,
+    /// `"sensitive": true`: a secret (proof, token, credential) kept out of generated text output.
+    sensitive: bool,
 }
 
 struct Model {
@@ -301,6 +303,7 @@ fn load_pack(dir: &Path) -> Result<Pack> {
                 ty,
                 optional: nullable || !required,
                 description: text(field, "description"),
+                sensitive: field.get("sensitive").and_then(Value::as_bool).unwrap_or(false),
             });
         }
         models.push(Model {
@@ -883,6 +886,10 @@ fn kotlin(pack: &Pack) -> String {
                 }
             }
             l.push(") {".into());
+            if let Some(line) = super::redaction::kotlin_to_string(&m.name, &redaction_fields(m)) {
+                l.push(line);
+                l.push(String::new());
+            }
         }
         l.push("    fun toMap(): Map<String, Any?> = buildMap {".into());
         for f in &m.fields {
@@ -1144,6 +1151,10 @@ fn swift(pack: &Pack) -> String {
     }
     for m in &pack.models {
         l.push(String::new());
+        if let Some(ext) = super::redaction::swift_extension(&m.name, &redaction_fields(m)) {
+            l.push(String::new());
+            l.extend(ext);
+        }
         doc(&mut l, "", "///", m.description.as_deref());
         l.push(format!("public struct {} {{", m.name));
         for f in &m.fields {
@@ -1472,9 +1483,23 @@ fn typescript(pack: &Pack) -> String {
     l.join("\n")
 }
 
+/// `(name, sensitive)` of each field, for [`super::redaction`].
+fn redaction_fields(m: &Model) -> Vec<(&str, bool)> {
+    m.fields.iter().map(|f| (f.name.as_str(), f.sensitive)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn camel_lowers_all_caps_words() {
+        assert_eq!(camel("CAMERA"), "camera");
+        assert_eq!(camel("USER_CARD"), "userCard");
+        assert_eq!(camel("item.changed"), "itemChanged");
+        assert_eq!(camel("get_item"), "getItem");
+        assert_eq!(camel("userCard"), "userCard");
+    }
 
     fn fixture() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/extension-pack")
@@ -1492,15 +1517,6 @@ mod tests {
         assert!(dart.contains("Future<Item> getItem(GetItemRequest request) async =>"));
         assert!(dart.contains("operation: operation,"));
         assert!(files["typescript/src/index.ts"].contains("'example.items.get'"));
-    #[test]
-    fn camel_lowers_all_caps_words() {
-        assert_eq!(camel("CAMERA"), "camera");
-        assert_eq!(camel("USER_CARD"), "userCard");
-        assert_eq!(camel("item.changed"), "itemChanged");
-        assert_eq!(camel("get_item"), "getItem");
-        assert_eq!(camel("userCard"), "userCard");
-    }
-
 
         let scratch =
             std::env::temp_dir().join(format!("extension-codegen-{}", std::process::id()));

@@ -1439,8 +1439,22 @@ fn emit_kotlin_model_class(model: &Value, spec: &Value) -> String {
             default
         ));
     }
-    lines.push(")".to_string());
+    match super::redaction::kotlin_to_string(name, &redaction_fields(model)) {
+        Some(to_string) => lines.extend([") {".to_string(), to_string, "}".to_string()]),
+        None => lines.push(")".to_string()),
+    }
     lines.join("\n")
+}
+
+/// `(name, sensitive)` of each spec field, for [`super::redaction`].
+fn redaction_fields(model: &Value) -> Vec<(&str, bool)> {
+    child_arr(model, "fields")
+        .iter()
+        .map(|field| {
+            let sensitive = field.get("sensitive").and_then(Value::as_bool) == Some(true);
+            (str_field(field, "name"), sensitive)
+        })
+        .collect()
 }
 
 fn emit_kotlin_message_build_catalog(spec: &Value) -> String {
@@ -1777,6 +1791,10 @@ fn emit_swift_model_struct(model: &Value, spec: &Value) -> String {
     }
     lines.push("    }".to_string());
     lines.push("}".to_string());
+    if let Some(ext) = super::redaction::swift_extension(name, &redaction_fields(model)) {
+        lines.push(String::new());
+        lines.extend(ext);
+    }
     lines.join("\n")
 }
 
