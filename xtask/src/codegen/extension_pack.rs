@@ -433,9 +433,21 @@ fn parse_type(raw: &str, names: &BTreeSet<String>, enums: &BTreeSet<String>) -> 
     Ok((ty, false))
 }
 
-/// `item.changed` → `itemChanged`, `get_item` → `getItem`.
+/// `item.changed` → `itemChanged`, `get_item` → `getItem`, `USER_CARD` → `userCard`:
+/// an all-caps word is lowered whole before it is capitalized.
 fn camel(value: &str) -> String {
-    lower_first(&pascal_case(&identifier(value)))
+    let words = identifier(value)
+        .split('_')
+        .map(|word| {
+            if word.bytes().any(|b| b.is_ascii_lowercase()) {
+                word.to_owned()
+            } else {
+                word.to_ascii_lowercase()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("_");
+    lower_first(&pascal_case(&words))
 }
 
 fn event_suffix<'a>(pack: &Pack, event_type: &'a str) -> &'a str {
@@ -1480,6 +1492,15 @@ mod tests {
         assert!(dart.contains("Future<Item> getItem(GetItemRequest request) async =>"));
         assert!(dart.contains("operation: operation,"));
         assert!(files["typescript/src/index.ts"].contains("'example.items.get'"));
+    #[test]
+    fn camel_lowers_all_caps_words() {
+        assert_eq!(camel("CAMERA"), "camera");
+        assert_eq!(camel("USER_CARD"), "userCard");
+        assert_eq!(camel("item.changed"), "itemChanged");
+        assert_eq!(camel("get_item"), "getItem");
+        assert_eq!(camel("userCard"), "userCard");
+    }
+
 
         let scratch =
             std::env::temp_dir().join(format!("extension-codegen-{}", std::process::id()));
