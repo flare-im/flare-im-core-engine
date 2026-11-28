@@ -71,5 +71,5 @@ where
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/conversation/unread_total/tests.rs"]
+#[path = "../../../../tests/unit/domain/conversation/policy/unread_total/tests.rs"]
 mod tests;

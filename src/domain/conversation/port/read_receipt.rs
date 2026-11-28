@@ -74,11 +74,14 @@ pub(crate) type ClearLocalHistory = for<'a> fn(
     &'a dyn crate::domain::link::port::Clock,
     &'a str,
     &'a str,
-    super::model::LocalConversationVisibility,
+    crate::domain::conversation::model::LocalConversationVisibility,
 ) -> std::pin::Pin<
     Box<
-        dyn std::future::Future<Output = Result<Option<super::model::LocalConversationClearResult>>>
-            + Send
+        dyn std::future::Future<
+                Output = Result<
+                    Option<crate::domain::conversation::model::LocalConversationClearResult>,
+                >,
+            > + Send
             + 'a,
     >,
 >;

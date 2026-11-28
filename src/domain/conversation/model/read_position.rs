@@ -153,5 +153,5 @@ impl ReadPosition {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/conversation/read_position/tests.rs"]
+#[path = "../../../../tests/unit/domain/conversation/model/read_position/tests.rs"]
 mod tests;

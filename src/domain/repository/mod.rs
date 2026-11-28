@@ -1,5 +1,3 @@
-mod conversation_participant_repository;
-mod conversation_repository;
 mod media_cache_admin;
 mod media_cache_repository;
 mod message_repository;
@@ -22,8 +20,8 @@ mod upload_manifest_repository;
 mod user_file_download_repository;
 mod user_repository;
 
-pub use conversation_participant_repository::ConversationParticipantStore;
-pub use conversation_repository::{
+pub use crate::domain::conversation::port::participants::ConversationParticipantStore;
+pub use crate::domain::conversation::port::store::{
     ConversationReader, ConversationStore, ConversationWriter, MemberKey,
 };
 pub use media_cache_admin::MediaCacheAdmin;

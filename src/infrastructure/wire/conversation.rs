@@ -220,7 +220,9 @@ impl From<&Conversation> for ConversationSummary {
             last_read_seq: conversation.last_read_seq,
             is_muted: conversation.is_muted,
             is_mention_only: conversation.is_mention_only,
-            notify_all: crate::domain::conversation_user_settings::notify_all_in(&conversation.ext),
+            notify_all: crate::domain::conversation::model::user_settings::notify_all_in(
+                &conversation.ext,
+            ),
             is_pinned: conversation.is_pinned,
             is_archived: conversation.is_archived,
             updated_at: u64_to_proto_ms(conversation.updated_at),

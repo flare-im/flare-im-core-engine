@@ -178,14 +178,14 @@ pub trait SdkExtension: Send + Sync {
 }
 
 pub fn generate_single_chat_conversation_id(current_user_id: &str, peer_user_id: &str) -> String {
-    crate::domain::conversation::id::generate_single_chat_conversation_id(
+    crate::domain::conversation::model::id::generate_single_chat_conversation_id(
         current_user_id,
         peer_user_id,
     )
 }
 
 pub fn generate_group_conversation_id(group_id: &str) -> String {
-    crate::domain::conversation::id::generate_group_conversation_id(group_id)
+    crate::domain::conversation::model::id::generate_group_conversation_id(group_id)
 }
 
 pub fn repair_single_chat_channel(

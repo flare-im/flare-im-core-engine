@@ -44,5 +44,5 @@ impl ConversationReadService {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/conversation/read/tests.rs"]
+#[path = "../../../../tests/unit/domain/conversation/policy/read/tests.rs"]
 mod tests;

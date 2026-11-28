@@ -1,6 +1,6 @@
 use crate::domain::Conversation;
-use crate::domain::conversation::id as conversation_id;
 use crate::domain::conversation::model::ConversationType;
+use crate::domain::conversation::model::id as conversation_id;
 use crate::domain::message::model::IMMessage;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 
@@ -352,5 +352,5 @@ fn requires_source_id(conversation_type: &ConversationType) -> bool {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/conversation/identity/tests.rs"]
+#[path = "../../../../tests/unit/domain/conversation/model/identity/tests.rs"]
 mod tests;

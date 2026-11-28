@@ -6,7 +6,7 @@
 use crate::domain::conversation::model::ConversationType;
 use crate::domain::{Conversation, EXT_SETTINGS_DIRTY, EXT_USER_SETTINGS_VERSION};
 
-use super::{ReadPosition, local_cleared_through_seq};
+use crate::domain::conversation::{ReadPosition, local_cleared_through_seq};
 
 /// 摘要同步时保留本地 remark；显式空串是本地投影的清除操作。
 #[must_use]
@@ -47,7 +47,10 @@ pub fn merge_incoming_conversation_summary(
 ) -> Conversation {
     let mut merged = incoming.clone();
     // Only a local read command creates intent. Server summaries cannot inject it.
-    super::set_read_intent(&mut merged, local.and_then(super::pending_read_seq));
+    crate::domain::conversation::set_read_intent(
+        &mut merged,
+        local.and_then(crate::domain::conversation::pending_read_seq),
+    );
     let merged_read = ReadPosition::merge_with_incoming_summary(
         local
             .map(ReadPosition::from_conversation)
@@ -76,7 +79,10 @@ pub fn merge_incoming_conversation_summary(
         let confirmed_floor =
             local_cleared_through_seq(&local.ext).max(local_cleared_through_seq(&merged.ext));
         merge_user_settings(local, &mut merged);
-        super::set_local_cleared_through_seq(&mut merged.ext, confirmed_floor);
+        crate::domain::conversation::set_local_cleared_through_seq(
+            &mut merged.ext,
+            confirmed_floor,
+        );
         preserve_local_latest_message(local, incoming, &mut merged);
 
         merged.remark = preserve_local_remark(merged.remark.as_deref(), local.remark.as_deref());
@@ -112,7 +118,7 @@ pub fn merge_incoming_conversation_summary(
     merged.unread_count = merged
         .unread_count
         .min(ReadPosition::from_conversation(&merged).unread_upper_bound());
-    super::preserve_message_projection(local, &mut merged);
+    crate::domain::conversation::preserve_message_projection(local, &mut merged);
     merged
 }
 
@@ -203,5 +209,5 @@ fn has_last_message(conversation: &Conversation) -> bool {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/conversation/summary_merge/tests.rs"]
+#[path = "../../../../tests/unit/domain/conversation/policy/summary_merge/tests.rs"]
 mod tests;

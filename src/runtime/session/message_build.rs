@@ -11,7 +11,7 @@ use crate::domain::content::{
     BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildMiniProgramRequest,
     BuildRichDocRequest, BuildScheduleRequest, BuildStickerRequest, BuiltContent,
 };
-use crate::domain::conversation::id as conversation_id;
+use crate::domain::conversation::model::id as conversation_id;
 use crate::domain::message::model::IMMessage;
 use crate::domain::{ConversationIdentityService, ConversationStore, UserReader};
 use crate::error::{CoreSdkError, ErrorCode, Result};

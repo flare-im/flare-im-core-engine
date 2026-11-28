@@ -7,7 +7,6 @@
 pub mod config;
 pub mod content;
 pub mod conversation;
-pub mod conversation_user_settings;
 pub mod display_name;
 mod download_manifest;
 pub mod event;
@@ -74,6 +73,11 @@ pub use upload_manifest::{
 pub use user_profile::UserProfile;
 
 // 协议模型（与 flare_proto 对齐），对外经 `lib.rs` 的 `model` 门面。
+pub use crate::domain::conversation::model::user_settings::{
+    EXT_NOTIFY_ALL, EXT_SETTINGS_DIRTY, EXT_USER_SETTINGS_VERSION, apply_remote_settings_version,
+    is_settings_dirty, mark_settings_dirty, notify_all, set_notify_all, set_notify_all_in,
+    user_settings_version,
+};
 pub use content::{
     BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildMiniProgramRequest,
     BuildRichDocRequest, BuildScheduleRequest, BuildStickerRequest, BuiltContent, ContentBuilder,
@@ -83,11 +87,6 @@ pub use content::{
     normalize_from_html, normalize_from_markdown, validate_doc_json,
 };
 pub use conversation::model::{Conversation, ConversationParticipant};
-pub use conversation_user_settings::{
-    EXT_NOTIFY_ALL, EXT_SETTINGS_DIRTY, EXT_USER_SETTINGS_VERSION, apply_remote_settings_version,
-    is_settings_dirty, mark_settings_dirty, notify_all, set_notify_all, set_notify_all_in,
-    user_settings_version,
-};
 pub use event::{Event, EventType};
 pub use fsm::{
     MessageState, MessageStateEvent, MessageStateFsm, SyncFsm, SyncState, SyncTransition,

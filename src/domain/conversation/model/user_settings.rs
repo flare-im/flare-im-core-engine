@@ -1,6 +1,6 @@
 //! 用户级会话偏好 ext 键与辅助函数（多端 LWW 同步）。
 
-use super::Conversation;
+use crate::domain::Conversation;
 
 pub const EXT_USER_SETTINGS_VERSION: &str = "user_settings_version";
 pub const EXT_SETTINGS_DIRTY: &str = "settings_dirty";

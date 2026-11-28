@@ -108,9 +108,8 @@ pub mod content {
 /// Protocol models aligned with `flare_proto`; content construction lives in [`content`].
 pub mod model {
     pub use crate::content::MessageBuilder;
-    pub use crate::domain::{
-        conversation_user_settings, event, media, notification, receipt, references, search,
-    };
+    pub use crate::domain::conversation::model::user_settings as conversation_user_settings;
+    pub use crate::domain::{event, media, notification, receipt, references, search};
 
     pub mod conversation {
         pub use crate::domain::conversation::model::*;
@@ -183,13 +182,13 @@ pub mod spi {
     pub use crate::application::commands::sync::engine::domain::SyncDomain;
     pub use crate::domain::ConnectTokenRefresher;
     pub use crate::domain::UserProfile;
-    pub use crate::domain::conversation::id::{
+    pub use crate::domain::conversation::model::ConversationType;
+    pub use crate::domain::conversation::model::id::{
         CidConversationType, extract_conversation_type, generate_ai_conversation_id,
         generate_customer_conversation_id, generate_system_conversation_id,
         generate_temp_conversation_id, is_group_chat_conversation, is_single_chat_conversation,
         validate_conversation_id,
     };
-    pub use crate::domain::conversation::model::ConversationType;
     pub use crate::domain::conversation::model::{
         LocalConversationClearResult, LocalConversationVisibility,
     };

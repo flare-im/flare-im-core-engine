@@ -115,7 +115,7 @@ pub(crate) fn verify_channel_capability_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/domain/conversation/model.rs"),
+        &sdk_root.join("src/domain/conversation/model/conversation.rs"),
         "SDK conversation type policy",
         &[
             "ConversationType::Channel",

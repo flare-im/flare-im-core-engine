@@ -250,12 +250,12 @@ impl ConversationType {
             .map(|policy| policy.conversation_type)
     }
 
-    /// 是否为单聊会话（与 [crate::domain::conversation::id::is_single_chat_conversation] 语义一致）
+    /// 是否为单聊会话（与 [crate::domain::conversation::model::id::is_single_chat_conversation] 语义一致）
     pub fn is_single_chat_conversation(&self) -> bool {
         *self == ConversationType::Single
     }
 
-    /// 是否为群聊会话（与 [crate::domain::conversation::id::is_group_chat_conversation] 语义一致）
+    /// 是否为群聊会话（与 [crate::domain::conversation::model::id::is_group_chat_conversation] 语义一致）
     pub fn is_group_chat_conversation(&self) -> bool {
         *self == ConversationType::Group
     }
@@ -507,8 +507,8 @@ pub struct Conversation {
     pub draft: Option<String>,
     pub mention_count: u32,
     pub mention_me: bool,
-    /// 列表行的未读状态（[`super::ConversationUnreadState`]）。读取时由核心投影；存下的值不作数。
-    pub unread_state: super::ConversationUnreadState,
+    /// 列表行的未读状态（[`crate::domain::conversation::ConversationUnreadState`]）。读取时由核心投影；存下的值不作数。
+    pub unread_state: crate::domain::conversation::ConversationUnreadState,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub badge: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -564,7 +564,7 @@ impl Default for Conversation {
             draft: None,
             mention_count: 0,
             mention_me: false,
-            unread_state: super::ConversationUnreadState::default(),
+            unread_state: crate::domain::conversation::ConversationUnreadState::default(),
             badge: None,
             role: None,
             participants: Vec::new(),
@@ -675,7 +675,7 @@ impl Conversation {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/conversation/model/tests.rs"]
+#[path = "../../../../tests/unit/domain/conversation/model/conversation/tests.rs"]
 mod tests;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -689,4 +689,10 @@ pub enum LocalConversationVisibility {
 pub struct LocalConversationClearResult {
     pub conversation_id: String,
     pub cleared_through_seq: u64,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct ConversationReadDecision {
+    pub unread_count: u32,
+    pub next_read_seq: u64,
 }

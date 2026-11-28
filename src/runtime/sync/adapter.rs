@@ -771,7 +771,7 @@ impl SyncProtocolAdapter {
                 is_muted: Some(conversation.is_muted),
                 is_archived: Some(conversation.is_archived),
                 draft: conversation.draft.clone(),
-                notify_all: crate::domain::conversation_user_settings::notify_all_in(
+                notify_all: crate::domain::conversation::model::user_settings::notify_all_in(
                     &conversation.ext,
                 ),
                 ..Default::default()

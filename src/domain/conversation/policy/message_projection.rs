@@ -113,5 +113,5 @@ pub fn preserve_message_projection(local: Option<&Conversation>, incoming: &mut 
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/conversation/message_projection/tests.rs"]
+#[path = "../../../../tests/unit/domain/conversation/policy/message_projection/tests.rs"]
 mod tests;
