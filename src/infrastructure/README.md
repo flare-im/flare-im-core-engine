@@ -8,7 +8,7 @@
 | [`protocol/wire/`](protocol/wire/) | 在 Protobuf 消息与领域值之间转换。 |
 | [`protocol/`](protocol/) | 上行包发送、请求与 ACK 关联、送达确认。 |
 | [`transport/socket/`](transport/socket/) | 长链路适配、字节收发与连接代际筛选。 |
-| [`transport/http/`](transport/http/) | HTTP 端点路由、身份作用域、重试、响应解码、预签名传输。`core_token.rs` 为开发与测试提供本地签发工具。生产引擎通过认证接口接收令牌。 |
+| [`transport/http/`](transport/http/) | HTTP 端点路由、身份作用域、重试、响应解码和预签名传输。生产引擎通过认证接口接收令牌。开发签发工具位于 [`tests/support/`](../../tests/support/core_token.rs)。 |
 | [`persistence/`](persistence/) | 内存仓储、存储快照、检索投影与时间线覆盖适配。 |
 | [`platform/`](platform/) | 文件 I/O、媒体探测与上传下载、平台安全存储适配。后台任务由 `runtime/executor.rs` 提供。 |
 

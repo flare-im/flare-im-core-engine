@@ -1,6 +1,6 @@
 use super::*;
 use crate::domain::{ConversationReader, ConversationWriter};
-use crate::storage::MemoryConversationStore;
+use crate::infrastructure::persistence::memory_im::MemoryConversationStore;
 
 fn group(name: &str) -> Conversation {
     Conversation {

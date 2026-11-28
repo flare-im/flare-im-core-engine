@@ -745,9 +745,3 @@ fn non_empty(value: String) -> Option<String> {
 #[cfg(test)]
 #[path = "../../tests/unit/extension/encryption/tests.rs"]
 mod tests;
-
-#[async_trait]
-pub trait CryptoPort: Send + Sync {
-    async fn random_bytes(&self, len: usize) -> Result<Vec<u8>>;
-    async fn sha256(&self, data: &[u8]) -> Result<[u8; 32]>;
-}

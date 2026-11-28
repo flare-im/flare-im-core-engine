@@ -5,14 +5,17 @@ async fn send_ack_is_published_once_when_reliable_queue_enabled() {
     let bus = EventBus::new();
     let mut receiver = bus.subscribe_raw();
     let current_user_id: CurrentUserIdStore = Arc::new(RwLock::new("u1".to_string()));
-    let pending_store = Arc::new(crate::storage::MemoryPendingSendStore::new());
-    let message_store = Arc::new(crate::storage::MemoryMessageStore::new());
+    let pending_store = Arc::new(crate::infrastructure::persistence::MemoryPendingSendStore::new());
+    let message_store =
+        Arc::new(crate::infrastructure::persistence::memory_im::MemoryMessageStore::new());
     let sender = Arc::new(PacketSender::new(Arc::new(Mutex::new(None))));
     let reliable_queue = Arc::new(ReliableSendQueue::new(ReliableSendQueueConfig {
-        outgoing: Arc::new(crate::storage::MemoryOutgoingStore::new(
-            message_store.clone(),
-            pending_store.clone(),
-        )),
+        outgoing: Arc::new(
+            crate::infrastructure::persistence::memory_im::MemoryOutgoingStore::new(
+                message_store.clone(),
+                pending_store.clone(),
+            ),
+        ),
         pending_reader: pending_store.clone(),
         pending_writer: pending_store,
         sender,
@@ -84,8 +87,9 @@ async fn pending_send_requires_a_matching_receipt_or_storage_backed_sync() {
     let bus = EventBus::new();
     let mut receiver = bus.subscribe_raw();
     let current_user_id: CurrentUserIdStore = Arc::new(RwLock::new("u1".to_string()));
-    let pending_store = Arc::new(crate::storage::MemoryPendingSendStore::new());
-    let message_store = Arc::new(crate::storage::MemoryMessageStore::new());
+    let pending_store = Arc::new(crate::infrastructure::persistence::MemoryPendingSendStore::new());
+    let message_store =
+        Arc::new(crate::infrastructure::persistence::memory_im::MemoryMessageStore::new());
     let stores = StoreProvider {
         plugin_commands: None,
         plugin_consents: None,
@@ -94,7 +98,9 @@ async fn pending_send_requires_a_matching_receipt_or_storage_backed_sync() {
         conversations: Arc::new(MemoryConversationStore::new()),
         conversation_participants: None,
         cursors: Arc::new(NoopSyncCursorStore),
-        timeline_coverage: Arc::new(crate::storage::MemoryTimelineCoverageStore::new()),
+        timeline_coverage: Arc::new(
+            crate::infrastructure::persistence::MemoryTimelineCoverageStore::new(),
+        ),
         outgoing: None,
         pending_send_reader: None,
         pending_send_writer: None,
@@ -108,10 +114,12 @@ async fn pending_send_requires_a_matching_receipt_or_storage_backed_sync() {
     };
     let sender = Arc::new(PacketSender::new(Arc::new(Mutex::new(None))));
     let reliable_queue = Arc::new(ReliableSendQueue::new(ReliableSendQueueConfig {
-        outgoing: Arc::new(crate::storage::MemoryOutgoingStore::new(
-            message_store.clone(),
-            pending_store.clone(),
-        )),
+        outgoing: Arc::new(
+            crate::infrastructure::persistence::memory_im::MemoryOutgoingStore::new(
+                message_store.clone(),
+                pending_store.clone(),
+            ),
+        ),
         pending_reader: pending_store.clone(),
         pending_writer: pending_store.clone(),
         sender,
@@ -238,14 +246,17 @@ async fn out_of_order_ack_is_buffered_and_applied_once() {
     let bus = EventBus::new();
     let mut receiver = bus.subscribe_raw();
     let current_user_id: CurrentUserIdStore = Arc::new(RwLock::new("u1".to_string()));
-    let pending_store = Arc::new(crate::storage::MemoryPendingSendStore::new());
-    let message_store = Arc::new(crate::storage::MemoryMessageStore::new());
+    let pending_store = Arc::new(crate::infrastructure::persistence::MemoryPendingSendStore::new());
+    let message_store =
+        Arc::new(crate::infrastructure::persistence::memory_im::MemoryMessageStore::new());
     let sender = Arc::new(PacketSender::new(Arc::new(Mutex::new(None))));
     let reliable_queue = Arc::new(ReliableSendQueue::new(ReliableSendQueueConfig {
-        outgoing: Arc::new(crate::storage::MemoryOutgoingStore::new(
-            message_store.clone(),
-            pending_store.clone(),
-        )),
+        outgoing: Arc::new(
+            crate::infrastructure::persistence::memory_im::MemoryOutgoingStore::new(
+                message_store.clone(),
+                pending_store.clone(),
+            ),
+        ),
         pending_reader: pending_store.clone(),
         pending_writer: pending_store,
         sender,

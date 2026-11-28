@@ -38,26 +38,74 @@ use conversation::clear_retained_conversation_preview;
 pub use message::MemoryMessageStore;
 pub use outgoing::MemoryOutgoingStore;
 
-pub fn in_memory_im_provider() -> StoreProvider {
+struct MemoryStores {
+    pending: Arc<MemoryPendingSendStore>,
+    user_profiles: Arc<MemoryUserProfileStore>,
+    conversations: Arc<MemoryConversationStore>,
+    messages: Arc<MemoryMessageStore>,
+    cursors: Arc<MemorySyncCursorStore>,
+    outgoing: Arc<MemoryOutgoingStore>,
+}
+
+fn memory_stores() -> MemoryStores {
     let pending = Arc::new(MemoryPendingSendStore::new());
     let user_profiles = Arc::new(MemoryUserProfileStore::new());
     let conversations = Arc::new(MemoryConversationStore::new());
     let messages = Arc::new(MemoryMessageStore::with_conversations(
         conversations.clone(),
     ));
+    let cursors = Arc::new(MemorySyncCursorStore::new());
+    let outgoing = Arc::new(MemoryOutgoingStore::new(messages.clone(), pending.clone()));
+    MemoryStores {
+        pending,
+        user_profiles,
+        conversations,
+        messages,
+        cursors,
+        outgoing,
+    }
+}
+
+pub(crate) fn host_cache() -> crate::extension::storage::cache::StorageCache {
+    let MemoryStores {
+        pending,
+        user_profiles,
+        conversations,
+        messages,
+        cursors,
+        outgoing,
+    } = memory_stores();
+    crate::extension::storage::cache::StorageCache {
+        messages,
+        conversations,
+        pending_reader: pending.clone(),
+        pending_writer: pending,
+        cursors,
+        outgoing,
+        profiles_reader: user_profiles.clone(),
+        profiles_writer: user_profiles,
+    }
+}
+
+pub fn in_memory_im_provider() -> StoreProvider {
+    let MemoryStores {
+        pending,
+        user_profiles,
+        conversations,
+        messages,
+        cursors,
+        outgoing,
+    } = memory_stores();
     StoreProvider {
         plugin_commands: None,
         plugin_consents: None,
         plugin_bundle_storage: None,
-        messages: messages.clone(),
+        messages,
         conversations,
         conversation_participants: None,
-        cursors: Arc::new(MemorySyncCursorStore::new()),
+        cursors,
         timeline_coverage: Arc::new(super::MemoryTimelineCoverageStore::new()),
-        outgoing: Some(Arc::new(MemoryOutgoingStore::new(
-            messages,
-            pending.clone(),
-        ))),
+        outgoing: Some(outgoing),
         pending_send_reader: Some(pending.clone()),
         pending_send_writer: Some(pending),
         upload_manifest_store: None,

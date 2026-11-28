@@ -6,7 +6,6 @@
 //! IndexedDB or platform SQLite.
 
 mod profile;
-pub(crate) mod secure_keys;
 
 pub use crate::extension::storage::StoreProvider as CoreStoreProvider;
 pub use crate::infrastructure::platform::storage::profile::StorageAdapterProfile;

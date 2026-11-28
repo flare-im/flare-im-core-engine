@@ -18,10 +18,15 @@
 //! 真实产品里公钥的分发与轮换属于身份体系的职责，接口是
 //! `E2eeKeyManager` —— 这一步刻意留在开源边界之外，见 flare-im-core-server/QUICKSTART.md。
 
+#[path = "../tests/support/core_token.rs"]
+mod core_token;
+use core_token::CoreTokenConfig;
+
 use std::sync::Arc;
 
 use flare_im_core_engine::model::conversation::ConversationType;
 use flare_im_core_engine::prelude::*;
+use flare_im_core_engine::storage::in_memory_im_provider;
 
 #[path = "common/dev_token.rs"]
 mod dev_token;
@@ -68,7 +73,7 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .init(Some("development".into()), smoke_config::overlay()?)
         .await?;
 
-    let token = IMClient::generate_core_token(CoreTokenConfig {
+    let token = core_token::generate_core_token(&CoreTokenConfig {
         secret,
         issuer: "flare-im-core".to_string(),
         user_id: "e2ee_alice".to_string(),

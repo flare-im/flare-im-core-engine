@@ -1,7 +1,7 @@
 use criterion::{BenchmarkId, Criterion, Throughput, black_box, criterion_group, criterion_main};
 use flare_im_core_engine::event::{MessageEvent, MessageEventType, SdkEventType};
-use flare_im_core_engine::prelude::in_memory_im_provider;
 use flare_im_core_engine::prelude::*;
+use flare_im_core_engine::storage::in_memory_im_provider;
 use prost::Message as ProstMessage;
 
 #[path = "../tests/support/perf_message.rs"]

@@ -482,20 +482,42 @@ impl IMClient {
         Ok(())
     }
 
+    #[cfg(all(not(target_arch = "wasm32"), feature = "dev-proofs"))]
+    pub(crate) async fn proof_packet_sender(
+        &self,
+    ) -> Option<Arc<crate::infrastructure::protocol::PacketSender>> {
+        let state = self.device.inner.read().await;
+        state.engine.as_ref().map(|engine| engine.sender().clone())
+    }
+
     pub(crate) async fn plugin_host_slot(
         &self,
     ) -> Arc<crate::runtime::extension::host::PluginHostSlot> {
         self.device.inner.read().await.plugin_host.clone()
     }
 
-    /// Set the host's trusted HTTP origin for plugin private-file uploads.
-    pub async fn set_plugin_file_http(&self, http: crate::infrastructure::transport::HttpClient) {
-        self.device
-            .inner
-            .read()
-            .await
-            .plugin_host
-            .set_file_http(Some(http));
+    /// Set or clear the host's trusted base URL for plugin private uploads.
+    pub async fn set_plugin_file_origin(&self, origin: Option<&str>) -> Result<()> {
+        let (host, config, environment) = {
+            let inner = self.device.inner.read().await;
+            let base = inner.configured_config.clone().unwrap_or_default();
+            let config = crate::runtime::assembler::account_config::merge_sdk_config_onto(
+                base,
+                inner.sdk_config.as_ref(),
+            );
+            (inner.plugin_host.clone(), config, inner.environment.clone())
+        };
+        let client = origin
+            .map(|origin| {
+                crate::runtime::assembler::platform::plugin_file_client(
+                    origin,
+                    &config,
+                    environment.as_deref(),
+                )
+            })
+            .transpose()?;
+        host.set_file_http(client);
+        Ok(())
     }
 
     /// Install native bundle delivery for this client before opening a session.

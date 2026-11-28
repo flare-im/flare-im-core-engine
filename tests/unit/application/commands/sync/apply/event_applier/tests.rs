@@ -145,7 +145,9 @@ async fn an_in_flight_recall_stays_outside_the_sync_cursor_and_can_retry_after_f
         conversations: Arc::new(NoopConversationStore),
         conversation_participants: None,
         cursors: Arc::new(NoopSyncCursorStore),
-        timeline_coverage: Arc::new(crate::storage::MemoryTimelineCoverageStore::new()),
+        timeline_coverage: Arc::new(
+            crate::infrastructure::persistence::MemoryTimelineCoverageStore::new(),
+        ),
         outgoing: None,
         pending_send_reader: None,
         pending_send_writer: None,
@@ -241,7 +243,9 @@ async fn replay_read_receipt_marks_outgoing_messages_as_read() {
             conversations: Arc::new(NoopConversationStore),
             conversation_participants: None,
             cursors: Arc::new(NoopSyncCursorStore),
-            timeline_coverage: Arc::new(crate::storage::MemoryTimelineCoverageStore::new()),
+            timeline_coverage: Arc::new(
+                crate::infrastructure::persistence::MemoryTimelineCoverageStore::new(),
+            ),
             outgoing: None,
             pending_send_reader: None,
             pending_send_writer: None,
@@ -314,7 +318,9 @@ async fn replay_edits_never_make_or_unmake_a_plugin_card() {
             conversations: Arc::new(NoopConversationStore),
             conversation_participants: None,
             cursors: Arc::new(NoopSyncCursorStore),
-            timeline_coverage: Arc::new(crate::storage::MemoryTimelineCoverageStore::new()),
+            timeline_coverage: Arc::new(
+                crate::infrastructure::persistence::MemoryTimelineCoverageStore::new(),
+            ),
             outgoing: None,
             pending_send_reader: None,
             pending_send_writer: None,
@@ -417,7 +423,9 @@ async fn replay_plugin_state_waits_for_its_card_then_applies_newer_versions_only
             conversations: Arc::new(NoopConversationStore),
             conversation_participants: None,
             cursors: Arc::new(NoopSyncCursorStore),
-            timeline_coverage: Arc::new(crate::storage::MemoryTimelineCoverageStore::new()),
+            timeline_coverage: Arc::new(
+                crate::infrastructure::persistence::MemoryTimelineCoverageStore::new(),
+            ),
             outgoing: None,
             pending_send_reader: None,
             pending_send_writer: None,

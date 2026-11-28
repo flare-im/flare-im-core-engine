@@ -246,6 +246,13 @@ impl TaskHandle for BackgroundTask {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn try_spawn_current_task(
+    task: impl Future<Output = ()> + Send + 'static,
+) -> Option<tokio::task::JoinHandle<()>> {
+    Some(tokio::runtime::Handle::try_current().ok()?.spawn(task))
+}
+
 impl TaskSpawner for PlatformTasks {
     fn spawn(&self, name: &'static str, task: BoxFutureResult) {
         spawn_background(async move {

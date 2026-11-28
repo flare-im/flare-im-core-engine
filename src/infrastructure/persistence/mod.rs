@@ -41,10 +41,6 @@ pub use sqlite::{
     SqliteUserProfileRepo, init_schema as sqlite_init_schema,
 };
 
-pub(crate) mod search;
-
 #[cfg(test)]
 #[path = "../../../tests/unit/infrastructure/persistence/message_store_regression_tests.rs"]
 mod message_store_regression_tests;
-
-pub mod message_snapshot;

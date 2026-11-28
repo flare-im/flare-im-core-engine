@@ -53,9 +53,7 @@ async fn prepare_then_bootstrap_startup_home_serves_local_before_connect() {
 
 #[tokio::test]
 async fn prepare_rejects_an_incomplete_account_backend_before_exposing_apis() {
-    use flare_im_core_engine::storage::{
-        AccountStoreOpener, StoreProvider, in_memory_empty_im_provider,
-    };
+    use flare_im_core_engine::storage::{AccountStoreOpener, StoreProvider};
     use std::{path::Path, sync::Arc};
 
     struct MissingWriter;
@@ -87,9 +85,13 @@ async fn prepare_rejects_an_incomplete_account_backend_before_exposing_apis() {
         )
         .await
         .unwrap();
+    let mut no_outbox = in_memory_im_provider();
+    no_outbox.outgoing = None;
+    no_outbox.pending_send_reader = None;
+    no_outbox.pending_send_writer = None;
     for backend in [
         LoginDbKind::Open(Arc::new(MissingWriter)),
-        LoginDbKind::provided(in_memory_empty_im_provider()),
+        LoginDbKind::provided(no_outbox),
     ] {
         let error = client.prepare("audit-user", backend).await.unwrap_err();
         assert_eq!(

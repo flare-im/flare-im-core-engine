@@ -1,3 +1,7 @@
+#[path = "../tests/support/core_token.rs"]
+mod core_token;
+use core_token::CoreTokenConfig;
+
 use flare_im_core_engine::model::conversation::ConversationType;
 use flare_im_core_engine::prelude::*;
 
@@ -23,7 +27,7 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     client
         .init(Some("development".into()), smoke_config::overlay()?)
         .await?;
-    let token = IMClient::generate_core_token(CoreTokenConfig {
+    let token = core_token::generate_core_token(&CoreTokenConfig {
         secret: secret.clone(),
         issuer: "flare-im-core".to_string(),
         user_id: "full_event_ops".to_string(),

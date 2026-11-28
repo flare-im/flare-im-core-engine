@@ -1,4 +1,5 @@
 use super::*;
+use crate::extension::storage::cache::MessageCache;
 
 pub struct MemoryMessageStore {
     pub(super) data: Arc<RwLock<MemoryMessageRows>>,
@@ -29,31 +30,6 @@ impl MemoryMessageStore {
         if let Some(conversation) = conversations.get_mut(&message.conversation_id) {
             clear_retained_conversation_preview(conversation, message);
         }
-    }
-
-    /// Copies only rows that need persistence; the caller owns write serialization.
-    pub async fn outgoing_read_updates(
-        &self,
-        conversation_id: &str,
-        sender_user_id: &str,
-        read_seq: u64,
-    ) -> Vec<IMMessage> {
-        let data = self.data.read().await;
-        data.conversation(conversation_id.trim())
-            .filter(|message| {
-                message.sender_id == sender_user_id.trim()
-                    && message.conversation_seq > 0
-                    && message.conversation_seq <= read_seq
-            })
-            .filter_map(|message| {
-                if message.is_read && message.status != MessageStatus::Created as i32 {
-                    return None;
-                }
-                let mut message = message.clone();
-                mark_outgoing_message_read(&mut message, conversation_id, sender_user_id, read_seq)
-                    .then_some(message)
-            })
-            .collect()
     }
 
     pub(super) fn update_message_content(message: &mut IMMessage, new_content: Vec<u8>) {
@@ -113,31 +89,6 @@ impl MemoryMessageStore {
         } else {
             message.client_msg_id.clone()
         }
-    }
-
-    /// Fill gaps from a durable read without reverting changes already applied in this store.
-    #[doc(hidden)]
-    pub async fn restore_missing_messages(&self, messages: Vec<IMMessage>) {
-        if messages.is_empty() {
-            return;
-        }
-        let mut data = self.data.write().await;
-        for mut message in messages {
-            let key = Self::storage_key(&message);
-            if data.get(&key).is_none() {
-                enforce_retention_visibility(&mut message);
-                data.insert(key, message);
-            }
-        }
-    }
-
-    #[doc(hidden)]
-    pub async fn missing_message_ids(&self, ids: &[String]) -> Vec<String> {
-        let data = self.data.read().await;
-        ids.iter()
-            .filter(|id| data.get(id).is_none())
-            .cloned()
-            .collect()
     }
 
     pub(super) fn remove_conflicting_client_msg_rows(
@@ -342,37 +293,12 @@ impl MessageReader for MemoryMessageStore {
 }
 
 impl MemoryMessageStore {
-    /// Search with visibility enforced before applying the requested limit.
-    pub async fn search_visible(
-        &self,
-        query: &crate::domain::MessageSearchQuery,
-        conversations: &dyn ConversationReader,
-    ) -> Result<Vec<IMMessage>> {
-        let scope = query
-            .conversation_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|id| !id.is_empty());
-        let rows = match scope {
-            Some(id) => conversations.get_stored_many(&[id.to_owned()]).await?,
-            None => conversations.list().await?,
-        };
-        let floors = rows
-            .into_iter()
-            .filter_map(|conversation| {
-                let floor = crate::domain::sync_visibility_floor(&conversation);
-                (floor > 0).then_some((conversation.conversation_id, floor))
-            })
-            .collect();
-        self.search_with_history_floors(query, &floors).await
-    }
-
     pub(super) async fn search_with_history_floors(
         &self,
         query: &crate::domain::MessageSearchQuery,
         floors: &HashMap<String, u64>,
     ) -> Result<Vec<IMMessage>> {
-        use crate::infrastructure::persistence::search::{
+        use crate::domain::message::policy::search_projection::{
             elem_search_text, message_type_values_for_search, search_text_for_content_bytes,
         };
         let keyword = query.normalized_keyword();
@@ -554,5 +480,81 @@ impl MessageWriter for MemoryMessageStore {
         self.clear_retained_preview(&message).await;
         data.insert(key, message);
         Ok(())
+    }
+}
+
+#[async_trait]
+impl MessageCache for MemoryMessageStore {
+    /// Copies only rows that need persistence; the caller owns write serialization.
+    async fn outgoing_read_updates(
+        &self,
+        conversation_id: &str,
+        sender_user_id: &str,
+        read_seq: u64,
+    ) -> Vec<IMMessage> {
+        let data = self.data.read().await;
+        data.conversation(conversation_id.trim())
+            .filter(|message| {
+                message.sender_id == sender_user_id.trim()
+                    && message.conversation_seq > 0
+                    && message.conversation_seq <= read_seq
+            })
+            .filter_map(|message| {
+                if message.is_read && message.status != MessageStatus::Created as i32 {
+                    return None;
+                }
+                let mut message = message.clone();
+                mark_outgoing_message_read(&mut message, conversation_id, sender_user_id, read_seq)
+                    .then_some(message)
+            })
+            .collect()
+    }
+
+    /// Fill gaps from a durable read without reverting changes already applied in this store.
+    async fn restore_missing_messages(&self, messages: Vec<IMMessage>) {
+        if messages.is_empty() {
+            return;
+        }
+        let mut data = self.data.write().await;
+        for mut message in messages {
+            let key = Self::storage_key(&message);
+            if data.get(&key).is_none() {
+                enforce_retention_visibility(&mut message);
+                data.insert(key, message);
+            }
+        }
+    }
+
+    async fn missing_message_ids(&self, ids: &[String]) -> Vec<String> {
+        let data = self.data.read().await;
+        ids.iter()
+            .filter(|id| data.get(id).is_none())
+            .cloned()
+            .collect()
+    }
+
+    /// Search with visibility enforced before applying the requested limit.
+    async fn search_visible(
+        &self,
+        query: &crate::domain::MessageSearchQuery,
+        conversations: &dyn ConversationReader,
+    ) -> Result<Vec<IMMessage>> {
+        let scope = query
+            .conversation_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty());
+        let rows = match scope {
+            Some(id) => conversations.get_stored_many(&[id.to_owned()]).await?,
+            None => conversations.list().await?,
+        };
+        let floors = rows
+            .into_iter()
+            .filter_map(|conversation| {
+                let floor = crate::domain::sync_visibility_floor(&conversation);
+                (floor > 0).then_some((conversation.conversation_id, floor))
+            })
+            .collect();
+        self.search_with_history_floors(query, &floors).await
     }
 }

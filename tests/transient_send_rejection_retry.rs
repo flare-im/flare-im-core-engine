@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use flare_im_core_engine::prelude::*;
+use flare_im_core_engine::storage::in_memory_im_provider;
 use flare_im_transport::config_types::TransportProtocol;
 use flare_im_transport::device::DeviceDescriptor;
 use flare_im_transport::protocol::{

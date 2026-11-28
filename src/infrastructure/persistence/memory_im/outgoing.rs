@@ -1,4 +1,5 @@
 use super::*;
+use crate::extension::storage::cache::{OutgoingCache, OutgoingPersistence};
 
 /// 完整内存 IM 仓储（Web production runtime 默认路径）。
 /// Shared commit path for the volatile provider and write-through browser storage.
@@ -135,5 +136,21 @@ impl crate::domain::OutgoingSendStore for MemoryOutgoingStore {
     async fn complete_send(&self, message: &IMMessage) -> Result<bool> {
         self.commit_with(message, None, |_, _| async { Ok(()) })
             .await
+    }
+}
+
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+impl OutgoingCache for MemoryOutgoingStore {
+    async fn commit_through(
+        &self,
+        message: &IMMessage,
+        pending: Option<&crate::domain::PendingSendVo>,
+        persistence: &dyn OutgoingPersistence,
+    ) -> Result<bool> {
+        self.commit_with(message, pending, |message, summary| {
+            persistence.commit(message, summary, pending.cloned())
+        })
+        .await
     }
 }

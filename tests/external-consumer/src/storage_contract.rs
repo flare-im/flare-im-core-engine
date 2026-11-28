@@ -103,3 +103,86 @@ pub async fn run(stores: &StoreProvider) -> Observed {
         unread_after_read,
     }
 }
+
+#[tokio::test]
+async fn a_host_transaction_controls_when_the_cache_publishes_an_outgoing_write() {
+    use flare_im_core_engine::storage::{
+        PendingSendVo,
+        cache::{OutgoingPersistence, in_memory_cache},
+    };
+    use flare_im_core_engine::{CoreSdkError, Result};
+
+    struct HostTransaction {
+        accepts_write: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl OutgoingPersistence for HostTransaction {
+        async fn commit(
+            &self,
+            message: IMMessage,
+            summary: Conversation,
+            pending: Option<PendingSendVo>,
+        ) -> Result<()> {
+            assert_eq!(summary.conversation_id, message.conversation_id);
+            assert_eq!(pending.unwrap().client_msg_id, message.client_msg_id);
+            if self.accepts_write {
+                Ok(())
+            } else {
+                Err(CoreSdkError::system("test transaction rejected"))
+            }
+        }
+    }
+
+    let cache = in_memory_cache();
+    let mut message = inbound(0);
+    message.server_id.clone_from(&message.client_msg_id);
+    message.local_state.is_local = true;
+    let pending = PendingSendVo {
+        client_msg_id: message.client_msg_id.clone(),
+        conversation_id: message.conversation_id.clone(),
+        message: message.clone(),
+        enqueued_at_ms: 1,
+    };
+    let reject = HostTransaction {
+        accepts_write: false,
+    };
+    assert!(
+        cache
+            .outgoing
+            .commit_through(&message, Some(&pending), &reject)
+            .await
+            .is_err()
+    );
+    assert!(
+        cache
+            .messages
+            .get(&message.server_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(cache.conversations.get(CID).await.unwrap().is_none());
+    assert!(cache.pending_reader.list().await.unwrap().is_empty());
+
+    let accept = HostTransaction {
+        accepts_write: true,
+    };
+    assert!(
+        cache
+            .outgoing
+            .commit_through(&message, Some(&pending), &accept)
+            .await
+            .unwrap()
+    );
+    assert!(
+        cache
+            .messages
+            .get(&message.server_id)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(cache.conversations.get(CID).await.unwrap().is_some());
+    assert_eq!(cache.pending_reader.list().await.unwrap().len(), 1);
+}

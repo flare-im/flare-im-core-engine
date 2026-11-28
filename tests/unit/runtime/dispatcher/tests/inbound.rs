@@ -15,7 +15,9 @@ async fn message_push_does_not_publish_a_failed_commit() {
         conversations: Arc::new(MemoryConversationStore::new()),
         conversation_participants: None,
         cursors: Arc::new(NoopSyncCursorStore),
-        timeline_coverage: Arc::new(crate::storage::MemoryTimelineCoverageStore::new()),
+        timeline_coverage: Arc::new(
+            crate::infrastructure::persistence::MemoryTimelineCoverageStore::new(),
+        ),
         outgoing: None,
         pending_send_reader: None,
         pending_send_writer: None,
@@ -89,7 +91,9 @@ async fn concurrent_message_push_dispatch_is_lossless_for_slow_subscriber() {
         conversations: Arc::new(MemoryConversationStore::new()),
         conversation_participants: None,
         cursors: Arc::new(NoopSyncCursorStore),
-        timeline_coverage: Arc::new(crate::storage::MemoryTimelineCoverageStore::new()),
+        timeline_coverage: Arc::new(
+            crate::infrastructure::persistence::MemoryTimelineCoverageStore::new(),
+        ),
         outgoing: None,
         pending_send_reader: None,
         pending_send_writer: None,
@@ -203,7 +207,9 @@ async fn persist_worker_publishes_after_message_and_conversation_commit() {
         conversations: conversations.clone(),
         conversation_participants: None,
         cursors: Arc::new(NoopSyncCursorStore),
-        timeline_coverage: Arc::new(crate::storage::MemoryTimelineCoverageStore::new()),
+        timeline_coverage: Arc::new(
+            crate::infrastructure::persistence::MemoryTimelineCoverageStore::new(),
+        ),
         outgoing: None,
         pending_send_reader: None,
         pending_send_writer: None,
@@ -293,7 +299,9 @@ async fn persist_worker_under_concurrent_dispatch_loses_nothing() {
         conversations: Arc::new(MemoryConversationStore::new()),
         conversation_participants: None,
         cursors: Arc::new(NoopSyncCursorStore),
-        timeline_coverage: Arc::new(crate::storage::MemoryTimelineCoverageStore::new()),
+        timeline_coverage: Arc::new(
+            crate::infrastructure::persistence::MemoryTimelineCoverageStore::new(),
+        ),
         outgoing: None,
         pending_send_reader: None,
         pending_send_writer: None,

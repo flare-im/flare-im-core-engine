@@ -37,8 +37,8 @@ use crate::domain::{
 };
 use crate::error::ErrorCode;
 use crate::events::EventBus;
+use crate::infrastructure::persistence::memory_im::{MemoryConversationStore, MemoryMessageStore};
 use crate::infrastructure::protocol::PacketSender;
-use crate::storage::{MemoryConversationStore, MemoryMessageStore};
 use std::sync::Arc;
 use tokio::sync::{Mutex, RwLock};
 

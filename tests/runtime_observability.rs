@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use flare_im_core_engine::prelude::*;
+use flare_im_core_engine::storage::in_memory_im_provider;
 
 #[tokio::test]
 async fn runtime_health_reports_event_bus_backpressure_metrics() {

@@ -1,5 +1,46 @@
 use super::*;
 
+pub(crate) struct MediaCacheFill {
+    cache: Arc<dyn MediaCacheStore>,
+    http: HttpClient,
+    inflight: Arc<Mutex<HashSet<String>>>,
+    fid: String,
+    url: String,
+}
+
+impl MediaCacheFill {
+    pub(crate) async fn run(self) {
+        let Self {
+            cache,
+            http,
+            inflight,
+            fid,
+            url,
+        } = self;
+        // The caller saw no cached file, then asked the gateway for a URL: a task for the
+        // same file can finish in between and give its slot back. A task writes the cache
+        // before it gives the slot back, so holding the slot, a second look sees that
+        // file and does not fetch it again.
+        let cached = matches!(cache.get_cached(&fid).await, Ok(Some(_)));
+        if !cached
+            && let Err(e) = fill_cache_from_url(
+                &http,
+                &cache,
+                &fid,
+                &url,
+                AUTO_CACHE_MAX_ENTRY_BYTES,
+                media_mime_of,
+            )
+            .await
+        {
+            tracing::debug!(file_id = %fid, error = %e, "media auto cache skipped");
+        }
+        if let Ok(mut set) = inflight.lock() {
+            set.remove(&fid);
+        }
+    }
+}
+
 impl MediaService {
     /// 取消进行中的「下载到用户下载目录」任务（与 `download_key` 对应）。
     pub fn cancel_user_file_download(&self, download_key: &str) -> bool {
@@ -436,40 +477,25 @@ impl MediaService {
         if file_id.is_empty() || url.is_empty() {
             return None;
         }
-        let handle = tokio::runtime::Handle::try_current().ok()?;
         {
             let mut inflight = self.auto_cache_inflight.lock().ok()?;
             if !inflight.insert(file_id.to_string()) {
                 return None;
             }
         }
-        let http = self.http.clone();
-        let inflight = self.auto_cache_inflight.clone();
-        let fid = file_id.to_string();
-        let url = url.to_string();
-        Some(handle.spawn(async move {
-            // The caller saw no cached file, then asked the gateway for a URL: a task for the
-            // same file can finish in between and give its slot back. A task writes the cache
-            // before it gives the slot back, so holding the slot, a second look sees that
-            // file and does not fetch it again.
-            let cached = matches!(cache.get_cached(&fid).await, Ok(Some(_)));
-            if !cached
-                && let Err(e) = fill_cache_from_url(
-                    &http,
-                    &cache,
-                    &fid,
-                    &url,
-                    AUTO_CACHE_MAX_ENTRY_BYTES,
-                    media_mime_of,
-                )
-                .await
-            {
-                tracing::debug!(file_id = %fid, error = %e, "media auto cache skipped");
-            }
-            if let Ok(mut set) = inflight.lock() {
-                set.remove(&fid);
-            }
-        }))
+        let task = (self.start_cache_fill)(MediaCacheFill {
+            cache,
+            http: self.http.clone(),
+            inflight: self.auto_cache_inflight.clone(),
+            fid: file_id.to_owned(),
+            url: url.to_owned(),
+        });
+        if task.is_none()
+            && let Ok(mut inflight) = self.auto_cache_inflight.lock()
+        {
+            inflight.remove(file_id);
+        }
+        task
     }
 
     /// 上传成功后把发送方手里的源文件按上传得到的 `file_id` **复制**进媒体缓存（原文件留在原处）。

@@ -16,6 +16,7 @@ use crate::extension::{
 
 #[derive(Clone, Default)]
 pub(crate) struct ExtensionComponents {
+    pub(crate) media_adapter: Option<super::platform::MediaAdapter>,
     pub(crate) extension_descriptors: Vec<ExtensionDescriptor>,
     pub(crate) sync_tasks: Vec<Arc<dyn SyncTask>>,
     pub(crate) sync_domains: Vec<Arc<dyn SyncDomain>>,

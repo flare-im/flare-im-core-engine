@@ -23,7 +23,7 @@ use crate::domain::{
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 use crate::extension::middleware::MiddlewareChain;
-use crate::storage::{MemoryConversationStore, MemoryMessageStore};
+use crate::infrastructure::persistence::memory_im::{MemoryConversationStore, MemoryMessageStore};
 
 struct TestHarness {
     usecase: MessageSendUseCase,

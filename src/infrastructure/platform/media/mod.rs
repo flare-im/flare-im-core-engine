@@ -9,6 +9,8 @@ pub(crate) mod duration;
 mod native_download;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_file_service;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use native_file_service::MediaCacheFill;
 mod profile;
 mod upload_only;
 mod upload_shared;

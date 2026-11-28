@@ -148,6 +148,7 @@ async fn fixture() -> Fixture {
     let downloads =
         Arc::new(SqliteUserFileDownloadRepo::new(pool).with_fallback_root(root.join("downloads")));
     let service = MediaService::new(
+        crate::runtime::assembler::platform::start_media_cache_fill,
         HttpClient::new(base),
         Arc::new(RwLock::new("u1".to_string())),
         None,
@@ -695,6 +696,7 @@ async fn a_cache_failure_never_fails_the_upload() {
     let (base, _hits) = fake_gateway().await;
     let cache = Arc::new(FailingCache::default());
     let service = MediaService::new(
+        crate::runtime::assembler::platform::start_media_cache_fill,
         HttpClient::new(base),
         Arc::new(RwLock::new("u1".to_string())),
         None,

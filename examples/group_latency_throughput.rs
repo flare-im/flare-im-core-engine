@@ -1,6 +1,10 @@
 #[path = "common/core_endpoints.rs"]
 mod core_endpoints;
 
+#[path = "../tests/support/core_token.rs"]
+mod core_token;
+use core_token::CoreTokenConfig;
+
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::path::{Path, PathBuf};
@@ -11,6 +15,7 @@ use flare_im_core_engine::content::message_elem::Elem;
 use flare_im_core_engine::event::Subscription;
 use flare_im_core_engine::model::message::{SendAck, SendAckDurability, send_ack};
 use flare_im_core_engine::prelude::*;
+use flare_im_core_engine::storage::in_memory_im_provider;
 use futures::StreamExt;
 use tokio::sync::mpsc;
 
@@ -432,7 +437,7 @@ async fn login_client(
     client
         .init(Some("development".into()), Some(overlay))
         .await?;
-    let token = IMClient::generate_core_token(CoreTokenConfig {
+    let token = core_token::generate_core_token(&CoreTokenConfig {
         secret: secret.to_string(),
         issuer: issuer.to_string(),
         user_id: user_id.to_string(),

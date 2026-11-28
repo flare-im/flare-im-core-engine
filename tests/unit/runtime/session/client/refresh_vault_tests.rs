@@ -1,5 +1,5 @@
 use super::*;
-use crate::infrastructure::platform::storage::secure_keys::VolatileSecureKeyStore;
+use crate::secure_key_fixture::VolatileSecureKeyStore;
 
 /// 按用户分开存，覆盖写，删了就没有；与加密本地库的密钥不是同一项。
 #[tokio::test]

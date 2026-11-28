@@ -1,12 +1,12 @@
 use flare_im_core_engine::client::IMClient;
 use flare_im_core_engine::client::{LoginDbKind, SdkConfigOverlay};
-use flare_im_core_engine::prelude::in_memory_im_provider;
+use flare_im_core_engine::storage::in_memory_im_provider;
 
 #[tokio::test]
 async fn all_search_dispatch_routes_preserve_query_filters() {
     use flare_im_core_engine::model::{IMMessage, MessageType};
-    use flare_im_core_engine::prelude::in_memory_im_provider;
     use flare_im_core_engine::serde_json::{self, json};
+    use flare_im_core_engine::storage::in_memory_im_provider;
     let client = IMClient::new();
     client
         .init(

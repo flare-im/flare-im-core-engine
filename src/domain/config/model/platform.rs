@@ -60,17 +60,6 @@ pub struct StorageConfig {
     pub encryption: StorageEncryptionConfig,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MediaRuntimeKind {
-    Web,
-    Native,
-    Harmony,
-    Custom,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct MediaRuntimeConfig {
-    pub kind: MediaRuntimeKind,
-    pub cache_namespace: Option<String>,
-}
+#[cfg(test)]
+#[path = "../../../../tests/unit/domain/config/model/platform/tests.rs"]
+mod tests;

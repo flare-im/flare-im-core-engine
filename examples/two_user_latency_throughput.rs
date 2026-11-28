@@ -1,6 +1,10 @@
 #[path = "common/core_endpoints.rs"]
 mod core_endpoints;
 
+#[path = "../tests/support/core_token.rs"]
+mod core_token;
+use core_token::CoreTokenConfig;
+
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::path::Path;
@@ -155,7 +159,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .await?;
     bob.init(Some("development".into()), Some(overlay)).await?;
 
-    let alice_token = IMClient::generate_core_token(CoreTokenConfig {
+    let alice_token = core_token::generate_core_token(&CoreTokenConfig {
         secret: secret.clone(),
         issuer: issuer.clone(),
         user_id: alice_user.clone(),
@@ -163,7 +167,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         device_id: None,
         tenant_id: Some(tenant_id.clone()),
     })?;
-    let bob_token = IMClient::generate_core_token(CoreTokenConfig {
+    let bob_token = core_token::generate_core_token(&CoreTokenConfig {
         secret: secret.clone(),
         issuer: issuer.clone(),
         user_id: bob_user.clone(),

@@ -1,11 +1,13 @@
 //! Device-level client and construction inputs.
 
-use crate::runtime::assembler::account_config::{LoginDbKind, SdkConfigOverlay};
+use crate::extension::storage::LoginDbKind;
+use crate::runtime::assembler::account_config::SdkConfigOverlay;
 use crate::runtime::session::{ConnectedApis, RuntimeHealthSnapshot};
 
 use std::sync::Arc;
 
 use crate::application::commands::sync::engine::domain::SyncDomain;
+use crate::domain::media::port::{MediaProcessorPort, MediaServicePort, MediaUploaderPort};
 use crate::domain::notification::port::NotificationHandler;
 use crate::error::Result;
 use crate::extension::capability::SdkCapabilityPlugin;
@@ -17,12 +19,11 @@ use crate::extension::middleware::{EventInterceptor, MessageInterceptor};
 use crate::extension::storage::StoreProvider;
 use crate::extension::sync::SyncTask;
 use crate::extension::{ContentCodec, ConversationProjectionSource, ProfileProvider, SdkExtension};
+#[cfg(test)]
+use crate::runtime::assembler::HttpRequestContext;
 pub use crate::runtime::assembler::device_config::{SdkConfig, SdkConfigBuilder};
-pub use crate::runtime::assembler::platform::{
-    MediaRuntimeConfig, MediaRuntimeKind, NativeRuntimeAssembler, PlatformKind, RuntimeAssembler,
-    RuntimeComponents, RuntimeConfig, StorageConfig, StorageEncryptionConfig, StorageKind,
-};
-use crate::runtime::assembler::{AssemblyOptions, HttpClient, HttpRequestContext, assemble};
+use crate::runtime::assembler::platform::MediaAdapter;
+use crate::runtime::assembler::{AssemblyOptions, assemble};
 
 pub use crate::runtime::session::IMClient;
 
@@ -80,12 +81,22 @@ impl IMClientBuilder {
         self
     }
 
-    /// 注入已装配好的运行时组件。
-    ///
-    /// 这是 Web/RN/uni-app/Electron/Android/iOS/鸿蒙等平台 adapter 的主接入点。
-    /// 原生测试和服务端内嵌场景可直接使用 `.stores(...)` 注入内存或 SQLite 存储。
-    pub fn runtime(mut self, runtime: RuntimeComponents) -> Self {
-        self.options.runtime = Some(runtime);
+    /// Install the host's media service.
+    pub fn media_service(mut self, service: Arc<dyn MediaServicePort>) -> Self {
+        self.options.extensions.media_adapter = Some(MediaAdapter::Service(service));
+        self
+    }
+
+    /// Install the host's uploader and optional media preparation strategy.
+    pub fn media_upload(
+        mut self,
+        uploader: Arc<dyn MediaUploaderPort>,
+        processor: Option<Arc<dyn MediaProcessorPort>>,
+    ) -> Self {
+        self.options.extensions.media_adapter = Some(MediaAdapter::Upload {
+            uploader,
+            processor,
+        });
         self
     }
 
@@ -96,16 +107,14 @@ impl IMClientBuilder {
         self
     }
 
-    /// 宿主此前设过的插件界面资料（`plugin.set_host_profile`）：登录重建时交给新会话。
-    /// Provide the trusted origin for plugin private-file uploads.
-    pub fn plugin_file_http(mut self, http: Option<HttpClient>) -> Self {
-        self.options.plugin_file_http = http;
+    /// Configure the host's trusted base URL for plugin private uploads.
+    pub fn plugin_file_origin(mut self, origin: String) -> Self {
+        self.options.plugin_file_origin = Some(origin);
         self
     }
 
-    /// 宿主此前报过的网络可用性：登录重建引擎时交给新的链路状态机。
-    /// 注入共享 HTTP 鉴权上下文（与扩展的按域凭据客户端、媒体 HTTP 共用身份与链路头）。
-    pub fn http_request_context(mut self, context: Arc<HttpRequestContext>) -> Self {
+    #[cfg(test)]
+    pub(crate) fn http_request_context(mut self, context: Arc<HttpRequestContext>) -> Self {
         self.options.http_request_context = Some(context);
         self
     }

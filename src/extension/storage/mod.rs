@@ -1,4 +1,7 @@
 //! Storage contract used by hosts and extensions.
+
+pub mod cache;
+pub mod snapshot;
 use async_trait::async_trait;
 use std::collections::HashMap;
 use tokio::sync::RwLock;
@@ -13,6 +16,41 @@ use crate::domain::{
     UserProfile, UserReader, UserWriter,
 };
 use std::sync::Arc;
+
+/// A composition root opens its backend for the account selected by prepare.
+#[async_trait::async_trait]
+pub trait AccountStoreOpener: std::any::Any + Send + Sync {
+    async fn open(
+        &self,
+        data_root: &std::path::Path,
+        tenant: &str,
+        user: &str,
+    ) -> Result<StoreProvider>;
+
+    /// Optional host credential vault and its namespace/tenant, shared across reconnects.
+    fn credential_store(
+        &self,
+        _tenant: &str,
+    ) -> Option<(
+        Arc<dyn crate::domain::transaction::SecureKeyStore>,
+        String,
+        String,
+    )> {
+        None
+    }
+}
+
+pub enum LoginDbKind {
+    Open(Arc<dyn AccountStoreOpener>),
+    Provided(Box<StoreProvider>),
+}
+
+impl LoginDbKind {
+    /// Use an already opened provider for this login.
+    pub fn provided(stores: StoreProvider) -> Self {
+        Self::Provided(Box::new(stores))
+    }
+}
 
 /// 存储提供者 — 统一持有各 Store；待发/用户资料使用 domain Reader/Writer 分开持有
 pub struct StoreProvider {

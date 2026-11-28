@@ -1,7 +1,7 @@
 use super::*;
 use crate::domain::{ConversationWriter, IMMessage, MessageWriter, SeqRange};
+use crate::infrastructure::persistence::memory_im::{MemoryConversationStore, MemoryMessageStore};
 use crate::infrastructure::persistence::{MemoryTimelineCoverageStore, MemoryUserProfileStore};
-use crate::storage::{MemoryConversationStore, MemoryMessageStore};
 use flare_proto::common::Message as ProtoMessage;
 
 struct Fixture {

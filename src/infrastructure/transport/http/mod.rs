@@ -1,4 +1,9 @@
+#[cfg(test)]
+#[path = "../../../../tests/support/core_token.rs"]
 pub(crate) mod core_token;
+#[cfg(test)]
+#[path = "../../../../tests/unit/infrastructure/transport/http/core_token/tests.rs"]
+mod core_token_tests;
 mod credential_scope;
 pub mod http_client;
 #[cfg(target_arch = "wasm32")]

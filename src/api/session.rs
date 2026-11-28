@@ -8,10 +8,11 @@ use std::sync::Arc;
 use super::IMClient;
 use crate::error::Result;
 
+pub use crate::extension::storage::LoginDbKind;
 pub use crate::runtime::assembler::account_config::{
-    AccountStoreOpener, LoginDbKind, SdkConfigOverlay, default_sdk_data_root,
-    dev_data_dir_relative_to_cwd, merge_sdk_config, merge_sdk_config_onto, parse_data_url_to_path,
-    resolve_connect_token, resolve_sdk_data_root, sanitize_user_id_for_dir,
+    SdkConfigOverlay, default_sdk_data_root, dev_data_dir_relative_to_cwd, merge_sdk_config,
+    merge_sdk_config_onto, parse_data_url_to_path, resolve_connect_token, resolve_sdk_data_root,
+    sanitize_user_id_for_dir,
 };
 pub use crate::runtime::extension::host::capability::{
     CapabilityApi, CapabilityConsentPrompt, CapabilityDescriptorDto, CapabilityHostAnswer,

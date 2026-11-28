@@ -1,82 +1,73 @@
-//! Runtime assembly.
-//!
-//! A runtime selects platform adapters and injects them into the stable core.
-//! The public IM APIs remain stable; only runtime assembly changes by platform.
+//! Select platform-owned adapters at the composition root.
 
-use async_trait::async_trait;
 use std::sync::Arc;
 
-mod native;
+use flare_access_contract::ParsedUrl;
 
-pub use native::NativeRuntimeAssembler;
-
-use super::device_config::SocketTransport;
-pub use crate::domain::config::model::platform::{
-    MediaRuntimeConfig, MediaRuntimeKind, PlatformKind, StorageConfig, StorageEncryptionConfig,
-    StorageKind,
-};
-use crate::domain::link::port::Clock;
 use crate::domain::media::port::{MediaProcessorPort, MediaServicePort, MediaUploaderPort};
-use crate::domain::session::port::TaskSpawner;
-use crate::error::Result;
-use crate::extension::encryption::CryptoPort;
-use crate::extension::storage::StoreProvider;
+use crate::error::{CoreSdkError, ErrorCode, Result};
+use crate::infrastructure::platform::media::UploadOnlyMediaService;
+use crate::infrastructure::transport::HttpClient;
 use crate::runtime::assembler::device_config::SdkConfig;
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct RuntimeConfig {
-    pub platform: PlatformKind,
-    pub sdk: SdkConfig,
-    pub storage: StorageConfig,
-    pub media: MediaRuntimeConfig,
+#[derive(Clone)]
+pub(crate) enum MediaAdapter {
+    Service(Arc<dyn MediaServicePort>),
+    Upload {
+        uploader: Arc<dyn MediaUploaderPort>,
+        processor: Option<Arc<dyn MediaProcessorPort>>,
+    },
 }
 
-pub struct RuntimeComponents {
-    pub stores: StoreProvider,
-    pub transport: SocketTransport,
-    pub clock: Option<Arc<dyn Clock>>,
-    pub spawner: Option<Arc<dyn TaskSpawner>>,
-    pub media_service: Option<Arc<dyn MediaServicePort>>,
-    pub media_processor: Option<Arc<dyn MediaProcessorPort>>,
-    pub media_uploader: Option<Arc<dyn MediaUploaderPort>>,
-    pub crypto: Option<Arc<dyn CryptoPort>>,
-}
-
-impl RuntimeComponents {
-    pub fn native_default(config: SdkConfig, stores: StoreProvider) -> Self {
-        Self {
-            transport: SocketTransport::new(config),
-            stores,
-            clock: None,
-            spawner: None,
-            media_service: None,
-            media_processor: None,
-            media_uploader: None,
-            crypto: None,
+impl MediaAdapter {
+    pub(super) fn into_service(self) -> Arc<dyn MediaServicePort> {
+        match self {
+            Self::Service(service) => service,
+            Self::Upload {
+                uploader,
+                processor,
+            } => match processor {
+                Some(processor) => {
+                    Arc::new(UploadOnlyMediaService::with_processor(uploader, processor))
+                }
+                None => Arc::new(UploadOnlyMediaService::new(uploader)),
+            },
         }
     }
-
-    pub fn with_media_service(mut self, media_service: Arc<dyn MediaServicePort>) -> Self {
-        self.media_service = Some(media_service);
-        self
-    }
-
-    pub fn with_media_uploader(mut self, media_uploader: Arc<dyn MediaUploaderPort>) -> Self {
-        self.media_uploader = Some(media_uploader);
-        self
-    }
-
-    pub fn with_media_processor(mut self, media_processor: Arc<dyn MediaProcessorPort>) -> Self {
-        self.media_processor = Some(media_processor);
-        self
-    }
 }
 
-#[async_trait]
-pub trait RuntimeAssembler: Send + Sync {
-    async fn assemble(&self, config: RuntimeConfig) -> Result<RuntimeComponents>;
+pub(crate) fn plugin_file_client(
+    origin: &str,
+    config: &SdkConfig,
+    environment: Option<&str>,
+) -> Result<HttpClient> {
+    let cleartext = matches!(environment, Some("development" | "dev"));
+    let url = ParsedUrl::parse(origin.trim())
+        .ok()
+        .filter(|url| {
+            (url.scheme() == "https" || cleartext && url.scheme() == "http")
+                && url.query().is_none()
+                && url.fragment().is_none()
+        })
+        .ok_or_else(|| {
+            CoreSdkError::localized(
+                ErrorCode::ConfigurationError,
+                "plugin file origin requires a valid HTTP(S) base URL; HTTP requires development",
+            )
+        })?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let http = HttpClient::with_tls(url.to_string(), config.core_tls_config());
+    #[cfg(target_arch = "wasm32")]
+    let http = {
+        let _ = config;
+        HttpClient::new(url.to_string())
+    };
+    Ok(http)
 }
 
-#[cfg(test)]
-#[path = "../../../../tests/unit/runtime/assembler/platform/mod/tests.rs"]
-mod tests;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn start_media_cache_fill(
+    fill: crate::infrastructure::platform::media::MediaCacheFill,
+) -> Option<tokio::task::JoinHandle<()>> {
+    crate::runtime::executor::try_spawn_current_task(fill.run())
+}

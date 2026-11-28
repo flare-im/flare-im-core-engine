@@ -143,3 +143,48 @@ async fn resolve_for_display_maps_remote_access_to_renderable_media() {
         Some("https://media.example/file-1")
     );
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn host_media_service_is_available_after_replacing_the_account() {
+    use crate::infrastructure::persistence::in_memory_im_provider;
+    use crate::{IMClient, LoginDbKind, SdkConfigOverlay};
+
+    let root = std::env::temp_dir().join(format!("flare-media-sessions-{}", uuid::Uuid::new_v4()));
+    let client = IMClient::builder()
+        .stores(in_memory_im_provider())
+        .media_service(Arc::new(ResolvingMediaService))
+        .build()
+        .unwrap();
+    client
+        .init(
+            None,
+            Some(SdkConfigOverlay {
+                data_url: Some(root.display().to_string()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+    client
+        .prepare("alice", LoginDbKind::provided(in_memory_im_provider()))
+        .await
+        .unwrap();
+    let alice = client.media().unwrap();
+    assert!(alice.resolve_for_display("file-1", 300).await.is_ok());
+
+    client
+        .prepare("bob", LoginDbKind::provided(in_memory_im_provider()))
+        .await
+        .unwrap();
+    let bob = client.media().unwrap();
+    let rendered = bob.resolve_for_display("file-1", 300).await.unwrap();
+    assert_eq!(
+        rendered.render_url.as_deref(),
+        Some("https://media.example/file-1")
+    );
+    let stale = alice.resolve_for_display("file-1", 300).await.unwrap_err();
+    assert_eq!(stale.code(), Some(ErrorCode::NotConnected));
+    client.logout().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}

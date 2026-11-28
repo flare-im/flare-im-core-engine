@@ -1,4 +1,5 @@
 use super::*;
+use crate::extension::storage::cache::ConversationCache;
 
 pub(super) fn clear_retained_conversation_preview(
     conversation: &mut Conversation,
@@ -26,74 +27,6 @@ pub struct MemoryConversationStore {
 }
 
 impl MemoryConversationStore {
-    /// Publish only the preview fields committed with message rows. Applying a remote
-    /// summary merge here would also acknowledge settings and adjust unread receipts.
-    pub async fn install_staged_previews(&self, committed: Vec<Conversation>) {
-        let mut data = self.data.write().await;
-        for staged in committed {
-            match data.entry(staged.conversation_id.clone()) {
-                std::collections::hash_map::Entry::Vacant(entry) => {
-                    entry.insert(staged);
-                }
-                std::collections::hash_map::Entry::Occupied(mut entry) => {
-                    let current = entry.get_mut();
-                    current.max_seq = staged.max_seq;
-                    current.last_message_id = staged.last_message_id;
-                    current.last_sender_id = staged.last_sender_id;
-                    current.last_message_at = staged.last_message_at;
-                    current.last_message_preview = staged.last_message_preview;
-                    current.last_message = staged.last_message;
-                    current.updated_at = staged.updated_at;
-                    current.updated_at_ts = staged.updated_at_ts;
-                }
-            }
-        }
-    }
-
-    /// Mirror the outcome of a host-side projection transaction, including a
-    /// conflicting write from another tab. The next CAS reads that durable row.
-    pub async fn install_persisted_conversation(
-        &self,
-        id: &str,
-        row: Option<Conversation>,
-    ) -> Result<()> {
-        let Some(row) = row else {
-            return self.delete(id).await;
-        };
-        if row.conversation_id != id {
-            return Err(CoreSdkError::system(
-                "projection reply changed conversation identity",
-            ));
-        }
-        let seq = crate::domain::message_projection_receipt(&row)?.materialized_seq;
-        self.data.write().await.insert(id.to_owned(), row);
-        let mut materialized = self.materialized_max_seq.write().await;
-        let watermark = materialized.entry(id.to_owned()).or_default();
-        *watermark = (*watermark).max(seq);
-        Ok(())
-    }
-
-    /// Restore trusted local receipts along with the persisted conversation state.
-    pub async fn restore_local_snapshot(&self, conversations: &[Conversation]) -> Result<()> {
-        self.save_batch(conversations).await?;
-        let messages = self.messages.read().await;
-        let mut data = self.data.write().await;
-        for persisted in conversations {
-            if let Some(current) = data.get_mut(&persisted.conversation_id) {
-                crate::domain::preserve_message_projection(Some(persisted), current);
-                crate::domain::set_read_intent(current, crate::domain::pending_read_seq(persisted));
-                if let Some(message) = current
-                    .last_message_id
-                    .as_ref()
-                    .and_then(|id| messages.get(id))
-                {
-                    clear_retained_conversation_preview(current, message);
-                }
-            }
-        }
-        Ok(())
-    }
-
     pub fn new() -> Self {
         Self {
             messages: Arc::new(RwLock::new(MemoryMessageRows::default())),
@@ -507,5 +440,76 @@ impl ConversationWriter for MemoryConversationStore {
             .get(conversation_id)
             .copied()
             .unwrap_or_default())
+    }
+}
+
+#[async_trait]
+impl ConversationCache for MemoryConversationStore {
+    /// Publish only the preview fields committed with message rows. Applying a remote
+    /// summary merge here would also acknowledge settings and adjust unread receipts.
+    async fn install_staged_previews(&self, committed: Vec<Conversation>) {
+        let mut data = self.data.write().await;
+        for staged in committed {
+            match data.entry(staged.conversation_id.clone()) {
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    entry.insert(staged);
+                }
+                std::collections::hash_map::Entry::Occupied(mut entry) => {
+                    let current = entry.get_mut();
+                    current.max_seq = staged.max_seq;
+                    current.last_message_id = staged.last_message_id;
+                    current.last_sender_id = staged.last_sender_id;
+                    current.last_message_at = staged.last_message_at;
+                    current.last_message_preview = staged.last_message_preview;
+                    current.last_message = staged.last_message;
+                    current.updated_at = staged.updated_at;
+                    current.updated_at_ts = staged.updated_at_ts;
+                }
+            }
+        }
+    }
+
+    /// Mirror the outcome of a host-side projection transaction, including a
+    /// conflicting write from another tab. The next CAS reads that durable row.
+    async fn install_persisted_conversation(
+        &self,
+        id: &str,
+        row: Option<Conversation>,
+    ) -> Result<()> {
+        let Some(row) = row else {
+            return self.delete(id).await;
+        };
+        if row.conversation_id != id {
+            return Err(CoreSdkError::system(
+                "projection reply changed conversation identity",
+            ));
+        }
+        let seq = crate::domain::message_projection_receipt(&row)?.materialized_seq;
+        self.data.write().await.insert(id.to_owned(), row);
+        let mut materialized = self.materialized_max_seq.write().await;
+        let watermark = materialized.entry(id.to_owned()).or_default();
+        *watermark = (*watermark).max(seq);
+        Ok(())
+    }
+
+    /// Restore trusted local receipts along with the persisted conversation state.
+    async fn restore_local_snapshot(&self, conversations: &[Conversation]) -> Result<()> {
+        self.save_batch(conversations).await?;
+        let messages = self.messages.read().await;
+        let mut data = self.data.write().await;
+        for persisted in conversations {
+            if let Some(current) = data.get_mut(&persisted.conversation_id) {
+                crate::domain::preserve_message_projection(Some(persisted), current);
+                crate::domain::set_read_intent(current, crate::domain::pending_read_seq(persisted));
+                if let Some(message) = current
+                    .last_message_id
+                    .as_ref()
+                    .and_then(|id| messages.get(id))
+                {
+                    clear_retained_conversation_preview(current, message);
+                }
+            }
+        }
+        Ok(())
     }
 }

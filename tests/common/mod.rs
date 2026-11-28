@@ -7,6 +7,9 @@
 
 #![allow(dead_code)]
 
+#[path = "../support/core_token.rs"]
+mod core_token;
+
 use std::collections::HashMap;
 use std::env;
 use std::sync::Arc;
@@ -556,9 +559,7 @@ fn make_stores() -> StoreProvider {
         conversations: Arc::new(MemoryConversationStore::new()),
         conversation_participants: None,
         cursors: Arc::new(MemoryCursorStore::new()),
-        timeline_coverage: Arc::new(
-            flare_im_core_engine::storage::MemoryTimelineCoverageStore::new(),
-        ),
+        timeline_coverage: flare_im_core_engine::storage::in_memory_im_provider().timeline_coverage,
         outgoing: None,
         pending_send_reader: None,
         pending_send_writer: None,
@@ -678,15 +679,13 @@ pub fn build_single_text(
 /// 与 flare-im-core-server/examples/chatroom_client.rs 保持一致：
 /// secret = "insecure-secret"，issuer = "flare-im-core"，tenant_id = "0"
 fn generate_core_token(user_id: &str) -> String {
-    flare_im_core_engine::prelude::generate_core_token(
-        &flare_im_core_engine::prelude::CoreTokenConfig {
-            secret: "insecure-secret".to_string(),
-            issuer: "flare-im-core".to_string(),
-            user_id: user_id.to_string(),
-            ttl_secs: 3600,
-            device_id: None,
-            tenant_id: Some("0".to_string()),
-        },
-    )
+    core_token::generate_core_token(&core_token::CoreTokenConfig {
+        secret: "insecure-secret".to_string(),
+        issuer: "flare-im-core".to_string(),
+        user_id: user_id.to_string(),
+        ttl_secs: 3600,
+        device_id: None,
+        tenant_id: Some("0".to_string()),
+    })
     .expect("generate_core_token should not fail")
 }

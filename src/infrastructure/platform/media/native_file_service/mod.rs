@@ -57,6 +57,7 @@ const MAX_CONCURRENT_DIRECT_UPLOAD_PARTS: usize = 4;
 
 #[derive(Clone)]
 pub struct MediaService {
+    start_cache_fill: fn(MediaCacheFill) -> Option<tokio::task::JoinHandle<()>>,
     http: HttpClient,
     current_user_id: Arc<RwLock<String>>,
     upload_manifest_store: Option<Arc<dyn UploadManifestStore>>,
@@ -96,6 +97,7 @@ mod upload_file;
 
 impl MediaService {
     pub fn new(
+        start_cache_fill: fn(MediaCacheFill) -> Option<tokio::task::JoinHandle<()>>,
         http: HttpClient,
         current_user_id: Arc<RwLock<String>>,
         upload_manifest_store: Option<Arc<dyn UploadManifestStore>>,
@@ -104,6 +106,7 @@ impl MediaService {
         user_file_download_store: Option<Arc<dyn UserFileDownloadStore>>,
     ) -> Self {
         Self {
+            start_cache_fill,
             http,
             current_user_id,
             upload_manifest_store,
@@ -529,6 +532,8 @@ fn emit_progress(on_progress: Option<&UploadProgressCallback>, progress: UploadP
 
 #[cfg(not(target_arch = "wasm32"))]
 mod download;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use download::MediaCacheFill;
 
 /// 上传后进缓存时记下的 MIME：上传结果里的类型（非通用二进制时）→ 文件名后缀 → 文件头。
 #[cfg(not(target_arch = "wasm32"))]

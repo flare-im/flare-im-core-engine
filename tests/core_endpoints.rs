@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use flare_im_core_engine::client::SdkAuthConfig;
 use flare_im_core_engine::prelude::*;
+use flare_im_core_engine::storage::in_memory_im_provider;
 
 use link_lab::*;
 
@@ -61,11 +62,6 @@ async fn host_endpoints_connect_and_replace_without_rebuilding_the_session() {
     })
     .await;
 
-    let media = client.media_http_client().await.unwrap();
-    assert_eq!(
-        media.url_for("/test").await.unwrap(),
-        format!("{}/test", issuer.url)
-    );
     let with_media = CoreEndpoints {
         media_base_url: Some(format!("{}/media", issuer.url)),
         ..endpoints.clone()
@@ -76,10 +72,6 @@ async fn host_endpoints_connect_and_replace_without_rebuilding_the_session() {
             revision: 2,
             changed: true
         }
-    );
-    assert_eq!(
-        media.url_for("/test").await.unwrap(),
-        format!("{}/media/test", issuer.url)
     );
     assert_eq!(first.gate.admitted.load(Ordering::SeqCst), 1);
     assert_eq!(

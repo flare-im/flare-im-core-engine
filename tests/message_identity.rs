@@ -21,26 +21,20 @@ async fn backends(case: &str) -> Vec<(&'static str, StoreProvider, Option<std::p
             "message-identity-{case}-sqlite-{}",
             std::process::id()
         ));
-        let runtime = flare_im_core_engine_storage_sqlite_im::SqliteRuntimeAssembler::default()
-            .assemble(RuntimeConfig {
-                platform: PlatformKind::Native,
-                sdk: SdkConfig::default(),
-                storage: StorageConfig {
-                    kind: StorageKind::Sqlite,
-                    namespace: "identity-test".into(),
-                    tenant_id: "tenant".into(),
-                    user_id: "me".into(),
-                    path: Some(path.to_string_lossy().into()),
-                    encryption: StorageEncryptionConfig::disabled(),
-                },
-                media: MediaRuntimeConfig {
-                    kind: MediaRuntimeKind::Native,
-                    cache_namespace: None,
-                },
-            })
-            .await
-            .unwrap();
-        backends.push(("sqlite", runtime.stores, Some(path)));
+        let stores = flare_im_core_engine_storage_sqlite_im::SqliteAccountStore::open_with_config(
+            &StorageConfig {
+                kind: StorageKind::Sqlite,
+                namespace: "identity-test".into(),
+                tenant_id: "tenant".into(),
+                user_id: "me".into(),
+                path: Some(path.to_string_lossy().into()),
+                encryption: StorageEncryptionConfig::disabled(),
+            },
+            None,
+        )
+        .await
+        .unwrap();
+        backends.push(("sqlite", stores, Some(path)));
     }
     backends
 }

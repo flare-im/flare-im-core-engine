@@ -10,6 +10,7 @@ mod notification;
 mod people;
 mod presence;
 pub(crate) mod session;
+pub(crate) mod storage;
 mod view;
 
 pub use crate::domain::config::{

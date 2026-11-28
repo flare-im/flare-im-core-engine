@@ -262,10 +262,10 @@ async fn object_capability_get_and_presigned_put_never_send_session_credentials(
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn a_core_request_cannot_retry_as_the_next_prepared_session() {
+    use crate::infrastructure::persistence::in_memory_im_provider;
     use crate::infrastructure::transport::http::HttpRequestContext;
     use crate::prelude::{
         CoreEndpoints, IMClient, LoginDbKind, NetworkChangeEvent, SdkConfig, SdkConfigOverlay,
-        in_memory_im_provider,
     };
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     struct Renewal;

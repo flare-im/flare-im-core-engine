@@ -10,9 +10,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::infrastructure::platform::storage::secure_keys::{
-    SecureKeyDescriptor, SecureKeyStore, SecureSecret,
-};
+use crate::domain::transaction::{SecureKeyDescriptor, SecureKeyStore, SecureSecret};
 use crate::runtime::executor::timeout;
 
 /// 安全存储里这一项的用途名。

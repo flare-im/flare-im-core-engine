@@ -883,7 +883,7 @@ mod tests {
     #[tokio::test]
     async fn direct_disconnect_keeps_binding_session_until_uninit() {
         use flare_im_core_engine::client::{LoginDbKind, SdkConfigOverlay};
-        use flare_im_core_engine::prelude::in_memory_im_provider;
+        use flare_im_core_engine::storage::in_memory_im_provider;
 
         let session = DirectOnlySession::new();
         let root =

@@ -327,7 +327,9 @@ fn stores() -> (Arc<MemoryConversationStore>, StoreProvider) {
         conversations: conversations.clone(),
         conversation_participants: None,
         cursors: Arc::new(NoopSyncCursorStore),
-        timeline_coverage: Arc::new(crate::storage::MemoryTimelineCoverageStore::new()),
+        timeline_coverage: Arc::new(
+            crate::infrastructure::persistence::MemoryTimelineCoverageStore::new(),
+        ),
         outgoing: None,
         pending_send_reader: None,
         pending_send_writer: None,

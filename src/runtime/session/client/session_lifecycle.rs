@@ -6,9 +6,9 @@ use flare_im_transport::HeartbeatAppState;
 use crate::CoreSdkError;
 use crate::domain::SdkState;
 use crate::error::{ErrorCode, Result};
-use crate::infrastructure::transport::http::core_token::{CoreTokenConfig, generate_core_token};
+use crate::extension::storage::LoginDbKind;
 use crate::runtime::assembler::account_config::{
-    LoginDbKind, merge_sdk_config, resolve_connect_token, resolve_sdk_data_root,
+    merge_sdk_config, resolve_connect_token, resolve_sdk_data_root,
 };
 use crate::runtime::assembler::{AssemblyOptions, assemble};
 use crate::runtime::executor::timeout;
@@ -142,13 +142,6 @@ impl IMClient {
     /// 同步读取当前会话代际快照，供绑定层命中缓存时避开 async 锁。
     pub fn session_generation_snapshot(&self) -> u64 {
         self.load_session_generation_snapshot()
-    }
-
-    /// 生成 Flare IM Core 接入 JWT token。
-    ///
-    /// 调用方必须显式传入签名 secret、issuer、user_id 与 ttl，避免默认测试密钥进入真实集成。
-    pub fn generate_core_token(config: CoreTokenConfig) -> Result<String> {
-        generate_core_token(&config)
     }
 
     /// 主动退出登录并清空 SDK 会话上下文。

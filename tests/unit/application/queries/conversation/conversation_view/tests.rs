@@ -3,14 +3,14 @@ use std::sync::Arc;
 use crate::domain::conversation::model::ConversationType;
 use crate::domain::{ConversationReader, ConversationWriter};
 use crate::infrastructure::persistence::MemoryUserProfileStore;
-use crate::storage::MemoryConversationStore;
+use crate::infrastructure::persistence::memory_im::MemoryConversationStore;
 
 use super::*;
 
 #[tokio::test]
 async fn list_projects_latest_message_mutations_without_replacing_summary_watermarks() {
     use crate::domain::MessageWriter;
-    use crate::storage::MemoryMessageStore;
+    use crate::infrastructure::persistence::memory_im::MemoryMessageStore;
     use flare_proto::common::{Message, MessageContent, TextContent, message_content::Content};
     let conversations = Arc::new(MemoryConversationStore::new());
     let messages = Arc::new(MemoryMessageStore::new());

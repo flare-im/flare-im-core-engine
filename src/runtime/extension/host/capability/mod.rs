@@ -136,7 +136,7 @@ impl CapabilityApi {
         self
     }
 
-    pub fn new(
+    pub(crate) fn new(
         grpc_endpoint: impl Into<String>,
         current_user_id: Arc<RwLock<String>>,
         default_tenant_id: impl Into<String>,
@@ -212,7 +212,7 @@ impl CapabilityApi {
     /// The host's plugin UI profile (`plugin.set_host_profile` input), for an
     /// embedder that drives this API without an [`crate::runtime::session::IMClient`]
     /// (acceptance harnesses). Without it views are read with vocabulary 1.
-    pub fn with_plugin_host_profile(self, request: Value) -> Result<Self> {
+    pub(crate) fn with_plugin_host_profile(self, request: Value) -> Result<Self> {
         let profile = crate::runtime::extension::host::parse_profile(request, &self.app_identity)?;
         self.plugin_host.set(profile);
         Ok(self)
@@ -221,13 +221,16 @@ impl CapabilityApi {
     /// payment confirmation, location) for an embedder that drives this API
     /// without an [`crate::runtime::session::IMClient`] (acceptance harnesses); like
     /// `IMClient::set_plugin_capability_host`.
-    pub fn with_plugin_capability_host(self, host: Option<Arc<dyn PluginCapabilityHost>>) -> Self {
+    pub(crate) fn with_plugin_capability_host(
+        self,
+        host: Option<Arc<dyn PluginCapabilityHost>>,
+    ) -> Self {
         self.plugin_host.capability_host.set(host);
         self
     }
     /// Keeps capability consents in `store` (the user database) instead of
     /// memory. `None` keeps the store as it is.
-    pub fn with_plugin_consent_store(
+    pub(crate) fn with_plugin_consent_store(
         mut self,
         store: Option<Arc<dyn crate::extension::capability::port::PluginConsentStore>>,
     ) -> Self {
@@ -238,7 +241,7 @@ impl CapabilityApi {
     }
     /// Keeps web bundle storage in `store` (the user database) instead of
     /// memory. `None` keeps the store as it is.
-    pub fn with_plugin_bundle_storage(
+    pub(crate) fn with_plugin_bundle_storage(
         mut self,
         store: Option<Arc<dyn crate::extension::capability::port::PluginBundleStorage>>,
     ) -> Self {
@@ -250,7 +253,7 @@ impl CapabilityApi {
     /// Lets `people.resolve` answer from local profiles: the page's
     /// conversation members when it has a conversation, otherwise people
     /// sharing a conversation with the viewer.
-    pub fn with_bundle_people(
+    pub(crate) fn with_bundle_people(
         mut self,
         profiles: Arc<dyn crate::domain::UserReader>,
         participants: Option<Arc<dyn crate::domain::ConversationParticipantStore>>,
@@ -262,14 +265,14 @@ impl CapabilityApi {
         self
     }
     /// Lets `media.read` read a plugin's private files through `media`.
-    pub fn with_bundle_media(
+    pub(crate) fn with_bundle_media(
         mut self,
         media: Arc<crate::runtime::session::media::MediaApi>,
     ) -> Self {
         self.bundle_media = Some(media);
         self
     }
-    pub fn with_plugin_command_store(
+    pub(crate) fn with_plugin_command_store(
         mut self,
         store: Option<Arc<dyn crate::extension::capability::port::PluginCommandStore>>,
     ) -> Self {
@@ -279,7 +282,7 @@ impl CapabilityApi {
     /// Enables plugin card state: present overlays the state stored on `messageId`,
     /// invoke writes a successful action's `data.messageState` back and publishes
     /// `MessageEvent::PluginStateChanged`.
-    pub fn with_message_state(
+    pub(crate) fn with_message_state(
         mut self,
         messages: Arc<dyn crate::domain::MessageStore>,
         bus: crate::events::EventBus,
@@ -311,7 +314,7 @@ impl CapabilityApi {
         self.viewer_state = Some(driver);
         self
     }
-    pub fn with_http_transport(mut self, http: HttpClient) -> Self {
+    pub(crate) fn with_http_transport(mut self, http: HttpClient) -> Self {
         self.http = Some(http.with_core_bearer());
         self
     }

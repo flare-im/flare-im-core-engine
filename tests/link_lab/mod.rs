@@ -7,6 +7,10 @@
 
 #![allow(dead_code)]
 
+#[path = "../support/core_token.rs"]
+mod core_token;
+use core_token::CoreTokenConfig;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -16,6 +20,7 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use flare_im_core_engine::event::{ConnectionEvent, MessageEvent, SdkEvent, SdkEventKind};
 use flare_im_core_engine::prelude::*;
+use flare_im_core_engine::storage::in_memory_im_provider;
 use flare_im_transport::config_types::TransportProtocol;
 use flare_im_transport::device::DeviceDescriptor;
 use flare_im_transport::protocol::{
@@ -494,7 +499,7 @@ async fn answer_token_request(mut stream: TcpStream, issued_at: Arc<Mutex<Vec<In
         .to_owned();
     let (status, body) = if request_line.starts_with("POST /api/v1/auth/tokens ") {
         issued_at.lock().unwrap().push(Instant::now());
-        let token = IMClient::generate_core_token(CoreTokenConfig {
+        let token = core_token::generate_core_token(&CoreTokenConfig {
             secret: "link-lab-token-secret-with-more-than-32-bytes".into(),
             issuer: "flare-im-core".into(),
             user_id: USER_ID.into(),

@@ -10,7 +10,7 @@ use prost::Message;
 
 pub const MAX_DOWNLINK_PAYLOAD_BYTES: usize = 8 * 1024 * 1024;
 
-/// Protobuf 编解码实现：按协议约定顺序尝试解码
+/// Decode downlink packets according to the link payload type.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ProtobufCodec;
 

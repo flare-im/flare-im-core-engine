@@ -141,14 +141,6 @@ impl IMClient {
         Ok(())
     }
 
-    /// An anonymous HTTP client bound to the current Core media address.
-    pub async fn media_http_client(
-        &self,
-    ) -> Result<crate::infrastructure::transport::http::HttpClient> {
-        self.http_client(crate::infrastructure::transport::http::router::CoreHttpService::Media)
-            .await
-    }
-
     pub(crate) async fn http_client(
         &self,
         service: crate::infrastructure::transport::http::router::CoreHttpService,

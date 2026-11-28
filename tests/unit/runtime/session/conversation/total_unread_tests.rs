@@ -1,7 +1,7 @@
 use super::*;
 use crate::domain::ConversationWriter;
 use crate::infrastructure::persistence::MemoryUserProfileStore;
-use crate::storage::{MemoryConversationStore, MemoryMessageStore};
+use crate::infrastructure::persistence::memory_im::{MemoryConversationStore, MemoryMessageStore};
 
 fn conversation(id: &str, unread: u32, last_message_at: u64) -> Conversation {
     Conversation {

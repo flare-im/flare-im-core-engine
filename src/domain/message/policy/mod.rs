@@ -5,3 +5,5 @@ pub(crate) mod edit;
 pub(crate) mod forward;
 pub(crate) mod id;
 pub(crate) mod mutation;
+
+pub mod search_projection;

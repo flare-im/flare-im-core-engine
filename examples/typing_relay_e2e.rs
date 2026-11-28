@@ -5,6 +5,10 @@
 #[path = "common/core_endpoints.rs"]
 mod core_endpoints;
 
+#[path = "../tests/support/core_token.rs"]
+mod core_token;
+use core_token::CoreTokenConfig;
+
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,6 +16,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use flare_im_core_engine::SdkConfigOverlay;
 use flare_im_core_engine::prelude::*;
+use flare_im_core_engine::storage::in_memory_im_provider;
 
 type AnyErr = Box<dyn std::error::Error>;
 
@@ -69,7 +74,7 @@ async fn login_client(
     client
         .init(Some("development".into()), Some(overlay))
         .await?;
-    let token = IMClient::generate_core_token(CoreTokenConfig {
+    let token = core_token::generate_core_token(&CoreTokenConfig {
         secret: secret.to_string(),
         issuer: issuer.to_string(),
         user_id: user.to_string(),

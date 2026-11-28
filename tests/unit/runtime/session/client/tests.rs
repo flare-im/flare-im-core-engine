@@ -27,15 +27,16 @@ async fn app_state_snapshot_updates_without_session() {
 
 #[test]
 fn generate_core_token_requires_explicit_signing_config() {
-    let err = IMClient::generate_core_token(CoreTokenConfig {
-        secret: String::new(),
-        issuer: "flare-im-core".to_string(),
-        user_id: "alice".to_string(),
-        ttl_secs: 3600,
-        device_id: None,
-        tenant_id: None,
-    })
-    .expect_err("production build must not mint unsigned or default-signed tokens");
+    let err =
+        crate::infrastructure::transport::http::core_token::generate_core_token(&CoreTokenConfig {
+            secret: String::new(),
+            issuer: "flare-im-core".to_string(),
+            user_id: "alice".to_string(),
+            ttl_secs: 3600,
+            device_id: None,
+            tenant_id: None,
+        })
+        .expect_err("production build must not mint unsigned or default-signed tokens");
 
     assert_eq!(
         err.code(),
@@ -117,8 +118,8 @@ async fn session_active_sync_is_false_for_prepared_but_disconnected_user() {
 #[tokio::test]
 async fn prepare_preserves_network_recovery_reported_during_session_replacement() {
     use crate::error::Result;
+    use crate::extension::storage::LoginDbKind;
     use crate::extension::{ExtensionLifecycle, ExtensionLifecycleContext};
-    use crate::runtime::assembler::account_config::LoginDbKind;
     use tokio::sync::Notify;
 
     #[derive(Default)]
@@ -579,7 +580,7 @@ async fn bind_device_id_reads_value_configured_at_init() {
 
 #[tokio::test]
 async fn prepared_session_searches_offline_and_invalidates_old_user() {
-    use crate::runtime::assembler::account_config::LoginDbKind;
+    use crate::extension::storage::LoginDbKind;
     let client = IMClient::new();
     let root = std::env::temp_dir().join(format!("flare-offline-session-{}", std::process::id()));
     client
@@ -723,7 +724,7 @@ async fn sdk_managed_tokens_are_left_to_the_gateway_issuer() {
 
 #[tokio::test]
 async fn the_host_refresher_survives_the_login_rebuild() {
-    use crate::runtime::assembler::account_config::LoginDbKind;
+    use crate::extension::storage::LoginDbKind;
     let client = IMClient::new();
     let root = std::env::temp_dir().join(format!("flare-refresher-{}", std::process::id()));
     client
@@ -800,7 +801,7 @@ async fn a_token_pushed_in_by_the_host_first_still_counts_as_a_swap() {
 /// 构建期配好的接入配置在登录重建会话时不丢；接入运行时（健康簿、熔断）跨会话共用同一个。
 #[tokio::test]
 async fn the_build_time_endpoints_and_runtime_survive_the_login_rebuild() {
-    use crate::runtime::assembler::account_config::LoginDbKind;
+    use crate::extension::storage::LoginDbKind;
     use crate::runtime::assembler::device_config::SdkConfig;
     let client = IMClient::builder()
         .config(SdkConfig::with_endpoints(fixture_endpoints()))
@@ -861,7 +862,7 @@ fn an_overlay_still_overrides_the_build_time_config() {
 #[tokio::test]
 async fn the_same_user_keeps_the_outbox_across_prepare() {
     use crate::domain::PendingSendVo;
-    use crate::runtime::assembler::account_config::LoginDbKind;
+    use crate::extension::storage::LoginDbKind;
     let client =
         IMClient::builder()
             .config(
@@ -1060,7 +1061,7 @@ async fn session_watchers_stop_when_the_session_ends(end: SessionEnd) {
         SessionEnd::SwitchAccount => client
             .prepare(
                 "bob",
-                crate::runtime::assembler::account_config::LoginDbKind::provided(
+                crate::extension::storage::LoginDbKind::provided(
                     crate::storage::in_memory_im_provider(),
                 ),
             )
@@ -1111,7 +1112,7 @@ async fn session_watchers_stop_when_the_account_changes() {
 /// 一律按未登录忽略，点开的通知也不再指向任何会话。
 #[tokio::test]
 async fn a_prepared_session_handles_remote_messages_for_its_own_account() {
-    use crate::runtime::assembler::account_config::LoginDbKind;
+    use crate::extension::storage::LoginDbKind;
     use crate::runtime::notification::push::inbox::{
         HandleRemoteMessageRequest, ResolveNotificationTapRequest,
     };
@@ -1203,7 +1204,7 @@ async fn a_prepared_session_handles_remote_messages_for_its_own_account() {
 /// 登出时删掉宿主安全存储里这个用户的刷新令牌，内存里的也不留。
 #[tokio::test]
 async fn logout_deletes_the_stored_refresh_token() {
-    use crate::infrastructure::platform::storage::secure_keys::VolatileSecureKeyStore;
+    use crate::secure_key_fixture::VolatileSecureKeyStore;
 
     let store = Arc::new(VolatileSecureKeyStore::new());
     let vault = super::refresh_vault::RefreshTokenVault::new(store, "flare-im-core-sdk", "0");
@@ -1227,7 +1228,8 @@ async fn logout_deletes_the_stored_refresh_token() {
 #[cfg(all(feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
 #[tokio::test]
 async fn encrypted_prepare_uses_the_merged_tenant_for_keys_and_data() {
-    use crate::storage::{SecureKeyDescriptor, SecureKeyStore, VolatileSecureKeyStore};
+    use crate::secure_key_fixture::VolatileSecureKeyStore;
+    use crate::storage::{SecureKeyDescriptor, SecureKeyStore};
     let root = std::env::temp_dir().join(format!("flare-prepare-tenant-{}", uuid::Uuid::new_v4()));
     let keys = Arc::new(VolatileSecureKeyStore::new());
     for tenant in ["tenant-a", "tenant-b"] {
@@ -1325,7 +1327,7 @@ impl crate::storage::AccountStoreOpener for ControlledAccountOpen {
 
 #[tokio::test]
 async fn superseded_open_for_same_account_cannot_replace_the_current_store() {
-    use crate::runtime::assembler::account_config::LoginDbKind;
+    use crate::extension::storage::LoginDbKind;
     let client =
         IMClient::builder()
             .config(
@@ -1382,7 +1384,8 @@ async fn superseded_open_for_same_account_cannot_replace_the_current_store() {
 
 #[tokio::test]
 async fn init_for_new_tenant_invalidates_pending_account_open() {
-    use crate::runtime::assembler::account_config::{LoginDbKind, SdkConfigOverlay};
+    use crate::extension::storage::LoginDbKind;
+    use crate::runtime::assembler::account_config::SdkConfigOverlay;
     let client = IMClient::builder()
         .stores(in_memory_empty_im_provider())
         .build()
@@ -1414,4 +1417,33 @@ async fn init_for_new_tenant_invalidates_pending_account_open() {
     assert_eq!(old.unwrap_err().code(), Some(ErrorCode::NotConnected));
     assert!(!client.session_active_sync());
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn replacing_only_the_media_endpoint_updates_an_existing_media_transport() {
+    use crate::infrastructure::transport::http::router::CoreHttpService;
+    use crate::runtime::assembler::device_config::SdkConfig;
+    let endpoints = fixture_endpoints();
+    let client = crate::IMClientBuilder::new()
+        .config(SdkConfig::with_endpoints(endpoints.clone()))
+        .stores(crate::infrastructure::persistence::in_memory_im_provider())
+        .build()
+        .unwrap();
+    let media = client.http_client(CoreHttpService::Media).await.unwrap();
+    assert_eq!(
+        media.url_for("/test").await.unwrap(),
+        format!("{}/test", endpoints.base_url)
+    );
+    let new_base = format!("{}/media", endpoints.base_url);
+    client
+        .replace_endpoints(crate::domain::config::CoreEndpoints {
+            media_base_url: Some(new_base.clone()),
+            ..endpoints
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        media.url_for("/test").await.unwrap(),
+        format!("{new_base}/test")
+    );
 }

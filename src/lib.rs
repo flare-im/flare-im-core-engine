@@ -58,10 +58,9 @@ pub mod client {
     /// Client configuration and account storage inputs.
     pub mod lifecycle {
         pub use crate::api::session::{
-            AccountStoreOpener, LoginDbKind, SdkConfigOverlay, default_sdk_data_root,
-            dev_data_dir_relative_to_cwd, merge_sdk_config, merge_sdk_config_onto,
-            parse_data_url_to_path, resolve_connect_token, resolve_sdk_data_root,
-            sanitize_user_id_for_dir,
+            LoginDbKind, SdkConfigOverlay, default_sdk_data_root, dev_data_dir_relative_to_cwd,
+            merge_sdk_config, merge_sdk_config_onto, parse_data_url_to_path, resolve_connect_token,
+            resolve_sdk_data_root, sanitize_user_id_for_dir,
         };
     }
     pub use crate::domain::notification::model::push::{
@@ -206,6 +205,7 @@ pub mod spi {
     pub use crate::domain::conversation::model::{
         LocalConversationClearResult, LocalConversationVisibility,
     };
+    pub use crate::domain::media::port::{MediaProcessorPort, MediaUploaderPort};
     pub use crate::domain::notification::port::{
         InboundDelivery, InboundNotificationView, NotificationDispatchReport,
         NotificationHandleResult, NotificationHandler, NotificationPreviewProvider,
@@ -253,11 +253,6 @@ pub mod spi {
         SdkExtension, generate_group_conversation_id, generate_single_chat_conversation_id,
         merge_or_create_conversation, repair_single_chat_channel,
     };
-    pub use crate::infrastructure::platform::storage::secure_keys::{
-        LOCAL_DATABASE_KEY_BYTES, SecureKeyDescriptor, SecureKeyStore, SecureSecret,
-        VolatileSecureKeyStore, load_or_create_local_database_key, validate_local_database_key,
-    };
-    pub use crate::infrastructure::transport::http::{IDEMPOTENCY_KEY_HEADER, new_idempotency_key};
     /// Cross-platform async delay (JS timers on wasm, tokio on native) for
     /// bounded backoff in extensions.
     pub async fn delay(duration: std::time::Duration) {
@@ -293,7 +288,13 @@ pub mod plugin {
 /// Product/business extensions should prefer `spi::ExtensionStore`; this
 /// module is for SDK storage adapters such as SQLite or IndexedDB.
 pub mod storage {
-    pub use crate::api::session::AccountStoreOpener;
+    pub use crate::domain::message::policy::search_projection::{
+        elem_search_text, message_type_values_for_search, search_text_for_content_bytes,
+    };
+    pub use crate::domain::transaction::{
+        LOCAL_DATABASE_KEY_BYTES, SecureKeyDescriptor, SecureKeyStore, SecureSecret,
+        validate_local_database_key,
+    };
     pub use crate::domain::{
         ConversationParticipantStore, DEFAULT_MEDIA_CACHE_MAX_BYTES, DirectUploadTransportKindVo,
         MediaUploadManifestVo, MediaUploadPartVo, MessageDeliveryService, RetentionEventKind,
@@ -309,19 +310,18 @@ pub mod storage {
         MAX_TERMINAL_ERROR_CODES, bundle_storage_error, bundle_storage_quota_exceeded,
         command_error, consent_error, is_bundle_storage_quota_error, valid_consent_key, valid_key,
     };
-    pub use crate::infrastructure::persistence::search::{
-        elem_search_text, message_type_values_for_search, search_text_for_content_bytes,
-    };
-    pub use crate::runtime::executor::spawn_background;
+    pub use crate::extension::storage::AccountStoreOpener;
     pub use flare_im_transport::wall_clock_ms as now_millis;
 
+    pub use crate::api::storage::in_memory_im_provider;
+    pub use crate::domain::config::policy::local_storage_scope;
     pub use crate::domain::{
         ConversationReader, ConversationStore, ConversationWriter, EditApplyResult,
         MediaCacheAdmin, MediaCacheEntryVo, MediaCacheStatsVo, MediaCacheStore, MessageReader,
         MessageStore, MessageWriter, OperationApplyResult, OutgoingSendStore, PendingSendReader,
-        PendingSendVo, PendingSendWriter, SeqRange, SyncCursorReader, SyncCursorVo,
-        SyncCursorWriter, TimelineCoverage, TimelineCoverageStore, UserFileDownloadStore,
-        UserReader, UserWriter, set_local_cleared_through_seq,
+        PendingSendVo, PendingSendWriter, SeqRange, SyncCursorReader, SyncCursorStore,
+        SyncCursorVo, SyncCursorWriter, TimelineCoverage, TimelineCoverageStore,
+        UserFileDownloadStore, UserReader, UserWriter, set_local_cleared_through_seq,
     };
     pub use crate::domain::{MemberKey, ParticipantDisplaySnapshot, stored_name_is_an_id};
     pub use crate::domain::{
@@ -339,26 +339,16 @@ pub mod storage {
     pub use crate::extension::capability::port::{
         PluginConsent, PluginConsentScope, PluginConsentStore,
     };
-    pub use crate::extension::storage::{MemoryUserProfileStore, StoreProvider};
-    pub use crate::infrastructure::persistence::memory_im::{
-        MemoryConversationStore, MemoryMessageStore, MemoryOutgoingStore,
-    };
-    pub use crate::infrastructure::persistence::message_snapshot::{
-        StoredMessage, StoredPendingSend,
-    };
-    #[cfg(all(test, feature = "storage-sqlite", not(target_arch = "wasm32")))]
-    pub use crate::infrastructure::persistence::sqlite::SqlitePluginCommandRepo;
-    #[cfg(all(test, feature = "storage-sqlite", not(target_arch = "wasm32")))]
-    pub use crate::infrastructure::persistence::sqlite::SqlitePluginConsentRepo;
-    pub use crate::infrastructure::persistence::{
-        CursorBackedTimelineCoverageStore, MemoryPendingSendStore, MemoryPluginConsentStore,
-        MemorySyncCursorStore, MemoryTimelineCoverageStore, in_memory_empty_im_provider,
-        in_memory_im_provider,
-    };
-    pub use crate::infrastructure::platform::storage::secure_keys::{
-        LOCAL_DATABASE_KEY_BYTES, SecureKeyDescriptor, SecureKeyStore, SecureSecret,
-        VolatileSecureKeyStore, load_or_create_local_database_key, validate_local_database_key,
-    };
+    pub use crate::extension::storage::StoreProvider;
+
+    /// Cache contracts used by persistent storage adapters.
+    pub mod cache {
+        pub use crate::api::storage::{in_memory_cache, timeline_coverage_for};
+        pub use crate::extension::storage::cache::{
+            ConversationCache, MessageCache, OutgoingCache, OutgoingPersistence, StorageCache,
+        };
+    }
+    pub use crate::extension::storage::snapshot::{StoredMessage, StoredPendingSend};
     /// A namespace's quota: keys and encoded values together.
     pub use flare_im_plugin_protocol::bridge::MAX_BRIDGE_STORAGE_BYTES as MAX_PLUGIN_BUNDLE_STORAGE_BYTES;
     pub use flare_proto::common::{MessageRetentionPolicy, MessageRetentionState};
@@ -385,11 +375,6 @@ pub use flare_im_transport::wall_clock_ms;
 
 /// App-facing imports for the production SDK surface.
 pub mod prelude {
-    pub use crate::api::im_client::{
-        MediaRuntimeConfig, MediaRuntimeKind, NativeRuntimeAssembler, PlatformKind,
-        RuntimeAssembler, RuntimeComponents, RuntimeConfig, StorageConfig, StorageEncryptionConfig,
-        StorageKind,
-    };
     pub use crate::api::{
         CapabilityApi, CapabilityDescriptorDto, CapabilityDispatchResult, ConnectedApis,
         ConversationApi, CoreEndpoints, CreateLocationRequest, CreateRichDocRequest,
@@ -400,7 +385,10 @@ pub mod prelude {
     };
     pub use crate::application::NotificationHandlerRegistry;
     pub use crate::domain::SdkState;
-    pub use crate::domain::config::policy::local_storage_scope;
+    pub use crate::domain::config::model::platform::{
+        PlatformKind, StorageConfig, StorageEncryptionConfig, StorageKind,
+    };
+    pub use crate::domain::config::port::SentBytesCallback;
     pub use crate::domain::config::port::{
         HttpInterceptor, HttpRequestParts, HttpResponseParts, MultipartData, MultipartForm,
         MultipartPart, RouteTokenProvider, ServiceBody, ServiceHttp, ServiceRequest, ServiceTarget,
@@ -465,27 +453,6 @@ pub mod prelude {
         ExtensionMigration, ExtensionRegistry, ExtensionRuntime, ExtensionStore, ProfileProvider,
         SdkExtension,
     };
-    #[cfg(all(test, feature = "storage-sqlite", not(target_arch = "wasm32")))]
-    pub use crate::infrastructure::persistence::sqlite_init_schema;
-    pub use crate::infrastructure::persistence::{
-        in_memory_empty_im_provider, in_memory_im_provider,
-    };
-    pub use crate::infrastructure::platform::storage::secure_keys::{
-        LOCAL_DATABASE_KEY_BYTES, SecureKeyDescriptor, SecureKeyStore, SecureSecret,
-        VolatileSecureKeyStore, load_or_create_local_database_key, validate_local_database_key,
-    };
-    pub use crate::infrastructure::transport::http::core_token::{
-        CoreTokenConfig, generate_core_token,
-    };
-    pub use crate::infrastructure::transport::{
-        HttpApiResponse, HttpClient, HttpCredentialLease, HttpCredentialOwner,
-        HttpCredentialSource, HttpCredentials, HttpRequestContext, SentBytesCallback,
-        unwrap_api_response, unwrap_optional_api_response, unwrap_void_api_response,
-    };
-    pub use crate::plugin::{
-        SdkCapabilityPlugin, SdkCapabilityRegistry, SdkPluginEventManifest, SdkPluginManifest,
-        SdkPluginOperationManifest, SdkPluginPermissionManifest, SdkPluginUiKitManifest,
-    };
     #[cfg(all(test, feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
     pub use crate::sqlite_test_adapter::provider::ensure_core_sqlite_schema_registered;
     #[cfg(all(test, feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
@@ -504,3 +471,16 @@ extern crate self as flare_im_core_engine;
 // shared contract cases load here and in the Engine's own stores.
 #[allow(dead_code, clippy::duplicate_mod)]
 mod sqlite_test_adapter;
+
+#[cfg(test)]
+mod secure_key_fixture {
+    include!("../tests/support/secure_key_store.rs");
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "dev-proofs"))]
+#[path = "../tests/support/partition_message_proof.rs"]
+mod partition_message_proof;
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "dev-proofs"))]
+#[doc(hidden)]
+pub use partition_message_proof::run_partition_message_proof;

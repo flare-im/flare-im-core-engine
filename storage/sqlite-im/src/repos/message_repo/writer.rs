@@ -1,5 +1,5 @@
+use super::super::super::runtime::spawn_background;
 use super::*;
-use flare_im_core_engine::storage::spawn_background;
 
 const INLINE_FTS_BATCH_LIMIT: usize = 32;
 

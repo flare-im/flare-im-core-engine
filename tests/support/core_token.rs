@@ -9,7 +9,7 @@ use hmac::{Hmac, Mac};
 use serde::Serialize;
 use sha2::Sha256;
 
-use crate::error::{CoreSdkError, ErrorCode, Result};
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -75,8 +75,8 @@ pub(crate) fn now_unix_secs() -> Result<u64> {
             .duration_since(UNIX_EPOCH)
             .map(|duration| duration.as_secs())
             .map_err(|e| {
-                crate::error::CoreSdkError::localized(
-                    crate::error::ErrorCode::ConfigurationError,
+                CoreSdkError::localized(
+                    ErrorCode::ConfigurationError,
                     format!("system time error: {e}"),
                 )
             })
@@ -85,8 +85,8 @@ pub(crate) fn now_unix_secs() -> Result<u64> {
 
 fn base64url_json<T: Serialize>(value: &T) -> Result<String> {
     let bytes = serde_json::to_vec(value).map_err(|e| {
-        crate::error::CoreSdkError::localized(
-            crate::error::ErrorCode::ConfigurationError,
+        CoreSdkError::localized(
+            ErrorCode::ConfigurationError,
             format!("token json encode failed: {e}"),
         )
     })?;
@@ -95,8 +95,8 @@ fn base64url_json<T: Serialize>(value: &T) -> Result<String> {
 
 fn sign_hs256(secret: &str, signing_input: &str) -> Result<String> {
     let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).map_err(|e| {
-        crate::error::CoreSdkError::localized(
-            crate::error::ErrorCode::ConfigurationError,
+        CoreSdkError::localized(
+            ErrorCode::ConfigurationError,
             format!("token hmac key error: {e}"),
         )
     })?;
@@ -176,7 +176,3 @@ pub fn generate_core_token(config: &CoreTokenConfig) -> Result<String> {
     let signature = sign_hs256(secret, &signing_input)?;
     Ok(format!("{signing_input}.{signature}"))
 }
-
-#[cfg(test)]
-#[path = "../../../../tests/unit/infrastructure/transport/http/core_token/tests.rs"]
-mod tests;

@@ -363,7 +363,9 @@ fn waterline_fixture() -> (
         conversations: Arc::new(MemoryConversationStore::new()),
         conversation_participants: None,
         cursors: cursor_store.clone(),
-        timeline_coverage: Arc::new(crate::storage::MemoryTimelineCoverageStore::new()),
+        timeline_coverage: Arc::new(
+            crate::infrastructure::persistence::MemoryTimelineCoverageStore::new(),
+        ),
         outgoing: None,
         pending_send_reader: None,
         pending_send_writer: None,
@@ -728,7 +730,9 @@ async fn recall_event_without_outer_conversation_id_publishes_local_message_conv
         conversations: Arc::new(MemoryConversationStore::new()),
         conversation_participants: None,
         cursors: Arc::new(NoopSyncCursorStore),
-        timeline_coverage: Arc::new(crate::storage::MemoryTimelineCoverageStore::new()),
+        timeline_coverage: Arc::new(
+            crate::infrastructure::persistence::MemoryTimelineCoverageStore::new(),
+        ),
         outgoing: None,
         pending_send_reader: None,
         pending_send_writer: None,
@@ -794,7 +798,9 @@ async fn recall_event_before_message_arrival_is_forgotten_and_replayable() {
         conversations: Arc::new(MemoryConversationStore::new()),
         conversation_participants: None,
         cursors: Arc::new(NoopSyncCursorStore),
-        timeline_coverage: Arc::new(crate::storage::MemoryTimelineCoverageStore::new()),
+        timeline_coverage: Arc::new(
+            crate::infrastructure::persistence::MemoryTimelineCoverageStore::new(),
+        ),
         outgoing: None,
         pending_send_reader: None,
         pending_send_writer: None,
@@ -893,7 +899,9 @@ async fn waterline_uses_materialized_message_seq_not_cursor_seq() {
         conversations,
         conversation_participants: None,
         cursors: Arc::new(CursorAtSeqStore { last_seq: 2 }),
-        timeline_coverage: Arc::new(crate::storage::MemoryTimelineCoverageStore::new()),
+        timeline_coverage: Arc::new(
+            crate::infrastructure::persistence::MemoryTimelineCoverageStore::new(),
+        ),
         outgoing: None,
         pending_send_reader: None,
         pending_send_writer: None,

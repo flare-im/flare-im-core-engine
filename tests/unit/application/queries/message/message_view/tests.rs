@@ -8,7 +8,7 @@ use crate::domain::{
     ParticipantDisplaySnapshot, UserProfile, UserWriter,
 };
 use crate::infrastructure::persistence::MemoryUserProfileStore;
-use crate::storage::{MemoryConversationStore, MemoryMessageStore};
+use crate::infrastructure::persistence::memory_im::{MemoryConversationStore, MemoryMessageStore};
 
 fn message(
     server_id: &str,

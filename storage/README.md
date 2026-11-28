@@ -73,7 +73,7 @@ client.init(None, None).await?;
 client.prepare("alice", sqlite()).await?;
 ```
 
-加密库用 `encrypted_sqlite(key_store, scope)` 注入宿主密钥存储。需要从配置组装完整 Native runtime 的宿主可使用 `SqliteRuntimeAssembler`。自定义后端实现 `AccountStoreOpener`，或通过 `LoginDbKind::Provided` 传入已打开的仓储。账号准备阶段校验原子发送仓储，以及成对的 outbox 读写端口。
+加密库用 `encrypted_sqlite(key_store, scope)` 注入宿主密钥存储。宿主也可用 `SqliteAccountStore::open_with_config` 打开配置指定的后端，再将返回的 `StoreProvider` 交给引擎。自定义后端实现 `storage::AccountStoreOpener`，或通过 `LoginDbKind::Provided` 传入已打开的仓储。账号准备阶段校验原子发送仓储和成对的 outbox 读写端口。IndexedDB 通过 `storage::cache` 复用内存投影，在宿主事务成功后更新热缓存。
 
 ### 重开发信对测
 

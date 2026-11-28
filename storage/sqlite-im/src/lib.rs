@@ -3,7 +3,12 @@ pub mod extension_records;
 pub mod provider;
 pub mod repos;
 mod runtime;
-pub use runtime::SqliteRuntimeAssembler;
+mod secure_keys;
+
+#[cfg(test)]
+mod secure_key_fixture {
+    include!("../../../tests/support/secure_key_store.rs");
+}
 
 use flare_im_core_engine::Result;
 use flare_im_core_engine::client::LoginDbKind;
@@ -35,6 +40,14 @@ pub fn encrypted_sqlite(
 }
 
 impl SqliteAccountStore {
+    /// Open the stores selected by the host's storage configuration.
+    pub async fn open_with_config(
+        config: &flare_im_core_engine::prelude::StorageConfig,
+        key_store: Option<Arc<dyn SecureKeyStore>>,
+    ) -> Result<StoreProvider> {
+        runtime::open_store_from_config(config, key_store).await
+    }
+
     /// Whether the account opener uses the standard unencrypted SQLite database.
     pub fn is_plain_sqlite(storage: &LoginDbKind) -> bool {
         let LoginDbKind::Open(opener) = storage else {

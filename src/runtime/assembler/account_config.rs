@@ -7,9 +7,7 @@ pub use crate::infrastructure::platform::files::paths::{
 
 use crate::domain::config::{CoreEndpoints, SdkAppConfig, SdkResourceProfile};
 use crate::error::{CoreSdkError, ErrorCode, Result};
-use crate::infrastructure::platform::storage::secure_keys::SecureKeyStore;
 use crate::runtime::assembler::device_config::SdkConfig;
-use std::sync::Arc;
 
 /// 上层可选覆盖项（JSON 字段为 SDK canonical camelCase）。
 ///
@@ -136,34 +134,6 @@ pub fn resolve_connect_token(user_id: &str, explicit_token: Option<&str>) -> Res
         ErrorCode::ConfigurationError,
         "connect token required: pass an explicit token, or set sdk_config.auth so the SDK issues one from the Core API",
     ))
-}
-
-/// A composition root opens its backend for the account selected by prepare.
-#[async_trait::async_trait]
-pub trait AccountStoreOpener: std::any::Any + Send + Sync {
-    async fn open(
-        &self,
-        data_root: &std::path::Path,
-        tenant: &str,
-        user: &str,
-    ) -> Result<crate::storage::StoreProvider>;
-
-    /// Optional host credential vault and its namespace/tenant, shared across reconnects.
-    fn credential_store(&self, _tenant: &str) -> Option<(Arc<dyn SecureKeyStore>, String, String)> {
-        None
-    }
-}
-
-pub enum LoginDbKind {
-    Open(Arc<dyn AccountStoreOpener>),
-    Provided(Box<crate::storage::StoreProvider>),
-}
-
-impl LoginDbKind {
-    /// Use an already opened provider for this login.
-    pub fn provided(stores: crate::storage::StoreProvider) -> Self {
-        Self::Provided(Box::new(stores))
-    }
 }
 
 #[cfg(test)]

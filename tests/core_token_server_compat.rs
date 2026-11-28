@@ -5,7 +5,9 @@
 //! 这里照同一套规则解码 SDK 产出的 token。生产上「只输 user id + 签名密钥就能登录」
 //! 的链路，除了密钥值本身，其余环节（算法/头/声明布局/签发者）全靠这条测试守住。
 
-use flare_im_core_engine::prelude::{CoreTokenConfig, generate_core_token};
+#[path = "support/core_token.rs"]
+mod core_token;
+use core_token::{CoreTokenConfig, generate_core_token};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode};
 use serde::Deserialize;
 

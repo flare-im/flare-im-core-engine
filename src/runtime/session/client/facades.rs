@@ -8,7 +8,6 @@ use crate::domain::SdkState;
 use crate::error::{ErrorCode, Result};
 use crate::events::EventBus;
 use crate::extension::capability::CapabilityDispatchResult;
-use crate::infrastructure::transport::http::HttpRequestContext;
 
 use super::IMClient;
 
@@ -28,15 +27,6 @@ impl IMClient {
             },
             Err(_) => self.load_state_snapshot(),
         }
-    }
-
-    /// Core HTTP 鉴权上下文（媒体 / 能力）；业务 SDK 应使用独立的凭据作用域。
-    pub fn http_request_context(&self) -> Option<Arc<HttpRequestContext>> {
-        self.device
-            .inner
-            .try_read()
-            .ok()
-            .and_then(|g| g.http_request_context.clone())
     }
 
     /// 当前 IM 连接使用的 access token（与 WebSocket 鉴权一致）。

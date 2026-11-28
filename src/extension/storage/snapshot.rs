@@ -91,5 +91,5 @@ impl TryFrom<StoredPendingSend> for PendingSendVo {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/infrastructure/persistence/message_snapshot/tests.rs"]
+#[path = "../../../tests/unit/extension/storage/snapshot/tests.rs"]
 mod tests;

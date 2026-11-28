@@ -24,11 +24,11 @@ use crate::extension::metrics::{MetricsRecorder, MetricsSink};
 use crate::extension::middleware::MiddlewareChain;
 use crate::extension::realtime::RealtimeHandlers;
 use crate::extension::storage::StoreProvider;
-use crate::infrastructure::platform::media::{MediaService, UploadOnlyMediaService};
+use crate::infrastructure::platform::media::MediaService;
 pub(crate) use crate::infrastructure::transport::{HttpClient, HttpRequestContext};
 use crate::runtime::assembler::device_config::SdkConfig;
 use crate::runtime::assembler::device_config::SocketTransport;
-pub(crate) use crate::runtime::assembler::platform::RuntimeComponents;
+use crate::runtime::assembler::platform::{MediaAdapter, plugin_file_client};
 use crate::runtime::extension::host::AppIdentity;
 use crate::runtime::extension::host::capability::{CapabilityApi, TenantNotices};
 use crate::runtime::presence::handle::PresenceApi;
@@ -50,13 +50,13 @@ pub(crate) mod device_config;
 mod event_bus;
 mod extensions;
 pub(crate) mod platform;
+pub(crate) mod storage;
 
 pub(crate) use extensions::ExtensionComponents;
 
 pub(crate) struct AssemblyOptions {
     pub(crate) config: SdkConfig,
     pub(crate) stores: Option<StoreProvider>,
-    pub(crate) runtime: Option<RuntimeComponents>,
     pub(crate) http_request_context: Option<Arc<HttpRequestContext>>,
     pub(crate) extensions: ExtensionComponents,
     pub(crate) metrics_sink: Option<Arc<dyn MetricsSink>>,
@@ -67,7 +67,7 @@ pub(crate) struct AssemblyOptions {
     pub(crate) environment: Option<String>,
     /// 宿主的插件界面资料槽（登录重建时沿用上一个会话的）；没有时新建一个空的。
     pub(crate) plugin_host: Option<Arc<crate::runtime::extension::host::PluginHostSlot>>,
-    pub(crate) plugin_file_http: Option<HttpClient>,
+    pub(crate) plugin_file_origin: Option<String>,
     pub(crate) builder_errors: Vec<CoreSdkError>,
 }
 
@@ -76,7 +76,6 @@ impl Default for AssemblyOptions {
         Self {
             config: SdkConfig::default(),
             stores: None,
-            runtime: None,
             http_request_context: None,
             extensions: ExtensionComponents::default(),
             metrics_sink: None,
@@ -84,7 +83,7 @@ impl Default for AssemblyOptions {
             network_available: true,
             environment: None,
             plugin_host: None,
-            plugin_file_http: None,
+            plugin_file_origin: None,
             builder_errors: Vec::new(),
         }
     }
@@ -116,11 +115,16 @@ pub(crate) fn assemble(mut options: AssemblyOptions) -> Result<IMClientInner> {
         return Err(error.clone());
     }
     validate_extensions(&options.extensions)?;
+    let plugin_file_http = options
+        .plugin_file_origin
+        .as_deref()
+        .map(|origin| plugin_file_client(origin, &options.config, options.environment.as_deref()))
+        .transpose()?;
     let extension_components = options.extensions.clone();
     let wired = assemble_engine(&mut options)?;
     let plugin_host = options.plugin_host.take().unwrap_or_default();
-    if options.plugin_file_http.is_some() {
-        plugin_host.set_file_http(options.plugin_file_http.take());
+    if let Some(http) = plugin_file_http {
+        plugin_host.set_file_http(Some(http));
     }
     let tenant_id = options
         .config
@@ -188,43 +192,22 @@ type EnginePorts = (
 );
 
 fn resolve_engine_ports(options: &mut AssemblyOptions) -> Result<EnginePorts> {
-    let (stores, transport, runtime_media_service) = match options.runtime.take() {
-        Some(RuntimeComponents {
-            stores,
-            transport,
-            media_service,
-            media_processor,
-            media_uploader,
-            ..
-        }) => {
-            let media_service = media_service.or_else(|| {
-                media_uploader.map(|uploader| match media_processor {
-                    Some(processor) => {
-                        Arc::new(UploadOnlyMediaService::with_processor(uploader, processor))
-                            as Arc<dyn MediaServicePort>
-                    }
-                    None => {
-                        Arc::new(UploadOnlyMediaService::new(uploader)) as Arc<dyn MediaServicePort>
-                    }
-                })
-            });
-            (stores, transport, media_service)
-        }
-        None => {
-            let stores = options.stores.take().ok_or_else(|| {
-                CoreSdkError::localized(ErrorCode::ConfigurationError, "StoreProvider is required")
-            })?;
-            let transport = SocketTransport::new(options.config.clone());
-            (stores, transport, None)
-        }
-    };
+    let stores = options.stores.take().ok_or_else(|| {
+        CoreSdkError::localized(ErrorCode::ConfigurationError, "StoreProvider is required")
+    })?;
     if stores.pending_send_reader.is_some()
         || stores.pending_send_writer.is_some()
         || stores.outgoing.is_some()
     {
         stores.require_reliable_outbox()?;
     }
-    Ok((stores, transport, runtime_media_service))
+    let transport = SocketTransport::new(options.config.clone());
+    let media_service = options
+        .extensions
+        .media_adapter
+        .take()
+        .map(MediaAdapter::into_service);
+    Ok((stores, transport, media_service))
 }
 
 type RuntimeHooks = (
@@ -580,6 +563,8 @@ fn assemble_media(
         .with_request_context(Arc::clone(http_request_context))
         .with_core_bearer();
     let default_media_service: Arc<dyn MediaServicePort> = Arc::new(MediaService::new(
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::runtime::assembler::platform::start_media_cache_fill,
         media_http_client,
         wired.current_user_id.clone(),
         store_ref.upload_manifest_store.clone(),

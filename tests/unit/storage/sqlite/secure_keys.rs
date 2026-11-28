@@ -1,5 +1,6 @@
+use super::super::secure_key_fixture::VolatileSecureKeyStore;
 use super::*;
-use crate::error::ErrorCode;
+use flare_im_core_engine::ErrorCode;
 
 #[tokio::test]
 async fn local_database_key_is_generated_once_and_reused() {

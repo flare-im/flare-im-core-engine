@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use flare_im_core_engine::client::SdkAuthConfig;
 use flare_im_core_engine::prelude::*;
+use flare_im_core_engine::storage::in_memory_im_provider;
 use flare_im_transport::device::DevicePlatform;
 use flare_im_transport::protocol::{Reliability, frame_with_system_command};
 

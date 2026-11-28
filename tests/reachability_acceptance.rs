@@ -27,13 +27,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use flare_im_core_engine::client::SdkAuthConfig;
 use flare_im_core_engine::client::PushTokenInput;
+use flare_im_core_engine::client::SdkAuthConfig;
 use flare_im_core_engine::model::conversation::ConversationType;
 use flare_im_core_engine::model::notification::{
     MultiDeviceAlertPolicy, QuietHours, UpdateUserNotificationSettingsRequest,
 };
 use flare_im_core_engine::prelude::*;
+use flare_im_core_engine::storage::in_memory_im_provider;
 use flare_proto::PushTaskEnvelope;
 use flare_proto::common::{AlertClass, PushDisposition};
 use prost::Message as _;
