@@ -9,7 +9,7 @@
 //! 之后把排着的回执报上去。
 //!
 //! 浏览器没有系统推送：wasm 构建一律返回 OperationNotSupported，不做任何判断。
-pub use crate::application::commands::push::{
+pub use crate::domain::notification::model::push::{
     HandleRemoteMessageRequest, NotificationTapResult, RemoteMessageOutcome,
     ResolveNotificationTapRequest,
 };

@@ -1,7 +1,7 @@
 //! Host notification callbacks and account notification settings.
 
 use super::IMClient;
-use crate::application::commands::push::{
+use crate::domain::notification::model::push::{
     HandleRemoteMessageRequest, NotificationTapResult, PushLifecycleStatus, PushTokenInput,
     RemoteMessageOutcome, ResolveNotificationTapRequest,
 };

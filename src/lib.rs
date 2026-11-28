@@ -64,7 +64,7 @@ pub mod client {
             sanitize_user_id_for_dir,
         };
     }
-    pub use crate::application::commands::push::{
+    pub use crate::domain::notification::model::push::{
         ClearPushTokenRequest, HandleRemoteMessageRequest, NotificationTapResult,
         PushLifecycleStatus, PushTokenInput, RemoteMessageOutcome, ResolveNotificationTapRequest,
         SetPushPermissionRequest,

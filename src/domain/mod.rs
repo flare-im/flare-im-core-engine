@@ -12,7 +12,6 @@ pub mod link;
 pub mod media;
 pub mod message;
 pub mod notification;
-mod notification_alert;
 mod repository;
 pub mod session;
 pub mod sync;

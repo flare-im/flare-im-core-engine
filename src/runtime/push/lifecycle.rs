@@ -5,7 +5,7 @@
 //! a wasm32 build never configures, attaches or reconciles, and reports `disabled`. Those
 //! paths return before any journal, URL or HTTP work, which keeps that code out of the
 //! web bundle.
-pub use crate::application::commands::push::{
+pub use crate::domain::notification::model::push::{
     ClearPushTokenRequest, PushLifecycleStatus, PushTokenInput, SetPushPermissionRequest,
 };
 use crate::{

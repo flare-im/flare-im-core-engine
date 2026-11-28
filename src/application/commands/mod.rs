@@ -19,7 +19,6 @@ pub(crate) mod plugin_shared_state;
 pub(crate) mod plugin_state_refetch;
 pub(crate) mod plugin_viewer_schedule;
 pub(crate) mod profile;
-pub mod push;
 pub(crate) mod read_summaries;
 mod recall_message;
 mod send_message;

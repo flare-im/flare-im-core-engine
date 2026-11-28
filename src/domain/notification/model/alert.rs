@@ -4,7 +4,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::notification::{
+use crate::domain::notification::{
     MultiDeviceAlertPolicy, NotificationPreview, QuietHours, UpdateUserNotificationSettingsRequest,
     UserNotificationSettings,
 };
@@ -113,5 +113,5 @@ pub fn alert_update_of(
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/domain/notification_alert/tests.rs"]
+#[path = "../../../../tests/unit/domain/notification/model/alert/tests.rs"]
 mod tests;

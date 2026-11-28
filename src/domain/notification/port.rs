@@ -112,3 +112,18 @@ pub trait NotificationPreviewProvider: Send + Sync {
         language: &str,
     ) -> Option<NotificationPreviewText>;
 }
+
+use crate::domain::notification::{
+    UpdateUserNotificationSettingsRequest, UserNotificationSettings,
+};
+
+#[async_trait::async_trait]
+pub(crate) trait NotificationSettingsRemote: Send + Sync {
+    /// 读服务端当前的设置。
+    async fn fetch(&self) -> crate::error::Result<UserNotificationSettings>;
+    /// 部分更新，返回写入后的完整设置。
+    async fn update(
+        &self,
+        request: &UpdateUserNotificationSettingsRequest,
+    ) -> crate::error::Result<UserNotificationSettings>;
+}
