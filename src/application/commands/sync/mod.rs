@@ -1,3 +1,5 @@
+pub(crate) mod engine;
+pub(crate) mod tasks;
 use crate::application::InboundSource;
 mod coverage;
 mod decoding;
@@ -11,9 +13,10 @@ use decoding::decode_single_conversation_items;
 use event_applier::SyncEventApplier;
 use models::{AppliedConversationIncremental, AppliedSingleConversationPage, ReplayMode};
 
-use crate::application::commands::notification::{InboundDelivery, NotificationInboundPipeline};
+use crate::application::commands::notification::NotificationInboundPipeline;
 use crate::domain::IMMessage;
 use crate::domain::ReliableSendQueuePort;
+use crate::domain::notification::port::InboundDelivery;
 use crate::domain::sync::{ConversationsPage, SnapshotRow, SyncPage};
 use crate::domain::timeline::{contiguous_page_range, cursor_advance_range, snapshot_rows_range};
 use crate::domain::transaction::StorePorts;

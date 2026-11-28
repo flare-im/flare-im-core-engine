@@ -11,12 +11,13 @@ use flare_proto::common::{
 use tokio::sync::Mutex;
 
 use super::SyncProtocolAdapter;
-use crate::application::commands::SyncRunContext;
+use crate::application::ConversationLocalLifecycle;
 use crate::application::commands::notification::{
     NotificationHandlerRegistry, NotificationInboundPipeline,
 };
 use crate::application::commands::{EventDeduper, MessageDeduper};
-use crate::application::{ConversationLocalLifecycle, LocalConversationVisibility};
+use crate::domain::conversation::model::LocalConversationVisibility;
+use crate::domain::sync::model::SyncRunContext;
 use crate::domain::{Conversation, IMMessage};
 use crate::domain::{
     ConversationWriter, MessageWriter, SyncCursorReader, SyncCursorVo, SyncCursorWriter,

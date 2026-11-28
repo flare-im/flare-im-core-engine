@@ -9,19 +9,19 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use crate::application::commands::SyncTask;
-use crate::application::commands::notification::{
-    NotificationHandler, NotificationPreviewProvider,
+use crate::domain::conversation::{
+    model::{LocalConversationClearResult, LocalConversationVisibility},
+    port::ClearLocalHistory,
 };
-use crate::application::{
-    ConversationLocalLifecycle, LocalConversationClearResult, LocalConversationVisibility,
-};
+use crate::domain::notification::port::{NotificationHandler, NotificationPreviewProvider};
 use crate::domain::transaction::StorePorts;
 use crate::domain::{Conversation, IMMessage};
 use crate::domain::{ConversationIdentityService, UserProfile};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{ConversationEvent, EventBus, NameChange, SdkEvent};
+use crate::extension::sync::SyncTask;
 pub mod storage;
+pub(crate) mod sync;
 
 pub mod capability;
 pub mod committed;
@@ -439,6 +439,7 @@ impl ExtensionRuntime {
         let mut context = ExtensionContext::from_core_granted(
             scope.stores.clone(),
             scope.bus.clone(),
+            scope.clear_local_history,
             Some(grant),
         );
         context.records = records;
@@ -772,12 +773,14 @@ impl ExtensionContext {
     pub(crate) fn from_core_granted(
         stores: StorePorts,
         bus: EventBus,
+        clear_local_history: ClearLocalHistory,
         grant: Option<ProjectionGrant>,
     ) -> Self {
         Self::new(
             Arc::new(CoreExtensionStore {
                 stores,
                 bus: bus.clone(),
+                clear_local_history,
                 grant,
             }),
             bus,
@@ -819,6 +822,7 @@ pub struct ExtensionLifecycleContext {
 pub struct LifecycleScope {
     pub(crate) stores: StorePorts,
     pub(crate) bus: EventBus,
+    pub(crate) clear_local_history: ClearLocalHistory,
     pub(crate) current_user_id: Option<String>,
     /// The signed-in session partitions are opened for; None outside a session.
     pub(crate) records: Option<AccountRecords>,
@@ -894,6 +898,7 @@ pub trait ExtensionLifecycle: Send + Sync {
 
 struct CoreExtensionStore {
     stores: StorePorts,
+    clear_local_history: ClearLocalHistory,
     /// 身份缓存与成员昵称写入后，告诉打开中的视图重读受影响的行。
     bus: EventBus,
     grant: Option<ProjectionGrant>,
@@ -1000,15 +1005,8 @@ impl ExtensionStore for CoreExtensionStore {
         visibility: LocalConversationVisibility,
     ) -> Result<Option<LocalConversationClearResult>> {
         self.in_write(async {
-            ConversationLocalLifecycle::clear_history_boundary_with_ports(
-                self.stores.conversations.as_ref(),
-                Some(self.stores.cursors.as_ref()),
-                Some(self.stores.timeline_coverage.as_ref()),
-                current_user_id,
-                conversation_id,
-                visibility,
-            )
-            .await
+            (self.clear_local_history)(&self.stores, current_user_id, conversation_id, visibility)
+                .await
         })
         .await
     }

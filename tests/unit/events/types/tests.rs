@@ -1,5 +1,5 @@
 use super::{ReadinessStage, SyncNotify};
-use crate::application::commands::SyncRunContext;
+use crate::domain::sync::model::SyncRunContext;
 
 #[test]
 fn readiness_is_always_user_visible_even_for_silent_run() {

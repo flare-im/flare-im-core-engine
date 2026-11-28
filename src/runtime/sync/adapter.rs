@@ -16,13 +16,17 @@ use tokio::sync::Mutex as AsyncMutex;
 
 use super::{SyncRequestUseCase, SyncResponseHandler};
 use crate::application::commands::EventDeduper;
-use crate::application::commands::notification::{InboundDelivery, NotificationInboundPipeline};
-use crate::application::commands::{
-    ConversationSettingsSync, ConversationSummarySync, ConversationUserSettingsPatch,
+use crate::application::commands::notification::NotificationInboundPipeline;
+use crate::application::commands::sync::tasks::conversation_settings_sync::{
+    ConversationSettingsSync, ConversationUserSettingsPatch,
 };
-use crate::application::commands::{SessionSyncRunner, SyncRunContext, watermark_provably_clean};
+use crate::application::commands::sync::tasks::conversation_summary_sync::ConversationSummarySync;
 use crate::application::commands::{SyncApplyUseCase, local_message_sync_start_seq};
 use crate::domain::ReliableSendQueuePort;
+use crate::domain::notification::port::InboundDelivery;
+use crate::domain::sync::model::SyncRunContext;
+use crate::domain::sync::policy::watermark_provably_clean;
+use crate::domain::sync::port::SessionSyncRunner;
 use crate::domain::sync::{ConversationsPage, SnapshotRow, SyncPage};
 use crate::domain::util::now_millis;
 use crate::domain::{
@@ -858,7 +862,7 @@ impl SyncProtocolAdapter {
                 &user_id,
                 decode_after_seq,
                 &SyncPage::from(sc),
-                if run.reason == crate::application::commands::SyncReason::Startup {
+                if run.reason == crate::domain::sync::model::SyncReason::Startup {
                     InboundDelivery::HistoryReplay
                 } else {
                     InboundDelivery::CatchUp

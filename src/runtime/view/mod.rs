@@ -14,7 +14,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::{RwLock, mpsc::error::TryRecvError};
 
-use crate::application::commands::{AttentionRegistry, SessionSyncRunner};
+use crate::domain::sync::port::SessionSyncRunner;
 use crate::domain::util::delay;
 use crate::domain::{
     BootstrapHomeTimelineRequest, CloseViewRequest, CloseViewResponse, Conversation,
@@ -28,6 +28,7 @@ use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{ConversationEvent, EventBus, MessageEvent, NameChange, SdkEvent, SyncNotify};
 use crate::infrastructure::util::BackgroundTask;
 use crate::infrastructure::util::{spawn_background, spawn_background_task};
+use crate::runtime::sync::scheduler::AttentionRegistry;
 
 use crate::application::queries::timeline_window::{
     CompareRows, MAX_TIMELINE_WINDOW_MESSAGES, TimelineChange, TimelineWindow, append_newer,

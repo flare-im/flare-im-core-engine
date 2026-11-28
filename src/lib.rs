@@ -154,17 +154,8 @@ pub mod spi {
 
     pub use crate::api::HostTokenBroker;
     pub use crate::api::{connect_platform, merge_sdk_config};
-    pub use crate::application::commands::{
-        ApplyOutcome, ConvergencePriority, DomainCursor, DomainDelta, DomainId, DomainItem,
-        DomainPhase, LaneSpec, SyncContext, SyncDomain, SyncFailurePolicy, SyncMode, SyncResult,
-        SyncTask, SyncTaskResult,
-    };
-    pub use crate::application::{
-        InboundDelivery, InboundNotificationView, LocalConversationClearResult,
-        LocalConversationVisibility, NotificationDispatchReport, NotificationHandleResult,
-        NotificationHandler, NotificationPreviewProvider, NotificationPreviewText,
-        ParticipantDisplayProjectionApplier,
-    };
+    pub use crate::application::ParticipantDisplayProjectionApplier;
+    pub use crate::application::commands::sync::engine::domain::SyncDomain;
     pub use crate::domain::ConnectTokenRefresher;
     pub use crate::domain::UserProfile;
     pub use crate::domain::conversation::id::{
@@ -174,10 +165,22 @@ pub mod spi {
         validate_conversation_id,
     };
     pub use crate::domain::conversation::model::ConversationType;
+    pub use crate::domain::conversation::model::{
+        LocalConversationClearResult, LocalConversationVisibility,
+    };
     pub use crate::domain::display_name::{
         ConversationTitleInput, DisplayName, MAX_TITLE_MEMBER_NAMES, NameEntity, NameSource,
         ParticipantDisplaySnapshot, PersonNameCandidates, id_tail, resolve_conversation_title,
         resolve_person_name,
+    };
+    pub use crate::domain::notification::port::{
+        InboundDelivery, InboundNotificationView, NotificationDispatchReport,
+        NotificationHandleResult, NotificationHandler, NotificationPreviewProvider,
+        NotificationPreviewText,
+    };
+    pub use crate::domain::sync::model::{
+        ApplyOutcome, ConvergencePriority, DomainCursor, DomainDelta, DomainId, DomainItem,
+        DomainPhase, LaneSpec, SyncFailurePolicy, SyncMode, SyncTaskResult,
     };
     /// Cross-platform async delay (JS timers on wasm, tokio on native) for
     /// bounded backoff in extensions.
@@ -207,6 +210,7 @@ pub mod spi {
     };
     pub use crate::extension::middleware::{EventInterceptor, MessageInterceptor};
     pub use crate::extension::realtime::{ExtensionRealtimePacket, RealtimePacketHandler};
+    pub use crate::extension::sync::{SyncContext, SyncResult, SyncTask};
     pub use crate::extension::{
         ContentCodec, ConversationProjectionReport, ConversationProjectionSource, ExtensionContent,
         ExtensionContext, ExtensionDescriptor, ExtensionLifecycle, ExtensionLifecycleContext,
@@ -346,14 +350,7 @@ pub mod prelude {
         RuntimeHealthSnapshot, SdkAppConfig, SdkConfig, SdkConfigBuilder, SdkConfigOverlay,
         SdkResourceProfile, SdkRuntimeResources, ServerClockEstimate, ServiceRoute, TlsConfig,
     };
-    pub use crate::application::commands::{
-        SyncRunContext, SyncScope, SyncTrigger, SyncVisibility,
-    };
-    pub use crate::application::{
-        InboundNotificationView, NotificationDispatchReport, NotificationHandleResult,
-        NotificationHandler, NotificationHandlerRegistry, NotificationPreviewProvider,
-        NotificationPreviewText,
-    };
+    pub use crate::application::NotificationHandlerRegistry;
     pub use crate::domain::SdkState;
     pub use crate::domain::config::port::{
         HttpInterceptor, HttpRequestParts, HttpResponseParts, MultipartData, MultipartForm,
@@ -366,6 +363,11 @@ pub mod prelude {
         MediaSink, MediaSinkCapabilities, MediaSourceDescriptor, MediaSourceKind,
         MediaSourceReader, MediaTranscoder, TranscodedMedia,
     };
+    pub use crate::domain::notification::port::{
+        InboundNotificationView, NotificationDispatchReport, NotificationHandleResult,
+        NotificationHandler, NotificationPreviewProvider, NotificationPreviewText,
+    };
+    pub use crate::domain::sync::model::{SyncRunContext, SyncScope, SyncTrigger, SyncVisibility};
     pub use crate::domain::{
         Conversation, IMMessage, MediaDestinationDescriptor, MediaDestinationKind, MessageStatus,
         MessageType, RenderableMedia, RenderableMediaKind, SendAck, UploadedMedia,

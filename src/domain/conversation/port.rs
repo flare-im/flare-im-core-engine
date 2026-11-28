@@ -68,3 +68,16 @@ pub(crate) trait ReadReceiptTransport: Send + Sync {
     ) -> Result<SummaryPage>;
     async fn members(&self, request: &ReadReceiptMembersRequest) -> Result<ReadReceiptMembersPage>;
 }
+
+pub(crate) type ClearLocalHistory = for<'a> fn(
+    &'a crate::domain::transaction::StorePorts,
+    &'a str,
+    &'a str,
+    super::model::LocalConversationVisibility,
+) -> std::pin::Pin<
+    Box<
+        dyn std::future::Future<Output = Result<Option<super::model::LocalConversationClearResult>>>
+            + Send
+            + 'a,
+    >,
+>;

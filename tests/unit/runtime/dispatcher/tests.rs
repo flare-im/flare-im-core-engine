@@ -8,12 +8,12 @@ use super::{
     WATERLINE_ATTR_MAX_SEQ_CAMEL, attr_non_empty, attr_u64, prune_seq_repair_state,
     seq_repair_backoff_ms, seq_repair_gap_after,
 };
-use crate::application::commands::SessionSyncRunner;
 use crate::application::commands::notification::{
     NotificationHandlerRegistry, NotificationInboundPipeline,
 };
 use crate::application::commands::{EventDeduper, MessageDeduper, SyncApplyUseCase};
 use crate::domain::IMMessage;
+use crate::domain::sync::port::SessionSyncRunner;
 use crate::domain::{
     ConversationReader, ConversationWriter, MessageReader, MessageStore, MessageWriter,
     PendingSendReader, PendingSendVo, PendingSendWriter, SyncCursorReader, SyncCursorVo,

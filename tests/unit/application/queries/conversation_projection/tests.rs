@@ -861,9 +861,10 @@ async fn older_message_arriving_later_does_not_roll_back_last_message() {
 #[tokio::test]
 async fn failed_projection_is_replayed_after_message_storage_and_survives_a_new_applier() {
     use crate::application::commands::notification::{
-        InboundDelivery, NotificationHandlerRegistry, NotificationInboundPipeline,
+        NotificationHandlerRegistry, NotificationInboundPipeline,
     };
     use crate::application::commands::{EventDeduper, MessageDeduper, SyncApplyUseCase};
+    use crate::domain::notification::port::InboundDelivery;
     use crate::domain::sync::{SyncPage, SyncPageEntry, SyncPageItem};
     use crate::infrastructure::persistence::{
         SqliteConversationRepo, SqliteMessageRepo, in_memory_im_provider, sqlite_init_schema,

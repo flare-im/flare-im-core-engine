@@ -2,14 +2,13 @@
 
 use std::sync::Arc;
 
-use crate::application::commands::notification::{
-    NotificationHandler, NotificationPreviewProvider,
-};
-use crate::application::commands::{SyncDomain, SyncTask};
+use crate::application::commands::sync::engine::domain::SyncDomain;
+use crate::domain::notification::port::{NotificationHandler, NotificationPreviewProvider};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::extension::capability::SdkCapabilityPlugin;
 use crate::extension::middleware::{EventInterceptor, MessageInterceptor};
 use crate::extension::realtime::RealtimePacketHandler;
+use crate::extension::sync::SyncTask;
 use crate::extension::{
     ContentCodec, ConversationProjectionSource, ExtensionDescriptor, ExtensionLifecycle,
     ExtensionMigration, ExtensionRegistry, ProfileProvider, SdkExtension,

@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use crate::application::commands::{AttentionRegistry, SessionSyncRunner};
+use crate::domain::sync::port::SessionSyncRunner;
 use crate::domain::{
     CloseViewRequest, CloseViewResponse, LoadNewerTimelineViewRequest,
     LoadOlderTimelineViewRequest, OpenConversationListViewRequest, OpenTimelineViewRequest,
@@ -13,6 +13,7 @@ use crate::domain::{
 use crate::error::Result;
 use crate::events::EventBus;
 use crate::runtime::session::conversation::ConversationApi;
+use crate::runtime::sync::scheduler::AttentionRegistry;
 use crate::runtime::view::ViewEngine;
 
 #[derive(Clone)]

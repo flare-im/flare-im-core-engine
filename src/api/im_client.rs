@@ -5,9 +5,9 @@ use crate::runtime::session::{ConnectedApis, RuntimeHealthSnapshot};
 
 use std::sync::Arc;
 
-use crate::application::commands::notification::NotificationHandler;
-use crate::application::commands::{SyncDomain, SyncTask};
+use crate::application::commands::sync::engine::domain::SyncDomain;
 use crate::domain::config::SdkConfig;
+use crate::domain::notification::port::NotificationHandler;
 use crate::error::Result;
 use crate::extension::capability::SdkCapabilityPlugin;
 use crate::extension::encryption::{
@@ -16,6 +16,7 @@ use crate::extension::encryption::{
 use crate::extension::metrics::MetricsSink;
 use crate::extension::middleware::{EventInterceptor, MessageInterceptor};
 use crate::extension::storage::StoreProvider;
+use crate::extension::sync::SyncTask;
 use crate::extension::{ContentCodec, ConversationProjectionSource, ProfileProvider, SdkExtension};
 use crate::runtime::assembler::{
     AssemblyOptions, Codec, HttpClient, HttpRequestContext, RuntimeComponents, assemble,

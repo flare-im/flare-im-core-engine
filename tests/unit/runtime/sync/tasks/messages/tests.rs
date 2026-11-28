@@ -2,7 +2,7 @@ use super::{
     DEFAULT_SYNC_CONCURRENCY, MAX_MULTI_CONVERSATION_BATCH_SIZE, MessagesSyncTask,
     adaptive_sync_budget, multi_conversation_batch_size, next_batch_plan,
 };
-use crate::application::commands::AttentionState;
+use crate::domain::sync::model::AttentionState;
 
 #[test]
 fn max_sync_concurrency_is_never_zero() {

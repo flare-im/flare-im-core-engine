@@ -20,15 +20,11 @@ use tokio::sync::RwLock;
 
 use super::TimelineReads;
 use super::{ViewEngine, ViewRefreshPlan, view_refresh_plan};
-use crate::application::commands::AttentionRegistry;
 use crate::application::commands::SyncApplyUseCase;
 use crate::application::commands::notification::{
     NotificationHandlerRegistry, NotificationInboundPipeline,
 };
 use crate::application::commands::{EventDeduper, MessageDeduper};
-use crate::application::commands::{
-    SessionSyncRunner, SyncReason, SyncRunContext, SyncScope, SyncTrigger, SyncVisibility,
-};
 use crate::application::queries::TimelineReader;
 pub(super) use crate::application::queries::timeline_view_state::{
     TimelineApply, TimelineViewState,
@@ -36,6 +32,10 @@ pub(super) use crate::application::queries::timeline_view_state::{
 use crate::application::queries::{ConversationViewAssembler, MessageViewAssembler};
 use crate::domain::conversation::model::ConversationType;
 use crate::domain::message::model::ReactionEntry;
+use crate::domain::sync::model::{
+    SyncReason, SyncRunContext, SyncScope, SyncTrigger, SyncVisibility,
+};
+use crate::domain::sync::port::SessionSyncRunner;
 use crate::domain::{
     Conversation, ConversationParticipant, IMMessage, LoadNewerTimelineViewRequest,
     LoadOlderTimelineViewRequest, MessageSearchQuery, OpenTimelineViewRequest, TimelineAnchor,
@@ -50,6 +50,7 @@ use crate::events::{
 use crate::infrastructure::persistence::{StoreProvider, in_memory_im_provider};
 use crate::runtime::session::CurrentUserIdStore;
 use crate::runtime::session_guard::SessionGuard;
+use crate::runtime::sync::scheduler::AttentionRegistry;
 
 pub(super) const CONVERSATION: &str = "c1";
 

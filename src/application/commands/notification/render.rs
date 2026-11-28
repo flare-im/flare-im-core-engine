@@ -19,7 +19,7 @@ use crate::domain::content::preview_storage::keys;
 use crate::domain::notification::NotificationPreview;
 use crate::extension::encryption::E2EE_PLACEHOLDER_REASON;
 
-use super::NotificationPreviewText;
+use crate::domain::notification::port::NotificationPreviewText;
 
 /// 标题最多多少个字符（含省略号）。
 const TITLE_MAX_CHARS: usize = 64;

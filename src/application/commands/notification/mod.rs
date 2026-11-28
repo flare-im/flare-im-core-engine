@@ -8,7 +8,6 @@ mod inbound;
 mod local_time;
 mod registry;
 mod render;
-mod types;
 
 #[cfg(test)]
 pub(crate) use alert_ledger::conversation_collapse_id;
@@ -20,7 +19,3 @@ pub(crate) use center::{
 };
 pub use inbound::{NotificationInboundPipeline, partition_notification_durability};
 pub use registry::NotificationHandlerRegistry;
-pub use types::{
-    InboundDelivery, InboundNotificationView, NotificationDispatchReport, NotificationHandleResult,
-    NotificationHandler, NotificationPreviewProvider, NotificationPreviewText,
-};

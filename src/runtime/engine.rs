@@ -7,14 +7,15 @@ use flare_im_transport::HeartbeatAppState;
 use flare_im_transport::client::link::{ConnectFailure, ConnectReport};
 use tokio::sync::watch;
 
-use crate::application::commands::ConversationSummarySync;
 use crate::application::commands::notification::{
     AlertLedger, NotificationHost, NotificationInboundPipeline, NotifyCenter, NotifyCenterParts,
 };
+use crate::application::commands::sync::tasks::conversation_summary_sync::ConversationSummarySync;
 use crate::application::commands::{EventDeduper, MessageDeduper};
-use crate::application::commands::{SessionSyncRunner, StartupClass, SyncManager, SyncRunContext};
 use crate::domain::SdkState;
 use crate::domain::link::model::{DeviceLinkState, OpenRequest};
+use crate::domain::sync::model::{StartupClass, SyncRunContext};
+use crate::domain::sync::port::SessionSyncRunner;
 use crate::domain::util::timeout;
 use crate::domain::util::{delay, now_millis};
 use crate::events::{
@@ -37,6 +38,7 @@ use crate::runtime::link::{
     LinkSignals, LinkTokenSource, LinkUp, ReachProfile, boxed, device_state_report,
 };
 use crate::runtime::session::CurrentUserIdStore;
+use crate::runtime::sync::manager::SyncManager;
 use crate::runtime::sync::{SyncRequestUseCase, SyncResponseHandler};
 use crate::runtime::{ReliableSendQueue, ReliableSendQueueConfig};
 

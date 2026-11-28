@@ -10,9 +10,7 @@ use crate::events::{EventBus, MessageEvent, NotificationEvent, SdkEvent};
 
 use super::center::NotifyCenter;
 use super::registry::NotificationHandlerRegistry;
-use super::types::{
-    InboundDelivery, InboundNotificationView, should_publish_notification_as_message,
-};
+use crate::domain::notification::port::{InboundDelivery, InboundNotificationView};
 
 /// `NotificationContent.persistent=false`：触达但不落本地库、不参与会话摘要投影。
 pub fn partition_notification_durability(
@@ -108,7 +106,7 @@ impl NotificationInboundPipeline {
                 // Publishing a NotificationEvent too would produce a second visual reminder.
                 return Some(Prepared::Timeline(message));
             }
-            let should_publish_as_message = should_publish_notification_as_message(&view);
+            let should_publish_as_message = view.persistent || view.show_in_list;
             if delivery == InboundDelivery::Live {
                 self.bus
                     .publish(SdkEvent::Notification(NotificationEvent::Received {

@@ -169,7 +169,7 @@ async fn realtime_and_sync_message_replay_share_message_deduper() {
                 hints: None,
                 stale: None,
             }),
-            crate::application::commands::notification::InboundDelivery::CatchUp,
+            crate::domain::notification::port::InboundDelivery::CatchUp,
         )
         .await
         .unwrap();
@@ -294,7 +294,7 @@ async fn sync_page_cursor_stops_before_failed_event_seq() {
                 hints: None,
                 stale: None,
             }),
-            crate::application::commands::notification::InboundDelivery::CatchUp,
+            crate::domain::notification::port::InboundDelivery::CatchUp,
         )
         .await
         .unwrap();

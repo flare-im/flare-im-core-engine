@@ -3,7 +3,11 @@
 //! 该能力只处理 IM core 通用语义：本地历史清理水位、单会话同步游标、会话可见性。
 //! 好友删除、重新加好友、业务重置等上层动作只负责选择目标会话 ID。
 
+use crate::domain::conversation::model::{
+    LocalConversationClearResult, LocalConversationVisibility,
+};
 use crate::domain::timeline::cleared_history_range;
+use crate::domain::transaction::StorePorts;
 use crate::domain::util::now_millis;
 use crate::domain::{
     ConversationStore, SyncCursorStore, SyncCursorVo, TimelineCoverageStore,
@@ -12,22 +16,31 @@ use crate::domain::{
 use crate::error::Result;
 use crate::extension::storage::StoreProvider;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LocalConversationVisibility {
-    Keep,
-    Visible,
-    Archived,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LocalConversationClearResult {
-    pub conversation_id: String,
-    pub cleared_through_seq: u64,
-}
-
 pub struct ConversationLocalLifecycle;
 
 impl ConversationLocalLifecycle {
+    pub(crate) fn clear_for_extension<'a>(
+        stores: &'a StorePorts,
+        user_id: &'a str,
+        conversation_id: &'a str,
+        visibility: LocalConversationVisibility,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = Result<Option<LocalConversationClearResult>>>
+                + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(Self::clear_history_boundary_with_ports(
+            stores.conversations.as_ref(),
+            Some(stores.cursors.as_ref()),
+            Some(stores.timeline_coverage.as_ref()),
+            user_id,
+            conversation_id,
+            visibility,
+        ))
+    }
+
     pub async fn clear_history_boundary(
         stores: &StoreProvider,
         current_user_id: &str,

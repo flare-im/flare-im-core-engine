@@ -2,8 +2,9 @@ use std::future::Future;
 use std::pin::Pin;
 
 use super::*;
-use crate::application::commands::{SyncContext, SyncResult, SyncTaskResult};
+use crate::domain::sync::model::SyncTaskResult;
 use crate::error::{CoreSdkError, ErrorCode};
+use crate::extension::sync::{SyncContext, SyncResult};
 use crate::extension::{ExtensionLifecycle, ExtensionLifecycleContext};
 use crate::infrastructure::persistence::in_memory_empty_im_provider;
 
@@ -114,7 +115,7 @@ impl crate::extension::realtime::RealtimePacketHandler for Noop {
     async fn on_packet(&self, _packet: &crate::extension::realtime::ExtensionRealtimePacket) {}
 }
 
-impl crate::application::commands::notification::NotificationPreviewProvider for Noop {
+impl crate::domain::notification::port::NotificationPreviewProvider for Noop {
     fn namespace(&self) -> &str {
         "other"
     }
@@ -123,7 +124,7 @@ impl crate::application::commands::notification::NotificationPreviewProvider for
         &self,
         _notification: &crate::domain::content::message_elem::NotificationElem,
         _language: &str,
-    ) -> Option<crate::application::commands::notification::NotificationPreviewText> {
+    ) -> Option<crate::domain::notification::port::NotificationPreviewText> {
         None
     }
 }

@@ -88,3 +88,10 @@ impl SyncPolicy {
 #[cfg(test)]
 #[path = "../../../tests/unit/domain/sync/policy/tests.rs"]
 mod tests;
+
+/// changed-only 跳过判据（I4）：服务端水位（本轮刚与服务端对齐的摘要 max_seq）未超过
+/// 已检查/已同步位点 ⇒ 位点之后可证明无新内容，跳过该会话的拉取。
+/// 水位未知(0)保守照拉——绝不欠拉。消息任务与关键事件回放共用同一规则。
+pub fn watermark_provably_clean(watermark: u64, checked_through: u64) -> bool {
+    watermark > 0 && watermark <= checked_through
+}

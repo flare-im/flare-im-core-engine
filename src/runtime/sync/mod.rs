@@ -3,8 +3,13 @@
 //! 落库与收敛规则在 `application::commands::sync`，这里只负责协议。
 
 mod adapter;
+pub(crate) mod driver;
+pub(crate) mod manager;
+mod orchestrator;
 mod request;
 mod response_handler;
+pub(crate) mod scheduler;
+pub(crate) mod startup_timing;
 pub mod tasks;
 
 pub use adapter::SyncProtocolAdapter;

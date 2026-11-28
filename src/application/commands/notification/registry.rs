@@ -6,11 +6,11 @@ use async_trait::async_trait;
 use tokio::sync::RwLock;
 use tracing::warn;
 
-use super::types::{
+use crate::domain::content::message_elem::NotificationElem;
+use crate::domain::notification::port::{
     InboundNotificationView, NotificationDispatchReport, NotificationHandleResult,
     NotificationHandler, NotificationPreviewProvider, NotificationPreviewText,
 };
-use crate::domain::content::message_elem::NotificationElem;
 
 pub struct NotificationHandlerRegistry {
     handlers: RwLock<Vec<Arc<dyn NotificationHandler>>>,

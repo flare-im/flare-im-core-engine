@@ -11,9 +11,9 @@ use flare_proto::common::{
 };
 
 use crate::api::IMClient;
-use crate::application::commands::notification::NotificationHandler;
 use crate::domain::IMMessage;
 use crate::domain::SyncState;
+use crate::domain::notification::port::NotificationHandler;
 use crate::error::Result;
 use crate::events::{
     ConnectionStatus, CustomEventSelector, EventFilter, FilteredEventReceiver, PluginRealtime,
@@ -94,7 +94,7 @@ impl IMClient {
     /// 所以订阅本回调渲染聊天气泡会**一条都收不到**。
     ///
     /// 本回调实际只在「被提升为消息的通知」那条路径上触发
-    /// （`should_publish_notification_as_message`）。
+    /// （`persistent` 或 `show_in_list`）。
     ///
     /// 这里写清楚是因为它坑过人：文档原先写着「单聊/群聊共用」，
     /// 全仓消费方于是都订了它、都收不到消息，而各自的接收断言又都靠同步兜底，

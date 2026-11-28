@@ -56,6 +56,8 @@ async fn extension_runtime_dispatches_lifecycle_hooks() {
         partitions: Vec::new(),
     }]);
     let context = LifecycleScope {
+        clear_local_history:
+            crate::application::commands::ConversationLocalLifecycle::clear_for_extension,
         stores: in_memory_empty_im_provider().store_ports(),
         bus: EventBus::new(),
         current_user_id: Some("u1".to_string()),
@@ -87,6 +89,8 @@ async fn granted_context_publishes_events_under_its_namespace() {
     let bus = EventBus::new();
     let mut events = bus.subscribe();
     let scope = LifecycleScope {
+        clear_local_history:
+            crate::application::commands::ConversationLocalLifecycle::clear_for_extension,
         stores: in_memory_empty_im_provider().store_ports(),
         bus: bus.clone(),
         current_user_id: Some("u1".to_string()),
@@ -119,6 +123,11 @@ impl ExtensionContext {
         stores: crate::extension::storage::StoreProvider,
         bus: EventBus,
     ) -> Self {
-        Self::from_core_granted(stores.store_ports(), bus, None)
+        Self::from_core_granted(
+            stores.store_ports(),
+            bus,
+            crate::application::commands::ConversationLocalLifecycle::clear_for_extension,
+            None,
+        )
     }
 }

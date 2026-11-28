@@ -4,10 +4,10 @@ use super::{
     ForegroundPullGuard, MessageRef, TimelineViewRegistration, TimelineWindow, ViewRefreshTarget,
     ViewRegistrations, view_refresh_plan,
 };
-use crate::application::commands::{
+use crate::domain::IMMessage;
+use crate::domain::sync::model::{
     SyncReason, SyncRunContext, SyncScope, SyncTrigger, SyncVisibility,
 };
-use crate::domain::IMMessage;
 use crate::events::{MessageEvent, SdkEvent, SyncNotify, SyncPhase};
 
 #[test]

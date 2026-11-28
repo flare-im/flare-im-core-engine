@@ -677,3 +677,16 @@ impl Conversation {
 #[cfg(test)]
 #[path = "../../../tests/unit/domain/conversation/model/tests.rs"]
 mod tests;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LocalConversationVisibility {
+    Keep,
+    Visible,
+    Archived,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocalConversationClearResult {
+    pub conversation_id: String,
+    pub cleared_through_seq: u64,
+}

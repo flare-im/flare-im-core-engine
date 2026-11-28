@@ -3,8 +3,8 @@ use std::time::Duration;
 use futures::StreamExt;
 
 use crate::CoreSdkError;
-use crate::application::commands::SyncRunContext;
 use crate::domain::link::port::Clock;
+use crate::domain::sync::model::SyncRunContext;
 use crate::domain::util::delay;
 use crate::error::{ErrorCode, Result};
 use crate::events::{ConnectionEvent, ConnectionEventType, EventBus, SdkEvent, SdkEventType};

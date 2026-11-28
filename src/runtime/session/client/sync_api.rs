@@ -2,7 +2,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::CoreSdkError;
-use crate::application::commands::{ConversationSummarySync, SyncRunContext};
+use crate::application::commands::sync::tasks::conversation_summary_sync::ConversationSummarySync;
+use crate::domain::sync::model::SyncRunContext;
 use crate::domain::{
     BootstrapHomeTimelineRequest, ConversationHistoryBackfillResponse, ConversationVersion,
     StartupHomeSyncRequest, StartupHomeSyncResponse, SyncConversationSummariesRequest,

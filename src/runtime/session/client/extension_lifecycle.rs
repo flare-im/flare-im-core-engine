@@ -33,6 +33,8 @@ impl IMClient {
     fn lifecycle_scope(&self, g: &super::IMClientInner) -> Option<LifecycleScope> {
         let engine = g.engine.as_ref()?;
         Some(LifecycleScope {
+            clear_local_history:
+                crate::application::commands::ConversationLocalLifecycle::clear_for_extension,
             stores: engine.stores().store_ports(),
             bus: engine.bus().clone(),
             current_user_id: g.current_user_id.clone(),

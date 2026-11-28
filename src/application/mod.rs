@@ -7,15 +7,8 @@
 pub mod commands;
 pub mod queries;
 
-pub use commands::notification::{
-    InboundDelivery, InboundNotificationView, NotificationDispatchReport, NotificationHandleResult,
-    NotificationHandler, NotificationHandlerRegistry, NotificationPreviewProvider,
-    NotificationPreviewText,
-};
-pub use commands::{
-    ConversationLocalLifecycle, LocalConversationClearResult, LocalConversationVisibility,
-    RecallMessageCommand, SendMessageCommand,
-};
+pub use commands::notification::NotificationHandlerRegistry;
+pub use commands::{ConversationLocalLifecycle, RecallMessageCommand, SendMessageCommand};
 pub use queries::{
     ConversationDisplayProjectionApplier, ConversationDisplaySnapshot, GetConversationQuery,
     GetConversationsQuery, GetMessagesQuery, ParticipantDisplayProjectionApplier,

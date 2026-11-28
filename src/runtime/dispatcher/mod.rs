@@ -15,7 +15,6 @@ use tracing::warn;
 use self::applied_events::AppliedEventSeqs;
 use self::delivery::{DeliveryConfirmation, arrived_message};
 use self::typing_presence::TypingPresence;
-use crate::application::commands::SessionSyncRunner;
 use crate::application::commands::inbound::{ApplyInbound, InboundBatch};
 use crate::application::commands::notification::{
     AlertLedger, NotificationInboundPipeline, USER_SETTINGS_CHANGED_TYPE,
@@ -23,6 +22,7 @@ use crate::application::commands::notification::{
 use crate::application::commands::{EventClaim, EventDeduper, EventReservation, MessageDeduper};
 use crate::domain::IMMessage;
 use crate::domain::ReliableSendQueuePort;
+use crate::domain::sync::port::SessionSyncRunner;
 use crate::domain::transaction::StorePorts;
 use crate::domain::util::time::{delay, now_millis};
 use crate::domain::{DEFAULT_SYNC_LIMIT, SyncCursorVo, local_cleared_through_seq};

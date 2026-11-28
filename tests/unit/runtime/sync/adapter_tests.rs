@@ -299,7 +299,7 @@ fn snapshot_cursor_watermark_extracts_ms_from_paging_and_plain_forms() {
 
 #[test]
 fn critical_events_skip_requires_known_watermark_at_or_below_checkpoint() {
-    use crate::application::commands::watermark_provably_clean;
+    use crate::domain::sync::policy::watermark_provably_clean;
     // 摘要水位 ≤ 已检查位点 → 可证明无新事件，跳过。
     assert!(watermark_provably_clean(10, 10));
     assert!(watermark_provably_clean(10, 12));

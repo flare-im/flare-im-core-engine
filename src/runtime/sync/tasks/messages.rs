@@ -7,11 +7,13 @@ use std::sync::Arc;
 use tracing::debug;
 
 use super::super::SyncProtocolAdapter;
-use crate::application::commands::{
-    AttentionRegistry, AttentionState, ConvergenceDriver, ConvergencePriority,
-    ConvergenceScheduler, ConvergenceTarget, SyncContext, SyncFailurePolicy, SyncMode, SyncResult,
-    SyncTask, SyncTaskResult,
+use crate::domain::sync::model::{
+    AttentionState, ConvergencePriority, ConvergenceTarget, SyncFailurePolicy, SyncMode,
+    SyncTaskResult,
 };
+use crate::extension::sync::{SyncContext, SyncResult, SyncTask};
+use crate::runtime::sync::driver::ConvergenceDriver;
+use crate::runtime::sync::scheduler::{AttentionRegistry, ConvergenceScheduler};
 
 pub struct MessagesSyncTask {
     pub(crate) handler: Arc<SyncProtocolAdapter>,
@@ -165,7 +167,7 @@ impl SyncTask for MessagesSyncTask {
                     .get(&conversation.conversation_id)
                     .map(|cursor| cursor.last_seq)
                     .unwrap_or(0);
-                if crate::application::commands::watermark_provably_clean(
+                if crate::domain::sync::policy::watermark_provably_clean(
                     conversation.max_seq,
                     cursor_seq,
                 ) {

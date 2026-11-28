@@ -5,11 +5,10 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 
 use crate::application::commands::ConversationCommandUseCase;
-use crate::application::commands::ConversationSummarySync;
-use crate::application::commands::SessionSyncRunner;
 use crate::application::commands::notification::{
     NotificationHandlerRegistry, NotificationInboundPipeline,
 };
+use crate::application::commands::sync::tasks::conversation_summary_sync::ConversationSummarySync;
 use crate::application::commands::{EventDeduper, MessageDeduper, PluginStateRefetch};
 use crate::application::commands::{MessageMutationUseCase, MessageSendUseCase, SendDurability};
 use crate::application::queries::ConversationViewAssembler;
@@ -17,6 +16,7 @@ use crate::application::queries::MessageViewAssembler;
 use crate::domain::ReliableSendQueuePort;
 use crate::domain::config::SdkConfig;
 use crate::domain::media::port::MediaServicePort;
+use crate::domain::sync::port::SessionSyncRunner;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::EventBus;
 use crate::extension::ExtensionRuntime;

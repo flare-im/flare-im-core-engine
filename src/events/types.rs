@@ -9,9 +9,9 @@ use flare_proto::common::{
     ReadReceiptEvent, SendAck, TypingAggregatePacket, TypingStatePacket, UnmarkEvent, UnpinEvent,
 };
 
-use crate::application::commands::SyncRunContext;
 use crate::domain::SyncState;
 use crate::domain::notification::NotificationPresentation;
+use crate::domain::sync::model::SyncRunContext;
 use crate::domain::{IMMessage, ViewUpdate};
 
 // ========== 域事件枚举（Domain events） ==========

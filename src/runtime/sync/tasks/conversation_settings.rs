@@ -6,10 +6,9 @@ use std::sync::Arc;
 use tracing::debug;
 
 use super::super::SyncProtocolAdapter;
-use crate::application::commands::{
-    SyncContext, SyncFailurePolicy, SyncMode, SyncResult, SyncTask, SyncTaskResult,
-};
+use crate::domain::sync::model::{SyncFailurePolicy, SyncMode, SyncTaskResult};
 use crate::domain::{is_settings_dirty, user_settings_version};
+use crate::extension::sync::{SyncContext, SyncResult, SyncTask};
 
 pub struct ConversationSettingsSyncTask(pub(crate) Arc<SyncProtocolAdapter>);
 

@@ -1,6 +1,6 @@
-use super::super::types::{NotificationHandleResult, NotificationHandler};
 use super::*;
 use crate::domain::content::message_elem::{Elem, NotificationElem};
+use crate::domain::notification::port::{NotificationHandleResult, NotificationHandler};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::sync::mpsc;
 use tokio::time::{Duration, timeout};

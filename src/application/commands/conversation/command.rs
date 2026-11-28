@@ -1,10 +1,13 @@
 use std::sync::Arc;
 
-use crate::application::commands::SessionSyncRunner;
-use crate::application::commands::{ConversationSettingsSync, ConversationUserSettingsPatch};
-use crate::application::{ConversationLocalLifecycle, LocalConversationVisibility};
+use crate::application::ConversationLocalLifecycle;
+use crate::application::commands::sync::tasks::conversation_settings_sync::{
+    ConversationSettingsSync, ConversationUserSettingsPatch,
+};
 use crate::domain::conversation::model::ConversationType;
+use crate::domain::conversation::model::LocalConversationVisibility;
 use crate::domain::session::port::CurrentUser;
+use crate::domain::sync::port::SessionSyncRunner;
 use crate::domain::{
     Conversation, ConversationParticipant, mark_settings_dirty, notify_all, user_settings_version,
 };
