@@ -30,7 +30,7 @@ use crate::domain::content::model::message_elem::{
 };
 use crate::domain::content::policy::decoder::decode_content_bytes;
 use crate::domain::content::policy::preview_storage::is_redundant_content_text_extra;
-use crate::domain::display_name::DisplayName;
+use crate::domain::people::policy::display_name::DisplayName;
 use prost::Message as ProstMessage;
 
 /// 从下行 `Message.attributes` 推断是否已编辑（与 storage writer 写入的 `messageFsmState`、`currentEditVersion` 对齐）。

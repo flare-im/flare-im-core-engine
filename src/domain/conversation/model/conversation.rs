@@ -7,7 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::domain::content::model::message_elem::MessagePreviewElem;
-use crate::domain::display_name::DisplayName;
+use crate::domain::people::policy::display_name::DisplayName;
 
 // ---------- 会话类型（严格对齐 `flare.common.v1.ConversationType`，并与 flare_core CID 前缀一致）----------
 

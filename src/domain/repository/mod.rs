@@ -10,7 +10,6 @@ pub use plugin_bundle_storage_repository::{
     PluginBundleStorage, PluginBundleStorageScope, bundle_storage_cost, bundle_storage_fits,
     valid_bundle_storage_key,
 };
-mod user_repository;
 
 pub use crate::domain::conversation::port::participants::ConversationParticipantStore;
 pub use crate::domain::conversation::port::store::{
@@ -32,8 +31,8 @@ pub use crate::domain::message::port::store::{
     retention_hides_content, validate_plugin_shared_state, write_message_mark,
     write_plugin_message_state, write_plugin_shared_state,
 };
+pub use crate::domain::people::port::{UserReader, UserWriter};
 pub use crate::domain::sync::port::cursor::{SyncCursorReader, SyncCursorStore, SyncCursorWriter};
 pub use crate::domain::timeline::port::TimelineCoverageStore;
-pub use user_repository::{UserReader, UserWriter};
 
 pub(crate) use crate::domain::message::port::store::mark_outgoing_message_read;

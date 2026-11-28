@@ -1,7 +1,7 @@
 //! Read-time name projection: what conversations and messages are called when they
 //! are read. Names are never written back to the stores; they are projected from the
 //! identity cache, the member nicknames business SDKs wrote, and the snapshots the
-//! rows carry, with the rules in [`crate::domain::display_name`].
+//! rows carry, with the rules in [`crate::domain::people::policy::display_name`].
 
 use std::collections::{BTreeSet, HashMap};
 

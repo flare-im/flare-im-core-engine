@@ -7,21 +7,17 @@
 pub mod config;
 pub mod content;
 pub mod conversation;
-pub mod display_name;
 pub mod fsm;
 pub mod link;
 pub mod media;
 pub mod message;
 pub mod notification;
 mod notification_alert;
-pub mod references;
 mod repository;
 pub mod session;
 pub mod sync;
 pub mod timeline;
 pub mod transaction;
-pub mod types;
-mod user_profile;
 pub mod util;
 
 pub use crate::domain::media::model::cache::{
@@ -44,14 +40,15 @@ pub use crate::domain::media::model::upload_manifest::{
     UploadSourceKind,
 };
 pub use crate::domain::message::model::outbox::PendingSendVo;
-pub use crate::domain::sync::model::cursor::SyncCursorVo;
-pub use conversation::*;
-pub use display_name::{
+pub use crate::domain::people::model::profile::UserProfile;
+pub use crate::domain::people::policy::display_name::{
     ConversationTitleInput, DisplayName, MAX_TITLE_MEMBER_NAMES, NameEntity, NameSource,
     ParticipantDisplaySnapshot, PersonNameCandidates, business_name, conversation_shows_person,
     group_is_titled_by_members, id_tail, member_nicknames_apply, real_name,
     resolve_conversation_title, resolve_person_name, stored_name_is_an_id,
 };
+pub use crate::domain::sync::model::cursor::SyncCursorVo;
+pub use conversation::*;
 pub use message::*;
 pub use repository::plugin_bundle_storage_repository::{
     bundle_storage_error, bundle_storage_quota_exceeded, is_bundle_storage_quota_error,
@@ -61,7 +58,6 @@ pub use repository::plugin_consent_repository::{consent_error, valid_consent_key
 pub use repository::*;
 pub use sync::*;
 pub use timeline::{SeqRange, TimelineCoverage};
-pub use user_profile::UserProfile;
 
 // 协议模型（与 flare_proto 对齐），对外经 `lib.rs` 的 `model` 门面。
 pub use crate::domain::conversation::model::user_settings::{
@@ -97,11 +93,12 @@ pub use media::{
     MediaAccessUrl, MediaDestinationDescriptor, MediaDestinationKind, MediaResolvedAccess,
     RenderableMedia, RenderableMediaKind, UploadOptions, UploadPurpose, UploadedMedia,
 };
+pub use message::model::references::{ConfirmationRequest, MessageKey, SendConfirmation};
 pub use message::model::{
     ConversationType, DeleteScope, DeleteType, IMMessage, MarkType, Message, MessageSource,
     MessageStatus, MessageType, ReactionAction, SendAck,
 };
-pub use references::{ConfirmationRequest, MemberRef, MessageKey, SendConfirmation, UserRef};
+pub use people::model::refs::{MemberRef, UserRef};
 pub use session::{model::SdkState, port::ConnectTokenRefresher};
 pub use sync::model::{
     ConversationHistoryBackfillResponse, ConversationVersion, StartupHomeSyncRequest,

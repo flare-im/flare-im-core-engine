@@ -25,3 +25,31 @@ pub use flare_im_transport::conversation::{
     generate_system_conversation_id, generate_temp_conversation_id, is_group_chat_conversation,
     is_single_chat_conversation, validate_conversation_id,
 };
+
+/// 会话 ID（与 flare-im-transport CID 规则一致）
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ConversationId(pub String);
+
+impl ConversationId {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for ConversationId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+impl From<String> for ConversationId {
+    fn from(s: String) -> Self {
+        ConversationId(s)
+    }
+}
+
+impl From<&str> for ConversationId {
+    fn from(s: &str) -> Self {
+        ConversationId(s.to_string())
+    }
+}

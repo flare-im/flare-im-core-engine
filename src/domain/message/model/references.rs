@@ -36,20 +36,7 @@ pub struct ConfirmationRequest {
     pub timeout_ms: u64,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct UserRef {
-    pub user_id: String,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct MemberRef {
-    pub conversation_id: String,
-    pub user: UserRef,
-}
-
-impl super::IMMessage {
+impl crate::domain::IMMessage {
     pub fn message_key(&self) -> Option<MessageKey> {
         (!self.conversation_id.is_empty()
             && !self.sender_id.is_empty()
@@ -59,16 +46,5 @@ impl super::IMMessage {
             sender_id: self.sender_id.clone(),
             client_msg_id: self.client_msg_id.clone(),
         })
-    }
-}
-
-impl super::ConversationParticipant {
-    pub fn member_ref(&self, conversation_id: &str) -> MemberRef {
-        MemberRef {
-            conversation_id: conversation_id.into(),
-            user: UserRef {
-                user_id: self.user_id.clone(),
-            },
-        }
     }
 }

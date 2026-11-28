@@ -115,7 +115,11 @@ pub mod model {
     pub use crate::domain::conversation::model::user_settings as conversation_user_settings;
     pub use crate::domain::message::model::{receipt, search};
     pub use crate::domain::sync::model::event;
-    pub use crate::domain::{media, notification, references};
+    pub use crate::domain::{media, notification};
+    pub mod references {
+        pub use crate::domain::message::model::references::*;
+        pub use crate::domain::people::model::refs::{MemberRef, UserRef};
+    }
 
     pub mod conversation {
         pub use crate::domain::conversation::model::*;
@@ -198,15 +202,15 @@ pub mod spi {
     pub use crate::domain::conversation::model::{
         LocalConversationClearResult, LocalConversationVisibility,
     };
-    pub use crate::domain::display_name::{
-        ConversationTitleInput, DisplayName, MAX_TITLE_MEMBER_NAMES, NameEntity, NameSource,
-        ParticipantDisplaySnapshot, PersonNameCandidates, id_tail, resolve_conversation_title,
-        resolve_person_name,
-    };
     pub use crate::domain::notification::port::{
         InboundDelivery, InboundNotificationView, NotificationDispatchReport,
         NotificationHandleResult, NotificationHandler, NotificationPreviewProvider,
         NotificationPreviewText,
+    };
+    pub use crate::domain::people::policy::display_name::{
+        ConversationTitleInput, DisplayName, MAX_TITLE_MEMBER_NAMES, NameEntity, NameSource,
+        ParticipantDisplaySnapshot, PersonNameCandidates, id_tail, resolve_conversation_title,
+        resolve_person_name,
     };
     pub use crate::domain::sync::model::{
         ApplyOutcome, ConvergencePriority, DomainCursor, DomainDelta, DomainId, DomainItem,
