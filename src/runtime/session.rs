@@ -3,7 +3,9 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
-use tokio::sync::Notify;
+use tokio::sync::{Notify, RwLock};
+
+use crate::domain::session::port::{CurrentUser, SessionScope};
 
 use super::SdkEngine;
 use crate::application::commands::LocalIdentityRepairService;
@@ -123,6 +125,26 @@ impl SessionEndWatch {
             }
             notified.await;
         }
+    }
+}
+
+pub(crate) type CurrentUserIdStore = Arc<RwLock<String>>;
+
+#[async_trait::async_trait]
+impl CurrentUser for RwLock<String> {
+    async fn current_user_id(&self) -> String {
+        self.read().await.clone()
+    }
+}
+
+#[async_trait::async_trait]
+impl SessionScope for SessionEndWatch {
+    fn is_ended(&self) -> bool {
+        SessionEndWatch::is_ended(self)
+    }
+
+    async fn ended(&self) {
+        SessionEndWatch::ended(self).await;
     }
 }
 

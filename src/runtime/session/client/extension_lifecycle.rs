@@ -38,7 +38,7 @@ impl IMClient {
             current_user_id: g.current_user_id.clone(),
             records: Some(AccountRecords {
                 tenant: Self::resolve_tenant_id(g),
-                session: self.session_end_watch(g.session_generation),
+                session: Arc::new(self.session_end_watch(g.session_generation)),
             }),
         })
     }
@@ -134,7 +134,7 @@ impl IMClient {
             .projection_grant(namespace)?;
         Ok(crate::extension::committed::CommitSubscription::new(
             engine.bus().committed_receiver(),
-            self.session_end_watch(g.session_generation),
+            Arc::new(self.session_end_watch(g.session_generation)),
             grant.revoked,
         ))
     }
@@ -161,7 +161,7 @@ impl IMClient {
             namespace: namespace.to_owned(),
             partition,
         };
-        let session = self.session_end_watch(g.session_generation);
+        let session = Arc::new(self.session_end_watch(g.session_generation));
         drop(g);
         crate::extension::records::ExtensionPartition::open(
             backend, scope, schema, session, access, grant,

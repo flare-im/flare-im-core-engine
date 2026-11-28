@@ -14,8 +14,8 @@ use crate::application::commands::{EventDeduper, MessageDeduper, PluginStateRefe
 use crate::application::commands::{MessageMutationUseCase, MessageSendUseCase, SendDurability};
 use crate::application::queries::ConversationViewAssembler;
 use crate::application::queries::MessageViewAssembler;
+use crate::domain::ReliableSendQueuePort;
 use crate::domain::config::SdkConfig;
-use crate::domain::{CurrentUserIdStore, ReliableSendQueuePort};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::EventBus;
 use crate::extension::ExtensionRuntime;
@@ -34,6 +34,7 @@ use crate::runtime::plugin_host::{
     capability::{CapabilityApi, TenantNotices},
 };
 use crate::runtime::presence::handle::PresenceApi;
+use crate::runtime::session::CurrentUserIdStore;
 use crate::runtime::session::{
     ConnectedApis, IMClientInner, conversation::ConversationApi, media::MediaApi,
     message::MessageApi, message_build::MessageBuildApi,
@@ -516,10 +517,8 @@ fn assemble_session_apis(
         capability_api.as_ref().clone(),
         bus.clone(),
     )));
-    let capability_registry = register_capability_plugins(
-        &current_user_id,
-        options.extensions.capability_plugins.drain(..),
-    )?;
+    let capability_registry =
+        register_capability_plugins(options.extensions.capability_plugins.drain(..))?;
     let message_build_api = Arc::new(
         MessageBuildApi::new(
             current_user_id.clone(),
@@ -532,6 +531,7 @@ fn assemble_session_apis(
         assemble_conversation_views(wired, profile_reader, message_view_assembler.clone());
     Ok(ConnectedApis {
         session_generation: 0,
+        current_user_id: current_user_id.clone(),
         message_api: MessageApi::new(
             message_send_use_case,
             message_mutation_use_case,
@@ -591,12 +591,9 @@ fn assemble_media(
 }
 
 fn register_capability_plugins(
-    current_user_id: &CurrentUserIdStore,
     plugins: impl IntoIterator<Item = Arc<dyn SdkCapabilityPlugin>>,
 ) -> Result<Arc<SdkCapabilityRegistry>> {
-    let capability_registry = Arc::new(SdkCapabilityRegistry::new_session_bound(
-        current_user_id.clone(),
-    ));
+    let capability_registry = Arc::new(SdkCapabilityRegistry::new());
     for plugin in plugins {
         let plugin_id = plugin.plugin_id();
         let register_result = capability_registry.register(plugin);
@@ -701,7 +698,7 @@ fn assemble_capability_api(
             plugin_state_lookup,
             store_ref.messages.clone(),
             bus.clone(),
-            Arc::clone(current_user_id),
+            current_user_id.clone(),
         )))
         // Last: the viewer-layer driver dispatches through a clone of the API built so far.
         .with_viewer_state(Arc::clone(current_user_id)),

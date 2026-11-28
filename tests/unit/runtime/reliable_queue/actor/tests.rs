@@ -1,5 +1,4 @@
 use super::{QueueCommand, ReliableSendQueue, ReliableSendQueueConfig};
-use crate::domain::CurrentUserIdStore;
 use crate::domain::message::model::MessageStatus;
 use crate::domain::{Conversation, IMMessage};
 use crate::domain::{
@@ -13,6 +12,7 @@ use crate::infrastructure::persistence::sqlite::{
     init_schema as sqlite_init_schema,
 };
 use crate::infrastructure::protocol::{Codec, PacketSender, ProtobufCodec};
+use crate::runtime::session::CurrentUserIdStore;
 use flare_proto::common::{
     ErrorCode as ProtoErrorCode, ErrorDetail, SendAccepted, SendAck, SendAckDurability, send_ack,
 };

@@ -6,7 +6,6 @@
 use std::sync::Arc;
 
 use crate::application::commands::{ForwardableCards, MessageDraftRouting};
-use crate::domain::CurrentUserIdStore;
 use crate::domain::content::{
     BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildMiniProgramRequest,
     BuildRichDocRequest, BuildScheduleRequest, BuildStickerRequest, BuiltContent,
@@ -16,6 +15,7 @@ use crate::domain::conversation::id as conversation_id;
 use crate::domain::message::model::IMMessage;
 use crate::domain::{ConversationIdentityService, ConversationStore, UserReader};
 use crate::error::{CoreSdkError, ErrorCode, Result};
+use crate::runtime::session::CurrentUserIdStore;
 use flare_proto::common::ImageInfo;
 
 #[derive(Clone, Debug)]

@@ -154,7 +154,7 @@ impl Fixture {
             lifecycle,
             user,
             generation,
-            crate::runtime::ServerClock::new(),
+            crate::runtime::link::server_clock::ServerClock::new(),
         )
         .await
     }
@@ -163,7 +163,7 @@ impl Fixture {
         lifecycle: &PushLifecycle,
         user: &str,
         generation: Arc<AtomicU64>,
-        server_clock: crate::runtime::ServerClock,
+        server_clock: crate::runtime::link::server_clock::ServerClock,
     ) -> Result<()> {
         lifecycle
             .attach(AttachPushSession {
@@ -520,7 +520,7 @@ async fn storage_lease_endpoint_fence_and_stale_session_fail_closed() {
             http: routed_http(&f.base),
             token: jwt("alice"),
             root: f.root.clone(),
-            server_clock: crate::runtime::ServerClock::new(),
+            server_clock: crate::runtime::link::server_clock::ServerClock::new(),
         })
         .await;
     assert!(result.is_err());
@@ -615,7 +615,7 @@ async fn binding_deadline_is_counted_from_the_server_clock() {
         lifecycle.update(token("OS_PRIVATE_1")).unwrap();
         lifecycle.permission(true);
         let clock =
-            crate::runtime::server_clock::test_support::clock_with_device_ahead_by(ahead_ms);
+            crate::runtime::link::server_clock::test_support::clock_with_device_ahead_by(ahead_ms);
         f.attach_with_clock(
             &lifecycle,
             "alice",

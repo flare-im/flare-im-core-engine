@@ -13,9 +13,9 @@ use crate::application::commands::notification::{
 };
 use crate::application::commands::{EventDeduper, MessageDeduper};
 use crate::application::commands::{SessionSyncRunner, StartupClass, SyncManager, SyncRunContext};
+use crate::domain::SdkState;
 use crate::domain::util::timeout;
 use crate::domain::util::{delay, now_millis};
-use crate::domain::{CurrentUserIdStore, SdkState};
 use crate::events::{
     EventBus, EventFilter, EventReceiver, ReadinessStage, SdkEvent, SdkEventType, SyncEventType,
     SyncNotify,
@@ -28,13 +28,14 @@ use crate::infrastructure::transport::socket::socket_client::connect_device_plat
 use crate::infrastructure::transport::{SocketHandler, SocketTransport};
 use crate::infrastructure::util::BackgroundTask;
 use crate::infrastructure::util::{spawn_background, spawn_background_task};
-use crate::runtime::ServerClock;
 use crate::runtime::TenantNoticePort;
+use crate::runtime::link::server_clock::ServerClock;
 use crate::runtime::link::{
     ConnectionRuntime, ConnectionStatus, DeviceLinkState, DeviceReach, LinkDriver, LinkFuture,
     LinkHandle, LinkSignals, LinkTokenSource, LinkUp, OpenRequest, ReachProfile, boxed,
     device_state_report,
 };
+use crate::runtime::session::CurrentUserIdStore;
 use crate::runtime::sync::{SyncRequestUseCase, SyncResponseHandler};
 use crate::runtime::{ReliableSendQueue, ReliableSendQueueConfig};
 

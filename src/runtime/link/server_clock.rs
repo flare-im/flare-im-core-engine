@@ -16,9 +16,12 @@
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
+use futures::stream::{BoxStream, unfold};
 use tokio::sync::watch;
 
+use crate::domain::link::port::Clock;
 use crate::domain::util::now_millis;
 
 /// 早于这个时刻（2020-01-01）的时间戳不当样本：没填的、或填错的帧。
@@ -57,11 +60,6 @@ impl Default for ServerClock {
 impl ServerClock {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// 已发布的估计（毫秒，`None` 为还没有估计）：首次估出、或变化达到 [`PUBLISH_STEP_MS`] 时更新。
-    pub fn watch(&self) -> watch::Receiver<Option<i64>> {
-        self.published.subscribe()
     }
 
     fn publish(&self, estimate: i64) {
@@ -151,6 +149,34 @@ impl ServerClock {
     }
 }
 
+#[async_trait::async_trait]
+impl Clock for ServerClock {
+    fn now_ms(&self) -> u64 {
+        self.now_millis()
+    }
+
+    fn offset_ms(&self) -> i64 {
+        ServerClock::offset_ms(self)
+    }
+
+    fn watch(&self) -> BoxStream<'static, Option<i64>> {
+        Box::pin(unfold(
+            (self.published.subscribe(), true),
+            |(mut receiver, initial)| async move {
+                if !initial {
+                    receiver.changed().await.ok()?;
+                }
+                let offset = *receiver.borrow_and_update();
+                Some((offset, (receiver, false)))
+            },
+        ))
+    }
+
+    async fn sleep(&self, duration: Duration) {
+        crate::domain::util::delay(duration).await;
+    }
+}
+
 impl std::fmt::Debug for ServerClock {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ServerClock")
@@ -160,9 +186,9 @@ impl std::fmt::Debug for ServerClock {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/runtime/server_clock/test_support.rs"]
+#[path = "../../../tests/unit/runtime/link/server_clock/test_support.rs"]
 pub(crate) mod test_support;
 
 #[cfg(test)]
-#[path = "../../tests/unit/runtime/server_clock/tests.rs"]
+#[path = "../../../tests/unit/runtime/link/server_clock/tests.rs"]
 mod tests;

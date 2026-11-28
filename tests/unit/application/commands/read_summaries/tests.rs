@@ -79,7 +79,7 @@ fn group_message(server_id: &str, sender: &str, seq: u64) -> IMMessage {
 
 fn service(transport: Arc<FakeTransport>) -> (Arc<ReadSummaryService>, EventBus) {
     let bus = EventBus::new();
-    let user: CurrentUserIdStore = Arc::new(RwLock::new("me".into()));
+    let user: Arc<dyn CurrentUser> = Arc::new(RwLock::new("me".into()));
     (ReadSummaryService::new(transport, bus.clone(), user), bus)
 }
 

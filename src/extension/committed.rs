@@ -1,6 +1,6 @@
 //! Messages observed only after their durable row and summary were applied: inbound
 //! applies and sends whose durable ACK was committed.
-use crate::runtime::session::SessionEndWatch;
+use crate::domain::session::port::SessionScope;
 use std::sync::Arc;
 use tokio::sync::{broadcast, watch};
 
@@ -22,13 +22,13 @@ pub enum CommitNotice {
 
 pub struct CommitSubscription {
     receiver: broadcast::Receiver<Arc<[CommittedMessage]>>,
-    session: SessionEndWatch,
+    session: Arc<dyn SessionScope>,
     grant: watch::Receiver<bool>,
 }
 impl CommitSubscription {
     pub(crate) fn new(
         receiver: broadcast::Receiver<Arc<[CommittedMessage]>>,
-        session: SessionEndWatch,
+        session: Arc<dyn SessionScope>,
         grant: watch::Receiver<bool>,
     ) -> Self {
         Self {

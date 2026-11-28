@@ -87,7 +87,11 @@ impl SdkCapabilityPlugin for ManifestPlugin {
 #[tokio::test]
 async fn session_bound_registry_rejects_plugin_invocation_after_logout() {
     let current_user_id = Arc::new(RwLock::new("alice".to_string()));
-    let registry = SdkCapabilityRegistry::new_session_bound(current_user_id.clone());
+    let guard = crate::runtime::session_guard::SessionGuard::new(
+        current_user_id.clone(),
+        "capability registry",
+    );
+    let registry = SdkCapabilityRegistry::new().for_session(Arc::new(guard));
     let invoke_calls = Arc::new(AtomicUsize::new(0));
     registry
         .register(Arc::new(CountingPlugin {

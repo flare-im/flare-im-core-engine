@@ -3,9 +3,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::transport_mapper::event_from_transport_action;
-use crate::domain::CurrentUserIdStore;
 use crate::domain::IMMessage;
 use crate::domain::message::model::{MarkType, ReactionAction};
+use crate::domain::session::port::CurrentUser;
 use crate::domain::{
     ConversationStore, DELETE_SCOPE_CONVERSATION_GLOBAL, DELETE_SCOPE_USER_PRIVATE,
     DELETE_TYPE_SOFT, MessageActor, MessageLocalUpdate, MessageLocatorService,
@@ -31,7 +31,7 @@ pub struct MessageMutationUseCase {
     sender: Arc<PacketSender>,
     store: Arc<dyn MessageStore>,
     conversation_store: Arc<dyn ConversationStore>,
-    current_user_id: CurrentUserIdStore,
+    current_user_id: Arc<dyn CurrentUser>,
     device_id: String,
     bus: Option<EventBus>,
     locator_service: MessageLocatorService,
@@ -45,7 +45,7 @@ impl MessageMutationUseCase {
         sender: Arc<PacketSender>,
         store: Arc<dyn MessageStore>,
         conversation_store: Arc<dyn ConversationStore>,
-        current_user_id: CurrentUserIdStore,
+        current_user_id: Arc<dyn CurrentUser>,
         device_id: impl Into<String>,
         bus: Option<EventBus>,
     ) -> Self {
@@ -63,7 +63,7 @@ impl MessageMutationUseCase {
     }
 
     pub async fn current_user_id(&self) -> Result<String> {
-        let uid = self.current_user_id.read().await.clone();
+        let uid = self.current_user_id.current_user_id().await;
         if uid.is_empty() {
             return Err(CoreSdkError::localized(ErrorCode::NotConnected, "未连接"));
         }

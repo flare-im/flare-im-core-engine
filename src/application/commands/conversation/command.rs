@@ -3,8 +3,8 @@ use std::sync::Arc;
 use crate::application::commands::SessionSyncRunner;
 use crate::application::commands::{ConversationSettingsSync, ConversationUserSettingsPatch};
 use crate::application::{ConversationLocalLifecycle, LocalConversationVisibility};
-use crate::domain::CurrentUserIdStore;
 use crate::domain::conversation::model::ConversationType;
+use crate::domain::session::port::CurrentUser;
 use crate::domain::{
     Conversation, ConversationParticipant, mark_settings_dirty, notify_all, user_settings_version,
 };
@@ -19,7 +19,7 @@ pub struct ConversationCommandUseCase {
     messages: Option<Arc<dyn crate::domain::MessageStore>>,
     cursors: Option<Arc<dyn SyncCursorStore>>,
     timeline_coverage: Option<Arc<dyn TimelineCoverageStore>>,
-    current_user_id: CurrentUserIdStore,
+    current_user_id: Arc<dyn CurrentUser>,
     identity_service: ConversationIdentityService,
     read_service: ConversationReadService,
     settings_sync: Option<Arc<dyn ConversationSettingsSync>>,
@@ -29,7 +29,7 @@ pub struct ConversationCommandUseCase {
 impl ConversationCommandUseCase {
     pub fn new(
         store: Arc<dyn ConversationStore>,
-        current_user_id: CurrentUserIdStore,
+        current_user_id: Arc<dyn CurrentUser>,
         settings_sync: Option<Arc<dyn ConversationSettingsSync>>,
         cursors: Option<Arc<dyn SyncCursorStore>>,
     ) -> Self {
@@ -139,7 +139,12 @@ impl ConversationCommandUseCase {
     }
 
     pub async fn current_user_id(&self) -> Result<String> {
-        let uid = self.current_user_id.read().await.trim().to_string();
+        let uid = self
+            .current_user_id
+            .current_user_id()
+            .await
+            .trim()
+            .to_string();
         if uid.is_empty() {
             return Err(CoreSdkError::localized(ErrorCode::NotConnected, "未连接"));
         }

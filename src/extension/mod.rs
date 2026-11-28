@@ -645,7 +645,7 @@ pub(crate) struct PartitionSource {
     /// The account and namespace; `partition` is filled per open.
     pub(crate) scope: records::RecordScope,
     pub(crate) declared: Vec<records::PartitionDecl>,
-    pub(crate) session: crate::runtime::session::SessionEndWatch,
+    pub(crate) session: Arc<dyn crate::domain::session::port::SessionScope>,
     pub(crate) grant: ProjectionGrant,
 }
 
@@ -829,7 +829,7 @@ pub struct LifecycleScope {
 #[derive(Clone)]
 pub(crate) struct AccountRecords {
     pub(crate) tenant: String,
-    pub(crate) session: crate::runtime::session::SessionEndWatch,
+    pub(crate) session: Arc<dyn crate::domain::session::port::SessionScope>,
 }
 
 impl LifecycleScope {

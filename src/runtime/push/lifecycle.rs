@@ -36,7 +36,7 @@ struct Session {
     device: String,
     http: HttpClient,
     /// The binding's `expiresAtMs` is checked against the server's clock.
-    server_clock: crate::runtime::ServerClock,
+    server_clock: crate::runtime::link::server_clock::ServerClock,
 }
 impl Session {
     fn current(&self) -> bool {
@@ -52,7 +52,7 @@ pub(crate) struct AttachPushSession {
     pub http: HttpClient,
     pub token: String,
     pub root: PathBuf,
-    pub server_clock: crate::runtime::ServerClock,
+    pub server_clock: crate::runtime::link::server_clock::ServerClock,
 }
 struct Attempt {
     epoch: u64,

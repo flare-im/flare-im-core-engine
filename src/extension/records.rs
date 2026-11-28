@@ -1,6 +1,6 @@
 //! Account-owned, namespaced records. The host chooses a backend and hands an
 //! extension only a partition handle. Field and index declarations stay in its package.
-use crate::runtime::session::SessionEndWatch;
+use crate::domain::session::port::SessionScope;
 use crate::{CoreSdkError, ErrorCode, Result};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -131,7 +131,7 @@ pub struct ExtensionPartition {
     backend: Arc<dyn RecordBackend>,
     scope: RecordScope,
     schema: Arc<RecordSchema>,
-    session: SessionEndWatch,
+    session: Arc<dyn SessionScope>,
     access: RecordAccess,
     grant: super::ProjectionGrant,
 }
@@ -155,7 +155,7 @@ impl ExtensionPartition {
         backend: Arc<dyn RecordBackend>,
         scope: RecordScope,
         schema: RecordSchema,
-        session: SessionEndWatch,
+        session: Arc<dyn SessionScope>,
         access: RecordAccess,
         grant: super::ProjectionGrant,
     ) -> Result<Self> {
@@ -233,7 +233,7 @@ impl ExtensionPartition {
         backend: Arc<dyn RecordBackend>,
         scope: RecordScope,
         schema: RecordSchema,
-        session: SessionEndWatch,
+        session: Arc<dyn SessionScope>,
         access: RecordAccess,
         grant: super::ProjectionGrant,
     ) -> Result<Self> {

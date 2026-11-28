@@ -21,8 +21,8 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
-use crate::domain::CurrentUserIdStore;
 use crate::domain::IMMessage;
+use crate::domain::session::port::CurrentUser;
 use crate::domain::{MessageStore, OperationApplyResult};
 use crate::error::Result;
 use crate::events::{EventBus, MessageEvent, SdkEvent};
@@ -65,7 +65,7 @@ pub(crate) struct PluginStateRefetch {
     lookup: Arc<dyn RemoteMessageLookup>,
     messages: Arc<dyn MessageStore>,
     bus: EventBus,
-    current_user: CurrentUserIdStore,
+    current_user: Arc<dyn CurrentUser>,
     queue: Mutex<Queue>,
 }
 
@@ -74,7 +74,7 @@ impl PluginStateRefetch {
         lookup: Arc<dyn RemoteMessageLookup>,
         messages: Arc<dyn MessageStore>,
         bus: EventBus,
-        current_user: CurrentUserIdStore,
+        current_user: Arc<dyn CurrentUser>,
     ) -> Self {
         Self {
             lookup,
@@ -144,7 +144,7 @@ impl PluginStateRefetch {
     }
 
     async fn same_session(&self, target: &Target) -> bool {
-        self.current_user.read().await.trim() == target.user
+        self.current_user.current_user_id().await.trim() == target.user
     }
 
     async fn refetch(&self, target: &Target) {

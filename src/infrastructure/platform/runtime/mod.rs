@@ -11,13 +11,14 @@ mod native;
 pub use native::NativeRuntimeAssembler;
 
 use crate::domain::config::SdkConfig;
+use crate::domain::link::port::Clock;
+use crate::domain::session::port::TaskSpawner;
 use crate::error::Result;
 use crate::infrastructure::persistence::StoreProvider;
 use crate::infrastructure::platform::ports::crypto::CryptoPort;
 use crate::infrastructure::platform::ports::media::{
     MediaProcessorPort, MediaServicePort, MediaUploaderPort,
 };
-use crate::infrastructure::platform::ports::runtime::{RuntimeClock, TaskSpawner};
 use crate::infrastructure::transport::SocketTransport;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -106,7 +107,7 @@ pub struct RuntimeConfig {
 pub struct RuntimeComponents {
     pub stores: StoreProvider,
     pub transport: SocketTransport,
-    pub clock: Option<Arc<dyn RuntimeClock>>,
+    pub clock: Option<Arc<dyn Clock>>,
     pub spawner: Option<Arc<dyn TaskSpawner>>,
     pub media_service: Option<Arc<dyn MediaServicePort>>,
     pub media_processor: Option<Arc<dyn MediaProcessorPort>>,

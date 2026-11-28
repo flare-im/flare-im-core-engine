@@ -9,7 +9,6 @@ use crate::application::commands::ConversationCommandUseCase;
 use crate::application::queries::{
     ConversationViewAssembler, MessageViewAssembler, TimelineReader,
 };
-use crate::domain::CurrentUserIdStore;
 use crate::domain::TimelineCoverageStore;
 use crate::domain::conversation::model::ConversationType;
 use crate::domain::{
@@ -18,6 +17,7 @@ use crate::domain::{
 };
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{ConversationEvent, EventBus, SdkEvent};
+use crate::runtime::session::CurrentUserIdStore;
 
 /// 会话命令与查询入口（直接委托 application usecases；部分写操作经 `EventBus` 推事件）。
 #[derive(Clone)]

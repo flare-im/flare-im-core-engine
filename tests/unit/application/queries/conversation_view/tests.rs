@@ -318,7 +318,7 @@ async fn seeded() -> (Arc<MemoryConversationStore>, Arc<CountingProfiles>) {
     (store, profiles)
 }
 
-fn me() -> CurrentUserIdStore {
+fn me() -> Arc<dyn CurrentUser> {
     Arc::new(tokio::sync::RwLock::new("me".to_string()))
 }
 

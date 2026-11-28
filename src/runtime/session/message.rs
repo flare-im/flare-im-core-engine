@@ -8,11 +8,12 @@ use super::media::UploadProgressCallback;
 use super::message_build::MessageBuildApi;
 use crate::application::commands::{MessageMutationUseCase, MessageSendUseCase, SendMedia};
 use crate::application::queries::MessageViewAssembler;
+use crate::domain::MessageSearchQuery;
 use crate::domain::content::{BuiltContent, ContentBuilder};
 use crate::domain::message::model::{IMMessage, MarkType, SendAck};
-use crate::domain::{CurrentUserIdStore, MessageSearchQuery};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::runtime::plugin_host::capability::CapabilityApi;
+use crate::runtime::session::CurrentUserIdStore;
 
 #[derive(Clone, Debug)]
 pub struct EditRichDocRequest {

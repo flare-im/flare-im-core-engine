@@ -13,7 +13,7 @@ fn without_samples_the_device_clock_is_used() {
 #[test]
 fn publishes_the_first_estimate_and_changes_of_a_second_or_more() {
     let clock = ServerClock::new();
-    let rx = clock.watch();
+    let rx = clock.published.subscribe();
     assert_eq!(*rx.borrow(), None);
     clock.observe_at(LOCAL + 2_000, LOCAL);
     assert_eq!(*rx.borrow(), Some(2_000));

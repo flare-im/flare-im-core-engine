@@ -12,10 +12,11 @@ pub mod display_name;
 mod download_manifest;
 pub mod event;
 pub mod fsm;
+pub mod link;
 pub mod media;
 mod media_cache;
-mod media_save;
 mod media_progressive;
+mod media_save;
 pub mod message;
 pub mod message_actions;
 pub mod notification;
@@ -27,7 +28,7 @@ pub mod references;
 mod reliable_send_queue;
 mod repository;
 pub mod search;
-mod session_state;
+pub mod session;
 pub mod sync;
 mod sync_cursor;
 pub mod timeline;
@@ -48,12 +49,12 @@ pub use media_cache::{
     DEFAULT_MEDIA_CACHE_MAX_BYTES, MediaCacheEntryVo, MediaCacheStatsVo, UserDownloadDirectoryVo,
     UserFileDownloadResultVo,
 };
+pub use media_progressive::{MediaProgressiveEvent, MediaProgressiveStage, MediaProgressiveState};
 pub use media_save::{
     MediaSaveKind, MediaSavePlanItem, MediaSavePlanResponse, MediaSavedKeyRequest,
     MediaSavedKeyResponse, SaveMessageMediaRequest, SaveMessageMediaResponse, SavedMediaFile,
     media_save_targets, media_saved_key,
 };
-pub use media_progressive::{MediaProgressiveEvent, MediaProgressiveStage, MediaProgressiveState};
 pub use message::*;
 pub use pending_send::PendingSendVo;
 pub use repository::plugin_bundle_storage_repository::{
@@ -107,7 +108,7 @@ pub use receipt::{MessageReadSummary, MessageReceiptStatus, MessageReceiptView};
 pub use references::{ConfirmationRequest, MemberRef, MessageKey, SendConfirmation, UserRef};
 pub use reliable_send_queue::ReliableSendQueuePort;
 pub use search::{ConversationListQuery, MessageSearchKind, MessageSearchQuery};
-pub use session_state::{ConnectTokenRefresher, CurrentUserIdStore, SdkState};
+pub use session::{model::SdkState, port::ConnectTokenRefresher};
 pub use sync::model::{
     ConversationHistoryBackfillResponse, ConversationVersion, StartupHomeSyncRequest,
     StartupHomeSyncResponse, SyncConversationSummariesRequest, SyncConversationSummariesResponse,

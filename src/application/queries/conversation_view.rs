@@ -2,9 +2,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::application::queries::names::{NameBook, NameRequest};
-use crate::domain::CurrentUserIdStore;
 use crate::domain::conversation::ConversationUnreadState;
 use crate::domain::conversation::model::ConversationType;
+use crate::domain::session::port::CurrentUser;
 use crate::domain::{Conversation, ConversationListQuery, notify_all};
 use crate::domain::{ConversationStore, MessageReader, UserReader, real_name};
 use crate::error::Result;
@@ -203,7 +203,7 @@ fn merge_conversation_group(group: Vec<Conversation>) -> Conversation {
 pub struct ConversationViewAssembler {
     store: Arc<dyn ConversationStore>,
     profile_reader: Arc<dyn UserReader>,
-    current_user_id: Option<CurrentUserIdStore>,
+    current_user_id: Option<Arc<dyn CurrentUser>>,
     message_reader: Option<Arc<dyn MessageReader>>,
 }
 
@@ -219,7 +219,7 @@ impl ConversationViewAssembler {
 
     /// The signed-in user, so unnamed groups are titled by the other members and a
     /// single chat finds its peer in the member preview.
-    pub fn with_current_user(mut self, current_user_id: CurrentUserIdStore) -> Self {
+    pub fn with_current_user(mut self, current_user_id: Arc<dyn CurrentUser>) -> Self {
         self.current_user_id = Some(current_user_id);
         self
     }
@@ -304,7 +304,7 @@ impl ConversationViewAssembler {
 
     async fn current_user_id(&self) -> String {
         match &self.current_user_id {
-            Some(store) => store.read().await.trim().to_owned(),
+            Some(store) => store.current_user_id().await.trim().to_owned(),
             None => String::new(),
         }
     }

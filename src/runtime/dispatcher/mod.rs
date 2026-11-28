@@ -33,8 +33,8 @@ use crate::infrastructure::persistence::StoreProvider;
 use crate::infrastructure::protocol::{DeliveryAcks, DownlinkPayload};
 use crate::infrastructure::util::spawn_background;
 use crate::runtime::ReliableSendQueue;
-use crate::runtime::ServerClock;
 use crate::runtime::link::DeviceReach;
+use crate::runtime::link::server_clock::ServerClock;
 use crate::runtime::sync::SyncResponseHandler;
 use flare_proto::common::TypingAggregatePacket;
 

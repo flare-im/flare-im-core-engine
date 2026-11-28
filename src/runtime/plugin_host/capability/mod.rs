@@ -112,7 +112,7 @@ pub struct CapabilityApi {
     /// Recent answers of composer entries' availability queries.
     entry_availability: Arc<entry_availability::EntryAvailability>,
     /// The server clock estimate: a catalog's `validUntilMs` is the server's clock.
-    server_clock: crate::runtime::ServerClock,
+    server_clock: crate::runtime::link::server_clock::ServerClock,
     http: Option<HttpClient>,
     pub(super) session_guard: SessionGuard,
     #[cfg(not(target_arch = "wasm32"))]
@@ -158,7 +158,7 @@ impl CapabilityApi {
             plugin_host: Arc::default(),
             app_identity: crate::runtime::plugin_host::AppIdentity::default(),
             entry_availability: Arc::default(),
-            server_clock: crate::runtime::ServerClock::new(),
+            server_clock: crate::runtime::link::server_clock::ServerClock::new(),
             http: None,
             session_guard: SessionGuard::new(current_user_id.clone(), "capability"),
             #[cfg(not(target_arch = "wasm32"))]
@@ -175,7 +175,10 @@ impl CapabilityApi {
     /// Shares the client's server clock estimate, so catalogs the server
     /// issued expire on the server's clock, not the device's. Call it before
     /// [`Self::with_viewer_state`], whose driver keeps a clone of this API.
-    pub(crate) fn with_server_clock(mut self, clock: crate::runtime::ServerClock) -> Self {
+    pub(crate) fn with_server_clock(
+        mut self,
+        clock: crate::runtime::link::server_clock::ServerClock,
+    ) -> Self {
         self.server_clock = clock;
         self
     }

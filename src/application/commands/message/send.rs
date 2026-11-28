@@ -4,10 +4,11 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use crate::application::commands::SendMessageCommand;
 use crate::domain::content::message_elem::{AudioInfoElem, Elem, ImageInfoElem, VideoInfoElem};
 use crate::domain::message::model::{IMMessage, MessageLocalState, MessageStatus, SendAck};
+use crate::domain::session::port::CurrentUser;
 use crate::domain::{
     ConversationIdentityService, ConversationStore, MessageActor, MessageDraftService, MessageStore,
 };
-use crate::domain::{CurrentUserIdStore, MessageKey, ReliableSendQueuePort, UploadedMedia};
+use crate::domain::{MessageKey, ReliableSendQueuePort, UploadedMedia};
 use crate::domain::{UploadPhase, UploadProgress, UploadProgressCallback};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, MessageEvent, SdkEvent};
@@ -53,7 +54,7 @@ pub struct MessageSendUseCase {
     store: Arc<dyn MessageStore>,
     conversation_store: Arc<dyn ConversationStore>,
     chain: Arc<MiddlewareChain>,
-    current_user_id: CurrentUserIdStore,
+    current_user_id: Arc<dyn CurrentUser>,
     outbox: Option<(Arc<dyn ReliableSendQueuePort>, SendDurability)>,
     media_service: Arc<dyn MediaServicePort>,
     bus: EventBus,
@@ -66,7 +67,7 @@ impl MessageSendUseCase {
         store: Arc<dyn MessageStore>,
         conversation_store: Arc<dyn ConversationStore>,
         chain: Arc<MiddlewareChain>,
-        current_user_id: CurrentUserIdStore,
+        current_user_id: Arc<dyn CurrentUser>,
         outbox: Option<(Arc<dyn ReliableSendQueuePort>, SendDurability)>,
         media_service: Arc<dyn MediaServicePort>,
         bus: EventBus,
@@ -84,7 +85,7 @@ impl MessageSendUseCase {
     }
 
     pub async fn current_user_id(&self) -> Result<String> {
-        let uid = self.current_user_id.read().await.clone();
+        let uid = self.current_user_id.current_user_id().await;
         if uid.is_empty() {
             return Err(CoreSdkError::localized(ErrorCode::NotConnected, "未连接"));
         }

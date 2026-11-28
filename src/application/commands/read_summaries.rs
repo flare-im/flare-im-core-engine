@@ -23,8 +23,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-use crate::domain::CurrentUserIdStore;
 use crate::domain::message::model::{ConversationType, MessageStatus};
+use crate::domain::session::port::CurrentUser;
 use crate::domain::util::{delay, now_millis};
 use crate::domain::{IMMessage, MessageReadSummary};
 use crate::error::{CoreSdkError, ErrorCode, Result};
@@ -221,7 +221,7 @@ impl State {
 pub(crate) struct ReadSummaryService {
     transport: Arc<dyn ReadReceiptTransport>,
     bus: EventBus,
-    current_user: CurrentUserIdStore,
+    current_user: Arc<dyn CurrentUser>,
     state: Mutex<State>,
     /// 自身的弱引用，后台任务用它回到服务（服务释放后任务自然结束）。
     me: Weak<ReadSummaryService>,
@@ -268,7 +268,7 @@ impl ReadSummaryService {
     pub(crate) fn new(
         transport: Arc<dyn ReadReceiptTransport>,
         bus: EventBus,
-        current_user: CurrentUserIdStore,
+        current_user: Arc<dyn CurrentUser>,
     ) -> Arc<Self> {
         let service = Arc::new_cyclic(|me| Self {
             transport,
@@ -289,7 +289,7 @@ impl ReadSummaryService {
 
     /// 给视图消息带上缓存的摘要；缺的、过期的记入待取并排一次请求。
     pub(crate) async fn decorate(&self, messages: &mut [IMMessage]) {
-        let user = self.current_user.read().await.trim().to_owned();
+        let user = self.current_user.current_user_id().await.trim().to_owned();
         if user.is_empty() {
             return;
         }
@@ -558,7 +558,7 @@ impl ReadSummaryService {
         &self,
         mut request: ReadReceiptMembersRequest,
     ) -> Result<ReadReceiptMembersPage> {
-        let user = self.current_user.read().await.trim().to_owned();
+        let user = self.current_user.current_user_id().await.trim().to_owned();
         if user.is_empty() {
             return Err(CoreSdkError::localized(
                 ErrorCode::NotConnected,

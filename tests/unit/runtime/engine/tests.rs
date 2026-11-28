@@ -8,7 +8,6 @@ use crate::application::commands::notification::{
     NotificationHandlerRegistry, NotificationInboundPipeline,
 };
 use crate::application::commands::{EventDeduper, MessageDeduper};
-use crate::domain::CurrentUserIdStore;
 use crate::domain::IMMessage;
 use crate::domain::config::SdkConfig;
 use crate::events::EventBus;
@@ -18,6 +17,7 @@ use crate::infrastructure::persistence::memory_im::in_memory_im_provider;
 use crate::infrastructure::protocol::{Codec, ProtobufCodec};
 use crate::infrastructure::transport::SocketTransport;
 use crate::runtime::link::{ConnectionPhase, ConnectionRuntime};
+use crate::runtime::session::CurrentUserIdStore;
 
 fn test_engine(current_user_id: CurrentUserIdStore) -> SdkEngine {
     let stores = in_memory_im_provider();

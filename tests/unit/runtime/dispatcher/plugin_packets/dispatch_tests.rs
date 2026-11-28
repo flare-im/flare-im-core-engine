@@ -170,7 +170,7 @@ async fn packet_expiry_is_judged_on_the_server_clock() {
         let bus = EventBus::new();
         let mut events = bus.subscribe();
         let clock =
-            crate::runtime::server_clock::test_support::clock_with_device_ahead_by(ahead_ms);
+            crate::runtime::link::server_clock::test_support::clock_with_device_ahead_by(ahead_ms);
         let dispatcher =
             dispatcher(&bus, Arc::new(Notices::default())).with_server_clock(clock.clone());
         let server_now = clock.now_millis();

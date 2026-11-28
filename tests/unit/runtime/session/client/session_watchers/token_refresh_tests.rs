@@ -15,7 +15,7 @@ fn token(ttl_secs: u64) -> String {
 
 #[test]
 fn needs_refresh_only_inside_the_lead_window() {
-    let clock = crate::runtime::ServerClock::new();
+    let clock = crate::runtime::link::server_clock::ServerClock::new();
     // generate_core_token 把 ttl 抬到至少 60s：60s 内到期 + 30s 提前量 = 不该刷；提前量 120s 就该刷。
     assert!(!token_needs_refresh(&token(60), 30, &clock));
     assert!(token_needs_refresh(&token(60), 120, &clock));
@@ -26,7 +26,10 @@ fn needs_refresh_only_inside_the_lead_window() {
 }
 
 /// A token the server issued with `exp` fifteen minutes after its own now.
-fn server_issued_token(clock: &crate::runtime::ServerClock, ttl_secs: u64) -> String {
+fn server_issued_token(
+    clock: &crate::runtime::link::server_clock::ServerClock,
+    ttl_secs: u64,
+) -> String {
     use base64::Engine as _;
     let payload = serde_json::json!({ "sub": "u", "exp": clock.now_secs() + ttl_secs });
     let encode = |bytes: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
@@ -44,7 +47,7 @@ fn server_issued_token(clock: &crate::runtime::ServerClock, ttl_secs: u64) -> St
 #[test]
 fn token_expiry_is_judged_on_the_server_clock() {
     for ahead_secs in [20 * 60_i64, -20 * 60] {
-        let clock = crate::runtime::server_clock::test_support::clock_with_device_ahead_by(
+        let clock = crate::runtime::link::server_clock::test_support::clock_with_device_ahead_by(
             ahead_secs * 1000,
         );
         let token = server_issued_token(&clock, 15 * 60);

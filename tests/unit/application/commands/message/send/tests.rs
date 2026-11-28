@@ -8,10 +8,11 @@ use flare_proto::common::ImageInfo;
 use std::sync::Arc;
 use tokio::sync::{Mutex, RwLock, oneshot, watch};
 
+use crate::domain::ReliableSendQueuePort;
 use crate::domain::content::{ContentBuilder, Elem, MessageBuilder};
 use crate::domain::message::model::{IMMessage, MessageStatus, SendAck};
+use crate::domain::session::port::CurrentUser;
 use crate::domain::{ConversationStore, MessageStore};
-use crate::domain::{CurrentUserIdStore, ReliableSendQueuePort};
 use crate::domain::{
     MediaAccessUrl, MediaCacheEntryVo, MediaResolvedAccess, UploadOptions, UploadedMedia,
 };
@@ -47,7 +48,7 @@ impl TestHarness {
     ) -> Self {
         let queue = Arc::new(CapturingReliableQueue::default());
         let media = Arc::new(ControlledMediaService::new(media_result));
-        let current_user_id: CurrentUserIdStore = Arc::new(RwLock::new("hugo".to_string()));
+        let current_user_id: Arc<dyn CurrentUser> = Arc::new(RwLock::new("hugo".to_string()));
         let usecase = MessageSendUseCase::new(
             messages.clone(),
             conversations.clone(),

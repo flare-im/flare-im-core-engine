@@ -10,6 +10,7 @@ pub mod epoch;
 pub mod failover;
 pub(crate) mod heartbeat_learning;
 pub(crate) mod reach;
+pub(crate) mod server_clock;
 pub mod status;
 pub(crate) mod supervisor;
 pub(crate) mod token;

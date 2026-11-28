@@ -26,7 +26,7 @@ pub enum ConnectionEvent {
     Status(super::link_status::ConnectionStatus),
     /// 同步状态变更（Idle / Syncing / CatchingUp / Error）
     SyncStateChanged { state: SyncState },
-    /// 服务端时钟估计首次出现、或变化达到 1 秒（[`crate::runtime::ServerClock::watch`]）：
+    /// 服务端时钟估计首次出现、或变化达到 1 秒：
     /// 服务端时钟减本机时钟（毫秒）。
     ServerClock { offset_ms: i64 },
 }

@@ -6,10 +6,34 @@ use std::time::Duration;
 
 use tokio::sync::RwLock;
 
+use crate::domain::session::port::SessionGeneration;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::runtime::session::SessionEndWatch;
 
 const SESSION_CANCEL_POLL_MS: u64 = 100;
+
+#[async_trait::async_trait]
+impl SessionGeneration for SessionGuard {
+    fn is_current(&self) -> bool {
+        !self.retired()
+    }
+
+    async fn capture_user(&self) -> Result<Option<String>> {
+        SessionGuard::capture_user(self).await
+    }
+
+    async fn ensure_unchanged(&self, expected_user: Option<&str>) -> Result<()> {
+        SessionGuard::ensure_unchanged(self, expected_user).await
+    }
+
+    async fn wait_until_session_changes(&self, expected_user: &str) {
+        SessionGuard::wait_until_session_changes(self, expected_user).await;
+    }
+
+    fn session_changed_error(&self) -> CoreSdkError {
+        SessionGuard::session_changed_error(self)
+    }
+}
 
 #[derive(Clone, Default)]
 pub(crate) struct SessionGuard {

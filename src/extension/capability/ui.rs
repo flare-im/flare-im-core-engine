@@ -58,8 +58,11 @@ fn now_ms() -> i64 {
 /// Moves a catalog's `validUntilMs`, the server's clock, onto the device clock
 /// the evaluation here compares it with: a device clock running ahead of the
 /// server must not expire the catalog early, nor one behind keep it late.
-pub(crate) fn localize_validity(catalog: &mut UiCatalog, clock: &crate::runtime::ServerClock) {
-    catalog.valid_until_ms = clock.to_local_ms(catalog.valid_until_ms);
+pub(crate) fn localize_validity(
+    catalog: &mut UiCatalog,
+    clock: &dyn crate::domain::link::port::Clock,
+) {
+    catalog.valid_until_ms = catalog.valid_until_ms.saturating_sub(clock.offset_ms());
 }
 fn bounded(value: &Value) -> Result<()> {
     if serde_json::to_vec(value).map_err(|_| invalid())?.len() > 2 * 1024 * 1024 {
@@ -616,7 +619,7 @@ pub(crate) fn parse_catalog(data: &Value, vocabulary: &UiVocabulary) -> Option<U
 fn host_catalog(
     raw: &Value,
     vocabulary: &UiVocabulary,
-    clock: &crate::runtime::ServerClock,
+    clock: &dyn crate::domain::link::port::Clock,
 ) -> Result<UiCatalog> {
     let mut catalog = parse_catalog(raw, vocabulary).ok_or_else(invalid)?;
     localize_validity(&mut catalog, clock);
@@ -628,7 +631,7 @@ fn host_catalog(
 pub(crate) fn resolve(
     tenant: &str,
     request: Value,
-    clock: &crate::runtime::ServerClock,
+    clock: &dyn crate::domain::link::port::Clock,
     vocabulary: &UiVocabulary,
 ) -> Result<Value> {
     bounded(&request)?;
@@ -654,7 +657,7 @@ pub(crate) fn resolve(
 pub(crate) fn action(
     tenant: &str,
     request: Value,
-    clock: &crate::runtime::ServerClock,
+    clock: &dyn crate::domain::link::port::Clock,
     vocabulary: &UiVocabulary,
     native: &BTreeSet<NativeCapability>,
 ) -> Result<Value> {

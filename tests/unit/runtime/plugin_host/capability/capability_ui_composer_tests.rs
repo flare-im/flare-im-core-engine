@@ -300,7 +300,7 @@ async fn catalog_validity_is_judged_on_the_server_clock() {
     for ahead_ms in [5 * 60_000_i64, -5 * 60_000] {
         let mut f = Fixture::new().await;
         let clock =
-            crate::runtime::server_clock::test_support::clock_with_device_ahead_by(ahead_ms);
+            crate::runtime::link::server_clock::test_support::clock_with_device_ahead_by(ahead_ms);
         f.api = f.api.clone().with_server_clock(clock.clone());
         f.catalog.lock().unwrap().plugins[0]
             .extensions

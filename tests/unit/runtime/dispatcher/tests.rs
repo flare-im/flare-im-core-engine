@@ -13,7 +13,6 @@ use crate::application::commands::notification::{
     NotificationHandlerRegistry, NotificationInboundPipeline,
 };
 use crate::application::commands::{EventDeduper, MessageDeduper, SyncApplyUseCase};
-use crate::domain::CurrentUserIdStore;
 use crate::domain::IMMessage;
 use crate::domain::{
     ConversationReader, ConversationWriter, MessageReader, MessageStore, MessageWriter,
@@ -27,6 +26,7 @@ use crate::infrastructure::persistence::StoreProvider;
 use crate::infrastructure::persistence::memory_im::MemoryConversationStore;
 use crate::infrastructure::protocol::DownlinkPayload;
 use crate::infrastructure::protocol::{Codec, PacketSender, ProtobufCodec};
+use crate::runtime::session::CurrentUserIdStore;
 use crate::runtime::{ReliableSendQueue, ReliableSendQueueConfig};
 use async_trait::async_trait;
 use flare_proto::common::event::Payload as ProtoEventPayload;

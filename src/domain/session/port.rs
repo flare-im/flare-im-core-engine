@@ -1,42 +1,36 @@
-//! 会话连接态与当前用户 ID 存储（runtime 写入，各层读取）。
+//! Contracts implemented by the runtime or by the SDK host.
 
-use std::sync::Arc;
-use tokio::sync::RwLock;
+use std::future::Future;
+use std::pin::Pin;
 
-/// 粗粒度的会话连接态，由链路状态机的对外阶段派生（`connection://status` 才是对外的连接状态）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SdkState {
-    Disconnected,
-    Connecting,
-    Connected,
-    Ready,
-    Reconnecting,
+use crate::error::{CoreSdkError, Result};
+
+#[async_trait::async_trait]
+pub trait CurrentUser: Send + Sync {
+    async fn current_user_id(&self) -> String;
 }
 
-impl SdkState {
-    pub(crate) fn as_u8(self) -> u8 {
-        match self {
-            SdkState::Disconnected => 0,
-            SdkState::Connecting => 1,
-            SdkState::Connected => 2,
-            SdkState::Ready => 3,
-            SdkState::Reconnecting => 4,
-        }
-    }
-
-    pub(crate) fn from_u8(value: u8) -> Self {
-        match value {
-            1 => SdkState::Connecting,
-            2 => SdkState::Connected,
-            3 => SdkState::Ready,
-            4 => SdkState::Reconnecting,
-            _ => SdkState::Disconnected,
-        }
-    }
+/// Whether an account session has ended, with a wait that wakes on retirement.
+#[async_trait::async_trait]
+pub trait SessionScope: Send + Sync {
+    fn is_ended(&self) -> bool;
+    async fn ended(&self);
 }
 
-/// 当前用户 ID 存储（连接后由 runtime 写入）
-pub type CurrentUserIdStore = Arc<RwLock<String>>;
+#[async_trait::async_trait]
+pub trait SessionGeneration: Send + Sync {
+    fn is_current(&self) -> bool;
+    async fn capture_user(&self) -> Result<Option<String>>;
+    async fn ensure_unchanged(&self, expected_user: Option<&str>) -> Result<()>;
+    async fn wait_until_session_changes(&self, expected_user: &str);
+    fn session_changed_error(&self) -> CoreSdkError;
+}
+
+pub type BoxFutureResult = Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>>;
+
+pub trait TaskSpawner: Send + Sync {
+    fn spawn(&self, name: &'static str, task: BoxFutureResult);
+}
 
 /// 宿主托管令牌时的连接令牌续期回调。
 ///

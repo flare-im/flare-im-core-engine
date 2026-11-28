@@ -6,6 +6,5 @@
 
 pub mod crypto;
 pub mod media;
-pub mod runtime;
 pub mod storage;
 pub mod transport;

@@ -28,9 +28,9 @@ fn typing_source_throttle_suppresses_within_window_and_passes_stop() {
     assert!(typing_should_send(&mut map, "c2", true, t0, window));
 }
 use crate::domain::Conversation;
-use crate::domain::CurrentUserIdStore;
 use crate::domain::content::ContentBuilder;
 use crate::domain::message::model::IMMessage;
+use crate::domain::session::port::CurrentUser;
 use crate::domain::{
     ConversationReader, ConversationStore, ConversationWriter, MessageActor, MessageLocalUpdate,
     MessageReader, MessageStore, MessageWriter, ResolvedMessage,
@@ -83,7 +83,7 @@ fn usecase(
         Arc::new(Mutex::new(None)),
         Arc::new(ProtobufCodec),
     ));
-    let current_user_id: CurrentUserIdStore = Arc::new(RwLock::new("alice".to_string()));
+    let current_user_id: Arc<dyn CurrentUser> = Arc::new(RwLock::new("alice".to_string()));
     MessageMutationUseCase::new(
         sender,
         messages,

@@ -1,7 +1,10 @@
 use std::time::Duration;
 
+use futures::StreamExt;
+
 use crate::CoreSdkError;
 use crate::application::commands::SyncRunContext;
+use crate::domain::link::port::Clock;
 use crate::domain::util::delay;
 use crate::error::{ErrorCode, Result};
 use crate::events::{ConnectionEvent, ConnectionEventType, EventBus, SdkEvent, SdkEventType};
@@ -84,19 +87,25 @@ impl IMClient {
         });
     }
 
-    /// 会话期间把服务端时钟估计的发布（[`crate::runtime::ServerClock::watch`]）转成
+    /// 会话期间把服务端时钟估计的发布（[`crate::runtime::link::server_clock::ServerClock::watch`]）转成
     /// `connection.server_clock` 事件：会话开始时已有估计就先发一次。会话结束时收手。
     pub(super) fn spawn_server_clock_watcher(
         &self,
         generation: u64,
-        clock: crate::runtime::ServerClock,
+        clock: crate::runtime::link::server_clock::ServerClock,
     ) {
-        let mut rx = clock.watch();
+        let mut updates = clock.watch();
         let client = self.downgrade();
         let session_end = self.session_end_watch(generation);
         spawn_im_background(async move {
             loop {
-                let offset = *rx.borrow_and_update();
+                let offset = tokio::select! {
+                    update = updates.next() => match update {
+                        Some(offset) => offset,
+                        None => break,
+                    },
+                    () = session_end.ended() => break,
+                };
                 if let Some(offset_ms) = offset {
                     let Some(client) = client.upgrade() else {
                         break;
@@ -113,10 +122,6 @@ impl IMClient {
                         .publish(SdkEvent::Connection(ConnectionEvent::ServerClock {
                             offset_ms,
                         }));
-                }
-                tokio::select! {
-                    changed = rx.changed() => if changed.is_err() { break },
-                    () = session_end.ended() => break,
                 }
             }
             tracing::debug!(
@@ -554,7 +559,9 @@ impl IMClient {
 
 /// The server clock estimate of the session's engine; without an engine, an
 /// empty estimate (the device clock).
-pub(super) fn server_clock_of(inner: &super::IMClientInner) -> crate::runtime::ServerClock {
+pub(super) fn server_clock_of(
+    inner: &super::IMClientInner,
+) -> crate::runtime::link::server_clock::ServerClock {
     inner
         .engine
         .as_ref()
@@ -568,7 +575,7 @@ pub(super) fn server_clock_of(inner: &super::IMClientInner) -> crate::runtime::S
 pub(super) fn token_needs_refresh(
     token: &str,
     lead_secs: u64,
-    clock: &crate::runtime::ServerClock,
+    clock: &crate::runtime::link::server_clock::ServerClock,
 ) -> bool {
     jwt_exp_secs(token).is_some_and(|exp| exp <= clock.now_secs() + lead_secs)
 }
@@ -581,7 +588,7 @@ pub(super) fn token_needs_refresh(
 fn token_refresh_wait_secs(
     token: &str,
     lead_secs: u64,
-    clock: &crate::runtime::ServerClock,
+    clock: &crate::runtime::link::server_clock::ServerClock,
 ) -> u64 {
     match jwt_exp_secs(token) {
         Some(exp) => exp

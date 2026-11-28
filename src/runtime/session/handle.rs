@@ -3,18 +3,20 @@
 use std::sync::Arc;
 
 use super::{
-    conversation::ConversationApi, media::MediaApi, message::MessageApi,
+    CurrentUserIdStore, conversation::ConversationApi, media::MediaApi, message::MessageApi,
     message_build::MessageBuildApi,
 };
 use crate::extension::capability::SdkCapabilityRegistry;
 use crate::runtime::plugin_host::capability::CapabilityApi;
 use crate::runtime::presence::handle::PresenceApi;
+use crate::runtime::session_guard::SessionGuard;
 use crate::runtime::view::handle::ViewApi;
 
 /// Capabilities of one prepared account, available before and between link connections.
 #[derive(Clone)]
 pub struct ConnectedApis {
     pub(crate) session_generation: u64,
+    pub(crate) current_user_id: CurrentUserIdStore,
     pub message_api: MessageApi,
     pub conversation_api: ConversationApi,
     pub media_api: Arc<MediaApi>,
@@ -32,8 +34,12 @@ impl ConnectedApis {
     }
 
     pub(super) fn for_session(&self, generation: u64, watch: super::SessionEndWatch) -> Self {
+        let mut registry_guard =
+            SessionGuard::new(self.current_user_id.clone(), "capability registry");
+        registry_guard.bind(watch.clone());
         Self {
             session_generation: generation,
+            current_user_id: self.current_user_id.clone(),
             message_api: self.message_api.clone().for_session(watch.clone()),
             conversation_api: self.conversation_api.clone().for_session(watch.clone()),
             media_api: Arc::new(self.media_api.as_ref().clone().for_session(watch.clone())),
@@ -57,7 +63,10 @@ impl ConnectedApis {
             ),
             view_api: Arc::new(self.view_api.as_ref().clone().for_session(watch.clone())),
             capability_registry: Arc::new(
-                self.capability_registry.as_ref().clone().for_session(watch),
+                self.capability_registry
+                    .as_ref()
+                    .clone()
+                    .for_session(Arc::new(registry_guard)),
             ),
         }
     }

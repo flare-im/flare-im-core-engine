@@ -34,7 +34,6 @@ pub(super) use crate::application::queries::timeline_view_state::{
     TimelineApply, TimelineViewState,
 };
 use crate::application::queries::{ConversationViewAssembler, MessageViewAssembler};
-use crate::domain::CurrentUserIdStore;
 use crate::domain::conversation::model::ConversationType;
 use crate::domain::message::model::ReactionEntry;
 use crate::domain::{
@@ -49,6 +48,7 @@ use crate::events::{
     EventBus, EventReceiver, MessageEvent, NameChange, SdkEvent, SyncNotify, SyncPhase,
 };
 use crate::infrastructure::persistence::{StoreProvider, in_memory_im_provider};
+use crate::runtime::session::CurrentUserIdStore;
 use crate::runtime::session_guard::SessionGuard;
 
 pub(super) const CONVERSATION: &str = "c1";

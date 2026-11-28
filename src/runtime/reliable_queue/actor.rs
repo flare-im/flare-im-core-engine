@@ -20,13 +20,14 @@ use crate::domain::{
     MessageStore, PendingDispatchDecision, PendingSendReader, PendingSendVo, PendingSendWriter,
     REASON_ORPHAN_RECOVERED, RetryDecision,
 };
-use crate::domain::{CurrentUserIdStore, IMMessage, ReliableSendQueuePort};
+use crate::domain::{IMMessage, ReliableSendQueuePort};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 use crate::extension::metrics::{MetricLabel, MetricsRecorder};
 use crate::infrastructure::protocol::PacketSender;
 use crate::infrastructure::transport::socket::LinkProbe;
 use crate::infrastructure::util::spawn_background_task;
+use crate::runtime::session::CurrentUserIdStore;
 
 /// 写出队列满时告警的最短间隔：写出任务卡住时每一轮派发都会碰到。
 const WRITER_FULL_WARN_INTERVAL_MS: u64 = 30_000;

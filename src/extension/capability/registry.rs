@@ -5,11 +5,10 @@ use std::sync::{Arc, RwLock};
 
 use serde_json::Value;
 
-use crate::domain::CurrentUserIdStore;
+use crate::domain::session::port::SessionGeneration;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::extension::capability::CapabilityDispatchResult;
 use crate::extension::capability::{SdkCapabilityPlugin, SdkPluginManifest};
-use crate::runtime::session_guard::SessionGuard;
 
 struct RegisteredPlugin {
     plugin: Arc<dyn SdkCapabilityPlugin>,
@@ -36,31 +35,27 @@ impl Catalog {
 
 #[derive(Clone)]
 pub struct SdkCapabilityRegistry {
-    session_guard: SessionGuard,
+    generation: Option<Arc<dyn SessionGeneration>>,
     catalog: Arc<RwLock<Catalog>>,
 }
 
 impl SdkCapabilityRegistry {
     pub fn new() -> Self {
         Self {
-            session_guard: SessionGuard::disabled("capability registry"),
+            generation: None,
             catalog: Default::default(),
         }
     }
-    pub(crate) fn new_session_bound(current_user_id: CurrentUserIdStore) -> Self {
-        Self {
-            session_guard: SessionGuard::new(current_user_id, "capability registry"),
-            ..Self::new()
-        }
-    }
-    pub(crate) fn for_session(mut self, watch: crate::runtime::session::SessionEndWatch) -> Self {
-        self.session_guard.bind(watch);
+    pub(crate) fn for_session(mut self, generation: Arc<dyn SessionGeneration>) -> Self {
+        self.generation = Some(generation);
         self
     }
     fn writable(&self) -> Result<std::sync::RwLockWriteGuard<'_, Catalog>> {
         let catalog = self.catalog.write().map_err(|_| registry_lock_failed())?;
-        if self.session_guard.retired() {
-            return Err(self.session_guard.session_changed_error());
+        if let Some(guard) = self.generation.as_deref()
+            && !guard.is_current()
+        {
+            return Err(guard.session_changed_error());
         }
         Ok(catalog)
     }
@@ -168,55 +163,64 @@ impl SdkCapabilityRegistry {
         conversation_id: Option<&str>,
         tenant_id: Option<&str>,
     ) -> Result<CapabilityDispatchResult> {
-        self.session_guard
-            .run(async {
-                let (plugin, mut revoked) = {
-                    let catalog = self.catalog.read().map_err(|_| registry_lock_failed())?;
-                    let owner = catalog.owner(capability_id).ok_or_else(|| {
-                        CoreSdkError::localized(
-                            ErrorCode::OperationNotSupported,
-                            format!("sdk.capability.no_plugin_for:{capability_id}"),
-                        )
-                    })?;
-                    let entry = catalog
-                        .plugins
-                        .get(owner)
-                        .ok_or_else(registry_lock_failed)?;
-                    if *entry.revoked.borrow() {
-                        return Err(disabled(owner));
-                    }
-                    if !entry.manifest.owns_capability(capability_id) {
-                        return Err(CoreSdkError::localized(
-                            ErrorCode::OperationNotSupported,
-                            format!("sdk.capability.operation_not_declared:{capability_id}"),
-                        ));
-                    }
-                    (entry.plugin.clone(), entry.revoked.subscribe())
-                };
-                use futures::FutureExt;
-                let work = std::panic::AssertUnwindSafe(plugin.invoke(
-                    capability_id,
-                    payload,
-                    conversation_id,
-                    tenant_id,
-                ))
-                .catch_unwind();
-                let outcome = tokio::select! {
-                    biased;
-                    _ = revoked.wait_for(|v| *v) => None,
-                    result = work => Some(result),
-                };
-                match outcome {
-                    Some(result) if !*revoked.borrow() => result.map_err(|_| {
-                        CoreSdkError::localized(
-                            ErrorCode::InternalError,
-                            "capability plugin panicked",
-                        )
-                    })?,
-                    _ => Err(disabled(plugin.plugin_id())),
+        let invoke = async {
+            let (plugin, mut revoked) = {
+                let catalog = self.catalog.read().map_err(|_| registry_lock_failed())?;
+                let owner = catalog.owner(capability_id).ok_or_else(|| {
+                    CoreSdkError::localized(
+                        ErrorCode::OperationNotSupported,
+                        format!("sdk.capability.no_plugin_for:{capability_id}"),
+                    )
+                })?;
+                let entry = catalog
+                    .plugins
+                    .get(owner)
+                    .ok_or_else(registry_lock_failed)?;
+                if *entry.revoked.borrow() {
+                    return Err(disabled(owner));
                 }
-            })
-            .await
+                if !entry.manifest.owns_capability(capability_id) {
+                    return Err(CoreSdkError::localized(
+                        ErrorCode::OperationNotSupported,
+                        format!("sdk.capability.operation_not_declared:{capability_id}"),
+                    ));
+                }
+                (entry.plugin.clone(), entry.revoked.subscribe())
+            };
+            use futures::FutureExt;
+            let work = std::panic::AssertUnwindSafe(plugin.invoke(
+                capability_id,
+                payload,
+                conversation_id,
+                tenant_id,
+            ))
+            .catch_unwind();
+            let outcome = tokio::select! {
+                biased;
+                _ = revoked.wait_for(|v| *v) => None,
+                result = work => Some(result),
+            };
+            match outcome {
+                Some(result) if !*revoked.borrow() => result.map_err(|_| {
+                    CoreSdkError::localized(ErrorCode::InternalError, "capability plugin panicked")
+                })?,
+                _ => Err(disabled(plugin.plugin_id())),
+            }
+        };
+        let Some(guard) = self.generation.as_deref() else {
+            return invoke.await;
+        };
+        let user = guard.capture_user().await?;
+        tokio::select! {
+            biased;
+            _ = guard.wait_until_session_changes(user.as_deref().unwrap_or_default()) => {
+                Err(guard.session_changed_error())
+            }
+            result = invoke => {
+                guard.ensure_unchanged(user.as_deref()).await?;
+                result
+            }
+        }
     }
     pub fn list_plugin_ids(&self) -> Vec<String> {
         self.catalog
