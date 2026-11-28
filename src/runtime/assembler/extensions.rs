@@ -42,7 +42,7 @@ impl ExtensionComponents {
     pub(crate) fn install(&mut self, extension: &impl SdkExtension) -> Result<()> {
         let mut registry = ExtensionRegistry::default();
         let installation = ExtensionDescriptor::from_extension(extension).and_then(|descriptor| {
-            use crate::domain::util::is_under_namespace;
+            use crate::domain::config::model::defaults::is_under_namespace;
             let overlaps =
                 |a: &str, b: &str| a == b || is_under_namespace(a, b) || is_under_namespace(b, a);
             if self

@@ -401,7 +401,7 @@ impl ViewEngine {
         }
         let conversation_id = &window.conversation_id;
         let page = match crate::runtime::executor::timeout(
-            Duration::from_secs(crate::domain::util::REQUEST_TIMEOUT_SECS),
+            Duration::from_secs(crate::domain::config::model::defaults::REQUEST_TIMEOUT_SECS),
             self.read_older_page(conversation_id, None, page_size as usize),
         )
         .await

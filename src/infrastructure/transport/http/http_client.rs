@@ -240,7 +240,7 @@ impl HttpRequestContext {
         let tid = if tenant_id.trim().is_empty() {
             String::new()
         } else {
-            crate::domain::util::normalize_tenant_id(tenant_id.trim())
+            crate::domain::config::model::defaults::normalize_tenant_id(tenant_id.trim())
         };
         {
             let mut core = self.core_auth.write().await;
@@ -319,7 +319,7 @@ impl HttpRequestContext {
         }
         headers.insert(
             "x-tenant-id".into(),
-            crate::domain::util::normalize_tenant_id(core.tenant),
+            crate::domain::config::model::defaults::normalize_tenant_id(core.tenant),
         );
         if !core.user.is_empty() {
             headers.insert("x-user-id".into(), core.user);
@@ -332,8 +332,9 @@ impl HttpRequestContext {
     /// none without a scope. Identity and session headers are shared by all scopes.
     pub async fn build_scoped_headers(&self, scope: Option<&str>) -> HashMap<String, String> {
         let token = self.scoped_bearer(scope).await;
-        let mut tenant_id =
-            crate::domain::util::normalize_tenant_id(self.tenant_id.read().await.trim());
+        let mut tenant_id = crate::domain::config::model::defaults::normalize_tenant_id(
+            self.tenant_id.read().await.trim(),
+        );
         let mut user_id = self.user_id.read().await.trim().to_string();
         if user_id.is_empty()
             && !token.trim().is_empty()

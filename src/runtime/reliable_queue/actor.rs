@@ -9,10 +9,10 @@ use rand::Rng;
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{debug, warn};
 
-use crate::domain::message::model::{MessageLocalState, MessageStatus};
-use crate::domain::util::{
+use crate::domain::config::model::defaults::{
     RELIABLE_QUEUE_MAX_IN_FLIGHT, RELIABLE_QUEUE_MAX_RETRIES, RELIABLE_QUEUE_TIMEOUT_SECS,
 };
+use crate::domain::message::model::{MessageLocalState, MessageStatus};
 use crate::domain::{
     ConversationStore, DeliveryLocalSnapshot, InFlightReconcileDecision, MessageDeliveryService,
     MessageStore, PendingDispatchDecision, PendingSendReader, PendingSendVo, PendingSendWriter,

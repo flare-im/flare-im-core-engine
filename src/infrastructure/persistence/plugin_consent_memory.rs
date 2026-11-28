@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 
 use crate::Result;
-use crate::domain::{
+use crate::extension::capability::port::{
     PluginConsent, PluginConsentScope, PluginConsentStore, consent_error, valid_consent_key,
 };
 

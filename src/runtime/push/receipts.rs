@@ -33,7 +33,7 @@ mod native {
 
     use serde::{Deserialize, Serialize};
 
-    use crate::domain::util::normalize_tenant_id;
+    use crate::domain::config::model::defaults::normalize_tenant_id;
     use crate::error::CoreSdkError;
     use crate::infrastructure::transport::http::http_client::is_core_bearer_expired;
     use crate::infrastructure::transport::http::{HttpApiResponse, HttpClient};

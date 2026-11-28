@@ -8,8 +8,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use super::ExtensionRuntime;
+use crate::domain::config::model::defaults::is_under_namespace;
 use crate::domain::session::port::TaskSpawner;
-use crate::domain::util::is_under_namespace;
 
 /// The attribute carrying the server-clock expiry, as plugin realtime packets use it.
 const ATTR_EXPIRES_AT_MS: &str = "expires_at_ms";

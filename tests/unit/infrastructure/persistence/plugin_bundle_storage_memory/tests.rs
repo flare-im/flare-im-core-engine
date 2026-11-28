@@ -46,7 +46,7 @@ async fn values_keys_and_the_quota_are_bounded() {
         .set(&scope("a"), "one-more", &chunk)
         .await
         .unwrap_err();
-    assert!(crate::domain::is_bundle_storage_quota_error(&error));
+    assert!(crate::extension::capability::port::is_bundle_storage_quota_error(&error));
     // Replacing a key counts its old value out.
     store.set(&scope("a"), "k0", &chunk).await.unwrap();
     // Another plugin has its own quota.

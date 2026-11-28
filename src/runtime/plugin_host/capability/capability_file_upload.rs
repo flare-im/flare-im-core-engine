@@ -180,8 +180,10 @@ impl CapabilityApi {
                     &file.upload.prepare_operation,
                     &file.upload.complete_operation,
                 ] {
-                    if !crate::domain::util::is_under_namespace(operation, &plugin.plugin_id)
-                        || !plugin.operations.contains(operation)
+                    if !crate::domain::config::model::defaults::is_under_namespace(
+                        operation,
+                        &plugin.plugin_id,
+                    ) || !plugin.operations.contains(operation)
                         || plugin.query_operations.contains(operation)
                     {
                         return Err(unavailable());

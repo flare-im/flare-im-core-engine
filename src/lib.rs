@@ -181,10 +181,12 @@ pub mod model {
 /// app-facing `prelude` types instead of reaching into application, domain,
 /// infrastructure, or storage internals.
 pub mod spi {
-    pub use crate::domain::{
+    pub use crate::extension::capability::port::{
         PluginCommand, PluginCommandRecord, PluginCommandScope, PluginCommandStore,
     };
-    pub use crate::domain::{PluginConsent, PluginConsentScope, PluginConsentStore};
+    pub use crate::extension::capability::port::{
+        PluginConsent, PluginConsentScope, PluginConsentStore,
+    };
 
     pub use crate::api::HostTokenBroker;
     pub use crate::api::{connect_platform, merge_sdk_config};
@@ -292,17 +294,19 @@ pub mod storage {
     pub use crate::api::session::AccountStoreOpener;
     pub use crate::domain::{
         ConversationParticipantStore, DEFAULT_MEDIA_CACHE_MAX_BYTES, DirectUploadTransportKindVo,
-        MAX_TERMINAL_ERROR_CODES, MediaUploadManifestVo, MediaUploadPartVo, MessageDeliveryService,
-        RetentionEventKind, UploadManifestState, UploadManifestStore, UploadSourceKind,
-        advance_message_event, apply_retention_event, bundle_storage_error,
-        bundle_storage_quota_exceeded, business_name, command_error, consent_error,
-        encode_plugin_message_state, enforce_retention_visibility, is_bundle_storage_quota_error,
-        merge_incoming_conversation_summary, merge_message_event_state, message_attribute_seq,
-        message_visible_after_clear, retention_hides_content, valid_consent_key, valid_key,
-        validate_plugin_shared_state, write_message_mark, write_plugin_message_state,
-        write_plugin_shared_state,
+        MediaUploadManifestVo, MediaUploadPartVo, MessageDeliveryService, RetentionEventKind,
+        UploadManifestState, UploadManifestStore, UploadSourceKind, advance_message_event,
+        apply_retention_event, business_name, encode_plugin_message_state,
+        enforce_retention_visibility, merge_incoming_conversation_summary,
+        merge_message_event_state, message_attribute_seq, message_visible_after_clear,
+        retention_hides_content, validate_plugin_shared_state, write_message_mark,
+        write_plugin_message_state, write_plugin_shared_state,
     };
     pub use crate::domain::{UserProfile, local_cleared_through_seq};
+    pub use crate::extension::capability::port::{
+        MAX_TERMINAL_ERROR_CODES, bundle_storage_error, bundle_storage_quota_exceeded,
+        command_error, consent_error, is_bundle_storage_quota_error, valid_consent_key, valid_key,
+    };
     pub use crate::infrastructure::persistence::search::{
         elem_search_text, message_type_values_for_search, search_text_for_content_bytes,
     };
@@ -318,18 +322,20 @@ pub mod storage {
         UserReader, UserWriter, set_local_cleared_through_seq,
     };
     pub use crate::domain::{MemberKey, ParticipantDisplaySnapshot, stored_name_is_an_id};
+    pub use crate::domain::{
+        copy_message_projection, message_projection_matches, projected_business_type,
+    };
     /// Web bundle storage (`storage.*` of the bridge), for a store adapter
     /// such as the browser's IndexedDB.
-    pub use crate::domain::{
+    pub use crate::extension::capability::port::{
         PluginBundleStorage, PluginBundleStorageScope, bundle_storage_cost, bundle_storage_fits,
         valid_bundle_storage_key,
     };
-    pub use crate::domain::{
+    pub use crate::extension::capability::port::{
         PluginCommand, PluginCommandRecord, PluginCommandScope, PluginCommandStore,
     };
-    pub use crate::domain::{PluginConsent, PluginConsentScope, PluginConsentStore};
-    pub use crate::domain::{
-        copy_message_projection, message_projection_matches, projected_business_type,
+    pub use crate::extension::capability::port::{
+        PluginConsent, PluginConsentScope, PluginConsentStore,
     };
     pub use crate::extension::storage::{MemoryUserProfileStore, StoreProvider};
     pub use crate::infrastructure::persistence::memory_im::{

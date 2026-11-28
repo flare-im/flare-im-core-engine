@@ -350,7 +350,7 @@ impl CapabilityApi {
                                 order_id,
                             ))
                             .ok_or_else(unavailable)?;
-                        if !crate::domain::util::is_under_namespace(
+                        if !crate::domain::config::model::defaults::is_under_namespace(
                             &order.operation,
                             &plugin.plugin_id,
                         ) || !plugin.operations.contains(&order.operation)
@@ -371,7 +371,7 @@ impl CapabilityApi {
                                 catalog.plugins.iter().any(|p| {
                                     p.plugin_id == provider.plugin_id
                                         && p.transient_operations.contains(&provider.operation)
-                                        && crate::domain::util::is_under_namespace(
+                                        && crate::domain::config::model::defaults::is_under_namespace(
                                             &provider.operation,
                                             &p.plugin_id,
                                         )

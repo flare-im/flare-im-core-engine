@@ -438,7 +438,7 @@ impl IMClient {
         let tenant = config
             .tenant_id
             .as_deref()
-            .unwrap_or(crate::domain::util::DEFAULT_TENANT_ID);
+            .unwrap_or(crate::domain::config::model::defaults::DEFAULT_TENANT_ID);
         let scoped_store = matches!(&db, LoginDbKind::Open(_));
         let vault = refresh_token_vault_for(&db, tenant);
         let stores = self

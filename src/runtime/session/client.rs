@@ -240,7 +240,7 @@ impl IMClient {
                     .and_then(|config| config.tenant_id.clone())
                     .filter(|tenant| !tenant.is_empty())
             })
-            .map(crate::domain::util::normalize_tenant_id)
+            .map(crate::domain::config::model::defaults::normalize_tenant_id)
             .unwrap_or_else(|| "0".to_string())
     }
 

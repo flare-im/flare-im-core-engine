@@ -1,12 +1,12 @@
 //! The bridge's `storage.*` methods over the user store's bundle storage
-//! ([`crate::domain::PluginBundleStorage`]): one namespace per plugin of the
+//! ([`crate::extension::capability::port::PluginBundleStorage`]): one namespace per plugin of the
 //! signed-in user, at most 1 MiB, a value at most 64 KiB.
 use flare_im_plugin_protocol::bridge::{
     BridgeErrorCode, BridgeRequest, StorageGetResult, StorageKeysResult,
 };
 use serde_json::{Value, json};
 
-use crate::domain::{PluginBundleStorage, PluginBundleStorageScope};
+use crate::extension::capability::port::{PluginBundleStorage, PluginBundleStorageScope};
 
 /// The result of a storage request, or the bridge code it fails with.
 pub async fn run_storage(

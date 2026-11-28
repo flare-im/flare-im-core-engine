@@ -27,7 +27,8 @@ impl Catalog {
         self.namespaces
             .iter()
             .find(|(ns, _)| {
-                capability == ns.as_str() || crate::domain::util::is_under_namespace(capability, ns)
+                capability == ns.as_str()
+                    || crate::domain::config::model::defaults::is_under_namespace(capability, ns)
             })
             .map(|(_, id)| id.as_str())
     }
@@ -75,8 +76,8 @@ impl SdkCapabilityRegistry {
         for ns in &namespaces {
             if catalog.namespaces.keys().any(|key| {
                 key == ns
-                    || crate::domain::util::is_under_namespace(key, ns)
-                    || crate::domain::util::is_under_namespace(ns, key)
+                    || crate::domain::config::model::defaults::is_under_namespace(key, ns)
+                    || crate::domain::config::model::defaults::is_under_namespace(ns, key)
             }) {
                 return Err(CoreSdkError::localized(
                     ErrorCode::OperationNotSupported,

@@ -67,7 +67,7 @@ pub(crate) trait BundleHost: Send + Sync {
 #[derive(Clone)]
 pub(crate) struct BundleBridge {
     pub plugin_host: Arc<PluginHostSlot>,
-    pub storage: Arc<dyn crate::domain::PluginBundleStorage>,
+    pub storage: Arc<dyn crate::extension::capability::port::PluginBundleStorage>,
     pub people: Option<BundlePeople>,
     pub messages: Option<Arc<dyn crate::domain::MessageStore>>,
     pub bus: Option<crate::events::EventBus>,
@@ -628,7 +628,7 @@ impl BundleBridge {
             | BridgeRequest::StorageSet(_)
             | BridgeRequest::StorageRemove(_)
             | BridgeRequest::StorageKeys(_)) => Box::pin(async move {
-                let scope = crate::domain::PluginBundleStorageScope {
+                let scope = crate::extension::capability::port::PluginBundleStorageScope {
                     tenant_id: context.tenant_id.clone(),
                     user_id: context.viewer.clone(),
                     plugin_id: context.plugin_id.clone(),

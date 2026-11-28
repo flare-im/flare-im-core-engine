@@ -155,7 +155,10 @@ pub(crate) fn parse_page(request: Value) -> Result<PageRequest> {
     }
     if !valid_id(&parsed.plugin_id)
         || !valid_id(&parsed.page)
-        || !crate::domain::util::is_under_namespace(&parsed.page, &parsed.plugin_id)
+        || !crate::domain::config::model::defaults::is_under_namespace(
+            &parsed.page,
+            &parsed.plugin_id,
+        )
         || parsed.locale.len() > 32
         || parsed
             .conversation_id

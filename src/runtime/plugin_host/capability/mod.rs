@@ -82,13 +82,14 @@ mod viewer;
 
 #[derive(Clone)]
 pub struct CapabilityApi {
-    pub(super) plugin_commands: Option<Arc<dyn crate::domain::PluginCommandStore>>,
+    pub(super) plugin_commands:
+        Option<Arc<dyn crate::extension::capability::port::PluginCommandStore>>,
     /// The viewer's consents to plugins using host capabilities
     /// ([`consent`]); in memory until the user store gives one.
-    plugin_consents: Arc<dyn crate::domain::PluginConsentStore>,
+    plugin_consents: Arc<dyn crate::extension::capability::port::PluginConsentStore>,
     /// What web bundles keep through the bridge (`storage.*`); in memory
     /// until the user store gives one.
-    plugin_bundle_storage: Arc<dyn crate::domain::PluginBundleStorage>,
+    plugin_bundle_storage: Arc<dyn crate::extension::capability::port::PluginBundleStorage>,
     /// Who `people.resolve` may name: local profiles, and the members of the
     /// page's conversation when it has one.
     bundle_people: Option<crate::runtime::bundle_bridge::BundlePeople>,
@@ -167,7 +168,9 @@ impl CapabilityApi {
             channel: Arc::new(Mutex::new(None)),
             #[cfg(not(target_arch = "wasm32"))]
             current_user_id,
-            default_tenant_id: crate::domain::util::normalize_tenant_id(default_tenant_id.into()),
+            default_tenant_id: crate::domain::config::model::defaults::normalize_tenant_id(
+                default_tenant_id.into(),
+            ),
             #[cfg(not(target_arch = "wasm32"))]
             http_request_context,
         }
@@ -223,7 +226,7 @@ impl CapabilityApi {
     /// memory. `None` keeps the store as it is.
     pub fn with_plugin_consent_store(
         mut self,
-        store: Option<Arc<dyn crate::domain::PluginConsentStore>>,
+        store: Option<Arc<dyn crate::extension::capability::port::PluginConsentStore>>,
     ) -> Self {
         if let Some(store) = store {
             self.plugin_consents = store;
@@ -234,7 +237,7 @@ impl CapabilityApi {
     /// memory. `None` keeps the store as it is.
     pub fn with_plugin_bundle_storage(
         mut self,
-        store: Option<Arc<dyn crate::domain::PluginBundleStorage>>,
+        store: Option<Arc<dyn crate::extension::capability::port::PluginBundleStorage>>,
     ) -> Self {
         if let Some(store) = store {
             self.plugin_bundle_storage = store;
@@ -265,7 +268,7 @@ impl CapabilityApi {
     }
     pub fn with_plugin_command_store(
         mut self,
-        store: Option<Arc<dyn crate::domain::PluginCommandStore>>,
+        store: Option<Arc<dyn crate::extension::capability::port::PluginCommandStore>>,
     ) -> Self {
         self.plugin_commands = store;
         self
@@ -391,7 +394,9 @@ impl CapabilityApi {
                 .map_err(|e| CoreSdkError::system(format!("x-user-id metadata: {e}")))?;
             req.metadata_mut().insert("x-user-id", v);
         }
-        let tenant = crate::domain::util::normalize_tenant_id(self.default_tenant_id.trim());
+        let tenant = crate::domain::config::model::defaults::normalize_tenant_id(
+            self.default_tenant_id.trim(),
+        );
         if !tenant.is_empty() {
             let v = MetadataValue::try_from(tenant.as_str())
                 .map_err(|e| CoreSdkError::system(format!("x-tenant-id metadata: {e}")))?;

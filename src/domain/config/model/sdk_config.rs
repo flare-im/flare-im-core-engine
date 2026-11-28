@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use flare_im_transport::config_types::TlsConfig as CoreTlsConfig;
 
+use crate::domain::config::model::defaults::RELIABLE_QUEUE_MAX_IN_FLIGHT;
 use crate::domain::config::port::DeviceIdentity;
-use crate::domain::util::RELIABLE_QUEUE_MAX_IN_FLIGHT;
 use std::path::PathBuf;
 
 /// Runtime resource budget selected by the host app.

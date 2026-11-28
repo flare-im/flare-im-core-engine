@@ -311,7 +311,7 @@ async fn page_acknowledging_a_known_refusal_succeeds_without_repeating_the_comma
 #[cfg(all(feature = "storage-sqlite", not(target_arch = "wasm32")))]
 #[tokio::test]
 async fn plugin_command_public_api_reconciles_lost_response_without_replacing_intent() {
-    use crate::domain::PluginCommandStore;
+    use crate::extension::capability::port::PluginCommandStore;
     use crate::infrastructure::persistence::sqlite::{SqlitePluginCommandRepo, init_schema};
     let mut f = Fixture::new().await;
     let pool = sqlx::sqlite::SqlitePoolOptions::new()
@@ -378,7 +378,7 @@ async fn plugin_command_public_api_reconciles_lost_response_without_replacing_in
     assert_eq!(f.calls.lock().unwrap().len(), 2);
     assert!(
         store
-            .pending(&crate::domain::PluginCommandScope {
+            .pending(&crate::extension::capability::port::PluginCommandScope {
                 tenant_id: "201".into(),
                 user_id: "u1".into(),
                 slot: "example.create".into()
@@ -406,7 +406,7 @@ async fn plugin_command_without_durable_storage_denies_before_network() {
 
 #[tokio::test]
 async fn plugin_command_keeps_captured_identity_across_a_storage_await() {
-    use crate::domain::{
+    use crate::extension::capability::port::{
         PluginCommand, PluginCommandRecord, PluginCommandScope, PluginCommandStore,
     };
     struct SwitchingStore(Arc<RwLock<String>>);

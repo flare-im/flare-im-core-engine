@@ -102,7 +102,7 @@ pub fn resolve_sdk_data_root(data_url: Option<&str>) -> Result<PathBuf> {
 /// Opaque partition for local data; length prefixes prevent ambiguous identities.
 pub fn local_storage_scope(namespace: &str, tenant_id: &str, user_id: &str) -> String {
     let mut digest = Sha256::new();
-    let tenant_id = crate::domain::util::normalize_tenant_id(tenant_id);
+    let tenant_id = crate::domain::config::model::defaults::normalize_tenant_id(tenant_id);
     for segment in [namespace.trim(), tenant_id.as_str(), user_id.trim()] {
         digest.update((segment.len() as u64).to_be_bytes());
         digest.update(segment.as_bytes());

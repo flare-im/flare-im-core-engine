@@ -1,6 +1,6 @@
 use super::{DispatchBus, RecoverableRwLock, ReportingGuard};
-use crate::domain::fsm::SyncState;
 use crate::domain::sync::model::SyncRunContext;
+use crate::domain::sync::model::state::SyncState;
 use crate::events::{
     ConnectionEvent, ConnectionEventType, ConnectionPhase, ConnectionStatus, CustomEventDefinition,
     MessageEvent, MessageEventType, SdkEvent, SyncNotify,

@@ -48,7 +48,7 @@ impl NotificationHandlerRegistry {
             .iter()
             .filter(|provider| {
                 let ns = provider.namespace();
-                kind == ns || crate::domain::util::is_under_namespace(kind, ns)
+                kind == ns || crate::domain::config::model::defaults::is_under_namespace(kind, ns)
             })
             .max_by_key(|provider| provider.namespace().len())
             .and_then(|provider| provider.preview(notification, language))

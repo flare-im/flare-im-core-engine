@@ -21,8 +21,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::application::commands::notification::{AlertLedger, AlertSkip};
 use crate::domain::ConversationStore;
+use crate::domain::config::model::defaults::normalize_tenant_id;
 pub use crate::domain::notification::NotificationPresentation;
-use crate::domain::util::normalize_tenant_id;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::runtime::executor::spawn_background;
 use crate::runtime::executor::timeout;

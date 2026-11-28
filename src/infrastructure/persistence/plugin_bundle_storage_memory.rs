@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use crate::Result;
-use crate::domain::{
+use crate::extension::capability::port::{
     PluginBundleStorage, PluginBundleStorageScope, bundle_storage_cost, bundle_storage_error,
     bundle_storage_fits, bundle_storage_quota_exceeded, valid_bundle_storage_key,
 };

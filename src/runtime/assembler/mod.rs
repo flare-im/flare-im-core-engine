@@ -132,7 +132,7 @@ pub(crate) fn assemble(mut options: AssemblyOptions) -> Result<IMClientInner> {
         .config
         .tenant_id
         .clone()
-        .map(crate::domain::util::normalize_tenant_id)
+        .map(crate::domain::config::model::defaults::normalize_tenant_id)
         .unwrap_or_else(|| "0".to_string());
     let http_request_context = options
         .http_request_context

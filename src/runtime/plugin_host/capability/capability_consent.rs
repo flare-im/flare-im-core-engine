@@ -21,8 +21,8 @@ use super::{CapabilityApi, PluginCallFuture};
 use crate::application::commands::capability_host::{
     CapabilityConsentPrompt, ConsentDecision, PluginCapabilityHost,
 };
-use crate::domain::{PluginConsent, PluginConsentScope};
 use crate::error::{CoreSdkError, ErrorCode, Result};
+use crate::extension::capability::port::{PluginConsent, PluginConsentScope};
 
 /// The compatibility class of a plugin version, the `manifestMajor` a
 /// consent is kept under: the major for `1.0.0` and later (`"2"` for

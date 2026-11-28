@@ -78,7 +78,7 @@ impl IMClient {
         let tenant = tenant_id
             .map(str::to_string)
             .unwrap_or_else(|| Self::resolve_tenant_id(g));
-        let tenant = crate::domain::util::normalize_tenant_id(tenant);
+        let tenant = crate::domain::config::model::defaults::normalize_tenant_id(tenant);
         let http = g.http_request_context.clone().ok_or_else(|| {
             CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
@@ -159,7 +159,7 @@ impl IMClient {
             if inner.session_generation != expected_generation
                 || inner.current_user_id.as_deref() != Some(expected_user)
                 || Self::resolve_tenant_id(&inner)
-                    != crate::domain::util::normalize_tenant_id(expected_tenant)
+                    != crate::domain::config::model::defaults::normalize_tenant_id(expected_tenant)
                 || fingerprint != expected_token_fingerprint
             {
                 return Err(Self::not_connected());

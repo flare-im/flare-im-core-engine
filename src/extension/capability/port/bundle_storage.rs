@@ -26,7 +26,7 @@ impl PluginBundleStorageScope {
     pub fn validate(&self) -> Result<()> {
         if [&self.tenant_id, &self.user_id, &self.plugin_id]
             .iter()
-            .any(|s| !super::plugin_consent_repository::valid_consent_key(s))
+            .any(|s| !crate::extension::capability::port::consent::valid_consent_key(s))
         {
             return Err(bundle_storage_error("invalid_scope"));
         }

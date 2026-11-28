@@ -657,7 +657,7 @@ fn every_command_has_its_own_journal_slot() {
     let b = crate::runtime::bundle_bridge::command_slot("example.poll", "board", "cmd-2");
     assert_ne!(a, b);
     assert!(a.starts_with("example.poll.bundle."));
-    assert!(crate::domain::valid_key(&a));
+    assert!(crate::extension::capability::port::valid_key(&a));
 }
 
 #[tokio::test]

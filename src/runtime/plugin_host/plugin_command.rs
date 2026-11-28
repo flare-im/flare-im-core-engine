@@ -1,9 +1,9 @@
 //! Session-scoped orchestration. Storage commits before any network call. Only
 //! an explicit submit replays; the server must enforce command idempotency.
 use super::capability::{CapabilityApi, PluginCallFuture};
-use crate::domain::{PluginCommand, PluginCommandScope};
 use crate::extension::capability::CapabilityDispatchResult;
 use crate::extension::capability::plugin_errors::plugin_rejection_code;
+use crate::extension::capability::port::{PluginCommand, PluginCommandScope};
 use crate::{CoreSdkError, ErrorCode, Result};
 use serde::Deserialize;
 use serde_json::Value;
@@ -69,7 +69,7 @@ impl CapabilityApi {
         scope.validate()?;
         Ok(scope)
     }
-    fn command_store(&self) -> Result<&dyn crate::domain::PluginCommandStore> {
+    fn command_store(&self) -> Result<&dyn crate::extension::capability::port::PluginCommandStore> {
         self.plugin_commands.as_deref().ok_or_else(|| {
             CoreSdkError::localized(
                 ErrorCode::OperationNotSupported,

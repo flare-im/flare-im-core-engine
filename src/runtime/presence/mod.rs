@@ -143,7 +143,8 @@ impl PresenceEngine {
             }
         });
 
-        let _ = crate::domain::util::normalize_tenant_id(default_tenant_id.into());
+        let _ =
+            crate::domain::config::model::defaults::normalize_tenant_id(default_tenant_id.into());
         Self {
             session_guard: SessionGuard::new(current_user_id.clone(), "presence"),
             http,

@@ -248,7 +248,7 @@ pub fn bridge_error_of(error: &CoreSdkError) -> BridgeError {
     if let Some(code) = crate::extension::capability::plugin_errors::plugin_rejection_code(error) {
         return BridgeError::operation_failed(Some(code));
     }
-    if crate::domain::is_bundle_storage_quota_error(error) {
+    if crate::extension::capability::port::is_bundle_storage_quota_error(error) {
         return BridgeError::new(BridgeErrorCode::QuotaExceeded);
     }
     let code = match error.code() {

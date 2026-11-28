@@ -7,13 +7,14 @@
 //!
 //! 插件下行实时包与目录变更通知以类型化事件 [`crate::events::PluginEvent`] 交给宿主。
 
-/// L3 web bundles: delivery interface, bridge broker, storage and events.
 pub mod bundle;
 mod dispatch_result;
 mod manifest;
 mod plugin;
 /// Localized keys of plugin call failures.
 pub mod plugin_errors;
+/// L3 web bundles: delivery interface, bridge broker, storage and events.
+pub(crate) mod port;
 pub(crate) mod posted;
 mod registry;
 /// Shared safe data-only UI evaluation; every binding uses the same contract.

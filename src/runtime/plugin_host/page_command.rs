@@ -3,7 +3,7 @@ use super::capability::CapabilityApi;
 use crate::extension::capability::CapabilityDispatchResult;
 use crate::{
     CoreSdkError, ErrorCode, Result,
-    domain::{PluginCommand, PluginCommandRecord, PluginCommandScope},
+    extension::capability::port::{PluginCommand, PluginCommandRecord, PluginCommandScope},
 };
 use flare_im_plugin_protocol::{
     command::{
@@ -61,7 +61,10 @@ impl CapabilityApi {
             )
         })?;
         let command = &record.command;
-        if !crate::domain::util::is_under_namespace(&command.capability_id, plugin) {
+        if !crate::domain::config::model::defaults::is_under_namespace(
+            &command.capability_id,
+            plugin,
+        ) {
             return Err(denied());
         }
         if let Some(response) = record.response {
@@ -163,7 +166,9 @@ impl CapabilityApi {
         slot: &str,
         viewer: &str,
     ) -> Result<PluginCommandScope> {
-        if viewer.is_empty() || !crate::domain::util::is_under_namespace(slot, plugin) {
+        if viewer.is_empty()
+            || !crate::domain::config::model::defaults::is_under_namespace(slot, plugin)
+        {
             return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
                 "sdk.plugin_command.invalid_scope",
@@ -192,7 +197,7 @@ impl CapabilityApi {
             policy,
             continuation,
         } = call;
-        if !crate::domain::util::is_under_namespace(operation, plugin) {
+        if !crate::domain::config::model::defaults::is_under_namespace(operation, plugin) {
             return Err(CoreSdkError::localized(
                 ErrorCode::PermissionDenied,
                 "sdk.plugin_command.invalid_scope",
