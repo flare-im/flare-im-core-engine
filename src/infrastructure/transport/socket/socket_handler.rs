@@ -20,7 +20,7 @@ use tracing::{debug, warn};
 use crate::domain::link::model::LinkSignal;
 use crate::domain::link::port::{DeviceReachPort, InboundSink, LinkSignalSink};
 use crate::infrastructure::protocol::downlink::DownlinkPayload;
-use crate::infrastructure::protocol::{Codec, MAX_DOWNLINK_PAYLOAD_BYTES};
+use crate::infrastructure::protocol::{MAX_DOWNLINK_PAYLOAD_BYTES, ProtobufCodec};
 
 /// Socket 推送处理器 — 实现 flare-im-transport `MessageListener`。
 ///
@@ -28,7 +28,7 @@ use crate::infrastructure::protocol::{Codec, MAX_DOWNLINK_PAYLOAD_BYTES};
 /// 一律丢弃，不会被重复处理，也不会把刚连上的新连接当成断了。
 pub struct SocketHandler {
     inbound: Arc<dyn InboundSink<DownlinkPayload, flare_im_transport::TransportError>>,
-    codec: Arc<dyn Codec>,
+
     epoch: u64,
     signals: Arc<dyn LinkSignalSink>,
     /// 设备状态的应答记在这里：托管交接在等它。
@@ -38,14 +38,14 @@ pub struct SocketHandler {
 impl SocketHandler {
     pub(crate) fn new(
         inbound: Arc<dyn InboundSink<DownlinkPayload, flare_im_transport::TransportError>>,
-        codec: Arc<dyn Codec>,
+
         epoch: u64,
         signals: Arc<dyn LinkSignalSink>,
         reach: Arc<dyn DeviceReachPort>,
     ) -> Self {
         Self {
             inbound,
-            codec,
+
             epoch,
             signals,
             reach,
@@ -186,7 +186,7 @@ impl MessageListener for SocketHandler {
                 if payload_exceeds_budget(&payload, frame.message_id.as_str(), pt, "downlink") {
                     return Ok(None);
                 }
-                match self.codec.decode_server_payload(pt, &payload) {
+                match ProtobufCodec.decode_server_payload(pt, &payload) {
                     Ok(downlink) => {
                         debug!(
                             frame_id = %frame.message_id,

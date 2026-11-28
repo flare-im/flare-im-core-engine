@@ -15,5 +15,5 @@ pub use crate::domain::{ConversationStore, MessageStore, SyncCursorStore};
 pub use persistence::{
     LayeredPendingSendStore, MemoryPendingSendStore, MemoryUserProfileStore, StoreProvider,
 };
-pub use protocol::{Codec, PacketSender, ProtobufCodec};
+pub(crate) use protocol::PacketSender;
 pub use transport::{HttpClient, SocketHandler, SocketTransport};

@@ -13,7 +13,6 @@ use crate::events::EventBus;
 use crate::extension::metrics::MetricsRecorder;
 use crate::extension::middleware::MiddlewareChain;
 use crate::infrastructure::persistence::memory_im::in_memory_im_provider;
-use crate::infrastructure::protocol::{Codec, ProtobufCodec};
 use crate::runtime::assembler::device_config::SdkConfig;
 use crate::runtime::assembler::device_config::SocketTransport;
 use crate::runtime::link::{ConnectionPhase, ConnectionRuntime};
@@ -28,7 +27,6 @@ fn test_engine(current_user_id: CurrentUserIdStore) -> SdkEngine {
         chain: Arc::new(MiddlewareChain::new()),
         transport: SocketTransport::new(SdkConfig::default()),
         current_user_id,
-        codec: Arc::new(ProtobufCodec) as Arc<dyn Codec>,
         bus: bus.clone(),
         sync_response_handler: None,
         session_sync: None,

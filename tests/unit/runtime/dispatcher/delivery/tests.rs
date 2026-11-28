@@ -8,7 +8,7 @@ use crate::application::commands::notification::{
 use crate::application::commands::{EventDeduper, MessageDeduper};
 use crate::events::EventBus;
 use crate::extension::metrics::MetricsRecorder;
-use crate::infrastructure::protocol::{DownlinkPayload, PacketSender, ProtobufCodec};
+use crate::infrastructure::protocol::{DownlinkPayload, PacketSender};
 use crate::runtime::link::ReachProfile;
 
 /// 一个装了送达确认的分发器（没有连接：确认只攒着，发不出去）。
@@ -17,10 +17,7 @@ fn wired(platform: &str) -> (Dispatcher, Arc<DeviceReach>, Arc<DeliveryAcks>) {
     let reach = Arc::new(DeviceReach::new(ReachProfile::for_platform(platform)));
     let acks = Arc::new(DeliveryAcks::new(
         &crate::runtime::executor::PlatformTasks,
-        Arc::new(PacketSender::new(
-            Arc::new(tokio::sync::Mutex::new(None)),
-            Arc::new(ProtobufCodec),
-        )),
+        Arc::new(PacketSender::new(Arc::new(tokio::sync::Mutex::new(None)))),
     ));
     let dispatcher = Dispatcher::new(
         bus.clone(),

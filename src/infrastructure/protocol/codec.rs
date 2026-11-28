@@ -7,20 +7,12 @@ use prost::Message;
 
 pub const MAX_DOWNLINK_PAYLOAD_BYTES: usize = 8 * 1024 * 1024;
 
-/// 服务端下行包解码（与 flare-proto 对齐：含 `DataPacket` 封装的同步响应与用户扩展）
-pub trait Codec: Send + Sync {
-    fn decode_server(&self, payload: &[u8]) -> Result<DownlinkPayload>;
-    fn decode_server_payload(&self, payload_type: i32, payload: &[u8]) -> Result<DownlinkPayload> {
-        let _ = payload_type;
-        self.decode_server(payload)
-    }
-}
-
 /// Protobuf 编解码实现：按协议约定顺序尝试解码
 #[derive(Debug, Clone, Default)]
-pub struct ProtobufCodec;
+pub(crate) struct ProtobufCodec;
 
-impl Codec for ProtobufCodec {
+impl ProtobufCodec {
+    #[cfg(test)]
     fn decode_server(&self, payload: &[u8]) -> Result<DownlinkPayload> {
         ensure_payload_budget(payload)?;
         if let Ok(push) = MessagePush::decode(payload) {
@@ -64,7 +56,11 @@ impl Codec for ProtobufCodec {
         ))
     }
 
-    fn decode_server_payload(&self, payload_type: i32, payload: &[u8]) -> Result<DownlinkPayload> {
+    pub(crate) fn decode_server_payload(
+        &self,
+        payload_type: i32,
+        payload: &[u8],
+    ) -> Result<DownlinkPayload> {
         ensure_payload_budget(payload)?;
         if payload_type == PayloadType::Message as i32 {
             return decode_message_payload(payload);
@@ -184,3 +180,7 @@ fn is_non_empty_event(ev: &Event) -> bool {
 #[cfg(test)]
 #[path = "../../../tests/unit/infrastructure/protocol/codec/tests.rs"]
 mod tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "../../../tests/unit/infrastructure/protocol/codec/benchmark.rs"]
+mod benchmark;

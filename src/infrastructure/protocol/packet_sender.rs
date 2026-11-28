@@ -20,7 +20,6 @@ use prost::Message;
 use tokio::sync::Mutex;
 
 use crate::error::{CoreSdkError, ErrorCode, Result, from_rpc_status};
-use crate::infrastructure::protocol::Codec;
 use flare_im_transport::platform::async_time::timeout;
 use flare_im_transport::wall_clock_ms as now_millis;
 
@@ -70,7 +69,7 @@ impl PacketSender {
     /// less specific (e.g. ALREADY_EXISTS/CONFLICT). This is metadata, not a parsed message.
     pub(crate) const SYNC_REMOTE_ERROR_CODE_PARAM: &'static str = "sync.error_code";
 
-    pub fn new(client: Arc<Mutex<Option<FlareClient>>>, _codec: Arc<dyn Codec>) -> Self {
+    pub(crate) fn new(client: Arc<Mutex<Option<FlareClient>>>) -> Self {
         Self {
             client,
             rpc_wait: Arc::new(Mutex::new(())),

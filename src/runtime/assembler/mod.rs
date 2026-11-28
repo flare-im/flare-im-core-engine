@@ -25,8 +25,6 @@ use crate::extension::middleware::MiddlewareChain;
 use crate::extension::realtime::RealtimeHandlers;
 use crate::extension::storage::StoreProvider;
 use crate::infrastructure::platform::adapters::media::{MediaService, UploadOnlyMediaService};
-pub(crate) use crate::infrastructure::protocol::Codec;
-use crate::infrastructure::protocol::ProtobufCodec;
 pub(crate) use crate::infrastructure::transport::{HttpClient, HttpRequestContext};
 use crate::runtime::assembler::device_config::SdkConfig;
 use crate::runtime::assembler::device_config::SocketTransport;
@@ -60,7 +58,6 @@ pub(crate) struct AssemblyOptions {
     pub(crate) stores: Option<StoreProvider>,
     pub(crate) runtime: Option<RuntimeComponents>,
     pub(crate) http_request_context: Option<Arc<HttpRequestContext>>,
-    pub(crate) codec: Option<Arc<dyn Codec>>,
     pub(crate) extensions: ExtensionComponents,
     pub(crate) metrics_sink: Option<Arc<dyn MetricsSink>>,
     /// 共享的接入运行时（`IMClient::init` 建、各次登录复用）；没有时按配置在内存里建一个。
@@ -81,7 +78,6 @@ impl Default for AssemblyOptions {
             stores: None,
             runtime: None,
             http_request_context: None,
-            codec: None,
             extensions: ExtensionComponents::default(),
             metrics_sink: None,
             connection: None,
@@ -191,10 +187,7 @@ type EnginePorts = (
     Option<Arc<dyn MediaServicePort>>,
 );
 
-fn resolve_engine_ports(
-    options: &mut AssemblyOptions,
-    codec: &Arc<dyn Codec>,
-) -> Result<EnginePorts> {
+fn resolve_engine_ports(options: &mut AssemblyOptions) -> Result<EnginePorts> {
     let (stores, transport, runtime_media_service) = match options.runtime.take() {
         Some(RuntimeComponents {
             stores,
@@ -221,7 +214,7 @@ fn resolve_engine_ports(
             let stores = options.stores.take().ok_or_else(|| {
                 CoreSdkError::localized(ErrorCode::ConfigurationError, "StoreProvider is required")
             })?;
-            let transport = SocketTransport::with_codec(options.config.clone(), codec.clone());
+            let transport = SocketTransport::new(options.config.clone());
             (stores, transport, None)
         }
     };
@@ -304,11 +297,7 @@ struct EngineAssembly {
 }
 
 fn assemble_engine(options: &mut AssemblyOptions) -> Result<EngineAssembly> {
-    let codec = options
-        .codec
-        .take()
-        .unwrap_or_else(|| Arc::new(ProtobufCodec));
-    let (stores, transport, media_service) = resolve_engine_ports(options, &codec)?;
+    let (stores, transport, media_service) = resolve_engine_ports(options)?;
     let connection = match options.connection.take() {
         Some(connection) => connection,
         None => {
@@ -364,7 +353,6 @@ fn assemble_engine(options: &mut AssemblyOptions) -> Result<EngineAssembly> {
         chain,
         transport,
         current_user_id: current_user_id.clone(),
-        codec,
         bus,
         sync_response_handler: Some(sync_handler.clone() as Arc<dyn SyncResponseHandler>),
         session_sync: Some(sync_handler.clone() as Arc<dyn SessionSyncRunner>),

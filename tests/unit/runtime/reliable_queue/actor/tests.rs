@@ -11,7 +11,7 @@ use crate::infrastructure::persistence::sqlite::{
     SqliteConversationRepo, SqliteMessageRepo, SqlitePendingSendRepo,
     init_schema as sqlite_init_schema,
 };
-use crate::infrastructure::protocol::{Codec, PacketSender, ProtobufCodec};
+use crate::infrastructure::protocol::PacketSender;
 use crate::runtime::session::CurrentUserIdStore;
 use flare_proto::common::{
     ErrorCode as ProtoErrorCode, ErrorDetail, SendAccepted, SendAck, SendAckDurability, send_ack,
@@ -43,10 +43,7 @@ fn published(receiver: &mut EventReceiver, what: &str) -> SdkEvent {
 }
 
 fn dummy_sender() -> Arc<PacketSender> {
-    Arc::new(PacketSender::new(
-        Arc::new(Mutex::new(None)),
-        Arc::new(ProtobufCodec) as Arc<dyn Codec>,
-    ))
+    Arc::new(PacketSender::new(Arc::new(Mutex::new(None))))
 }
 
 #[cfg(all(feature = "storage-sqlite", not(target_arch = "wasm32")))]

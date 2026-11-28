@@ -1,13 +1,9 @@
 use super::*;
-use crate::infrastructure::protocol::ProtobufCodec;
 
 fn acks() -> DeliveryAcks {
     DeliveryAcks::new(
         &crate::runtime::executor::PlatformTasks,
-        Arc::new(PacketSender::new(
-            Arc::new(tokio::sync::Mutex::new(None)),
-            Arc::new(ProtobufCodec),
-        )),
+        Arc::new(PacketSender::new(Arc::new(tokio::sync::Mutex::new(None)))),
     )
 }
 

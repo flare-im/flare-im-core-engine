@@ -37,7 +37,7 @@ use crate::domain::{
 };
 use crate::error::ErrorCode;
 use crate::events::EventBus;
-use crate::infrastructure::protocol::{PacketSender, ProtobufCodec};
+use crate::infrastructure::protocol::PacketSender;
 use crate::storage::{MemoryConversationStore, MemoryMessageStore};
 use std::sync::Arc;
 use tokio::sync::{Mutex, RwLock};
@@ -79,10 +79,7 @@ fn usecase(
     messages: Arc<dyn MessageStore>,
     conversations: Arc<dyn ConversationStore>,
 ) -> MessageMutationUseCase {
-    let sender = Arc::new(PacketSender::new(
-        Arc::new(Mutex::new(None)),
-        Arc::new(ProtobufCodec),
-    ));
+    let sender = Arc::new(PacketSender::new(Arc::new(Mutex::new(None))));
     let current_user_id: Arc<dyn CurrentUser> = Arc::new(RwLock::new("alice".to_string()));
     MessageMutationUseCase::new(
         &crate::runtime::executor::PlatformClock,

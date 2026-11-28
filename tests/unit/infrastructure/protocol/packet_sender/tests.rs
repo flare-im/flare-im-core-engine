@@ -157,10 +157,7 @@ fn other_send_errors_map_by_cause() {
 /// 还没建连（没有 flare-im-transport 客户端）时直发返回 `NOT_CONNECTED`。
 #[tokio::test]
 async fn a_direct_send_without_a_client_is_not_connected() {
-    let sender = PacketSender::new(
-        Arc::new(Mutex::new(None)),
-        Arc::new(crate::infrastructure::protocol::ProtobufCodec),
-    );
+    let sender = PacketSender::new(Arc::new(Mutex::new(None)));
     let err = sender
         .send_ack(&Ack::default())
         .await
@@ -171,10 +168,7 @@ async fn a_direct_send_without_a_client_is_not_connected() {
 /// 没有连接时状态上报与送达确认同样是 `NOT_CONNECTED`：不记进补发账本，也不算一次活动。
 #[tokio::test]
 async fn reach_signals_without_a_client_are_not_connected() {
-    let sender = PacketSender::new(
-        Arc::new(Mutex::new(None)),
-        Arc::new(crate::infrastructure::protocol::ProtobufCodec),
-    );
+    let sender = PacketSender::new(Arc::new(Mutex::new(None)));
     let err = sender
         .send_device_state(&DeviceStateReport::default())
         .await

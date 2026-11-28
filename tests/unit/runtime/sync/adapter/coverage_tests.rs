@@ -25,7 +25,7 @@ use crate::domain::{
 use crate::events::EventBus;
 use crate::extension::metrics::MetricsRecorder;
 use crate::infrastructure::persistence::{StoreProvider, in_memory_im_provider};
-use crate::infrastructure::protocol::{Codec, PacketSender, ProtobufCodec};
+use crate::infrastructure::protocol::PacketSender;
 
 const USER: &str = "u1";
 const CONVERSATION: &str = "c1";
@@ -38,10 +38,7 @@ async fn new_adapter() -> (SyncProtocolAdapter, StoreProvider) {
         MessageDeduper::new(Some(64)),
         bus.clone(),
     );
-    let sender = Arc::new(PacketSender::new(
-        Arc::new(Mutex::new(None)),
-        Arc::new(ProtobufCodec) as Arc<dyn Codec>,
-    ));
+    let sender = Arc::new(PacketSender::new(Arc::new(Mutex::new(None))));
     let adapter = SyncProtocolAdapter::new(
         sender,
         stores.clone(),

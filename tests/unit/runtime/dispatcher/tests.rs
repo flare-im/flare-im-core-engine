@@ -25,7 +25,7 @@ use crate::extension::metrics::MetricsRecorder;
 use crate::extension::storage::StoreProvider;
 use crate::infrastructure::persistence::memory_im::MemoryConversationStore;
 use crate::infrastructure::protocol::DownlinkPayload;
-use crate::infrastructure::protocol::{Codec, PacketSender, ProtobufCodec};
+use crate::infrastructure::protocol::PacketSender;
 use crate::runtime::session::CurrentUserIdStore;
 use crate::runtime::{ReliableSendQueue, ReliableSendQueueConfig};
 use async_trait::async_trait;

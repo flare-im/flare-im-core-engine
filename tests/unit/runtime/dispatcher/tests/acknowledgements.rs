@@ -7,10 +7,7 @@ async fn send_ack_is_published_once_when_reliable_queue_enabled() {
     let current_user_id: CurrentUserIdStore = Arc::new(RwLock::new("u1".to_string()));
     let pending_store = Arc::new(crate::storage::MemoryPendingSendStore::new());
     let message_store = Arc::new(crate::storage::MemoryMessageStore::new());
-    let sender = Arc::new(PacketSender::new(
-        Arc::new(Mutex::new(None)),
-        Arc::new(ProtobufCodec) as Arc<dyn Codec>,
-    ));
+    let sender = Arc::new(PacketSender::new(Arc::new(Mutex::new(None))));
     let reliable_queue = Arc::new(ReliableSendQueue::new(ReliableSendQueueConfig {
         outgoing: Arc::new(crate::storage::MemoryOutgoingStore::new(
             message_store.clone(),
@@ -109,10 +106,7 @@ async fn pending_send_requires_a_matching_receipt_or_storage_backed_sync() {
         user_profiles_writer: None,
         extension_records: None,
     };
-    let sender = Arc::new(PacketSender::new(
-        Arc::new(Mutex::new(None)),
-        Arc::new(ProtobufCodec) as Arc<dyn Codec>,
-    ));
+    let sender = Arc::new(PacketSender::new(Arc::new(Mutex::new(None))));
     let reliable_queue = Arc::new(ReliableSendQueue::new(ReliableSendQueueConfig {
         outgoing: Arc::new(crate::storage::MemoryOutgoingStore::new(
             message_store.clone(),
@@ -246,10 +240,7 @@ async fn out_of_order_ack_is_buffered_and_applied_once() {
     let current_user_id: CurrentUserIdStore = Arc::new(RwLock::new("u1".to_string()));
     let pending_store = Arc::new(crate::storage::MemoryPendingSendStore::new());
     let message_store = Arc::new(crate::storage::MemoryMessageStore::new());
-    let sender = Arc::new(PacketSender::new(
-        Arc::new(Mutex::new(None)),
-        Arc::new(ProtobufCodec) as Arc<dyn Codec>,
-    ));
+    let sender = Arc::new(PacketSender::new(Arc::new(Mutex::new(None))));
     let reliable_queue = Arc::new(ReliableSendQueue::new(ReliableSendQueueConfig {
         outgoing: Arc::new(crate::storage::MemoryOutgoingStore::new(
             message_store.clone(),

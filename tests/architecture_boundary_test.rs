@@ -1023,11 +1023,8 @@ fn downlink_codec_uses_typed_dispatch_without_unknown_payload_guessing() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("src/infrastructure/protocol/codec.rs"),
     )
     .expect("read codec source");
-    let impl_body = extract_braced_body_after(&source, "impl Codec for ProtobufCodec");
-    let typed_decoder = extract_braced_body_after(
-        &impl_body,
-        "fn decode_server_payload(&self, payload_type: i32, payload: &[u8])",
-    );
+    let impl_body = extract_braced_body_after(&source, "impl ProtobufCodec");
+    let typed_decoder = extract_braced_body_after(&impl_body, "fn decode_server_payload(");
 
     assert!(
         typed_decoder.contains("ensure_payload_budget(payload)?"),

@@ -9,7 +9,7 @@ use crate::domain::PendingSendVo;
 use crate::events::EventBus;
 use crate::extension::metrics::MetricsRecorder;
 use crate::infrastructure::persistence::in_memory_im_provider;
-use crate::infrastructure::protocol::{Codec, PacketSender, ProtobufCodec};
+use crate::infrastructure::protocol::PacketSender;
 use crate::runtime::executor::now_millis;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -44,10 +44,7 @@ fn queue_state(probe: Arc<CountingProbe>) -> QueueState {
         pending_reader,
         pending_writer,
         command_tx,
-        sender: Arc::new(PacketSender::new(
-            Arc::new(Mutex::new(None)),
-            Arc::new(ProtobufCodec) as Arc<dyn Codec>,
-        )),
+        sender: Arc::new(PacketSender::new(Arc::new(Mutex::new(None)))),
         message_store: stores.messages.clone(),
         current_user_id: Arc::new(RwLock::new("u1".to_string())),
         bus: EventBus::new(),

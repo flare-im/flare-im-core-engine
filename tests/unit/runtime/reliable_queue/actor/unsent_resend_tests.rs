@@ -3,7 +3,7 @@ use crate::domain::IMMessage;
 use crate::events::EventBus;
 use crate::extension::metrics::MetricsRecorder;
 use crate::infrastructure::persistence::in_memory_im_provider;
-use crate::infrastructure::protocol::{Codec, PacketSender, ProtobufCodec};
+use crate::infrastructure::protocol::PacketSender;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, RwLock};
@@ -36,10 +36,7 @@ async fn unsent_attempts_are_resent_as_soon_as_the_connection_is_back() {
         pending_reader,
         pending_writer,
         // 没有长连接客户端：每次发送尝试都立即以「未连接」失败
-        sender: Arc::new(PacketSender::new(
-            Arc::new(Mutex::new(None)),
-            Arc::new(ProtobufCodec) as Arc<dyn Codec>,
-        )),
+        sender: Arc::new(PacketSender::new(Arc::new(Mutex::new(None)))),
         message_store: stores.messages.clone(),
         current_user_id: Arc::new(RwLock::new("u1".to_string())),
         bus: EventBus::new(),

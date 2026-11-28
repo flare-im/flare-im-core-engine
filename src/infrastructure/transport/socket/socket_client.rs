@@ -15,7 +15,7 @@ use tracing::{debug, info, warn};
 use crate::domain::config::{SdkConfigFor, port::DeviceIdentity};
 use crate::domain::link::model::{DeviceLinkState, OpenRequest};
 use crate::error::Result;
-use crate::infrastructure::protocol::{Codec, PacketSender, ProtobufCodec};
+use crate::infrastructure::protocol::PacketSender;
 use flare_im_transport::platform::async_time::timeout;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -164,12 +164,8 @@ impl<D: DeviceIdentity<ConfiguredId = String>> SocketTransport<D> {
     }
 
     pub fn new(config: SdkConfigFor<D>) -> Self {
-        Self::with_codec(config, Arc::new(ProtobufCodec))
-    }
-
-    pub fn with_codec(config: SdkConfigFor<D>, codec: Arc<dyn Codec>) -> Self {
         let client: Arc<Mutex<Option<FlareClient>>> = Arc::new(Mutex::new(None));
-        let sender = Arc::new(PacketSender::new(client.clone(), codec));
+        let sender = Arc::new(PacketSender::new(client.clone()));
         Self {
             config,
             sender,

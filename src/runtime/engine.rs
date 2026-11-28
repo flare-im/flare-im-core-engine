@@ -23,7 +23,7 @@ use crate::events::{
 use crate::extension::metrics::MetricsRecorder;
 use crate::extension::middleware::MiddlewareChain;
 use crate::extension::storage::StoreProvider;
-use crate::infrastructure::protocol::{Codec, DeliveryAcks, PacketSender};
+use crate::infrastructure::protocol::{DeliveryAcks, PacketSender};
 use crate::infrastructure::transport::SocketHandler;
 use crate::infrastructure::transport::socket::socket_client::connect_device_platform;
 use crate::runtime::LinkInbound;
@@ -92,7 +92,6 @@ pub(crate) struct SdkEngineConfig {
     pub chain: Arc<MiddlewareChain>,
     pub transport: SocketTransport,
     pub current_user_id: CurrentUserIdStore,
-    pub codec: Arc<dyn Codec>,
     pub bus: EventBus,
     pub sync_response_handler: Option<Arc<dyn SyncResponseHandler>>,
     pub session_sync: Option<Arc<dyn SessionSyncRunner>>,
@@ -124,7 +123,6 @@ impl SdkEngine {
             chain,
             transport,
             current_user_id,
-            codec,
             bus,
             sync_response_handler,
             session_sync,
@@ -205,7 +203,6 @@ impl SdkEngine {
             stores: stores.clone(),
             bus: bus.clone(),
             sender: sender.clone(),
-            codec,
             current_user_id: current_user_id.clone(),
             sync_manager: sync_manager.clone(),
             sync_response_handler,
@@ -434,7 +431,6 @@ pub(crate) struct EngineLinkDriver {
     stores: StoreProvider,
     bus: EventBus,
     sender: Arc<PacketSender>,
-    codec: Arc<dyn Codec>,
     current_user_id: CurrentUserIdStore,
     sync_manager: Arc<SyncManager>,
     sync_response_handler: Option<Arc<dyn SyncResponseHandler>>,
@@ -675,7 +671,6 @@ impl LinkDriver for EngineLinkDriver {
         let inbound = Arc::new(LinkInbound::new(dispatcher, signals.epoch().clone()));
         let listener = Arc::new(SocketHandler::new(
             inbound,
-            self.codec.clone(),
             request.epoch,
             Arc::new(signals),
             self.reach.clone(),

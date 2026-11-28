@@ -473,9 +473,6 @@ pub mod prelude {
         LOCAL_DATABASE_KEY_BYTES, SecureKeyDescriptor, SecureKeyStore, SecureSecret,
         VolatileSecureKeyStore, load_or_create_local_database_key, validate_local_database_key,
     };
-    pub use crate::infrastructure::protocol::{
-        Codec, DownlinkPayload, PacketSender, ProtobufCodec,
-    };
     pub use crate::infrastructure::transport::{
         HttpApiResponse, HttpClient, HttpCredentialLease, HttpCredentialOwner,
         HttpCredentialSource, HttpCredentials, HttpRequestContext, SentBytesCallback,

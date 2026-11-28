@@ -5,7 +5,6 @@ use crate::application::commands::notification::{
 use crate::application::commands::{EventDeduper, MessageDeduper};
 use crate::events::EventBus;
 use crate::extension::metrics::MetricsRecorder;
-use crate::infrastructure::protocol::ProtobufCodec;
 use crate::runtime::link::{ConnectionEpoch, DeviceReach, LinkSignals, ReachProfile};
 use crate::runtime::{Dispatcher, LinkInbound};
 use flare_im_transport::protocol::{Reliability, builder, frame_with_system_command};
@@ -43,7 +42,6 @@ fn handler(bus: &EventBus) -> SocketFixture {
     SocketFixture {
         handler: SocketHandler::new(
             Arc::new(LinkInbound::new(dispatcher.clone(), epoch.clone())),
-            Arc::new(ProtobufCodec),
             current,
             Arc::new(signals),
             reach.clone(),

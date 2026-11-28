@@ -1,42 +1,16 @@
-use std::collections::HashMap;
-
 use criterion::{BenchmarkId, Criterion, Throughput, black_box, criterion_group, criterion_main};
 use flare_im_core_engine::event::{MessageEvent, MessageEventType, SdkEventType};
-use flare_im_core_engine::prelude::Codec;
 use flare_im_core_engine::prelude::in_memory_im_provider;
 use flare_im_core_engine::prelude::*;
-use flare_proto::common::data_packet::Payload as DataPacketPayload;
-use flare_proto::common::message_content::Content as MessageContentPayload;
-use flare_proto::common::{
-    CustomData, DataPacket, Message, MessageContent, MessageType, TextContent,
-};
 use prost::Message as ProstMessage;
+
+#[path = "../tests/support/perf_message.rs"]
+mod perf_message;
+
+use perf_message::sample_proto_message;
 
 fn sample_im_message(seq: u64) -> IMMessage {
     IMMessage::new(sample_proto_message(seq))
-}
-
-fn sample_proto_message(seq: u64) -> Message {
-    Message {
-        server_id: format!("srv-{seq}"),
-        conversation_id: "c1".to_string(),
-        client_msg_id: format!("cli-{seq}"),
-        sender_id: "u1".to_string(),
-        source: flare_proto::common::MessageSource::User as i32,
-        created_at: seq as i64,
-        conversation_seq: seq,
-        conversation_type: flare_proto::common::ConversationType::Single as i32,
-        message_type: MessageType::Text as i32,
-        channel_id: "u2".to_string(),
-        content: Some(MessageContent {
-            content: Some(MessageContentPayload::Text(TextContent {
-                text: "hello from perf baseline".to_string(),
-                mentions: Vec::new(),
-            })),
-        }),
-        status: 1,
-        ..Default::default()
-    }
 }
 
 fn bench_event_bus_publish(c: &mut Criterion) {
@@ -229,31 +203,6 @@ fn bench_event_json_serialization(c: &mut Criterion) {
     group.finish();
 }
 
-fn bench_protocol_codec(c: &mut Criterion) {
-    let data_packet = DataPacket {
-        payload: Some(DataPacketPayload::UserCustom(CustomData {
-            r#type: "im.message.send".to_string(),
-            payload: sample_proto_message(1).encode_to_vec(),
-            attributes: HashMap::new(),
-        })),
-    };
-    let encoded = data_packet.encode_to_vec();
-    let codec = ProtobufCodec;
-
-    let mut group = c.benchmark_group("protocol_codec");
-    group.throughput(Throughput::Bytes(encoded.len() as u64));
-    group.bench_function("decode_data_packet", |b| {
-        b.iter(|| {
-            black_box(
-                codec
-                    .decode_server(black_box(encoded.as_slice()))
-                    .expect("data packet decodes"),
-            );
-        });
-    });
-    group.finish();
-}
-
 criterion_group!(
     perf_baseline,
     bench_event_bus_publish,
@@ -264,6 +213,5 @@ criterion_group!(
     bench_message_receive_batch,
     bench_sync_messages_thousand,
     bench_event_json_serialization,
-    bench_protocol_codec
 );
 criterion_main!(perf_baseline);

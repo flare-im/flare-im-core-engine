@@ -22,7 +22,7 @@ pub use crate::runtime::assembler::platform::{
     MediaRuntimeConfig, MediaRuntimeKind, NativeRuntimeAssembler, PlatformKind, RuntimeAssembler,
     RuntimeComponents, RuntimeConfig, StorageConfig, StorageEncryptionConfig, StorageKind,
 };
-use crate::runtime::assembler::{AssemblyOptions, Codec, HttpClient, HttpRequestContext, assemble};
+use crate::runtime::assembler::{AssemblyOptions, HttpClient, HttpRequestContext, assemble};
 
 pub use crate::runtime::session::IMClient;
 
@@ -107,12 +107,6 @@ impl IMClientBuilder {
     /// 注入共享 HTTP 鉴权上下文（与扩展的按域凭据客户端、媒体 HTTP 共用身份与链路头）。
     pub fn http_request_context(mut self, context: Arc<HttpRequestContext>) -> Self {
         self.options.http_request_context = Some(context);
-        self
-    }
-
-    /// 设置编解码器实现；未设置时默认使用 `ProtobufCodec`。
-    pub fn codec(mut self, codec: Arc<dyn Codec>) -> Self {
-        self.options.codec = Some(codec);
         self
     }
 
