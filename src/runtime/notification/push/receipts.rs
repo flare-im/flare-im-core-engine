@@ -35,9 +35,9 @@ mod native {
 
     use crate::domain::config::model::defaults::normalize_tenant_id;
     use crate::error::CoreSdkError;
+    use crate::infrastructure::platform::files::atomic_file::{remove_if_present, write_atomic};
     use crate::infrastructure::transport::http::http_client::is_core_bearer_expired;
     use crate::infrastructure::transport::http::{HttpApiResponse, HttpClient};
-    use crate::infrastructure::util::atomic_file::{remove_if_present, write_atomic};
     use crate::runtime::executor::delay;
     use crate::runtime::executor::now_millis;
     use crate::runtime::executor::spawn_background;

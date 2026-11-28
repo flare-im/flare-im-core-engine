@@ -6,9 +6,7 @@ use flare_im_transport::HeartbeatAppState;
 use crate::CoreSdkError;
 use crate::domain::SdkState;
 use crate::error::{ErrorCode, Result};
-use crate::infrastructure::util::{
-    CoreTokenConfig, generate_core_token as util_generate_core_token,
-};
+use crate::infrastructure::transport::http::core_token::{CoreTokenConfig, generate_core_token};
 use crate::runtime::assembler::account_config::{
     LoginDbKind, merge_sdk_config, resolve_connect_token, resolve_sdk_data_root,
 };
@@ -150,7 +148,7 @@ impl IMClient {
     ///
     /// 调用方必须显式传入签名 secret、issuer、user_id 与 ttl，避免默认测试密钥进入真实集成。
     pub fn generate_core_token(config: CoreTokenConfig) -> Result<String> {
-        util_generate_core_token(&config)
+        generate_core_token(&config)
     }
 
     /// 主动退出登录并清空 SDK 会话上下文。

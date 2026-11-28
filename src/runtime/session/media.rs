@@ -29,7 +29,7 @@ use crate::domain::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use crate::domain::{UserDownloadDirectoryVo, UserFileDownloadResultVo};
 use crate::error::Result;
-use crate::infrastructure::platform::adapters::media::MediaService;
+use crate::infrastructure::platform::media::MediaService;
 use crate::infrastructure::transport::HttpClient;
 use crate::runtime::session::guard::SessionGuard;
 

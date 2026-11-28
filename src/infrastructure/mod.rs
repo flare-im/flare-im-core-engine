@@ -7,8 +7,6 @@ pub mod persistence;
 pub mod platform;
 pub mod protocol;
 pub mod transport;
-pub mod util;
-pub(crate) mod wire;
 
 // 常用类型统一导出，便于上层通过 infrastructure::* 使用
 pub use crate::domain::{ConversationStore, MessageStore, SyncCursorStore};

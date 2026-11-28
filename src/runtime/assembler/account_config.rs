@@ -1,13 +1,13 @@
 //! Session storage is supplied by the host, either already opened or through an account-scoped factory.
 
-pub use crate::infrastructure::util::paths::{
+pub use crate::infrastructure::platform::files::paths::{
     default_sdk_data_root, dev_data_dir_relative_to_cwd, parse_data_url_to_path,
     resolve_sdk_data_root, sanitize_user_id_for_dir,
 };
 
 use crate::domain::config::{CoreEndpoints, SdkAppConfig, SdkResourceProfile};
 use crate::error::{CoreSdkError, ErrorCode, Result};
-use crate::infrastructure::platform::ports::storage::SecureKeyStore;
+use crate::infrastructure::platform::storage::secure_keys::SecureKeyStore;
 use crate::runtime::assembler::device_config::SdkConfig;
 use std::sync::Arc;
 

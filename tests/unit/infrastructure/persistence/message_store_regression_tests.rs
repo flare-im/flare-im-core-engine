@@ -120,7 +120,7 @@ async fn memory_retention_lifecycle_hides_content_and_rejects_old_phases() {
 #[tokio::test]
 async fn sqlite_retention_and_application_partitions_survive_reopening() {
     use crate::domain::PendingSendVo;
-    use crate::infrastructure::util::sqlite_store::open_sqlite_store_for_user;
+    use crate::sqlite_test_adapter::provider::open_sqlite_store_for_user;
     let root = std::env::temp_dir().join(format!("flare-storage-scope-{}", uuid::Uuid::new_v4()));
     let a = open_sqlite_store_for_user(&root, "core", "a", "u")
         .await
@@ -494,7 +494,7 @@ async fn memory_terminal_snapshots_and_content_copies() {
 #[cfg(all(feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
 #[tokio::test]
 async fn sqlite_terminal_snapshots_and_content_copies_survive_reopening() {
-    use crate::infrastructure::util::sqlite_store::open_sqlite_store_for_user;
+    use crate::sqlite_test_adapter::provider::open_sqlite_store_for_user;
     let root =
         std::env::temp_dir().join(format!("flare-terminal-snapshots-{}", uuid::Uuid::new_v4()));
     let stores = open_sqlite_store_for_user(&root, "core", "a", "u")
@@ -518,7 +518,7 @@ async fn sqlite_terminal_snapshots_and_content_copies_survive_reopening() {
     );
     let path = crate::sqlite_test_adapter::provider::resolve_user_db_path(&root, "core", "a", "u");
     let pool = sqlx::SqlitePool::connect(
-        &crate::infrastructure::util::sqlite_store::sqlite_database_url_from_path(&path),
+        &crate::sqlite_test_adapter::provider::sqlite_database_url_from_path(&path),
     )
     .await
     .unwrap();
@@ -820,7 +820,7 @@ async fn memory_snapshot_operations_and_id_namespaces() {
 #[cfg(all(feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
 #[tokio::test]
 async fn sqlite_snapshot_operations_and_id_namespaces_survive_reopening() {
-    use crate::infrastructure::util::sqlite_store::open_sqlite_store_for_user;
+    use crate::sqlite_test_adapter::provider::open_sqlite_store_for_user;
     let root = std::env::temp_dir().join(format!(
         "flare-operation-snapshots-{}",
         uuid::Uuid::new_v4()
@@ -956,7 +956,7 @@ async fn memory_batch_terminal_and_pending_identity() {
 #[cfg(all(feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
 #[tokio::test]
 async fn sqlite_batch_terminal_and_pending_identity_survive_restart() {
-    use crate::infrastructure::util::sqlite_store::open_sqlite_store_for_user;
+    use crate::sqlite_test_adapter::provider::open_sqlite_store_for_user;
     let root = std::env::temp_dir().join(format!("flare-batch-terminal-{}", uuid::Uuid::new_v4()));
     let stores = open_sqlite_store_for_user(&root, "core", "a", "u")
         .await
@@ -1035,7 +1035,7 @@ async fn memory_authoritative_edit_snapshots() {
 #[cfg(all(feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
 #[tokio::test]
 async fn sqlite_authoritative_edit_snapshots_survive_restart() {
-    use crate::infrastructure::util::sqlite_store::open_sqlite_store_for_user;
+    use crate::sqlite_test_adapter::provider::open_sqlite_store_for_user;
     let root = std::env::temp_dir().join(format!("flare-edit-snapshot-{}", uuid::Uuid::new_v4()));
     let stores = open_sqlite_store_for_user(&root, "core", "a", "u")
         .await
@@ -1081,11 +1081,10 @@ async fn memory_reaction_requires_the_message_conversation() {
 #[tokio::test]
 async fn sqlite_reaction_requires_the_message_conversation() {
     let root = std::env::temp_dir().join(format!("flare-reaction-scope-{}", uuid::Uuid::new_v4()));
-    let stores = crate::infrastructure::util::sqlite_store::open_sqlite_store_for_user(
-        &root, "core", "a", "u",
-    )
-    .await
-    .unwrap();
+    let stores =
+        crate::sqlite_test_adapter::provider::open_sqlite_store_for_user(&root, "core", "a", "u")
+            .await
+            .unwrap();
     reaction_requires_the_message_conversation(stores.messages.as_ref()).await;
     drop(stores);
     std::fs::remove_dir_all(root).unwrap();

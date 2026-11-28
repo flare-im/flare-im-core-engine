@@ -19,7 +19,7 @@ use tracing::{debug, warn};
 
 use crate::domain::link::model::LinkSignal;
 use crate::domain::link::port::{DeviceReachPort, InboundSink, LinkSignalSink};
-use crate::infrastructure::protocol::downlink::DownlinkPayload;
+use crate::infrastructure::protocol::codec::downlink::DownlinkPayload;
 use crate::infrastructure::protocol::{MAX_DOWNLINK_PAYLOAD_BYTES, ProtobufCodec};
 
 /// Socket 推送处理器 — 实现 flare-im-transport `MessageListener`。
@@ -28,7 +28,6 @@ use crate::infrastructure::protocol::{MAX_DOWNLINK_PAYLOAD_BYTES, ProtobufCodec}
 /// 一律丢弃，不会被重复处理，也不会把刚连上的新连接当成断了。
 pub struct SocketHandler {
     inbound: Arc<dyn InboundSink<DownlinkPayload, flare_im_transport::TransportError>>,
-
     epoch: u64,
     signals: Arc<dyn LinkSignalSink>,
     /// 设备状态的应答记在这里：托管交接在等它。
@@ -38,14 +37,12 @@ pub struct SocketHandler {
 impl SocketHandler {
     pub(crate) fn new(
         inbound: Arc<dyn InboundSink<DownlinkPayload, flare_im_transport::TransportError>>,
-
         epoch: u64,
         signals: Arc<dyn LinkSignalSink>,
         reach: Arc<dyn DeviceReachPort>,
     ) -> Self {
         Self {
             inbound,
-
             epoch,
             signals,
             reach,

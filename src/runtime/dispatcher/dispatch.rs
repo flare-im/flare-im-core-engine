@@ -337,7 +337,7 @@ impl Dispatcher {
                             && crate::domain::conversation::user_inbox_owner(&conversation_id)
                                 == Some(user_id.as_str())
                         {
-                            match crate::infrastructure::wire::notification::decode_user_settings_change(
+                            match crate::infrastructure::protocol::wire::notification::decode_user_settings_change(
                                 &data.payload,
                             ) {
                                 Ok(change) => self.notification_pipeline.user_settings_changed(change),

@@ -16,13 +16,11 @@
 
 pub(crate) mod ack_ledger;
 pub mod codec;
-mod control_packets;
 pub(crate) mod delivery_acks;
-pub mod downlink;
 pub(crate) mod send_ack;
+pub use crate::infrastructure::protocol::codec::downlink::DownlinkPayload;
 pub(crate) use codec::{MAX_DOWNLINK_PAYLOAD_BYTES, ProtobufCodec};
 pub(crate) use delivery_acks::DeliveryAcks;
-pub use downlink::DownlinkPayload;
 pub use packet_sender::PacketSender;
 
 mod packet_sender;

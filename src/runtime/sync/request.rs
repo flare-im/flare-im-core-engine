@@ -20,7 +20,7 @@ use crate::domain::{
 };
 use crate::error::{CoreSdkError, Result};
 use crate::infrastructure::protocol::PacketSender;
-use crate::infrastructure::wire::notification::settings_of;
+use crate::infrastructure::protocol::wire::notification::settings_of;
 
 const DEFAULT_TIMEOUT_SECS: u64 = 30;
 /// 用户级通知设置是一个小对象，读写都不该等太久：设置页上的开关要很快有结果。

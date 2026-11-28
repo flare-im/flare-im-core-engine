@@ -1020,7 +1020,7 @@ fn production_code_does_not_use_unbounded_channels() {
 #[test]
 fn downlink_codec_uses_typed_dispatch_without_unknown_payload_guessing() {
     let source = fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/infrastructure/protocol/codec.rs"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/infrastructure/protocol/codec/mod.rs"),
     )
     .expect("read codec source");
     let impl_body = extract_braced_body_after(&source, "impl ProtobufCodec");

@@ -221,7 +221,11 @@ impl PacketSender {
         conversation_id: &str,
         read_seq: u64,
     ) -> Result<()> {
-        let ack = super::control_packets::read_ack_packet(device_id, conversation_id, read_seq)?;
+        let ack = crate::infrastructure::protocol::codec::control_packets::read_ack_packet(
+            device_id,
+            conversation_id,
+            read_seq,
+        )?;
         self.send_ack(&ack).await
     }
 
@@ -233,7 +237,7 @@ impl PacketSender {
         device_id: &str,
         typing: bool,
     ) -> Result<()> {
-        let control = super::control_packets::typing_realtime_control_packet(
+        let control = crate::infrastructure::protocol::codec::control_packets::typing_realtime_control_packet(
             conversation_id,
             user_id,
             device_id,

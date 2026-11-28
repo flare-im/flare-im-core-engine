@@ -205,7 +205,7 @@ pub(crate) fn verify_media_processing_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/infrastructure/platform/adapters/media/upload_only.rs"),
+        &sdk_root.join("src/infrastructure/platform/media/upload_only.rs"),
         "SDK upload service processing chain",
         &[
             "UploadOnlyMediaService::with_processor",
@@ -215,7 +215,7 @@ pub(crate) fn verify_media_processing_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/infrastructure/platform/runtime/mod.rs"),
+        &sdk_root.join("src/runtime/assembler/platform/mod.rs"),
         "SDK media processor runtime wiring",
         &["pub media_processor", "pub fn with_media_processor"],
     );

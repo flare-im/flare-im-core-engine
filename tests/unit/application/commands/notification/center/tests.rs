@@ -60,7 +60,7 @@ fn harness_with_stores(surface: Option<AlertSurface>, stores: StoreProvider) -> 
         clock: &crate::runtime::executor::PlatformClock,
         tasks: &crate::runtime::executor::PlatformTasks,
         #[cfg(not(target_arch = "wasm32"))]
-        snapshot_files: &crate::infrastructure::util::atomic_file::AtomicSnapshotFiles,
+        snapshot_files: &crate::infrastructure::platform::files::atomic_file::AtomicSnapshotFiles,
         bus,
         stores: stores.store_ports(),
         reach: reach.clone(),
@@ -454,7 +454,7 @@ fn settings_never_go_back_to_an_older_version() {
 #[cfg(all(feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
 #[tokio::test]
 async fn notification_settings_survive_offline_restart_and_stay_with_the_account() {
-    use crate::infrastructure::util::sqlite_store::{
+    use crate::sqlite_test_adapter::provider::{
         open_sqlite_store_provider, sqlite_database_url_from_path,
     };
     let base = std::env::temp_dir().join(format!("flare-notify-settings-{}", uuid::Uuid::new_v4()));

@@ -19,8 +19,8 @@ use crate::domain::link::port::Clock;
 use crate::domain::media::port::{MediaProcessorPort, MediaServicePort, MediaUploaderPort};
 use crate::domain::session::port::TaskSpawner;
 use crate::error::Result;
+use crate::extension::encryption::CryptoPort;
 use crate::extension::storage::StoreProvider;
-use crate::infrastructure::platform::ports::crypto::CryptoPort;
 use crate::runtime::assembler::device_config::SdkConfig;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]

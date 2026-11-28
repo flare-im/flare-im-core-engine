@@ -5,7 +5,7 @@ use super::{HeartbeatAppState, IMClient, NetworkChangeEvent, SdkConfigOverlay, S
 use crate::error::ErrorCode;
 use crate::infrastructure::persistence::in_memory_empty_im_provider;
 use crate::infrastructure::transport::http::HttpRequestContext;
-use crate::infrastructure::util::CoreTokenConfig;
+use crate::infrastructure::transport::http::core_token::CoreTokenConfig;
 
 #[tokio::test]
 async fn app_state_snapshot_updates_without_session() {
@@ -1006,7 +1006,7 @@ enum SessionEnd {
 /// 此前令牌刷新监视器要睡到下一次刷新（这里约 55 分钟后）才发现会话已结束。
 async fn session_watchers_stop_when_the_session_ends(end: SessionEnd) {
     use crate::domain::config::SdkAuthConfig;
-    use crate::infrastructure::util::generate_core_token;
+    use crate::infrastructure::transport::http::core_token::generate_core_token;
     use crate::runtime::assembler::device_config::SdkConfig;
 
     let logs = CapturedLogs::default();
@@ -1203,7 +1203,7 @@ async fn a_prepared_session_handles_remote_messages_for_its_own_account() {
 /// 登出时删掉宿主安全存储里这个用户的刷新令牌，内存里的也不留。
 #[tokio::test]
 async fn logout_deletes_the_stored_refresh_token() {
-    use crate::infrastructure::platform::ports::storage::VolatileSecureKeyStore;
+    use crate::infrastructure::platform::storage::secure_keys::VolatileSecureKeyStore;
 
     let store = Arc::new(VolatileSecureKeyStore::new());
     let vault = super::refresh_vault::RefreshTokenVault::new(store, "flare-im-core-sdk", "0");

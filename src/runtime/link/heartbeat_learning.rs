@@ -308,7 +308,7 @@ impl HeartbeatLearning {
                 return;
             };
             if let Err(error) =
-                crate::infrastructure::util::atomic_file::write_atomic(&path, &bytes)
+                crate::infrastructure::platform::files::atomic_file::write_atomic(&path, &bytes)
             {
                 tracing::debug!(%error, "saving the heartbeat learning table failed");
             }

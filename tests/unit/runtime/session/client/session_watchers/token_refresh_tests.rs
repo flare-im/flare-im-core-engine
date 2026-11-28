@@ -1,5 +1,5 @@
 use super::*;
-use crate::infrastructure::util::{CoreTokenConfig, generate_core_token};
+use crate::infrastructure::transport::http::core_token::{CoreTokenConfig, generate_core_token};
 
 fn token(ttl_secs: u64) -> String {
     generate_core_token(&CoreTokenConfig {

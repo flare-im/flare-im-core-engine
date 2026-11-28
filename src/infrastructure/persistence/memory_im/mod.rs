@@ -1,0 +1,77 @@
+//! 浏览器 / 联调用内存 IM 仓储（Message + Conversation + PendingSend）。
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use tokio::sync::RwLock;
+
+use super::StoreProvider;
+use super::empty_stores::MemorySyncCursorStore;
+use super::{MemoryPendingSendStore, MemoryUserProfileStore};
+#[path = "../memory_message_rows.rs"]
+mod memory_message_rows;
+use crate::domain::message::model::ReactionEntry;
+use crate::domain::{Conversation, IMMessage};
+use crate::domain::{
+    ConversationReader, ConversationWriter, EditApplyResult, MessageReader, MessageStore,
+    MessageWriter, OperationApplyResult, RetentionEventKind, advance_message_event,
+    apply_retention_event, encode_plugin_message_state, enforce_retention_visibility,
+    mark_outgoing_message_read, merge_incoming_conversation_summary, merge_message_event_state,
+    message_attribute_seq, retention_hides_content, validate_plugin_shared_state,
+    write_message_mark, write_plugin_message_state, write_plugin_shared_state,
+};
+use crate::domain::{decode_content_bytes, decoded_content_to_elem};
+use crate::error::{CoreSdkError, ErrorCode, Result};
+use flare_im_plugin_protocol::state::{SharedState, SharedStateOrder};
+use flare_im_plugin_protocol::ui::PluginMessageState;
+use flare_proto::common::{MessageRetentionPolicy, MessageRetentionState, MessageStatus};
+use memory_message_rows::MemoryMessageRows;
+
+mod convergence;
+mod conversation;
+mod message;
+mod outgoing;
+
+pub use conversation::MemoryConversationStore;
+use conversation::clear_retained_conversation_preview;
+pub use message::MemoryMessageStore;
+pub use outgoing::MemoryOutgoingStore;
+
+pub fn in_memory_im_provider() -> StoreProvider {
+    let pending = Arc::new(MemoryPendingSendStore::new());
+    let user_profiles = Arc::new(MemoryUserProfileStore::new());
+    let conversations = Arc::new(MemoryConversationStore::new());
+    let messages = Arc::new(MemoryMessageStore::with_conversations(
+        conversations.clone(),
+    ));
+    StoreProvider {
+        plugin_commands: None,
+        plugin_consents: None,
+        plugin_bundle_storage: None,
+        messages: messages.clone(),
+        conversations,
+        conversation_participants: None,
+        cursors: Arc::new(MemorySyncCursorStore::new()),
+        timeline_coverage: Arc::new(super::MemoryTimelineCoverageStore::new()),
+        outgoing: Some(Arc::new(MemoryOutgoingStore::new(
+            messages,
+            pending.clone(),
+        ))),
+        pending_send_reader: Some(pending.clone()),
+        pending_send_writer: Some(pending),
+        upload_manifest_store: None,
+        media_cache_store: None,
+        media_cache_admin: None,
+        user_file_download_store: None,
+        user_profiles_reader: Some(user_profiles.clone()),
+        user_profiles_writer: Some(user_profiles),
+        extension_records: Some(Arc::new(
+            super::memory_extension_records::MemoryExtensionRecords::default(),
+        )),
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/infrastructure/persistence/memory_im/tests.rs"]
+mod tests;

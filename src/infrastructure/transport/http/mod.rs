@@ -1,3 +1,4 @@
+pub(crate) mod core_token;
 mod credential_scope;
 pub mod http_client;
 #[cfg(target_arch = "wasm32")]

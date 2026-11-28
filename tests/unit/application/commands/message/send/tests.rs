@@ -54,7 +54,7 @@ impl TestHarness {
             &crate::runtime::executor::PlatformClock,
             <crate::runtime::executor::PlatformClock as crate::domain::message::port::MessageIdentity>::next_client_id,
             &crate::runtime::executor::PlatformTasks,
-            &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+            &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
             messages.clone(),
             conversations.clone(),
             Arc::new(MiddlewareChain::new()),
@@ -342,7 +342,7 @@ fn a_pending_file_shows_its_name_size_and_type_before_upload() {
         .build(),
     );
     attach_local_media_preview(
-        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
         &mut message,
     );
     let file = file_of(&message);
@@ -357,7 +357,7 @@ fn a_data_url_without_a_declared_size_is_measured() {
     let mut message =
         bare_message(ContentBuilder::file("data:text/plain;name=a.txt;base64,aGVsbG8=").build());
     attach_local_media_preview(
-        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
         &mut message,
     );
     let file = file_of(&message);
@@ -374,7 +374,7 @@ fn a_local_path_gives_the_real_name_and_size() {
     std::fs::write(&path, [0u8; 10]).unwrap();
     let mut message = bare_message(ContentBuilder::file(path.to_str().unwrap()).build());
     attach_local_media_preview(
-        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
         &mut message,
     );
     let file = file_of(&message);
@@ -391,7 +391,7 @@ fn a_local_path_gives_the_real_name_and_size() {
 fn declared_metadata_is_not_overwritten() {
     let mut message = local_file_message("data:image/png;name=other.png;size=9;base64,AAAA");
     attach_local_media_preview(
-        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
         &mut message,
     );
     let file = file_of(&message);
@@ -405,7 +405,7 @@ fn a_pending_image_and_video_carry_size_and_type() {
         ContentBuilder::image("data:image/png;name=p.png;size=77;base64,AAAA").build(),
     );
     attach_local_media_preview(
-        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
         &mut image,
     );
     let Some(Elem::Image(image)) = image.content.as_ref() else {
@@ -418,7 +418,7 @@ fn a_pending_image_and_video_carry_size_and_type() {
         ContentBuilder::video("data:video/mp4;name=v.mp4;size=88;base64,AAAA").build(),
     );
     attach_local_media_preview(
-        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
         &mut video,
     );
     let Some(Elem::Video(video)) = video.content.as_ref() else {
@@ -458,7 +458,7 @@ async fn a_local_mp4_video_built_without_duration_goes_out_with_its_container_du
     let path = temp_media_file(
         "video-send",
         "clip.mp4",
-        &crate::infrastructure::util::media_duration::mp4::tests::tiny_mp4(1000, 4000),
+        &crate::infrastructure::platform::media::duration::mp4::tests::tiny_mp4(1000, 4000),
     );
     let message = MessageBuilderService::build_video(
         "conv-media",
@@ -523,11 +523,11 @@ fn a_local_m4a_voice_gets_its_container_duration() {
     let path = temp_media_file(
         "audio",
         "voice.m4a",
-        &crate::infrastructure::util::media_duration::mp4::tests::tiny_mp4(44_100, 44_100 * 7),
+        &crate::infrastructure::platform::media::duration::mp4::tests::tiny_mp4(44_100, 44_100 * 7),
     );
     let mut message = bare_message(ContentBuilder::audio(path.to_str().unwrap()).build());
     attach_local_media_preview(
-        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
         &mut message,
     );
     let Some(Elem::Audio(audio)) = message.content.as_ref() else {
@@ -553,7 +553,7 @@ async fn a_local_wav_voice_built_without_duration_goes_out_with_its_duration() {
     let path = temp_media_file(
         "voice-send",
         "flare-voice.wav",
-        &crate::infrastructure::util::media_duration::wav::tests::tiny_wav(32_000, 80_000),
+        &crate::infrastructure::platform::media::duration::wav::tests::tiny_wav(32_000, 80_000),
     );
     let message = MessageBuilderService::build_audio(
         "conv-media",
@@ -614,7 +614,7 @@ fn a_declared_duration_is_kept_and_an_unreadable_file_leaves_zero() {
     let mp4 = temp_media_file(
         "declared",
         "clip.mp4",
-        &crate::infrastructure::util::media_duration::mp4::tests::tiny_mp4(1000, 4000),
+        &crate::infrastructure::platform::media::duration::mp4::tests::tiny_mp4(1000, 4000),
     );
     let mut declared = bare_message(
         ContentBuilder::video(mp4.to_str().unwrap())
@@ -626,7 +626,7 @@ fn a_declared_duration_is_kept_and_an_unreadable_file_leaves_zero() {
             .build(),
     );
     attach_local_media_preview(
-        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
         &mut declared,
     );
     assert_eq!(
@@ -641,7 +641,7 @@ fn a_declared_duration_is_kept_and_an_unreadable_file_leaves_zero() {
     );
     let mut unreadable = bare_message(ContentBuilder::video(webm.to_str().unwrap()).build());
     attach_local_media_preview(
-        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
         &mut unreadable,
     );
     let source = video_of(&unreadable).source.as_ref().unwrap();
@@ -817,7 +817,7 @@ fn uploaded_media_display_url_ignores_local_upload_locator() {
 fn attach_local_media_preview_keeps_optimistic_sources_renderable() {
     let mut file = local_file_message("/tmp/demo.png");
     attach_local_media_preview(
-        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
         &mut file,
     );
     let Elem::File(file_content) = file.content.as_ref().expect("file content") else {
@@ -828,7 +828,7 @@ fn attach_local_media_preview_keeps_optimistic_sources_renderable() {
 
     let mut group = local_image_group_message(&["/tmp/one.png", "/tmp/two.png"]);
     attach_local_media_preview(
-        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
         &mut group,
     );
     let Elem::ImageGroup(group_content) = group.content.as_ref().expect("image group") else {

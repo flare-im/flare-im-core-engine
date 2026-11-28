@@ -10,7 +10,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::infrastructure::platform::ports::storage::{
+use crate::infrastructure::platform::storage::secure_keys::{
     SecureKeyDescriptor, SecureKeyStore, SecureSecret,
 };
 use crate::runtime::executor::timeout;

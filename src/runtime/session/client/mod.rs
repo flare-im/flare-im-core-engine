@@ -585,7 +585,7 @@ impl IMClient {
         let root = self
             .data_root()
             .await
-            .unwrap_or_else(crate::infrastructure::util::default_sdk_data_root);
+            .unwrap_or_else(crate::infrastructure::platform::files::paths::default_sdk_data_root);
         let p = root.join(relative.as_ref());
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(parent) = p.parent() {

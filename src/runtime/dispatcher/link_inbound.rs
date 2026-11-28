@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::domain::link::port::InboundSink;
-use crate::infrastructure::protocol::downlink::DownlinkPayload;
+use crate::infrastructure::protocol::codec::downlink::DownlinkPayload;
 use crate::runtime::link::ConnectionEpoch;
 
 use super::Dispatcher;

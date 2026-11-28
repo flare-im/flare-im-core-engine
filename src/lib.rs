@@ -253,7 +253,7 @@ pub mod spi {
         SdkExtension, generate_group_conversation_id, generate_single_chat_conversation_id,
         merge_or_create_conversation, repair_single_chat_channel,
     };
-    pub use crate::infrastructure::platform::ports::storage::{
+    pub use crate::infrastructure::platform::storage::secure_keys::{
         LOCAL_DATABASE_KEY_BYTES, SecureKeyDescriptor, SecureKeyStore, SecureSecret,
         VolatileSecureKeyStore, load_or_create_local_database_key, validate_local_database_key,
     };
@@ -355,7 +355,7 @@ pub mod storage {
         MemorySyncCursorStore, MemoryTimelineCoverageStore, in_memory_empty_im_provider,
         in_memory_im_provider,
     };
-    pub use crate::infrastructure::platform::ports::storage::{
+    pub use crate::infrastructure::platform::storage::secure_keys::{
         LOCAL_DATABASE_KEY_BYTES, SecureKeyDescriptor, SecureKeyStore, SecureSecret,
         VolatileSecureKeyStore, load_or_create_local_database_key, validate_local_database_key,
     };
@@ -400,6 +400,7 @@ pub mod prelude {
     };
     pub use crate::application::NotificationHandlerRegistry;
     pub use crate::domain::SdkState;
+    pub use crate::domain::config::policy::local_storage_scope;
     pub use crate::domain::config::port::{
         HttpInterceptor, HttpRequestParts, HttpResponseParts, MultipartData, MultipartForm,
         MultipartPart, RouteTokenProvider, ServiceBody, ServiceHttp, ServiceRequest, ServiceTarget,
@@ -469,28 +470,28 @@ pub mod prelude {
     pub use crate::infrastructure::persistence::{
         in_memory_empty_im_provider, in_memory_im_provider,
     };
-    pub use crate::infrastructure::platform::ports::storage::{
+    pub use crate::infrastructure::platform::storage::secure_keys::{
         LOCAL_DATABASE_KEY_BYTES, SecureKeyDescriptor, SecureKeyStore, SecureSecret,
         VolatileSecureKeyStore, load_or_create_local_database_key, validate_local_database_key,
+    };
+    pub use crate::infrastructure::transport::http::core_token::{
+        CoreTokenConfig, generate_core_token,
     };
     pub use crate::infrastructure::transport::{
         HttpApiResponse, HttpClient, HttpCredentialLease, HttpCredentialOwner,
         HttpCredentialSource, HttpCredentials, HttpRequestContext, SentBytesCallback,
         unwrap_api_response, unwrap_optional_api_response, unwrap_void_api_response,
     };
-    #[cfg(all(test, feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
-    pub use crate::infrastructure::util::open_sqlite_store_for_user_with_secure_key_store;
-    #[cfg(all(test, feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
-    pub use crate::infrastructure::util::sqlite_security_config_from_secure_key_store;
-    #[cfg(all(test, feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
-    pub use crate::infrastructure::util::sqlite_store::ensure_core_sqlite_schema_registered;
-    pub use crate::infrastructure::util::{
-        CoreTokenConfig, generate_core_token, local_storage_scope,
-    };
     pub use crate::plugin::{
         SdkCapabilityPlugin, SdkCapabilityRegistry, SdkPluginEventManifest, SdkPluginManifest,
         SdkPluginOperationManifest, SdkPluginPermissionManifest, SdkPluginUiKitManifest,
     };
+    #[cfg(all(test, feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
+    pub use crate::sqlite_test_adapter::provider::ensure_core_sqlite_schema_registered;
+    #[cfg(all(test, feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
+    pub use crate::sqlite_test_adapter::provider::open_sqlite_store_for_user_with_secure_key_store;
+    #[cfg(all(test, feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
+    pub use crate::sqlite_test_adapter::provider::sqlite_security_config_from_secure_key_store;
 }
 
 // SQL-backed tests of private Engine behavior share the adapter implementation.

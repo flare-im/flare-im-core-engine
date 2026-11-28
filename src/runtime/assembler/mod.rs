@@ -24,7 +24,7 @@ use crate::extension::metrics::{MetricsRecorder, MetricsSink};
 use crate::extension::middleware::MiddlewareChain;
 use crate::extension::realtime::RealtimeHandlers;
 use crate::extension::storage::StoreProvider;
-use crate::infrastructure::platform::adapters::media::{MediaService, UploadOnlyMediaService};
+use crate::infrastructure::platform::media::{MediaService, UploadOnlyMediaService};
 pub(crate) use crate::infrastructure::transport::{HttpClient, HttpRequestContext};
 use crate::runtime::assembler::device_config::SdkConfig;
 use crate::runtime::assembler::device_config::SocketTransport;
@@ -458,7 +458,7 @@ fn assemble_session_apis(
         &crate::runtime::executor::PlatformClock,
             <crate::runtime::executor::PlatformClock as crate::domain::message::port::MessageIdentity>::next_client_id,
         &crate::runtime::executor::PlatformTasks,
-        &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
+        &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
         store_ref.messages.clone(),
         store_ref.conversations.clone(),
         chain_ref,

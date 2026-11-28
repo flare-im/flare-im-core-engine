@@ -29,8 +29,8 @@ fn refresh_follows_the_issue_path() {
 
 #[test]
 fn jwt_exp_is_read_from_payload() {
-    let token = crate::infrastructure::util::generate_core_token(
-        &crate::infrastructure::util::CoreTokenConfig {
+    let token = crate::infrastructure::transport::http::core_token::generate_core_token(
+        &crate::infrastructure::transport::http::core_token::CoreTokenConfig {
             secret: "a-strong-shared-secret-with-more-than-32-bytes!".into(),
             issuer: "flare-im-core".into(),
             user_id: "u".into(),
