@@ -138,5 +138,5 @@ impl MediaProgressiveState {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/domain/media_progressive/tests.rs"]
+#[path = "../../../../tests/unit/domain/media/model/progressive/tests.rs"]
 mod tests;

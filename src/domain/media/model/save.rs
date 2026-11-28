@@ -222,5 +222,5 @@ fn bare_file_name(raw: &str) -> String {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/domain/media_save/tests.rs"]
+#[path = "../../../../tests/unit/domain/media/model/save/tests.rs"]
 mod tests;

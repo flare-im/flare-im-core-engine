@@ -138,5 +138,5 @@ impl MediaDownloadManifestVo {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/domain/download_manifest/tests.rs"]
+#[path = "../../../../tests/unit/domain/media/model/download_manifest/tests.rs"]
 mod tests;

@@ -1,5 +1,3 @@
-mod media_cache_admin;
-mod media_cache_repository;
 mod message_repository;
 mod pending_send_repository;
 pub(crate) mod plugin_command_repository;
@@ -15,17 +13,17 @@ pub use plugin_bundle_storage_repository::{
     valid_bundle_storage_key,
 };
 mod sync_cursor_repository;
-mod upload_manifest_repository;
-mod user_file_download_repository;
 mod user_repository;
 
 pub use crate::domain::conversation::port::participants::ConversationParticipantStore;
 pub use crate::domain::conversation::port::store::{
     ConversationReader, ConversationStore, ConversationWriter, MemberKey,
 };
+pub use crate::domain::media::port::cache::MediaCacheStore;
+pub use crate::domain::media::port::cache_admin::MediaCacheAdmin;
+pub use crate::domain::media::port::download::UserFileDownloadStore;
+pub use crate::domain::media::port::manifest::UploadManifestStore;
 pub use crate::domain::timeline::port::TimelineCoverageStore;
-pub use media_cache_admin::MediaCacheAdmin;
-pub use media_cache_repository::MediaCacheStore;
 pub use message_repository::{
     EditApplyResult, MessageReader, MessageStore, MessageWriter, OperationApplyResult,
 };
@@ -37,8 +35,6 @@ pub use message_repository::{
 };
 pub use pending_send_repository::{OutgoingSendStore, PendingSendReader, PendingSendWriter};
 pub use sync_cursor_repository::{SyncCursorReader, SyncCursorStore, SyncCursorWriter};
-pub use upload_manifest_repository::UploadManifestStore;
-pub use user_file_download_repository::UserFileDownloadStore;
 pub use user_repository::{UserReader, UserWriter};
 
 pub(crate) use message_repository::mark_outgoing_message_read;

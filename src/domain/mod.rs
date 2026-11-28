@@ -8,20 +8,15 @@ pub mod config;
 pub mod content;
 pub mod conversation;
 pub mod display_name;
-mod download_manifest;
 pub mod event;
 pub mod fsm;
 pub mod link;
 pub mod media;
-mod media_cache;
-mod media_progressive;
-mod media_save;
 pub mod message;
 pub mod message_actions;
 pub mod notification;
 mod notification_alert;
 mod pending_send;
-pub mod progress;
 pub mod receipt;
 pub mod references;
 mod reliable_send_queue;
@@ -33,27 +28,34 @@ mod sync_cursor;
 pub mod timeline;
 pub mod transaction;
 pub mod types;
-mod upload_manifest;
 mod user_profile;
 pub mod util;
 
+pub use crate::domain::media::model::cache::{
+    DEFAULT_MEDIA_CACHE_MAX_BYTES, MediaCacheEntryVo, MediaCacheStatsVo, UserDownloadDirectoryVo,
+    UserFileDownloadResultVo,
+};
+pub use crate::domain::media::model::download_manifest::{
+    DownloadManifestState, MediaDownloadManifestVo, MediaDownloadPartVo,
+};
+pub use crate::domain::media::model::progressive::{
+    MediaProgressiveEvent, MediaProgressiveStage, MediaProgressiveState,
+};
+pub use crate::domain::media::model::save::{
+    MediaSaveKind, MediaSavePlanItem, MediaSavePlanResponse, MediaSavedKeyRequest,
+    MediaSavedKeyResponse, SaveMessageMediaRequest, SaveMessageMediaResponse, SavedMediaFile,
+    media_save_targets, media_saved_key,
+};
+pub use crate::domain::media::model::upload_manifest::{
+    DirectUploadTransportKindVo, MediaUploadManifestVo, MediaUploadPartVo, UploadManifestState,
+    UploadSourceKind,
+};
 pub use conversation::*;
 pub use display_name::{
     ConversationTitleInput, DisplayName, MAX_TITLE_MEMBER_NAMES, NameEntity, NameSource,
     ParticipantDisplaySnapshot, PersonNameCandidates, business_name, conversation_shows_person,
     group_is_titled_by_members, id_tail, member_nicknames_apply, real_name,
     resolve_conversation_title, resolve_person_name, stored_name_is_an_id,
-};
-pub use download_manifest::{DownloadManifestState, MediaDownloadManifestVo, MediaDownloadPartVo};
-pub use media_cache::{
-    DEFAULT_MEDIA_CACHE_MAX_BYTES, MediaCacheEntryVo, MediaCacheStatsVo, UserDownloadDirectoryVo,
-    UserFileDownloadResultVo,
-};
-pub use media_progressive::{MediaProgressiveEvent, MediaProgressiveStage, MediaProgressiveState};
-pub use media_save::{
-    MediaSaveKind, MediaSavePlanItem, MediaSavePlanResponse, MediaSavedKeyRequest,
-    MediaSavedKeyResponse, SaveMessageMediaRequest, SaveMessageMediaResponse, SavedMediaFile,
-    media_save_targets, media_saved_key,
 };
 pub use message::*;
 pub use pending_send::PendingSendVo;
@@ -66,10 +68,6 @@ pub use repository::*;
 pub use sync::*;
 pub use sync_cursor::SyncCursorVo;
 pub use timeline::{SeqRange, TimelineCoverage};
-pub use upload_manifest::{
-    DirectUploadTransportKindVo, MediaUploadManifestVo, MediaUploadPartVo, UploadManifestState,
-    UploadSourceKind,
-};
 pub use user_profile::UserProfile;
 
 // 协议模型（与 flare_proto 对齐），对外经 `lib.rs` 的 `model` 门面。
@@ -77,6 +75,10 @@ pub use crate::domain::conversation::model::user_settings::{
     EXT_NOTIFY_ALL, EXT_SETTINGS_DIRTY, EXT_USER_SETTINGS_VERSION, apply_remote_settings_version,
     is_settings_dirty, mark_settings_dirty, notify_all, set_notify_all, set_notify_all_in,
     user_settings_version,
+};
+pub use crate::domain::media::model::progress::{
+    FileDownloadProgress, FileDownloadProgressCallback, UploadPhase, UploadProgress,
+    UploadProgressCallback, UserFileDownloadRequest,
 };
 pub use content::{
     BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildMiniProgramRequest,
@@ -98,10 +100,6 @@ pub use media::{
 pub use message::model::{
     ConversationType, DeleteScope, DeleteType, IMMessage, MarkType, Message, MessageSource,
     MessageStatus, MessageType, ReactionAction, SendAck,
-};
-pub use progress::{
-    FileDownloadProgress, FileDownloadProgressCallback, UploadPhase, UploadProgress,
-    UploadProgressCallback, UserFileDownloadRequest,
 };
 pub use receipt::{MessageReadSummary, MessageReceiptStatus, MessageReceiptView};
 pub use references::{ConfirmationRequest, MemberRef, MessageKey, SendConfirmation, UserRef};

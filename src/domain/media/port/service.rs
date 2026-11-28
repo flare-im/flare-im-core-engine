@@ -463,12 +463,6 @@ pub fn unsupported_media_operation(operation: &str) -> CoreSdkError {
     )
 }
 
-/// Local file metadata needed to build an optimistic attachment preview.
-pub(crate) trait MediaProbe: Send + Sync {
-    fn file_size(&self, path: &std::path::Path) -> i64;
-    fn duration_ms(&self, path: &std::path::Path) -> Option<u64>;
-}
-
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/media/port/tests.rs"]
+#[path = "../../../../tests/unit/domain/media/port/service/tests.rs"]
 mod tests;
