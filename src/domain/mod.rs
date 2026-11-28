@@ -8,7 +8,6 @@ pub mod config;
 pub mod content;
 pub mod conversation;
 pub mod display_name;
-pub mod event;
 pub mod fsm;
 pub mod link;
 pub mod media;
@@ -19,7 +18,6 @@ pub mod references;
 mod repository;
 pub mod session;
 pub mod sync;
-mod sync_cursor;
 pub mod timeline;
 pub mod transaction;
 pub mod types;
@@ -46,6 +44,7 @@ pub use crate::domain::media::model::upload_manifest::{
     UploadSourceKind,
 };
 pub use crate::domain::message::model::outbox::PendingSendVo;
+pub use crate::domain::sync::model::cursor::SyncCursorVo;
 pub use conversation::*;
 pub use display_name::{
     ConversationTitleInput, DisplayName, MAX_TITLE_MEMBER_NAMES, NameEntity, NameSource,
@@ -61,7 +60,6 @@ pub use repository::plugin_command_repository::{command_error, valid_key};
 pub use repository::plugin_consent_repository::{consent_error, valid_consent_key};
 pub use repository::*;
 pub use sync::*;
-pub use sync_cursor::SyncCursorVo;
 pub use timeline::{SeqRange, TimelineCoverage};
 pub use user_profile::UserProfile;
 
@@ -82,6 +80,7 @@ pub use crate::domain::message::model::search::{
     ConversationListQuery, MessageSearchKind, MessageSearchQuery,
 };
 pub use crate::domain::message::port::queue::ReliableSendQueuePort;
+pub use crate::domain::sync::model::event::{Event, EventType};
 pub use content::{
     BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildMiniProgramRequest,
     BuildRichDocRequest, BuildScheduleRequest, BuildStickerRequest, BuiltContent, ContentBuilder,
@@ -91,7 +90,6 @@ pub use content::{
     normalize_from_html, normalize_from_markdown, validate_doc_json,
 };
 pub use conversation::model::{Conversation, ConversationParticipant};
-pub use event::{Event, EventType};
 pub use fsm::{
     MessageState, MessageStateEvent, MessageStateFsm, SyncFsm, SyncState, SyncTransition,
 };

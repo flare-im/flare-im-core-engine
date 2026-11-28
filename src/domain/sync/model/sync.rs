@@ -138,7 +138,7 @@ impl SyncConversationSummariesResponse {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/sync/model/tests.rs"]
+#[path = "../../../../tests/unit/domain/sync/model/sync/tests.rs"]
 mod tests;
 
 /// 领域标识：**开放集**稳定字符串（如 `im.messages`、`example.items`、`biz.orders`），
@@ -652,5 +652,22 @@ impl SyncTaskResult {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/domain/sync/run_context/tests.rs"]
+#[path = "../../../../tests/unit/domain/sync/model/sync/run_context_tests.rs"]
 mod run_context_tests;
+
+#[derive(Debug, Clone)]
+pub(crate) struct CriticalEventQueryPlan {
+    pub event_types: Vec<i32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DeleteVisibilityDecision {
+    pub apply_to_current_user: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ConversationCursorSelection {
+    pub selected_cursor_ms: Option<u64>,
+    pub drop_local_incremental_cursor: bool,
+    pub force_full_sync: bool,
+}

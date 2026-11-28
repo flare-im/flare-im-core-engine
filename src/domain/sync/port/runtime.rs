@@ -62,7 +62,7 @@ pub trait SessionSyncRunner: Send + Sync {
 
 /// 进度上报器：任务与引擎内部用于上报「当前任务描述」与「权重完成」
 ///
-/// 实现由 [super::orchestrator] 提供，内部更新 [SyncProgress] 并发布 [SdkEvent::SyncProgress]。
+/// 实现由 [crate::domain::sync::orchestrator] 提供，内部更新 [SyncProgress] 并发布 [SdkEvent::SyncProgress]。
 pub trait SyncProgressReporter: Send + Sync {
     /// 更新当前任务描述（如 "Contacts syncing..."）
     fn report_current(&self, current_task: String);

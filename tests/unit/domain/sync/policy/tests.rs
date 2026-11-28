@@ -1,5 +1,5 @@
 use super::SyncPolicy;
-use crate::domain::event::EventType;
+use crate::domain::sync::model::event::EventType;
 
 #[test]
 fn critical_event_query_plan_includes_retention_lifecycle_events() {

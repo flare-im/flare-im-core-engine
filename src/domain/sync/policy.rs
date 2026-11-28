@@ -1,4 +1,4 @@
-use crate::domain::event::EventType;
+use crate::domain::sync::model::event::EventType;
 use crate::domain::{
     ConversationCursorSelection, CriticalEventQueryPlan, DeleteVisibilityDecision,
 };

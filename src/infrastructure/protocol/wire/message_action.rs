@@ -1,5 +1,5 @@
 use crate::domain::MessageTransportAction;
-use crate::domain::event::{Event, EventType};
+use crate::domain::sync::model::event::{Event, EventType};
 use flare_proto::common::event::Payload as EventPayload;
 use flare_proto::common::{
     MarkEvent, MessageDeleteEvent, MessageEditEvent, MessageRecallEvent, PinEvent, ReactionEvent,
