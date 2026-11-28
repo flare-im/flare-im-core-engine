@@ -2,7 +2,7 @@
 //!
 //! ## 调用方式
 //!
-//! 1. **直连 gRPC**（不经过注册表）：[`crate::runtime::plugin_host::capability::CapabilityApi`] — `dispatch`。
+//! 1. **直连 gRPC**（不经过注册表）：[`crate::runtime::extension::host::capability::CapabilityApi`] — `dispatch`。
 //! 2. **经插件注册表**（与 `SdkCapabilityPlugin` 对齐）：[`SdkCapabilityRegistry::invoke`] 或 [`crate::runtime::session::IMClient::invoke_capability`]。
 //!
 //! 插件下行实时包与目录变更通知以类型化事件 [`crate::events::PluginEvent`] 交给宿主。

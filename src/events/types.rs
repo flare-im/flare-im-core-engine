@@ -314,7 +314,7 @@ pub enum PluginEvent {
     /// document, pick a file, confirm a payment or take a location fix. The
     /// host answers with `plugin.capability_complete` `{requestId, result}`;
     /// the methods and result shapes are on
-    /// `crate::runtime::plugin_host::EventCapabilityHost`.
+    /// `crate::runtime::extension::host::EventCapabilityHost`.
     CapabilityRequest {
         request_id: u64,
         /// `consent`, `captureDocument`, `pickFile`, `scanCode`, `confirmPayment`, or `locateOnce`.

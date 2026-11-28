@@ -302,7 +302,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/runtime/link/supervisor.rs"),
+        &sdk_root.join("src/runtime/link/supervisor/mod.rs"),
         "a session-ending loss terminates the link supervisor",
         &["LinkLoss::SessionEnded(reason) => self.terminate(reason).await"],
     );

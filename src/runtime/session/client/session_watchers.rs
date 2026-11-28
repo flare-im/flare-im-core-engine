@@ -9,7 +9,7 @@ use crate::error::{ErrorCode, Result};
 use crate::events::{ConnectionEvent, ConnectionEventType, EventBus, SdkEvent, SdkEventType};
 use crate::runtime::executor::delay;
 use crate::runtime::link::{ConnectToken, LinkTokenSource};
-use crate::runtime::token_provider::{AccessTokenIssuer, jwt_exp_secs};
+use crate::runtime::session::credentials::{AccessTokenIssuer, jwt_exp_secs};
 
 use super::{IMClient, WeakIMClient, spawn_im_background};
 
@@ -421,7 +421,7 @@ impl IMClient {
         &self,
         generation: u64,
         provider: &AccessTokenIssuer,
-    ) -> Result<crate::runtime::token_provider::IssuedAccessToken> {
+    ) -> Result<crate::runtime::session::credentials::IssuedAccessToken> {
         let bearer = {
             let g = self.device.inner.read().await;
             if g.session_generation != generation {
@@ -450,7 +450,7 @@ impl IMClient {
     async fn install_issued_tokens(
         &self,
         generation: u64,
-        issued: &crate::runtime::token_provider::IssuedAccessToken,
+        issued: &crate::runtime::session::credentials::IssuedAccessToken,
         initial: bool,
     ) -> Result<()> {
         let mut g = self.device.inner.write().await;

@@ -31,10 +31,8 @@ pub(crate) use crate::infrastructure::transport::{HttpClient, HttpRequestContext
 use crate::runtime::assembler::device_config::SdkConfig;
 use crate::runtime::assembler::device_config::SocketTransport;
 pub(crate) use crate::runtime::assembler::platform::RuntimeComponents;
-use crate::runtime::plugin_host::{
-    AppIdentity,
-    capability::{CapabilityApi, TenantNotices},
-};
+use crate::runtime::extension::host::AppIdentity;
+use crate::runtime::extension::host::capability::{CapabilityApi, TenantNotices};
 use crate::runtime::presence::handle::PresenceApi;
 use crate::runtime::session::CurrentUserIdStore;
 use crate::runtime::session::{
@@ -46,7 +44,7 @@ use crate::runtime::sync::tasks::{
     ReadStatesSyncTask,
 };
 use crate::runtime::sync::{SyncProtocolAdapter, SyncRequestUseCase, SyncResponseHandler};
-use crate::runtime::view::handle::ViewApi;
+use crate::runtime::timeline::view::handle::ViewApi;
 use crate::runtime::{SdkEngine, SdkEngineConfig};
 
 pub(crate) mod account_config;
@@ -71,7 +69,7 @@ pub(crate) struct AssemblyOptions {
     pub(crate) network_available: bool,
     pub(crate) environment: Option<String>,
     /// 宿主的插件界面资料槽（登录重建时沿用上一个会话的）；没有时新建一个空的。
-    pub(crate) plugin_host: Option<Arc<crate::runtime::plugin_host::PluginHostSlot>>,
+    pub(crate) plugin_host: Option<Arc<crate::runtime::extension::host::PluginHostSlot>>,
     pub(crate) plugin_file_http: Option<HttpClient>,
     pub(crate) builder_errors: Vec<CoreSdkError>,
 }
@@ -443,7 +441,7 @@ fn assemble_session_apis(
     options: &mut AssemblyOptions,
     wired: &EngineAssembly,
     http_request_context: &Arc<HttpRequestContext>,
-    plugin_host: &Arc<crate::runtime::plugin_host::PluginHostSlot>,
+    plugin_host: &Arc<crate::runtime::extension::host::PluginHostSlot>,
     tenant_id: String,
 ) -> Result<ConnectedApis> {
     let engine = &wired.engine;
@@ -671,7 +669,7 @@ fn assemble_conversation_views(
 fn assemble_capability_api(
     config: &SdkConfig,
     wired: &EngineAssembly,
-    plugin_host: &Arc<crate::runtime::plugin_host::PluginHostSlot>,
+    plugin_host: &Arc<crate::runtime::extension::host::PluginHostSlot>,
     http_request_context: &Arc<HttpRequestContext>,
     core_http: HttpClient,
     media_api: &Arc<MediaApi>,

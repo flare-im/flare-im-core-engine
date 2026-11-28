@@ -7,10 +7,10 @@ use super::{
     message_build::MessageBuildApi,
 };
 use crate::extension::capability::SdkCapabilityRegistry;
-use crate::runtime::plugin_host::capability::CapabilityApi;
+use crate::runtime::extension::host::capability::CapabilityApi;
 use crate::runtime::presence::handle::PresenceApi;
-use crate::runtime::session_guard::SessionGuard;
-use crate::runtime::view::handle::ViewApi;
+use crate::runtime::session::guard::SessionGuard;
+use crate::runtime::timeline::view::handle::ViewApi;
 
 /// Capabilities of one prepared account, available before and between link connections.
 #[derive(Clone)]

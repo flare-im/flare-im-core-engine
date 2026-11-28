@@ -31,7 +31,7 @@ pub use crate::domain::{UserDownloadDirectoryVo, UserFileDownloadResultVo};
 use crate::error::Result;
 use crate::infrastructure::platform::adapters::media::MediaService;
 use crate::infrastructure::transport::HttpClient;
-use crate::runtime::session_guard::SessionGuard;
+use crate::runtime::session::guard::SessionGuard;
 
 #[derive(Clone)]
 pub struct MediaApi {

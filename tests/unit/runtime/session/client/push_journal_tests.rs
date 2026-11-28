@@ -5,8 +5,8 @@ use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
 use crate::runtime::assembler::account_config::SdkConfigOverlay;
-use crate::runtime::push::lifecycle::PushLifecycle;
-use crate::runtime::push::lifecycle::tests::{Fixture, fixture_endpoints, token};
+use crate::runtime::notification::push::lifecycle::PushLifecycle;
+use crate::runtime::notification::push::lifecycle::tests::{Fixture, fixture_endpoints, token};
 use crate::runtime::session::IMClient;
 
 #[tokio::test]

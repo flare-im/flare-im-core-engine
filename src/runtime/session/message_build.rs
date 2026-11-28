@@ -56,7 +56,7 @@ pub struct CreateRichDocRequest {
 }
 
 #[async_trait::async_trait]
-impl ForwardableCards for crate::runtime::plugin_host::capability::CapabilityApi {
+impl ForwardableCards for crate::runtime::extension::host::capability::CapabilityApi {
     async fn forwardable(&self, card: &flare_im_plugin_protocol::ui::PluginMessage) -> bool {
         self.plugin_card_forwardable(card).await
     }
@@ -65,7 +65,7 @@ impl ForwardableCards for crate::runtime::plugin_host::capability::CapabilityApi
 /// 多类型消息的构建入口（不负责发送）。
 #[derive(Clone)]
 pub struct MessageBuildApi {
-    session_guard: crate::runtime::session_guard::SessionGuard,
+    session_guard: crate::runtime::session::guard::SessionGuard,
     draft: MessageDraftRouting,
 }
 
@@ -81,7 +81,7 @@ impl MessageBuildApi {
         profiles: Arc<dyn UserReader>,
     ) -> Self {
         Self {
-            session_guard: crate::runtime::session_guard::SessionGuard::new(
+            session_guard: crate::runtime::session::guard::SessionGuard::new(
                 current_user_id,
                 "message builder",
             ),
@@ -93,7 +93,7 @@ impl MessageBuildApi {
     /// 不接的话插件卡片一律不能转发。
     pub fn with_plugin_cards(
         self,
-        capability: Arc<crate::runtime::plugin_host::capability::CapabilityApi>,
+        capability: Arc<crate::runtime::extension::host::capability::CapabilityApi>,
     ) -> Self {
         self.with_forwardable_cards(capability)
     }

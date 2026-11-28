@@ -1,12 +1,10 @@
 use super::{IMClient, IMClientInner};
-use crate::{
-    error::Result,
-    runtime::push::inbox::{
-        HandleRemoteMessageRequest, InboxSession, NotificationTapResult, RemoteMessageOutcome,
-        ResolveNotificationTapRequest,
-    },
-    runtime::push::lifecycle::{PushLifecycleStatus, PushTokenInput},
+use crate::error::Result;
+use crate::runtime::notification::push::inbox::{
+    HandleRemoteMessageRequest, InboxSession, NotificationTapResult, RemoteMessageOutcome,
+    ResolveNotificationTapRequest,
 };
+use crate::runtime::notification::push::lifecycle::{PushLifecycleStatus, PushTokenInput};
 impl IMClient {
     /// 远程推送的无界面入口：平台推送包收到推送（APNs、FCM、个推）时调用，150 ms 内答复该怎么展示，
     /// 不等网络。按合并键与 seq 去重（链路上已经提示过的不再响），本地已读覆盖了的改为清除；
@@ -168,7 +166,7 @@ impl IMClient {
                 {
                     #[cfg(not(target_arch = "wasm32"))]
                     self.device.push_inbox.receipts().attach(
-                        crate::runtime::push::receipts::ReceiptSender {
+                        crate::runtime::notification::push::receipts::ReceiptSender {
                             device_id: api.push_device_id(),
                             http: api.push_http(),
                             user_id: user.clone(),
@@ -201,17 +199,19 @@ impl IMClient {
             if self
                 .device
                 .push_lifecycle
-                .attach(crate::runtime::push::lifecycle::AttachPushSession {
-                    epoch: generation,
-                    generation: self.device.session_generation_snapshot.clone(),
-                    user,
-                    app,
-                    device,
-                    http,
-                    token,
-                    root,
-                    server_clock,
-                })
+                .attach(
+                    crate::runtime::notification::push::lifecycle::AttachPushSession {
+                        epoch: generation,
+                        generation: self.device.session_generation_snapshot.clone(),
+                        user,
+                        app,
+                        device,
+                        http,
+                        token,
+                        root,
+                        server_clock,
+                    },
+                )
                 .await
                 .is_err()
             {

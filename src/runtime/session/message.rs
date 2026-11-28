@@ -12,7 +12,7 @@ use crate::domain::MessageSearchQuery;
 use crate::domain::content::{BuiltContent, ContentBuilder};
 use crate::domain::message::model::{IMMessage, MarkType, SendAck};
 use crate::error::{CoreSdkError, ErrorCode, Result};
-use crate::runtime::plugin_host::capability::CapabilityApi;
+use crate::runtime::extension::host::capability::CapabilityApi;
 use crate::runtime::session::CurrentUserIdStore;
 
 #[derive(Clone, Debug)]
@@ -35,7 +35,7 @@ pub struct MessageApi {
     send_use_case: Arc<MessageSendUseCase>,
     mutation_use_case: Arc<MessageMutationUseCase>,
     view_assembler: Arc<MessageViewAssembler>,
-    session_guard: crate::runtime::session_guard::SessionGuard,
+    session_guard: crate::runtime::session::guard::SessionGuard,
     /// Plugin card rules that need the authorized catalog (forwardability).
     plugin_cards: Option<Arc<CapabilityApi>>,
     /// Group read receipts: summaries on view messages and the member lists.
@@ -59,7 +59,7 @@ impl MessageApi {
             send_use_case,
             mutation_use_case,
             view_assembler,
-            session_guard: crate::runtime::session_guard::SessionGuard::new(
+            session_guard: crate::runtime::session::guard::SessionGuard::new(
                 current_user_id,
                 "message",
             ),

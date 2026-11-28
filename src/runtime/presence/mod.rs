@@ -12,7 +12,7 @@ use crate::application::queries::presence::{
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 use crate::infrastructure::transport::http::{HttpApiResponse, HttpClient, unwrap_api_response};
-use crate::runtime::session_guard::SessionGuard;
+use crate::runtime::session::guard::SessionGuard;
 use wire::BatchGetUserPresenceHttpRequest;
 
 mod wire;

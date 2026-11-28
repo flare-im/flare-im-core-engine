@@ -1112,7 +1112,9 @@ async fn session_watchers_stop_when_the_account_changes() {
 #[tokio::test]
 async fn a_prepared_session_handles_remote_messages_for_its_own_account() {
     use crate::runtime::assembler::account_config::LoginDbKind;
-    use crate::runtime::push::inbox::{HandleRemoteMessageRequest, ResolveNotificationTapRequest};
+    use crate::runtime::notification::push::inbox::{
+        HandleRemoteMessageRequest, ResolveNotificationTapRequest,
+    };
     use std::collections::BTreeMap;
 
     let client = IMClient::new();

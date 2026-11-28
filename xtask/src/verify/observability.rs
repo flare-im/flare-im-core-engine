@@ -43,7 +43,7 @@ pub(crate) fn verify_observability_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/runtime/session/client.rs"),
+        &sdk_root.join("src/runtime/session/client/mod.rs"),
         "runtime health collection",
         &[
             "metrics_enabled",

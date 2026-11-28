@@ -842,12 +842,13 @@ fn sdk_crates_do_not_enable_tokio_full() {
 #[test]
 fn view_refresh_worker_does_not_self_retain_view_api() {
     let source = fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime/view/refresh.rs"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime/timeline/view/refresh.rs"),
     )
     .expect("read view refresh source");
-    let engine =
-        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime/view/mod.rs"))
-            .expect("read view engine source");
+    let engine = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime/timeline/view/mod.rs"),
+    )
+    .expect("read view engine source");
     let body = extract_braced_body_after(&source, "fn spawn_refresh_worker");
 
     assert!(

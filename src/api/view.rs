@@ -2,7 +2,7 @@ use super::IMClient;
 use crate::error::Result;
 use std::sync::Arc;
 
-pub use crate::runtime::view::handle::ViewApi;
+pub use crate::runtime::timeline::view::handle::ViewApi;
 
 impl IMClient {
     /// 获取 core observable view API；未连接时返回 `NotConnected`。

@@ -26,7 +26,7 @@ pub struct ConversationApi {
     view_assembler: Arc<ConversationViewAssembler>,
     timeline: Arc<TimelineReader>,
     bus: EventBus,
-    session_guard: crate::runtime::session_guard::SessionGuard,
+    session_guard: crate::runtime::session::guard::SessionGuard,
 }
 
 impl ConversationApi {
@@ -36,8 +36,11 @@ impl ConversationApi {
     }
 
     /// 视图用的时间线读取，连同本 Facade 此刻的会话守卫。
-    pub(crate) fn timeline_reads(&self) -> crate::runtime::view::TimelineReads {
-        crate::runtime::view::TimelineReads::new(self.timeline.clone(), self.session_guard.clone())
+    pub(crate) fn timeline_reads(&self) -> crate::runtime::timeline::view::TimelineReads {
+        crate::runtime::timeline::view::TimelineReads::new(
+            self.timeline.clone(),
+            self.session_guard.clone(),
+        )
     }
 
     pub fn new(
@@ -58,7 +61,7 @@ impl ConversationApi {
             view_assembler,
             timeline,
             bus,
-            session_guard: crate::runtime::session_guard::SessionGuard::new(
+            session_guard: crate::runtime::session::guard::SessionGuard::new(
                 current_user_id,
                 "conversation",
             ),
