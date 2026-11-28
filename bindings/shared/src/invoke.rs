@@ -237,7 +237,9 @@ pub async fn invoke_normalized_json(
     request_json: &str,
 ) -> Result<BindingResponse> {
     crate::dispatch_support::validate_json_request_size(route, request_json)?;
-    let dispatch = dispatch_normalized_json(session, route, request_json);
+    // Keep the large Core dispatch future out of the inline session and timeout
+    // futures. An extension call must also fit on the native worker stack.
+    let dispatch = Box::pin(dispatch_normalized_json(session, route, request_json));
     if is_session_scoped_operation(route) {
         let client = session.client();
         return client
