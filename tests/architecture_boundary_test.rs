@@ -502,6 +502,48 @@ fn engine_source_keeps_the_target_layout() {
         extra_application.is_empty(),
         "src/application/ holds only commands/ and queries/; extra directories: {extra_application:?}"
     );
+
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let workspace = manifest.parent().expect("engine workspace parent");
+    let standards = workspace.join("scripts/check-standards.mjs");
+    // Standalone Engine checkouts retain the top-level checks above. The workspace
+    // runs the canonical subdomain table so that this test and CI use the same rules.
+    if standards.is_file() {
+        let output = std::process::Command::new("node")
+            .current_dir(workspace)
+            .arg(standards)
+            .args([
+                "--repo",
+                "flare-im-core-engine",
+                "--check",
+                "subdomain-closed,domain-shape",
+                "--strict",
+            ])
+            .output()
+            .expect("run the workspace engine layout check");
+        let report = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success()
+                && report.contains("== subdomain-closed: 0 hits")
+                && report.contains("== domain-shape: 0 hits"),
+            "engine workspace layout check failed:\n{report}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn public_facade_has_no_direct_implementation_reexports() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    for file in ["lib.rs", "api/mod.rs"] {
+        let source = fs::read_to_string(src.join(file)).expect("public facade source");
+        for layer in ["infrastructure", "runtime"] {
+            assert!(
+                !source.contains(&format!("pub use crate::{layer}::")),
+                "{file} re-exports a concrete {layer} implementation"
+            );
+        }
+    }
 }
 
 fn test_attribute_lines(source: &str) -> impl Iterator<Item = usize> + '_ {

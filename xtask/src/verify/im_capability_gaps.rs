@@ -207,23 +207,25 @@ pub(crate) fn verify_media_processing_gate(root: &Path) -> Result<()> {
         &mut errors,
         &sdk_root.join("src/infrastructure/platform/media/upload_only.rs"),
         "SDK upload service processing chain",
-        &[
-            "UploadOnlyMediaService::with_processor",
-            "prepare_upload(",
-            "upload_only_service_runs_processor_before_uploader",
-        ],
+        &["pub fn with_processor", "prepare_upload("],
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/runtime/assembler/platform/mod.rs"),
+        &sdk_root.join("tests/unit/infrastructure/platform/media/upload_only/tests.rs"),
+        "SDK upload service processing regression coverage",
+        &["upload_only_service_runs_processor_before_uploader"],
+    );
+    require_contains_all(
+        &mut errors,
+        &sdk_root.join("src/runtime/assembler/platform.rs"),
         "SDK media processor runtime wiring",
-        &["pub media_processor", "pub fn with_media_processor"],
+        &["MediaAdapter", "UploadOnlyMediaService::with_processor"],
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/runtime/assembler/mod.rs"),
+        &sdk_root.join("src/api/im_client.rs"),
         "SDK media processor builder wiring",
-        &["media_processor", "UploadOnlyMediaService::with_processor"],
+        &["pub fn media_upload", "MediaAdapter::Upload"],
     );
     require_contains_all(
         &mut errors,

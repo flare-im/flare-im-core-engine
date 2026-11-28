@@ -83,21 +83,18 @@ The business layer built on these extension points is described in the [Flare IM
 
 ## Current production modules
 
-`src/lib.rs` holds the only public entry: the `client`, `content`, `model`, `spi`, `event`,
-`plugin`, `storage` and `prelude` facades re-export the current public contract. SDK
-behavior lives in seven crate-private directories (workspace standard, layout §4);
-`tests/architecture_boundary_test.rs` keeps `src/` to exactly these.
+`src/lib.rs` exposes the `client`, `content`, `model`, `spi`, `event`, `plugin`, `storage`, and `prelude` facades. The engine follows the fixed structure in workspace standard layout §4.3. The architecture test runs the workspace's closed-list check when the workspace checkout is available.
 
 | Module | Responsibility |
 | --- | --- |
-| `api/` | Device entry and builder, prepared session, flat message / conversation / media / view / notification facades |
-| `domain/` | Models aligned with `flare_proto`, content building and decoding, business invariants, repository ports, FSMs, error contract |
-| `application/commands/` | Write side: send, recall, conversation writes, inbound convergence, notification routing, sync apply, the sync engine and its tasks |
-| `application/queries/` | Read side: query parameters, conversation / message view assemblers, display projections |
-| `runtime/` | Engine assembly, account lifecycle, dispatcher, link supervisor, reliable send queue, sync and view windows |
-| `infrastructure/` | protobuf codec, packet sender, socket/http transport, in-memory stores, platform ports and adapters, IO utilities |
-| `extension/` | Capability registry, plugin UI and pages, middleware, records, encryption, metrics |
-| `events/` | Event bus, SDK event types, selectors, link status |
+| `api/` | Device and account session entry points, builder inputs, and capability facades. |
+| `domain/` | Models, policies, events, and ports for the fixed subdomains. `transaction.rs` defines cross-subdomain atomic writes. |
+| `application/commands/` | Write use cases organized by subdomain, including reliable-send submission and inbound sync application. |
+| `application/queries/` | Read models and projections for conversations, messages, timelines, people, and presence. |
+| `runtime/` | Assembly, account and link lifecycle, task execution, reliable send, sync scheduling, live views, notifications, and event dispatch. |
+| `infrastructure/` | Protocol codec and wire conversion, socket and HTTP transport, persistence, and platform I/O adapters. |
+| `extension/` | Host and plugin contracts for middleware, content, real-time packets, sync, storage, encryption, and metrics. |
+| `events/` | Public event types, selectors, and publish and subscribe contracts. The dispatcher lives in `runtime/event_bus/`. |
 
 ## Installation
 

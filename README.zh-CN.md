@@ -76,20 +76,18 @@ Flare IM SDK、插件宿主、商业 runtime 与应用都在 Engine 之外，不
 
 ## 当前生产模块
 
-`src/lib.rs` 是唯一对外入口：`client`、`content`、`model`、`spi`、`event`、`plugin`、`storage`、`prelude` 门面
-re-export 当前 public contract。SDK 行为放在七个 crate 内部目录（工作区规范 layout §4），`tests/architecture_boundary_test.rs`
-保证 `src/` 只有这七个。
+`src/lib.rs` 公开 `client`、`content`、`model`、`spi`、`event`、`plugin`、`storage` 和 `prelude` 门面。引擎遵循工作区规范 layout §4.3 的固定形状。在完整工作区内，架构测试使用同一套子域封闭名单门禁。
 
 | 模块 | 职责 |
 | --- | --- |
-| `api/` | `IMClient` lifecycle、builder、登录会话、配置、推送；消息 / 会话 / 媒体 / 视图 / capability facade 在 `api/modules/` |
-| `domain/` | 与 `flare_proto` 对齐的模型、内容构建与解码、业务不变量、仓储端口、状态机、错误契约 |
-| `application/commands/` | 写侧：发送、撤回、会话写操作、入站收敛、通知路由、同步应用、同步引擎及其任务 |
-| `application/queries/` | 读侧：查询参数、会话 / 消息 view assembler、展示投影 |
-| `runtime/` | 引擎组装、dispatcher、链路 supervisor、可靠发送队列、服务端时钟 |
-| `infrastructure/` | protobuf codec、packet sender、socket/http transport、内存仓储、平台端口与适配、IO 工具 |
-| `extension/` | capability registry、插件 UI 与页面、middleware、records、加密、metrics |
-| `events/` | 事件总线、SDK 事件类型、selector、链路状态 |
+| `api/` | 设备与账号会话入口、构建参数、各项能力的调用门面。 |
+| `domain/` | 固定子域的模型、策略、事件和端口。`transaction.rs` 定义跨子域原子提交契约。 |
+| `application/commands/` | 按子域组织写用例，包含可靠发送提交和入站同步应用。 |
+| `application/queries/` | 会话、消息、时间线、人员与在线状态的读取模型和投影。 |
+| `runtime/` | 装配、账号与链路生命周期、任务执行、可靠发送、同步调度、实时视图、通知和事件分发。 |
+| `infrastructure/` | 协议编解码与 wire 转换、Socket 和 HTTP 传输、持久化及平台 I/O 适配。 |
+| `extension/` | 中间件、内容、实时包、同步、存储、加密和指标的宿主及插件契约。 |
+| `events/` | 公共事件类型、筛选规则和发布订阅契约。分发实现位于 `runtime/event_bus/`。 |
 
 ## 安装
 

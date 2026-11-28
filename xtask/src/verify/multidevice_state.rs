@@ -139,13 +139,20 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
             "ConversationReadService",
             "plan_mark_read",
             "effective_max_seq",
+        ],
+    );
+    require_contains_all(
+        &mut errors,
+        &sdk_root.join("tests/unit/domain/conversation/policy/read/tests.rs"),
+        "conversation read policy regression coverage",
+        &[
             "mark_read_zero_keeps_current_read_position",
             "mark_read_non_zero_is_clamped_by_effective_max_seq",
         ],
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/application/commands/sync_protocol_adapter.rs"),
+        &sdk_root.join("src/runtime/sync/adapter/read_and_settings.rs"),
         "state sync adapter",
         &[
             "pub async fn send_read_ack",
@@ -172,7 +179,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/application/commands/sync_task/read_states.rs"),
+        &sdk_root.join("src/runtime/sync/tasks/read_states.rs"),
         "read states sync task",
         &[
             "ReadStatesSyncTask",
@@ -183,7 +190,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/application/commands/sync_task/conversation_settings.rs"),
+        &sdk_root.join("src/runtime/sync/tasks/conversation_settings.rs"),
         "conversation settings sync task",
         &[
             "ConversationSettingsSyncTask",
@@ -195,7 +202,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     forbid_contains_any(
         &mut errors,
-        &sdk_root.join("src/application/commands/sync_task/conversation_settings.rs"),
+        &sdk_root.join("src/runtime/sync/tasks/conversation_settings.rs"),
         "conversation settings sync task",
         &[".await\n                    .is_ok()"],
     );
@@ -212,16 +219,23 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/application/commands/message/mutation.rs"),
-        "message mutation multi-device attribution",
+        &sdk_root.join("src/infrastructure/protocol/codec/control_packets.rs"),
+        "wire control packet multi-device attribution",
         &[
             "read_ack_packet",
             "AckPayload::Read(ReadAck",
             "read ack device_id must not be empty",
-            "read_ack_packet_includes_current_device_id",
             "typing_realtime_control_packet",
             "TypingStatePacket",
             "device_id: Some(device_id.to_string())",
+        ],
+    );
+    require_contains_all(
+        &mut errors,
+        &sdk_root.join("tests/unit/infrastructure/protocol/codec/control_packets/tests.rs"),
+        "device attribution regression coverage",
+        &[
+            "read_ack_packet_includes_current_device_id",
             "typing_realtime_control_packet_includes_current_device_id",
         ],
     );
@@ -302,7 +316,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/runtime/link/supervisor/mod.rs"),
+        &sdk_root.join("src/runtime/link/supervisor/signals.rs"),
         "a session-ending loss terminates the link supervisor",
         &["LinkLoss::SessionEnded(reason) => self.terminate(reason).await"],
     );
@@ -522,7 +536,7 @@ pub(crate) fn verify_multidevice_state_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("storage/indexeddb/src/provider.rs"),
+        &sdk_root.join("storage/indexeddb/src/provider/conversations.rs"),
         "indexeddb conversation state persistence",
         &[
             "async fn update_unread",
