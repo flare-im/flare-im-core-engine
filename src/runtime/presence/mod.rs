@@ -92,7 +92,7 @@ impl PresenceEngine {
         let cache_owner_for_task = cache_owner_user_id.clone();
         let current_user_id_for_task = current_user_id.clone();
         let mut rx = bus.subscribe();
-        crate::infrastructure::util::background::spawn_background(async move {
+        crate::runtime::executor::spawn_background(async move {
             loop {
                 let ev = match rx.recv().await {
                     Ok(event) => event,

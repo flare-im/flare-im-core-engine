@@ -140,7 +140,8 @@ impl IMClient {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            use crate::domain::util::{now_millis, timeout};
+            use crate::domain::util::now_millis;
+            use crate::runtime::executor::timeout;
             use crate::runtime::link::WakeSource;
 
             let budget = Duration::from_millis(u64::from(budget_ms.min(BACKGROUND_REFRESH_CAP_MS)));

@@ -85,6 +85,7 @@ fn usecase(
     ));
     let current_user_id: Arc<dyn CurrentUser> = Arc::new(RwLock::new("alice".to_string()));
     MessageMutationUseCase::new(
+        &crate::runtime::executor::PlatformClock,
         sender,
         messages,
         conversations,

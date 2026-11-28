@@ -249,18 +249,19 @@ impl NotifyCenter {
         if digest_shown {
             self.publish_clear(vec![DIGEST_COLLAPSE_ID.to_owned()], false);
         }
-        let conversations = match timeout(LIST_CAP, self.stores.conversations.list()).await {
-            Ok(Ok(conversations)) => conversations,
-            Ok(Err(error)) => {
-                tracing::debug!(%error, "reading conversations on foreground failed");
-                self.schedule_badge(true);
-                return;
-            }
-            Err(_) => {
-                self.schedule_badge(true);
-                return;
-            }
-        };
+        let conversations =
+            match timeout(self.clock, LIST_CAP, self.stores.conversations.list()).await {
+                Ok(Ok(conversations)) => conversations,
+                Ok(Err(error)) => {
+                    tracing::debug!(%error, "reading conversations on foreground failed");
+                    self.schedule_badge(true);
+                    return;
+                }
+                Err(_) => {
+                    self.schedule_badge(true);
+                    return;
+                }
+            };
         self.clear_read_alerts(&conversations);
         self.publish_badge(badge_of(&conversations), true);
     }
@@ -365,8 +366,9 @@ impl NotifyCenter {
             badge.scheduled = true;
         }
         let center = self.me.clone();
+        let clock = self.clock;
         self.tasks.detach(Box::pin(async move {
-            delay(BADGE_DEBOUNCE).await;
+            clock.sleep(BADGE_DEBOUNCE).await;
             if let Some(center) = center.upgrade() {
                 center.flush_badge().await;
             }
@@ -385,7 +387,7 @@ impl NotifyCenter {
             badge.scheduled = false;
             std::mem::take(&mut badge.force)
         };
-        match timeout(LIST_CAP, self.stores.conversations.list()).await {
+        match timeout(self.clock, LIST_CAP, self.stores.conversations.list()).await {
             Ok(Ok(conversations)) => self.publish_badge(badge_of(&conversations), force),
             Ok(Err(error)) => {
                 tracing::debug!(%error, "reading the unread total for the badge failed")

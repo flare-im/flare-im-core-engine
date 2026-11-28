@@ -417,10 +417,10 @@ impl SyncProtocolAdapter {
         const FLUSH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(200);
         let weak = Arc::downgrade(self);
         let state = self.remote_cursor_flush.clone();
-        crate::infrastructure::util::spawn_background(async move {
+        crate::runtime::executor::spawn_background(async move {
             loop {
                 state.notify.notified().await;
-                crate::domain::util::delay(FLUSH_DEBOUNCE).await;
+                crate::runtime::executor::delay(FLUSH_DEBOUNCE).await;
                 let batch: Vec<(String, u64)> = {
                     let mut pending = state.pending.lock().await;
                     pending.drain().collect()

@@ -157,7 +157,7 @@ impl ViewerStateDriver {
         }
         let this = self.clone();
         let message_id = message_id.to_owned();
-        crate::infrastructure::util::background::spawn_background(async move {
+        crate::runtime::executor::spawn_background(async move {
             this.judge(message_id, ViewerTrigger::SharedVersion).await;
         });
     }
@@ -198,15 +198,15 @@ impl ViewerStateDriver {
             ViewerDecision::Skip => {}
             ViewerDecision::Read => {
                 let this = self.clone();
-                crate::infrastructure::util::background::spawn_background(async move {
+                crate::runtime::executor::spawn_background(async move {
                     this.read(user, message_id).await;
                 });
             }
             ViewerDecision::RetryAt(at_ms) => {
                 let this = self.clone();
-                crate::infrastructure::util::background::spawn_background(async move {
+                crate::runtime::executor::spawn_background(async move {
                     let wait = at_ms.saturating_sub(now_millis());
-                    crate::domain::util::delay(std::time::Duration::from_millis(wait)).await;
+                    crate::runtime::executor::delay(std::time::Duration::from_millis(wait)).await;
                     // A host without timers (a browser worker has no window) returns at once:
                     // leave the read to the next presentation or event instead of spinning.
                     if now_millis().saturating_add(50) < at_ms {
@@ -228,7 +228,7 @@ impl ViewerStateDriver {
             .finished(&user, &message_id, ok, now_millis());
         if again {
             let this = self.clone();
-            crate::infrastructure::util::background::spawn_background(async move {
+            crate::runtime::executor::spawn_background(async move {
                 this.judge(message_id, ViewerTrigger::Retry).await;
             });
         }

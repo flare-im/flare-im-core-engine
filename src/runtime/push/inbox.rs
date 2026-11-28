@@ -23,9 +23,9 @@ use crate::application::commands::notification::{AlertLedger, AlertSkip};
 use crate::domain::ConversationStore;
 pub use crate::domain::notification::NotificationPresentation;
 use crate::domain::util::normalize_tenant_id;
-use crate::domain::util::timeout;
 use crate::error::{CoreSdkError, ErrorCode, Result};
-use crate::infrastructure::util::spawn_background;
+use crate::runtime::executor::spawn_background;
+use crate::runtime::executor::timeout;
 use crate::runtime::link::{LinkHandle, WakeSource};
 use crate::runtime::push::receipts::PushReceipts;
 

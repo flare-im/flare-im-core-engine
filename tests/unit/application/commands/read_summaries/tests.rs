@@ -84,6 +84,7 @@ fn service(transport: Arc<FakeTransport>) -> (Arc<ReadSummaryService>, EventBus)
     let user: Arc<dyn CurrentUser> = Arc::new(RwLock::new("me".into()));
     (
         ReadSummaryService::new(
+            &crate::runtime::executor::PlatformClock,
             &crate::runtime::executor::PlatformTasks,
             transport,
             bus.clone(),

@@ -34,3 +34,5 @@ pub use status::{
 };
 pub(crate) use supervisor::{LinkHandle, LinkSignals, WakeSource};
 pub(crate) use token::{ConnectToken, LinkTokenSource};
+
+pub(crate) mod probe;

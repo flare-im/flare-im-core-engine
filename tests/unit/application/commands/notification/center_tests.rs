@@ -57,6 +57,7 @@ fn harness_with_stores(surface: Option<AlertSurface>, stores: StoreProvider) -> 
     let alerts = Arc::new(AlertLedger::new());
     alerts.scope("0");
     let center = NotifyCenter::start(NotifyCenterParts {
+        clock: &crate::runtime::executor::PlatformClock,
         tasks: &crate::runtime::executor::PlatformTasks,
         #[cfg(not(target_arch = "wasm32"))]
         snapshot_files: &crate::infrastructure::util::atomic_file::AtomicSnapshotFiles,

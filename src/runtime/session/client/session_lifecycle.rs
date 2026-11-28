@@ -5,7 +5,6 @@ use flare_im_transport::HeartbeatAppState;
 
 use crate::CoreSdkError;
 use crate::domain::SdkState;
-use crate::domain::util::timeout;
 use crate::error::{ErrorCode, Result};
 use crate::infrastructure::util::{
     CoreTokenConfig, generate_core_token as util_generate_core_token,
@@ -14,6 +13,7 @@ use crate::runtime::assembler::account_config::{
     LoginDbKind, merge_sdk_config, resolve_connect_token, resolve_sdk_data_root,
 };
 use crate::runtime::assembler::{AssemblyOptions, assemble};
+use crate::runtime::executor::timeout;
 use crate::runtime::session::ConnectedApis;
 
 use super::{IMClient, NetworkChangeEvent, spawn_im_background};

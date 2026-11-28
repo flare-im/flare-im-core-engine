@@ -12,8 +12,8 @@ use std::time::Duration;
 use flare_proto::common::ConversationAck;
 
 use super::PacketSender;
-use crate::domain::util::delay;
-use crate::infrastructure::util::spawn_background;
+use crate::domain::session::port::TaskSpawner;
+use flare_im_transport::platform::async_time::sleep as delay;
 
 /// 攒多久发一次。
 pub(crate) const COALESCE_WINDOW: Duration = Duration::from_millis(200);
@@ -27,13 +27,15 @@ struct Pending {
 }
 
 pub(crate) struct DeliveryAcks {
+    tasks: &'static dyn TaskSpawner,
     sender: Arc<PacketSender>,
     pending: Mutex<Pending>,
 }
 
 impl DeliveryAcks {
-    pub fn new(sender: Arc<PacketSender>) -> Self {
+    pub fn new(tasks: &'static dyn TaskSpawner, sender: Arc<PacketSender>) -> Self {
         Self {
+            tasks,
             sender,
             pending: Mutex::default(),
         }
@@ -51,12 +53,12 @@ impl DeliveryAcks {
             return;
         }
         let acks = Arc::downgrade(self);
-        spawn_background(async move {
+        self.tasks.detach(Box::pin(async move {
             delay(COALESCE_WINDOW).await;
             if let Some(acks) = acks.upgrade() {
                 acks.flush().await;
             }
-        });
+        }));
     }
 
     /// 并入待确认集合；返回是否要为它安排一次定时发送。

@@ -33,6 +33,10 @@ pub type TaskFuture = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
 #[cfg(target_arch = "wasm32")]
 pub type TaskFuture = Pin<Box<dyn Future<Output = ()> + 'static>>;
 
+/// Launches a browser-local task, which may hold JavaScript handles across await points.
+#[cfg(target_arch = "wasm32")]
+pub(crate) type LocalTaskSpawner = fn(TaskFuture);
+
 /// Cancellation handle for session-owned workers.
 pub trait TaskHandle: Send + Sync {
     fn abort(&self);

@@ -14,9 +14,9 @@ use tracing::{debug, info, warn};
 
 use crate::domain::config::SdkConfig;
 use crate::domain::link::model::{DeviceLinkState, OpenRequest};
-use crate::domain::util::timeout;
 use crate::error::Result;
 use crate::infrastructure::protocol::{Codec, PacketSender, ProtobufCodec};
+use flare_im_transport::platform::async_time::timeout;
 
 #[cfg(not(target_arch = "wasm32"))]
 fn native_device_platform(target_os: &str, target_env: &str) -> DevicePlatform {
@@ -114,16 +114,6 @@ const PARKED_CLOSE_REASON: &str = "PARKED";
 /// 托管关闭前那一帧 CLOSE 的发送时限：只是告知，发不出去也照样关。
 const PARKED_CLOSE_SEND_TIMEOUT: Duration = Duration::from_millis(300);
 
-/// 对当前长连接做一次即时验活：立即发一枚 ping，验活窗口（接入策略 `probeWakeTimeoutMs`，缺省 5 s）
-/// 内收不到 PONG 就按心跳超时断开，之后由链路状态机换线路重连。
-///
-/// 用来戳穿「看起来连着、其实早已死掉」的半开连接：网络切换后旧路径上的连接常被中间设备静默
-/// 丢弃，本端收不到任何关闭信号，只靠周期心跳要等一个完整的心跳超时（前台 90 s）才发现。
-pub trait LinkProbe: Send + Sync {
-    /// 请求一次验活，立即返回、不等结果；没有在用的连接时什么也不做。
-    fn request_probe(&self);
-}
-
 /// 与 [`SocketTransport`] 共享同一客户端槽位的验活句柄：重连换了新客户端，它探的也是新连接。
 #[derive(Clone)]
 pub struct SocketLinkProbe {
@@ -146,17 +136,6 @@ impl SocketLinkProbe {
     }
 }
 
-impl LinkProbe for SocketLinkProbe {
-    fn request_probe(&self) {
-        let probe = self.clone();
-        let _ = crate::infrastructure::util::spawn_background_task(async move {
-            if probe.probe_now().await {
-                info!("link probe requested: waiting for PONG on the current connection");
-            }
-        });
-    }
-}
-
 /// Socket 传输层：持有当前长连接的客户端槽位。建连参数（接入点、协议顺序、交错间隔、时限、代数）
 /// 每次由链路状态机给出；这里只负责「按给定参数建一条连接」，从不自己重连。
 #[derive(Clone)]
@@ -176,7 +155,7 @@ impl SocketTransport {
         }
     }
 
-    /// 对当前连接做一次即时验活，见 [`LinkProbe`]；返回是否有客户端可探。
+    /// 对当前连接做一次即时验活，返回是否有客户端可探。
     pub async fn probe_link(&self) -> bool {
         self.link_probe().probe_now().await
     }

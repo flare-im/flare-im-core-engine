@@ -35,6 +35,7 @@ use super::render::{AlertCopy, MessageFacts};
 use crate::application::queries::names::{NameBook, NameRequest};
 use crate::domain::content::message_elem::Elem;
 use crate::domain::conversation::model::ConversationType;
+use crate::domain::link::port::{Clock, timeout};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::domain::notification::port::SnapshotFiles;
 use crate::domain::notification::{
@@ -44,8 +45,7 @@ use crate::domain::notification::{
 };
 use crate::domain::session::port::{TaskHandle, TaskSpawner};
 use crate::domain::transaction::StorePorts;
-use crate::domain::util::timeout;
-use crate::domain::util::{delay, now_millis};
+use crate::domain::util::now_millis;
 use crate::domain::{Conversation, IMMessage, notify_all, total_unread};
 use crate::domain::{DisplayName, member_nicknames_apply, resolve_person_name};
 use crate::error::{CoreSdkError, ErrorCode, Result};
@@ -155,6 +155,7 @@ impl NotificationHost {
 
 /// 建 NotifyCenter 要的东西。
 pub(crate) struct NotifyCenterParts {
+    pub clock: &'static dyn Clock,
     pub tasks: &'static dyn TaskSpawner,
     #[cfg(not(target_arch = "wasm32"))]
     pub snapshot_files: &'static dyn SnapshotFiles,
@@ -267,6 +268,7 @@ enum Order {
 
 /// 链路在线时的提示决策点，属于一个登录会话（与提示台账同生命周期）。
 pub(crate) struct NotifyCenter {
+    clock: &'static dyn Clock,
     tasks: &'static dyn TaskSpawner,
     #[cfg(not(target_arch = "wasm32"))]
     snapshot_files: &'static dyn SnapshotFiles,
@@ -312,6 +314,7 @@ impl NotifyCenter {
     /// 建好并开始盯着会话与撤回事件（已读修正、撤回替换、角标）。
     pub(crate) fn start(parts: NotifyCenterParts) -> Arc<Self> {
         let NotifyCenterParts {
+            clock,
             tasks,
             #[cfg(not(target_arch = "wasm32"))]
             snapshot_files,
@@ -324,6 +327,7 @@ impl NotifyCenter {
             previews,
         } = parts;
         let center = Arc::new_cyclic(|me| Self {
+            clock,
             tasks,
             #[cfg(not(target_arch = "wasm32"))]
             snapshot_files,
@@ -813,8 +817,9 @@ impl NotifyCenter {
     fn schedule_tail(&self, conversation_id: String, due_ms: i64) {
         let wait = due_ms.saturating_sub(now_millis() as i64).max(0) as u64;
         let center = self.me.clone();
+        let clock = self.clock;
         self.tasks.detach(Box::pin(async move {
-            delay(Duration::from_millis(wait)).await;
+            clock.sleep(Duration::from_millis(wait)).await;
             if let Some(center) = center.upgrade() {
                 center.on_tail_due(conversation_id, due_ms).await;
             }

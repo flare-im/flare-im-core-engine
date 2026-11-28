@@ -279,6 +279,7 @@ fn assemble_hooks(contributions: &mut ExtensionComponents) -> RuntimeHooks {
         .with_previews(std::mem::take(&mut contributions.notification_previews)),
     );
     let realtime_handlers = RealtimeHandlers::new(
+        &crate::runtime::executor::PlatformTasks,
         std::mem::take(&mut contributions.realtime_handlers),
         extension_runtime.clone(),
     );
@@ -466,6 +467,7 @@ fn assemble_session_apis(
         }
     }));
     let message_send_use_case = Arc::new(MessageSendUseCase::new(
+        &crate::runtime::executor::PlatformClock,
         &crate::runtime::executor::PlatformTasks,
         &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
         store_ref.messages.clone(),
@@ -477,6 +479,7 @@ fn assemble_session_apis(
         bus.clone(),
     ));
     let message_mutation_use_case = Arc::new(MessageMutationUseCase::new(
+        &crate::runtime::executor::PlatformClock,
         sender,
         store_ref.messages.clone(),
         store_ref.conversations.clone(),
@@ -485,6 +488,7 @@ fn assemble_session_apis(
         Some(bus.clone()),
     ));
     let read_summaries = crate::application::commands::ReadSummaryService::new(
+        &crate::runtime::executor::PlatformClock,
         &crate::runtime::executor::PlatformTasks,
         Arc::new(
             crate::infrastructure::transport::http::read_receipt_api::HttpReadReceiptTransport::new(
@@ -571,6 +575,7 @@ fn account_http(
     let client = {
         let _ = config;
         HttpClient::routed(router, Arc::clone(context))
+            .with_local_tasks(crate::runtime::executor::spawn_background)
     };
     client.with_core_bearer()
 }

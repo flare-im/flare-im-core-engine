@@ -390,15 +390,18 @@ impl ExtensionRuntime {
             };
             use futures::FutureExt;
             let work = std::panic::AssertUnwindSafe(work).catch_unwind();
-            let result =
-                crate::domain::util::time::timeout(std::time::Duration::from_secs(3), work)
-                    .await
-                    .map_err(|_| {
-                        CoreSdkError::localized(
-                            ErrorCode::OperationTimeout,
-                            format!("extension lifecycle timed out: {}", hook.namespace()),
-                        )
-                    })?;
+            let result = crate::domain::link::port::timeout(
+                scope.clock,
+                std::time::Duration::from_secs(3),
+                work,
+            )
+            .await
+            .map_err(|_| {
+                CoreSdkError::localized(
+                    ErrorCode::OperationTimeout,
+                    format!("extension lifecycle timed out: {}", hook.namespace()),
+                )
+            })?;
             result.map_err(|_| {
                 CoreSdkError::localized(
                     ErrorCode::InternalError,
@@ -419,6 +422,7 @@ impl ExtensionRuntime {
         let grant = self.projection_grant(namespace)?;
         let records = match (&scope.records, &scope.current_user_id) {
             (Some(account), Some(user)) => Some(PartitionSource {
+                tasks: scope.tasks,
                 backend: account.backend.clone(),
                 scope: records::RecordScope {
                     tenant: account.tenant.clone(),
@@ -490,7 +494,9 @@ impl ExtensionRuntime {
                     while !partition.migrate_step(256).await? {}
                     Ok::<_, CoreSdkError>(())
                 };
-                if let Some(reason) = guarded(work, std::time::Duration::from_secs(30)).await {
+                if let Some(reason) =
+                    guarded(scope.clock, work, std::time::Duration::from_secs(30)).await
+                {
                     tracing::warn!(target = "flare_sdk.extension", namespace, partition = %decl.name, reason = %reason, "extension partition rewrite stopped");
                     continue 'namespaces;
                 }
@@ -511,7 +517,9 @@ impl ExtensionRuntime {
             pending.sort_by_key(|m| m.version());
             for migration in pending {
                 let work = migration.migrate(&context);
-                if let Some(reason) = guarded(work, std::time::Duration::from_secs(30)).await {
+                if let Some(reason) =
+                    guarded(scope.clock, work, std::time::Duration::from_secs(30)).await
+                {
                     tracing::warn!(target = "flare_sdk.extension", namespace, version = migration.version(), reason = %reason, "extension migration stopped");
                     break;
                 }
@@ -540,12 +548,13 @@ impl ExtensionRuntime {
 
 /// Runs extension work with a timeout and panic guard; Some(reason) when it did not succeed.
 async fn guarded(
+    clock: &dyn crate::domain::link::port::Clock,
     work: impl std::future::Future<Output = Result<()>> + Send,
     limit: std::time::Duration,
 ) -> Option<String> {
     use futures::FutureExt;
     let work = std::panic::AssertUnwindSafe(work).catch_unwind();
-    match crate::domain::util::time::timeout(limit, work).await {
+    match crate::domain::link::port::timeout(clock, limit, work).await {
         Ok(Ok(Ok(()))) => None,
         Ok(Ok(Err(err))) => Some(err.to_string()),
         Ok(Err(_)) => Some("panicked".to_owned()),
@@ -644,6 +653,7 @@ pub struct ExtensionContext {
 /// What a granted context needs to open its extension's declared partitions.
 #[derive(Clone)]
 pub(crate) struct PartitionSource {
+    pub(crate) tasks: &'static dyn crate::domain::session::port::TaskSpawner,
     pub(crate) backend: Option<Arc<dyn records::RecordBackend>>,
     /// The account and namespace; `partition` is filled per open.
     pub(crate) scope: records::RecordScope,
@@ -765,6 +775,7 @@ impl ExtensionContext {
             source.session.clone(),
             decl.access,
             source.grant.clone(),
+            source.tasks,
         )
         .await
     }
@@ -821,6 +832,8 @@ pub struct ExtensionLifecycleContext {
 /// its own namespace; a disabled extension's hooks are skipped.
 #[derive(Clone)]
 pub struct LifecycleScope {
+    pub(crate) clock: &'static dyn crate::domain::link::port::Clock,
+    pub(crate) tasks: &'static dyn crate::domain::session::port::TaskSpawner,
     pub(crate) stores: StorePorts,
     pub(crate) bus: EventBus,
     pub(crate) clear_local_history: ClearLocalHistory,

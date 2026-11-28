@@ -33,6 +33,8 @@ impl IMClient {
     fn lifecycle_scope(&self, g: &super::IMClientInner) -> Option<LifecycleScope> {
         let engine = g.engine.as_ref()?;
         Some(LifecycleScope {
+            clock: &crate::runtime::executor::PlatformClock,
+            tasks: &crate::runtime::executor::PlatformTasks,
             clear_local_history:
                 crate::application::commands::ConversationLocalLifecycle::clear_for_extension,
             stores: engine.stores().store_ports(),
@@ -167,7 +169,13 @@ impl IMClient {
         let session = Arc::new(self.session_end_watch(g.session_generation));
         drop(g);
         crate::extension::records::ExtensionPartition::open(
-            backend, scope, schema, session, access, grant,
+            backend,
+            scope,
+            schema,
+            session,
+            access,
+            grant,
+            &crate::runtime::executor::PlatformTasks,
         )
         .await
     }

@@ -200,7 +200,7 @@ impl CapabilityApi {
             if !idle.unmetered {
                 return Ok(json!({ "fetched": 0 }));
             }
-            crate::domain::util::time::delay(choices::BUNDLE_PREFETCH_IDLE).await;
+            crate::runtime::executor::delay(choices::BUNDLE_PREFETCH_IDLE).await;
             if !choices.is_prefetch_round(round) {
                 return Ok(json!({ "fetched": 0, "superseded": true }));
             }
@@ -353,6 +353,7 @@ async fn read_media_bytes(
         .filter(|url| !url.is_empty())
         .ok_or_else(|| bundle_error("unavailable"))?;
     let bytes = crate::infrastructure::transport::http::http_client_wasm::fetch_bytes(
+        crate::runtime::executor::spawn_background,
         "GET",
         url,
         None,

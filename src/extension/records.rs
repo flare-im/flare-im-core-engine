@@ -128,6 +128,7 @@ pub enum RecordAccess {
 
 #[derive(Clone)]
 pub struct ExtensionPartition {
+    tasks: &'static dyn crate::domain::session::port::TaskSpawner,
     backend: Arc<dyn RecordBackend>,
     scope: RecordScope,
     schema: Arc<RecordSchema>,
@@ -158,8 +159,9 @@ impl ExtensionPartition {
         session: Arc<dyn SessionScope>,
         access: RecordAccess,
         grant: super::ProjectionGrant,
+        tasks: &'static dyn crate::domain::session::port::TaskSpawner,
     ) -> Result<Self> {
-        let partition = Self::new(backend, scope, schema, session, access, grant)?;
+        let partition = Self::new(backend, scope, schema, session, access, grant, tasks)?;
         let version = partition.schema.version;
         loop {
             partition.active()?;
@@ -236,11 +238,13 @@ impl ExtensionPartition {
         session: Arc<dyn SessionScope>,
         access: RecordAccess,
         grant: super::ProjectionGrant,
+        tasks: &'static dyn crate::domain::session::port::TaskSpawner,
     ) -> Result<Self> {
         if !valid_partition(&scope.partition, &schema) {
             return Err(invalid("invalid extension partition or schema"));
         }
         Ok(Self {
+            tasks,
             backend,
             scope,
             schema: Arc::new(schema),
@@ -408,11 +412,11 @@ impl ExtensionPartition {
         let (done, result) = tokio::sync::oneshot::channel();
         // A dropped caller cannot cancel a transaction already submitted to IndexedDB.
         // Keep ownership until the adapter has actually committed or aborted it.
-        crate::infrastructure::util::background::spawn_background(async move {
+        self.tasks.detach(Box::pin(async move {
             let result = backend.commit(&rows, &checkpoints).await;
             drop(permit);
             let _ = done.send(result);
-        });
+        }));
         result
             .await
             .map_err(|_| CoreSdkError::system("extension commit interrupted"))?

@@ -27,12 +27,12 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::domain::SdkState;
 use crate::domain::config::{CoreEndpoints, EndpointUpdate};
-use crate::domain::util::delay;
-use crate::domain::util::timeout;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{ConnectionEvent, EventBus, SdkEvent};
-use crate::infrastructure::util::BackgroundTask;
-use crate::infrastructure::util::{spawn_background, spawn_background_task};
+use crate::runtime::executor::BackgroundTask;
+use crate::runtime::executor::delay;
+use crate::runtime::executor::timeout;
+use crate::runtime::executor::{spawn_background, spawn_background_task};
 
 use super::connection::{ConnectionRuntime, now_ms};
 use super::driver::{LinkDriver, LinkFuture, LinkUp, boxed};

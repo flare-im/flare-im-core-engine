@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::domain::IMMessage;
+use crate::domain::link::port::Clock;
 use crate::domain::message::model::{MarkType, ReactionAction};
 use crate::domain::message::port::MessageTransportPort;
 use crate::domain::session::port::CurrentUser;
@@ -28,6 +29,7 @@ fn timeout() -> Duration {
 }
 
 pub struct MessageMutationUseCase {
+    clock: &'static dyn Clock,
     sender: Arc<dyn MessageTransportPort>,
     store: Arc<dyn MessageStore>,
     conversation_store: Arc<dyn ConversationStore>,
@@ -42,6 +44,7 @@ pub struct MessageMutationUseCase {
 
 impl MessageMutationUseCase {
     pub(crate) fn new(
+        clock: &'static dyn Clock,
         sender: Arc<dyn MessageTransportPort>,
         store: Arc<dyn MessageStore>,
         conversation_store: Arc<dyn ConversationStore>,
@@ -50,6 +53,7 @@ impl MessageMutationUseCase {
         bus: Option<EventBus>,
     ) -> Self {
         Self {
+            clock,
             sender,
             store,
             conversation_store,
@@ -82,7 +86,9 @@ impl MessageMutationUseCase {
         if message.server_id.is_empty() {
             let mut waited_ms = 0;
             while waited_ms < RESOLVE_WAIT_TOTAL_MS {
-                crate::domain::util::delay(Duration::from_millis(RESOLVE_WAIT_STEP_MS)).await;
+                self.clock
+                    .sleep(Duration::from_millis(RESOLVE_WAIT_STEP_MS))
+                    .await;
                 waited_ms += RESOLVE_WAIT_STEP_MS;
                 if let Some(updated) = self
                     .locator_service

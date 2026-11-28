@@ -1,5 +1,6 @@
 //! Browser HTTP transport via `fetch` (wasm32).
 
+use crate::domain::session::port::LocalTaskSpawner;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -73,6 +74,7 @@ impl FetchDeadline {
 /// Private transfer path: no cookie/request context, redirect or response-body
 /// diagnostics. A dropped Rust caller aborts the browser request as well.
 pub async fn put_private_bytes(
+    spawn: LocalTaskSpawner,
     url: String,
     body: Vec<u8>,
     content_type: String,
@@ -80,7 +82,7 @@ pub async fn put_private_bytes(
 ) -> Result<()> {
     use futures::FutureExt;
     let (mut sender, receiver) = futures::channel::oneshot::channel();
-    wasm_bindgen_futures::spawn_local(async move {
+    spawn(Box::pin(async move {
         let result=async {
             let window=web_sys::window().ok_or_else(||CoreSdkError::system("browser window unavailable"))?;
             let headers=Headers::new().map_err(|_|CoreSdkError::system("private upload headers unavailable"))?;
@@ -110,7 +112,7 @@ pub async fn put_private_bytes(
             Ok(())
         }.await;
         let _ = sender.send(result);
-    });
+    }));
     receiver
         .await
         .map_err(|_| CoreSdkError::system("private upload task unavailable"))?
@@ -128,6 +130,7 @@ impl Drop for PrivateDownloadGuard {
 }
 
 struct PrivateStreamReader {
+    spawn: LocalTaskSpawner,
     reader: web_sys::ReadableStreamDefaultReader,
     released: bool,
 }
@@ -143,17 +146,18 @@ impl Drop for PrivateStreamReader {
     fn drop(&mut self) {
         if !self.released {
             let reader = self.reader.clone();
-            wasm_bindgen_futures::spawn_local(async move {
+            (self.spawn)(Box::pin(async move {
                 // Consume a rejected cancellation promise too; neither a URL nor
                 // any private bytes enter a browser diagnostic from this path.
                 let _ = JsFuture::from(reader.cancel()).await;
                 reader.release_lock();
-            });
+            }));
         }
     }
 }
 
 pub async fn get_private_bytes(
+    spawn: LocalTaskSpawner,
     url: String,
     explicit_headers: HashMap<String, String>,
     max_bytes: usize,
@@ -162,7 +166,7 @@ pub async fn get_private_bytes(
     use futures::FutureExt;
     private::validate(&url, &explicit_headers, max_bytes)?;
     let (mut sender, receiver) = futures::channel::oneshot::channel();
-    wasm_bindgen_futures::spawn_local(async move {
+    spawn(Box::pin(async move {
         let result = async {
             let window = web_sys::window().ok_or_else(private::configuration)?;
             let headers = Headers::new().map_err(|_| private::configuration())?;
@@ -187,7 +191,7 @@ pub async fn get_private_bytes(
                 FetchDeadline::arm(&window, &init, HTTP_REQUEST_TIMEOUT)
                     .map_err(|_| private::configuration())?,
             );
-            let read = read_private_response(&window, &init, &url, max_bytes).fuse();
+            let read = read_private_response(spawn, &window, &init, &url, max_bytes).fuse();
             let canceled = sender.cancellation().fuse();
             futures::pin_mut!(read, canceled);
             let outcome = futures::select_biased! {
@@ -201,11 +205,12 @@ pub async fn get_private_bytes(
         }
         .await;
         let _ = sender.send(result);
-    });
+    }));
     receiver.await.map_err(|_| private::transport(false))?
 }
 
 async fn read_private_response(
+    spawn: LocalTaskSpawner,
     window: &Window,
     init: &RequestInit,
     url: &str,
@@ -239,6 +244,7 @@ async fn read_private_response(
     )?;
     let stream = response.body().ok_or_else(private::response)?;
     let mut reader = PrivateStreamReader {
+        spawn,
         reader: stream
             .get_reader()
             .dyn_into()
@@ -337,6 +343,7 @@ fn apply_headers(
 }
 
 pub async fn fetch_bytes(
+    spawn: LocalTaskSpawner,
     method: &str,
     url: String,
     query: Option<&HashMap<String, String>>,
@@ -346,6 +353,7 @@ pub async fn fetch_bytes(
     extra_headers: Option<&HashMap<String, String>>,
 ) -> Result<Vec<u8>> {
     let (bytes, _) = fetch_bytes_with_headers(
+        spawn,
         method,
         append_query(url, query),
         body,
@@ -359,6 +367,7 @@ pub async fn fetch_bytes(
 }
 
 pub async fn put_object_bytes(
+    spawn: LocalTaskSpawner,
     url: String,
     body: Vec<u8>,
     extra_headers: &HashMap<String, String>,
@@ -370,6 +379,7 @@ pub async fn put_object_bytes(
         OBJECT_UPLOAD_TIMEOUT
     };
     let (_, headers) = fetch_bytes_with_headers(
+        spawn,
         "PUT",
         url,
         Some(body),
@@ -383,6 +393,7 @@ pub async fn put_object_bytes(
 }
 
 async fn fetch_bytes_with_headers(
+    spawn: LocalTaskSpawner,
     method: &str,
     url: String,
     body: Option<Vec<u8>>,
@@ -401,7 +412,7 @@ async fn fetch_bytes_with_headers(
     let extra_headers = extra_headers.cloned();
 
     let (tx, rx) = futures::channel::oneshot::channel();
-    wasm_bindgen_futures::spawn_local(async move {
+    spawn(Box::pin(async move {
         let result = fetch_bytes_with_headers_local(
             &method,
             url,
@@ -414,7 +425,7 @@ async fn fetch_bytes_with_headers(
         .await;
         // 接收端被丢弃（调用方取消）时忽略发送失败。
         let _ = tx.send(result);
-    });
+    }));
     rx.await
         .map_err(|_| CoreSdkError::system("http fetch task dropped before completion"))?
 }
@@ -534,16 +545,17 @@ async fn fetch_and_read(
 /// `upload.onprogress`；和 [`fetch_bytes_with_headers`] 一样把 `!Send` 部分收进
 /// `spawn_local`，对外返回 Send future。
 pub async fn put_bytes_with_progress(
+    spawn: LocalTaskSpawner,
     url: String,
     body: Vec<u8>,
     extra_headers: HashMap<String, String>,
     on_sent: super::SentBytesCallback,
 ) -> Result<HashMap<String, String>> {
     let (tx, rx) = futures::channel::oneshot::channel();
-    wasm_bindgen_futures::spawn_local(async move {
+    spawn(Box::pin(async move {
         let result = put_bytes_with_progress_local(url, body, extra_headers, on_sent).await;
         let _ = tx.send(result);
-    });
+    }));
     rx.await
         .map_err(|_| CoreSdkError::system("http upload task dropped before completion"))?
 }
@@ -682,6 +694,7 @@ fn collect_response_headers(headers: Headers) -> Result<HashMap<String, String>>
 }
 
 pub async fn fetch_json<T>(
+    spawn: LocalTaskSpawner,
     method: &str,
     url: String,
     query: Option<&HashMap<String, String>>,
@@ -693,6 +706,7 @@ where
     T: serde::de::DeserializeOwned,
 {
     let bytes = fetch_bytes(
+        spawn,
         method,
         url,
         query,
@@ -709,6 +723,7 @@ where
 /// A raw exchange for namespace service routes: any status comes back with its headers and body.
 /// Redirects fail the request (`RequestRedirect::Error`): fetch hides the target origin.
 pub(crate) async fn fetch_raw(
+    spawn: LocalTaskSpawner,
     method: &str,
     url: String,
     headers: HashMap<String, String>,
@@ -717,9 +732,9 @@ pub(crate) async fn fetch_raw(
 ) -> Result<(u16, HashMap<String, String>, Vec<u8>)> {
     let method = method.to_string();
     let (tx, rx) = futures::channel::oneshot::channel();
-    wasm_bindgen_futures::spawn_local(async move {
+    spawn(Box::pin(async move {
         let _ = tx.send(fetch_raw_local(&method, url, headers, body, timeout).await);
-    });
+    }));
     rx.await
         .map_err(|_| CoreSdkError::system("http fetch task dropped before completion"))?
 }

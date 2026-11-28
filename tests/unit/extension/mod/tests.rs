@@ -56,6 +56,8 @@ async fn extension_runtime_dispatches_lifecycle_hooks() {
         partitions: Vec::new(),
     }]);
     let context = LifecycleScope {
+        clock: &crate::runtime::executor::PlatformClock,
+        tasks: &crate::runtime::executor::PlatformTasks,
         clear_local_history:
             crate::application::commands::ConversationLocalLifecycle::clear_for_extension,
         stores: in_memory_empty_im_provider().store_ports(),
@@ -89,6 +91,8 @@ async fn granted_context_publishes_events_under_its_namespace() {
     let bus = EventBus::new();
     let mut events = bus.subscribe();
     let scope = LifecycleScope {
+        clock: &crate::runtime::executor::PlatformClock,
+        tasks: &crate::runtime::executor::PlatformTasks,
         clear_local_history:
             crate::application::commands::ConversationLocalLifecycle::clear_for_extension,
         stores: in_memory_empty_im_provider().store_ports(),

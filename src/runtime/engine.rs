@@ -16,8 +16,7 @@ use crate::domain::SdkState;
 use crate::domain::link::model::{DeviceLinkState, OpenRequest};
 use crate::domain::sync::model::{StartupClass, SyncRunContext};
 use crate::domain::sync::port::SessionSyncRunner;
-use crate::domain::util::timeout;
-use crate::domain::util::{delay, now_millis};
+use crate::domain::util::now_millis;
 use crate::events::{
     EventBus, EventFilter, EventReceiver, ReadinessStage, SdkEvent, SdkEventType, SyncEventType,
     SyncNotify,
@@ -28,10 +27,12 @@ use crate::extension::storage::StoreProvider;
 use crate::infrastructure::protocol::{Codec, DeliveryAcks, PacketSender};
 use crate::infrastructure::transport::socket::socket_client::connect_device_platform;
 use crate::infrastructure::transport::{SocketHandler, SocketTransport};
-use crate::infrastructure::util::BackgroundTask;
-use crate::infrastructure::util::{spawn_background, spawn_background_task};
 use crate::runtime::LinkInbound;
 use crate::runtime::TenantNoticePort;
+use crate::runtime::executor::BackgroundTask;
+use crate::runtime::executor::delay;
+use crate::runtime::executor::timeout;
+use crate::runtime::executor::{spawn_background, spawn_background_task};
 use crate::runtime::link::server_clock::ServerClock;
 use crate::runtime::link::{
     ConnectionRuntime, ConnectionStatus, DeviceReach, LinkDriver, LinkFuture, LinkHandle,
@@ -173,6 +174,7 @@ impl SdkEngine {
         let reach = Arc::new(DeviceReach::new(profile));
         let alerts = Arc::new(AlertLedger::new());
         let notify = NotifyCenter::start(NotifyCenterParts {
+            clock: &crate::runtime::executor::PlatformClock,
             tasks: &crate::runtime::executor::PlatformTasks,
             #[cfg(not(target_arch = "wasm32"))]
             snapshot_files: &crate::infrastructure::util::atomic_file::AtomicSnapshotFiles,
@@ -186,7 +188,10 @@ impl SdkEngine {
         });
         // 实时到达的消息经各条连接的分发器交给提示决策点；同步拉回的走另一条管道，不提示。
         let notification_pipeline = notification_pipeline.with_notify_center(notify.clone());
-        let delivery_acks = Arc::new(DeliveryAcks::new(sender.clone()));
+        let delivery_acks = Arc::new(DeliveryAcks::new(
+            &crate::runtime::executor::PlatformTasks,
+            sender.clone(),
+        ));
         let (state_reports, pending_reports) = watch::channel(None);
         spawn_background(run_state_reports(
             pending_reports,
@@ -715,7 +720,7 @@ impl LinkDriver for EngineLinkDriver {
     }
 
     fn probe(&self) {
-        use crate::infrastructure::transport::socket::LinkProbe;
+        use crate::runtime::link::probe::LinkProbe;
         self.transport.link_probe().request_probe();
     }
 

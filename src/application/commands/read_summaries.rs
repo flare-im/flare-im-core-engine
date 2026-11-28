@@ -23,9 +23,10 @@ use std::time::Duration;
 use crate::domain::conversation::port::{
     ReadReceiptMembersPage, ReadReceiptMembersRequest, ReadReceiptTransport, SummaryPage,
 };
+use crate::domain::link::port::Clock;
 use crate::domain::message::model::{ConversationType, MessageStatus};
 use crate::domain::session::port::{CurrentUser, TaskSpawner};
-use crate::domain::util::{delay, now_millis};
+use crate::domain::util::now_millis;
 use crate::domain::{IMMessage, MessageReadSummary};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::port::EventPublisher;
@@ -155,6 +156,7 @@ impl State {
 }
 
 pub(crate) struct ReadSummaryService {
+    clock: &'static dyn Clock,
     tasks: &'static dyn TaskSpawner,
     transport: Arc<dyn ReadReceiptTransport>,
     bus: EventBus,
@@ -203,12 +205,14 @@ fn is_transient(error: &CoreSdkError) -> bool {
 
 impl ReadSummaryService {
     pub(crate) fn new(
+        clock: &'static dyn Clock,
         tasks: &'static dyn TaskSpawner,
         transport: Arc<dyn ReadReceiptTransport>,
         bus: EventBus,
         current_user: Arc<dyn CurrentUser>,
     ) -> Arc<Self> {
         let service = Arc::new_cyclic(|me| Self {
+            clock,
             tasks,
             transport,
             bus: bus.clone(),
@@ -294,9 +298,10 @@ impl ReadSummaryService {
         };
         let conversation_id = conversation_id.to_owned();
         let user = user.to_owned();
+        let clock = self.clock;
         self.tasks.detach(Box::pin(async move {
             if wait > 0 {
-                delay(Duration::from_millis(wait)).await;
+                clock.sleep(Duration::from_millis(wait)).await;
             }
             me.run_pass(&conversation_id, &user).await;
         }));

@@ -19,10 +19,7 @@ pub use constants::{
     RELIABLE_QUEUE_MAX_IN_FLIGHT, RELIABLE_QUEUE_MAX_RETRIES, RELIABLE_QUEUE_TIMEOUT_SECS,
     REQUEST_TIMEOUT_SECS, WAIT_ACK_TIMEOUT_SECS,
 };
-pub use time::{
-    TimeoutElapsed, deadline_after, delay, is_deadline_elapsed, now_millis, timeout,
-    yield_for_frame,
-};
+pub use time::{deadline_after, is_deadline_elapsed, now_millis};
 
 /// Whether `name` is under the dotted `namespace` (`ns.x`, `ns.x.y`), never
 /// `namespace` itself or a sibling that only starts with the same letters.

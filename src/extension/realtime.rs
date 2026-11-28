@@ -8,6 +8,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use super::ExtensionRuntime;
+use crate::domain::session::port::TaskSpawner;
 use crate::domain::util::is_under_namespace;
 
 /// The attribute carrying the server-clock expiry, as plugin realtime packets use it.
@@ -38,16 +39,19 @@ pub trait RealtimePacketHandler: Send + Sync {
 /// The handlers every connection's dispatcher routes capability packets to.
 #[derive(Clone, Default)]
 pub(crate) struct RealtimeHandlers {
+    tasks: Option<&'static dyn TaskSpawner>,
     routes: Vec<(String, Arc<dyn RealtimePacketHandler>)>,
     runtime: Option<Arc<ExtensionRuntime>>,
 }
 
 impl RealtimeHandlers {
     pub(crate) fn new(
+        tasks: &'static dyn TaskSpawner,
         routes: Vec<(String, Arc<dyn RealtimePacketHandler>)>,
         runtime: Arc<ExtensionRuntime>,
     ) -> Self {
         Self {
+            tasks: Some(tasks),
             routes,
             runtime: Some(runtime),
         }
@@ -72,6 +76,7 @@ impl RealtimeHandlers {
         packet: flare_proto::common::CapabilityPacket,
         server_now_ms: u64,
     ) -> usize {
+        let Some(tasks) = self.tasks else { return 0 };
         let expired = packet
             .attributes
             .get(ATTR_EXPIRES_AT_MS)
@@ -103,9 +108,9 @@ impl RealtimeHandlers {
             };
             let handler = handler.clone();
             // Off the socket read loop: a slow handler must not stall the downlink.
-            crate::infrastructure::util::spawn_background(async move {
+            tasks.detach(Box::pin(async move {
                 handler.on_packet(&packet).await;
-            });
+            }));
             delivered += 1;
         }
         delivered

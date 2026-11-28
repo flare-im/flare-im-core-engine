@@ -4,12 +4,12 @@ use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use tracing::warn;
 
 use super::EventRoute;
-#[cfg(target_arch = "wasm32")]
-use crate::domain::util::delay;
 use crate::events::port::{FnAny, SessionLifetime};
 use crate::events::types::SdkEvent;
 #[cfg(target_arch = "wasm32")]
-use crate::infrastructure::util::spawn_background;
+use crate::runtime::executor::delay;
+#[cfg(target_arch = "wasm32")]
+use crate::runtime::executor::spawn_background;
 #[cfg(target_arch = "wasm32")]
 use std::time::Duration;
 

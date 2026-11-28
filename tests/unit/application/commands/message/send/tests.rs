@@ -50,6 +50,7 @@ impl TestHarness {
         let media = Arc::new(ControlledMediaService::new(media_result));
         let current_user_id: Arc<dyn CurrentUser> = Arc::new(RwLock::new("hugo".to_string()));
         let usecase = MessageSendUseCase::new(
+            &crate::runtime::executor::PlatformClock,
             &crate::runtime::executor::PlatformTasks,
             &crate::infrastructure::platform::adapters::media::probe::PlatformMediaProbe,
             messages.clone(),

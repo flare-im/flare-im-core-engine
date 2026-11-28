@@ -47,6 +47,7 @@ async fn packets_reach_the_namespace_handler_until_expired_or_disabled() {
     let seen = Arc::new(Seen::default());
     let runtime = runtime("example");
     let handlers = RealtimeHandlers::new(
+        &crate::runtime::executor::PlatformTasks,
         vec![(
             "example".into(),
             seen.clone() as Arc<dyn RealtimePacketHandler>,

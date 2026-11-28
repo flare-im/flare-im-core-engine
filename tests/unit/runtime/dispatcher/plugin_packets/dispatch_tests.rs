@@ -131,6 +131,7 @@ async fn extension_namespaces_take_their_capability_packets() {
             }]),
         );
     let handlers = RealtimeHandlers::new(
+        &crate::runtime::executor::PlatformTasks,
         vec![("example".into(), Arc::new(Wakeups(tx)) as _)],
         runtime,
     );

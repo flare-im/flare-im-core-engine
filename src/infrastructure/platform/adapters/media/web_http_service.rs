@@ -27,7 +27,6 @@ use crate::domain::media::port::{
     MediaMetadata, MediaProcessorPort, MediaServicePort, MediaSourceDescriptor, MediaSourceKind,
     MediaUploaderPort, ProcessedMedia, UploadProgressSink,
 };
-use crate::domain::util::delay;
 use crate::domain::{
     DirectUploadTransportKindVo, UploadPhase, UploadProgress, UploadProgressCallback,
 };
@@ -43,6 +42,7 @@ use crate::infrastructure::transport::{
     PresignDirectUploadPartsHttpRequest, PresignDirectUploadPartsHttpResponse,
     PresignedUploadPartHttp, UploadFileHttpResponse, UploadedPartInfoHttp, unwrap_api_response,
 };
+use flare_im_transport::platform::async_time::sleep as delay;
 
 const PRESIGN_BATCH_SIZE: usize = 8;
 const FINGERPRINT_SAMPLE_SIZE: u64 = 1024 * 1024;

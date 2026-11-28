@@ -188,7 +188,7 @@ impl SyncProtocolAdapter {
             Some(adapter) => {
                 let user_id = user_id.to_string();
                 let run = run.clone();
-                crate::infrastructure::util::spawn_background(async move {
+                crate::runtime::executor::spawn_background(async move {
                     adapter
                         .continue_cold_bundle(&user_id, &run, cursor, watermark_ms, total)
                         .await;
@@ -369,7 +369,7 @@ impl SyncProtocolAdapter {
                 remote_pushes.push((conversation_id, last_seq));
             }
             if total.is_multiple_of(YIELD_EVERY_ROWS) {
-                crate::domain::util::yield_for_frame().await;
+                crate::runtime::executor::yield_for_frame().await;
             }
         }
         self.sync_apply_use_case
@@ -555,7 +555,7 @@ impl SyncProtocolAdapter {
                 }
             }
             // I9：每应用完一页 slices 让帧，catch-up 中不饿死渲染/事件循环（WASM 尤其）。
-            crate::domain::util::yield_for_frame().await;
+            crate::runtime::executor::yield_for_frame().await;
 
             if !has_more_pages || next_active.is_empty() {
                 break;

@@ -5,9 +5,9 @@ use futures::StreamExt;
 use crate::CoreSdkError;
 use crate::domain::link::port::Clock;
 use crate::domain::sync::model::SyncRunContext;
-use crate::domain::util::delay;
 use crate::error::{ErrorCode, Result};
 use crate::events::{ConnectionEvent, ConnectionEventType, EventBus, SdkEvent, SdkEventType};
+use crate::runtime::executor::delay;
 use crate::runtime::link::{ConnectToken, LinkTokenSource};
 use crate::runtime::token_provider::{AccessTokenIssuer, jwt_exp_secs};
 
@@ -324,7 +324,7 @@ impl IMClient {
         };
         // 回调跨进 C / JS / Tauri 前端，宿主可能永远不答；限时后按「没换到」处理，链路照常退避，
         // 不让一次无响应的续期把重连卡住。
-        let fresh = match crate::domain::util::time::timeout(
+        let fresh = match crate::runtime::executor::timeout(
             HOST_TOKEN_RENEWAL_TIMEOUT,
             refresher.refresh_connect_token(),
         )

@@ -15,10 +15,13 @@ use crate::runtime::link::ReachProfile;
 fn wired(platform: &str) -> (Dispatcher, Arc<DeviceReach>, Arc<DeliveryAcks>) {
     let bus = EventBus::new();
     let reach = Arc::new(DeviceReach::new(ReachProfile::for_platform(platform)));
-    let acks = Arc::new(DeliveryAcks::new(Arc::new(PacketSender::new(
-        Arc::new(tokio::sync::Mutex::new(None)),
-        Arc::new(ProtobufCodec),
-    ))));
+    let acks = Arc::new(DeliveryAcks::new(
+        &crate::runtime::executor::PlatformTasks,
+        Arc::new(PacketSender::new(
+            Arc::new(tokio::sync::Mutex::new(None)),
+            Arc::new(ProtobufCodec),
+        )),
+    ));
     let dispatcher = Dispatcher::new(
         bus.clone(),
         None,

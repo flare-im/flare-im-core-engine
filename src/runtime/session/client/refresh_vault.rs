@@ -10,10 +10,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::domain::util::timeout;
 use crate::infrastructure::platform::ports::storage::{
     SecureKeyDescriptor, SecureKeyStore, SecureSecret,
 };
+use crate::runtime::executor::timeout;
 
 /// 安全存储里这一项的用途名。
 const REFRESH_TOKEN_PURPOSE: &str = "refresh_token.v1";

@@ -445,6 +445,7 @@ impl BundleBridge {
             .ok_or_else(|| bundle_error("unavailable"))?;
         let source = bundle::https_origin_of(files).ok_or_else(|| bundle_error("rejected"))?;
         let bytes = crate::infrastructure::transport::http::http_client_wasm::fetch_bytes(
+            crate::runtime::executor::spawn_background,
             "GET",
             [files.as_str(), BUNDLE_MANIFEST_ENTRY].concat(),
             None,
@@ -1022,7 +1023,7 @@ impl BundleBridge {
                     let bridge = bridge.clone();
                     let (conversation_id, message_id) =
                         (conversation_id.clone(), message_id.clone());
-                    crate::infrastructure::util::background::spawn_background(async move {
+                    crate::runtime::executor::spawn_background(async move {
                         bridge
                             .forward_entity_state(&conversation_id, &message_id)
                             .await;

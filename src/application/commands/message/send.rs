@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::application::commands::SendMessageCommand;
 use crate::domain::content::message_elem::{AudioInfoElem, Elem, ImageInfoElem, VideoInfoElem};
+use crate::domain::link::port::{Clock, timeout as with_timeout};
 use crate::domain::media::port::MediaProbe;
 use crate::domain::media::port::{
     MediaMetadata, MediaServicePort, MediaSourceDescriptor, MediaSourceKind, ProcessedMedia,
@@ -53,6 +54,7 @@ impl From<SendReceipt> for SendAck {
 }
 
 pub struct MessageSendUseCase {
+    clock: &'static dyn Clock,
     tasks: &'static dyn TaskSpawner,
     media_probe: &'static dyn MediaProbe,
     store: Arc<dyn MessageStore>,
@@ -68,6 +70,7 @@ pub struct MessageSendUseCase {
 impl MessageSendUseCase {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
+        clock: &'static dyn Clock,
         tasks: &'static dyn TaskSpawner,
         media_probe: &'static dyn MediaProbe,
         store: Arc<dyn MessageStore>,
@@ -79,6 +82,7 @@ impl MessageSendUseCase {
         bus: EventBus,
     ) -> Self {
         Self {
+            clock,
             tasks,
             media_probe,
             store,
@@ -164,11 +168,9 @@ impl MessageSendUseCase {
                 }
             }
         };
-        crate::domain::util::time::timeout(timeout, wait)
-            .await
-            .map_err(|_| {
-                CoreSdkError::localized(ErrorCode::OperationTimeout, "sdk.message.confirm_timeout")
-            })?
+        with_timeout(self.clock, timeout, wait).await.map_err(|_| {
+            CoreSdkError::localized(ErrorCode::OperationTimeout, "sdk.message.confirm_timeout")
+        })?
     }
 
     async fn confirmation_state(
@@ -223,7 +225,7 @@ impl MessageSendUseCase {
         message.materialize_encoded_content_from_elem();
         self.draft_service.validate_outbound_message(&message)?;
         let key = SendMessageCommand::new(message)
-            .execute(queue, &self.chain)
+            .execute(self.clock, queue, &self.chain)
             .await?;
         Ok(SendReceipt { key, durability })
     }

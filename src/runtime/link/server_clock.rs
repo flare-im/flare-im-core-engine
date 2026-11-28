@@ -173,7 +173,7 @@ impl Clock for ServerClock {
     }
 
     async fn sleep(&self, duration: Duration) {
-        crate::domain::util::delay(duration).await;
+        crate::runtime::executor::delay(duration).await;
     }
 }
 

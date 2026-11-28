@@ -182,9 +182,6 @@ pub mod spi {
         ApplyOutcome, ConvergencePriority, DomainCursor, DomainDelta, DomainId, DomainItem,
         DomainPhase, LaneSpec, SyncFailurePolicy, SyncMode, SyncTaskResult,
     };
-    /// Cross-platform async delay (JS timers on wasm, tokio on native) for
-    /// bounded backoff in extensions.
-    pub use crate::domain::util::time::delay;
     pub use crate::domain::{Conversation, IMMessage};
     /// Connect failures the link recovers from by itself.
     pub use crate::error::link_keeps_session;
@@ -223,6 +220,11 @@ pub mod spi {
         VolatileSecureKeyStore, load_or_create_local_database_key, validate_local_database_key,
     };
     pub use crate::infrastructure::transport::http::{IDEMPOTENCY_KEY_HEADER, new_idempotency_key};
+    /// Cross-platform async delay (JS timers on wasm, tokio on native) for
+    /// bounded backoff in extensions.
+    pub async fn delay(duration: std::time::Duration) {
+        crate::runtime::executor::delay(duration).await;
+    }
 
     pub use crate::extension::records::{
         CheckpointUpdate, CheckpointWrite, ExtensionPartition, ExtensionRecord, FieldType,
@@ -271,7 +273,7 @@ pub mod storage {
     pub use crate::infrastructure::persistence::search::{
         elem_search_text, message_type_values_for_search, search_text_for_content_bytes,
     };
-    pub use crate::infrastructure::util::spawn_background;
+    pub use crate::runtime::executor::spawn_background;
 
     pub use crate::domain::{
         ConversationReader, ConversationStore, ConversationWriter, EditApplyResult,
@@ -321,8 +323,6 @@ pub mod storage {
 }
 
 pub use crate::domain::SdkState;
-/// 跨平台异步延时（wasm 用 JS 定时器，native 用 tokio）。供 SDK 上层做有界重试等。
-pub use crate::domain::util::time::delay;
 /// Connect failures the link recovers from by itself: `login` / `connect` succeed and the session stays.
 pub use crate::error::{CoreSdkError, ErrorCode, Result, link_keeps_session};
 /// An error naming the messages an operation refused (`refusedMessageIds` in the binding error).
@@ -340,6 +340,8 @@ pub use crate::events::{
 pub use client::*;
 /// Unix wall clock in milliseconds; `Date.now()` on wasm, where `SystemTime::now` panics.
 pub use flare_im_transport::wall_clock_ms;
+/// 跨平台异步延时（wasm 用 JS 定时器，native 用 tokio）。供 SDK 上层做有界重试等。
+pub use spi::delay;
 
 /// App-facing imports for the production SDK surface.
 pub mod prelude {

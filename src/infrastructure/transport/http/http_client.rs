@@ -419,6 +419,8 @@ mod tests;
 
 #[derive(Clone)]
 pub struct HttpClient {
+    #[cfg(target_arch = "wasm32")]
+    local_tasks: crate::domain::session::port::LocalTaskSpawner,
     base_url: String,
     context: Option<Arc<HttpRequestContext>>,
     credential_lease: Option<HttpCredentialLease>,
@@ -506,6 +508,8 @@ impl HttpClient {
             core_bearer: false,
             credential_scope: None,
             retry_enabled: true,
+            #[cfg(target_arch = "wasm32")]
+            local_tasks: flare_im_transport::client::runtime::spawn_client_task,
             #[cfg(not(target_arch = "wasm32"))]
             client,
             #[cfg(not(target_arch = "wasm32"))]
@@ -531,6 +535,8 @@ impl HttpClient {
             core_bearer: false,
             credential_scope: None,
             retry_enabled: true,
+            #[cfg(target_arch = "wasm32")]
+            local_tasks: flare_im_transport::client::runtime::spawn_client_task,
             #[cfg(not(target_arch = "wasm32"))]
             client,
             #[cfg(not(target_arch = "wasm32"))]
@@ -558,6 +564,8 @@ impl HttpClient {
             core_bearer: false,
             credential_scope: None,
             retry_enabled: true,
+            #[cfg(target_arch = "wasm32")]
+            local_tasks: flare_im_transport::client::runtime::spawn_client_task,
             client,
             tls_config_error,
             tls,
@@ -581,6 +589,8 @@ impl HttpClient {
             core_bearer: false,
             credential_scope: None,
             retry_enabled: true,
+            #[cfg(target_arch = "wasm32")]
+            local_tasks: flare_im_transport::client::runtime::spawn_client_task,
             client,
             tls_config_error,
             tls,
@@ -605,6 +615,8 @@ impl HttpClient {
             core_bearer: false,
             credential_scope: None,
             retry_enabled: true,
+            #[cfg(target_arch = "wasm32")]
+            local_tasks: flare_im_transport::client::runtime::spawn_client_task,
             client,
             tls_config_error,
             tls,
@@ -631,6 +643,20 @@ impl HttpClient {
             .as_ref()
             .map(|router| router.for_service(super::router::CoreHttpService::Media));
         client
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn with_local_tasks(
+        mut self,
+        spawn: crate::domain::session::port::LocalTaskSpawner,
+    ) -> Self {
+        self.local_tasks = spawn;
+        self
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn local_tasks(&self) -> crate::domain::session::port::LocalTaskSpawner {
+        self.local_tasks
     }
 
     pub fn is_routed(&self) -> bool {
@@ -931,6 +957,7 @@ impl HttpClient {
         #[cfg(target_arch = "wasm32")]
         {
             wasm_http::put_private_bytes(
+                self.local_tasks,
                 url.to_owned(),
                 data.to_vec(),
                 content_type.to_owned(),
@@ -996,7 +1023,13 @@ impl HttpClient {
         }
         #[cfg(target_arch = "wasm32")]
         {
-            wasm_http::get_private_bytes(url.to_owned(), explicit_headers.clone(), max_bytes).await
+            wasm_http::get_private_bytes(
+                self.local_tasks,
+                url.to_owned(),
+                explicit_headers.clone(),
+                max_bytes,
+            )
+            .await
         }
     }
 
@@ -1529,6 +1562,7 @@ impl HttpClient {
             .url;
         self.ensure_request_scope(core_epoch).await?;
         let result = wasm_http::fetch_bytes(
+            self.local_tasks,
             "POST",
             url,
             None,
@@ -1580,7 +1614,16 @@ impl HttpClient {
     where
         T: serde::de::DeserializeOwned,
     {
-        wasm_http::fetch_json("GET", url.to_string(), query, None, HashMap::new(), None).await
+        wasm_http::fetch_json(
+            self.local_tasks,
+            "GET",
+            url.to_string(),
+            query,
+            None,
+            HashMap::new(),
+            None,
+        )
+        .await
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -1633,6 +1676,7 @@ impl HttpClient {
         let body_json = serde_json::to_string(body)
             .map_err(|e| CoreSdkError::system(format!("encode http json body failed: {e}")))?;
         wasm_http::fetch_json(
+            self.local_tasks,
             "POST",
             url.to_string(),
             None,
@@ -1694,6 +1738,7 @@ impl HttpClient {
         let body_json = serde_json::to_string(body)
             .map_err(|e| CoreSdkError::system(format!("encode http json body failed: {e}")))?;
         wasm_http::fetch_json(
+            self.local_tasks,
             "PUT",
             url.to_string(),
             None,
@@ -1726,6 +1771,7 @@ impl HttpClient {
     ) -> Result<HashMap<String, String>> {
         if let Some(on_sent) = on_sent {
             return wasm_http::put_bytes_with_progress(
+                self.local_tasks,
                 url.to_string(),
                 data.to_vec(),
                 extra_headers.clone(),
@@ -1733,7 +1779,14 @@ impl HttpClient {
             )
             .await;
         }
-        wasm_http::put_object_bytes(url.to_string(), data.to_vec(), extra_headers, false).await
+        wasm_http::put_object_bytes(
+            self.local_tasks,
+            url.to_string(),
+            data.to_vec(),
+            extra_headers,
+            false,
+        )
+        .await
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -1743,7 +1796,14 @@ impl HttpClient {
         data: &[u8],
         extra_headers: &HashMap<String, String>,
     ) -> Result<HashMap<String, String>> {
-        wasm_http::put_object_bytes(url.to_string(), data.to_vec(), extra_headers, true).await
+        wasm_http::put_object_bytes(
+            self.local_tasks,
+            url.to_string(),
+            data.to_vec(),
+            extra_headers,
+            true,
+        )
+        .await
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -1785,7 +1845,16 @@ impl HttpClient {
     where
         T: serde::de::DeserializeOwned,
     {
-        wasm_http::fetch_json("DELETE", url.to_string(), query, None, HashMap::new(), None).await
+        wasm_http::fetch_json(
+            self.local_tasks,
+            "DELETE",
+            url.to_string(),
+            query,
+            None,
+            HashMap::new(),
+            None,
+        )
+        .await
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -1832,6 +1901,7 @@ impl HttpClient {
     #[cfg(target_arch = "wasm32")]
     pub async fn get_bytes_direct_url(&self, url: &str) -> Result<Vec<u8>> {
         wasm_http::fetch_bytes(
+            self.local_tasks,
             "GET",
             url.to_string(),
             None,
@@ -1861,12 +1931,12 @@ impl HttpClient {
         let body = body.map(|value| value.as_bytes().to_vec());
         let extra = extra_headers.cloned().unwrap_or_default();
         let (tx, rx) = futures::channel::oneshot::channel();
-        wasm_bindgen_futures::spawn_local(async move {
+        (self.local_tasks)(Box::pin(async move {
             let result = client
                 .request_wasm_loop(&method, &target, query.as_ref(), body, &extra, core_epoch)
                 .await;
             let _ = tx.send(result);
-        });
+        }));
         let bytes = rx
             .await
             .map_err(|_| CoreSdkError::system("http renewal task dropped"))??;
@@ -1900,6 +1970,7 @@ impl HttpClient {
             let sent = self.core_bearer_in_headers(&headers, extra);
             self.ensure_request_scope(core_epoch).await?;
             let outcome = wasm_http::fetch_bytes(
+                self.local_tasks,
                 method,
                 resolved.url.clone(),
                 query,
@@ -1964,10 +2035,16 @@ impl HttpClient {
                 }
                 HttpRetry::AfterOverload { delay_ms } => {
                     pinned = resolved.revision;
-                    crate::domain::util::delay(std::time::Duration::from_millis(delay_ms)).await;
+                    flare_im_transport::platform::async_time::sleep(
+                        std::time::Duration::from_millis(delay_ms),
+                    )
+                    .await;
                 }
                 HttpRetry::AfterBackoff { delay_ms } => {
-                    crate::domain::util::delay(std::time::Duration::from_millis(delay_ms)).await;
+                    flare_im_transport::platform::async_time::sleep(
+                        std::time::Duration::from_millis(delay_ms),
+                    )
+                    .await;
                 }
                 HttpRetry::Uncertain => return Err(network_uncertain(method, &resolved.url)),
                 HttpRetry::GiveUp => return Err(error),
@@ -2181,10 +2258,16 @@ impl HttpClient {
                 }
                 HttpRetry::AfterOverload { delay_ms } => {
                     pinned = resolved.revision;
-                    crate::domain::util::delay(Duration::from_millis(delay_ms)).await;
+                    flare_im_transport::platform::async_time::sleep(Duration::from_millis(
+                        delay_ms,
+                    ))
+                    .await;
                 }
                 HttpRetry::AfterBackoff { delay_ms } => {
-                    crate::domain::util::delay(Duration::from_millis(delay_ms)).await;
+                    flare_im_transport::platform::async_time::sleep(Duration::from_millis(
+                        delay_ms,
+                    ))
+                    .await;
                 }
                 HttpRetry::Uncertain => {
                     return Err(network_uncertain(method.as_str(), &resolved.url));

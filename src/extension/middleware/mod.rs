@@ -5,6 +5,7 @@
 //! adapters; middleware only sees stable core contracts such as `IMMessage`,
 //! `SdkEvent`, and `CoreSdkError`.
 
+use crate::domain::link::port::{Clock, timeout};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
@@ -143,14 +144,15 @@ impl MiddlewareChain {
         self.event.len()
     }
 
-    pub async fn before_send(
+    pub(crate) async fn before_send(
         &self,
+        clock: &dyn Clock,
         message: &mut IMMessage,
         ctx: &MessageMiddlewareContext,
     ) -> Result<()> {
         for interceptor in &self.message {
             let work = AssertUnwindSafe(interceptor.before_send(message, ctx)).catch_unwind();
-            match crate::domain::util::time::timeout(std::time::Duration::from_secs(3), work)
+            match timeout(clock, std::time::Duration::from_secs(3), work)
                 .await
                 .map_err(|_| {
                     CoreSdkError::localized(
@@ -170,8 +172,9 @@ impl MiddlewareChain {
         Ok(())
     }
 
-    pub async fn after_send(
+    pub(crate) async fn after_send(
         &self,
+        clock: &dyn Clock,
         message: &IMMessage,
         ack: Option<&SendAck>,
         ctx: &MessageMiddlewareContext,
@@ -179,7 +182,7 @@ impl MiddlewareChain {
         for interceptor in &self.message {
             let work = AssertUnwindSafe(interceptor.after_send(message, ack, ctx)).catch_unwind();
             if !matches!(
-                crate::domain::util::time::timeout(std::time::Duration::from_secs(3), work).await,
+                timeout(clock, std::time::Duration::from_secs(3), work).await,
                 Ok(Ok(()))
             ) {
                 warn!("message middleware observer panicked or timed out");
@@ -187,8 +190,9 @@ impl MiddlewareChain {
         }
     }
 
-    pub async fn notify_send_error(
+    pub(crate) async fn notify_send_error(
         &self,
+        clock: &dyn Clock,
         message: &IMMessage,
         error: &CoreSdkError,
         ctx: &MessageMiddlewareContext,
@@ -197,7 +201,7 @@ impl MiddlewareChain {
             let work =
                 AssertUnwindSafe(interceptor.on_send_error(message, error, ctx)).catch_unwind();
             if !matches!(
-                crate::domain::util::time::timeout(std::time::Duration::from_secs(3), work).await,
+                timeout(clock, std::time::Duration::from_secs(3), work).await,
                 Ok(Ok(()))
             ) {
                 warn!("message middleware observer panicked or timed out");

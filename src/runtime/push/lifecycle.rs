@@ -421,7 +421,7 @@ impl PushLifecycle {
         self.keep_unlocked(&s, id)
     }
     pub async fn reconcile(&self) -> PushLifecycleStatus {
-        let result = crate::domain::util::timeout(Duration::from_secs(20), self.run()).await;
+        let result = crate::runtime::executor::timeout(Duration::from_secs(20), self.run()).await;
         if !matches!(result, Ok(Ok(()))) {
             self.lock().last_error = Some("unavailable".into());
         }
@@ -611,7 +611,7 @@ fn hex_id(s: &str) -> bool {
 }
 async fn io<T>(future: impl std::future::Future<Output = Result<T>>) -> Result<T> {
     let request = std::pin::pin!(future);
-    let deadline = std::pin::pin!(crate::domain::util::delay(Duration::from_secs(5)));
+    let deadline = std::pin::pin!(crate::runtime::executor::delay(Duration::from_secs(5)));
     match futures::future::select(request, deadline).await {
         futures::future::Either::Left((result, _)) => {
             result.map_err(|_| failure(ErrorCode::InternalError))

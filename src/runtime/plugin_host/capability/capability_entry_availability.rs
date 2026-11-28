@@ -112,7 +112,7 @@ impl CapabilityApi {
             }
         }
         let answers = futures::future::join_all(asks.iter().map(|(_, availability)| async move {
-            match crate::domain::util::time::timeout(
+            match crate::runtime::executor::timeout(
                 AVAILABILITY_TIME_LIMIT,
                 self.dispatch(
                     &availability.operation,

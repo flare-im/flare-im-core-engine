@@ -52,7 +52,10 @@ async fn message_interceptors_run_in_registration_order() {
     let ctx = MessageMiddlewareContext::new(MessageOperation::DirectSend);
     let mut message = test_message();
 
-    chain.before_send(&mut message, &ctx).await.unwrap();
+    chain
+        .before_send(&crate::runtime::executor::PlatformClock, &mut message, &ctx)
+        .await
+        .unwrap();
 
     assert_eq!(
         message.attributes.get("middlewareTags").map(String::as_str),

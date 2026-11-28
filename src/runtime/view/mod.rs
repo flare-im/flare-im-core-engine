@@ -16,7 +16,6 @@ use tokio::sync::{RwLock, mpsc::error::TryRecvError};
 
 use crate::domain::people::event::NameChange;
 use crate::domain::sync::port::SessionSyncRunner;
-use crate::domain::util::delay;
 use crate::domain::{
     BootstrapHomeTimelineRequest, CloseViewRequest, CloseViewResponse, Conversation,
     HomeTimelineSnapshot, IMMessage, LoadNewerTimelineViewRequest, LoadOlderTimelineViewRequest,
@@ -27,8 +26,9 @@ use crate::domain::{
 };
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{ConversationEvent, EventBus, MessageEvent, SdkEvent, SyncNotify};
-use crate::infrastructure::util::BackgroundTask;
-use crate::infrastructure::util::{spawn_background, spawn_background_task};
+use crate::runtime::executor::BackgroundTask;
+use crate::runtime::executor::delay;
+use crate::runtime::executor::{spawn_background, spawn_background_task};
 use crate::runtime::sync::scheduler::AttentionRegistry;
 
 use crate::application::queries::timeline_window::{
@@ -400,7 +400,7 @@ impl ViewEngine {
             return Ok(window);
         }
         let conversation_id = &window.conversation_id;
-        let page = match crate::domain::util::time::timeout(
+        let page = match crate::runtime::executor::timeout(
             Duration::from_secs(crate::domain::util::REQUEST_TIMEOUT_SECS),
             self.read_older_page(conversation_id, None, page_size as usize),
         )

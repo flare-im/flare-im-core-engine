@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::events::EventBus;
 use crate::extension::storage::StoreProvider;
-use crate::infrastructure::util::BackgroundTask;
+use crate::runtime::executor::BackgroundTask;
 
 use super::orchestrator::Orchestrator;
 use super::scheduler::AttentionRegistry;

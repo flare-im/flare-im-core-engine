@@ -25,7 +25,7 @@ use crate::runtime::session::{SessionEndSignal, SessionEndWatch};
 use flare_im_transport::HeartbeatAppState;
 use std::future::Future;
 
-use crate::infrastructure::util::spawn_background;
+use crate::runtime::executor::spawn_background;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 mod extension_lifecycle;

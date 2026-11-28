@@ -2,10 +2,13 @@ use super::*;
 use crate::infrastructure::protocol::ProtobufCodec;
 
 fn acks() -> DeliveryAcks {
-    DeliveryAcks::new(Arc::new(PacketSender::new(
-        Arc::new(tokio::sync::Mutex::new(None)),
-        Arc::new(ProtobufCodec),
-    )))
+    DeliveryAcks::new(
+        &crate::runtime::executor::PlatformTasks,
+        Arc::new(PacketSender::new(
+            Arc::new(tokio::sync::Mutex::new(None)),
+            Arc::new(ProtobufCodec),
+        )),
+    )
 }
 
 fn pairs(acks: &[ConversationAck]) -> Vec<(&str, u64)> {

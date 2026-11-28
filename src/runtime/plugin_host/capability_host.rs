@@ -117,7 +117,7 @@ impl CapabilityHostRequests {
         if !matches!(published, PublishOutcome::Published { .. }) {
             return None;
         }
-        match crate::domain::util::time::timeout(HOST_ANSWER_TIMEOUT, rx).await {
+        match crate::runtime::executor::timeout(HOST_ANSWER_TIMEOUT, rx).await {
             Ok(Ok(value)) => Some(value),
             _ => None,
         }

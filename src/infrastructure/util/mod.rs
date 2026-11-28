@@ -2,7 +2,6 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod atomic_file;
-pub mod background;
 pub mod media_duration;
 pub mod paths;
 #[cfg(all(test, feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
@@ -10,7 +9,6 @@ pub(crate) use crate::sqlite_test_adapter::provider as sqlite_store;
 pub mod token;
 pub(crate) use token::now_unix_secs;
 
-pub use background::{BackgroundTask, spawn_background, spawn_background_task};
 pub use paths::{
     default_sdk_data_root, dev_data_dir_relative_to_cwd, local_storage_scope,
     parse_data_url_to_path, resolve_sdk_data_root, sanitize_user_id_for_dir,

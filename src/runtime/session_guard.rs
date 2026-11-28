@@ -152,7 +152,7 @@ impl SessionGuard {
             return;
         };
         loop {
-            crate::domain::util::delay(Duration::from_millis(SESSION_CANCEL_POLL_MS)).await;
+            crate::runtime::executor::delay(Duration::from_millis(SESSION_CANCEL_POLL_MS)).await;
             let actual_user_id = current_user_id.read().await.trim().to_string();
             if actual_user_id != expected_user_id {
                 return;

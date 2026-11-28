@@ -405,6 +405,7 @@ impl ServiceHttpAdapter {
         let mut headers: HashMap<String, String> = parts.headers.into_iter().collect();
         headers.extend(exchange.credentials_for(&parts.url));
         let (status, headers, body) = super::http_client_wasm::fetch_raw(
+            self.transport.local_tasks(),
             &parts.method,
             parts.url,
             headers,

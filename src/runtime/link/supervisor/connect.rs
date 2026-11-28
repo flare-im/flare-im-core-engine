@@ -7,7 +7,7 @@ use flare_im_transport::config_types::TransportProtocol;
 
 use crate::domain::config::{CoreEndpoints, EndpointUpdate};
 use crate::error::{CoreSdkError, ErrorCode, Result};
-use crate::infrastructure::util::spawn_background;
+use crate::runtime::executor::spawn_background;
 
 use super::super::connection::{ProtocolMode, now_ms};
 use super::super::driver::{LinkUp, boxed};

@@ -11,10 +11,10 @@ use tracing::{debug, warn};
 
 use crate::domain::message::model::{MessageLocalState, MessageStatus};
 use crate::domain::util::id;
-use crate::domain::util::time::{deadline_after, delay, is_deadline_elapsed};
 use crate::domain::util::{
     RELIABLE_QUEUE_MAX_IN_FLIGHT, RELIABLE_QUEUE_MAX_RETRIES, RELIABLE_QUEUE_TIMEOUT_SECS,
 };
+use crate::domain::util::{deadline_after, is_deadline_elapsed};
 use crate::domain::{
     ConversationStore, DeliveryLocalSnapshot, InFlightReconcileDecision, MessageDeliveryService,
     MessageStore, PendingDispatchDecision, PendingSendReader, PendingSendVo, PendingSendWriter,
@@ -25,8 +25,9 @@ use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 use crate::extension::metrics::{MetricLabel, MetricsRecorder};
 use crate::infrastructure::protocol::PacketSender;
-use crate::infrastructure::transport::socket::LinkProbe;
-use crate::infrastructure::util::spawn_background_task;
+use crate::runtime::executor::delay;
+use crate::runtime::executor::spawn_background_task;
+use crate::runtime::link::probe::LinkProbe;
 use crate::runtime::session::CurrentUserIdStore;
 
 /// 写出队列满时告警的最短间隔：写出任务卡住时每一轮派发都会碰到。
@@ -142,9 +143,9 @@ enum QueueCommand {
 /// 可靠发送队列句柄（发命令 + 持有 actor 所需依赖）
 pub struct ReliableSendQueue {
     tx: mpsc::Sender<QueueCommand>,
-    worker: crate::infrastructure::util::BackgroundTask,
+    worker: crate::runtime::executor::BackgroundTask,
     /// 写出任务（[`run_writer`]）：帧按派发顺序一条条写到连接上。
-    writer: crate::infrastructure::util::BackgroundTask,
+    writer: crate::runtime::executor::BackgroundTask,
 }
 
 pub struct ReliableSendQueueConfig {

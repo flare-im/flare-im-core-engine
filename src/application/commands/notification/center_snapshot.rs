@@ -328,9 +328,10 @@ impl NotifyCenter {
             state.scheduled = true;
         }
         let center = self.me.clone();
+        let clock = self.clock;
         self.tasks.detach(Box::pin(async move {
             if !after.is_zero() {
-                delay(after).await;
+                clock.sleep(after).await;
             }
             if let Some(center) = center.upgrade() {
                 center.write_snapshot().await;
@@ -359,13 +360,18 @@ impl NotifyCenter {
         if self.ended() {
             return;
         }
-        if timeout(SNAPSHOT_READ_CAP, self.restore_settings())
+        if timeout(self.clock, SNAPSHOT_READ_CAP, self.restore_settings())
             .await
             .is_err()
         {
             return;
         }
-        let conversations = match timeout(SNAPSHOT_READ_CAP, self.stores.conversations.list()).await
+        let conversations = match timeout(
+            self.clock,
+            SNAPSHOT_READ_CAP,
+            self.stores.conversations.list(),
+        )
+        .await
         {
             Ok(Ok(conversations)) => conversations,
             Ok(Err(error)) => {
@@ -416,6 +422,7 @@ impl NotifyCenter {
         let profiles =
             crate::extension::storage::profile_reader(self.stores.user_profiles_reader.as_ref());
         let book = match timeout(
+            self.clock,
             SNAPSHOT_READ_CAP,
             request.load(profiles.as_ref(), Some(self.stores.conversations.as_ref())),
         )

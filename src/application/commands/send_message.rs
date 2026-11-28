@@ -15,6 +15,7 @@ impl SendMessageCommand {
     /// Return the stable message key only after local acceptance by the queue.
     pub async fn execute(
         self,
+        clock: &dyn crate::domain::link::port::Clock,
         queue: &dyn ReliableSendQueuePort,
         chain: &MiddlewareChain,
     ) -> Result<MessageKey> {
@@ -27,8 +28,8 @@ impl SendMessageCommand {
                 "incomplete outgoing message key",
             )
         })?;
-        if let Err(error) = chain.before_send(&mut msg, &ctx).await {
-            chain.notify_send_error(&msg, &error, &ctx).await;
+        if let Err(error) = chain.before_send(clock, &mut msg, &ctx).await {
+            chain.notify_send_error(clock, &msg, &error, &ctx).await;
             return Err(error);
         }
         if msg.conversation_id != key.conversation_id
@@ -39,16 +40,16 @@ impl SendMessageCommand {
                 ErrorCode::InvalidParameter,
                 "message interceptor changed outgoing message identity",
             );
-            chain.notify_send_error(&msg, &error, &ctx).await;
+            chain.notify_send_error(clock, &msg, &error, &ctx).await;
             return Err(error);
         }
         msg.materialize_encoded_content_from_elem();
         if chain.has_message_interceptors() {
             if let Err(error) = queue.enqueue(msg.clone()).await {
-                chain.notify_send_error(&msg, &error, &ctx).await;
+                chain.notify_send_error(clock, &msg, &error, &ctx).await;
                 return Err(error);
             }
-            chain.after_send(&msg, None, &ctx).await;
+            chain.after_send(clock, &msg, None, &ctx).await;
         } else {
             queue.enqueue(msg).await?;
         }

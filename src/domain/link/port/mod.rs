@@ -41,3 +41,22 @@ pub(crate) trait DeviceReachPort: Send + Sync {
     fn is_foreground(&self) -> bool;
     fn acknowledge_parking(&self);
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TimeoutElapsed;
+
+/// Bounds work using the clock the host wired for this session.
+pub(crate) async fn timeout<F: std::future::Future>(
+    clock: &dyn Clock,
+    duration: Duration,
+    work: F,
+) -> Result<F::Output, TimeoutElapsed> {
+    use futures::future::{Either, select};
+
+    let deadline = clock.sleep(duration);
+    futures::pin_mut!(work, deadline);
+    match select(work, deadline).await {
+        Either::Left((result, _)) => Ok(result),
+        Either::Right(_) => Err(TimeoutElapsed),
+    }
+}
