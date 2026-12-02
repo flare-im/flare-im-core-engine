@@ -65,7 +65,7 @@ pub(crate) fn verify_e2ee_contract_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &server_root.join("flare-push/worker/src/infrastructure/getui_push.rs"),
+        &server_root.join("flare-push/worker/src/infrastructure/adapters/push_getui.rs"),
         "push E2EE privacy",
         &[
             "const E2EE_PLACEHOLDER_REASON",
@@ -74,7 +74,7 @@ pub(crate) fn verify_e2ee_contract_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &server_root.join("flare-push/worker/src/infrastructure/getui_push/tests.rs"),
+        &server_root.join("flare-push/worker/src/infrastructure/adapters/push_getui/tests.rs"),
         "push E2EE privacy regression",
         &["e2ee_message_ignores_plain_offline_push_info"],
     );
@@ -86,7 +86,7 @@ pub(crate) fn verify_e2ee_contract_gate(root: &Path) -> Result<()> {
     // 原来只查 Hidden，漏掉任何一个都发现不了。
     require_contains_all(
         &mut errors,
-        &server_root.join("flare-push/worker/src/infrastructure/push_display.rs"),
+        &server_root.join("flare-push/worker/src/infrastructure/adapters/push_display.rs"),
         "push content visibility",
         &[
             "fn message_requires_generic_push_display",
@@ -144,8 +144,7 @@ pub(crate) fn verify_channel_capability_gate(root: &Path) -> Result<()> {
         "TypeScript conversation enum",
         &["Channel = \"channel\"", "Broadcast = \"broadcast\""],
     );
-    let conversation_service =
-        server_root.join("flare-conversation/src/domain/service/conversation_domain_service.rs");
+    let conversation_service = server_root.join("flare-conversation/src/domain/aggregate/mod.rs");
     require_contains_all(
         &mut errors,
         &conversation_service,
@@ -170,7 +169,7 @@ pub(crate) fn verify_channel_capability_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &server_root.join("flare-orchestrator/src/domain/service/message_fanout_service.rs"),
+        &server_root.join("flare-orchestrator/src/application/handlers/command/fanout.rs"),
         "large conversation fanout",
         &["large_conversation", "push_only_message_ping", "Vec::new()"],
     );
@@ -234,13 +233,13 @@ pub(crate) fn verify_media_processing_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &server_root.join("flare-media/src/infrastructure/media_processor.rs"),
+        &server_root.join("flare-media/src/infrastructure/adapters/media_processor_ffmpeg.rs"),
         "server image media processor",
         &["compress_image", "generate_thumbnail", "thumbnail"],
     );
     require_contains_all(
         &mut errors,
-        &server_root.join("flare-media/src/application/handlers/command_handler.rs"),
+        &server_root.join("flare-media/src/application/handlers/command.rs"),
         "server media processing command handler",
         &[
             "process_image_compress",

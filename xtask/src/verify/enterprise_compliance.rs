@@ -95,7 +95,7 @@ pub(crate) fn verify_enterprise_compliance_gate(root: &Path) -> Result<()> {
     require_contains_all(
         &mut errors,
         &monorepo_root.join(
-            "flare-im-core-server/flare-capability/src/infrastructure/persistence/postgres_capability_audit.rs",
+            "flare-im-core-server/flare-capability/src/infrastructure/postgres_write/capability_audit.rs",
         ),
         "capability audit writer",
         &[

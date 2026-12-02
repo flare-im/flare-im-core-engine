@@ -126,8 +126,9 @@ fn verify_server_conversation_settings(errors: &mut Vec<String>, monorepo_root: 
     );
     require_contains_all(
         errors,
-        &monorepo_root
-            .join("flare-im-core-server/flare-sync-orchestrator/src/application/handlers/sync_orchestration_handler.rs"),
+        &monorepo_root.join(
+            "flare-im-core-server/flare-sync-orchestrator/src/application/handlers/command.rs",
+        ),
         "sync orchestrator conversation settings handler",
         &[
             "SyncRequest::ConversationUserSettings",
@@ -137,7 +138,7 @@ fn verify_server_conversation_settings(errors: &mut Vec<String>, monorepo_root: 
     );
     require_contains_all(
         errors,
-        &monorepo_root.join("flare-im-core-server/flare-sync-orchestrator/src/application/handlers/sync_orchestration_handler/settings.rs"),
+        &monorepo_root.join("flare-im-core-server/flare-sync-orchestrator/src/application/handlers/command/settings.rs"),
         "sync orchestrator conversation settings patch",
         &[
             ".update_conversation_user_settings(",
@@ -147,7 +148,7 @@ fn verify_server_conversation_settings(errors: &mut Vec<String>, monorepo_root: 
     require_contains_all(
         errors,
         &monorepo_root.join(
-            "flare-im-core-server/flare-sync-orchestrator/src/infrastructure/rpc/sync_adapters.rs",
+            "flare-im-core-server/flare-sync-orchestrator/src/infrastructure/adapters/sync_grpc.rs",
         ),
         "sync orchestrator conversation settings RPC",
         &[
@@ -168,7 +169,7 @@ fn verify_server_conversation_settings(errors: &mut Vec<String>, monorepo_root: 
     );
     require_contains_all(
         errors,
-        &monorepo_root.join("flare-im-core-server/flare-sync-orchestrator/src/application/handlers/sync_orchestration_handler/tests.rs"),
+        &monorepo_root.join("flare-im-core-server/flare-sync-orchestrator/src/application/handlers/command/tests.rs"),
         "sync orchestrator draft roaming regression",
         &[
             "draft: req.draft.unwrap_or_default()",
@@ -178,7 +179,7 @@ fn verify_server_conversation_settings(errors: &mut Vec<String>, monorepo_root: 
     require_contains_all(
         errors,
         &monorepo_root.join(
-            "flare-im-core-server/flare-signaling/gateway/src/interface/link/client_packet.rs",
+            "flare-im-core-server/flare-signaling/gateway/src/interface/consumer/link/client_packet.rs",
         ),
         "signaling sync gateway settings decoding",
         &["SyncPayload::ConversationUserSettings(req)) => SyncKind::ConversationUserSettings"],
@@ -186,7 +187,7 @@ fn verify_server_conversation_settings(errors: &mut Vec<String>, monorepo_root: 
     require_contains_all(
         errors,
         &monorepo_root.join(
-            "flare-im-core-server/flare-signaling/gateway/src/domain/service/sync_service.rs",
+            "flare-im-core-server/flare-signaling/gateway/src/application/handlers/query/sync_service.rs",
         ),
         "signaling sync gateway settings forwarding",
         &[".forward_sync(tx, sync.body)"],
