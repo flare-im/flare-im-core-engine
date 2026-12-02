@@ -344,6 +344,14 @@ fn verify_rust_owned_wire_codecs(root: &Path, errors: &mut Vec<String>) -> Resul
             "xtask/templates/flutter-adapter/codec/wire_codec.dart",
         ),
         (
+            "packages/flare-core-flutter-sdk/lib/src/generated/adapter/codec/wire_codec_messages.dart",
+            "xtask/templates/flutter-adapter/codec/wire_codec_messages.dart",
+        ),
+        (
+            "packages/flare-core-flutter-sdk/lib/src/generated/adapter/codec/wire_codec_timeline.dart",
+            "xtask/templates/flutter-adapter/codec/wire_codec_timeline.dart",
+        ),
+        (
             "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Adapter/Codec/WireCodec.swift",
             "xtask/templates/apple-adapter/codec/WireCodec.swift",
         ),

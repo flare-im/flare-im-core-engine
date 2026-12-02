@@ -477,7 +477,7 @@ fn verify_mobile_conversation_adapters(errors: &mut Vec<String>, root: &Path) {
     );
     require_contains_all(
         errors,
-        &root.join("packages/flare-core-flutter-sdk/lib/src/generated/adapter/default_flare_im_client.dart"),
+        &root.join("packages/flare-core-flutter-sdk/lib/src/generated/adapter/module/default_conversations_api.dart"),
         "flutter typed conversation draft adapter",
         &[
             "Future<void> updateConversationDraft(UpdateConversationDraftRequest request)",
@@ -486,7 +486,7 @@ fn verify_mobile_conversation_adapters(errors: &mut Vec<String>, root: &Path) {
     );
     require_contains_all(
         errors,
-        &root.join("packages/flare-core-flutter-sdk/lib/src/generated/adapter/default_flare_im_client.dart"),
+        &root.join("packages/flare-core-flutter-sdk/lib/src/generated/adapter/module/default_conversations_api.dart"),
         "flutter conversation mark unread unit adapter",
         &[
             "Future<void> markConversationUnread(Map<String, Object?> request)",
@@ -495,7 +495,7 @@ fn verify_mobile_conversation_adapters(errors: &mut Vec<String>, root: &Path) {
     );
     forbid_contains_any(
         errors,
-        &root.join("packages/flare-core-flutter-sdk/lib/src/generated/adapter/default_flare_im_client.dart"),
+        &root.join("packages/flare-core-flutter-sdk/lib/src/generated/adapter/module/default_conversations_api.dart"),
         "flutter conversation mark unread unit adapter",
         &["Future<Map<String, Object?>> markConversationUnread"],
     );

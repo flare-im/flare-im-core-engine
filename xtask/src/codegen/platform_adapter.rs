@@ -357,8 +357,20 @@ fn append_client_templates(root: &Path, targets: &mut Vec<GeneratedTextTarget>) 
             include_str!("../../templates/flutter-adapter/client.dart"),
         ),
         (
+            "packages/flare-core-flutter-sdk/lib/src/generated/adapter/module/default_capabilities_api.dart",
+            include_str!("../../templates/flutter-adapter/module/default_capabilities_api.dart"),
+        ),
+        (
+            "packages/flare-core-flutter-sdk/lib/src/generated/adapter/module/default_conversations_api.dart",
+            include_str!("../../templates/flutter-adapter/module/default_conversations_api.dart"),
+        ),
+        (
             "packages/flare-core-flutter-sdk/lib/src/generated/adapter/module/default_media_api.dart",
             include_str!("../../templates/flutter-adapter/module/default_media_api.dart"),
+        ),
+        (
+            "packages/flare-core-flutter-sdk/lib/src/generated/adapter/module/default_messages_api.dart",
+            include_str!("../../templates/flutter-adapter/module/default_messages_api.dart"),
         ),
         (
             "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/DefaultFlareImClient.kt",
@@ -415,6 +427,14 @@ fn platform_wire_codec_targets(root: &Path) -> Vec<GeneratedTextTarget> {
         GeneratedTextTarget {
             path: root.join("packages/flare-core-flutter-sdk/lib/src/generated/adapter/codec/wire_codec.dart"),
             body: include_str!("../../templates/flutter-adapter/codec/wire_codec.dart").to_string(),
+        },
+        GeneratedTextTarget {
+            path: root.join("packages/flare-core-flutter-sdk/lib/src/generated/adapter/codec/wire_codec_messages.dart"),
+            body: include_str!("../../templates/flutter-adapter/codec/wire_codec_messages.dart").to_string(),
+        },
+        GeneratedTextTarget {
+            path: root.join("packages/flare-core-flutter-sdk/lib/src/generated/adapter/codec/wire_codec_timeline.dart"),
+            body: include_str!("../../templates/flutter-adapter/codec/wire_codec_timeline.dart").to_string(),
         },
         GeneratedTextTarget {
             path: root.join(
@@ -1277,7 +1297,8 @@ mod tests {
         let root = crate::context::workspace_root().unwrap();
         let spec = load_expanded_client_spec(&root).unwrap();
         let module = find_module(&spec, "capabilities").unwrap();
-        let template = include_str!("../../templates/flutter-adapter/client.dart");
+        let template =
+            include_str!("../../templates/flutter-adapter/module/default_capabilities_api.dart");
         for method in child_arr(module, "methods") {
             let name = str_field(method, "name");
             assert!(
