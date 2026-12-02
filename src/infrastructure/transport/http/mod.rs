@@ -4,7 +4,9 @@ pub(crate) mod core_token;
 #[cfg(test)]
 #[path = "../../../../tests/unit/infrastructure/transport/http/core_token/tests.rs"]
 mod core_token_tests;
-mod credential_scope;
+#[cfg(test)]
+#[path = "../../../../tests/unit/infrastructure/transport/http/credential_scope/tests.rs"]
+mod credential_scope_tests;
 pub mod http_client;
 #[cfg(target_arch = "wasm32")]
 pub mod http_client_wasm;
@@ -14,9 +16,6 @@ pub(crate) mod read_receipt_api;
 pub mod router;
 pub mod service_http;
 mod service_transfer;
-pub use credential_scope::{
-    HttpCredentialLease, HttpCredentialOwner, HttpCredentialSource, HttpCredentials,
-};
 pub use http_client::{CoreBearerRenewal, HttpClient, HttpRequestContext, SentBytesCallback};
 pub use media_dto::{
     AbortDirectUploadHttpRequest, CommitDirectUploadPartsHttpRequest,

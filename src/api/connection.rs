@@ -155,6 +155,12 @@ impl IMClient {
         self.runtime.service_http().await
     }
 
+    /// Obtain the service handle while synchronously composing a newly built client.
+    /// Use `service_http` to obtain the current handle during asynchronous lifecycle changes.
+    pub fn service_http_snapshot(&self) -> Result<crate::domain::config::port::ServiceHttp> {
+        self.runtime.service_http_snapshot()
+    }
+
     /// IM 链路是否在线。账号的本地能力是否可用由 [`Self::session_active_sync`] 报告。
     pub async fn is_connected(&self) -> bool {
         self.runtime.is_connected().await

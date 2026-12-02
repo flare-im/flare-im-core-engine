@@ -182,6 +182,10 @@ pub mod model {
 /// app-facing `prelude` types instead of reaching into application, domain,
 /// infrastructure, or storage internals.
 pub mod spi {
+    pub use crate::domain::config::port::{
+        ServiceCredentialLease, ServiceCredentialOwner, ServiceCredentialSource, ServiceCredentials,
+    };
+
     pub use crate::extension::capability::port::{
         PluginCommand, PluginCommandRecord, PluginCommandScope, PluginCommandStore,
     };

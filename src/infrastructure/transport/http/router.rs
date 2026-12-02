@@ -265,7 +265,7 @@ impl HttpRouter {
             // Never falls back to the Core API: an unaddressed route is a configuration error.
             CoreHttpService::Namespace(namespace) => self
                 .routes
-                .base_url(namespace, &snapshot.endpoints)
+                .base_url(namespace, Some(&snapshot.endpoints))
                 .ok_or_else(|| {
                     CoreSdkError::localized(
                         ErrorCode::ConfigurationError,

@@ -1,16 +1,20 @@
-use super::*;
+use crate::domain::config::port::{
+    ServiceCredentialLease, ServiceCredentialOwner, ServiceCredentialSource, ServiceCredentials,
+};
+use crate::error::{CoreSdkError, ErrorCode};
+use std::sync::Arc;
 use tokio::sync::RwLock;
 
-struct Source(RwLock<Option<HttpCredentials>>);
+struct Source(RwLock<Option<ServiceCredentials>>);
 #[async_trait::async_trait]
-impl HttpCredentialSource for Source {
-    async fn current(&self) -> Option<HttpCredentials> {
+impl ServiceCredentialSource for Source {
+    async fn current(&self) -> Option<ServiceCredentials> {
         self.0.read().await.clone()
     }
 }
-fn credentials(user: &str, tenant: &str, generation: u64, bearer: &str) -> HttpCredentials {
-    HttpCredentials {
-        owner: HttpCredentialOwner {
+fn credentials(user: &str, tenant: &str, generation: u64, bearer: &str) -> ServiceCredentials {
+    ServiceCredentials {
+        owner: ServiceCredentialOwner {
             tenant_id: tenant.into(),
             user_id: user.into(),
             generation,
@@ -30,7 +34,9 @@ async fn token_refresh_keeps_owner_but_account_tenant_and_session_changes_cancel
         let source = Arc::new(Source(RwLock::new(Some(credentials(
             "alice", "app-a", 1, "first",
         )))));
-        let lease = HttpCredentialLease::capture(source.clone()).await.unwrap();
+        let lease = ServiceCredentialLease::capture(source.clone())
+            .await
+            .unwrap();
         *source.0.write().await = Some(credentials("alice", "app-a", 1, "refreshed"));
         assert_eq!(lease.credentials().await.unwrap().bearer, "refreshed");
         *source.0.write().await = Some(next);
@@ -43,7 +49,9 @@ async fn logout_invalidates_a_held_request() {
     let source = Arc::new(Source(RwLock::new(Some(credentials(
         "alice", "app-a", 1, "first",
     )))));
-    let lease = HttpCredentialLease::capture(source.clone()).await.unwrap();
+    let lease = ServiceCredentialLease::capture(source.clone())
+        .await
+        .unwrap();
     *source.0.write().await = None;
     assert!(lease.credentials().await.is_err());
 }
@@ -80,7 +88,9 @@ async fn core_selection_discards_scoped_lease_and_never_falls_back() {
         1,
         "access-fixture",
     )))));
-    let lease = HttpCredentialLease::capture(source.clone()).await.unwrap();
+    let lease = ServiceCredentialLease::capture(source.clone())
+        .await
+        .unwrap();
     let context = Arc::new(HttpRequestContext::new());
     context
         .set_auth_context("connect-fixture".into(), None)
@@ -139,7 +149,9 @@ async fn anonymous_clone_drops_invalidated_source_and_every_principal_header() {
         1,
         "access-fixture",
     )))));
-    let lease = HttpCredentialLease::capture(source.clone()).await.unwrap();
+    let lease = ServiceCredentialLease::capture(source.clone())
+        .await
+        .unwrap();
     let context = Arc::new(HttpRequestContext::new());
     context
         .set_scoped_context(
@@ -183,7 +195,9 @@ async fn a_late_response_from_the_old_owner_is_rejected() {
         1,
         "access-fixture",
     )))));
-    let lease = HttpCredentialLease::capture(source.clone()).await.unwrap();
+    let lease = ServiceCredentialLease::capture(source.clone())
+        .await
+        .unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let (arrived, arrival) = tokio::sync::oneshot::channel();
@@ -219,7 +233,9 @@ async fn object_capability_get_and_presigned_put_never_send_session_credentials(
         1,
         "access-fixture",
     )))));
-    let lease = HttpCredentialLease::capture(source.clone()).await.unwrap();
+    let lease = ServiceCredentialLease::capture(source.clone())
+        .await
+        .unwrap();
     let context = Arc::new(HttpRequestContext::new());
     context
         .set_scoped_context(
@@ -488,7 +504,9 @@ async fn an_already_queued_transport_answer_is_rechecked_before_json_delivery() 
         1,
         "access-fixture",
     )))));
-    let lease = HttpCredentialLease::capture(source.clone()).await.unwrap();
+    let lease = ServiceCredentialLease::capture(source.clone())
+        .await
+        .unwrap();
     let http = HttpClient::new("http://127.0.0.1").with_credential_lease(lease);
     let (send, receive) = tokio::sync::oneshot::channel();
     send.send(b"{}".to_vec()).unwrap();

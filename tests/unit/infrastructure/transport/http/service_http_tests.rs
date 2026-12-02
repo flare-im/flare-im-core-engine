@@ -4,8 +4,11 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use super::*;
-use crate::domain::config::port::{MultipartForm, ServiceHttp};
+use crate::domain::config::port::{
+    MultipartForm, ServiceCredentialOwner, ServiceCredentialSource, ServiceCredentials, ServiceHttp,
+};
 use crate::domain::config::{CoreEndpoints, RouteCredential, ServiceRoute};
+use crate::infrastructure::transport::http::HttpRequestContext;
 use crate::runtime::link::ConnectionRuntime;
 
 /// A local origin answering each connection with `reply(head)`; heads are recorded lowercased.
@@ -44,7 +47,16 @@ fn ok() -> String {
     "HTTP/1.1 200 OK\r\nSet-Cookie: s=1\r\nX-Echo: yes\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".into()
 }
 
-async fn service_http() -> (ServiceHttp, Arc<HttpRequestContext>) {
+struct FixtureCredentials(Mutex<Option<ServiceCredentials>>);
+
+#[async_trait::async_trait]
+impl ServiceCredentialSource for FixtureCredentials {
+    async fn current(&self) -> Option<ServiceCredentials> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+async fn service_http() -> (ServiceHttp, Arc<FixtureCredentials>) {
     let connection = Arc::new(ConnectionRuntime::new(
         Some(CoreEndpoints {
             base_url: "http://127.0.0.1:9".into(),
@@ -56,17 +68,17 @@ async fn service_http() -> (ServiceHttp, Arc<HttpRequestContext>) {
         true,
     ));
     let context = Arc::new(HttpRequestContext::new());
-    context
-        .set_scoped_context(
-            "ext.sso",
-            "session-fixture".into(),
-            "app-a".into(),
-            "alice".into(),
-            None,
-        )
-        .await;
-    let transport = HttpClient::with_context(String::new(), context.clone());
-    (connection.service_http(&transport).unwrap(), context)
+    let transport = HttpClient::with_context(String::new(), context);
+    let source = Arc::new(FixtureCredentials(Mutex::new(Some(ServiceCredentials {
+        owner: ServiceCredentialOwner {
+            tenant_id: "app-a".into(),
+            user_id: "alice".into(),
+            generation: 1,
+        },
+        bearer: "session-fixture".into(),
+        session_id: "session-a".into(),
+    }))));
+    (connection.service_http(&transport), source)
 }
 
 fn route(base: &str, credential: RouteCredential) -> ServiceRoute {
@@ -102,7 +114,8 @@ fn on_route(id: &str) -> ServiceTarget {
 async fn http_safety_session_token_only_to_trusted_origins() {
     let (trusted, trusted_heads) = origin_server(|_| ok()).await;
     let (other, other_heads) = origin_server(|_| ok()).await;
-    let (http, _) = service_http().await;
+    let (http, source) = service_http().await;
+    let lease = ServiceCredentialLease::capture(source).await.unwrap();
     http.register_route("ext.sso", route(&trusted, RouteCredential::Session), None)
         .unwrap();
     http.register_route("ext.maps", route(&other, RouteCredential::None), None)
@@ -110,7 +123,10 @@ async fn http_safety_session_token_only_to_trusted_origins() {
     assert!(http.session_allowed(&format!("{trusted}/any")));
     assert!(!http.session_allowed(&format!("{other}/any")));
 
-    let response = http.request(get(on_route("ext.sso"))).await.unwrap();
+    let response = http
+        .request_with_lease(get(on_route("ext.sso")), ServiceTransfer::default(), &lease)
+        .await
+        .unwrap();
     assert_eq!(response.status, 200);
     assert!(trusted_heads.lock().unwrap()[0].contains("authorization: bearer session-fixture"));
 
@@ -148,12 +164,16 @@ async fn http_safety_redirect_rejudges_credential() {
         )
     })
     .await;
-    let (http, _) = service_http().await;
+    let (http, source) = service_http().await;
+    let lease = ServiceCredentialLease::capture(source).await.unwrap();
     let mut sso = route(&trusted, RouteCredential::Session);
     // The sink is a private address: only a route that allows it may be redirected there.
     sso.allow_private_network = true;
     http.register_route("ext.sso", sso, None).unwrap();
-    let response = http.request(get(on_route("ext.sso"))).await.unwrap();
+    let response = http
+        .request_with_lease(get(on_route("ext.sso")), ServiceTransfer::default(), &lease)
+        .await
+        .unwrap();
     assert_eq!(response.status, 200);
     let head = sink_heads.lock().unwrap()[0].clone();
     for forbidden in [
@@ -188,7 +208,7 @@ async fn http_safety_typed_errors_no_fallback() {
             .await
             .unwrap_err()
             .code(),
-        Some(ErrorCode::ServiceUnavailable)
+        Some(ErrorCode::NetworkUnreachable)
     );
     http.register_route("ext.acme", route(&base, RouteCredential::Delegated), None)
         .unwrap();
@@ -231,14 +251,17 @@ async fn http_safety_interceptor_cannot_see_token() {
         }
     }
     let (trusted, heads) = origin_server(|_| ok()).await;
-    let (http, _) = service_http().await;
+    let (http, source) = service_http().await;
+    let lease = ServiceCredentialLease::capture(source).await.unwrap();
     http.register_route("ext.sso", route(&trusted, RouteCredential::Session), None)
         .unwrap();
     http.register_route("ext.short", route(&trusted, RouteCredential::None), None)
         .unwrap();
     let spy = Arc::new(Spy(Mutex::new(Vec::new())));
     http.add_interceptor("*", spy.clone()).unwrap();
-    http.request(get(on_route("ext.sso"))).await.unwrap();
+    http.request_with_lease(get(on_route("ext.sso")), ServiceTransfer::default(), &lease)
+        .await
+        .unwrap();
     let seen = spy.0.lock().unwrap().clone();
     assert!(
         seen[0]
@@ -339,7 +362,8 @@ async fn http_safety_private_network_rejected_by_default() {
 #[tokio::test]
 async fn http_safety_injected_headers_not_overridable() {
     let (trusted, heads) = origin_server(|_| ok()).await;
-    let (http, _) = service_http().await;
+    let (http, source) = service_http().await;
+    let lease = ServiceCredentialLease::capture(source).await.unwrap();
     let mut sso = route(&trusted, RouteCredential::Session);
     sso.headers.insert("x-route-default".into(), "route".into());
     http.register_route("ext.sso", sso, None).unwrap();
@@ -348,13 +372,131 @@ async fn http_safety_injected_headers_not_overridable() {
         .headers
         .insert("Authorization".into(), "Bearer forged".into());
     request.headers.insert("X-User-Id".into(), "mallory".into());
-    http.request(request).await.unwrap();
+    http.request_with_lease(request, ServiceTransfer::default(), &lease)
+        .await
+        .unwrap();
     let head = heads.lock().unwrap()[0].clone();
     assert!(head.contains("authorization: bearer session-fixture"));
     assert!(!head.contains("forged"));
     assert!(head.contains("x-user-id: alice"));
     assert!(!head.contains("mallory"));
     assert!(head.contains("x-route-default: route"));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn a_response_and_retry_cannot_cross_session_generations() {
+    let (http, source) = service_http().await;
+    let lease = ServiceCredentialLease::capture(source.clone())
+        .await
+        .unwrap();
+    let authority = source.clone();
+    let (base, heads) = origin_server(move |_| {
+        let mut current = authority.0.lock().unwrap();
+        let current = current.as_mut().unwrap();
+        current.owner.generation += 1;
+        current.bearer = "replacement-fixture".into();
+        ok()
+    })
+    .await;
+    http.register_route("ext.sso", route(&base, RouteCredential::Session), None)
+        .unwrap();
+
+    for _ in 0..2 {
+        let error = http
+            .request_with_lease(get(on_route("ext.sso")), ServiceTransfer::default(), &lease)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), Some(ErrorCode::NotConnected));
+    }
+    let seen = heads.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0].contains("authorization: bearer session-fixture"));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn delegated_providers_get_the_request_owner_without_its_bearer() {
+    #[derive(Default)]
+    struct Delegated(Mutex<Option<ServiceCredentialOwner>>);
+
+    #[async_trait::async_trait]
+    impl RouteTokenProvider for Delegated {
+        async fn token(
+            &self,
+            namespace: &str,
+            _origin: &str,
+            owner: Option<&ServiceCredentialOwner>,
+        ) -> Result<String> {
+            assert_eq!(namespace, "ext.delegated");
+            *self.0.lock().unwrap() = owner.cloned();
+            Ok("delegated-fixture".into())
+        }
+    }
+
+    let (base, heads) = origin_server(|_| ok()).await;
+    let (http, source) = service_http().await;
+    let lease = ServiceCredentialLease::capture(source).await.unwrap();
+    let provider = Arc::new(Delegated::default());
+    http.register_route(
+        "ext.delegated",
+        route(&base, RouteCredential::Delegated),
+        Some(provider.clone()),
+    )
+    .unwrap();
+    http.request_with_lease(
+        get(on_route("ext.delegated")),
+        ServiceTransfer::default(),
+        &lease,
+    )
+    .await
+    .unwrap();
+
+    assert!(provider.0.lock().unwrap().as_ref() == Some(lease.owner()));
+    let seen = heads.lock().unwrap();
+    assert!(seen[0].contains("authorization: bearer delegated-fixture"));
+    assert!(!seen[0].contains("session-fixture"));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn a_download_cannot_commit_after_its_session_ends() {
+    let (base, heads) = origin_server(|_| ok()).await;
+    let (http, source) = service_http().await;
+    let lease = ServiceCredentialLease::capture(source.clone())
+        .await
+        .unwrap();
+    http.register_route("ext.files", route(&base, RouteCredential::Session), None)
+        .unwrap();
+    let root = std::env::temp_dir().join(format!(
+        "flare-download-session-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    tokio::fs::create_dir(&root).await.unwrap();
+    let dest = root.join("download.bin");
+    let error = http
+        .request_with_lease(
+            get(on_route("ext.files")),
+            ServiceTransfer {
+                download_to: Some(dest.clone()),
+                on_download: Some(Arc::new(move |_| {
+                    source.0.lock().unwrap().take();
+                })),
+                ..Default::default()
+            },
+            &lease,
+        )
+        .await
+        .unwrap_err();
+
+    assert_eq!(error.code(), Some(ErrorCode::NotConnected));
+    assert_eq!(heads.lock().unwrap().len(), 1);
+    // The destination and its temporary sibling must both be absent.
+    tokio::fs::remove_dir(&root).await.unwrap();
 }
 
 /// H7: a download lands in its file with progress up to the total; the multipart body

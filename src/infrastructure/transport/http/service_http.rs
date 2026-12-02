@@ -1,7 +1,6 @@
 //! Namespace service routes: the registry, credential scope, interceptors and the raw exchange.
 //!
-//! The session bearer of a namespace (installed with `HttpRequestContext::set_scoped_context`)
-//! goes only to the origin of a route registered with `credential: session` + `trustSession`.
+//! A request's leased session bearer goes only to its originating trusted route origin.
 //! Every hop, including the target an interceptor rewrote and each redirect, is judged by the
 //! origin it is actually sent to.
 
@@ -12,12 +11,11 @@ use std::sync::{Arc, PoisonError, RwLock};
 use flare_access_contract::ParsedUrl;
 
 use super::HttpClient;
-use super::http_client::HttpRequestContext;
 use super::router::{CoreHttpService, HttpRouter};
 use super::service_transfer::{ActiveTransfers, cancelled};
 use crate::domain::config::port::{
     HttpInterceptor, HttpRequestParts, HttpResponseParts, RouteTokenProvider, ServiceBody,
-    ServiceHttpPort, ServiceRequest, ServiceTarget, ServiceTransfer,
+    ServiceCredentialLease, ServiceHttpPort, ServiceRequest, ServiceTarget, ServiceTransfer,
 };
 use crate::domain::config::{CoreEndpoints, RouteCredential, ServiceRoute};
 use crate::domain::link::port::LinkEndpoints;
@@ -62,29 +60,41 @@ impl ServiceRoutes {
     }
 
     /// The registered base, else the address group's entry for `namespace`.
-    pub(crate) fn base_url(&self, namespace: &str, endpoints: &CoreEndpoints) -> Option<String> {
+    pub(crate) fn base_url(
+        &self,
+        namespace: &str,
+        endpoints: Option<&CoreEndpoints>,
+    ) -> Option<String> {
         self.get(namespace)
             .and_then(|registered| registered.route.base_url.clone())
-            .or_else(|| endpoints.service_base_urls.get(namespace).cloned())
+            .or_else(|| endpoints?.service_base_urls.get(namespace).cloned())
     }
 
     /// The session hook: only origins of trusted session routes receive the session bearer.
-    pub(crate) fn session_allowed(&self, url: &str, endpoints: &CoreEndpoints) -> bool {
+    pub(crate) fn session_allowed(&self, url: &str, endpoints: Option<&CoreEndpoints>) -> bool {
         let Some(target) = origin(url) else {
             return false;
         };
         read(&self.routes).iter().any(|(namespace, registered)| {
             registered.route.credential == RouteCredential::Session
                 && registered.route.trust_session
-                && self
-                    .base_url(namespace, endpoints)
-                    .and_then(|base| origin(&base))
+                && registered
+                    .route
+                    .base_url
+                    .as_deref()
+                    .or_else(|| {
+                        endpoints?
+                            .service_base_urls
+                            .get(namespace)
+                            .map(String::as_str)
+                    })
+                    .and_then(origin)
                     .is_some_and(|trusted| trusted == target)
         })
     }
 
     /// The route whose base has the origin of `url`, if one is registered.
-    fn route_for_origin(&self, url: &str, endpoints: &CoreEndpoints) -> Option<String> {
+    fn route_for_origin(&self, url: &str, endpoints: Option<&CoreEndpoints>) -> Option<String> {
         let target = origin(url)?;
         let routes: Vec<String> = read(&self.routes).keys().cloned().collect();
         routes.into_iter().find(|namespace| {
@@ -114,28 +124,23 @@ impl ServiceRoutes {
 pub(crate) struct ServiceHttpAdapter {
     connection: Arc<dyn LinkEndpoints>,
     routes: Arc<ServiceRoutes>,
-    context: Arc<HttpRequestContext>,
     transport: HttpClient,
     bound: Option<String>,
 }
 
 impl ServiceHttpAdapter {
-    /// `transport` carries the TLS roots and the request context; it is used anonymously.
+    /// `transport` supplies TLS and platform execution to each exchange.
     pub(crate) fn new(
         connection: Arc<dyn LinkEndpoints>,
         routes: Arc<ServiceRoutes>,
         transport: &HttpClient,
-    ) -> Result<Self> {
-        let context = transport.request_context().ok_or_else(|| {
-            config_error("the HTTP context is not initialised; call init first".into())
-        })?;
-        Ok(Self {
+    ) -> Self {
+        Self {
             connection,
             routes,
-            context,
             transport: transport.anonymous_clone(),
             bound: None,
-        })
+        }
     }
 
     fn router(&self, namespace: &str) -> HttpRouter {
@@ -164,10 +169,34 @@ impl ServiceHttpAdapter {
         }
     }
 
+    fn request_route(
+        &self,
+        request: &ServiceRequest,
+        endpoints: Option<&CoreEndpoints>,
+    ) -> Result<Option<String>> {
+        let namespace = match &request.target {
+            ServiceTarget::Route { id, .. } => Some(id.clone()),
+            ServiceTarget::Url(url) => match &request.as_route {
+                Some(id) if self.routes.get(id).is_none() => {
+                    return Err(config_error(format!(
+                        "service route {id} is not registered"
+                    )));
+                }
+                Some(id) => Some(id.clone()),
+                None => self.routes.route_for_origin(url, endpoints),
+            },
+        };
+        if let Some(id) = &namespace {
+            self.may_use(id)?;
+        }
+        Ok(namespace)
+    }
+
     async fn exchange(
         &self,
         request: ServiceRequest,
         mut transfer: ServiceTransfer,
+        lease: Option<&ServiceCredentialLease>,
     ) -> Result<HttpResponseParts> {
         if request.body.is_some() && transfer.body.is_some() {
             return Err(invalid(
@@ -175,34 +204,24 @@ impl ServiceHttpAdapter {
             ));
         }
         if self.connection.network_unavailable() {
-            return Err(unavailable(
-                "the platform reports no network connection".into(),
+            return Err(CoreSdkError::localized(
+                ErrorCode::NetworkUnreachable,
+                "the platform reports no network connection",
             ));
         }
-        let endpoints = self.connection.endpoint_snapshot()?.endpoints.clone();
+        let snapshot = self.connection.endpoint_snapshot().ok();
+        let endpoints = snapshot.as_ref().map(|snapshot| &snapshot.endpoints);
         let dev = self.connection.development_mode();
         let routes = &self.routes;
-        let (namespace, url) = match &request.target {
+        let namespace = self.request_route(&request, endpoints)?;
+        let url = match &request.target {
             ServiceTarget::Route { id, path } => {
-                self.may_use(id)?;
-                let base = self.router(id).route(&[], None)?.base;
-                (Some(id.clone()), join(&base, path))
+                let base = routes
+                    .base_url(id, endpoints)
+                    .ok_or_else(|| config_error(format!("service route {id} has no address")))?;
+                join(&base, path)
             }
-            ServiceTarget::Url(url) => {
-                let namespace = match &request.as_route {
-                    Some(id) => {
-                        self.may_use(id)?;
-                        if routes.get(id).is_none() {
-                            return Err(config_error(format!(
-                                "service route {id} is not registered"
-                            )));
-                        }
-                        Some(id.clone())
-                    }
-                    None => routes.route_for_origin(url, &endpoints),
-                };
-                (namespace, url.clone())
-            }
+            ServiceTarget::Url(url) => url.clone(),
         };
         let registered = namespace.as_deref().and_then(|id| routes.get(id));
         let route = registered
@@ -210,10 +229,21 @@ impl ServiceHttpAdapter {
             .map(|r| r.route.clone())
             .unwrap_or_default();
         let credential = request.credential.unwrap_or(route.credential);
-        if credential == RouteCredential::Session && namespace.is_none() {
-            return Err(denied(
-                "the session credential needs a trusted route".into(),
-            ));
+        if credential == RouteCredential::Session {
+            if namespace.is_none() || !routes.session_allowed(&url, endpoints) {
+                return Err(denied(
+                    "the session credential needs a trusted route origin".into(),
+                ));
+            }
+            if lease.is_none() {
+                return Err(unauthenticated(
+                    "a session request requires a credential lease".into(),
+                ));
+            }
+        }
+        let initial_origin = origin(&url);
+        if let Some(lease) = lease {
+            lease.ensure_current().await?;
         }
 
         let mut parts = HttpRequestParts {
@@ -225,12 +255,15 @@ impl ServiceHttpAdapter {
         prepare_body(&mut parts, &mut transfer)?;
         for interceptor in routes.interceptors_for(namespace.as_deref()) {
             if let Some(answer) = interceptor.on_request(namespace.as_deref(), &mut parts) {
+                if let Some(lease) = lease {
+                    lease.ensure_current().await?;
+                }
                 return Ok(without_set_cookie(answer));
             }
         }
         let route_origin = namespace
             .as_deref()
-            .and_then(|id| routes.base_url(id, &endpoints))
+            .and_then(|id| routes.base_url(id, endpoints))
             .and_then(|base| origin(&base));
         check_target(
             &parts.url,
@@ -238,12 +271,17 @@ impl ServiceHttpAdapter {
             route.allow_private_network,
             route_origin.as_deref(),
         )?;
-        if credential == RouteCredential::Session && !routes.session_allowed(&parts.url, &endpoints)
+        if credential == RouteCredential::Session
+            && (origin(&parts.url) != initial_origin
+                || !routes.session_allowed(&parts.url, endpoints))
         {
             return Err(denied(format!(
                 "the session credential is not sent to {}",
                 origin(&parts.url).unwrap_or_default()
             )));
+        }
+        if credential == RouteCredential::Session {
+            parts.headers.retain(|name, _| !protected_header(name));
         }
         let credentials = self
             .credentials(
@@ -251,15 +289,17 @@ impl ServiceHttpAdapter {
                 credential,
                 registered.as_deref(),
                 &parts.url,
+                lease,
             )
             .await?;
         let exchange = Exchange {
             routes,
-            endpoints: &endpoints,
+            endpoints,
             dev,
             route: &route,
             credential,
             credentials,
+            lease,
             credential_origin: origin(&parts.url),
             route_origin,
             timeout: std::time::Duration::from_millis(
@@ -269,7 +309,11 @@ impl ServiceHttpAdapter {
                     .unwrap_or(super::HTTP_REQUEST_TIMEOUT.as_millis() as u64),
             ),
         };
-        self.send(parts, &exchange, &transfer).await
+        let result = self.send(parts, &exchange, &transfer).await;
+        if let Some(lease) = lease {
+            lease.ensure_current().await?;
+        }
+        result
     }
 
     /// The injected headers for the target origin; computed after the interceptors ran.
@@ -279,13 +323,11 @@ impl ServiceHttpAdapter {
         credential: RouteCredential,
         registered: Option<&RegisteredRoute>,
         url: &str,
+        lease: Option<&ServiceCredentialLease>,
     ) -> Result<HashMap<String, String>> {
         let mut headers = HashMap::new();
         match credential {
-            RouteCredential::None => {}
-            RouteCredential::Session => {
-                headers = self.context.build_scoped_headers(namespace).await;
-            }
+            RouteCredential::None | RouteCredential::Session => {}
             RouteCredential::Delegated | RouteCredential::Host => {
                 let (Some(namespace), Some(tokens)) =
                     (namespace, registered.and_then(|r| r.tokens.clone()))
@@ -294,9 +336,13 @@ impl ServiceHttpAdapter {
                 };
                 let audience = origin(url).unwrap_or_default();
                 let token = tokens
-                    .token(namespace, &audience)
+                    .token(
+                        namespace,
+                        &audience,
+                        lease.map(ServiceCredentialLease::owner),
+                    )
                     .await
-                    .map_err(|error| unauthenticated(format!("route token: {error}")))?;
+                    .map_err(|_| unauthenticated("the route could not obtain a token".into()))?;
                 if token.trim().is_empty() {
                     return Err(unauthenticated(
                         "the route token provider returned no token".into(),
@@ -331,9 +377,6 @@ impl ServiceHttpAdapter {
             for (name, value) in &parts.headers {
                 builder = builder.header(name, value);
             }
-            for (name, value) in exchange.credentials_for(&parts.url) {
-                builder = builder.header(name, value);
-            }
             let mut sent_total = parts.body.as_ref().map(|body| body.len() as u64);
             if let Some(body) = &streamed {
                 let boundary = parts
@@ -354,11 +397,20 @@ impl ServiceHttpAdapter {
             } else if let Some(body) = &parts.body {
                 builder = builder.body(body.clone());
             }
+            for (name, value) in exchange.credentials_for(&parts.url).await? {
+                builder = builder.header(name, value);
+            }
             let response = builder.send().await.map_err(|error| {
                 if error.is_connect() || super::router::is_tls_failure(&error) {
-                    unavailable(format!("{} is unavailable: {error}", parts.url))
+                    CoreSdkError::localized(
+                        ErrorCode::NetworkUnreachable,
+                        "could not connect to the HTTP origin",
+                    )
                 } else {
-                    super::http_client::send_failure(error)
+                    CoreSdkError::localized(
+                        ErrorCode::NetworkUncertain,
+                        "the HTTP response was lost",
+                    )
                 }
             })?;
             let status = response.status().as_u16();
@@ -371,6 +423,14 @@ impl ServiceHttpAdapter {
                 .collect();
             if let Some(next) = redirect_target(status, &parts.url, &headers) {
                 exchange.check_hop(&next)?;
+                if origin(&next) != origin(&parts.url) {
+                    if !matches!(parts.method.as_str(), "GET" | "HEAD") {
+                        return Err(denied(
+                            "HTTP writes cannot redirect to a different origin".into(),
+                        ));
+                    }
+                    parts.headers.retain(|name, _| !protected_header(name));
+                }
                 if status == 303 || (matches!(status, 301 | 302) && parts.method == "POST") {
                     parts.method = "GET".into();
                     parts.body = None;
@@ -382,7 +442,7 @@ impl ServiceHttpAdapter {
             if let (Some(on_upload), Some(total)) = (&transfer.on_upload, sent_total) {
                 on_upload(total);
             }
-            let body = receive(response, transfer).await?;
+            let body = receive(response, transfer, exchange.lease).await?;
             return Ok(without_set_cookie(HttpResponseParts {
                 status,
                 headers,
@@ -403,7 +463,7 @@ impl ServiceHttpAdapter {
     ) -> Result<HttpResponseParts> {
         let sent_total = parts.body.as_ref().map(|body| body.len() as u64);
         let mut headers: HashMap<String, String> = parts.headers.into_iter().collect();
-        headers.extend(exchange.credentials_for(&parts.url));
+        headers.extend(exchange.credentials_for(&parts.url).await?);
         let (status, headers, body) = super::http_client_wasm::fetch_raw(
             self.transport.local_tasks(),
             &parts.method,
@@ -434,11 +494,12 @@ impl ServiceHttpAdapter {
 /// What every hop of one request shares.
 struct Exchange<'a> {
     routes: &'a ServiceRoutes,
-    endpoints: &'a CoreEndpoints,
+    endpoints: Option<&'a CoreEndpoints>,
     dev: bool,
     route: &'a ServiceRoute,
     credential: RouteCredential,
     credentials: HashMap<String, String>,
+    lease: Option<&'a ServiceCredentialLease>,
     /// The origin the credentials were issued for.
     credential_origin: Option<String>,
     route_origin: Option<String>,
@@ -447,19 +508,33 @@ struct Exchange<'a> {
 
 impl Exchange<'_> {
     /// Credentials for one hop, judged again by that hop's origin.
-    fn credentials_for(&self, url: &str) -> HashMap<String, String> {
-        let allowed = match self.credential {
-            RouteCredential::None => false,
-            RouteCredential::Session => self.routes.session_allowed(url, self.endpoints),
-            RouteCredential::Delegated | RouteCredential::Host => {
-                origin(url).is_some() && origin(url) == self.credential_origin
+    async fn credentials_for(&self, url: &str) -> Result<HashMap<String, String>> {
+        let same_origin =
+            origin(url).is_some_and(|origin| Some(&origin) == self.credential_origin.as_ref());
+        if let Some(lease) = self.lease {
+            let snapshot = lease.credentials().await?;
+            if same_origin && self.credential == RouteCredential::Session {
+                if !self.routes.session_allowed(url, self.endpoints) {
+                    return Err(denied(
+                        "the request origin no longer trusts the session".into(),
+                    ));
+                }
+                return Ok(HashMap::from([
+                    (
+                        "authorization".into(),
+                        format!("Bearer {}", snapshot.bearer),
+                    ),
+                    ("x-user-id".into(), snapshot.owner.user_id),
+                    ("x-tenant-id".into(), snapshot.owner.tenant_id),
+                    ("x-session-id".into(), snapshot.session_id),
+                ]));
             }
-        };
-        if allowed {
+        }
+        Ok(if same_origin {
             self.credentials.clone()
         } else {
             HashMap::new()
-        }
+        })
     }
 
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -471,6 +546,13 @@ impl Exchange<'_> {
             self.route_origin.as_deref(),
         )
     }
+}
+
+fn protected_header(name: &str) -> bool {
+    name.eq_ignore_ascii_case("authorization")
+        || IDENTITY_HEADERS
+            .iter()
+            .any(|header| name.eq_ignore_ascii_case(header))
 }
 
 /// Route defaults, then the caller's headers, minus the ones the SDK injects.
@@ -587,7 +669,11 @@ fn write<T>(lock: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
 /// The response body: into memory, or streamed into `download_to` through a hidden
 /// temporary sibling renamed on success (removed on any failure or cancellation).
 #[cfg(not(target_arch = "wasm32"))]
-async fn receive(response: reqwest::Response, transfer: &ServiceTransfer) -> Result<Vec<u8>> {
+async fn receive(
+    response: reqwest::Response,
+    transfer: &ServiceTransfer,
+    lease: Option<&ServiceCredentialLease>,
+) -> Result<Vec<u8>> {
     use futures_util::StreamExt as _;
     use tokio::io::AsyncWriteExt as _;
 
@@ -645,6 +731,9 @@ async fn receive(response: reqwest::Response, transfer: &ServiceTransfer) -> Res
     }
     file.flush().await.map_err(io)?;
     drop(file);
+    if let Some(lease) = lease {
+        lease.ensure_current().await?;
+    }
     tokio::fs::rename(&temp, dest).await.map_err(io)?;
     cleanup.1 = true;
     Ok(Vec::new())
@@ -711,8 +800,7 @@ fn invalid(reason: String) -> CoreSdkError {
     CoreSdkError::localized(ErrorCode::InvalidParameter, reason)
 }
 
-#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+#[async_trait::async_trait]
 impl ServiceHttpPort for ServiceHttpAdapter {
     /// A handle limited to the route of `namespace`.
     fn bound_to(&self, namespace: &str) -> Arc<dyn ServiceHttpPort> {
@@ -731,7 +819,10 @@ impl ServiceHttpPort for ServiceHttpAdapter {
     /// `endpoints.serviceBaseUrls[id]`. Missing → `ConfigurationError`.
     fn route_base(&self, id: &str) -> Result<String> {
         self.may_use(id)?;
-        Ok(self.router(id).route(&[], None)?.base)
+        let snapshot = self.connection.endpoint_snapshot().ok();
+        self.routes
+            .base_url(id, snapshot.as_ref().map(|snapshot| &snapshot.endpoints))
+            .ok_or_else(|| config_error(format!("service route {id} has no address")))
     }
 
     /// Register or replace the route of `namespace`. Host code only.
@@ -764,9 +855,25 @@ impl ServiceHttpPort for ServiceHttpAdapter {
 
     /// Whether a request finally sent to `url` may carry the session bearer.
     fn session_allowed(&self, url: &str) -> bool {
-        self.connection
-            .endpoint_snapshot()
-            .is_ok_and(|snapshot| self.routes.session_allowed(url, &snapshot.endpoints))
+        let snapshot = self.connection.endpoint_snapshot().ok();
+        self.routes
+            .session_allowed(url, snapshot.as_ref().map(|snapshot| &snapshot.endpoints))
+    }
+
+    fn credential_for(&self, request: &ServiceRequest) -> Result<RouteCredential> {
+        let snapshot = self.connection.endpoint_snapshot().ok();
+        let namespace = self.request_route(
+            request,
+            snapshot.as_ref().map(|snapshot| &snapshot.endpoints),
+        )?;
+        Ok(request.credential.unwrap_or_else(|| {
+            namespace
+                .as_deref()
+                .and_then(|id| self.routes.get(id))
+                .map_or(RouteCredential::None, |registered| {
+                    registered.route.credential
+                })
+        }))
     }
 
     /// A request with a streamed or multipart body, progress, a download target and a
@@ -775,16 +882,17 @@ impl ServiceHttpPort for ServiceHttpAdapter {
         &self,
         request: ServiceRequest,
         transfer: ServiceTransfer,
+        lease: Option<&ServiceCredentialLease>,
     ) -> Result<HttpResponseParts> {
         let Some(id) = transfer.transfer_id.clone() else {
-            return self.exchange(request, transfer).await;
+            return self.exchange(request, transfer, lease).await;
         };
         let (handle, registration) = futures::future::AbortHandle::new_pair();
         let _active = self
             .routes
             .transfers
             .admit(self.bound.as_deref(), &id, handle)?;
-        futures::future::Abortable::new(self.exchange(request, transfer), registration)
+        futures::future::Abortable::new(self.exchange(request, transfer, lease), registration)
             .await
             .unwrap_or_else(|_| Err(cancelled()))
     }

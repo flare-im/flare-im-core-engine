@@ -9,6 +9,11 @@ use crate::domain::FileDownloadProgressCallback;
 use crate::domain::config::{RouteCredential, ServiceRoute};
 use crate::error::Result;
 
+mod credentials;
+pub use credentials::{
+    ServiceCredentialLease, ServiceCredentialOwner, ServiceCredentialSource, ServiceCredentials,
+};
+
 /// A request as interceptors see it: before credentials are injected.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HttpRequestParts {
@@ -40,7 +45,13 @@ pub trait HttpInterceptor: Send + Sync {
 #[async_trait::async_trait]
 pub trait RouteTokenProvider: Send + Sync {
     /// A bearer for `namespace` bound to `audience`, the origin the request goes to.
-    async fn token(&self, namespace: &str, audience: &str) -> Result<String>;
+    /// `owner` identifies the request's session when it carries a lease.
+    async fn token(
+        &self,
+        namespace: &str,
+        audience: &str,
+        owner: Option<&ServiceCredentialOwner>,
+    ) -> Result<String>;
 }
 
 /// Where a request goes: a route id with a relative path, or a full URL.
@@ -171,8 +182,7 @@ pub struct ServiceTransfer {
 
 pub type SentBytesCallback = Arc<dyn Fn(u64) + Send + Sync>;
 
-#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+#[async_trait]
 pub(crate) trait ServiceHttpPort: Send + Sync {
     fn bound_to(&self, namespace: &str) -> Arc<dyn ServiceHttpPort>;
     fn namespace(&self) -> Option<&str>;
@@ -186,10 +196,12 @@ pub(crate) trait ServiceHttpPort: Send + Sync {
     fn unregister_route(&self, namespace: &str) -> Result<bool>;
     fn add_interceptor(&self, scope: &str, interceptor: Arc<dyn HttpInterceptor>) -> Result<()>;
     fn session_allowed(&self, url: &str) -> bool;
+    fn credential_for(&self, request: &ServiceRequest) -> Result<RouteCredential>;
     async fn request_with(
         &self,
         request: ServiceRequest,
         transfer: ServiceTransfer,
+        lease: Option<&ServiceCredentialLease>,
     ) -> Result<HttpResponseParts>;
     fn cancel_transfer(&self, transfer_id: &str) -> bool;
 }
@@ -246,6 +258,11 @@ impl ServiceHttp {
         self.0.session_allowed(url)
     }
 
+    /// Resolves the request's credential policy without sending or reading credentials.
+    pub fn credential_for(&self, request: &ServiceRequest) -> Result<RouteCredential> {
+        self.0.credential_for(request)
+    }
+
     /// Send one request without falling back to another route.
     pub async fn request(&self, request: ServiceRequest) -> Result<HttpResponseParts> {
         self.request_with(request, ServiceTransfer::default()).await
@@ -257,7 +274,20 @@ impl ServiceHttp {
         request: ServiceRequest,
         transfer: ServiceTransfer,
     ) -> Result<HttpResponseParts> {
-        self.0.request_with(request, transfer).await
+        self.0.request_with(request, transfer, None).await
+    }
+
+    /// Sends a request using the owner captured by the host. The lease must remain current.
+    /// Session routes receive its bearer after routing and interceptors. Other policies
+    /// use their own credentials while still checking the captured owner.
+    /// A retry supplies the same lease so a later login cannot adopt the original request.
+    pub async fn request_with_lease(
+        &self,
+        request: ServiceRequest,
+        transfer: ServiceTransfer,
+        lease: &ServiceCredentialLease,
+    ) -> Result<HttpResponseParts> {
+        self.0.request_with(request, transfer, Some(lease)).await
     }
 
     /// Cancel a running transfer on this handle.

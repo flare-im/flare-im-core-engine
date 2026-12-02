@@ -3,7 +3,7 @@ mod native_requests;
 #[cfg(target_arch = "wasm32")]
 mod wasm_requests;
 
-use super::credential_scope::HttpCredentialLease;
+use crate::domain::config::port::ServiceCredentialLease;
 use std::collections::HashMap;
 use std::sync::Arc;
 #[cfg(not(target_arch = "wasm32"))]
@@ -108,7 +108,7 @@ pub struct HttpClient {
     local_tasks: crate::domain::session::port::LocalTaskSpawner,
     base_url: String,
     context: Option<Arc<HttpRequestContext>>,
-    credential_lease: Option<HttpCredentialLease>,
+    credential_lease: Option<ServiceCredentialLease>,
     /// 按服务路由：每次请求向选路器取接入点（REST 跟随 IM 当前接入点）并按 §3.9 重试。
     /// 没有时 `base_url` 是固定入口（显式端点：令牌签发、测试替身）。
     router: Option<super::router::HttpRouter>,
@@ -386,7 +386,7 @@ impl HttpClient {
     }
 
     /// Bind an explicitly owned credential session to this request client.
-    pub fn with_credential_lease(mut self, lease: HttpCredentialLease) -> Self {
+    pub fn with_credential_lease(mut self, lease: ServiceCredentialLease) -> Self {
         self.credential_lease = Some(lease);
         self.core_bearer = false;
         self

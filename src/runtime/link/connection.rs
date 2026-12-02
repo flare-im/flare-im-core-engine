@@ -37,6 +37,7 @@ pub(crate) struct ConnectionRuntime {
     pub service_routes: Arc<ServiceRoutes>,
     network: Mutex<Network>,
     protocol_mode: Mutex<ProtocolMode>,
+    allow_cleartext: bool,
 }
 
 impl LinkEndpoints for ConnectionRuntime {
@@ -64,14 +65,18 @@ impl ConnectionRuntime {
         HttpRouter::new(self.clone(), self.service_routes.clone(), service)
     }
 
-    pub(crate) fn service_http(self: &Arc<Self>, transport: &HttpClient) -> Result<ServiceHttp> {
-        ServiceHttpAdapter::new(self.clone(), self.service_routes.clone(), transport)
-            .map(ServiceHttp::new)
+    pub(crate) fn service_http(self: &Arc<Self>, transport: &HttpClient) -> ServiceHttp {
+        ServiceHttp::new(ServiceHttpAdapter::new(
+            self.clone(),
+            self.service_routes.clone(),
+            transport,
+        ))
     }
 
     pub fn new(endpoints: Option<CoreEndpoints>, allow_cleartext: bool) -> Self {
         Self {
             endpoints: endpoints.map(|endpoints| EndpointStore::new(endpoints, allow_cleartext)),
+            allow_cleartext,
             ..Self::default()
         }
     }
@@ -83,9 +88,7 @@ impl ConnectionRuntime {
     }
 
     pub fn development_mode(&self) -> bool {
-        self.endpoints
-            .as_ref()
-            .is_some_and(|store| store.allow_cleartext)
+        self.allow_cleartext
     }
 
     pub fn endpoint_store(&self) -> Result<&EndpointStore> {
