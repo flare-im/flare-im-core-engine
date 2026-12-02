@@ -418,7 +418,7 @@ fn verify_rust_owned_wire_codecs(root: &Path, errors: &mut Vec<String>) -> Resul
 
 fn scan_forbidden_typescript_compat(root: &Path, errors: &mut Vec<String>) -> Result<()> {
     let re = Regex::new(
-        r#"websocket_with_http_fallback|offline_only|ttlSeconds|ttl_secs|value\.user_id|value\.tenant_id|value\.device_id|req\.user_id|cdn_url|local_path|expires_in|'content_type'|"content_type"|'message_type'|"message_type"|sticker_id|package_id"#,
+        r#"websocket_with_http_fallback|offline_only|ttlSeconds|ttl_secs|value\.user_id|value\.app_id|value\.device_id|req\.user_id|cdn_url|local_path|expires_in|'content_type'|"content_type"|'message_type'|"message_type"|sticker_id|package_id"#,
     )?;
     let root_path = root.join("packages/flare-core-typescript-sdk/src");
     for path in files_under(&root_path)? {

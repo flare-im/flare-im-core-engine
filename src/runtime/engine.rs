@@ -25,8 +25,8 @@ use crate::infrastructure::transport::SocketHandler;
 use crate::infrastructure::transport::socket::PacketSender;
 use crate::infrastructure::transport::socket::SyncSocket;
 use crate::infrastructure::transport::socket::socket_client::connect_device_platform;
+use crate::runtime::AppNoticePort;
 use crate::runtime::LinkInbound;
-use crate::runtime::TenantNoticePort;
 use crate::runtime::assembler::device_config::SocketTransport;
 use crate::runtime::executor::BackgroundTask;
 use crate::runtime::executor::delay;
@@ -75,8 +75,8 @@ pub struct SdkEngine {
     conversation_summary_sync: Option<Arc<dyn ConversationSummarySync>>,
     chain: Arc<MiddlewareChain>,
     reliable_queue: Option<Arc<ReliableSendQueue>>,
-    /// Receives the tenant's config notices of every connection.
-    tenant_notices: Arc<OnceLock<Arc<dyn TenantNoticePort>>>,
+    /// Receives the app's config notices of every connection.
+    app_notices: Arc<OnceLock<Arc<dyn AppNoticePort>>>,
     /// The server clock estimate, fed by the downlink frames of every connection.
     server_clock: ServerClock,
     /// 设备可达状态：前后台、后台展示方、托管进度，决定到达的消息由不由本进程确认。
@@ -173,7 +173,7 @@ impl SdkEngine {
         let _ = message_deduper;
         let sender = transport.sender().clone();
         let sync_manager = Arc::new(SyncManager::new());
-        let tenant_notices = Arc::new(OnceLock::new());
+        let app_notices = Arc::new(OnceLock::new());
         let server_clock = ServerClock::new();
         // 进后台后链路怎么办、后台能不能自己提示，都按 CONNECT 里报的那个平台定。
         let profile = ReachProfile::for_platform(connect_device_platform().as_str());
@@ -219,7 +219,7 @@ impl SdkEngine {
             event_deduper,
             notification_pipeline,
             metrics,
-            tenant_notices: tenant_notices.clone(),
+            app_notices: app_notices.clone(),
             realtime_handlers,
             server_clock: server_clock.clone(),
             reach: reach.clone(),
@@ -251,7 +251,7 @@ impl SdkEngine {
             conversation_summary_sync,
             chain,
             reliable_queue,
-            tenant_notices,
+            app_notices,
             server_clock,
             reach,
             alerts,
@@ -298,11 +298,11 @@ impl SdkEngine {
         &self.server_clock
     }
 
-    /// Hands the tenant config notices of every later connection to
+    /// Hands the app config notices of every later connection to
     /// `notices`; set once while the client is built.
-    pub(crate) fn set_tenant_notices(&self, notices: Arc<dyn TenantNoticePort>) {
-        if self.tenant_notices.set(notices).is_err() {
-            tracing::warn!("tenant notices already set; keeping the first");
+    pub(crate) fn set_app_notices(&self, notices: Arc<dyn AppNoticePort>) {
+        if self.app_notices.set(notices).is_err() {
+            tracing::warn!("app notices already set; keeping the first");
         }
     }
 
@@ -457,7 +457,7 @@ pub(crate) struct EngineLinkDriver {
     event_deduper: EventDeduper,
     notification_pipeline: NotificationInboundPipeline,
     metrics: MetricsRecorder,
-    tenant_notices: Arc<OnceLock<Arc<dyn TenantNoticePort>>>,
+    app_notices: Arc<OnceLock<Arc<dyn AppNoticePort>>>,
     realtime_handlers: Option<Arc<crate::extension::realtime::RealtimeHandlers>>,
     server_clock: ServerClock,
     /// 设备可达状态：每条连接的监听器与分发器各带一份，托管交接的进度也记在这里。
@@ -681,7 +681,7 @@ impl LinkDriver for EngineLinkDriver {
                 self.notification_pipeline.clone(),
                 self.metrics.clone(),
             )
-            .with_tenant_notices(self.tenant_notices.get().cloned())
+            .with_app_notices(self.app_notices.get().cloned())
             .with_realtime_handlers(self.realtime_handlers.clone())
             .with_server_clock(self.server_clock.clone())
             .with_delivery_confirmation(self.reach.clone(), self.delivery_acks.clone())

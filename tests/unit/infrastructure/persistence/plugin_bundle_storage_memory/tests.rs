@@ -4,7 +4,7 @@ use serde_json::json;
 
 fn scope(plugin: &str) -> PluginBundleStorageScope {
     PluginBundleStorageScope {
-        tenant_id: "t1".into(),
+        app_id: "t1".into(),
         user_id: "u1".into(),
         plugin_id: plugin.into(),
     }

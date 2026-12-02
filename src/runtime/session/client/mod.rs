@@ -229,18 +229,18 @@ impl ClientRuntime {
         CoreSdkError::localized(ErrorCode::InternalError, "ClientRuntime lock busy")
     }
 
-    fn resolve_tenant_id(g: &IMClientInner) -> String {
+    fn resolve_app_id(g: &IMClientInner) -> String {
         g.sdk_config
             .as_ref()
-            .and_then(|c| c.tenant_id.clone())
+            .and_then(|c| c.app_id.clone())
             .filter(|t| !t.is_empty())
             .or_else(|| {
                 g.configured_config
                     .as_ref()
-                    .and_then(|config| config.tenant_id.clone())
-                    .filter(|tenant| !tenant.is_empty())
+                    .and_then(|config| config.app_id.clone())
+                    .filter(|app| !app.is_empty())
             })
-            .map(crate::domain::config::model::defaults::normalize_tenant_id)
+            .map(crate::domain::config::model::defaults::normalize_app_id)
             .unwrap_or_else(|| "0".to_string())
     }
 

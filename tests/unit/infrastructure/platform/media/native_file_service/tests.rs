@@ -7,7 +7,7 @@ fn build_upload_parts_respects_part_boundaries() {
         remote_upload_id: None,
         file_id: None,
         storage_upload_id: None,
-        tenant_id: String::new(),
+        app_id: String::new(),
         user_id: "u1".to_string(),
         source_kind: UploadSourceKind::StableFile,
         source_locator: "/tmp/demo.bin".to_string(),

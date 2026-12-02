@@ -264,19 +264,19 @@ async fn composer_actions_list_authorized_entries_for_the_platform_in_order() {
     for bad in [
         json!({}),
         json!({"platform": "desktop"}),
-        json!({"platform": "ios", "tenantId": "202"}),
+        json!({"platform": "ios", "appId": "202"}),
         json!({"platform": "ios", "locale": "x".repeat(33)}),
     ] {
         assert!(f.api.plugin_composer_actions(bad).await.is_err());
     }
-    f.catalog.lock().unwrap().tenant_id = "202".into();
+    f.catalog.lock().unwrap().app_id = "202".into();
     assert!(
         f.api
             .composer_actions(ClientPlatform::Ios, "")
             .await
             .unwrap()
             .is_empty(),
-        "another tenant's catalog lists nothing"
+        "another app's catalog lists nothing"
     );
     let calls = f.calls.lock().unwrap();
     assert!(
@@ -564,7 +564,7 @@ async fn a_catalog_from_a_newer_server_costs_only_what_this_client_cannot_read()
     }
 
     // Only an unreadable envelope refuses the request.
-    let unreadable = json!({"tenantId": "201", "plugins": []});
+    let unreadable = json!({"appId": "201", "plugins": []});
     for refused in [
         f.api
             .resolve_plugin_message(resolve_request(
@@ -611,7 +611,7 @@ fn native_reauth_request(fixture: &Fixture) -> Value {
     action.target = UiActionTarget::native(NativeCapability::Reauthenticate);
     action.command = None;
     action.continuation = None;
-    json!({"pluginId":plugin.plugin_id,"contributionId":contribution.id,"actionId":action.id,"platform":"web","expectedUserId":"u1","conversationId":"conversation-1","_session":{"tenantId":"201","userId":"u1"},"operation":"example.poll.vote","payload":{"pollId":"poll-1"}})
+    json!({"pluginId":plugin.plugin_id,"contributionId":contribution.id,"actionId":action.id,"platform":"web","expectedUserId":"u1","conversationId":"conversation-1","_session":{"appId":"201","userId":"u1"},"operation":"example.poll.vote","payload":{"pollId":"poll-1"}})
 }
 
 #[tokio::test]
@@ -654,7 +654,7 @@ async fn native_reauth_refuses_cross_identity_command_ids_and_late_logout() {
         assert!(f.api.plugin_native_invoke(invalid).await.is_err());
     }
     let mut bad = request.clone();
-    bad["_session"]["tenantId"] = json!("other");
+    bad["_session"]["appId"] = json!("other");
     assert!(f.api.plugin_native_invoke(bad).await.is_err());
     let mut bad = request.clone();
     bad["payload"]["nested"] = json!({"commandId":"must-not-journal"});
@@ -773,7 +773,7 @@ fn hot_delivery_catalog() -> Value {
     let mut required_chart = chart.clone();
     required_chart["required"] = json!(true);
     json!({
-        "tenantId": "201", "version": 1, "validUntilMs": 4_102_444_800_000_i64,
+        "appId": "201", "version": 1, "validUntilMs": 4_102_444_800_000_i64,
         "plugins": [{
             "pluginId": "example.poll", "version": "1.0.0",
             "manifestDigest": format!("sha256:{}", "a".repeat(64)),

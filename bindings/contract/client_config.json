@@ -91,8 +91,8 @@
     "urls": [
       "dataUrl"
     ],
-    "tenant": [
-      "tenantId"
+    "appId": [
+      "appId"
     ],
     "device": [
       "deviceId"

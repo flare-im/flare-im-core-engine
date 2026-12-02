@@ -48,7 +48,7 @@ pub const LOCAL_DATABASE_KEY_BYTES: usize = 32;
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct SecureKeyDescriptor {
     namespace: String,
-    tenant_id: String,
+    app_id: String,
     user_id: String,
     purpose: String,
 }
@@ -57,7 +57,7 @@ impl fmt::Debug for SecureKeyDescriptor {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SecureKeyDescriptor")
             .field("namespace", &self.namespace)
-            .field("tenant_id", &self.tenant_id)
+            .field("app_id", &self.app_id)
             .field("user_id", &self.user_id)
             .field("purpose", &self.purpose)
             .finish()
@@ -67,13 +67,13 @@ impl fmt::Debug for SecureKeyDescriptor {
 impl SecureKeyDescriptor {
     pub fn new(
         namespace: impl Into<String>,
-        tenant_id: impl Into<String>,
+        app_id: impl Into<String>,
         user_id: impl Into<String>,
         purpose: impl Into<String>,
     ) -> Self {
         Self {
             namespace: normalized_segment(namespace.into(), "flare-im-core-sdk"),
-            tenant_id: normalized_segment(tenant_id.into(), "0"),
+            app_id: normalized_segment(app_id.into(), "0"),
             user_id: normalized_segment(user_id.into(), "unknown"),
             purpose: normalized_segment(purpose.into(), "local_database.v1"),
         }
@@ -81,18 +81,18 @@ impl SecureKeyDescriptor {
 
     pub fn local_database(
         namespace: impl Into<String>,
-        tenant_id: impl Into<String>,
+        app_id: impl Into<String>,
         user_id: impl Into<String>,
     ) -> Self {
-        Self::new(namespace, tenant_id, user_id, "local_database.v1")
+        Self::new(namespace, app_id, user_id, "local_database.v1")
     }
 
     pub fn namespace(&self) -> &str {
         &self.namespace
     }
 
-    pub fn tenant_id(&self) -> &str {
-        &self.tenant_id
+    pub fn app_id(&self) -> &str {
+        &self.app_id
     }
 
     pub fn user_id(&self) -> &str {
@@ -109,7 +109,7 @@ impl SecureKeyDescriptor {
         format!(
             "{}:{}:{}:{}",
             sanitize_key_segment(&self.namespace),
-            sanitize_key_segment(&self.tenant_id),
+            sanitize_key_segment(&self.app_id),
             sanitize_key_segment(&self.user_id),
             sanitize_key_segment(&self.purpose)
         )

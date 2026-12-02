@@ -15,7 +15,7 @@ impl CapabilityApi {
             .run(async {
                 let (_, catalog) = self.fetch_plugin_ui_catalog().await?;
                 let actions = crate::extension::capability::ui::composer_actions(
-                    &self.default_tenant_id,
+                    &self.default_app_id,
                     &catalog,
                     platform,
                     locale,
@@ -58,7 +58,7 @@ impl CapabilityApi {
             .run(async {
                 let (_, catalog) = self.fetch_plugin_ui_catalog().await?;
                 Ok(crate::extension::capability::ui::account_entries(
-                    &self.default_tenant_id,
+                    &self.default_app_id,
                     &catalog,
                     platform,
                     locale,
@@ -93,7 +93,7 @@ impl CapabilityApi {
             .run(async {
                 let (_, catalog) = self.fetch_plugin_ui_catalog().await?;
                 Ok(crate::extension::capability::ui::scan_handlers(
-                    &self.default_tenant_id,
+                    &self.default_app_id,
                     &catalog,
                     platform,
                     locale,
@@ -110,10 +110,10 @@ impl CapabilityApi {
             .await?;
         Ok(serde_json::json!({ "handlers": handlers }))
     }
-    /// Refresh on login, tenant change and plugin state change. The returned
+    /// Refresh on login, app change and plugin state change. The returned
     /// catalog expires; callers must drop it on logout and never persist secrets.
     /// Each plugin carries `configuration`: the client-visible subset of its
-    /// tenant configuration (keys marked `x-flare-client-visible`), absent when
+    /// app configuration (keys marked `x-flare-client-visible`), absent when
     /// empty.
     // Boxed so that its future is compiled once, here, and not again in
     // each crate that awaits it.
@@ -185,7 +185,7 @@ impl CapabilityApi {
     pub async fn list_capabilities(&self) -> Result<Vec<CapabilityDescriptorDto>> {
         let epoch = self.grpc.epoch().await;
         self.session_guard
-            .run_with_user(|user| self.grpc.list(epoch, user, &self.default_tenant_id))
+            .run_with_user(|user| self.grpc.list(epoch, user, &self.default_app_id))
             .await
     }
 

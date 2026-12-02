@@ -46,7 +46,7 @@ pub(super) struct SnapshotSlot {
 
 #[derive(Default)]
 struct SnapshotState {
-    /// 这一个登录会话的用户与租户；还没报过时不写。
+    /// 这一个登录会话的用户与应用；还没报过时不写。
     identity: Option<(String, String)>,
     /// 已经登记了一次写入，还没开始。
     scheduled: bool,
@@ -129,7 +129,7 @@ impl SnapshotStrings {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct SnapshotContent {
     uid: String,
-    tenant: String,
+    app: String,
     locale: String,
     preview: &'static str,
     strings: SnapshotStrings,
@@ -165,7 +165,7 @@ impl SnapshotContent {
         let value = serde_json::json!({
             "v": SNAPSHOT_VERSION,
             "uid": self.uid,
-            "tenant": self.tenant,
+            "app": self.app,
             "locale": self.locale,
             "preview": self.preview,
             "strings": self.strings,
@@ -293,11 +293,11 @@ impl NotifyCenter {
     }
 
     /// 这一个登录会话属于谁（准备好、建连开始时各报一次）：随即写一份快照。
-    pub(crate) fn attach_session(&self, user_id: &str, tenant_id: &str) {
+    pub(crate) fn attach_session(&self, user_id: &str, app_id: &str) {
         if user_id.trim().is_empty() {
             return;
         }
-        self.snapshot.lock_state().identity = Some((user_id.to_owned(), tenant_id.to_owned()));
+        self.snapshot.lock_state().identity = Some((user_id.to_owned(), app_id.to_owned()));
         self.write_snapshot_after(Duration::ZERO);
     }
 
@@ -351,7 +351,7 @@ impl NotifyCenter {
             state.scheduled = false;
             state.identity.clone()
         };
-        let Some((user_id, tenant_id)) = identity else {
+        let Some((user_id, app_id)) = identity else {
             return;
         };
         let Some(directory) = self.host.load().snapshot_directory() else {
@@ -384,7 +384,7 @@ impl NotifyCenter {
             }
         };
         let content = self
-            .snapshot_content(&user_id, &tenant_id, conversations)
+            .snapshot_content(&user_id, &app_id, conversations)
             .await;
         let digest = content.digest();
         if self.snapshot.lock_state().written == Some(digest) {
@@ -410,7 +410,7 @@ impl NotifyCenter {
     async fn snapshot_content(
         &self,
         user_id: &str,
-        tenant_id: &str,
+        app_id: &str,
         mut conversations: Vec<Conversation>,
     ) -> SnapshotContent {
         conversations.sort_by_key(|conversation| Reverse(recency(conversation)));
@@ -475,7 +475,7 @@ impl NotifyCenter {
             .unwrap_or_default();
         SnapshotContent {
             uid: user_id.to_owned(),
-            tenant: tenant_id.to_owned(),
+            app: app_id.to_owned(),
             locale: self.snapshot.locale.clone(),
             preview: preview_name(preview),
             strings: SnapshotStrings::of(self.lang),

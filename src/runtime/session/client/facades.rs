@@ -37,16 +37,16 @@ impl ClientRuntime {
 
     /// Refresh Core HTTP (media/presence/capabilities) with the IM bearer.
     /// A host-owned BFF bearer has a separate purpose and must remain untouched.
-    pub async fn sync_core_http_context(&self, tenant_id: Option<&str>) -> Result<()> {
+    pub async fn sync_core_http_context(&self, app_id: Option<&str>) -> Result<()> {
         let g = self.device.inner.read().await;
-        self.install_http_token(&g, tenant_id, g.connect_token.as_deref())
+        self.install_http_token(&g, app_id, g.connect_token.as_deref())
             .await
     }
 
     async fn install_http_token(
         &self,
         g: &super::IMClientInner,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
         token: Option<&str>,
     ) -> Result<()> {
         if !self.inner_session_active(g)
@@ -65,10 +65,10 @@ impl ClientRuntime {
         let token = token
             .filter(|t| !t.trim().is_empty())
             .ok_or_else(Self::not_connected)?;
-        let tenant = tenant_id
+        let app = app_id
             .map(str::to_string)
-            .unwrap_or_else(|| Self::resolve_tenant_id(g));
-        let tenant = crate::domain::config::model::defaults::normalize_tenant_id(tenant);
+            .unwrap_or_else(|| Self::resolve_app_id(g));
+        let app = crate::domain::config::model::defaults::normalize_app_id(app);
         let http = g.http_request_context.clone().ok_or_else(|| {
             CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
@@ -76,7 +76,7 @@ impl ClientRuntime {
             )
         })?;
         http.set_auth_context(token.to_owned(), None).await;
-        http.ensure_identity(&user_id, &tenant).await;
+        http.ensure_identity(&user_id, &app).await;
         Ok(())
     }
 
@@ -106,7 +106,7 @@ impl ClientRuntime {
     pub async fn update_access_token(
         &self,
         access_token: impl Into<String>,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
     ) -> Result<()> {
         let token = access_token.into();
         if token.trim().is_empty() {
@@ -117,7 +117,7 @@ impl ClientRuntime {
         }
         let generation = {
             let mut g = self.device.inner.write().await;
-            self.install_http_token(&g, tenant_id, Some(&token)).await?;
+            self.install_http_token(&g, app_id, Some(&token)).await?;
             g.connect_token = Some(token);
             g.session_generation
         };
@@ -131,7 +131,7 @@ impl ClientRuntime {
         &self,
         token: String,
         expected_user: &str,
-        expected_tenant: &str,
+        expected_app: &str,
         expected_generation: u64,
         expected_token_fingerprint: [u8; 32],
     ) -> Result<()> {
@@ -148,8 +148,8 @@ impl ClientRuntime {
             let fingerprint: [u8; 32] = sha2::Sha256::digest(current.as_bytes()).into();
             if inner.session_generation != expected_generation
                 || inner.current_user_id.as_deref() != Some(expected_user)
-                || Self::resolve_tenant_id(&inner)
-                    != crate::domain::config::model::defaults::normalize_tenant_id(expected_tenant)
+                || Self::resolve_app_id(&inner)
+                    != crate::domain::config::model::defaults::normalize_app_id(expected_app)
                 || fingerprint != expected_token_fingerprint
             {
                 return Err(Self::not_connected());
@@ -162,9 +162,7 @@ impl ClientRuntime {
             // Keep the generation lock through the local context writes. A late
             // refresh cannot write behind the next session's clear/install.
             context.set_auth_context(token, None).await;
-            context
-                .ensure_identity(expected_user, expected_tenant)
-                .await;
+            context.ensure_identity(expected_user, expected_app).await;
         }
         self.attach_push_session(expected_generation).await;
         Ok(())
@@ -176,11 +174,11 @@ impl ClientRuntime {
         capability_id: &str,
         payload: Value,
         conversation_id: Option<&str>,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
     ) -> Result<CapabilityDispatchResult> {
         self.connected_apis_sync()?
             .capability_registry
-            .invoke(capability_id, payload, conversation_id, tenant_id)
+            .invoke(capability_id, payload, conversation_id, app_id)
             .await
     }
 

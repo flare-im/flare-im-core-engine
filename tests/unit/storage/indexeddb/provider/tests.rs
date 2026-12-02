@@ -653,7 +653,7 @@ async fn scoped_message_partitions_keep_real_plugin_account_identity() {
                 .as_ref()
                 .unwrap()
                 .pending(&PluginCommandScope {
-                    tenant_id: "a".into(),
+                    app_id: "a".into(),
                     user_id: "u".into(),
                     slot: "test".into(),
                 })
@@ -667,7 +667,7 @@ async fn scoped_message_partitions_keep_real_plugin_account_identity() {
                 .unwrap()
                 .get(
                     &PluginConsentScope {
-                        tenant_id: "a".into(),
+                        app_id: "a".into(),
                         user_id: "u".into(),
                     },
                     "test.plugin",
@@ -678,12 +678,12 @@ async fn scoped_message_partitions_keep_real_plugin_account_identity() {
                 .is_none()
         );
         let scope_a = PluginBundleStorageScope {
-            tenant_id: "a".into(),
+            app_id: "a".into(),
             user_id: "u".into(),
             plugin_id: "test.plugin".into(),
         };
         let scope_b = PluginBundleStorageScope {
-            tenant_id: "b".into(),
+            app_id: "b".into(),
             user_id: "u".into(),
             plugin_id: "test.plugin".into(),
         };

@@ -25,7 +25,7 @@ pub struct SqliteAccountStore {
 #[derive(Default)]
 pub struct SecureDatabaseScope {
     pub namespace: Option<String>,
-    pub tenant: Option<String>,
+    pub app: Option<String>,
     pub key_name: Option<String>,
 }
 
@@ -65,17 +65,17 @@ impl SqliteAccountStore {
 
 #[async_trait::async_trait]
 impl AccountStoreOpener for SqliteAccountStore {
-    async fn open(&self, root: &Path, tenant: &str, user: &str) -> Result<StoreProvider> {
+    async fn open(&self, root: &Path, app: &str, user: &str) -> Result<StoreProvider> {
         match &self.encryption {
             None => {
-                provider::open_sqlite_store_for_user(root, "flare-im-core-sdk", tenant, user).await
+                provider::open_sqlite_store_for_user(root, "flare-im-core-sdk", app, user).await
             }
             Some((keys, scope)) => {
                 provider::open_sqlite_store_for_user_with_secure_key_store(
                     root,
                     user,
                     scope.namespace.as_deref().unwrap_or("flare-im-core-sdk"),
-                    scope.tenant.as_deref().unwrap_or(tenant),
+                    scope.app.as_deref().unwrap_or(app),
                     scope.key_name.as_deref(),
                     keys.as_ref(),
                 )
@@ -84,15 +84,10 @@ impl AccountStoreOpener for SqliteAccountStore {
         }
     }
 
-    async fn open_managed(
-        &self,
-        root: &Path,
-        tenant: &str,
-        user: &str,
-    ) -> Result<OpenedAccountStore> {
+    async fn open_managed(&self, root: &Path, app: &str, user: &str) -> Result<OpenedAccountStore> {
         match &self.encryption {
             None => {
-                provider::open_account_store(root, "flare-im-core-sdk", tenant, user, async {
+                provider::open_account_store(root, "flare-im-core-sdk", app, user, async {
                     Ok(Default::default())
                 })
                 .await
@@ -102,7 +97,7 @@ impl AccountStoreOpener for SqliteAccountStore {
                     root,
                     user,
                     scope.namespace.as_deref().unwrap_or("flare-im-core-sdk"),
-                    scope.tenant.as_deref().unwrap_or(tenant),
+                    scope.app.as_deref().unwrap_or(app),
                     scope.key_name.as_deref(),
                     keys.as_ref(),
                 )
@@ -111,7 +106,7 @@ impl AccountStoreOpener for SqliteAccountStore {
         }
     }
 
-    fn credential_store(&self, tenant: &str) -> Option<(Arc<dyn SecureKeyStore>, String, String)> {
+    fn credential_store(&self, app: &str) -> Option<(Arc<dyn SecureKeyStore>, String, String)> {
         self.encryption.as_ref().map(|(keys, scope)| {
             (
                 keys.clone(),
@@ -120,7 +115,7 @@ impl AccountStoreOpener for SqliteAccountStore {
                     .as_deref()
                     .unwrap_or("flare-im-core-sdk")
                     .into(),
-                scope.tenant.as_deref().unwrap_or(tenant).into(),
+                scope.app.as_deref().unwrap_or(app).into(),
             )
         })
     }

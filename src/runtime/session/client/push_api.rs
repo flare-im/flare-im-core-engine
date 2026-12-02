@@ -27,8 +27,8 @@ impl ClientRuntime {
         self.device.push_inbox.resolve_tap(&request)
     }
 
-    /// 把这一代会话的事实交给推送入口：用户、租户、本地会话库、提示台账与链路。登录准备好、建连
-    /// 开始时各调一次（用户、租户、引擎都可能刚换）；登出、断开时由 `clear_session_snapshot` 卸下。
+    /// 把这一代会话的事实交给推送入口：用户、应用、本地会话库、提示台账与链路。登录准备好、建连
+    /// 开始时各调一次（用户、应用、引擎都可能刚换）；登出、断开时由 `clear_session_snapshot` 卸下。
     pub(super) fn attach_push_inbox(&self, g: &IMClientInner) {
         let (Some(user_id), Some(engine)) = (
             g.current_user_id
@@ -39,22 +39,22 @@ impl ClientRuntime {
             self.device.push_inbox.detach();
             return;
         };
-        let tenant_id = Self::resolve_tenant_id(g);
-        // 链路确认的消息要按租户算合并键，才能和推送落在同一处。
-        engine.alert_ledger().scope(&tenant_id);
+        let app_id = Self::resolve_app_id(g);
+        // 链路确认的消息要按应用算合并键，才能和推送落在同一处。
+        engine.alert_ledger().scope(&app_id);
         // 通知快照按这个账号写到宿主给的目录（目录跨登录保留，在客户端那份宿主事实里）。
         let notify = engine.notify_center();
         notify.adopt_host(self.device.notification_host.clone());
-        notify.bind_settings_scope(&tenant_id, user_id);
-        notify.attach_session(user_id, &tenant_id);
+        notify.bind_settings_scope(&app_id, user_id);
+        notify.attach_session(user_id, &app_id);
         // 到达回执的队列在数据根下，只记、只报这个账号的。
         self.device
             .push_inbox
             .receipts()
-            .set_owner(user_id, &tenant_id);
+            .set_owner(user_id, &app_id);
         self.device.push_inbox.attach(InboxSession {
             user_id: user_id.clone(),
-            tenant_id,
+            app_id,
             conversations: engine.stores().conversations.clone(),
             alerts: engine.alert_ledger().clone(),
             link: engine.link().clone(),
@@ -173,14 +173,14 @@ impl ClientRuntime {
                             device_id: api.push_device_id(),
                             http: api.push_http(),
                             user_id: user.clone(),
-                            tenant_id: Self::resolve_tenant_id(&g),
+                            app_id: Self::resolve_app_id(&g),
                             epoch: generation,
                             generation: self.device.session_generation_snapshot.clone(),
                         },
                     );
                     Some((
                         user.clone(),
-                        Self::resolve_tenant_id(&g),
+                        Self::resolve_app_id(&g),
                         api.push_device_id(),
                         api.push_http(),
                         token.clone(),

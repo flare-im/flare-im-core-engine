@@ -185,7 +185,7 @@ public func dataRootResponseFromJson(raw: String): DataRootResponse {
             case Some(value) => Some(value.asBool().getValue())
             case None => None
         },
-        tenantId: match (optionalCoreValue(json, "tenantId")) {
+        appId: match (optionalCoreValue(json, "appId")) {
             case Some(value) => Some(value.asString().getValue())
             case None => None
         }

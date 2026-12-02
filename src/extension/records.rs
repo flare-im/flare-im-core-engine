@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct RecordScope {
-    pub tenant: String,
+    pub app: String,
     pub user: String,
     pub namespace: String,
     pub partition: String,
@@ -474,7 +474,7 @@ impl PartitionBatch {
         };
         let same_namespace = |p: &ExtensionPartition| {
             Arc::ptr_eq(&p.backend, &first.backend)
-                && p.scope.tenant == first.scope.tenant
+                && p.scope.app == first.scope.app
                 && p.scope.user == first.scope.user
                 && p.scope.namespace == first.scope.namespace
         };

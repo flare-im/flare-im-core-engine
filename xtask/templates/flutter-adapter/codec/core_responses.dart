@@ -160,7 +160,7 @@ DataRootResponse dataRootResponseFromJson(Object? value) {
   return DataRootResponse(
     dataRoot: _coreField<String>(json, 'dataRoot', context),
     developmentMode: json['developmentMode'] == null ? null : _coreField<bool>(json, 'developmentMode', context),
-    tenantId: json['tenantId'] == null ? null : _coreField<String>(json, 'tenantId', context),
+    appId: json['appId'] == null ? null : _coreField<String>(json, 'appId', context),
   );
 }
 

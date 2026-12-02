@@ -2,7 +2,7 @@
 //! identity document, a location fix, a payment confirmation), kept on this
 //! device in the user's store.
 //!
-//! One record per `(tenant, user, plugin, capability)`. It counts only for
+//! One record per `(app, user, plugin, capability)`. It counts only for
 //! the plugin's manifest major it was given under and up to the sensitivity
 //! level it was given for; a newer major or a more sensitive request asks
 //! again. Only grants are kept: a refusal is asked again the next time.
@@ -11,16 +11,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::{CoreSdkError, ErrorCode, Result};
 
-/// Whose consents: the signed-in user of a tenant.
+/// Whose consents: the signed-in user of an app.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PluginConsentScope {
-    pub tenant_id: String,
+    pub app_id: String,
     pub user_id: String,
 }
 
 impl PluginConsentScope {
     pub fn validate(&self) -> Result<()> {
-        if !valid_consent_key(&self.tenant_id) || !valid_consent_key(&self.user_id) {
+        if !valid_consent_key(&self.app_id) || !valid_consent_key(&self.user_id) {
             return Err(consent_error("invalid_scope"));
         }
         Ok(())

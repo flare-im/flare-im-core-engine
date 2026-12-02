@@ -212,7 +212,7 @@ fn emit_typescript_api_types(spec: &Value) -> String {
         "  messageDedupeCapacity?: number;".to_string(),
         "  resourceProfile?: SdkResourceProfile;".to_string(),
         "  syncBatchSize?: number;".to_string(),
-        "  tenantId?: string;".to_string(),
+        "  appId?: string;".to_string(),
         "  tlsCaCert?: string;".to_string(),
         "  tlsCaCertPath?: string;".to_string(),
         "  /**".to_string(),

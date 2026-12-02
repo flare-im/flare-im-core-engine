@@ -29,7 +29,7 @@ pub struct IssuedAccessToken {
     pub expires_at: u64,
     pub user_id: String,
     #[serde(default)]
-    pub tenant_id: Option<String>,
+    pub app_id: Option<String>,
     #[serde(default)]
     pub device_id: Option<String>,
     /// 长效刷新令牌：接入令牌过期后凭它换新，无需重登（7x24）。旧网关不下发时为 `None`。
@@ -54,7 +54,7 @@ struct Envelope<T> {
 struct IssueBody<'a> {
     user_id: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    tenant_id: Option<&'a str>,
+    app_id: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     device_id: Option<&'a str>,
 }
@@ -66,7 +66,7 @@ struct IssueBody<'a> {
 #[derive(Clone)]
 pub struct AccessTokenIssuer {
     issue_path: String,
-    tenant_id: Option<String>,
+    app_id: Option<String>,
     device_id: Option<String>,
     http: HttpClient,
 }
@@ -84,12 +84,12 @@ impl AccessTokenIssuer {
     pub fn new(
         http: HttpClient,
         issue_path: impl Into<String>,
-        tenant_id: Option<String>,
+        app_id: Option<String>,
         device_id: Option<String>,
     ) -> Self {
         Self {
             issue_path: issue_path.into(),
-            tenant_id,
+            app_id,
             device_id,
             http,
         }
@@ -113,7 +113,7 @@ impl AccessTokenIssuer {
         }
         let body = IssueBody {
             user_id,
-            tenant_id: self.tenant_id.as_deref(),
+            app_id: self.app_id.as_deref(),
             device_id: self.device_id.as_deref(),
         };
         let envelope: Envelope<IssuedAccessToken> =

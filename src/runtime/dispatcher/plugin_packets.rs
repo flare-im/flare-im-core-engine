@@ -1,5 +1,5 @@
 //! Downlink `DataPacket.capability`: plugin realtime packets (the only
-//! capability packets Core sends; tenant notices have their own payload).
+//! capability packets Core sends; app notices have their own payload).
 
 use flare_proto::common::CapabilityPacket;
 use serde_json::Value;

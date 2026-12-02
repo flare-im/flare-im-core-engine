@@ -37,7 +37,7 @@ use crate::runtime::assembler::device_config::SdkConfig;
 use crate::runtime::assembler::device_config::SocketTransport;
 use crate::runtime::assembler::platform::{MediaAdapter, plugin_file_client};
 use crate::runtime::extension::host::AppIdentity;
-use crate::runtime::extension::host::capability::{CapabilityApi, TenantNotices};
+use crate::runtime::extension::host::capability::{AppNotices, CapabilityApi};
 use crate::runtime::presence::handle::PresenceApi;
 use crate::runtime::session::CurrentUserIdStore;
 use crate::runtime::session::{AccountSnapshot, IMClientInner, MessageDraft, account_operation};
@@ -131,11 +131,11 @@ pub(crate) fn assemble(mut options: AssemblyOptions) -> Result<IMClientInner> {
     if let Some(http) = plugin_file_http {
         plugin_host.set_file_http(Some(http));
     }
-    let tenant_id = options
+    let app_id = options
         .config
-        .tenant_id
+        .app_id
         .clone()
-        .map(crate::domain::config::model::defaults::normalize_tenant_id)
+        .map(crate::domain::config::model::defaults::normalize_app_id)
         .unwrap_or_else(|| "0".to_string());
     let http_request_context = options
         .http_request_context
@@ -146,7 +146,7 @@ pub(crate) fn assemble(mut options: AssemblyOptions) -> Result<IMClientInner> {
         &wired,
         &http_request_context,
         &plugin_host,
-        tenant_id,
+        app_id,
     )?;
     Ok(IMClientInner {
         environment: options.environment,
@@ -422,7 +422,7 @@ fn assemble_session_apis(
     wired: &EngineAssembly,
     http_request_context: &Arc<HttpRequestContext>,
     plugin_host: &Arc<crate::runtime::extension::host::PluginHostSlot>,
-    tenant_id: String,
+    app_id: String,
 ) -> Result<AccountSnapshot> {
     let engine = &wired.engine;
     let current_user_id = wired.current_user_id.clone();
@@ -478,16 +478,16 @@ fn assemble_session_apis(
         http_request_context,
         core_http.clone(),
         &media,
-        &tenant_id,
+        &app_id,
     );
     let presence_api = Arc::new(PresenceApi::new(
         core_http.clone(),
         current_user_id.clone(),
         options.config.effective_device_id(),
-        tenant_id,
+        app_id,
         bus.clone(),
     ));
-    engine.set_tenant_notices(Arc::new(TenantNotices::new(
+    engine.set_app_notices(Arc::new(AppNotices::new(
         capability_api.as_ref().clone(),
         bus.clone(),
     )));
@@ -691,7 +691,7 @@ fn assemble_capability_api(
     http_request_context: &Arc<HttpRequestContext>,
     core_http: HttpClient,
     media: &Arc<crate::application::commands::media::operations::MediaOperations>,
-    tenant_id: &str,
+    app_id: &str,
 ) -> Arc<CapabilityApi> {
     let current_user_id = &wired.current_user_id;
     let store_ref = wired.engine.stores();
@@ -704,7 +704,7 @@ fn assemble_capability_api(
         CapabilityApi::new(
             development_capability_grpc_url(config),
             Arc::clone(current_user_id),
-            tenant_id,
+            app_id,
             Arc::clone(http_request_context),
         )
         .with_http_transport(core_http)

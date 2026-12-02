@@ -38,7 +38,7 @@ fn generate_core_token_requires_explicit_signing_config() {
             user_id: "alice".to_string(),
             ttl_secs: 3600,
             device_id: None,
-            tenant_id: None,
+            app_id: None,
         })
         .expect_err("production build must not mint unsigned or default-signed tokens");
 
@@ -341,7 +341,7 @@ async fn update_access_token_refreshes_core_bearer_without_overwriting_scoped_be
         .set_scoped_context(
             "example",
             "old-scoped-token".to_string(),
-            "tenant-a".to_string(),
+            "app-a".to_string(),
             "alice".to_string(),
             None,
         )
@@ -359,7 +359,7 @@ async fn update_access_token_refreshes_core_bearer_without_overwriting_scoped_be
     client.runtime.store_state_snapshot(SdkState::Ready);
 
     client
-        .update_access_token("new-im-token", Some("tenant-a"))
+        .update_access_token("new-im-token", Some("app-a"))
         .await
         .expect("update token");
 
@@ -368,10 +368,7 @@ async fn update_access_token_refreshes_core_bearer_without_overwriting_scoped_be
         headers.get("Authorization").map(String::as_str),
         Some("Bearer old-scoped-token")
     );
-    assert_eq!(
-        headers.get("x-tenant-id").map(String::as_str),
-        Some("tenant-a")
-    );
+    assert_eq!(headers.get("x-app-id").map(String::as_str), Some("app-a"));
     assert_eq!(headers.get("x-user-id").map(String::as_str), Some("alice"));
     let core_headers = context.build_core_headers().await;
     assert_eq!(
@@ -388,7 +385,7 @@ async fn update_access_token_rejects_prepared_but_disconnected_session() {
         .set_scoped_context(
             "example",
             "old-scoped-token".to_string(),
-            "tenant-a".to_string(),
+            "app-a".to_string(),
             "alice".to_string(),
             None,
         )
@@ -405,7 +402,7 @@ async fn update_access_token_rejects_prepared_but_disconnected_session() {
     }
 
     let err = client
-        .update_access_token("new-im-token", Some("tenant-b"))
+        .update_access_token("new-im-token", Some("app-b"))
         .await
         .expect_err("prepared but disconnected session must not refresh HTTP auth");
     assert_eq!(err.code(), Some(ErrorCode::NotConnected));
@@ -415,10 +412,7 @@ async fn update_access_token_rejects_prepared_but_disconnected_session() {
         headers.get("Authorization").map(String::as_str),
         Some("Bearer old-scoped-token")
     );
-    assert_eq!(
-        headers.get("x-tenant-id").map(String::as_str),
-        Some("tenant-a")
-    );
+    assert_eq!(headers.get("x-app-id").map(String::as_str), Some("app-a"));
     assert_eq!(
         context
             .build_core_headers()
@@ -437,7 +431,7 @@ async fn disconnect_retains_http_auth_and_logout_clears_it() {
         .set_scoped_context(
             "example",
             "scoped-token".to_string(),
-            "tenant-a".to_string(),
+            "app-a".to_string(),
             "alice".to_string(),
             None,
         )
@@ -475,7 +469,7 @@ async fn disconnect_retains_http_auth_and_logout_clears_it() {
     let headers = context.build_scoped_headers(Some("example")).await;
     assert_eq!(headers.get("Authorization"), None);
     assert_eq!(headers.get("x-user-id"), None);
-    assert_eq!(headers.get("x-tenant-id").map(String::as_str), Some("0"));
+    assert_eq!(headers.get("x-app-id").map(String::as_str), Some("0"));
     assert!(client.access_token().await.is_none());
     assert!(
         client
@@ -858,7 +852,7 @@ async fn the_build_time_endpoints_and_runtime_survive_the_login_rebuild() {
 fn an_overlay_still_overrides_the_build_time_config() {
     use crate::runtime::assembler::device_config::SdkConfig;
     let mut base = SdkConfig::with_endpoints(fixture_endpoints());
-    base.tenant_id = Some("t-base".to_string());
+    base.app_id = Some("t-base".to_string());
     let other = crate::domain::config::CoreEndpoints {
         websocket_url: "wss://127.0.0.1:61051/ws".into(),
         ..fixture_endpoints()
@@ -871,7 +865,7 @@ fn an_overlay_still_overrides_the_build_time_config() {
         }),
     );
     assert_eq!(merged.endpoints, Some(other));
-    assert_eq!(merged.tenant_id.as_deref(), Some("t-base"));
+    assert_eq!(merged.app_id.as_deref(), Some("t-base"));
 }
 
 /// 同一用户重新 prepare（含冷启动）不清空发件箱；换了用户才清空。
@@ -1042,7 +1036,7 @@ async fn session_watchers_stop_when_the_session_ends(end: SessionEnd) {
         user_id: "alice".into(),
         ttl_secs: 3600,
         device_id: None,
-        tenant_id: None,
+        app_id: None,
     })
     .expect("token");
     let data_root = fresh_data_root("retire-watchers");
@@ -1126,7 +1120,7 @@ async fn session_watchers_stop_when_the_account_changes() {
     session_watchers_stop_when_the_session_ends(SessionEnd::SwitchAccount).await;
 }
 
-/// 推送入口跟着会话走：准备好的会话只认自己账号（用户与租户）的推送，同一条只响一次；登出之后
+/// 推送入口跟着会话走：准备好的会话只认自己账号（用户与应用）的推送，同一条只响一次；登出之后
 /// 一律按未登录忽略，点开的通知也不再指向任何会话。
 #[tokio::test]
 async fn a_prepared_session_handles_remote_messages_for_its_own_account() {
@@ -1143,7 +1137,7 @@ async fn a_prepared_session_handles_remote_messages_for_its_own_account() {
             None,
             Some(SdkConfigOverlay {
                 data_url: Some(format!("file://{}", root.display())),
-                tenant_id: Some("t1".into()),
+                app_id: Some("t1".into()),
                 ..Default::default()
             }),
         )
@@ -1159,7 +1153,7 @@ async fn a_prepared_session_handles_remote_messages_for_its_own_account() {
     let payload = |uid: &str| -> BTreeMap<String, String> {
         [
             ("uid", uid),
-            ("tenant_id", "t1"),
+            ("app_id", "t1"),
             ("conversation_id", "c1"),
             ("message_id", "m3"),
             ("seq", "3"),
@@ -1245,16 +1239,16 @@ async fn logout_deletes_the_stored_refresh_token() {
 
 #[cfg(all(feature = "lifecycle-sqlite", not(target_arch = "wasm32")))]
 #[tokio::test]
-async fn encrypted_prepare_uses_the_merged_tenant_for_keys_and_data() {
+async fn encrypted_prepare_uses_the_merged_app_for_keys_and_data() {
     use crate::secure_key_fixture::VolatileSecureKeyStore;
     use crate::storage::{SecureKeyDescriptor, SecureKeyStore};
-    let root = std::env::temp_dir().join(format!("flare-prepare-tenant-{}", uuid::Uuid::new_v4()));
+    let root = std::env::temp_dir().join(format!("flare-prepare-app-{}", uuid::Uuid::new_v4()));
     let keys = Arc::new(VolatileSecureKeyStore::new());
-    for tenant in ["tenant-a", "tenant-b"] {
+    for app in ["app-a", "app-b"] {
         let client = IMClient::builder()
             .stores(crate::storage::in_memory_im_provider())
             .config(crate::runtime::assembler::device_config::SdkConfig {
-                tenant_id: Some(tenant.into()),
+                app_id: Some(app.into()),
                 ..Default::default()
             })
             .build()
@@ -1281,7 +1275,7 @@ async fn encrypted_prepare_uses_the_merged_tenant_for_keys_and_data() {
         assert!(
             keys.get_secret(&SecureKeyDescriptor::local_database(
                 "flare-im-core-sdk",
-                tenant,
+                app,
                 "same-user"
             ))
             .await
@@ -1292,7 +1286,7 @@ async fn encrypted_prepare_uses_the_merged_tenant_for_keys_and_data() {
             crate::sqlite_test_adapter::provider::resolve_user_db_path(
                 &root,
                 "flare-im-core-sdk",
-                tenant,
+                app,
                 "same-user"
             )
             .parent()
@@ -1401,23 +1395,20 @@ async fn superseded_open_for_same_account_cannot_replace_the_current_store() {
 }
 
 #[tokio::test]
-async fn init_for_new_tenant_invalidates_pending_account_open() {
+async fn init_for_new_app_invalidates_pending_account_open() {
     use crate::extension::storage::LoginDbKind;
     use crate::runtime::assembler::account_config::SdkConfigOverlay;
     let client = IMClient::builder()
         .stores(in_memory_empty_im_provider())
         .build()
         .unwrap();
-    let root = std::env::temp_dir().join(format!("flare-tenant-open-{}", uuid::Uuid::new_v4()));
-    let overlay = |tenant: &str| SdkConfigOverlay {
-        tenant_id: Some(tenant.into()),
+    let root = std::env::temp_dir().join(format!("flare-app-open-{}", uuid::Uuid::new_v4()));
+    let overlay = |app: &str| SdkConfigOverlay {
+        app_id: Some(app.into()),
         data_url: Some(format!("file://{}", root.display())),
         ..Default::default()
     };
-    client
-        .init(None, Some(overlay("old-tenant")))
-        .await
-        .unwrap();
+    client.init(None, Some(overlay("old-app"))).await.unwrap();
     let gate = Arc::new(ControlledAccountOpen {
         started: Default::default(),
         release: Default::default(),
@@ -1426,7 +1417,7 @@ async fn init_for_new_tenant_invalidates_pending_account_open() {
     let reconfigure = async {
         gate.started.notified().await;
         client
-            .init(None, Some(overlay("current-tenant")))
+            .init(None, Some(overlay("current-app")))
             .await
             .unwrap();
         gate.release.notify_one();

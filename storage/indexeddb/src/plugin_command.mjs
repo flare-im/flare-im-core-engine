@@ -17,7 +17,7 @@ export async function pluginCommandJournal(encoded) {
     try { tx = db.transaction("commands", p.operation === "pending" ? "readonly" : "readwrite", {durability: "strict"}); }
     catch (e) { db.close(); reject(e); return; }
     const store = tx.objectStore("commands");
-    const key = [p.tenantId, p.userId, p.slot];
+    const key = [p.appId, p.userId, p.slot];
     let result = null;
     const failure = error => { result = {error}; };
     tx.oncomplete = () => { db.close(); resolve(JSON.stringify(result)); };
@@ -34,10 +34,10 @@ export async function pluginCommandJournal(encoded) {
             else result = record(old);
             return;
           }
-          const count = store.index("owner").count([p.tenantId, p.userId]);
+          const count = store.index("owner").count([p.appId, p.userId]);
           count.onsuccess = () => {
             if (count.result >= 32) { failure("slot_limit"); return; }
-            const row = {key, owner: [p.tenantId, p.userId], commandJson: p.commandJson, responseJson: null};
+            const row = {key, owner: [p.appId, p.userId], commandJson: p.commandJson, responseJson: null};
             store.add(row); result = record(row);
           };
           return;

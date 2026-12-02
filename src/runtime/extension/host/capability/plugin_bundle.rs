@@ -14,7 +14,7 @@
 //!   native interceptor may serve (`path`, `contentType`, `size`); anything
 //!   else is answered 403. `origin` is `https://{key}.plugin.flare.invalid`
 //!   (Android), `flare-plugin://{key}` (iOS, Tauri) or `null` (Web, opaque),
-//!   `key` being the tenant and plugin's origin key (D-03).
+//!   `key` being the app and plugin's origin key (D-03).
 //! - `plugin_bundle_bridge` `{sessionId, envelope, userGesture?}` →
 //!   `{envelope}` (post it back as it is) or `{host: {id, method, params}}`
 //!   (draw it: `ui.navigate`, `ui.close`, `ui.setTitle`, `ui.toast`,
@@ -77,7 +77,7 @@ impl CapabilityApi {
             messages: self.messages.clone(),
             bus: self.bus.clone(),
             session_guard: self.session_guard.clone(),
-            tenant_id: self.default_tenant_id.clone(),
+            app_id: self.default_app_id.clone(),
             http: self.http.clone(),
         }
     }
@@ -240,7 +240,7 @@ impl BundleHost for CapabilityApi {
                 operation,
                 input,
                 context.conversation_id.as_deref(),
-                Some(&context.tenant_id),
+                Some(&context.app_id),
                 Some(&context.viewer),
                 context.message_id.as_deref(),
             )

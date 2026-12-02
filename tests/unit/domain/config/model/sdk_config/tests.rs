@@ -173,7 +173,7 @@ fn a_default_config_names_no_device() {
             media_base_url: None,
             service_base_urls: Default::default(),
         }),
-        SdkConfig::builder().tenant_id("0").build(),
+        SdkConfig::builder().app_id("0").build(),
     ] {
         assert_eq!(config.device_id, None);
         assert_eq!(

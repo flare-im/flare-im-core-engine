@@ -1,5 +1,5 @@
 // What plugin web bundles keep through the bridge (`storage.*`), one row per
-// (tenant, user, plugin, key). Values arrive as JSON text with their cost (key
+// (app, user, plugin, key). Values arrive as JSON text with their cost (key
 // and encoded value bytes); the quota check and the write share one
 // readwrite transaction, so two writes never both slip under the quota.
 export async function pluginBundleStorage(encoded) {
@@ -21,7 +21,7 @@ export async function pluginBundleStorage(encoded) {
     try { tx = db.transaction("values", reads ? "readonly" : "readwrite"); }
     catch (e) { db.close(); reject(e); return; }
     const store = tx.objectStore("values");
-    const owner = [p.tenantId, p.userId, p.pluginId];
+    const owner = [p.appId, p.userId, p.pluginId];
     let result = {};
     tx.oncomplete = () => { db.close(); resolve(JSON.stringify(result)); };
     tx.onerror = tx.onabort = () => { db.close(); reject(new Error("bundle storage transaction failed")); };
@@ -40,7 +40,7 @@ export async function pluginBundleStorage(encoded) {
       return;
     }
     if (p.operation === "clear") {
-      const request = store.index("user").getAllKeys([p.tenantId, p.userId]);
+      const request = store.index("user").getAllKeys([p.appId, p.userId]);
       request.onsuccess = () => {
         for (const key of request.result) store.delete(key);
         result = {cleared: request.result.length};
@@ -63,7 +63,7 @@ export async function pluginBundleStorage(encoded) {
           if (row.name === p.key) replaced = row.cost;
         }
         if (used - replaced + p.cost > p.max) { result = {error: "quota_exceeded"}; return; }
-        store.put({key: [...owner, p.key], owner, user: [p.tenantId, p.userId], name: p.key, value: p.value, cost: p.cost});
+        store.put({key: [...owner, p.key], owner, user: [p.appId, p.userId], name: p.key, value: p.value, cost: p.cost});
         result = {};
         return;
       }

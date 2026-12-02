@@ -23,7 +23,7 @@ pub trait AccountStoreOpener: std::any::Any + Send + Sync {
     async fn open(
         &self,
         data_root: &std::path::Path,
-        tenant: &str,
+        app: &str,
         user: &str,
     ) -> Result<StoreProvider>;
 
@@ -31,19 +31,19 @@ pub trait AccountStoreOpener: std::any::Any + Send + Sync {
     async fn open_managed(
         &self,
         data_root: &std::path::Path,
-        tenant: &str,
+        app: &str,
         user: &str,
     ) -> Result<OpenedAccountStore> {
         Ok(OpenedAccountStore {
-            stores: self.open(data_root, tenant, user).await?,
+            stores: self.open(data_root, app, user).await?,
             resources: None,
         })
     }
 
-    /// Optional host credential vault and its namespace/tenant, shared across reconnects.
+    /// Optional host credential vault and its namespace/app, shared across reconnects.
     fn credential_store(
         &self,
-        _tenant: &str,
+        _app: &str,
     ) -> Option<(
         Arc<dyn crate::domain::transaction::SecureKeyStore>,
         String,

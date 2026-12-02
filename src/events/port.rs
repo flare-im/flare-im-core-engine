@@ -369,7 +369,7 @@ impl<Access> EventBus<Access> {
         )
     }
 
-    /// The tenant's plugin catalog changed; the argument is the announced
+    /// The app's plugin catalog changed; the argument is the announced
     /// version. The SDK has already invalidated its catalog.
     pub fn on_plugin_catalog_changed<F>(&self, f: F) -> Subscription
     where

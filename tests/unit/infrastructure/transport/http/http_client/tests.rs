@@ -165,7 +165,7 @@ async fn private_put_is_bounded_and_omits_request_identity() {
         .unwrap();
     let (headers, body) = server.await.unwrap();
     assert_eq!(body, b"synthetic-private-bytes");
-    for forbidden in ["authorization", "cookie", "x-user-id", "x-tenant-id"] {
+    for forbidden in ["authorization", "cookie", "x-user-id", "x-app-id"] {
         assert!(!headers.contains_key(forbidden));
     }
     let error = client
@@ -293,7 +293,7 @@ async fn private_get_sends_only_explicit_capability_and_no_ambient_identity() {
             "origin",
             "accept-language",
             "x-user-id",
-            "x-tenant-id",
+            "x-app-id",
             "x-session-id",
             "x-trace-id",
             "x-request-id",
@@ -466,7 +466,7 @@ async fn clearing_scoped_context_never_falls_back_to_im_auth() {
         .set_scoped_context(
             "example",
             "old-scoped-token".to_string(),
-            "tenant-a".to_string(),
+            "app-a".to_string(),
             "alice".to_string(),
             None,
         )
@@ -478,27 +478,21 @@ async fn clearing_scoped_context_never_falls_back_to_im_auth() {
         headers.get("Authorization").map(String::as_str),
         Some("Bearer old-scoped-token")
     );
-    assert_eq!(
-        headers.get("x-tenant-id").map(String::as_str),
-        Some("tenant-a")
-    );
+    assert_eq!(headers.get("x-app-id").map(String::as_str), Some("app-a"));
     assert_eq!(headers.get("x-user-id").map(String::as_str), Some("alice"));
     assert_eq!(
         headers.get("x-session-id").map(String::as_str),
         Some("session-a")
     );
 
-    context.ensure_identity("alice", "tenant-a").await;
+    context.ensure_identity("alice", "app-a").await;
     // Core HTTP never receives a scoped bearer.
     let core = context.build_core_headers().await;
     assert_eq!(
         core.get("Authorization").map(String::as_str),
         Some("Bearer im-token")
     );
-    assert_eq!(
-        core.get("x-tenant-id").map(String::as_str),
-        Some("tenant-a")
-    );
+    assert_eq!(core.get("x-app-id").map(String::as_str), Some("app-a"));
 
     context.clear_scoped_context().await;
 
@@ -512,7 +506,7 @@ async fn clearing_scoped_context_never_falls_back_to_im_auth() {
             .map(String::as_str),
         Some("Bearer im-token")
     );
-    assert_eq!(headers.get("x-tenant-id").map(String::as_str), Some("0"));
+    assert_eq!(headers.get("x-app-id").map(String::as_str), Some("0"));
     assert_eq!(headers.get("x-user-id"), None);
     assert_eq!(headers.get("x-session-id"), None);
 }
@@ -556,7 +550,7 @@ async fn core_clients_send_the_im_token_beside_a_scoped_session() {
         .set_scoped_context(
             "example",
             "scoped-token".into(),
-            "tenant-a".into(),
+            "app-a".into(),
             "alice".into(),
             None,
         )

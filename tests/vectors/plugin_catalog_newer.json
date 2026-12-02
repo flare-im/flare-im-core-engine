@@ -1,6 +1,6 @@
 {
   "$comment": "A catalog from a server newer than this client, kept as a fixed case: whatever this client cannot read costs only itself. Do not update it to match the protocol. Read by capability_ui_tests through parse_catalog, resolve_plugin_message and plugin_ui_action.",
-  "tenantId": "201",
+  "appId": "201",
   "version": 7,
   "validUntilMs": 4102444800000,
   "plugins": [

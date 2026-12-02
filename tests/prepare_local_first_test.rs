@@ -62,10 +62,10 @@ async fn prepare_rejects_an_incomplete_account_backend_before_exposing_apis() {
         async fn open(
             &self,
             _root: &Path,
-            tenant: &str,
+            app: &str,
             user: &str,
         ) -> flare_im_core_engine::Result<StoreProvider> {
-            assert_eq!((tenant, user), ("audit-tenant", "audit-user"));
+            assert_eq!((app, user), ("audit-app", "audit-user"));
             let mut stores = in_memory_im_provider();
             stores.pending_send_writer = None;
             Ok(stores)
@@ -79,7 +79,7 @@ async fn prepare_rejects_an_incomplete_account_backend_before_exposing_apis() {
             None,
             Some(flare_im_core_engine::prelude::SdkConfigOverlay {
                 data_url: Some(root.display().to_string()),
-                tenant_id: Some("audit-tenant".into()),
+                app_id: Some("audit-app".into()),
                 ..Default::default()
             }),
         )

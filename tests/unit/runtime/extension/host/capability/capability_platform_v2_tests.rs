@@ -68,7 +68,7 @@ fn catalog_plugin(refresh_on: Value) -> Value {
 }
 fn catalog(plugins: Vec<Value>) -> Value {
     json!({
-        "tenantId": "201", "version": 1,
+        "appId": "201", "version": 1,
         "validUntilMs": chrono::Utc::now().timestamp_millis() + 600_000,
         "plugins": plugins
     })
@@ -741,7 +741,7 @@ async fn one_unreadable_plugin_costs_only_itself() {
         );
     let broken = json!({"pluginId": "example.broken", "version": "1.0.0", "unknownField": 1});
     *f.catalog.lock().unwrap() = json!({
-        "tenantId": "201", "version": 2,
+        "appId": "201", "version": 2,
         "validUntilMs": chrono::Utc::now().timestamp_millis() + 600_000,
         "plugins": [good, broken], "futureTopLevel": true,
         "unavailable": [{"pluginId": "example.off", "reason": "disabled"}, {"bad": 1}]

@@ -181,6 +181,11 @@
 
 ### 变更
 
+- 数据面「租户」统一改称「应用」（破坏性）：`SdkConfig.tenant_id` / `tenantId` → `app_id` / `appId`，
+  `DEFAULT_TENANT_ID`、`normalize_tenant_id`、`TenantNoticePort`、`TENANT_UNAVAILABLE`、`TENANT_NOTICE_SOURCE`
+  （值 `flare.app_notice`，载荷 `appWide`）、`ActionRequiredReason::TenantUnavailable`（`appUnavailable`）等同步改名；
+  HTTP 头 `x-tenant-id` → `x-app-id`；`client.update_access_token` 参数 `tenantId` → `appId`；本地 SQLite 插件表列与
+  IndexedDB 插件记录字段 `tenant_id` / `tenantId` → `app_id` / `appId`，不迁移旧列。
 - `media.resolve_access` 改为纯读（`source: remote`）：删去 `autoCache` 参数与读路径上的一切缓存写入和后台任务；带
   `conversationId`/`messageSeq` 时仍先由网关授权该可见附件，再用本地缓存或返回短时地址。缓存写入只经命令
   `media.cache_remote`：新增同样成对的消息引用（先授权再命中缓存或下载），同一文件并发调用只下载一次、同时最多 4 个文件，

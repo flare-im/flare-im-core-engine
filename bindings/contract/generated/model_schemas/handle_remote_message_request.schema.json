@@ -16,7 +16,7 @@
       "additionalProperties": {
         "type": "string"
       },
-      "description": "The push payload flattened to strings (snake_case keys): uid, tenant_id, conversation_id,\nmessage_id, seq, collapse_id, thread_id, disposition, alert_class, count, badge, title,\nbody, sound. Keys the engine does not know are ignored.",
+      "description": "The push payload flattened to strings (snake_case keys): uid, app_id, conversation_id,\nmessage_id, seq, collapse_id, thread_id, disposition, alert_class, count, badge, title,\nbody, sound. Keys the engine does not know are ignored.",
       "type": "object"
     },
     "provider": {

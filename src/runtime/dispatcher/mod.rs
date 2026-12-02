@@ -107,8 +107,8 @@ pub struct Dispatcher {
     /// Receive-side typing presence (per-conversation typing users + TTL). Fed from inbound
     /// per-user Typing signals; the aggregated live set is re-emitted as TypingAggregate.
     typing_presence: Mutex<TypingPresence>,
-    /// Receives the tenant config notices; without one they are ignored.
-    tenant_notices: Option<Arc<dyn TenantNoticePort>>,
+    /// Receives the app config notices; without one they are ignored.
+    app_notices: Option<Arc<dyn AppNoticePort>>,
     /// Extensions' capability packet subscriptions; packets under their namespaces go there.
     realtime_handlers: Option<Arc<crate::extension::realtime::RealtimeHandlers>>,
     /// The server clock estimate: downlink frames feed it, and deadlines the server issued are
@@ -159,7 +159,7 @@ impl Dispatcher {
             applied_event_seqs: AppliedEventSeqs::new(),
             persist_tx: OnceLock::new(),
             typing_presence: Mutex::new(TypingPresence::new()),
-            tenant_notices: None,
+            app_notices: None,
             realtime_handlers: None,
             server_clock: ServerClock::new(),
             delivery: None,
@@ -185,12 +185,9 @@ impl Dispatcher {
         self
     }
 
-    /// Hands the tenant config notices to `notices`.
-    pub(crate) fn with_tenant_notices(
-        mut self,
-        notices: Option<Arc<dyn TenantNoticePort>>,
-    ) -> Self {
-        self.tenant_notices = notices;
+    /// Hands the app config notices to `notices`.
+    pub(crate) fn with_app_notices(mut self, notices: Option<Arc<dyn AppNoticePort>>) -> Self {
+        self.app_notices = notices;
         self
     }
 
@@ -586,8 +583,8 @@ fn now_ms() -> u64 {
     crate::runtime::executor::now_millis()
 }
 
-mod tenant_notice;
-pub(crate) use tenant_notice::TenantNoticePort;
+mod app_notice;
+pub(crate) use app_notice::AppNoticePort;
 mod applied_events;
 mod delivery;
 mod dispatch;

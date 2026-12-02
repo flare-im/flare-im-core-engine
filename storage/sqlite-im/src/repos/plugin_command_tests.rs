@@ -5,7 +5,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
 fn scope(user: &str, slot: &str) -> PluginCommandScope {
     PluginCommandScope {
-        tenant_id: "201".into(),
+        app_id: "201".into(),
         user_id: user.into(),
         slot: slot.into(),
     }
@@ -65,7 +65,7 @@ async fn plugin_command_scope_replay_and_first_response_are_isolated() {
             .is_none()
     );
     let mut other = s.clone();
-    other.tenant_id = "202".into();
+    other.app_id = "202".into();
     assert!(repo.pending(&other).await.unwrap().is_none());
     assert!(
         repo.pending(&scope("alice", "other"))

@@ -72,7 +72,7 @@ impl MediaDownloadPartVo {
 pub struct MediaDownloadManifestVo {
     pub download_id: String,
     pub file_id: String,
-    pub tenant_id: String,
+    pub app_id: String,
     pub user_id: String,
     pub file_name: String,
     pub mime_type: String,

@@ -66,7 +66,7 @@ pub struct PushLifecycleStatus {
 pub struct HandleRemoteMessageRequest {
     /// Push channel that delivered the message.
     pub provider: String,
-    /// The push payload flattened to strings (snake_case keys): uid, tenant_id, conversation_id,
+    /// The push payload flattened to strings (snake_case keys): uid, app_id, conversation_id,
     /// message_id, seq, collapse_id, thread_id, disposition, alert_class, count, badge, title,
     /// body, sound. Keys the engine does not know are ignored.
     pub payload: BTreeMap<String, String>,

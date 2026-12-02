@@ -11,10 +11,10 @@ impl NotifyCenter {
 
     /// The notification settings projection belongs to one authenticated account.
     /// Store its versioned value alongside the other durable sync projections.
-    pub(crate) fn bind_settings_scope(&self, tenant: &str, user: &str) {
+    pub(crate) fn bind_settings_scope(&self, app: &str, user: &str) {
         let key = format!(
-            "notification_settings_projection:{}:{tenant}:{user}",
-            tenant.len()
+            "notification_settings_projection:{}:{app}:{user}",
+            app.len()
         );
         if self.settings_scope.set(key).is_ok() {
             let center = self.me.clone();

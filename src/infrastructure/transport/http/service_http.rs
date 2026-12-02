@@ -23,7 +23,7 @@ use crate::domain::session::port::SessionScope;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 
 /// Request headers the SDK injects; callers cannot set them.
-const IDENTITY_HEADERS: [&str; 4] = ["x-user-id", "x-tenant-id", "x-session-id", "cookie"];
+const IDENTITY_HEADERS: [&str; 4] = ["x-user-id", "x-app-id", "x-session-id", "cookie"];
 const MAX_REDIRECTS: usize = 5;
 
 struct RegisteredRoute {
@@ -562,7 +562,7 @@ impl Exchange<'_> {
                         format!("Bearer {}", snapshot.bearer),
                     ),
                     ("x-user-id".into(), snapshot.owner.user_id),
-                    ("x-tenant-id".into(), snapshot.owner.tenant_id),
+                    ("x-app-id".into(), snapshot.owner.app_id),
                     ("x-session-id".into(), snapshot.session_id),
                 ]));
             }
@@ -631,7 +631,7 @@ fn check_target(
         return Ok(());
     }
     // shortcut: judges the literal host only; a public name resolving to a private address
-    // passes. Upgrade to a resolver-level check if routes ever take tenant-supplied hosts.
+    // passes. Upgrade to a resolver-level check if routes ever take app-supplied hosts.
     let private = match parsed.ip() {
         Some(IpAddr::V4(ip)) => {
             ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified()

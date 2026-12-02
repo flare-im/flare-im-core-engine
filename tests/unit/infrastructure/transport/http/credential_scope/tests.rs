@@ -12,10 +12,10 @@ impl ServiceCredentialSource for Source {
         self.0.read().await.clone()
     }
 }
-fn credentials(user: &str, tenant: &str, generation: u64, bearer: &str) -> ServiceCredentials {
+fn credentials(user: &str, app: &str, generation: u64, bearer: &str) -> ServiceCredentials {
     ServiceCredentials {
         owner: ServiceCredentialOwner {
-            tenant_id: tenant.into(),
+            app_id: app.into(),
             user_id: user.into(),
             generation,
         },
@@ -25,7 +25,7 @@ fn credentials(user: &str, tenant: &str, generation: u64, bearer: &str) -> Servi
 }
 
 #[tokio::test]
-async fn token_refresh_keeps_owner_but_account_tenant_and_session_changes_cancel() {
+async fn token_refresh_keeps_owner_but_account_app_and_session_changes_cancel() {
     for next in [
         credentials("bob", "app-a", 1, "other"),
         credentials("alice", "app-b", 1, "other"),
@@ -174,7 +174,7 @@ async fn anonymous_clone_drops_invalidated_source_and_every_principal_header() {
         "authorization:",
         "cookie:",
         "x-user-id:",
-        "x-tenant-id:",
+        "x-app-id:",
         "x-session-id:",
     ] {
         assert!(
@@ -268,7 +268,7 @@ async fn object_capability_get_and_presigned_put_never_send_session_credentials(
             "authorization:",
             "cookie:",
             "x-user-id:",
-            "x-tenant-id:",
+            "x-app-id:",
             "x-session-id:",
         ] {
             assert!(!head.contains(forbidden));
@@ -291,8 +291,8 @@ async fn a_core_request_cannot_retry_as_the_next_prepared_session() {
             Some("fresh-connect-fixture".into())
         }
     }
-    for (next_user, overlay_tenant) in [("bob", None), ("alice", Some("702"))] {
-        let expected_tenant = overlay_tenant.unwrap_or("701");
+    for (next_user, overlay_app) in [("bob", None), ("alice", Some("702"))] {
+        let expected_app = overlay_app.unwrap_or("701");
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let (arrived, arrival) = tokio::sync::oneshot::channel();
@@ -349,7 +349,7 @@ async fn a_core_request_cannot_retry_as_the_next_prepared_session() {
             media_base_url: None,
             service_base_urls: Default::default(),
         });
-        config.tenant_id = Some("701".into());
+        config.app_id = Some("701".into());
         let im = IMClient::builder()
             .environment(Some("development".into()))
             .config(config)
@@ -364,7 +364,7 @@ async fn a_core_request_cannot_retry_as_the_next_prepared_session() {
         im.init(
             None,
             Some(SdkConfigOverlay {
-                tenant_id: overlay_tenant.map(str::to_string),
+                app_id: overlay_app.map(str::to_string),
                 data_url: Some(data.to_string_lossy().into_owned()),
                 ..Default::default()
             }),
@@ -389,7 +389,7 @@ async fn a_core_request_cannot_retry_as_the_next_prepared_session() {
         use sha2::Digest as _;
         let generation = im.session_generation_snapshot();
         let old_fingerprint: [u8; 32] = sha2::Sha256::digest(b"old-connect-fixture").into();
-        for (user, app) in [("bob", expected_tenant), ("alice", "another-app")] {
+        for (user, app) in [("bob", expected_app), ("alice", "another-app")] {
             assert!(
                 im.update_access_token_for_session(
                     "wrong-owner-fixture".into(),
@@ -406,7 +406,7 @@ async fn a_core_request_cannot_retry_as_the_next_prepared_session() {
         im.update_access_token_for_session(
             "rotated-connect-fixture".into(),
             "alice",
-            expected_tenant,
+            expected_app,
             generation,
             old_fingerprint,
         )
@@ -460,7 +460,7 @@ async fn a_core_request_cannot_retry_as_the_next_prepared_session() {
             im.update_access_token_for_session(
                 "late-connect-fixture".into(),
                 "alice",
-                expected_tenant,
+                expected_app,
                 generation,
                 rotated_fingerprint
             )
@@ -482,7 +482,7 @@ async fn a_core_request_cannot_retry_as_the_next_prepared_session() {
         assert!(
             observed.lock().unwrap()[0]
                 .to_ascii_lowercase()
-                .contains(&format!("x-tenant-id: {expected_tenant}\r\n")),
+                .contains(&format!("x-app-id: {expected_app}\r\n")),
             "Core must use overlay then builder application identity"
         );
         assert_eq!(

@@ -8,7 +8,7 @@
 //! 3. `host.hello` first: nothing else is served before it (`not_ready`);
 //! 4. the method and its parameters (`method_not_found`, `invalid_params`,
 //!    `payload_too_large`; operation input within 16 KiB);
-//! 5. the bridge permission: in `bundle.json` and approved by the tenant;
+//! 5. the bridge permission: in `bundle.json` and approved by the app;
 //! 6. the operation: in `bundle.json` and authorized by the catalog, a query
 //!    for `plugin.query`, never a transient one ([`BridgeGrant::authorize`]);
 //! 7. the rate: 20 requests a second, 4 operations at once (`rate_limited`);
@@ -39,7 +39,7 @@ const MAX_HOST_CALLS: usize = 8;
 /// What a session was opened for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionContext {
-    pub tenant_id: String,
+    pub app_id: String,
     pub viewer: String,
     pub plugin_id: String,
     pub plugin_version: String,
@@ -279,13 +279,13 @@ struct SessionsInner {
     sessions: Vec<BridgeSession>,
     /// Opening order, oldest first.
     order: VecDeque<String>,
-    /// `ui.saveState` by (tenant, viewer, plugin, contribution), oldest first.
+    /// `ui.saveState` by (app, viewer, plugin, contribution), oldest first.
     saved: VecDeque<((String, String, String, String), Value)>,
 }
 
 fn saved_key(context: &SessionContext) -> (String, String, String, String) {
     (
-        context.tenant_id.clone(),
+        context.app_id.clone(),
         context.viewer.clone(),
         context.plugin_id.clone(),
         context.contribution_id.clone(),

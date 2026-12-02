@@ -132,7 +132,7 @@
     {
       "route": "sdk.update_access_token",
       "result": "unit",
-      "body": "\n            let access_token = dispatch_support::json_string(request, \"accessToken\")?;\n            let tenant_id = dispatch_support::optional_string(request, \"tenantId\");\n            client\n                .update_access_token(access_token, tenant_id.as_deref())\n                .await?;\n        "
+      "body": "\n            let access_token = dispatch_support::json_string(request, \"accessToken\")?;\n            let app_id = dispatch_support::optional_string(request, \"appId\");\n            client\n                .update_access_token(access_token, app_id.as_deref())\n                .await?;\n        "
     },
     {
       "route": "lifecycle.set_app_state",

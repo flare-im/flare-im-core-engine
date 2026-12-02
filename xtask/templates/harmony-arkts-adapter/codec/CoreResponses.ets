@@ -173,7 +173,7 @@ export function dataRootResponseFromJson(value: Object | undefined): DataRootRes
     dataRoot: coreString(json['dataRoot'], 'DataRootResponse.dataRoot'),
   };
   if (json['developmentMode'] !== undefined && json['developmentMode'] !== null) result.developmentMode = coreBoolean(json['developmentMode'], 'DataRootResponse.developmentMode');
-  if (json['tenantId'] !== undefined && json['tenantId'] !== null) result.tenantId = coreString(json['tenantId'], 'DataRootResponse.tenantId');
+  if (json['appId'] !== undefined && json['appId'] !== null) result.appId = coreString(json['appId'], 'DataRootResponse.appId');
   return result;
 }
 

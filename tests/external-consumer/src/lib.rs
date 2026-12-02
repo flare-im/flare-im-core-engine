@@ -52,9 +52,9 @@ mod tests {
     }
     #[async_trait]
     impl AccountStoreOpener for CustomerStore {
-        async fn open(&self, root: &Path, tenant: &str, user: &str) -> Result<StoreProvider> {
+        async fn open(&self, root: &Path, app: &str, user: &str) -> Result<StoreProvider> {
             let mut stores =
-                open_sqlite_store_for_user(root, "example.external", tenant, user).await?;
+                open_sqlite_store_for_user(root, "example.external", app, user).await?;
             let writer = stores.outgoing.take().unwrap();
             stores.outgoing = Some(Arc::new(CountCommits(writer, self.0.clone())));
             Ok(stores)
@@ -80,7 +80,7 @@ mod tests {
             .unwrap();
         let overlay = SdkConfigOverlay {
             data_url: Some(format!("file://{}", root.display())),
-            tenant_id: Some(sample()["tenantId"].as_str().unwrap().into()),
+            app_id: Some(sample()["appId"].as_str().unwrap().into()),
             ..Default::default()
         };
         client.init(None, Some(overlay)).await.unwrap();
@@ -150,8 +150,8 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let fixture = sample();
         let user = fixture["senderId"].as_str().unwrap();
-        let tenant = fixture["tenantId"].as_str().unwrap();
-        // The published 1.2.0 path identifies a user but records no tenant or namespace.
+        let app = fixture["appId"].as_str().unwrap();
+        // The published 1.2.0 path identifies a user but records no app or namespace.
         let old_dir = root.path().join("users").join(user);
         std::fs::create_dir_all(&old_dir).unwrap();
         let old_db = old_dir.join("flare_im_sdk.db");
@@ -191,7 +191,7 @@ mod tests {
         let scoped_db = flare_im_core_engine_storage_sqlite_im::provider::resolve_user_db_path(
             root.path(),
             "flare-im-core-sdk",
-            tenant,
+            app,
             user,
         );
         assert!(scoped_db.exists());
@@ -247,7 +247,7 @@ mod tests {
             None,
             Some(SdkConfigOverlay {
                 data_url: Some(format!("file://{}", root.path().display())),
-                tenant_id: Some(fixture["tenantId"].as_str().unwrap().into()),
+                app_id: Some(fixture["appId"].as_str().unwrap().into()),
                 ..Default::default()
             }),
         )
@@ -434,11 +434,11 @@ mod tests {
     #[tokio::test]
     async fn storage_contract_samples_match_across_backends() {
         let root = tempfile::tempdir().unwrap();
-        let sqlite = open_sqlite_store_for_user(root.path(), "contract", "tenant", "viewer")
+        let sqlite = open_sqlite_store_for_user(root.path(), "contract", "app", "viewer")
             .await
             .unwrap();
         let custom = CustomerStore(Arc::new(AtomicUsize::new(0)))
-            .open(&root.path().join("custom"), "tenant", "viewer")
+            .open(&root.path().join("custom"), "app", "viewer")
             .await
             .unwrap();
         let memory = flare_im_core_engine::storage::in_memory_im_provider();

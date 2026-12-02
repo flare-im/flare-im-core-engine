@@ -149,8 +149,8 @@ pub enum GateMode {
     RequireToken(&'static str),
     /// 暂时放不了行（`SERVICE_UNAVAILABLE`）。
     Retryable,
-    /// 租户不可用（终止）。
-    TenantUnavailable,
+    /// 应用不可用（终止）。
+    AppUnavailable,
 }
 
 /// 认证器：按模式放行或拒绝，记下每条放行连接的 ID（供定向下发 CLOSE）。
@@ -203,9 +203,7 @@ impl Authenticator for Gate {
             GateMode::Retryable => Ok(AuthResult::retryable_failure(
                 "SERVICE_UNAVAILABLE".to_string(),
             )),
-            GateMode::TenantUnavailable => {
-                Ok(AuthResult::failure("TENANT_UNAVAILABLE".to_string()))
-            }
+            GateMode::AppUnavailable => Ok(AuthResult::failure("APP_UNAVAILABLE".to_string())),
             GateMode::RequireToken(required) if token != required => {
                 Ok(AuthResult::failure("TOKEN_INVALID".to_string()))
             }
@@ -216,7 +214,7 @@ impl Authenticator for Gate {
                     .unwrap()
                     .push(connection_id.to_owned());
                 Ok(AuthResult::success(Some(USER_ID.to_string()))
-                    .with_tenant_id("tenant-a")
+                    .with_app_id("app-a")
                     .with_access_serial(self.access_serial.load(Ordering::SeqCst)))
             }
         }
@@ -540,7 +538,7 @@ async fn answer_token_request(mut stream: TcpStream, issued_at: Arc<Mutex<Vec<In
             user_id: USER_ID.into(),
             ttl_secs: 3_600,
             device_id: None,
-            tenant_id: None,
+            app_id: None,
         })
         .expect("token");
         let expires_at = std::time::SystemTime::now()

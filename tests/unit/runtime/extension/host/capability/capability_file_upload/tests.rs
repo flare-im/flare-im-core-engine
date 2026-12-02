@@ -1,5 +1,5 @@
 #[test]
-fn an_upload_belongs_to_its_tenant_viewer_and_plugin_only() {
+fn an_upload_belongs_to_its_app_viewer_and_plugin_only() {
     let uploads = crate::runtime::extension::host::PluginUploads::default();
     uploads.record("t", "alice", "example.docs", "file:1");
     assert!(uploads.owns("t", "alice", "example.docs", "file:1"));

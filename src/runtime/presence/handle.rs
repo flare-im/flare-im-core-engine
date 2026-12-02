@@ -38,7 +38,7 @@ impl PresenceApi {
         http: HttpClient,
         current_user_id: Arc<RwLock<String>>,
         device_id: impl Into<String>,
-        _default_tenant_id: impl Into<String>,
+        _default_app_id: impl Into<String>,
         bus: EventBus,
     ) -> Self {
         Self {

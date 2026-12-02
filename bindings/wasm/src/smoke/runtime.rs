@@ -500,7 +500,7 @@ impl FlareImWasmRuntime {
                     "dataRoot": overlay.data_url.clone().unwrap_or_else(|| "memory://flare-im-core-sdk-wasm".to_string()),
                     "developmentMode": self.init.as_ref().and_then(|init| init.environment.as_deref())
                         .is_some_and(|environment| matches!(environment, "development" | "dev")),
-                    "tenantId": overlay.tenant_id
+                    "appId": overlay.app_id
                 }))
             }
             "diagnostics.runtime_health" => {

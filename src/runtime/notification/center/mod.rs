@@ -372,7 +372,7 @@ impl NotifyCenter {
 
     /// 这一个登录会话属于谁（准备好、建连开始时各报一次）：通知快照按它写。
     #[cfg(target_arch = "wasm32")]
-    pub(crate) fn attach_session(&self, _user_id: &str, _tenant_id: &str) {}
+    pub(crate) fn attach_session(&self, _user_id: &str, _app_id: &str) {}
 
     /// 通知快照：浏览器里没有通知扩展，什么都不做。
     #[cfg(target_arch = "wasm32")]

@@ -379,7 +379,7 @@ pub async fn dispatch_capability(
         "capability_dispatch" => {
             let capability_id_s = json_string(&params, "capabilityId")?;
             let conversation_id_o = optional_string(&params, "conversationId");
-            let tenant_id_o = optional_string(&params, "tenantId");
+            let app_id_o = optional_string(&params, "appId");
             let user_id_o = optional_string(&params, "userId");
             json(
                 api.dispatch(
@@ -389,7 +389,7 @@ pub async fn dispatch_capability(
                         .cloned()
                         .unwrap_or(serde_json::Value::Null),
                     conversation_id_o.as_deref(),
-                    tenant_id_o.as_deref(),
+                    app_id_o.as_deref(),
                     user_id_o.as_deref(),
                 )
                 .await?,

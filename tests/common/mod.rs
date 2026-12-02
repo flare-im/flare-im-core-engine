@@ -679,7 +679,7 @@ pub fn build_single_text(
 /// 生成 Core JWT token（使用 SDK 内置的 generate_core_token）
 ///
 /// 与 flare-im-core-server/examples/chatroom_client.rs 保持一致：
-/// secret = "insecure-secret"，issuer = "flare-im-core"，tenant_id = "0"
+/// secret = "insecure-secret"，issuer = "flare-im-core"，app_id = "0"
 fn generate_core_token(user_id: &str) -> String {
     core_token::generate_core_token(&core_token::CoreTokenConfig {
         secret: "insecure-secret".to_string(),
@@ -687,7 +687,7 @@ fn generate_core_token(user_id: &str) -> String {
         user_id: user_id.to_string(),
         ttl_secs: 3600,
         device_id: None,
-        tenant_id: Some("0".to_string()),
+        app_id: Some("0".to_string()),
     })
     .expect("generate_core_token should not fail")
 }

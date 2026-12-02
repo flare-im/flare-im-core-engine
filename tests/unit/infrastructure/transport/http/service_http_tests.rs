@@ -71,7 +71,7 @@ async fn service_http() -> (ServiceHttp, Arc<FixtureCredentials>) {
     let transport = HttpClient::with_context(String::new(), context);
     let source = Arc::new(FixtureCredentials(Mutex::new(Some(ServiceCredentials {
         owner: ServiceCredentialOwner {
-            tenant_id: "app-a".into(),
+            app_id: "app-a".into(),
             user_id: "alice".into(),
             generation: 1,
         },
@@ -147,7 +147,7 @@ async fn http_safety_session_token_only_to_trusted_origins() {
             trust_session: false,
             ..route(&other, RouteCredential::Session)
         }
-        .validate("ext.tenant", true)
+        .validate("ext.app", true)
         .is_err(),
         "a session route without explicit trust is refused"
     );
@@ -176,12 +176,7 @@ async fn http_safety_redirect_rejudges_credential() {
         .unwrap();
     assert_eq!(response.status, 200);
     let head = sink_heads.lock().unwrap()[0].clone();
-    for forbidden in [
-        "authorization:",
-        "x-user-id:",
-        "x-tenant-id:",
-        "x-session-id:",
-    ] {
+    for forbidden in ["authorization:", "x-user-id:", "x-app-id:", "x-session-id:"] {
         assert!(!head.contains(forbidden), "redirect kept {forbidden}");
     }
 }
@@ -316,12 +311,7 @@ async fn http_safety_full_url_defaults_to_no_credential() {
     assert!(!response.headers.contains_key("set-cookie"));
     let head = heads.lock().unwrap()[0].clone();
     assert!(head.contains("x-custom: 1"));
-    for forbidden in [
-        "authorization:",
-        "x-user-id:",
-        "x-tenant-id:",
-        "x-session-id:",
-    ] {
+    for forbidden in ["authorization:", "x-user-id:", "x-app-id:", "x-session-id:"] {
         assert!(!head.contains(forbidden), "full URL carried {forbidden}");
     }
 }

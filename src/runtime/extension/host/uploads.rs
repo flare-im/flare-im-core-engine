@@ -21,11 +21,11 @@ impl std::fmt::Debug for PluginUploads {
 }
 
 impl PluginUploads {
-    fn key(tenant: &str, user: &str, plugin_id: &str, file_id: &str) -> String {
-        [tenant, user, plugin_id, file_id].join("\n")
+    fn key(app: &str, user: &str, plugin_id: &str, file_id: &str) -> String {
+        [app, user, plugin_id, file_id].join("\n")
     }
-    pub fn record(&self, tenant: &str, user: &str, plugin_id: &str, file_id: &str) {
-        let key = Self::key(tenant, user, plugin_id, file_id);
+    pub fn record(&self, app: &str, user: &str, plugin_id: &str, file_id: &str) {
+        let key = Self::key(app, user, plugin_id, file_id);
         let mut owned = self
             .owned
             .lock()
@@ -38,11 +38,11 @@ impl PluginUploads {
         }
         owned.push_back(key);
     }
-    /// Whether `plugin_id` uploaded `file_id` for `user` of `tenant`.
-    pub fn owns(&self, tenant: &str, user: &str, plugin_id: &str, file_id: &str) -> bool {
+    /// Whether `plugin_id` uploaded `file_id` for `user` of `app`.
+    pub fn owns(&self, app: &str, user: &str, plugin_id: &str, file_id: &str) -> bool {
         self.owned
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .contains(&Self::key(tenant, user, plugin_id, file_id))
+            .contains(&Self::key(app, user, plugin_id, file_id))
     }
 }

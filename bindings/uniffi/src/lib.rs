@@ -121,7 +121,7 @@ mod tests {
         let client = super::FlareImCoreClient::new(
             serde_json::json!({
                 "endpoint": "memory://local",
-                "tenantId": "tenant_a",
+                "appId": "app_a",
                 "userId": "user_a",
                 "deviceId": "device_a",
                 "accessToken": "test_token",

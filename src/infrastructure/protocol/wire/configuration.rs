@@ -78,7 +78,7 @@ enum StorageKindWire {
 struct StorageConfigWire {
     pub kind: StorageKind,
     pub namespace: String,
-    pub tenant_id: String,
+    pub app_id: String,
     pub user_id: String,
     pub path: Option<String>,
     #[serde(default)]
@@ -209,7 +209,7 @@ struct SdkConfigWire<D: DeviceIdentity<ConfiguredId = String>> {
     /// 宿主应用信息（版本、构建号、分发渠道、更新通道）。
     #[serde(default, skip_serializing_if = "is_default_app_config")]
     pub app: SdkAppConfig,
-    pub tenant_id: Option<String>,
+    pub app_id: Option<String>,
     /// Stable client device id used by connection metadata and sync cursors.
     ///
     /// Only the host's own value: `None` (the default) means the host named no

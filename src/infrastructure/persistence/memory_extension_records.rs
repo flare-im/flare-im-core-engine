@@ -25,7 +25,7 @@ pub struct MemoryExtensionRecords(Mutex<BTreeMap<Key, Partition>>);
 
 fn key(scope: &RecordScope) -> Key {
     (
-        scope.tenant.clone(),
+        scope.app.clone(),
         scope.user.clone(),
         scope.namespace.clone(),
         scope.partition.clone(),
@@ -106,8 +106,8 @@ impl RecordBackend for MemoryExtensionRecords {
     }
     async fn purge_namespace(&self, scope: &RecordScope) -> Result<()> {
         let mut all = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        all.retain(|(tenant, user, namespace, _), _| {
-            (tenant, user, namespace) != (&scope.tenant, &scope.user, &scope.namespace)
+        all.retain(|(app, user, namespace, _), _| {
+            (app, user, namespace) != (&scope.app, &scope.user, &scope.namespace)
         });
         Ok(())
     }

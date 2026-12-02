@@ -711,7 +711,7 @@ async fn init_media_schema(pool: &SqlitePool) -> Result<()> {
             remote_upload_id TEXT,
             file_id TEXT,
             storage_upload_id TEXT,
-            tenant_id TEXT NOT NULL,
+            app_id TEXT NOT NULL,
             user_id TEXT NOT NULL,
             source_kind TEXT NOT NULL,
             source_locator TEXT NOT NULL,

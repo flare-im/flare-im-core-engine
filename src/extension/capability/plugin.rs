@@ -22,6 +22,6 @@ pub trait SdkCapabilityPlugin: Send + Sync {
         capability_id: &str,
         payload: Value,
         conversation_id: Option<&str>,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
     ) -> Result<CapabilityDispatchResult>;
 }

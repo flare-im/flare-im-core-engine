@@ -20,7 +20,7 @@ struct ServerClaims {
     iat: usize,
     jti: String,
     device_id: Option<String>,
-    tenant_id: Option<String>,
+    app_id: Option<String>,
 }
 
 fn server_validation(issuer: &str) -> Validation {
@@ -29,20 +29,14 @@ fn server_validation(issuer: &str) -> Validation {
     validation
 }
 
-fn mint(
-    secret: &str,
-    issuer: &str,
-    user: &str,
-    tenant: Option<&str>,
-    device: Option<&str>,
-) -> String {
+fn mint(secret: &str, issuer: &str, user: &str, app: Option<&str>, device: Option<&str>) -> String {
     generate_core_token(&CoreTokenConfig {
         secret: secret.to_string(),
         issuer: issuer.to_string(),
         user_id: user.to_string(),
         ttl_secs: 3600,
         device_id: device.map(str::to_string),
-        tenant_id: tenant.map(str::to_string),
+        app_id: app.map(str::to_string),
     })
     .expect("mint")
 }
@@ -62,7 +56,7 @@ fn client_minted_token_passes_server_validation() {
     assert_eq!(data.header.alg, Algorithm::HS256);
     assert_eq!(data.claims.sub, "123");
     assert_eq!(data.claims.iss, "flare-im-core");
-    assert_eq!(data.claims.tenant_id.as_deref(), Some("0"));
+    assert_eq!(data.claims.app_id.as_deref(), Some("0"));
     assert_eq!(data.claims.device_id, None);
     assert!(!data.claims.jti.is_empty());
     assert!(data.claims.exp > data.claims.iat);
@@ -80,7 +74,7 @@ fn device_id_survives_round_trip() {
     )
     .expect("带 device_id 也必须通过");
     assert_eq!(data.claims.device_id.as_deref(), Some("dev-abc"));
-    assert_eq!(data.claims.tenant_id.as_deref(), Some("t9"));
+    assert_eq!(data.claims.app_id.as_deref(), Some("t9"));
 }
 
 #[test]

@@ -90,7 +90,7 @@ impl CapabilityApi {
                     Err(error) => return Err(error),
                 };
                 let context = UiRenderContext {
-                    tenant: &self.default_tenant_id,
+                    app: &self.default_app_id,
                     platform: request.platform,
                     kind: UiContributionKind::Page,
                     locale: &request.locale,
@@ -146,7 +146,7 @@ impl CapabilityApi {
                 if let Some(object) = first.as_object_mut() {
                     object.insert(
                         "_session".into(),
-                        serde_json::json!({"tenantId":self.default_tenant_id,"userId":viewer}),
+                        serde_json::json!({"appId":self.default_app_id,"userId":viewer}),
                     );
                 }
                 let mut view = resolve(&first)?;
@@ -213,7 +213,7 @@ impl CapabilityApi {
                 &source.operation,
                 input,
                 request.conversation_id.as_deref(),
-                Some(&self.default_tenant_id),
+                Some(&self.default_app_id),
                 viewer,
                 None,
             )
@@ -254,7 +254,7 @@ impl CapabilityApi {
             .run_with_user(|user_id| async move {
                 let (_, catalog) = self.fetch_plugin_ui_catalog().await?;
                 let context = UiRenderContext {
-                    tenant: &self.default_tenant_id,
+                    app: &self.default_app_id,
                     platform: request.platform,
                     kind: UiContributionKind::Page,
                     locale: "",
@@ -282,7 +282,7 @@ impl CapabilityApi {
                 }
                 if (action.command.is_some() || has_password)
                     && request.data.as_ref().is_none_or(|d| {
-                        d["_session"]["tenantId"] != self.default_tenant_id
+                        d["_session"]["appId"] != self.default_app_id
                             || d["_session"]["userId"].as_str() != user_id.as_deref()
                     })
                 {
@@ -292,7 +292,7 @@ impl CapabilityApi {
                     ));
                 }
                 match ui_page::prepare_page_action(
-                    &self.default_tenant_id,
+                    &self.default_app_id,
                     &catalog,
                     &request,
                     &self.plugin_client().native,
@@ -359,7 +359,7 @@ impl CapabilityApi {
                     operation,
                     payload,
                     conversation,
-                    Some(&self.default_tenant_id),
+                    Some(&self.default_app_id),
                     viewer,
                     None,
                 )
@@ -418,7 +418,7 @@ impl CapabilityApi {
         {
             self.plugin_host.capability_host.payments.hold(
                 crate::runtime::extension::host::HeldPaymentKey::new(
-                    &self.default_tenant_id,
+                    &self.default_app_id,
                     viewer.unwrap_or_default(),
                     &request.page.plugin_id,
                     &order.order_id,
@@ -476,7 +476,7 @@ impl CapabilityApi {
     ) -> Result<Value> {
         let viewer = viewer.unwrap_or_default();
         let context = UiRenderContext {
-            tenant: &self.default_tenant_id,
+            app: &self.default_app_id,
             platform: origin.platform,
             kind: UiContributionKind::Page,
             locale: "",
@@ -586,7 +586,7 @@ impl CapabilityApi {
             mut payload,
             ..
         } = ui_page::prepare_page_action(
-            &self.default_tenant_id,
+            &self.default_app_id,
             catalog,
             &call,
             &self.plugin_client().native,
@@ -666,7 +666,7 @@ impl CapabilityApi {
         let mut data = self
             .page_data(&target_request, &prepared, prepared.input(None)?, viewer)
             .await?;
-        data["_session"] = serde_json::json!({"tenantId":self.default_tenant_id,"userId":(!viewer.is_empty()).then_some(viewer)});
+        data["_session"] = serde_json::json!({"appId":self.default_app_id,"userId":(!viewer.is_empty()).then_some(viewer)});
         // Hidden or otherwise unavailable actions never become executable
         // merely because a source plugin named them.
         let view = target

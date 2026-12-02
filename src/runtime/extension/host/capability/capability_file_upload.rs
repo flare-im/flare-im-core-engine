@@ -181,7 +181,7 @@ impl CapabilityApi {
         self.session_guard
             .run_with_user(|viewer| async move {
                 let viewer = viewer.ok_or_else(unavailable)?;
-                let session = json!({"tenantId": self.default_tenant_id, "userId": viewer});
+                let session = json!({"appId": self.default_app_id, "userId": viewer});
                 if request
                     .data
                     .as_ref()
@@ -192,7 +192,7 @@ impl CapabilityApi {
                 }
                 let (_, catalog) = self.fetch_plugin_ui_catalog().await?;
                 let context = UiRenderContext {
-                    tenant: &self.default_tenant_id,
+                    app: &self.default_app_id,
                     platform: request.platform,
                     kind: UiContributionKind::Page,
                     locale: &request.locale,
@@ -300,7 +300,7 @@ impl CapabilityApi {
                     "sizeBytes": request.bytes.len(), "sha256": sha256,
                 }),
                 request.conversation_id.as_deref(),
-                Some(&self.default_tenant_id),
+                Some(&self.default_app_id),
                 Some(viewer),
             )
             .await?;
@@ -323,7 +323,7 @@ impl CapabilityApi {
         let uploads = &self.plugin_host.uploads;
         if prepared.ready {
             uploads.record(
-                &self.default_tenant_id,
+                &self.default_app_id,
                 viewer,
                 &request.page.plugin_id,
                 &reference.file_id,
@@ -361,7 +361,7 @@ impl CapabilityApi {
                     "commandId": request.command_id, "fileId": reference.file_id,
                 }),
                 request.conversation_id.as_deref(),
-                Some(&self.default_tenant_id),
+                Some(&self.default_app_id),
                 Some(viewer),
             )
             .await?;
@@ -375,7 +375,7 @@ impl CapabilityApi {
             return Err(invalid());
         }
         uploads.record(
-            &self.default_tenant_id,
+            &self.default_app_id,
             viewer,
             &request.page.plugin_id,
             &completed.file_id,

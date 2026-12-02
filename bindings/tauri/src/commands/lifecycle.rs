@@ -289,11 +289,11 @@ pub async fn sdk_logout(
 pub async fn sdk_update_access_token(
     state: State<'_, SdkState>,
     access_token: String,
-    tenant_id: Option<String>,
+    app_id: Option<String>,
 ) -> std::result::Result<(), super::CommandError> {
     state
         .client()
-        .update_access_token(access_token, tenant_id.as_deref())
+        .update_access_token(access_token, app_id.as_deref())
         .await
         .map_err(super::map_sdk_err)
 }

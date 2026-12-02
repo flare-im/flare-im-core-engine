@@ -1,7 +1,7 @@
 //! What a plugin's web bundle keeps on this device through the bridge's
 //! `storage.*` methods, in the user's store, apart from every other table.
 //!
-//! One namespace per `(tenant, user, plugin)`: every bundle of a plugin shares
+//! One namespace per `(app, user, plugin)`: every bundle of a plugin shares
 //! it, no plugin reads another's, and signing out removes the user's. Keys are
 //! `[A-Za-z0-9_.:/-]{1,128}`; a value is any JSON but `null`, at most
 //! [`MAX_BRIDGE_STORAGE_VALUE_BYTES`] encoded, and a namespace holds at most
@@ -14,17 +14,17 @@ use serde_json::Value;
 
 use crate::{CoreSdkError, ErrorCode, Result};
 
-/// Whose namespace: a plugin of the signed-in user of a tenant.
+/// Whose namespace: a plugin of the signed-in user of an app.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PluginBundleStorageScope {
-    pub tenant_id: String,
+    pub app_id: String,
     pub user_id: String,
     pub plugin_id: String,
 }
 
 impl PluginBundleStorageScope {
     pub fn validate(&self) -> Result<()> {
-        if [&self.tenant_id, &self.user_id, &self.plugin_id]
+        if [&self.app_id, &self.user_id, &self.plugin_id]
             .iter()
             .any(|s| !crate::extension::capability::port::consent::valid_consent_key(s))
         {
@@ -95,5 +95,5 @@ pub trait PluginBundleStorage: Send + Sync {
         prefix: Option<&str>,
     ) -> Result<Vec<String>>;
     /// Remove everything the user's bundles kept (signing out).
-    async fn clear_user(&self, tenant_id: &str, user_id: &str) -> Result<u64>;
+    async fn clear_user(&self, app_id: &str, user_id: &str) -> Result<u64>;
 }

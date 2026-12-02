@@ -37,7 +37,7 @@ impl IndexedDbPluginCommandStore {
             return Err(invalid("invalid_command"));
         };
         fields.insert("operation".into(), json!(operation));
-        fields.insert("tenantId".into(), json!(scope.tenant_id));
+        fields.insert("appId".into(), json!(scope.app_id));
         fields.insert("userId".into(), json!(scope.user_id));
         fields.insert("slot".into(), json!(scope.slot));
         let encoded = Value::Object(fields).to_string();

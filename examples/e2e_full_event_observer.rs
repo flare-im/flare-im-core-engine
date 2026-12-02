@@ -30,7 +30,7 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         user_id: "full_event_observer".to_string(),
         ttl_secs: 3600,
         device_id: None,
-        tenant_id: Some("0".to_string()),
+        app_id: Some("0".to_string()),
     })?;
     let _apis = client
         .login(

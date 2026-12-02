@@ -334,8 +334,8 @@ impl From<prost::EncodeError> for CoreSdkError {
 /// 引擎结果类型。
 pub type Result<T> = std::result::Result<T, CoreSdkError>;
 
-/// Core 因租户不可用（停用、删除中）拒绝建连、踢线或拒绝请求时给出的类型化原因。
-pub const TENANT_UNAVAILABLE: &str = "TENANT_UNAVAILABLE";
+/// Core 因应用不可用（停用、删除中）拒绝建连、踢线或拒绝请求时给出的类型化原因。
+pub const APP_UNAVAILABLE: &str = "APP_UNAVAILABLE";
 
 /// 从 proto RpcStatus 的 code + message 映射为 CoreSdkError
 ///

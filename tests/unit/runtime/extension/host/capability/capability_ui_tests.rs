@@ -48,7 +48,7 @@ impl Fixture {
         )))
         .unwrap();
         let catalog = Arc::new(SyncMutex::new(UiCatalog {
-            tenant_id: "201".into(),
+            app_id: "201".into(),
             version: 1,
             valid_until_ms: chrono::Utc::now().timestamp_millis() + 60000,
             plugins: vec![ClientPlugin {
@@ -115,7 +115,7 @@ impl Fixture {
                 let mut bytes = vec![0; len];
                 reader.read_exact(&mut bytes).await.unwrap();
                 let body: Value = serde_json::from_slice(&bytes).unwrap();
-                assert_eq!(body["expectedTenantId"], "201");
+                assert_eq!(body["expectedAppId"], "201");
                 assert_eq!(body["expectedUserId"], "u1");
                 q.lock().unwrap().push(body.clone());
                 if body["capabilityId"] != flare_im_plugin_protocol::ui::UI_CATALOG_OPERATION
@@ -322,7 +322,7 @@ async fn plugin_command_public_api_reconciles_lost_response_without_replacing_in
     init_schema(&pool).await.unwrap();
     let store = Arc::new(SqlitePluginCommandRepo::new(pool));
     f.api = f.api.clone().with_plugin_command_store(Some(store.clone()));
-    assert!(f.api.prepare_plugin_command(json!({"slot":"other","expectedTenantId":"wrong","expectedUserId":"u1","command":{"commandId":"one","capabilityId":"example.create","payload":{}}})).await.is_err());
+    assert!(f.api.prepare_plugin_command(json!({"slot":"other","expectedAppId":"wrong","expectedUserId":"u1","command":{"commandId":"one","capabilityId":"example.create","payload":{}}})).await.is_err());
     assert!(f.api.prepare_plugin_command(json!({"slot":"other","expectedUserId":"other-user","command":{"commandId":"one","capabilityId":"example.create","conversationId":null,"payload":{}}})).await.is_err());
     assert!(
         f.api
@@ -379,7 +379,7 @@ async fn plugin_command_public_api_reconciles_lost_response_without_replacing_in
     assert!(
         store
             .pending(&crate::extension::capability::port::PluginCommandScope {
-                tenant_id: "201".into(),
+                app_id: "201".into(),
                 user_id: "u1".into(),
                 slot: "example.create".into()
             })
@@ -472,10 +472,10 @@ async fn plugin_command_keeps_captured_identity_across_a_storage_await() {
 async fn capability_grpc_dispatch_identity_preconditions_match_http() {
     let mut f = Fixture::new().await;
     f.api.http = None;
-    for (tenant, user) in [(Some("202"), None), (None, Some("u2"))] {
+    for (app, user) in [(Some("202"), None), (None, Some("u2"))] {
         let error = f
             .api
-            .dispatch("example.poll.vote", json!({}), None, tenant, user)
+            .dispatch("example.poll.vote", json!({}), None, app, user)
             .await
             .unwrap_err();
         assert_eq!(
@@ -486,7 +486,7 @@ async fn capability_grpc_dispatch_identity_preconditions_match_http() {
     }
 }
 fn message() -> Value {
-    json!({"pluginId":"example.poll","contributionId":"example.poll.card","schemaVersion":1,"summary":"Poll history","payload":{"pollId":"poll-1","question":"Question","tenantId":"forged","userId":"forged","permissions":["admin"]}})
+    json!({"pluginId":"example.poll","contributionId":"example.poll.card","schemaVersion":1,"summary":"Poll history","payload":{"pollId":"poll-1","question":"Question","appId":"forged","userId":"forged","permissions":["admin"]}})
 }
 fn invoke(platform: &str) -> Value {
     json!({"message":message(),"platform":platform,"actionId":"vote","userGesture":true,"conversationId":"conversation-1"})
@@ -612,7 +612,7 @@ async fn plugin_ui_native_bridge_needs_current_grant_gesture_and_explicit_allowl
     assert_eq!(result["target"]["capability"], "clipboardWrite");
     assert_eq!(result["payload"], json!({"pollId":"poll-1"}));
     for (key, value) in [
-        ("tenantId", json!("202")),
+        ("appId", json!("202")),
         ("catalog", json!({})),
         ("conversationId", json!("../other")),
         // The allowlist is the host profile's; a request never carries one.

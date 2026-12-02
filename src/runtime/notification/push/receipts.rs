@@ -5,7 +5,7 @@
 //! - 应用进程处理了一条推送（`handleRemoteMessage`），路径 `app`；
 //! - iOS 通知扩展收到了推送，往与主应用共用的目录里的 `receipts.log` 追加一行，路径 `extension`。
 //!   会话开始、回到前台、后台刷新之后读进来：先改名成 `receipts.log.reading`，读完删掉，扩展照样往
-//!   新的 `receipts.log` 里追加。每行带推送发给的账号（`u` 用户、`n` 租户）：不是当前会话这个账号的行
+//!   新的 `receipts.log` 里追加。每行带推送发给的账号（`u` 用户、`n` 应用）：不是当前会话这个账号的行
 //!   （包括没写账号的）丢掉，不记到正好登录着的人头上。
 //!
 //! 按（合并键、seq、通道）去重后排进队列，队列存在数据根下的 `push-receipts.json`，最多 500 条，满了丢
@@ -40,7 +40,7 @@ mod stub {
         pub device_id: String,
         pub http: HttpClient,
         pub user_id: String,
-        pub tenant_id: String,
+        pub app_id: String,
         pub epoch: u64,
         pub generation: Arc<AtomicU64>,
     }
@@ -51,7 +51,7 @@ mod stub {
 
     impl PushReceipts {
         pub(crate) async fn set_root(&self, _root: PathBuf) {}
-        pub(crate) fn set_owner(&self, _user_id: &str, _tenant_id: &str) {}
+        pub(crate) fn set_owner(&self, _user_id: &str, _app_id: &str) {}
         pub(crate) fn attach(&self, _sender: ReceiptSender) {}
         pub(crate) fn detach(&self) {}
         pub(crate) fn set_app_version(&self, _app_version: Option<String>) {}

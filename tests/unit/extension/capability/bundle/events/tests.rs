@@ -18,7 +18,7 @@ fn catalog(version: &str, sha256: &str, bundle_on_page: bool, entry: bool) -> Ui
                     "label": "Open", "target": {"kind": "page", "page": "example.board.page"}}]}}));
     }
     serde_json::from_value(json!({
-        "tenantId": "t1", "version": 3, "validUntilMs": 1,
+        "appId": "t1", "version": 3, "validUntilMs": 1,
         "plugins": [{
             "pluginId": "example.board", "version": version, "manifestDigest": "sha256:00",
             "grantRevision": 1,
@@ -34,7 +34,7 @@ fn catalog(version: &str, sha256: &str, bundle_on_page: bool, entry: bool) -> Ui
 
 fn context() -> SessionContext {
     SessionContext {
-        tenant_id: "t1".into(),
+        app_id: "t1".into(),
         viewer: "u1".into(),
         plugin_id: "example.board".into(),
         plugin_version: "1.0.0".into(),
@@ -72,7 +72,7 @@ fn an_open_page_is_revoked_when_the_catalog_stops_serving_its_bundle() {
         revocation(&ctx, &catalog("1.1.0", DIGEST, true, false)),
         Some(RevokeReason::Replaced)
     );
-    // The plugin left the catalog (disabled or suspended for the tenant).
+    // The plugin left the catalog (disabled or suspended for the app).
     let mut gone = catalog("1.0.0", DIGEST, true, false);
     gone.plugins.clear();
     assert_eq!(revocation(&ctx, &gone), Some(RevokeReason::Disabled));

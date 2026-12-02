@@ -266,11 +266,11 @@ impl SyncNotify {
     }
 }
 
-/// `ExtensionEvent.source` of a tenant config notice for an extension's topic:
-/// `event_type` is the topic, `payload` `{"version": "<decimal>", "tenantWide": bool}`.
+/// `ExtensionEvent.source` of an app config notice for an extension's topic:
+/// `event_type` is the topic, `payload` `{"version": "<decimal>", "appWide": bool}`.
 /// Published after the notice's spread; Core never interprets a topic.
-pub const TENANT_NOTICE_SOURCE: &str = "flare.tenant_notice";
-/// The topic of the tenant's plugin catalog, which the SDK handles itself
+pub const APP_NOTICE_SOURCE: &str = "flare.app_notice";
+/// The topic of the app's plugin catalog, which the SDK handles itself
 /// (announced as `PluginEvent::CatalogChanged`).
 pub const PLUGIN_CATALOG_TOPIC: &str = "flare.plugin.catalog";
 
@@ -308,7 +308,7 @@ pub struct PluginRealtime {
 pub enum PluginEvent {
     /// A plugin realtime packet ([`PluginRealtime`]).
     Realtime(Box<PluginRealtime>),
-    /// The tenant's plugin catalog changed (a plugin enabled, disabled or
+    /// The app's plugin catalog changed (a plugin enabled, disabled or
     /// reconfigured). The SDK has already invalidated its catalog; hosts read
     /// their plugin entries again. Emitted after a random 0-3 s delay, with the
     /// notices of 3 s merged into one.

@@ -1994,7 +1994,7 @@
               "optional_str_ref"
             ],
             [
-              "tenant_id",
+              "app_id",
               "optional_str_ref"
             ],
             [

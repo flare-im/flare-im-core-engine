@@ -72,7 +72,7 @@ pub(crate) struct BundleBridge {
     pub messages: Option<Arc<dyn crate::domain::MessageStore>>,
     pub bus: Option<crate::events::EventBus>,
     pub session_guard: SessionGuard,
-    pub tenant_id: String,
+    pub app_id: String,
     pub http: Option<crate::infrastructure::transport::http::HttpClient>,
 }
 
@@ -329,7 +329,7 @@ impl BundleBridge {
             .filter(|id| valid_id(id))
             .map(str::to_owned);
         let context = SessionContext {
-            tenant_id: self.tenant_id.clone(),
+            app_id: self.app_id.clone(),
             viewer,
             plugin_id: plugin.plugin_id.clone(),
             plugin_version: plugin.version.clone(),
@@ -356,7 +356,7 @@ impl BundleBridge {
             capabilities: grant.capabilities.clone(),
             saved_state: sessions.take_saved_state(&context),
         };
-        let key = bundle::plugin_key(&context.tenant_id, &context.plugin_id);
+        let key = bundle::plugin_key(&context.app_id, &context.plugin_id);
         let origin = bundle::bundle_origin(client.descriptor.platform, &key);
         let frame_ancestors = request
             .host_origin
@@ -636,7 +636,7 @@ impl BundleBridge {
         }
         self.unwatch_entity_state();
         if let Some(user) = user.filter(|u| !u.is_empty())
-            && let Err(error) = self.storage.clear_user(&self.tenant_id, user).await
+            && let Err(error) = self.storage.clear_user(&self.app_id, user).await
         {
             tracing::warn!(target: "flare_sdk.plugin", %error, "bundle storage not cleared");
         }

@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-use crate::domain::config::model::defaults::normalize_tenant_id;
+use crate::domain::config::model::defaults::normalize_app_id;
 use crate::error::{CoreSdkError, Result};
 use crate::infrastructure::platform::files::atomic_file::{remove_if_present, write_atomic};
 use crate::infrastructure::transport::http::http_client::is_core_bearer_expired;
@@ -76,7 +76,7 @@ impl Receipt {
 #[serde(rename_all = "camelCase")]
 struct Queued {
     user_id: String,
-    tenant_id: String,
+    app_id: String,
     receipt: Receipt,
 }
 
@@ -101,7 +101,7 @@ struct ExtensionLine {
     /// 推送发给的用户（载荷 `uid`）。
     #[serde(default)]
     u: String,
-    /// 推送发给的租户（载荷 `tenant_id`）。
+    /// 推送发给的应用（载荷 `app_id`）。
     #[serde(default)]
     n: String,
     c: String,
@@ -132,7 +132,7 @@ pub(crate) struct ReceiptSender {
     /// 共享请求上下文的 Core API 客户端：上下文里的凭据随刷新、续期更新。
     pub http: HttpClient,
     pub user_id: String,
-    pub tenant_id: String,
+    pub app_id: String,
     pub epoch: u64,
     pub generation: Arc<AtomicU64>,
 }
@@ -161,22 +161,22 @@ struct State {
 }
 
 impl State {
-    fn known(&self, user_id: &str, tenant_id: &str, receipt: &Receipt) -> bool {
+    fn known(&self, user_id: &str, app_id: &str, receipt: &Receipt) -> bool {
         self.reported.iter().any(|reported| {
             reported.owner.0 == user_id
-                && reported.owner.1 == tenant_id
+                && reported.owner.1 == app_id
                 && reported.key.0 == receipt.collapse_id
                 && reported.key.1 == receipt.seq
                 && reported.key.2 == receipt.provider
         }) || self.queue.iter().any(|queued| {
             queued.user_id == user_id
-                && queued.tenant_id == tenant_id
+                && queued.app_id == app_id
                 && queued.receipt.same_delivery(receipt)
         })
     }
 
-    fn push(&mut self, user_id: &str, tenant_id: &str, receipt: Receipt) -> bool {
-        if self.known(user_id, tenant_id, &receipt) {
+    fn push(&mut self, user_id: &str, app_id: &str, receipt: Receipt) -> bool {
+        if self.known(user_id, app_id, &receipt) {
             return false;
         }
         while self.queue.len() >= MAX_QUEUED {
@@ -184,7 +184,7 @@ impl State {
         }
         self.queue.push_back(Queued {
             user_id: user_id.to_owned(),
-            tenant_id: tenant_id.to_owned(),
+            app_id: app_id.to_owned(),
             receipt,
         });
         true
@@ -273,25 +273,25 @@ impl PushReceipts {
         for queued in loaded {
             let Queued {
                 user_id,
-                tenant_id,
+                app_id,
                 receipt,
             } = queued;
-            state.push(&user_id, &tenant_id, receipt);
+            state.push(&user_id, &app_id, receipt);
         }
     }
 
     /// 当前会话的账号（准备会话、建连时）。别的账号排着的回执用这个会话报不了，丢掉。
-    pub(crate) fn set_owner(&self, user_id: &str, tenant_id: &str) {
+    pub(crate) fn set_owner(&self, user_id: &str, app_id: &str) {
         let changed = {
             let mut state = self.lock();
-            let owner = (user_id.to_owned(), tenant_id.to_owned());
+            let owner = (user_id.to_owned(), app_id.to_owned());
             if state.owner.as_ref() == Some(&owner) {
                 false
             } else {
                 let before = state.queue.len();
                 state
                     .queue
-                    .retain(|queued| queued.user_id == owner.0 && queued.tenant_id == owner.1);
+                    .retain(|queued| queued.user_id == owner.0 && queued.app_id == owner.1);
                 state.owner = Some(owner);
                 state.owner_generation = state.owner_generation.wrapping_add(1);
                 state.queue.len() != before
@@ -345,10 +345,10 @@ impl PushReceipts {
         }
         let queued = {
             let mut state = self.lock();
-            let Some((user_id, tenant_id)) = state.owner.clone() else {
+            let Some((user_id, app_id)) = state.owner.clone() else {
                 return;
             };
-            state.push(&user_id, &tenant_id, receipt)
+            state.push(&user_id, &app_id, receipt)
         };
         if queued {
             self.schedule_save();
@@ -449,18 +449,18 @@ impl PushReceipts {
         for _ in 0..MAX_BATCHES {
             let (sender, batch, app_version) = {
                 let state = self.lock();
-                let (Some(sender), Some((user_id, tenant_id))) =
+                let (Some(sender), Some((user_id, app_id))) =
                     (state.sender.clone(), state.owner.clone())
                 else {
                     return;
                 };
-                if !sender.current() || sender.user_id != user_id || sender.tenant_id != tenant_id {
+                if !sender.current() || sender.user_id != user_id || sender.app_id != app_id {
                     return;
                 }
                 let batch: Vec<Receipt> = state
                     .queue
                     .iter()
-                    .filter(|queued| queued.user_id == user_id && queued.tenant_id == tenant_id)
+                    .filter(|queued| queued.user_id == user_id && queued.app_id == app_id)
                     .take(BATCH)
                     .map(|queued| queued.receipt.clone())
                     .collect();
@@ -488,7 +488,7 @@ impl PushReceipts {
     fn complete_report(&self, sender: &ReceiptSender, batch: &[Receipt], sent: Sent) -> bool {
         let mut state = self.lock();
         let Some(owner) = state.owner.clone().filter(|owner| {
-            sender.current() && owner.0 == sender.user_id && owner.1 == sender.tenant_id
+            sender.current() && owner.0 == sender.user_id && owner.1 == sender.app_id
         }) else {
             return false;
         };
@@ -503,7 +503,7 @@ impl PushReceipts {
         let keys: HashSet<_> = batch.iter().map(Receipt::key).collect();
         state.queue.retain(|queued| {
             queued.user_id != owner.0
-                || queued.tenant_id != owner.1
+                || queued.app_id != owner.1
                 || !keys.contains(&queued.receipt.key())
         });
         for key in keys {
@@ -562,7 +562,7 @@ async fn send_batch(sender: &ReceiptSender, body: &serde_json::Value) -> Option<
         }
         let http = sender
             .http
-            .pinned_core_auth(bearer.clone(), &sender.user_id, &sender.tenant_id)
+            .pinned_core_auth(bearer.clone(), &sender.user_id, &sender.app_id)
             .await;
         if !sender.current() {
             return None;
@@ -687,16 +687,16 @@ fn encode_queue(file: &QueueFile) -> Result<Vec<u8>> {
 }
 
 /// 扩展日志：一行一个 JSON 对象。坏行、缺键、认不得的通道跳过；推送发给的不是这个账号（`u` 用户、
-/// `n` 租户与当前会话不同，或没写）的行丢掉：别人的推送不记到正好登录着的人头上。租户与推送入口认载荷时
-/// 一样比：没写的不算，`default` 按默认租户算。
-fn parse_extension_log(bytes: &[u8], user_id: &str, tenant_id: &str) -> Vec<Receipt> {
+/// `n` 应用与当前会话不同，或没写）的行丢掉：别人的推送不记到正好登录着的人头上。应用与推送入口认载荷时
+/// 一样比：没写的不算，`default` 按默认应用算。
+fn parse_extension_log(bytes: &[u8], user_id: &str, app_id: &str) -> Vec<Receipt> {
     let field = |value: &str| {
         let value = value.trim();
         (!value.is_empty() && value.len() <= MAX_FIELD_LEN).then(|| value.to_owned())
     };
     let owned = |line: &ExtensionLine| {
         field(&line.u).is_some_and(|user| user == user_id)
-            && field(&line.n).is_some_and(|tenant| normalize_tenant_id(tenant) == tenant_id)
+            && field(&line.n).is_some_and(|app| normalize_app_id(app) == app_id)
     };
     bytes
         .split(|byte| *byte == b'\n')

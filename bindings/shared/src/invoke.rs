@@ -688,7 +688,7 @@ mod tests {
         }
 
         // 远程推送入口：没有会话时一律按未登录忽略，点开的通知不指向任何会话。
-        let payload = r#"{"uid":"alice","tenant_id":"0","conversation_id":"c1","seq":"5","collapse_id":"c:0123456789abcdef0123456789abcdef","disposition":"loud","alert_class":"normal","title":"Bob","body":"hi"}"#;
+        let payload = r#"{"uid":"alice","app_id":"0","conversation_id":"c1","seq":"5","collapse_id":"c:0123456789abcdef0123456789abcdef","disposition":"loud","alert_class":"normal","title":"Bob","body":"hi"}"#;
         let outcome = binding_response_to_value(
             invoke_api_id_json(
                 &session,

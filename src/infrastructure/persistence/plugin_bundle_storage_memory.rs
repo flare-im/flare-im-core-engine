@@ -26,7 +26,7 @@ impl MemoryPluginBundleStorage {
 
     fn namespace(scope: &PluginBundleStorageScope) -> Namespace {
         (
-            scope.tenant_id.clone(),
+            scope.app_id.clone(),
             scope.user_id.clone(),
             scope.plugin_id.clone(),
         )
@@ -105,10 +105,10 @@ impl PluginBundleStorage for MemoryPluginBundleStorage {
             .unwrap_or_default())
     }
 
-    async fn clear_user(&self, tenant_id: &str, user_id: &str) -> Result<u64> {
+    async fn clear_user(&self, app_id: &str, user_id: &str) -> Result<u64> {
         let mut all = self.locked();
         let before = all.len();
-        all.retain(|(tenant, user, _), _| tenant != tenant_id || user != user_id);
+        all.retain(|(app, user, _), _| app != app_id || user != user_id);
         Ok((before - all.len()) as u64)
     }
 }

@@ -1,6 +1,6 @@
 <!doctype html><meta charset="utf-8"><title>IndexedDB journal acceptance</title><h1>Real IndexedDB journal acceptance</h1><button id="run">Run acceptance</button><pre id="result">Not run</pre><script type="module">
 import {pluginCommandJournal as journal} from '../src/plugin_command.mjs';
-const base={tenantId:'journal-test-'+crypto.randomUUID(),userId:'test-user',slot:'test.slot'};
+const base={appId:'journal-test-'+crypto.randomUUID(),userId:'test-user',slot:'test.slot'};
 const command={commandId:'original',capabilityId:'test.pay',conversationId:null,payload:{amount:'10'}};
 const encoded=JSON.stringify(command);
 const call=(operation,extra={},scope={})=>journal(JSON.stringify({...base,...scope,operation,...extra})).then(JSON.parse);
@@ -10,7 +10,7 @@ results.push(check((await call('prepare',{commandJson:encoded})).response===null
 results.push(check((await call('prepare',{commandJson:encoded})).command.commandId==='original','identical replay'));
 results.push(check((await call('prepare',{commandJson:'{}'})).error==='pending_requires_reconciliation','occupied slot immutable'));
 results.push(check((await call('acknowledge',{commandId:'original'})).error==='unresolved_command','unknown cannot be acknowledged'));
-results.push(check(await call('pending',{}, {tenantId:base.tenantId+'-other'})===null,'tenant isolation'));
+results.push(check(await call('pending',{}, {appId:base.appId+'-other'})===null,'app isolation'));
 results.push(check(await call('pending',{}, {userId:'other-user'})===null,'user isolation'));
 const responses=await Promise.all([call('complete',{commandJson:encoded,responseJson:'{"success":true,"id":"first"}'}),call('complete',{commandJson:encoded,responseJson:'{"success":true,"id":"second"}'})]);
 results.push(check(responses[0].response.id===responses[1].response.id,'concurrent completions retain first response'));

@@ -5,7 +5,7 @@ fn encrypted_sqlite_config() -> StorageConfig {
     StorageConfig {
         kind: StorageKind::Sqlite,
         namespace: "flare".to_string(),
-        tenant_id: "0".to_string(),
+        app_id: "0".to_string(),
         user_id: "alice".to_string(),
         path: Some(
             std::env::temp_dir()

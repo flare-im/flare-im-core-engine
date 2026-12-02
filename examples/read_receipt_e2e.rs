@@ -61,13 +61,13 @@ async fn login_client(
     ws: &str,
     secret: &str,
     issuer: &str,
-    tenant: &str,
+    app: &str,
 ) -> std::result::Result<(IMClient, ConnectedApis), AnyErr> {
     let client = IMClient::new();
     let device_id = format!("{run}-{user}-dev");
     let overlay = SdkConfigOverlay {
         endpoints: Some(core_endpoints::for_websocket(ws.to_string())),
-        tenant_id: Some(tenant.to_string()),
+        app_id: Some(app.to_string()),
         device_id: Some(device_id.clone()),
         ..Default::default()
     };
@@ -80,7 +80,7 @@ async fn login_client(
         user_id: user.to_string(),
         ttl_secs: 3600,
         device_id: Some(device_id),
-        tenant_id: Some(tenant.to_string()),
+        app_id: Some(app.to_string()),
     })?;
     let apis = client
         .login(
@@ -98,7 +98,7 @@ async fn main() -> std::result::Result<(), AnyErr> {
     let ws = std::env::var("FLARE_IM_SERVER_URL").unwrap_or_else(|_| "ws://localhost:60051".into());
     let secret = token_secret()?;
     let issuer = "flare-im-core";
-    let tenant = "0";
+    let app = "0";
     let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -108,8 +108,8 @@ async fn main() -> std::result::Result<(), AnyErr> {
     let bob = format!("read_b_{millis}");
     let roster = vec![alice.clone(), bob.clone()];
 
-    let (alice_c, alice_apis) = login_client(&run, &alice, &ws, &secret, issuer, tenant).await?;
-    let (bob_c, bob_apis) = login_client(&run, &bob, &ws, &secret, issuer, tenant).await?;
+    let (alice_c, alice_apis) = login_client(&run, &alice, &ws, &secret, issuer, app).await?;
+    let (bob_c, bob_apis) = login_client(&run, &bob, &ws, &secret, issuer, app).await?;
 
     // alice 订阅已读回执，记录 bob 已读到的 seq。
     let receipt_seq = Arc::new(AtomicU64::new(0));

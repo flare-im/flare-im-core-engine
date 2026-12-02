@@ -19,7 +19,7 @@ pub struct SdkConfigOverlay {
     pub endpoints: Option<CoreEndpoints>,
     /// 宿主应用信息：版本、构建号、分发渠道、更新通道。给了就整体替换构建期的值。
     pub app: Option<SdkAppConfig>,
-    pub tenant_id: Option<String>,
+    pub app_id: Option<String>,
     /// Stable client device id for multi-device delivery and sync cursors.
     pub device_id: Option<String>,
     /// 单次握手（含 CONNECT_ACK）时限的本机覆盖（秒），默认 8 秒。
@@ -65,8 +65,8 @@ pub fn merge_sdk_config_onto(
     if let Some(app) = &o.app {
         config.app = app.clone();
     }
-    if o.tenant_id.is_some() {
-        config.tenant_id = o.tenant_id.clone();
+    if o.app_id.is_some() {
+        config.app_id = o.app_id.clone();
     }
     if o.device_id.is_some() {
         config.device_id = o.device_id.clone();

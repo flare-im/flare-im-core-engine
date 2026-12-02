@@ -162,7 +162,7 @@ impl SdkCapabilityRegistry {
         capability_id: &str,
         payload: Value,
         conversation_id: Option<&str>,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
     ) -> Result<CapabilityDispatchResult> {
         let invoke = async {
             let (plugin, mut revoked) = {
@@ -193,7 +193,7 @@ impl SdkCapabilityRegistry {
                 capability_id,
                 payload,
                 conversation_id,
-                tenant_id,
+                app_id,
             ))
             .catch_unwind();
             let outcome = tokio::select! {

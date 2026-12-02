@@ -53,7 +53,7 @@ fn transient_or_unspecified_ack_is_not_durable() {
     assert!(durable_accepted_from_ack(&accepted_ack(SendAckDurability::Unspecified)).is_none());
 }
 /// 网关把 ingest 的服务不可用、超时、限流映射成这几个码（`proto_ack_error_code`）；
-/// 它们稍后用同一个 client_msg_id 重发即可。拒发、无权限、租户不可用、内部错误等不重发。
+/// 它们稍后用同一个 client_msg_id 重发即可。拒发、无权限、应用不可用、内部错误等不重发。
 #[test]
 fn only_transient_ack_errors_are_retryable() {
     use flare_proto::common::ErrorCode;
@@ -67,7 +67,7 @@ fn only_transient_ack_errors_are_retryable() {
         let ack = error_ack_with(
             code as i32,
             "SERVICE_UNAVAILABLE",
-            "tenant runtime projection unavailable",
+            "app runtime projection unavailable",
         );
         assert!(is_retryable_ack_error(&ack), "{code:?} must be retried");
     }
@@ -87,21 +87,21 @@ fn only_transient_ack_errors_are_retryable() {
         SendAckDurability::Persisted
     )));
 }
-/// 租户停用是终态：即使某一层把它包成了可重试的码，也不重发。
+/// 应用停用是终态：即使某一层把它包成了可重试的码，也不重发。
 #[test]
-fn tenant_unavailable_is_never_retried() {
+fn app_unavailable_is_never_retried() {
     use flare_proto::common::ErrorCode;
     for (reason, message) in [
-        ("TENANT_UNAVAILABLE", "tenant suspended"),
-        ("MESSAGE_SEND_FAILED", "TENANT_UNAVAILABLE"),
+        ("APP_UNAVAILABLE", "app suspended"),
+        ("MESSAGE_SEND_FAILED", "APP_UNAVAILABLE"),
     ] {
         let ack = error_ack_with(ErrorCode::Unavailable as i32, reason, message);
         assert!(!is_retryable_ack_error(&ack));
     }
     let ack = error_ack_with(
         ErrorCode::PermissionDenied as i32,
-        "TENANT_UNAVAILABLE",
-        "TENANT_UNAVAILABLE",
+        "APP_UNAVAILABLE",
+        "APP_UNAVAILABLE",
     );
     assert!(!is_retryable_ack_error(&ack));
 }

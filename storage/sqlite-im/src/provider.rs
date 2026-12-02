@@ -25,15 +25,15 @@ use std::path::PathBuf;
 
 static CORE_SCHEMA: OnceLock<()> = OnceLock::new();
 
-/// Unscoped legacy databases stay untouched: their tenant cannot be inferred safely.
+/// Unscoped legacy databases stay untouched: their app cannot be inferred safely.
 pub fn resolve_user_db_path(
     base: &std::path::Path,
     namespace: &str,
-    tenant_id: &str,
+    app_id: &str,
     user_id: &str,
 ) -> PathBuf {
     base.join("scopes")
-        .join(local_storage_scope(namespace, tenant_id, user_id))
+        .join(local_storage_scope(namespace, app_id, user_id))
         .join("flare_im_core_sdk.db")
 }
 
@@ -169,13 +169,13 @@ pub async fn sqlite_security_config_from_secure_key_store(
 pub async fn open_sqlite_store_for_user(
     base_data_dir: &std::path::Path,
     namespace: &str,
-    tenant_id: &str,
+    app_id: &str,
     user_id: &str,
 ) -> Result<StoreProvider> {
     open_sqlite_store_for_user_with_security(
         base_data_dir,
         namespace,
-        tenant_id,
+        app_id,
         user_id,
         SqliteSecurityConfig::default(),
     )
@@ -186,22 +186,22 @@ pub async fn open_sqlite_store_for_user(
 pub async fn open_sqlite_store_for_user_with_security(
     base_data_dir: &std::path::Path,
     namespace: &str,
-    tenant_id: &str,
+    app_id: &str,
     user_id: &str,
     security: SqliteSecurityConfig,
 ) -> Result<StoreProvider> {
-    let db_path = resolve_user_db_path(base_data_dir, namespace, tenant_id, user_id);
+    let db_path = resolve_user_db_path(base_data_dir, namespace, app_id, user_id);
     open_account_pools(None, &db_path, security).await
 }
 
 pub(super) async fn open_account_store(
     base_data_dir: &std::path::Path,
     namespace: &str,
-    tenant_id: &str,
+    app_id: &str,
     user_id: &str,
     security: impl Future<Output = Result<SqliteSecurityConfig>>,
 ) -> Result<OpenedAccountStore> {
-    let path = resolve_user_db_path(base_data_dir, namespace, tenant_id, user_id);
+    let path = resolve_user_db_path(base_data_dir, namespace, app_id, user_id);
     let (mut resources, db_path) = SqliteAccountResources::acquire(&path).await?;
     let security = security.await?;
     let stores = match open_account_pools(Some(&mut resources), &db_path, security).await {
@@ -286,13 +286,13 @@ pub async fn open_sqlite_store_for_user_with_secure_key_store(
     base_data_dir: &std::path::Path,
     user_id: &str,
     key_namespace: &str,
-    tenant_id: &str,
+    app_id: &str,
     key_name: Option<&str>,
     key_store: &dyn SecureKeyStore,
 ) -> Result<StoreProvider> {
     let descriptor = SecureKeyDescriptor::new(
         key_namespace,
-        tenant_id,
+        app_id,
         user_id,
         key_name.unwrap_or("local_database.v1"),
     );
@@ -300,7 +300,7 @@ pub async fn open_sqlite_store_for_user_with_secure_key_store(
     open_sqlite_store_for_user_with_security(
         base_data_dir,
         key_namespace,
-        tenant_id,
+        app_id,
         user_id,
         security,
     )
@@ -311,20 +311,20 @@ pub(super) async fn open_account_store_with_secure_key_store(
     base_data_dir: &std::path::Path,
     user_id: &str,
     key_namespace: &str,
-    tenant_id: &str,
+    app_id: &str,
     key_name: Option<&str>,
     key_store: &dyn SecureKeyStore,
 ) -> Result<OpenedAccountStore> {
     let descriptor = SecureKeyDescriptor::new(
         key_namespace,
-        tenant_id,
+        app_id,
         user_id,
         key_name.unwrap_or("local_database.v1"),
     );
     open_account_store(
         base_data_dir,
         key_namespace,
-        tenant_id,
+        app_id,
         user_id,
         sqlite_security_config_from_secure_key_store(key_store, &descriptor),
     )
@@ -360,7 +360,7 @@ mod tests {
         tokio::fs::create_dir_all(&real).await.unwrap();
         tokio::fs::symlink(&real, &alias).await.unwrap();
         let open = |path: PathBuf| async move {
-            open_account_store(&path, "test", "tenant", "user", async {
+            open_account_store(&path, "test", "app", "user", async {
                 Ok(Default::default())
             })
             .await
@@ -391,11 +391,11 @@ mod tests {
     #[tokio::test]
     async fn failed_extension_pool_open_releases_the_account_writer() {
         let root = std::env::temp_dir().join(format!("flare-writer-{}", uuid::Uuid::new_v4()));
-        let records = resolve_user_db_path(&root, "test", "tenant", "user")
+        let records = resolve_user_db_path(&root, "test", "app", "user")
             .with_file_name("extension_records.db");
         tokio::fs::create_dir_all(&records).await.unwrap();
         let open = || {
-            open_account_store(&root, "test", "tenant", "user", async {
+            open_account_store(&root, "test", "app", "user", async {
                 Ok(Default::default())
             })
         };

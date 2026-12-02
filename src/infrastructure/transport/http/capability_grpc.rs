@@ -53,11 +53,11 @@ impl CapabilityGrpc {
         request: &mut tonic::Request<T>,
         epoch: u64,
         user: &str,
-        tenant: &str,
+        app: &str,
     ) -> Result<()> {
         self.request_context.ensure_core_epoch(epoch).await?;
         let metadata = request.metadata_mut();
-        for (name, value) in [("x-user-id", user.trim()), ("x-tenant-id", tenant)] {
+        for (name, value) in [("x-user-id", user.trim()), ("x-app-id", app)] {
             if !value.is_empty() {
                 let value = MetadataValue::try_from(value).map_err(|_| {
                     CoreSdkError::system(format!("invalid capability metadata: {name}"))
@@ -89,8 +89,8 @@ impl CapabilityGrpc {
         let mut request: tonic::Request<flare_grpc_proto::capability::DispatchCapabilityRequest> =
             tonic::Request::new(call.try_into()?);
         let user = request.get_ref().user_id.clone();
-        let tenant = request.get_ref().tenant_id.clone();
-        self.enrich_metadata(&mut request, epoch, &user, &tenant)
+        let app = request.get_ref().app_id.clone();
+        self.enrich_metadata(&mut request, epoch, &user, &app)
             .await?;
         let response = client.dispatch(request).await;
         self.request_context.ensure_core_epoch(epoch).await?;
@@ -104,7 +104,7 @@ impl CapabilityGrpc {
         &self,
         epoch: u64,
         user: Option<String>,
-        tenant: &str,
+        app: &str,
     ) -> Result<Vec<CapabilityDescriptorDto>> {
         let mut client = self.connect().await?;
         let mut request = tonic::Request::new(ListCapabilitiesRequest {});
@@ -112,7 +112,7 @@ impl CapabilityGrpc {
             &mut request,
             epoch,
             user.as_deref().unwrap_or_default(),
-            tenant,
+            app,
         )
         .await?;
         let response = client.list_capabilities(request).await;

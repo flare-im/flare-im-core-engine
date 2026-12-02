@@ -287,8 +287,8 @@ async fn wait_task(
 
 /// 决策链：这个用户这条消息（`trace_key` = 服务端消息 ID）的阶段名，按记录顺序。
 fn trace_stages(user: &str, trace_key: &str) -> Vec<String> {
-    let tenant = env("LIVE_SMOKE_TENANT");
-    let key = format!("push:trace:{tenant}:{user}:{trace_key}");
+    let app = env("LIVE_SMOKE_APP");
+    let key = format!("push:trace:{app}:{user}:{trace_key}");
     redis(&[b"LRANGE", key.as_bytes(), b"0", b"-1"])
         .items()
         .into_iter()
@@ -335,7 +335,7 @@ async fn online_at(case: &str, user: &str, device: &str, ws: String) -> IMClient
             Some(SdkConfigOverlay {
                 data_url: Some(data_root(case, device).display().to_string()),
                 endpoints: Some(endpoints(ws)),
-                tenant_id: Some(env("LIVE_SMOKE_TENANT")),
+                app_id: Some(env("LIVE_SMOKE_APP")),
                 device_id: Some(device.to_owned()),
                 auth: Some(SdkAuthConfig::default()),
                 ack_timeout_secs: Some(10),
@@ -509,11 +509,11 @@ async fn send(client: &IMClient, conversation: &str, text: &str, mentions: &[Str
 
 /// 服务端落库后的 (server_id, seq)。
 async fn persisted(client_msg_id: &str) -> (String, u64) {
-    let tenant = env("LIVE_SMOKE_TENANT");
+    let app = env("LIVE_SMOKE_APP");
     let started = Instant::now();
     loop {
         let row = psql(&format!(
-            "SELECT server_id || '|' || seq FROM messages WHERE tenant_id = '{tenant}' AND client_msg_id = '{client_msg_id}'"
+            "SELECT server_id || '|' || seq FROM messages WHERE app_id = '{app}' AND client_msg_id = '{client_msg_id}'"
         ));
         if let Some((id, seq)) = row.split_once('|') {
             return (id.to_owned(), seq.parse().expect("seq"));
@@ -1371,7 +1371,7 @@ fn http_client() -> reqwest::Client {
 async fn dev_token(user: &str, device: &str) -> String {
     let response: Value = http_client()
         .post(format!("{}/api/v1/auth/tokens", env("LIVE_SMOKE_CORE_API")))
-        .json(&json!({ "userId": user, "tenantId": env("LIVE_SMOKE_TENANT"), "deviceId": device }))
+        .json(&json!({ "userId": user, "appId": env("LIVE_SMOKE_APP"), "deviceId": device }))
         .send()
         .await
         .expect("issue request")

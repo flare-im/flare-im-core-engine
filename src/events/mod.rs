@@ -50,9 +50,9 @@ pub use selector::{
     SdkEventKind, SdkEventType, SyncEventType, ViewEventType,
 };
 pub use types::{
-    ConnectionEvent, ConversationEvent, ExtensionEvent, MessageEvent, NotificationEvent,
-    PLUGIN_CATALOG_TOPIC, PluginEvent, PluginRealtime, PresenceChangeOrigin, ReadinessStage,
-    SdkEvent, SyncNotify, SyncPhase, TENANT_NOTICE_SOURCE,
+    APP_NOTICE_SOURCE, ConnectionEvent, ConversationEvent, ExtensionEvent, MessageEvent,
+    NotificationEvent, PLUGIN_CATALOG_TOPIC, PluginEvent, PluginRealtime, PresenceChangeOrigin,
+    ReadinessStage, SdkEvent, SyncNotify, SyncPhase,
 };
 
 pub use crate::domain::link::event::{

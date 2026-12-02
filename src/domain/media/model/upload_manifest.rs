@@ -39,7 +39,7 @@ pub struct MediaUploadManifestVo {
     pub remote_upload_id: Option<String>,
     pub file_id: Option<String>,
     pub storage_upload_id: Option<String>,
-    pub tenant_id: String,
+    pub app_id: String,
     pub user_id: String,
     pub source_kind: UploadSourceKind,
     pub source_locator: String,

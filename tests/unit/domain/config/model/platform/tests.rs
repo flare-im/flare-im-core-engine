@@ -6,7 +6,7 @@ fn storage_config_deserializes_without_encryption_for_existing_json() {
         crate::domain::content::policy::json::from_value(serde_json::json!({
             "kind": "sqlite",
             "namespace": "flare",
-            "tenant_id": "0",
+            "app_id": "0",
             "user_id": "alice",
             "path": null
         }))
@@ -21,7 +21,7 @@ fn storage_encryption_config_follows_runtime_snake_case_json() {
     let config = StorageConfig {
         kind: StorageKind::Sqlite,
         namespace: "flare".to_string(),
-        tenant_id: "0".to_string(),
+        app_id: "0".to_string(),
         user_id: "alice".to_string(),
         path: None,
         encryption: StorageEncryptionConfig {

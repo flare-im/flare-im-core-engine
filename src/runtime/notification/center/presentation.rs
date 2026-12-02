@@ -202,7 +202,7 @@ impl NotifyCenter {
         (orders, tails)
     }
 
-    /// 取（必要时新建）一个会话的通知状态。还没定下租户、算不出合并键时为 `None`。
+    /// 取（必要时新建）一个会话的通知状态。还没定下应用、算不出合并键时为 `None`。
     fn slot<'a>(
         &self,
         slots: &'a mut HashMap<String, Slot>,

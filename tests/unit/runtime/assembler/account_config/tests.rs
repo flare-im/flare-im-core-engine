@@ -5,7 +5,7 @@ fn direct_init_keeps_full_runtime_configuration() {
     let overlay: SdkConfigOverlay = serde_json::from_value(serde_json::json!({
         "endpoints": {"baseUrl": "https://core.example", "websocketUrl": "wss://core.example/ws"},
         "dataUrl": "file:///tmp/flare",
-        "tenantId": "tenant-a",
+        "appId": "app-a",
         "deviceId": "device-a",
         "app": {"version": "1.2.3"},
         "auth": {"tokenEndpoint": "/auth/issue", "refreshLeadSecs": 90},
@@ -27,7 +27,7 @@ fn direct_init_keeps_full_runtime_configuration() {
     let config = merge_sdk_config(Some(&overlay));
     assert_eq!(config.endpoints, overlay.endpoints);
     assert_eq!(overlay.data_url.as_deref(), Some("file:///tmp/flare"));
-    assert_eq!(config.tenant_id, overlay.tenant_id);
+    assert_eq!(config.app_id, overlay.app_id);
     assert_eq!(config.device_id, overlay.device_id);
     assert_eq!(Some(config.app), overlay.app);
     assert_eq!(config.auth, overlay.auth);

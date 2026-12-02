@@ -51,8 +51,8 @@ pub enum ActionRequiredReason {
     Expired,
     /// 服务端要求升级（`UPGRADE_REQUIRED` / 协议版本不被支持）。
     UpgradeRequired,
-    /// 所属租户已停用或正在删除。
-    TenantUnavailable,
+    /// 所属应用已停用或正在删除。
+    AppUnavailable,
 }
 
 impl ActionRequiredReason {
@@ -61,7 +61,7 @@ impl ActionRequiredReason {
             ActionRequiredReason::Kicked => "kicked",
             ActionRequiredReason::Expired => "expired",
             ActionRequiredReason::UpgradeRequired => "upgradeRequired",
-            ActionRequiredReason::TenantUnavailable => "tenantUnavailable",
+            ActionRequiredReason::AppUnavailable => "appUnavailable",
         }
     }
 }
@@ -102,7 +102,7 @@ pub struct ConnectionStatus {
     pub attempt: u32,
     /// 下一轮尝试的时刻：设备时钟的 Unix 毫秒（不是服务端时钟、不是相对延迟）。
     pub next_retry_at: Option<i64>,
-    /// `actionRequired`：`kicked` / `expired` / `upgradeRequired` / `tenantUnavailable`；
+    /// `actionRequired`：`kicked` / `expired` / `upgradeRequired` / `appUnavailable`；
     /// `switching`：计划重连的原因（`drain` / `manual`）。
     /// `reconnecting` / `serviceUnavailable`：`transportUnavailable` 或 `overloaded`。
     pub reason: Option<String>,

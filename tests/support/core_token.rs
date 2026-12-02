@@ -24,7 +24,7 @@ struct TokenClaims {
     #[serde(skip_serializing_if = "Option::is_none")]
     device_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    tenant_id: Option<String>,
+    app_id: Option<String>,
 }
 
 static JTI_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -41,7 +41,7 @@ pub struct CoreTokenConfig {
     pub user_id: String,
     pub ttl_secs: u64,
     pub device_id: Option<String>,
-    pub tenant_id: Option<String>,
+    pub app_id: Option<String>,
 }
 
 fn generate_jti() -> String {
@@ -154,17 +154,13 @@ pub fn generate_core_token(config: &CoreTokenConfig) -> Result<String> {
                     Some(value.to_string())
                 }
             }),
-        tenant_id: config
-            .tenant_id
-            .as_deref()
-            .map(str::trim)
-            .and_then(|value| {
-                if value.is_empty() {
-                    None
-                } else {
-                    Some(value.to_string())
-                }
-            }),
+        app_id: config.app_id.as_deref().map(str::trim).and_then(|value| {
+            if value.is_empty() {
+                None
+            } else {
+                Some(value.to_string())
+            }
+        }),
     };
 
     let header = base64url_json(&serde_json::json!({

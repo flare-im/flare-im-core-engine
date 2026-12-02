@@ -133,7 +133,7 @@ pub struct SdkConfigFor<D: DeviceIdentity<ConfiguredId = String>> {
     pub endpoints: Option<CoreEndpoints>,
     /// 宿主应用信息（版本、构建号、分发渠道、更新通道）。
     pub app: SdkAppConfig,
-    pub tenant_id: Option<String>,
+    pub app_id: Option<String>,
     /// Stable client device id used by connection metadata and sync cursors.
     ///
     /// Only the host's own value: `None` (the default) means the host named no
@@ -321,7 +321,7 @@ impl<D: DeviceIdentity<ConfiguredId = String>> Default for SdkConfigFor<D> {
             endpoints: None,
             // 版本信息只取宿主的真实值；以前这里写死 "1.0.0"，服务端据此做的版本判断全是错的。
             app: SdkAppConfig::default(),
-            tenant_id: Some("0".into()),
+            app_id: Some("0".into()),
             // No device of the host's: the connection falls back to the process's id
             // (`effective_device_id`). Minting one here made every default config a new
             // device and passed a throwaway id off as the host's stable one.
@@ -361,9 +361,9 @@ impl<D: DeviceIdentity<ConfiguredId = String>> SdkConfigBuilderFor<D> {
         self.config.endpoints = Some(endpoints);
         self
     }
-    /// 设置默认租户 ID（能力授权 gRPC 与编排器默认 `0` 对齐）。
-    pub fn tenant_id(mut self, tenant_id: impl Into<String>) -> Self {
-        self.config.tenant_id = Some(tenant_id.into());
+    /// 设置默认应用 ID（能力授权 gRPC 与编排器默认 `0` 对齐）。
+    pub fn app_id(mut self, app_id: impl Into<String>) -> Self {
+        self.config.app_id = Some(app_id.into());
         self
     }
 

@@ -1,26 +1,26 @@
-//! Tenant config notices (`DataPacket.tenant_notice`): "topic `T` of this
-//! tenant moved to version `V`". The notices of a topic that arrive before it is
+//! App config notices (`DataPacket.app_notice`): "topic `T` of this
+//! app moved to version `V`". The notices of a topic that arrive before it is
 //! handled merge into the newest one, and a topic is handled after a random part
 //! of the notice's spread (never sooner than a spread after the last time), so a
-//! tenant's clients do not all re-read in the same instant.
+//! app's clients do not all re-read in the same instant.
 //!
 //! The plugin catalog (`flare.plugin.catalog`) is the SDK's own topic: its
 //! notice invalidates the catalog at once and announces
 //! `PluginEvent::CatalogChanged` to hosts. Any other topic belongs to an extension and is announced as
-//! `SdkEvent::Extension` from [`TENANT_NOTICE_SOURCE`], named by the topic, with
-//! `{"version": "<decimal>", "tenantWide": bool}`. Core never interprets a topic.
+//! `SdkEvent::Extension` from [`APP_NOTICE_SOURCE`], named by the topic, with
+//! `{"version": "<decimal>", "appWide": bool}`. Core never interprets a topic.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use flare_proto::common::TenantNotice;
+use flare_proto::common::AppNotice;
 use rand::Rng;
 
 use crate::events::{
-    EventBus, ExtensionEvent, PLUGIN_CATALOG_TOPIC, PluginEvent, SdkEvent, TENANT_NOTICE_SOURCE,
+    APP_NOTICE_SOURCE, EventBus, ExtensionEvent, PLUGIN_CATALOG_TOPIC, PluginEvent, SdkEvent,
 };
-use crate::runtime::TenantNoticePort;
+use crate::runtime::AppNoticePort;
 use crate::runtime::executor::delay;
 use crate::runtime::executor::now_millis;
 use crate::runtime::executor::spawn_background;
@@ -29,13 +29,13 @@ use crate::runtime::extension::host::capability::CapabilityApi;
 /// The shortest and the longest spread honored, whatever a notice says.
 pub(super) const MIN_SPREAD_MS: u64 = 3_000;
 pub(super) const MAX_SPREAD_MS: u64 = 60_000;
-/// Topics tracked at once; a tenant has a handful.
+/// Topics tracked at once; an app has a handful.
 const MAX_TOPICS: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Pending {
     pub version: u64,
-    pub tenant_wide: bool,
+    pub app_wide: bool,
 }
 
 /// When to handle one topic: once per burst of notices, at least a spread
@@ -61,11 +61,11 @@ impl NoticeWindow {
         let scheduled = self.pending.is_some();
         let newest = match self.pending {
             Some(pending) if pending.version >= notice.version => Pending {
-                tenant_wide: pending.tenant_wide || notice.tenant_wide,
+                app_wide: pending.app_wide || notice.app_wide,
                 ..pending
             },
             Some(pending) => Pending {
-                tenant_wide: pending.tenant_wide || notice.tenant_wide,
+                app_wide: pending.app_wide || notice.app_wide,
                 ..notice
             },
             None => notice,
@@ -88,7 +88,7 @@ impl NoticeWindow {
     }
 }
 
-fn spread_of(notice: &TenantNotice) -> u64 {
+fn spread_of(notice: &AppNotice) -> u64 {
     u64::from(notice.spread_ms).clamp(MIN_SPREAD_MS, MAX_SPREAD_MS)
 }
 
@@ -96,10 +96,10 @@ fn random_jitter_ms(spread_ms: u64) -> u64 {
     rand::thread_rng().gen_range(0..=spread_ms)
 }
 
-/// [`TenantNoticePort`] of a client: refreshes the plugin catalog and announces
+/// [`AppNoticePort`] of a client: refreshes the plugin catalog and announces
 /// the other topics to extensions on its event bus.
 #[derive(Clone)]
-pub(crate) struct TenantNotices {
+pub(crate) struct AppNotices {
     capability: CapabilityApi,
 
     bus: EventBus,
@@ -107,7 +107,7 @@ pub(crate) struct TenantNotices {
     jitter_ms: fn(u64) -> u64,
 }
 
-impl TenantNotices {
+impl AppNotices {
     pub(crate) fn new(capability: CapabilityApi, bus: EventBus) -> Self {
         Self::with_jitter(capability, bus, random_jitter_ms)
     }
@@ -148,18 +148,18 @@ impl TenantNotices {
         }
         let payload = serde_json::json!({
             "version": pending.version.to_string(),
-            "tenantWide": pending.tenant_wide,
+            "appWide": pending.app_wide,
         });
         self.bus.publish(SdkEvent::Extension(ExtensionEvent {
-            source: TENANT_NOTICE_SOURCE.to_string(),
+            source: APP_NOTICE_SOURCE.to_string(),
             event_type: topic.to_string(),
             payload: payload.to_string().into_bytes(),
         }));
     }
 }
 
-impl TenantNoticePort for TenantNotices {
-    fn notice(&self, notice: TenantNotice) {
+impl AppNoticePort for AppNotices {
+    fn notice(&self, notice: AppNotice) {
         if notice.topic.is_empty() || notice.version == 0 {
             return;
         }
@@ -171,12 +171,12 @@ impl TenantNoticePort for TenantNotices {
         let jitter_ms = (self.jitter_ms)(spread_ms);
         let pending = Pending {
             version: notice.version,
-            tenant_wide: notice.tenant_wide,
+            app_wide: notice.app_wide,
         };
         let scheduled = {
             let mut windows = self.windows();
             if windows.len() >= MAX_TOPICS && !windows.contains_key(&notice.topic) {
-                tracing::debug!(topic = %notice.topic, "too many tenant notice topics; dropped");
+                tracing::debug!(topic = %notice.topic, "too many app notice topics; dropped");
                 return;
             }
             windows.entry(notice.topic.clone()).or_default().notice(
@@ -198,5 +198,5 @@ impl TenantNoticePort for TenantNotices {
 }
 
 #[cfg(test)]
-#[path = "../../../../../tests/unit/runtime/extension/host/capability/capability_tenant_notices/tests.rs"]
+#[path = "../../../../../tests/unit/runtime/extension/host/capability/capability_app_notices/tests.rs"]
 mod tests;

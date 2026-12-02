@@ -21,7 +21,7 @@ pub(crate) mod timeline;
 
 pub use crate::domain::SdkState;
 pub use dispatcher::Dispatcher;
-pub(crate) use dispatcher::{LinkInbound, TenantNoticePort};
+pub(crate) use dispatcher::{AppNoticePort, LinkInbound};
 pub use engine::SdkEngine;
 pub(crate) use engine::SdkEngineConfig;
 pub(crate) use reliable_queue::{ReliableSendQueue, ReliableSendQueueConfig};

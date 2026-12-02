@@ -11,11 +11,11 @@ fn payload(entries: &[(&str, &str)]) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// 一条普通的新消息推送：alice、租户 0、会话 c1、seq 5。
+/// 一条普通的新消息推送：alice、应用 0、会话 c1、seq 5。
 fn loud(seq: &str) -> BTreeMap<String, String> {
     payload(&[
         ("uid", "alice"),
-        ("tenant_id", "0"),
+        ("app_id", "0"),
         ("conversation_id", "c1"),
         ("message_id", "m5"),
         ("seq", seq),
@@ -149,7 +149,7 @@ fn dispositions_map_onto_actions() {
 fn a_server_digest_without_conversation_or_seq_is_presented() {
     let digest = payload(&[
         ("uid", "alice"),
-        ("tenant_id", "0"),
+        ("app_id", "0"),
         ("message_id", "m9"),
         ("collapse_id", "d:0123456789abcdef0123456789abcdef"),
         ("thread_id", "d:0123456789abcdef0123456789abcdef"),
@@ -287,7 +287,7 @@ fn clears_and_recalls_respect_newer_alerts() {
 fn malformed_payloads_are_rejected() {
     for key in [
         "uid",
-        "tenant_id",
+        "app_id",
         "conversation_id",
         "collapse_id",
         "disposition",
@@ -347,7 +347,7 @@ fn malformed_payloads_are_rejected() {
     );
 }
 
-/// 账号：用户与租户都要对上；租户按同样的规则规整（空与 default 即 0）。
+/// 账号：用户与应用都要对上；应用按同样的规则规整（空与 default 即 0）。
 #[test]
 fn payloads_are_matched_to_the_account() {
     let parsed = |payload: &BTreeMap<String, String>| {
@@ -356,9 +356,9 @@ fn payloads_are_matched_to_the_account() {
             .owned_by("alice", "0")
     };
     assert!(parsed(&loud("5")));
-    assert!(parsed(&with(loud("5"), "tenant_id", "default")));
+    assert!(parsed(&with(loud("5"), "app_id", "default")));
     assert!(!parsed(&with(loud("5"), "uid", "bob")));
-    assert!(!parsed(&with(loud("5"), "tenant_id", "t2")));
+    assert!(!parsed(&with(loud("5"), "app_id", "t2")));
 }
 
 /// 点开通知：当前账号的给出会话、消息与 seq；别的账号、没有登录的什么都不给。

@@ -11,7 +11,7 @@ impl CapabilityApi {
         self.session_guard
             .run(async {
                 crate::extension::capability::ui::resolve(
-                    &self.default_tenant_id,
+                    &self.default_app_id,
                     request,
                     &self.server_clock,
                     &self.plugin_client().vocabulary,
@@ -30,7 +30,7 @@ impl CapabilityApi {
             .run(async {
                 let client = self.plugin_client();
                 crate::extension::capability::ui::action(
-                    &self.default_tenant_id,
+                    &self.default_app_id,
                     request,
                     &self.server_clock,
                     &client.vocabulary,
@@ -124,7 +124,7 @@ impl CapabilityApi {
                     &request.message,
                     &state,
                     &ui::CardPresentation {
-                        tenant: &self.default_tenant_id,
+                        app: &self.default_app_id,
                         platform: request.platform,
                         kind,
                         locale: &request.locale,
@@ -224,7 +224,7 @@ impl CapabilityApi {
             capability_id,
             payload,
             conversation_id,
-            Some(&self.default_tenant_id),
+            Some(&self.default_app_id),
             None,
             message_id,
         )
@@ -440,7 +440,7 @@ impl CapabilityApi {
                 let card_message_id =
                     Self::card_message_id(request.message_id.as_deref(), stored.as_ref());
                 match ui::prepare_action(
-                    &self.default_tenant_id,
+                    &self.default_app_id,
                     &catalog,
                     &request,
                     stored.as_ref(),
@@ -459,7 +459,7 @@ impl CapabilityApi {
                                 &operation,
                                 payload,
                                 request.conversation_id.as_deref(),
-                                Some(&self.default_tenant_id),
+                                Some(&self.default_app_id),
                                 user_id.as_deref(),
                                 card_message_id.as_deref(),
                             )
@@ -561,12 +561,8 @@ impl CapabilityApi {
                         "sdk.plugin.card_unbound",
                     ));
                 }
-                let detail = ui::prepare_detail(
-                    &self.default_tenant_id,
-                    &catalog,
-                    &request,
-                    stored.as_ref(),
-                )?;
+                let detail =
+                    ui::prepare_detail(&self.default_app_id, &catalog, &request, stored.as_ref())?;
                 // A malformed cursor is refused before anything is sent.
                 let input = detail.input(request.cursor.as_deref())?;
                 let user_id = user_id.as_deref();
@@ -619,7 +615,7 @@ impl CapabilityApi {
                 detail.operation(),
                 input,
                 request.conversation_id.as_deref(),
-                Some(&self.default_tenant_id),
+                Some(&self.default_app_id),
                 user_id,
                 message_id,
             )
@@ -638,7 +634,7 @@ impl CapabilityApi {
             &request.message,
             &response.data,
             &ui::CardPresentation {
-                tenant: &self.default_tenant_id,
+                app: &self.default_app_id,
                 platform: request.platform,
                 kind: flare_im_plugin_protocol::manifest::UiContributionKind::MessageContent,
                 locale: &request.locale,

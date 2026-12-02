@@ -67,7 +67,7 @@ fn row_to_manifest(row: &sqlx::sqlite::SqliteRow) -> Result<MediaUploadManifestV
         remote_upload_id: row.get("remote_upload_id"),
         file_id: row.get("file_id"),
         storage_upload_id: row.get("storage_upload_id"),
-        tenant_id: row.get("tenant_id"),
+        app_id: row.get("app_id"),
         user_id: row.get("user_id"),
         source_kind: parse_source_kind(row.get::<String, _>("source_kind").as_str())?,
         source_locator: row.get("source_locator"),
@@ -146,7 +146,7 @@ impl UploadManifestStore for SqliteUploadManifestRepo {
     async fn upsert_manifest(&self, manifest: &MediaUploadManifestVo) -> Result<()> {
         sqlx::query(
             r#"INSERT OR REPLACE INTO media_upload_manifest (
-                local_upload_id, remote_upload_id, file_id, storage_upload_id, tenant_id, user_id,
+                local_upload_id, remote_upload_id, file_id, storage_upload_id, app_id, user_id,
                 source_kind, source_locator, file_name, mime_type, file_size, part_size, total_parts,
                 transport_kind, bucket, object_key, upload_url, file_fingerprint, head_tail_sha256,
                 full_sha256, upload_state, last_error_code, last_error_message, expires_at_ms,
@@ -157,7 +157,7 @@ impl UploadManifestStore for SqliteUploadManifestRepo {
         .bind(&manifest.remote_upload_id)
         .bind(&manifest.file_id)
         .bind(&manifest.storage_upload_id)
-        .bind(&manifest.tenant_id)
+        .bind(&manifest.app_id)
         .bind(&manifest.user_id)
         .bind(source_kind_to_str(&manifest.source_kind))
         .bind(&manifest.source_locator)

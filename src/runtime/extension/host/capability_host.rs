@@ -260,7 +260,7 @@ pub(crate) struct CapabilityHostSlot {
 
 /// The payment orders the engine received in operation results, the only
 /// orders it confirms: a host or a bundle names one by id, never supplies
-/// one. Kept per tenant, viewer, plugin and order id while open, until every
+/// one. Kept per app, viewer, plugin and order id while open, until every
 /// result that handed it out has been used up by a paid confirmation.
 #[derive(Default)]
 pub(crate) struct PaymentOrders {
@@ -322,20 +322,20 @@ impl PaymentOrders {
     }
 }
 
-/// Which payment order a held continuation belongs to: the tenant and viewer
+/// Which payment order a held continuation belongs to: the app and viewer
 /// it was asked for and the plugin and order id it names.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct HeldPaymentKey {
-    tenant: String,
+    app: String,
     viewer: String,
     plugin_id: String,
     order_id: String,
 }
 
 impl HeldPaymentKey {
-    pub fn new(tenant: &str, viewer: &str, plugin_id: &str, order_id: &str) -> Self {
+    pub fn new(app: &str, viewer: &str, plugin_id: &str, order_id: &str) -> Self {
         Self {
-            tenant: tenant.to_owned(),
+            app: app.to_owned(),
             viewer: viewer.to_owned(),
             plugin_id: plugin_id.to_owned(),
             order_id: order_id.to_owned(),

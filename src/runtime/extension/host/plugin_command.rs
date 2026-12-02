@@ -13,7 +13,7 @@ use serde_json::Value;
 struct Slot {
     slot: String,
     expected_user_id: Option<String>,
-    expected_tenant_id: Option<String>,
+    expected_app_id: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -21,7 +21,7 @@ struct Prepare {
     slot: String,
     command: PluginCommand,
     expected_user_id: Option<String>,
-    expected_tenant_id: Option<String>,
+    expected_app_id: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -29,7 +29,7 @@ struct Submit {
     slot: String,
     command_id: String,
     expected_user_id: Option<String>,
-    expected_tenant_id: Option<String>,
+    expected_app_id: Option<String>,
 }
 fn parse<T: serde::de::DeserializeOwned>(v: Value) -> Result<T> {
     crate::domain::content::policy::json::from_value(v).map_err(|_| {
@@ -44,7 +44,7 @@ impl CapabilityApi {
         &self,
         slot: String,
         expected_user_id: Option<&str>,
-        expected_tenant_id: Option<&str>,
+        expected_app_id: Option<&str>,
         user_id: Option<String>,
     ) -> Result<PluginCommandScope> {
         let user_id = user_id.ok_or_else(|| {
@@ -53,7 +53,7 @@ impl CapabilityApi {
                 "sdk.plugin_command.session_required",
             )
         })?;
-        if expected_tenant_id.is_some_and(|t| t != self.default_tenant_id)
+        if expected_app_id.is_some_and(|t| t != self.default_app_id)
             || expected_user_id.is_some_and(|expected| expected != user_id)
         {
             return Err(CoreSdkError::localized(
@@ -62,7 +62,7 @@ impl CapabilityApi {
             ));
         }
         let scope = PluginCommandScope {
-            tenant_id: self.default_tenant_id.clone(),
+            app_id: self.default_app_id.clone(),
             user_id,
             slot,
         };
@@ -96,7 +96,7 @@ impl CapabilityApi {
                 let scope = self.command_scope(
                     request.slot,
                     request.expected_user_id.as_deref(),
-                    request.expected_tenant_id.as_deref(),
+                    request.expected_app_id.as_deref(),
                     user_id,
                 )?;
                 let record = self
@@ -121,7 +121,7 @@ impl CapabilityApi {
                 let scope = self.command_scope(
                     request.slot,
                     request.expected_user_id.as_deref(),
-                    request.expected_tenant_id.as_deref(),
+                    request.expected_app_id.as_deref(),
                     user_id,
                 )?;
                 let record = self.command_store()?.pending(&scope).await?;
@@ -149,7 +149,7 @@ impl CapabilityApi {
                 let scope = self.command_scope(
                     request.slot,
                     request.expected_user_id.as_deref(),
-                    request.expected_tenant_id.as_deref(),
+                    request.expected_app_id.as_deref(),
                     user_id,
                 )?;
                 let store = self.command_store()?;
@@ -181,7 +181,7 @@ impl CapabilityApi {
                         query,
                         command.payload.clone(),
                         command.conversation_id.as_deref(),
-                        Some(&scope.tenant_id),
+                        Some(&scope.app_id),
                         Some(&scope.user_id),
                     )
                     .await?;
@@ -256,7 +256,7 @@ impl CapabilityApi {
                 let scope = self.command_scope(
                     request.slot,
                     request.expected_user_id.as_deref(),
-                    request.expected_tenant_id.as_deref(),
+                    request.expected_app_id.as_deref(),
                     user_id,
                 )?;
                 let store = self.command_store()?;
@@ -280,7 +280,7 @@ impl CapabilityApi {
                         &c.capability_id,
                         c.payload.clone(),
                         c.conversation_id.as_deref(),
-                        Some(&scope.tenant_id),
+                        Some(&scope.app_id),
                         Some(&scope.user_id),
                     )
                     .await
@@ -332,7 +332,7 @@ impl CapabilityApi {
                 let scope = self.command_scope(
                     request.slot,
                     request.expected_user_id.as_deref(),
-                    request.expected_tenant_id.as_deref(),
+                    request.expected_app_id.as_deref(),
                     user_id,
                 )?;
                 self.command_store()?

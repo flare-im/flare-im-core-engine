@@ -172,6 +172,12 @@
       ],
       "description": "宿主应用信息：版本、构建号、分发渠道、更新通道。给了就整体替换构建期的值。"
     },
+    "appId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "auth": {
       "anyOf": [
         {
@@ -270,12 +276,6 @@
       "minimum": 0,
       "type": [
         "integer",
-        "null"
-      ]
-    },
-    "tenantId": {
-      "type": [
-        "string",
         "null"
       ]
     },

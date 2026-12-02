@@ -84,7 +84,7 @@ async fn desktop_stack_logs_in_and_receives_realtime_push() {
                     service_base_urls: Default::default(),
                 }),
                 tls_ca_cert: env_var("FLARE_E2E_TLS_CA_CERT"),
-                tenant_id: Some("0".to_string()),
+                app_id: Some("0".to_string()),
                 // 有 Core HTTP 就由 SDK 托管令牌：向 coreApiUrl 上的标准签发路径签发。
                 auth: http_url.as_ref().map(|_| SdkAuthConfig::default()),
                 ..Default::default()

@@ -34,7 +34,7 @@ impl IndexedDbPluginConsentStore {
             return Err(invalid("invalid_scope"));
         }
         let mut payload =
-            json!({"operation": operation, "tenantId": scope.tenant_id, "userId": scope.user_id});
+            json!({"operation": operation, "appId": scope.app_id, "userId": scope.user_id});
         if let (Some(payload), Some(extras)) = (payload.as_object_mut(), extras.as_object()) {
             payload.extend(extras.clone());
         }

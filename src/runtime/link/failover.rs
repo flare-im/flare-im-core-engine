@@ -53,7 +53,7 @@ pub fn classify_rejection(rejection: &ServerRejection) -> RejectionKind {
             RejectionKind::Terminal(ActionRequiredReason::UpgradeRequired)
         }
         ErrorCode::PermissionDenied => {
-            RejectionKind::Terminal(ActionRequiredReason::TenantUnavailable)
+            RejectionKind::Terminal(ActionRequiredReason::AppUnavailable)
         }
         ErrorCode::AuthenticationFailed
         | ErrorCode::AuthenticationExpired
@@ -96,8 +96,8 @@ pub fn classify_loss(reason: &DisconnectReason) -> LinkLoss {
         DisconnectReason::Kicked {
             reason,
             ends_session: true,
-        } => LinkLoss::SessionEnded(if reason.trim() == crate::error::TENANT_UNAVAILABLE {
-            ActionRequiredReason::TenantUnavailable
+        } => LinkLoss::SessionEnded(if reason.trim() == crate::error::APP_UNAVAILABLE {
+            ActionRequiredReason::AppUnavailable
         } else {
             ActionRequiredReason::Kicked
         }),

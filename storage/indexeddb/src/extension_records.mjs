@@ -36,8 +36,8 @@ export async function extensionRecords(encoded) {
   // SQLite BINARY compares UTF-8. Match it even for supplementary characters.
   const sortKey = id => Array.from(new TextEncoder().encode(id), byte => byte.toString(16).padStart(2, "0")).join("");
   const db = await openDb();
-  const {tenant, user, namespace, partition} = p.scope;
-  const scope = [tenant, user, namespace, partition];
+  const {app, user, namespace, partition} = p.scope;
+  const scope = [app, user, namespace, partition];
   const writes = p.op === "commit" || p.op === "install" || p.op === "purge";
   try {
     return await new Promise((resolve, reject) => {
@@ -76,12 +76,12 @@ export async function extensionRecords(encoded) {
           result = true;
         };
       } else if (p.op === "purge") {
-        // Every key of this account's namespace starts with [tenant, user, namespace].
-        const range = IDBKeyRange.bound([tenant, user, namespace], [tenant, user, namespace, []]);
+        // Every key of this account's namespace starts with [app, user, namespace].
+        const range = IDBKeyRange.bound([app, user, namespace], [app, user, namespace, []]);
         for (const store of [rows, cursors, partitions]) store.delete(range);
       } else if (p.op === "commit") {
         // Read every row, installed schema and checkpoint first; write only if all match.
-        const scopeOf = s => [s.tenant, s.user, s.namespace, s.partition];
+        const scopeOf = s => [s.app, s.user, s.namespace, s.partition];
         let waiting = 0;
         const read = (store, key) => {
           const slot = {};

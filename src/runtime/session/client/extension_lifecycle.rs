@@ -43,7 +43,7 @@ impl ClientRuntime {
             current_user_id: g.current_user_id.clone(),
             records: Some(AccountRecords {
                 backend: engine.stores().extension_records.clone(),
-                tenant: Self::resolve_tenant_id(g),
+                app: Self::resolve_app_id(g),
                 session: Arc::new(self.session_end_watch(g.session_generation)),
             }),
         })
@@ -162,7 +162,7 @@ impl ClientRuntime {
             .ok_or_else(Self::not_connected)?;
         let grant = runtime.projection_grant(namespace)?;
         let scope = crate::extension::records::RecordScope {
-            tenant: Self::resolve_tenant_id(&g),
+            app: Self::resolve_app_id(&g),
             user,
             namespace: namespace.to_owned(),
             partition,
@@ -197,7 +197,7 @@ impl ClientRuntime {
                 .clone()
                 .ok_or_else(Self::not_connected)?;
             let scope = crate::extension::records::RecordScope {
-                tenant: Self::resolve_tenant_id(&g),
+                app: Self::resolve_app_id(&g),
                 user,
                 namespace: namespace.to_owned(),
                 partition: String::new(),

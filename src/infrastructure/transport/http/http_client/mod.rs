@@ -519,10 +519,10 @@ impl HttpClient {
         self.client_for(&[])
     }
 
-    /// 发扩展后端请求前补齐身份（先写显式 user/tenant，再从本客户端凭据域的 JWT 回填）。
-    pub async fn ensure_request_identity(&self, user_id: &str, tenant_id: &str) {
+    /// 发扩展后端请求前补齐身份（先写显式 user/app，再从本客户端凭据域的 JWT 回填）。
+    pub async fn ensure_request_identity(&self, user_id: &str, app_id: &str) {
         if let Some(ctx) = &self.context {
-            ctx.ensure_identity(user_id, tenant_id).await;
+            ctx.ensure_identity(user_id, app_id).await;
             ctx.sync_user_id_from_token(self.credential_scope.as_deref())
                 .await;
         }
@@ -540,7 +540,7 @@ impl HttpClient {
                 format!("Bearer {}", credentials.bearer),
             );
             headers.insert("x-user-id".into(), credentials.owner.user_id);
-            headers.insert("x-tenant-id".into(), credentials.owner.tenant_id);
+            headers.insert("x-app-id".into(), credentials.owner.app_id);
             if !credentials.session_id.is_empty() {
                 headers.insert("x-session-id".into(), credentials.session_id);
             }
@@ -597,7 +597,7 @@ impl HttpClient {
             && headers.keys().any(|name| {
                 matches!(
                     name.to_ascii_lowercase().as_str(),
-                    "authorization" | "cookie" | "x-user-id" | "x-tenant-id" | "x-session-id"
+                    "authorization" | "cookie" | "x-user-id" | "x-app-id" | "x-session-id"
                 )
             })
         {

@@ -25,7 +25,7 @@ async fn backends(case: &str) -> Vec<(&'static str, StoreProvider, Option<std::p
             &StorageConfig {
                 kind: StorageKind::Sqlite,
                 namespace: "identity-test".into(),
-                tenant_id: "tenant".into(),
+                app_id: "app".into(),
                 user_id: "me".into(),
                 path: Some(path.to_string_lossy().into()),
                 encryption: StorageEncryptionConfig::disabled(),

@@ -308,7 +308,7 @@ class JniNativeBridge(
                 descriptor.cApi == "flare_sdk_update_access_token" -> nativeSdkUpdateAccessToken(
                     requireHandle(),
                     stringField(request, "accessToken"),
-                    stringField(request, "tenantId"),
+                    stringField(request, "appId"),
                     contextId,
                 )
                 descriptor.cApi == "flare_sdk_current_user_id" -> nativeSdkCurrentUserId(requireHandle(), contextId)
@@ -351,7 +351,7 @@ class JniNativeBridge(
     private external fun nativeSdkPrepare(handle: Long, userId: String, storeConfigJson: String, contextId: Long): Int
     private external fun nativeSdkConnect(handle: Long, userId: String, token: String, contextId: Long): Int
     private external fun nativeSdkLogout(handle: Long, contextId: Long): Int
-    private external fun nativeSdkUpdateAccessToken(handle: Long, accessToken: String, tenantId: String, contextId: Long): Int
+    private external fun nativeSdkUpdateAccessToken(handle: Long, accessToken: String, appId: String, contextId: Long): Int
     private external fun nativeSdkCurrentUserId(handle: Long, contextId: Long): Int
     private external fun nativeSdkDisconnect(handle: Long, contextId: Long): Int
     private external fun nativeSdkDataRoot(handle: Long, contextId: Long): Int

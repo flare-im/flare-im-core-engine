@@ -1,7 +1,7 @@
 use super::local_storage_scope;
 
 #[test]
-fn local_storage_partition_separates_namespace_tenant_and_user() {
+fn local_storage_partition_separates_namespace_app_and_user() {
     let a = local_storage_scope("core", "app-a", "same-user");
     assert_ne!(a, local_storage_scope("core", "app-b", "same-user"));
     assert_ne!(a, local_storage_scope("example", "app-a", "same-user"));

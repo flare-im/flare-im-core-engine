@@ -298,8 +298,8 @@ public final class FfiNativeBridge: NativeBridgeProtocol, @unchecked Sendable {
         let id = FfiCallbackRouter.shared.reserveContextId()
         return try await FfiCallbackRouter.shared.wait(for: id, operation: "sdk.update_access_token") { context in
             FfiStringCodec.withCString(FfiFields.string(request, "accessToken")) { accessToken in
-                FfiStringCodec.withCString(FfiFields.string(request, "tenantId")) { tenantId in
-                    bindings.sdkUpdateAccessToken(handle, accessToken, tenantId, context, FfiNativeCallbacks.result)
+                FfiStringCodec.withCString(FfiFields.string(request, "appId")) { appId in
+                    bindings.sdkUpdateAccessToken(handle, accessToken, appId, context, FfiNativeCallbacks.result)
                 }
             }
         }

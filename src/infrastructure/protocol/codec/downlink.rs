@@ -2,7 +2,7 @@
 
 use crate::infrastructure::protocol::wire::realtime::RealtimeControl;
 use flare_proto::common::{
-    CapabilityPacket, CustomData, Event, EventEnvelope, MessagePush, SendAck, TenantNotice,
+    AppNotice, CapabilityPacket, CustomData, Event, EventEnvelope, MessagePush, SendAck,
 };
 
 /// 已分类的服务端下行载荷。
@@ -23,8 +23,8 @@ pub enum DownlinkPayload {
     Capability(CapabilityPacket),
     /// 实时控制包（typing/presence/custom），不占用 conversation_seq
     RealtimeControl(RealtimeControl),
-    /// 租户配置变更通知（data.proto TenantNotice），不占用 conversation_seq
-    TenantNotice(TenantNotice),
+    /// 应用配置变更通知（data.proto AppNotice），不占用 conversation_seq
+    AppNotice(AppNotice),
     /// 未由等待中的同步请求消费的响应，仅用于统计和诊断。
     SyncResp { has_payload: bool },
 }

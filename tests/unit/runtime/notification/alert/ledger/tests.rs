@@ -1,12 +1,12 @@
 use super::*;
 
-/// 与服务端 `conversation_collapse_key` 同一算法：租户与会话之间的 0 字节让 ("a","bc") 与
+/// 与服务端 `conversation_collapse_key` 同一算法：应用与会话之间的 0 字节让 ("a","bc") 与
 /// ("ab","c") 不撞。
 #[test]
 fn the_collapse_id_matches_the_servers() {
     assert_eq!(
-        conversation_collapse_id("tenant-a", "conv-1"),
-        "c:f89728d36a2ef31c5683db37558cda28"
+        conversation_collapse_id("app-a", "conv-1"),
+        "c:c15c54f6b796e4f7cf3e7f64458b7f13"
     );
     assert_eq!(
         conversation_collapse_id("0", "c1"),
@@ -61,20 +61,20 @@ fn a_clear_never_hides_a_newer_alert() {
     assert_eq!(ledger.claim_alert("c:2", 6, false), Ok(()));
 }
 
-/// 链路确认的消息按会话算出合并键记账：之后同一条的推送不再响。没定租户时不记；换了租户清空。
+/// 链路确认的消息按会话算出合并键记账：之后同一条的推送不再响。没定应用时不记；换了应用清空。
 #[test]
 fn link_confirmations_count_as_alerts() {
     let ledger = AlertLedger::new();
     ledger.note_confirmed(&[("conv-1".to_owned(), 4)]);
-    let collapse = conversation_collapse_id("tenant-a", "conv-1");
+    let collapse = conversation_collapse_id("app-a", "conv-1");
     assert_eq!(
         ledger.claim_alert(&collapse, 4, false),
         Ok(()),
-        "租户未定，没有记账"
+        "应用未定，没有记账"
     );
 
     let ledger = AlertLedger::new();
-    ledger.scope("tenant-a");
+    ledger.scope("app-a");
     ledger.note_confirmed(&[("conv-1".to_owned(), 4), ("".to_owned(), 9)]);
     assert_eq!(
         ledger.claim_alert(&collapse, 4, false),
@@ -82,17 +82,17 @@ fn link_confirmations_count_as_alerts() {
     );
     assert_eq!(ledger.claim_alert(&collapse, 5, false), Ok(()));
 
-    ledger.scope("tenant-a");
+    ledger.scope("app-a");
     assert_eq!(
         ledger.claim_alert(&collapse, 5, false),
         Err(AlertSkip::AlreadyAlerted),
-        "同一租户重复定下不清空"
+        "同一应用重复定下不清空"
     );
-    ledger.scope("tenant-b");
+    ledger.scope("app-b");
     assert_eq!(
         ledger.claim_alert(&collapse, 5, false),
         Ok(()),
-        "换了租户清空"
+        "换了应用清空"
     );
 }
 
@@ -106,15 +106,15 @@ fn uncleared_lists_alerts_not_yet_cleared() {
     assert_eq!(ledger.uncleared(), vec![("c:1".to_owned(), 4)]);
 }
 
-/// 合并键按定下的租户算；没定租户时算不出来。
+/// 合并键按定下的应用算；没定应用时算不出来。
 #[test]
-fn the_collapse_id_follows_the_scoped_tenant() {
+fn the_collapse_id_follows_the_scoped_app() {
     let ledger = AlertLedger::new();
     assert_eq!(ledger.collapse_id("conv-1"), None);
-    ledger.scope("tenant-a");
+    ledger.scope("app-a");
     assert_eq!(
         ledger.collapse_id("conv-1").as_deref(),
-        Some("c:f89728d36a2ef31c5683db37558cda28")
+        Some("c:c15c54f6b796e4f7cf3e7f64458b7f13")
     );
 }
 

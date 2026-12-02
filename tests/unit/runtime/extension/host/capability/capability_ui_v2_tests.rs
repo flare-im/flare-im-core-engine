@@ -45,7 +45,7 @@ impl Fixture {
         .unwrap();
         let extensions = manifest.client_extensions;
         let catalog = Arc::new(SyncMutex::new(UiCatalog {
-            tenant_id: "201".into(),
+            app_id: "201".into(),
             version: 1,
             valid_until_ms: chrono::Utc::now().timestamp_millis() + 60000,
             plugins: vec![ClientPlugin {
@@ -497,13 +497,13 @@ async fn invoke_validates_the_form_before_sending_anything() {
     let unknown = f
         .api
         .invoke_plugin_action(create(
-            json!({"question": "Lunch?", "options": ["A", "B"], "tenantId": "202"}),
+            json!({"question": "Lunch?", "options": ["A", "B"], "appId": "202"}),
         ))
         .await
         .unwrap();
     assert_eq!(
         unknown["errors"],
-        json!([{"input": "tenantId", "issue": "unknown"}])
+        json!([{"input": "appId", "issue": "unknown"}])
     );
     let duplicate = f
         .api
@@ -654,7 +654,7 @@ async fn catalog_carries_audience_configuration_and_forwardability() {
             .unwrap()
             .is_empty()
     );
-    f.catalog.lock().unwrap().tenant_id = "202".into();
+    f.catalog.lock().unwrap().app_id = "202".into();
     let mut other = message;
     other.contribution_id = "example.poll.unknown".into();
     assert!(!f.api.plugin_card_forwardable(&other).await);

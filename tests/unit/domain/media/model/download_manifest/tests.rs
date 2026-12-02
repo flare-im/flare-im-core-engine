@@ -4,7 +4,7 @@ fn manifest() -> MediaDownloadManifestVo {
     MediaDownloadManifestVo {
         download_id: "download-1".to_string(),
         file_id: "file-1".to_string(),
-        tenant_id: "tenant-1".to_string(),
+        app_id: "app-1".to_string(),
         user_id: "user-1".to_string(),
         file_name: "image.jpg".to_string(),
         mime_type: "image/jpeg".to_string(),

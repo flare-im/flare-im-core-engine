@@ -3,7 +3,7 @@ use super::*;
 fn content(conversations: usize, names: usize) -> SnapshotContent {
     SnapshotContent {
         uid: "u-1".into(),
-        tenant: "t-1".into(),
+        app: "t-1".into(),
         locale: "zh-CN".into(),
         preview: "full",
         strings: SnapshotStrings::of(Lang::Zh),
@@ -33,7 +33,7 @@ fn the_snapshot_has_the_agreed_shape() {
     let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(value["v"], 1);
     assert_eq!(value["uid"], "u-1");
-    assert_eq!(value["tenant"], "t-1");
+    assert_eq!(value["app"], "t-1");
     assert_eq!(value["locale"], "zh-CN");
     assert_eq!(value["preview"], "full");
     assert_eq!(value["at"], 1_731_400_000_000_i64);

@@ -146,7 +146,7 @@ impl BundleBridge {
         self.session_guard
             .run_with_user(|identity| async move {
                 if identity.as_deref() != Some(context.viewer.as_str())
-                    || context.tenant_id != self.tenant_id
+                    || context.app_id != self.app_id
                 {
                     return Err(invalid());
                 }

@@ -70,7 +70,7 @@ fn bounded(value: &Value) -> Result<()> {
     }
     Ok(())
 }
-/// Network orchestration inputs never accept a caller-provided catalog, tenant
+/// Network orchestration inputs never accept a caller-provided catalog, app
 /// or actor. Every click refreshes the authenticated catalog in CapabilityApi.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -254,19 +254,19 @@ pub(crate) fn parse_composer_actions(request: Value) -> Result<ComposerActionsRe
 }
 /// Composer actions of `catalog` for `platform`, by order then title. The
 /// server already trimmed the catalog by grant, capability policy and user
-/// consent, so this only drops what a client cannot render: another tenant's
+/// consent, so this only drops what a client cannot render: another app's
 /// or an expired catalog, other platforms, unknown schema versions and invalid
 /// documents. An upgrade placeholder is listed with `upgrade` set; an unsupported one
 /// (a native capability this host withholds) is not listed. An entry declaring an availability the catalog does not offer
 /// (a malformed one, or an operation outside the plugin's offered operations)
 /// is dropped too; the others carry it for the SDK to ask before listing.
 pub(crate) fn composer_actions(
-    tenant: &str,
+    app: &str,
     catalog: &UiCatalog,
     platform: ClientPlatform,
     locale: &str,
 ) -> Vec<PluginComposerAction> {
-    if catalog.tenant_id != tenant || catalog.valid_until_ms <= now_ms() {
+    if catalog.app_id != app || catalog.valid_until_ms <= now_ms() {
         return Vec::new();
     }
     let mut actions: Vec<_> = catalog
@@ -357,12 +357,12 @@ pub struct PluginScanHandler {
 }
 
 pub(crate) fn scan_handlers(
-    tenant: &str,
+    app: &str,
     catalog: &UiCatalog,
     platform: ClientPlatform,
     locale: &str,
 ) -> Vec<PluginScanHandler> {
-    if catalog.tenant_id != tenant || catalog.valid_until_ms <= now_ms() {
+    if catalog.app_id != app || catalog.valid_until_ms <= now_ms() {
         return Vec::new();
     }
     let mut handlers: Vec<_> = catalog
@@ -414,7 +414,7 @@ pub(crate) fn scan_handlers(
 }
 /// Account entries of `catalog` for `platform`, by order then title, with the
 /// same rules as [`composer_actions`]: the server already trimmed the catalog,
-/// so this only drops what a client cannot render (another tenant's or an
+/// so this only drops what a client cannot render (another app's or an
 /// expired catalog, other platforms, unknown schema versions, invalid
 /// documents, an entry whose page is not in the catalog, a summary operation
 /// the catalog does not offer). An upgrade placeholder is listed with
@@ -439,12 +439,12 @@ pub(crate) fn plugin_display_name(
 }
 
 pub(crate) fn account_entries(
-    tenant: &str,
+    app: &str,
     catalog: &UiCatalog,
     platform: ClientPlatform,
     locale: &str,
 ) -> Vec<PluginAccountEntry> {
-    if catalog.tenant_id != tenant || catalog.valid_until_ms <= now_ms() {
+    if catalog.app_id != app || catalog.valid_until_ms <= now_ms() {
         return Vec::new();
     }
     let mut entries: Vec<_> = catalog
@@ -527,12 +527,12 @@ pub(crate) fn account_entries(
 ///   `unavailable` as `incompatible_version` (when its id is readable);
 /// - an `unavailable` entry that does not parse is dropped.
 ///
-/// `None` when the envelope itself (tenant, version, validity, plugin list)
+/// `None` when the envelope itself (app, version, validity, plugin list)
 /// is unreadable.
 pub(crate) fn parse_catalog(data: &Value, vocabulary: &UiVocabulary) -> Option<UiCatalog> {
     let object = data.as_object()?;
     let mut catalog = UiCatalog {
-        tenant_id: object.get("tenantId")?.as_str()?.to_owned(),
+        app_id: object.get("appId")?.as_str()?.to_owned(),
         version: object.get("version")?.as_u64()?,
         valid_until_ms: object.get("validUntilMs")?.as_i64()?,
         plugins: Vec::new(),
@@ -634,7 +634,7 @@ fn host_catalog(
 /// `vocabulary` is the host profile's: the catalog in the request is read
 /// with it.
 pub(crate) fn resolve(
-    tenant: &str,
+    app: &str,
     request: Value,
     clock: &dyn crate::domain::link::port::Clock,
     vocabulary: &UiVocabulary,
@@ -646,7 +646,7 @@ pub(crate) fn resolve(
     serde_json::to_value(catalog.resolve_with_context(
         &request.message,
         flare_im_plugin_protocol::ui::UiRenderContext {
-            tenant,
+            app,
             platform: request.platform,
             kind: request.kind.unwrap_or(UiContributionKind::MessageContent),
             locale: &request.locale,
@@ -660,7 +660,7 @@ pub(crate) fn resolve(
 /// request is read with the one, a native target is offered only within the
 /// other.
 pub(crate) fn action(
-    tenant: &str,
+    app: &str,
     request: Value,
     clock: &dyn crate::domain::link::port::Clock,
     vocabulary: &UiVocabulary,
@@ -672,7 +672,7 @@ pub(crate) fn action(
     let catalog = host_catalog(&request.catalog, vocabulary, clock)?;
     let target = catalog
         .action(
-            tenant,
+            app,
             &request.plugin_id,
             &request.contribution_id,
             &request.action_id,
@@ -760,7 +760,7 @@ impl CardState {
 }
 
 pub(crate) struct CardPresentation<'a> {
-    pub tenant: &'a str,
+    pub app: &'a str,
     pub platform: ClientPlatform,
     pub kind: UiContributionKind,
     pub locale: &'a str,
@@ -769,7 +769,7 @@ pub(crate) struct CardPresentation<'a> {
 impl CardPresentation<'_> {
     fn context(&self) -> UiRenderContext<'_> {
         UiRenderContext {
-            tenant: self.tenant,
+            app: self.app,
             platform: self.platform,
             kind: self.kind,
             locale: self.locale,
@@ -829,7 +829,7 @@ pub(crate) enum PreparedAction {
 /// `maxPath` and `defaultPath` apply as the host rendered them. Nothing is
 /// sent from here.
 pub(crate) fn prepare_action(
-    tenant: &str,
+    app: &str,
     catalog: &UiCatalog,
     request: &InvokeRequest,
     stored: Option<&crate::domain::IMMessage>,
@@ -838,7 +838,7 @@ pub(crate) fn prepare_action(
     let message = &request.message;
     let target = catalog
         .action(
-            tenant,
+            app,
             &message.plugin_id,
             &message.contribution_id,
             &request.action_id,
@@ -867,7 +867,7 @@ pub(crate) fn prepare_action(
         &message.payload,
         CardState::of(stored, entity.as_deref()).layers(),
     );
-    // Composer documents use tenant configuration, never arbitrary envelope
+    // Composer documents use app configuration, never arbitrary envelope
     // payload. Their navigation may also bind the conversation the host is in.
     // Take that single context field from the request, so a page workflow can
     // open without allowing the envelope to replace configuration or identity.
@@ -960,7 +960,7 @@ impl PreparedDetail {
 /// The detail operation of a card and its first page's input, bound over the
 /// merged card data.
 pub(crate) fn prepare_detail(
-    tenant: &str,
+    app: &str,
     catalog: &UiCatalog,
     request: &DetailRequest,
     stored: Option<&crate::domain::IMMessage>,
@@ -968,7 +968,7 @@ pub(crate) fn prepare_detail(
     let message = &request.message;
     let detail = catalog
         .detail(
-            tenant,
+            app,
             &message.plugin_id,
             &message.contribution_id,
             request.platform,

@@ -35,8 +35,8 @@ struct Mark {
 
 #[derive(Default)]
 struct Ledger {
-    /// 链路记账从会话算合并键，合并键里带租户。
-    tenant: Option<String>,
+    /// 链路记账从会话算合并键，合并键里带应用。
+    app: Option<String>,
     marks: HashMap<String, Mark>,
     clock: u64,
 }
@@ -80,34 +80,34 @@ impl AlertLedger {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// 定下台账属于哪个租户：链路确认的消息要靠它算出合并键。租户变了（换了账号），旧记录全部作废。
-    pub fn scope(&self, tenant_id: &str) {
+    /// 定下台账属于哪个应用：链路确认的消息要靠它算出合并键。应用变了（换了账号），旧记录全部作废。
+    pub fn scope(&self, app_id: &str) {
         let mut ledger = self.lock();
-        if ledger.tenant.as_deref() != Some(tenant_id) {
-            ledger.tenant = Some(tenant_id.to_owned());
+        if ledger.app.as_deref() != Some(app_id) {
+            ledger.app = Some(app_id.to_owned());
             ledger.marks.clear();
         }
     }
 
-    /// 会话的合并键（按台账定下的租户）。还没定下租户时为 `None`。
+    /// 会话的合并键（按台账定下的应用）。还没定下应用时为 `None`。
     pub fn collapse_id(&self, conversation_id: &str) -> Option<String> {
         let ledger = self.lock();
-        let tenant = ledger.tenant.as_deref()?;
-        Some(conversation_collapse_id(tenant, conversation_id))
+        let app = ledger.app.as_deref()?;
+        Some(conversation_collapse_id(app, conversation_id))
     }
 
     /// 链路上实时到达、由本进程确认了的消息（会话、seq）。确认就是承诺由本进程提示，所以同一条的
-    /// 推送再到达时不该再响。还没定下租户时算不出合并键，不记。
+    /// 推送再到达时不该再响。还没定下应用时算不出合并键，不记。
     pub fn note_confirmed(&self, delivered: &[(String, u64)]) {
         let mut ledger = self.lock();
-        let Some(tenant) = ledger.tenant.clone() else {
+        let Some(app) = ledger.app.clone() else {
             return;
         };
         for (conversation_id, seq) in delivered {
             if conversation_id.is_empty() || *seq == 0 {
                 continue;
             }
-            let mark = ledger.touch(&conversation_collapse_id(&tenant, conversation_id));
+            let mark = ledger.touch(&conversation_collapse_id(&app, conversation_id));
             mark.alerted = mark.alerted.max(*seq);
         }
     }
@@ -158,11 +158,11 @@ impl AlertLedger {
     }
 }
 
-/// 会话的合并键：`c:` 加 `SHA-256(租户 \0 会话)` 前 16 字节的小写十六进制。与服务端推送任务里的
+/// 会话的合并键：`c:` 加 `SHA-256(应用 \0 会话)` 前 16 字节的小写十六进制。与服务端推送任务里的
 /// 合并键逐字节相同，链路与推送才会落在同一条通知上。
-pub(crate) fn conversation_collapse_id(tenant_id: &str, conversation_id: &str) -> String {
+pub(crate) fn conversation_collapse_id(app_id: &str, conversation_id: &str) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(tenant_id.as_bytes());
+    hasher.update(app_id.as_bytes());
     hasher.update([0u8]);
     hasher.update(conversation_id.as_bytes());
     let digest = hasher.finalize();

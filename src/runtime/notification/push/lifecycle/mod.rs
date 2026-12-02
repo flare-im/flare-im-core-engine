@@ -342,7 +342,7 @@ impl PushLifecycle {
             .and_then(|v| serde_json::from_slice::<serde_json::Value>(&v).ok());
         if claims.as_ref().is_none_or(|v| {
             v["sub"].as_str() != Some(user.as_str())
-                || v["tenant_id"].as_str() != Some(app.as_str())
+                || v["app_id"].as_str() != Some(app.as_str())
                 || v["device_id"].as_str() != Some(device.as_str())
         }) || device.is_empty()
             || device.len() > 128

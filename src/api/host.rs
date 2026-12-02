@@ -153,10 +153,10 @@ impl IMClient {
         capability_id: &str,
         payload: Value,
         conversation_id: Option<&str>,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
     ) -> Result<CapabilityDispatchResult> {
         self.runtime
-            .invoke_capability(capability_id, payload, conversation_id, tenant_id)
+            .invoke_capability(capability_id, payload, conversation_id, app_id)
             .await
     }
 

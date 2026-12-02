@@ -1,5 +1,5 @@
 //! Policy shared by native and browser object-capability reads. This module
-//! knows no product, tenant, user or material semantics.
+//! knows no product, app, user or material semantics.
 use std::collections::{HashMap, HashSet};
 
 use crate::error::{CoreSdkError, ErrorCode, Result};
@@ -52,7 +52,6 @@ pub(super) fn validate(
                     | "accept-language"
                     | "forwarded"
                     | "x-user-id"
-                    | "x-tenant-id"
                     | "x-app-id"
                     | "x-application-id"
                     | "x-device-id"

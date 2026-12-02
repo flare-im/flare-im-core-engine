@@ -11,7 +11,7 @@ const SPREAD: u64 = 3_000;
 fn pending(version: u64) -> Pending {
     Pending {
         version,
-        tenant_wide: false,
+        app_wide: false,
     }
 }
 
@@ -30,11 +30,11 @@ fn a_lone_notice_waits_its_jitter_capped_at_the_spread() {
 
 #[test]
 fn spreads_are_clamped_and_jitter_stays_inside() {
-    let notice = |spread_ms| TenantNotice {
+    let notice = |spread_ms| AppNotice {
         topic: "flare.release".into(),
         version: 1,
         spread_ms,
-        tenant_wide: false,
+        app_wide: false,
     };
     assert_eq!(spread_of(&notice(0)), MIN_SPREAD_MS);
     assert_eq!(spread_of(&notice(20_000)), 20_000);
@@ -53,7 +53,7 @@ fn notices_before_the_handling_merge_into_the_newest_version() {
         window.notice(
             Pending {
                 version: 2,
-                tenant_wide: true
+                app_wide: true
             },
             1_900,
             0,
@@ -65,7 +65,7 @@ fn notices_before_the_handling_merge_into_the_newest_version() {
         window.take(2_000),
         Some(Pending {
             version: 3,
-            tenant_wide: true
+            app_wide: true
         })
     );
     assert_eq!(window.take(2_001), None);
@@ -92,12 +92,12 @@ fn capability_api() -> CapabilityApi {
     )
 }
 
-fn notice(topic: &str, version: u64) -> TenantNotice {
-    TenantNotice {
+fn notice(topic: &str, version: u64) -> AppNotice {
+    AppNotice {
         topic: topic.into(),
         version,
         spread_ms: 3_000,
-        tenant_wide: false,
+        app_wide: false,
     }
 }
 
@@ -129,7 +129,7 @@ async fn a_catalog_notice_invalidates_the_catalog_then_announces_once_after_the_
             }
         },
     );
-    let notices = TenantNotices::with_jitter(api.clone(), bus.clone(), |_| 1_500);
+    let notices = AppNotices::with_jitter(api.clone(), bus.clone(), |_| 1_500);
     let generation = api.catalog_flight.generation();
 
     notices.notice(notice(PLUGIN_CATALOG_TOPIC, 7));
@@ -157,7 +157,7 @@ async fn a_host_release_topic_is_forwarded_as_an_opaque_extension_event() {
     let seen = announced.clone();
     let _subscription = bus.on_event_type(
         SdkEventType::Extension(ExtensionEventType::named(
-            TENANT_NOTICE_SOURCE,
+            APP_NOTICE_SOURCE,
             "flare.release",
         )),
         move |event| {
@@ -168,10 +168,10 @@ async fn a_host_release_topic_is_forwarded_as_an_opaque_extension_event() {
             }
         },
     );
-    let notices = TenantNotices::with_jitter(api.clone(), bus.clone(), |_| 0);
+    let notices = AppNotices::with_jitter(api.clone(), bus.clone(), |_| 0);
     let generation = api.catalog_flight.generation();
-    notices.notice(TenantNotice {
-        tenant_wide: true,
+    notices.notice(AppNotice {
+        app_wide: true,
         ..notice("flare.release", 12)
     });
     notices.notice(notice("flare.release", 0));
@@ -184,6 +184,6 @@ async fn a_host_release_topic_is_forwarded_as_an_opaque_extension_event() {
     settle(|| !announced.lock().unwrap().is_empty()).await;
     assert_eq!(
         *announced.lock().unwrap(),
-        vec![serde_json::json!({"version": "12", "tenantWide": true})]
+        vec![serde_json::json!({"version": "12", "appWide": true})]
     );
 }

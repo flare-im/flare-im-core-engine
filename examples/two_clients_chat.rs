@@ -339,7 +339,7 @@ async fn main() -> Result<()> {
         .try_init()
         .ok();
 
-    let tenant_id = env::var("TENANT_ID").unwrap_or_else(|_| "0".to_string());
+    let app_id = env::var("APP_ID").unwrap_or_else(|_| "0".to_string());
     let issuer = env::var("TOKEN_ISSUER").unwrap_or_else(|_| "flare-im-core".to_string());
     let secret = token_secret()?;
     let ws_url =
@@ -358,7 +358,7 @@ async fn main() -> Result<()> {
 
     let overlay = SdkConfigOverlay {
         endpoints: Some(core_endpoints::for_websocket(ws_url)),
-        tenant_id: Some(tenant_id.clone()),
+        app_id: Some(app_id.clone()),
         ..Default::default()
     };
 
@@ -372,7 +372,7 @@ async fn main() -> Result<()> {
         user_id: user.clone(),
         ttl_secs: 3600,
         device_id: None,
-        tenant_id: Some(tenant_id.clone()),
+        app_id: Some(app_id.clone()),
     })?;
     let apis = client
         .login(

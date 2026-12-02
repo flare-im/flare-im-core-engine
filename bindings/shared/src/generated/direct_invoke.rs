@@ -308,9 +308,9 @@ pub async fn dispatch_direct(
         "sdk.update_access_token" => {
             let client = session.client();
             let access_token = dispatch_support::json_string(request, "accessToken")?;
-            let tenant_id = dispatch_support::optional_string(request, "tenantId");
+            let app_id = dispatch_support::optional_string(request, "appId");
             client
-                .update_access_token(access_token, tenant_id.as_deref())
+                .update_access_token(access_token, app_id.as_deref())
                 .await?;
             Ok(BindingResponse::unit())
         }

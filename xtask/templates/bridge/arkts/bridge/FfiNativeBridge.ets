@@ -39,7 +39,7 @@ interface NativeModule {
   sdkUninit(handle: number): Promise<string>;
   sdkLogin(handle: number, userId: string, token: string, storeConfigJson: string): Promise<string>;
   sdkLogout(handle: number): Promise<string>;
-  sdkUpdateAccessToken(handle: number, accessToken: string, tenantId: string): Promise<string>;
+  sdkUpdateAccessToken(handle: number, accessToken: string, appId: string): Promise<string>;
   sdkCurrentUserId(handle: number): Promise<string>;
   sdkDisconnect(handle: number): Promise<string>;
   sdkDataRoot(handle: number): Promise<string>;
@@ -305,7 +305,7 @@ export class FfiNativeBridge implements NativeBridge {
       return nativeModule.sdkUpdateAccessToken(
         this.requireHandle(),
         this.stringField(request, 'accessToken'),
-        this.stringField(request, 'tenantId'),
+        this.stringField(request, 'appId'),
       );
     } else if (descriptor.cApi === 'flare_sdk_current_user_id') {
       return nativeModule.sdkCurrentUserId(this.requireHandle());

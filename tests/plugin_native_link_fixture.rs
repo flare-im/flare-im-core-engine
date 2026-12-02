@@ -28,7 +28,7 @@ impl Authenticator for Fixture {
             // Both tokens establish a transport session. Only the first is
             // authorized by the owned HTTP fixture to dispatch capabilities.
             "loopback-plugin-fixture-token" | "loopback-link-only-token" => {
-                Ok(AuthResult::success(Some("u1".into())).with_tenant_id("201"))
+                Ok(AuthResult::success(Some("u1".into())).with_app_id("201"))
             }
             _ => Ok(AuthResult::failure("AUTH_FAILED".into())),
         }

@@ -31,7 +31,7 @@ async fn capability_list_preserves_the_scoped_grpc_descriptors() {
             request: Request<ListCapabilitiesRequest>,
         ) -> std::result::Result<Response<ListCapabilitiesResponse>, Status> {
             assert_eq!(request.metadata().get("x-user-id").unwrap(), "alice");
-            assert_eq!(request.metadata().get("x-tenant-id").unwrap(), "app");
+            assert_eq!(request.metadata().get("x-app-id").unwrap(), "app");
             assert_eq!(
                 request.metadata().get("authorization").unwrap(),
                 "Bearer connect-fixture"
@@ -41,7 +41,7 @@ async fn capability_list_preserves_the_scoped_grpc_descriptors() {
                     capability_id: "example.poll.read".into(),
                     plugin_id: "example.poll".into(),
                     version: "1.2.3".into(),
-                    scope: "tenant".into(),
+                    scope: "app".into(),
                     visibility: "public".into(),
                     permissions: vec!["example.poll.read".into()],
                     message_types: vec!["poll".into()],
@@ -58,10 +58,10 @@ async fn capability_list_preserves_the_scoped_grpc_descriptors() {
             Err(Status::unimplemented("fixture only lists capabilities"))
         }
 
-        async fn set_tenant_capability_switch(
+        async fn set_app_capability_switch(
             &self,
-            _: Request<SetTenantCapabilitySwitchRequest>,
-        ) -> std::result::Result<Response<SetTenantCapabilitySwitchResponse>, Status> {
+            _: Request<SetAppCapabilitySwitchRequest>,
+        ) -> std::result::Result<Response<SetAppCapabilitySwitchResponse>, Status> {
             Err(Status::unimplemented("fixture only lists capabilities"))
         }
 
@@ -101,7 +101,7 @@ async fn capability_list_preserves_the_scoped_grpc_descriptors() {
         serde_json::to_value(listed).unwrap(),
         serde_json::json!([{
             "capabilityId": "example.poll.read", "pluginId": "example.poll", "version": "1.2.3",
-            "scope": "tenant", "visibility": "public", "permissions": ["example.poll.read"],
+            "scope": "app", "visibility": "public", "permissions": ["example.poll.read"],
             "messageTypes": ["poll"], "timeoutMs": 2500, "description": "Read a poll"
         }])
     );

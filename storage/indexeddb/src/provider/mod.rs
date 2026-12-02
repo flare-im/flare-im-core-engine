@@ -740,10 +740,10 @@ impl PendingSendWriter for PersistingPendingSendStore {
 async fn build_web_store_provider(
     host: Arc<StorageHost>,
     namespace: &str,
-    tenant_id: &str,
+    app_id: &str,
     user_id: &str,
 ) -> Result<StoreProvider> {
-    let scope = flare_im_core_engine::storage::local_storage_scope(namespace, tenant_id, user_id);
+    let scope = flare_im_core_engine::storage::local_storage_scope(namespace, app_id, user_id);
     let writes = account_writes(&scope);
     build_account_store(
         StorageAccount::new(host, scope),
@@ -818,7 +818,7 @@ pub(crate) async fn build_account_store(
                 user_id: account_user_id.clone(),
             },
         )),
-        // Per (tenant, user, plugin) in IndexedDB, removed on sign-out.
+        // Per (app, user, plugin) in IndexedDB, removed on sign-out.
         plugin_bundle_storage: Some(Arc::new(
             super::plugin_bundle_storage::IndexedDbPluginBundleStorage {
                 user_id: account_user_id.clone(),

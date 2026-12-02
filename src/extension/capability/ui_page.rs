@@ -406,14 +406,14 @@ pub(crate) fn parse_page_action(request: Value) -> Result<PageActionRequest> {
 /// bound input, which must name exactly the action's declared inputs, plus
 /// its form. Nothing is sent from here.
 pub(crate) fn prepare_page_action(
-    tenant: &str,
+    app: &str,
     catalog: &UiCatalog,
     request: &PageActionRequest,
     native: &BTreeSet<NativeCapability>,
 ) -> Result<PreparedAction> {
-    let target = resolve_page_action_target(tenant, catalog, request, native)?;
+    let target = resolve_page_action_target(app, catalog, request, native)?;
     let context = flare_im_plugin_protocol::ui::UiRenderContext {
-        tenant,
+        app,
         platform: request.platform,
         kind: UiContributionKind::Page,
         locale: "",
@@ -498,7 +498,7 @@ pub(crate) fn prepare_page_action(
 }
 
 fn resolve_page_action_target(
-    tenant: &str,
+    app: &str,
     catalog: &UiCatalog,
     request: &PageActionRequest,
     native: &BTreeSet<NativeCapability>,
@@ -506,7 +506,7 @@ fn resolve_page_action_target(
     let action_now_ms = now_ms();
     catalog
         .action(
-            tenant,
+            app,
             &request.page.plugin_id,
             &request.page.page,
             &request.action_id,
@@ -518,7 +518,7 @@ fn resolve_page_action_target(
         .map_err(|error| {
             use flare_im_plugin_protocol::ProtocolError::Denied;
             let reason = match error {
-                Denied("UI action unavailable") if tenant != catalog.tenant_id => "tenant_mismatch",
+                Denied("UI action unavailable") if app != catalog.app_id => "app_mismatch",
                 Denied("UI action unavailable") if action_now_ms >= catalog.valid_until_ms => {
                     "catalog_expired"
                 }

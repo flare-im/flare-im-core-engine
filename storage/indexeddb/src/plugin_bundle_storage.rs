@@ -1,5 +1,5 @@
 //! What plugin web bundles keep through the bridge's `storage.*` methods, in
-//! the browser's IndexedDB: one namespace per (tenant, signed-in user,
+//! the browser's IndexedDB: one namespace per (app, signed-in user,
 //! plugin), the quota checked and the value written in one transaction, and
 //! the user's namespaces removed on sign-out.
 use async_trait::async_trait;
@@ -70,7 +70,7 @@ impl IndexedDbPluginBundleStorage {
             return Err(invalid("invalid_scope"));
         }
         Ok(json!({
-            "tenantId": scope.tenant_id,
+            "appId": scope.app_id,
             "userId": scope.user_id,
             "pluginId": scope.plugin_id,
         }))
@@ -160,12 +160,12 @@ impl PluginBundleStorage for IndexedDbPluginBundleStorage {
             .collect())
     }
 
-    async fn clear_user(&self, tenant_id: &str, user_id: &str) -> Result<u64> {
+    async fn clear_user(&self, app_id: &str, user_id: &str) -> Result<u64> {
         if user_id != self.user_id {
             return Ok(0);
         }
         let answer = self
-            .call(json!({"operation": "clear", "tenantId": tenant_id, "userId": user_id}))
+            .call(json!({"operation": "clear", "appId": app_id, "userId": user_id}))
             .await?;
         Ok(answer.get("cleared").and_then(Value::as_u64).unwrap_or(0))
     }

@@ -33,7 +33,7 @@ async fn host_endpoints_connect_and_replace_without_rebuilding_the_session() {
             Some(SdkConfigOverlay {
                 endpoints: Some(endpoints.clone()),
                 data_url: Some(data_root("core-endpoints", "replace").display().to_string()),
-                tenant_id: Some("tenant-a".into()),
+                app_id: Some("app-a".into()),
                 device_id: Some("direct-device".into()),
                 auth: Some(SdkAuthConfig::default()),
                 connect_timeout_secs: Some(3),

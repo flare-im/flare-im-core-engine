@@ -18,27 +18,27 @@ const REFRESH_TOKEN_PURPOSE: &str = "refresh_token.v1";
 /// 读写宿主安全存储的时限：它跨进宿主（钥匙串、Keystore），不能让建连一直等。
 const VAULT_IO_CAP: Duration = Duration::from_secs(2);
 
-/// 一个登录会话用的刷新令牌保管处：宿主的安全存储，加上加密本地库用的同一组命名空间与租户。
+/// 一个登录会话用的刷新令牌保管处：宿主的安全存储，加上加密本地库用的同一组命名空间与应用。
 #[derive(Clone)]
 pub(crate) struct RefreshTokenVault {
     store: Arc<dyn SecureKeyStore>,
     namespace: String,
-    tenant_id: String,
+    app_id: String,
 }
 
 impl RefreshTokenVault {
-    pub fn new(store: Arc<dyn SecureKeyStore>, namespace: &str, tenant_id: &str) -> Self {
+    pub fn new(store: Arc<dyn SecureKeyStore>, namespace: &str, app_id: &str) -> Self {
         Self {
             store,
             namespace: namespace.to_owned(),
-            tenant_id: tenant_id.to_owned(),
+            app_id: app_id.to_owned(),
         }
     }
 
     fn descriptor(&self, user_id: &str) -> SecureKeyDescriptor {
         SecureKeyDescriptor::new(
             self.namespace.as_str(),
-            self.tenant_id.as_str(),
+            self.app_id.as_str(),
             user_id,
             REFRESH_TOKEN_PURPOSE,
         )

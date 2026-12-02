@@ -1,8 +1,8 @@
 //! 服务端暂时性拒发时，SDK 用同一个 `client_msg_id` 有界退避重发，而不是把消息判失败。
 //!
-//! message-ingest 读不到租户投影、上游暂不可用、同一条消息首发还在处理中等情况下，网关回
+//! message-ingest 读不到应用投影、上游暂不可用、同一条消息首发还在处理中等情况下，网关回
 //! `SendAck.error`，码为 `UNAVAILABLE`（还有超时、限流、要求重试）。这些拒绝过一会儿重发即可，
-//! ingest 按 `client_msg_id` 做摄入幂等，重发不会多出一条消息。其余拒绝（无权限、租户不可用、
+//! ingest 按 `client_msg_id` 做摄入幂等，重发不会多出一条消息。其余拒绝（无权限、应用不可用、
 //! 参数非法等）重发也不会变，仍然立即判失败。
 //!
 //! 本机回环（只绑 127.0.0.1）起一个真实的 flare-im-transport WebSocket 服务端，消息处理器按用例脚本
@@ -49,7 +49,7 @@ impl Authenticator for AdmitAll {
         _device_info: Option<&DeviceDescriptor>,
         _metadata: Option<&HashMap<String, Vec<u8>>>,
     ) -> flare_im_transport::error::Result<AuthResult> {
-        Ok(AuthResult::success(Some(USER_ID.to_string())).with_tenant_id("tenant-a"))
+        Ok(AuthResult::success(Some(USER_ID.to_string())).with_app_id("app-a"))
     }
 }
 
@@ -322,7 +322,7 @@ async fn transient_rejection_is_resent_with_the_same_id_until_accepted() {
         2,
         ProtoErrorCode::Unavailable,
         "SERVICE_UNAVAILABLE",
-        "tenant runtime projection unavailable",
+        "app runtime projection unavailable",
     ));
     let (server, ws_url) = start_server(ingest.clone()).await;
     let root = data_root("resent");
@@ -379,7 +379,7 @@ async fn transient_rejections_are_retried_a_bounded_number_of_times() {
         usize::MAX,
         ProtoErrorCode::Unavailable,
         "SERVICE_UNAVAILABLE",
-        "tenant runtime projection unavailable",
+        "app runtime projection unavailable",
     ));
     let (server, ws_url) = start_server(ingest.clone()).await;
     let root = data_root("bounded");
@@ -396,7 +396,7 @@ async fn transient_rejections_are_retried_a_bounded_number_of_times() {
         outcomes.failed(),
         [(
             client_msg_id.clone(),
-            "tenant runtime projection unavailable".to_string()
+            "app runtime projection unavailable".to_string()
         )]
     );
     assert_eq!(ingest.received(), vec![client_msg_id.clone(); 2]);
@@ -416,21 +416,21 @@ async fn transient_rejections_are_retried_a_bounded_number_of_times() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// 终态拒绝（租户不可用）：立即判失败，不重发。
+/// 终态拒绝（应用不可用）：立即判失败，不重发。
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn terminal_rejection_fails_at_once_without_resending() {
     let ingest = Arc::new(ScriptedIngest::new(
         usize::MAX,
         ProtoErrorCode::PermissionDenied,
-        "TENANT_UNAVAILABLE",
-        "TENANT_UNAVAILABLE",
+        "APP_UNAVAILABLE",
+        "APP_UNAVAILABLE",
     ));
     let (server, ws_url) = start_server(ingest.clone()).await;
     let root = data_root("terminal");
     let (client, _stores) = connected_client(&ws_url, &root, 3).await;
     let (outcomes, _subscription) = SendOutcomes::record(&client);
 
-    let client_msg_id = send_text(&client, "tenant suspended").await;
+    let client_msg_id = send_text(&client, "app suspended").await;
     wait_until("message failed", Duration::from_secs(10), || async {
         !outcomes.failed().is_empty()
     })
@@ -438,7 +438,7 @@ async fn terminal_rejection_fails_at_once_without_resending() {
 
     assert_eq!(
         outcomes.failed(),
-        [(client_msg_id.clone(), "TENANT_UNAVAILABLE".to_string())]
+        [(client_msg_id.clone(), "APP_UNAVAILABLE".to_string())]
     );
     tokio::time::sleep(Duration::from_millis(2_500)).await;
     assert_eq!(ingest.received(), vec![client_msg_id]);

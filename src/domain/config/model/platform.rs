@@ -51,7 +51,7 @@ impl StorageEncryptionConfig {
 pub struct StorageConfig {
     pub kind: StorageKind,
     pub namespace: String,
-    pub tenant_id: String,
+    pub app_id: String,
     pub user_id: String,
     pub path: Option<String>,
     pub encryption: StorageEncryptionConfig,

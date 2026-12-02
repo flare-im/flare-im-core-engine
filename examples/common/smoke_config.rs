@@ -69,7 +69,7 @@ mod tests {
             .unwrap();
         assert_eq!(configured.data_url.as_deref(), Some("/tmp/smoke-data"));
         assert_eq!(configured.endpoints, defaults.endpoints);
-        assert!(configured.tenant_id.is_none());
+        assert!(configured.app_id.is_none());
     }
 
     #[test]

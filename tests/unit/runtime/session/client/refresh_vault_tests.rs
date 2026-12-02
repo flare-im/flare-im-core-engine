@@ -19,6 +19,6 @@ async fn refresh_tokens_are_kept_per_user() {
     vault.clear("alice").await;
     assert_eq!(vault.load("alice").await, None);
     assert_eq!(vault.load("bob").await.as_deref(), Some("b1"));
-    let other_tenant = RefreshTokenVault::new(store, "flare-im-core-sdk", "t2");
-    assert_eq!(other_tenant.load("bob").await, None, "租户也分开");
+    let other_app = RefreshTokenVault::new(store, "flare-im-core-sdk", "t2");
+    assert_eq!(other_app.load("bob").await, None, "应用也分开");
 }

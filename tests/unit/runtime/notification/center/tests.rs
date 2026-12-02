@@ -595,7 +595,7 @@ async fn cold_settings_reads_return_while_the_link_fetch_is_pending() {
 
     let remote = Arc::new(HeldFetch(Semaphore::new(0), Semaphore::new(0)));
     let mut h = harness_with_settings(None, in_memory_im_provider(), remote.clone());
-    h.center.bind_settings_scope("tenant", "alice");
+    h.center.bind_settings_scope("app", "alice");
     h.center.on_link_up(false);
     tokio::time::timeout(Duration::from_secs(1), remote.0.acquire())
         .await
@@ -656,13 +656,13 @@ async fn notification_settings_survive_offline_restart_and_stay_with_the_account
     {
         let stores = open_sqlite_store_provider(&url, None).await.unwrap();
         let started = harness_with_stores(None, stores);
-        started.center.bind_settings_scope("tenant", "alice");
+        started.center.bind_settings_scope("app", "alice");
         started.center.commit_settings(current.clone()).await;
     }
     {
         let stores = open_sqlite_store_provider(&url, None).await.unwrap();
         let restored = harness_with_stores(None, stores.clone());
-        restored.center.bind_settings_scope("tenant", "alice");
+        restored.center.bind_settings_scope("app", "alice");
         let read = restored.center.settings().await.unwrap();
         assert_eq!(read.value.as_ref(), Some(&current));
         assert_eq!(read.freshness.local_version, Some(6));
@@ -675,9 +675,9 @@ async fn notification_settings_survive_offline_restart_and_stay_with_the_account
         };
         assert_eq!(restored.center.commit_settings(old).await, current);
 
-        for (tenant, user) in [("tenant", "bob"), ("other-tenant", "alice")] {
+        for (app, user) in [("app", "bob"), ("other-app", "alice")] {
             let other = harness_with_stores(None, stores.clone());
-            other.center.bind_settings_scope(tenant, user);
+            other.center.bind_settings_scope(app, user);
             let read = other.center.settings().await.unwrap();
             assert!(read.value.is_none());
             assert!(!read.freshness.first_sync_complete);

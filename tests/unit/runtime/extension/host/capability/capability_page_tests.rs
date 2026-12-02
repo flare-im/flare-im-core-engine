@@ -66,7 +66,7 @@ fn catalog_plugin() -> Value {
 }
 fn catalog(plugins: Vec<Value>, unavailable: Value) -> Value {
     json!({
-        "tenantId": "201", "version": 1,
+        "appId": "201", "version": 1,
         "validUntilMs": chrono::Utc::now().timestamp_millis() + 600_000,
         "plugins": plugins, "unavailable": unavailable
     })
@@ -458,7 +458,7 @@ async fn file_upload_uses_declared_purpose_private_put_and_strict_completed_refe
         "sha256":prepared_upload(false)["sha256"]})
     );
     assert_eq!(prepare[0]["expectedUserId"], "u1");
-    assert_eq!(prepare[0]["expectedTenantId"], "201");
+    assert_eq!(prepare[0]["expectedAppId"], "201");
     let uploads = f.uploads.lock().unwrap();
     assert_eq!(uploads.len(), 1);
     assert_eq!(
@@ -474,7 +474,7 @@ async fn file_upload_uses_declared_purpose_private_put_and_strict_completed_refe
     );
     assert!(!uploads[0].1.iter().any(|(key, _)| matches!(
         key.as_str(),
-        "authorization" | "cookie" | "x-user-id" | "x-tenant-id" | "referer"
+        "authorization" | "cookie" | "x-user-id" | "x-app-id" | "referer"
     )));
     assert_eq!(
         f.calls_to("example.poll.material_complete")[0]["payload"],
@@ -520,7 +520,7 @@ async fn file_session_owns_the_pick_and_sends_each_file_once() {
         .unwrap();
     assert_eq!(
         view["data"]["_session"],
-        json!({"tenantId":"201","userId":"u1"})
+        json!({"appId":"201","userId":"u1"})
     );
     let page = json!({
         "page":{"pluginId":"example.poll","page":"example.poll.upload"},
@@ -616,7 +616,7 @@ async fn file_upload_refuses_hidden_unknown_forged_or_disallowed_inputs_before_p
         ("inputId", json!("unknown")),
         (
             "data",
-            json!({"_session":{"tenantId":"201","userId":"someone-else"}}),
+            json!({"_session":{"appId":"201","userId":"someone-else"}}),
         ),
         ("purpose", json!("forged")),
     ] {

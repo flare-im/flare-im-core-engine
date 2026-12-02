@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn the_plugin_key_is_per_tenant_and_plugin_and_host_safe() {
+fn the_plugin_key_is_per_app_and_plugin_and_host_safe() {
     let key = plugin_key("t1", "example.board");
     assert_eq!(key.len(), PLUGIN_KEY_LEN);
     assert!(
@@ -9,7 +9,7 @@ fn the_plugin_key_is_per_tenant_and_plugin_and_host_safe() {
             .all(|b| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b))
     );
     assert_eq!(key, plugin_key("t1", "example.board"), "stable");
-    assert_ne!(key, plugin_key("t2", "example.board"), "per tenant");
+    assert_ne!(key, plugin_key("t2", "example.board"), "per app");
     assert_ne!(key, plugin_key("t1", "example.other"), "per plugin");
     // The separator keeps `a:bc` and `ab:c` apart.
     assert_ne!(plugin_key("a", "bc"), plugin_key("ab", "c"));

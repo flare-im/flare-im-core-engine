@@ -212,7 +212,7 @@ fn jwt(user: &str) -> String {
     format!(
         "e30.{}.test",
         base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .encode(json!({"sub":user,"tenant_id":"app","device_id":"device"}).to_string())
+            .encode(json!({"sub":user,"app_id":"app","device_id":"device"}).to_string())
     )
 }
 pub(crate) fn token(value: &str) -> PushTokenInput {

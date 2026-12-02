@@ -31,14 +31,14 @@ fn storage_error(_: sqlx::Error) -> CoreSdkError {
 pub(super) async fn create_table(pool: &SqlitePool) -> Result<()> {
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS plugin_bundle_storage (
-            tenant_id TEXT NOT NULL,
+            app_id TEXT NOT NULL,
             user_id TEXT NOT NULL,
             plugin_id TEXT NOT NULL,
             key TEXT NOT NULL,
             value TEXT NOT NULL,
             cost INTEGER NOT NULL CHECK(cost > 0),
             updated_at_ms INTEGER NOT NULL DEFAULT 0,
-            PRIMARY KEY (tenant_id, user_id, plugin_id, key)
+            PRIMARY KEY (app_id, user_id, plugin_id, key)
         )"#,
     )
     .execute(pool)
@@ -61,9 +61,9 @@ impl PluginBundleStorage for SqlitePluginBundleStorageRepo {
         checked(scope, key)?;
         let row = sqlx::query(
             "SELECT value FROM plugin_bundle_storage \
-             WHERE tenant_id = ? AND user_id = ? AND plugin_id = ? AND key = ?",
+             WHERE app_id = ? AND user_id = ? AND plugin_id = ? AND key = ?",
         )
-        .bind(&scope.tenant_id)
+        .bind(&scope.app_id)
         .bind(&scope.user_id)
         .bind(&scope.plugin_id)
         .bind(key)
@@ -87,10 +87,10 @@ impl PluginBundleStorage for SqlitePluginBundleStorageRepo {
         let mut tx = self.pool.begin().await.map_err(storage_error)?;
         let (used, replaced): (i64, i64) = sqlx::query_as(
             "SELECT COALESCE(SUM(cost), 0), COALESCE(SUM(CASE WHEN key = ? THEN cost ELSE 0 END), 0) \
-             FROM plugin_bundle_storage WHERE tenant_id = ? AND user_id = ? AND plugin_id = ?",
+             FROM plugin_bundle_storage WHERE app_id = ? AND user_id = ? AND plugin_id = ?",
         )
         .bind(key)
-        .bind(&scope.tenant_id)
+        .bind(&scope.app_id)
         .bind(&scope.user_id)
         .bind(&scope.plugin_id)
         .fetch_one(&mut *tx)
@@ -101,12 +101,12 @@ impl PluginBundleStorage for SqlitePluginBundleStorageRepo {
         }
         sqlx::query(
             "INSERT INTO plugin_bundle_storage \
-             (tenant_id, user_id, plugin_id, key, value, cost, updated_at_ms) \
+             (app_id, user_id, plugin_id, key, value, cost, updated_at_ms) \
              VALUES (?, ?, ?, ?, ?, ?, ?) \
-             ON CONFLICT (tenant_id, user_id, plugin_id, key) DO UPDATE SET \
+             ON CONFLICT (app_id, user_id, plugin_id, key) DO UPDATE SET \
              value = excluded.value, cost = excluded.cost, updated_at_ms = excluded.updated_at_ms",
         )
-        .bind(&scope.tenant_id)
+        .bind(&scope.app_id)
         .bind(&scope.user_id)
         .bind(&scope.plugin_id)
         .bind(key)
@@ -124,9 +124,9 @@ impl PluginBundleStorage for SqlitePluginBundleStorageRepo {
         checked(scope, key)?;
         let done = sqlx::query(
             "DELETE FROM plugin_bundle_storage \
-             WHERE tenant_id = ? AND user_id = ? AND plugin_id = ? AND key = ?",
+             WHERE app_id = ? AND user_id = ? AND plugin_id = ? AND key = ?",
         )
-        .bind(&scope.tenant_id)
+        .bind(&scope.app_id)
         .bind(&scope.user_id)
         .bind(&scope.plugin_id)
         .bind(key)
@@ -147,10 +147,10 @@ impl PluginBundleStorage for SqlitePluginBundleStorageRepo {
         }
         let rows: Vec<(String,)> = sqlx::query_as(
             "SELECT key FROM plugin_bundle_storage \
-             WHERE tenant_id = ? AND user_id = ? AND plugin_id = ? \
+             WHERE app_id = ? AND user_id = ? AND plugin_id = ? \
              AND substr(key, 1, length(?)) = ? ORDER BY key",
         )
-        .bind(&scope.tenant_id)
+        .bind(&scope.app_id)
         .bind(&scope.user_id)
         .bind(&scope.plugin_id)
         .bind(prefix.unwrap_or_default())
@@ -161,10 +161,10 @@ impl PluginBundleStorage for SqlitePluginBundleStorageRepo {
         Ok(rows.into_iter().map(|(key,)| key).collect())
     }
 
-    async fn clear_user(&self, tenant_id: &str, user_id: &str) -> Result<u64> {
+    async fn clear_user(&self, app_id: &str, user_id: &str) -> Result<u64> {
         let done =
-            sqlx::query("DELETE FROM plugin_bundle_storage WHERE tenant_id = ? AND user_id = ?")
-                .bind(tenant_id)
+            sqlx::query("DELETE FROM plugin_bundle_storage WHERE app_id = ? AND user_id = ?")
+                .bind(app_id)
                 .bind(user_id)
                 .execute(&self.pool)
                 .await
@@ -186,7 +186,7 @@ mod tests {
 
     fn scope(plugin: &str) -> PluginBundleStorageScope {
         PluginBundleStorageScope {
-            tenant_id: "t1".into(),
+            app_id: "t1".into(),
             user_id: "u1".into(),
             plugin_id: plugin.into(),
         }

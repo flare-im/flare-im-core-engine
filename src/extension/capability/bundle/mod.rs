@@ -60,13 +60,13 @@ impl BundleSlot {
 /// Characters of [`plugin_key`].
 pub const PLUGIN_KEY_LEN: usize = 26;
 
-/// The origin key of a plugin of a tenant (D-03): the first 26 characters of
-/// the lowercase, unpadded base32 of `sha256("{tenant}:{plugin}")`. Every
-/// bundle of one plugin of one tenant shares an origin (the browser and
-/// WebView caches stay useful); two plugins, or two tenants, never do.
-pub fn plugin_key(tenant_id: &str, plugin_id: &str) -> String {
+/// The origin key of a plugin of an app (D-03): the first 26 characters of
+/// the lowercase, unpadded base32 of `sha256("{app}:{plugin}")`. Every
+/// bundle of one plugin of one app shares an origin (the browser and
+/// WebView caches stay useful); two plugins, or two apps, never do.
+pub fn plugin_key(app_id: &str, plugin_id: &str) -> String {
     const ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
-    let digest = Sha256::digest(format!("{tenant_id}:{plugin_id}").as_bytes());
+    let digest = Sha256::digest(format!("{app_id}:{plugin_id}").as_bytes());
     let mut out = String::with_capacity(PLUGIN_KEY_LEN);
     let (mut buffer, mut bits) = (0u32, 0u32);
     for byte in digest.iter() {

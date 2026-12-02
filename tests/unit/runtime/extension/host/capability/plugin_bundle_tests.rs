@@ -104,7 +104,7 @@ fn archive_with(filler: usize, manifest: &BundleManifest) -> Vec<u8> {
     write_archive(manifest, &files).unwrap()
 }
 
-/// The catalog entry of `bytes`: the tenant approved query, command and
+/// The catalog entry of `bytes`: the app approved query, command and
 /// storage, not the clipboard.
 fn entry(bytes: &[u8]) -> WebBundleDecl {
     let sha256 = sha256_hex(bytes);
@@ -131,7 +131,7 @@ fn catalog(entry: Option<&WebBundleDecl>, version: &str) -> Value {
         page["variant"] = json!("basic");
     }
     json!({
-        "tenantId": "201", "version": 1,
+        "appId": "201", "version": 1,
         "validUntilMs": chrono::Utc::now().timestamp_millis() + 600_000,
         "plugins": [{
             "pluginId": PLUGIN, "version": version,
@@ -248,7 +248,7 @@ async fn opening_serves_the_delivered_files_with_the_policy_and_the_grant() {
         .map(|file| file["path"].as_str().unwrap())
         .collect();
     assert_eq!(files, vec!["app.js", "bundle.json", "index.html"]);
-    // bundle.json ∩ tenant approval: no clipboard.
+    // bundle.json ∩ app approval: no clipboard.
     assert_eq!(
         opened["hello"]["permissions"],
         json!(["plugin.query", "plugin.command", "storage"])
@@ -791,7 +791,7 @@ async fn a_withdrawn_bundle_closes_its_open_page() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Rollback: the tenant returns to the older version; its bundle's digest is
+/// Rollback: the app returns to the older version; its bundle's digest is
 /// still cached, so the page opens without any download (the fixture has no
 /// HTTPS mirror at all).
 #[tokio::test]

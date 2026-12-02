@@ -24,7 +24,7 @@ impl MemoryPluginConsentStore {
 
     fn key(scope: &PluginConsentScope, plugin_id: &str, capability: &str) -> Key {
         (
-            scope.tenant_id.clone(),
+            scope.app_id.clone(),
             scope.user_id.clone(),
             plugin_id.to_owned(),
             capability.to_owned(),
@@ -75,8 +75,8 @@ impl PluginConsentStore for MemoryPluginConsentStore {
         }
         let mut consents = self.locked();
         let before = consents.len();
-        consents.retain(|(tenant, user, plugin, cap), _| {
-            !(tenant == &scope.tenant_id
+        consents.retain(|(app, user, plugin, cap), _| {
+            !(app == &scope.app_id
                 && user == &scope.user_id
                 && plugin == plugin_id
                 && capability.is_none_or(|c| c == cap))
@@ -93,8 +93,8 @@ impl PluginConsentStore for MemoryPluginConsentStore {
         Ok(self
             .locked()
             .iter()
-            .filter(|((tenant, user, plugin, _), _)| {
-                tenant == &scope.tenant_id
+            .filter(|((app, user, plugin, _), _)| {
+                app == &scope.app_id
                     && user == &scope.user_id
                     && plugin_id.is_none_or(|p| p == plugin)
             })

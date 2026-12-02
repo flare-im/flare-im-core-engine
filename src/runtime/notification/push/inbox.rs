@@ -20,7 +20,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::domain::ConversationStore;
-use crate::domain::config::model::defaults::normalize_tenant_id;
+use crate::domain::config::model::defaults::normalize_app_id;
 pub use crate::domain::notification::NotificationPresentation;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::runtime::executor::spawn_background;
@@ -99,7 +99,7 @@ impl AlertClass {
 /// 载荷里认得的字段。
 struct RemotePayload<'a> {
     uid: &'a str,
-    tenant_id: String,
+    app_id: String,
     conversation_id: &'a str,
     message_id: &'a str,
     seq: u64,
@@ -125,7 +125,7 @@ impl<'a> RemotePayload<'a> {
                 .filter(|value| !value.is_empty())
         };
         let uid = text("uid")?;
-        let tenant_id = normalize_tenant_id(text("tenant_id")?);
+        let app_id = normalize_app_id(text("app_id")?);
         let collapse_id = text("collapse_id").filter(|value| plain_key(value))?;
         let disposition = Disposition::parse(text("disposition")?)?;
         // 只改角标的、跨会话的摘要不指向哪个会话的哪条消息；其余处置都要有会话与 seq 才能去重、
@@ -166,7 +166,7 @@ impl<'a> RemotePayload<'a> {
         };
         Some(Self {
             uid,
-            tenant_id,
+            app_id,
             conversation_id,
             message_id: text("message_id").unwrap_or(""),
             seq,
@@ -182,9 +182,9 @@ impl<'a> RemotePayload<'a> {
         })
     }
 
-    /// 载荷是不是发给这个账号（用户与租户）的。
-    fn owned_by(&self, user_id: &str, tenant_id: &str) -> bool {
-        self.uid == user_id && self.tenant_id == tenant_id
+    /// 载荷是不是发给这个账号（用户与应用）的。
+    fn owned_by(&self, user_id: &str, app_id: &str) -> bool {
+        self.uid == user_id && self.app_id == app_id
     }
 }
 
@@ -334,15 +334,15 @@ fn resolve_tap(
             .map(|value| value.trim())
             .filter(|value| !value.is_empty())
     };
-    let (Some((user_id, tenant_id)), Some(uid), Some(tenant), Some(conversation_id)) = (
+    let (Some((user_id, app_id)), Some(uid), Some(app), Some(conversation_id)) = (
         account,
         text("uid"),
-        text("tenant_id"),
+        text("app_id"),
         text("conversation_id"),
     ) else {
         return NotificationTapResult::default();
     };
-    if uid != user_id || normalize_tenant_id(tenant) != tenant_id {
+    if uid != user_id || normalize_app_id(app) != app_id {
         return NotificationTapResult::default();
     }
     NotificationTapResult {
@@ -358,8 +358,8 @@ fn resolve_tap(
 #[derive(Clone)]
 pub(crate) struct InboxSession {
     pub user_id: String,
-    /// 规整过的租户（与载荷里的比较前同样规整）。
-    pub tenant_id: String,
+    /// 规整过的应用（与载荷里的比较前同样规整）。
+    pub app_id: String,
     /// 本地已读进度从这里读。
     pub conversations: Arc<dyn ConversationStore>,
     /// 这一个登录会话的提示台账：链路确认了的也记在里面。
@@ -426,7 +426,7 @@ impl PushInbox {
         let Some(session) = self.session() else {
             return Ok(ignored("notLoggedIn", None));
         };
-        if !payload.owned_by(&session.user_id, &session.tenant_id) {
+        if !payload.owned_by(&session.user_id, &session.app_id) {
             return Ok(ignored("otherAccount", None));
         }
         // 推送到了：记一条到达回执（重复、乱序到达的也算到达，按合并键与 seq 去重）。
@@ -463,7 +463,7 @@ impl PushInbox {
         Ok(resolve_tap(
             session
                 .as_ref()
-                .map(|session| (session.user_id.as_str(), session.tenant_id.as_str())),
+                .map(|session| (session.user_id.as_str(), session.app_id.as_str())),
             &request.payload,
         ))
     }

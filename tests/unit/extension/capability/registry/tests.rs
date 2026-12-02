@@ -32,7 +32,7 @@ impl SdkCapabilityPlugin for CountingPlugin {
         capability_id: &str,
         _payload: Value,
         _conversation_id: Option<&str>,
-        _tenant_id: Option<&str>,
+        _app_id: Option<&str>,
     ) -> Result<CapabilityDispatchResult> {
         self.invoke_calls.fetch_add(1, Ordering::SeqCst);
         Ok(CapabilityDispatchResult {
@@ -70,7 +70,7 @@ impl SdkCapabilityPlugin for ManifestPlugin {
         capability_id: &str,
         _payload: Value,
         _conversation_id: Option<&str>,
-        _tenant_id: Option<&str>,
+        _app_id: Option<&str>,
     ) -> Result<CapabilityDispatchResult> {
         self.invoke_calls.fetch_add(1, Ordering::SeqCst);
         Ok(CapabilityDispatchResult {

@@ -45,7 +45,7 @@ impl CapabilityApi {
         };
         let unknown =
             || CoreSdkError::localized(ErrorCode::ServiceUnavailable, "sdk.plugin.outcome_unknown");
-        if catalog.tenant_id != scope.tenant_id
+        if catalog.app_id != scope.app_id
             || catalog.valid_until_ms <= chrono::Utc::now().timestamp_millis()
             || !catalog.plugins.iter().any(|p| {
                 p.plugin_id == plugin
@@ -85,7 +85,7 @@ impl CapabilityApi {
                 serde_json::to_value(request)
                     .map_err(|_| CoreSdkError::system("observation encoding"))?,
                 command.conversation_id.as_deref(),
-                Some(&scope.tenant_id),
+                Some(&scope.app_id),
                 Some(&scope.user_id),
                 None,
             )
@@ -177,7 +177,7 @@ impl CapabilityApi {
             ));
         }
         let s = PluginCommandScope {
-            tenant_id: self.default_tenant_id.clone(),
+            app_id: self.default_app_id.clone(),
             user_id: viewer.into(),
             slot: slot.into(),
         };
@@ -305,7 +305,7 @@ impl CapabilityApi {
                 &command.capability_id,
                 command.payload.clone(),
                 command.conversation_id.as_deref(),
-                Some(&scope.tenant_id),
+                Some(&scope.app_id),
                 Some(&scope.user_id),
                 command.message_id.as_deref(),
             )

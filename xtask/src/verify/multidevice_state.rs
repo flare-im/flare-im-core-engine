@@ -615,7 +615,7 @@ fn verify_server_presence_routes(errors: &mut Vec<String>, monorepo_root: &Path)
     require_contains_all(
         errors,
         // manager.rs 早已拆成 manager/ 目录（mod / ops / lifecycle / trait_impl / tests）。
-        // 扇出这几个标记落在 trait_impl.rs 里。用户索引按（租户，用户）即 DeviceOwner 建立。
+        // 扇出这几个标记落在 trait_impl.rs 里。用户索引按（应用，用户）即 DeviceOwner 建立。
         &monorepo_root.join("flare-im-transport/src/server/connection/manager/trait_impl.rs"),
         "transport active multi-device fanout",
         &[

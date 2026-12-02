@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use flare_proto::common::{CapabilityPacket, TenantNotice};
+use flare_proto::common::{AppNotice, CapabilityPacket};
 use tokio::sync::RwLock;
 
 use super::super::Dispatcher;
@@ -12,14 +12,14 @@ use crate::application::commands::{EventDeduper, MessageDeduper};
 use crate::events::{EventBus, PluginEvent, SdkEvent};
 use crate::extension::metrics::MetricsRecorder;
 use crate::infrastructure::protocol::DownlinkPayload;
-use crate::runtime::TenantNoticePort;
+use crate::runtime::AppNoticePort;
 use crate::runtime::executor::now_millis;
 
 #[derive(Default)]
-struct Notices(Mutex<Vec<TenantNotice>>);
+struct Notices(Mutex<Vec<AppNotice>>);
 
-impl TenantNoticePort for Notices {
-    fn notice(&self, notice: TenantNotice) {
+impl AppNoticePort for Notices {
+    fn notice(&self, notice: AppNotice) {
         self.0.lock().unwrap().push(notice);
     }
 }
@@ -39,7 +39,7 @@ fn dispatcher(bus: &EventBus, notices: Arc<Notices>) -> Dispatcher {
         ),
         MetricsRecorder::disabled(),
     )
-    .with_tenant_notices(Some(notices))
+    .with_app_notices(Some(notices))
 }
 
 fn realtime(payload: &[u8], expires_at_ms: u64) -> DownlinkPayload {
@@ -59,7 +59,7 @@ fn realtime(payload: &[u8], expires_at_ms: u64) -> DownlinkPayload {
 }
 
 #[tokio::test]
-async fn capability_packets_become_plugin_events_and_tenant_notices_reach_the_port() {
+async fn capability_packets_become_plugin_events_and_app_notices_reach_the_port() {
     let bus = EventBus::new();
     let mut events = bus.subscribe();
     let notices = Arc::new(Notices::default());
@@ -75,14 +75,14 @@ async fn capability_packets_become_plugin_events_and_tenant_notices_reach_the_po
         .await
         .unwrap();
     dispatcher.dispatch(realtime(b"[1]", live)).await.unwrap();
-    let notice = TenantNotice {
+    let notice = AppNotice {
         topic: "flare.plugin.catalog".into(),
         version: 9,
         spread_ms: 3_000,
-        tenant_wide: false,
+        app_wide: false,
     };
     dispatcher
-        .dispatch(DownlinkPayload::TenantNotice(notice.clone()))
+        .dispatch(DownlinkPayload::AppNotice(notice.clone()))
         .await
         .unwrap();
 
@@ -93,7 +93,7 @@ async fn capability_packets_become_plugin_events_and_tenant_notices_reach_the_po
                 delivered.push(realtime.payload["callId"].clone())
             }
             SdkEvent::Plugin(PluginEvent::CatalogChanged { .. }) => {
-                panic!("the dispatcher hands tenant notices to the port, never to the bus")
+                panic!("the dispatcher hands app notices to the port, never to the bus")
             }
             _ => {}
         }

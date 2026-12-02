@@ -16,8 +16,8 @@ pub const REASON_ORPHAN_RECOVERED: &str = "orphan sending message reconciled dur
 pub const RETRYABLE_ACK_BACKOFF_BASE_MS: u64 = 1_000;
 pub const RETRYABLE_ACK_BACKOFF_MAX_MS: u64 = 30_000;
 
-/// 租户被停用或删除中的类型化原因；它不是暂时性的，重发只会再被拒。
-pub(crate) const TENANT_UNAVAILABLE_REASON: &str = "TENANT_UNAVAILABLE";
+/// 应用被停用或删除中的类型化原因；它不是暂时性的，重发只会再被拒。
+pub(crate) const APP_UNAVAILABLE_REASON: &str = "APP_UNAVAILABLE";
 
 /// The operation a send failure belongs to.
 pub const SEND_FAILURE_OPERATION: &str = "message.send";

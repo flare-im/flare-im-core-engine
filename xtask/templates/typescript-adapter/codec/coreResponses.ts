@@ -232,7 +232,7 @@ export function dataRootResponseFromJson(value: unknown): DataRootResponse {
   return {
     dataRoot: requiredStringField(json, 'dataRoot', context),
     ...(json.developmentMode == null ? {} : { developmentMode: coreBoolean(json.developmentMode, `${context}.developmentMode`) }),
-    ...(json.tenantId == null ? {} : { tenantId: requiredStringField(json, 'tenantId', context) }),
+    ...(json.appId == null ? {} : { appId: requiredStringField(json, 'appId', context) }),
   };
 }
 

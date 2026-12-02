@@ -176,7 +176,7 @@ fun dataRootResponseFromJson(value: Any?): DataRootResponse {
     return DataRootResponse(
         dataRoot = requiredCoreField<String>(json, "dataRoot", context),
         developmentMode = json["developmentMode"]?.let { requiredCoreField<Boolean>(json, "developmentMode", context) },
-        tenantId = json["tenantId"]?.let { requiredCoreField<String>(json, "tenantId", context) },
+        appId = json["appId"]?.let { requiredCoreField<String>(json, "appId", context) },
     )
 }
 

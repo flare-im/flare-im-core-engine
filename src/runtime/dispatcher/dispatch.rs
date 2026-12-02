@@ -66,13 +66,13 @@ impl Dispatcher {
             DownlinkPayload::SendAck(ack) => self.dispatch_send_ack(ack).await,
             DownlinkPayload::CustomData(data) => self.dispatch_custom_data(data).await,
             DownlinkPayload::Capability(packet) => self.dispatch_capability(packet).await,
-            DownlinkPayload::TenantNotice(notice) => {
+            DownlinkPayload::AppNotice(notice) => {
                 self.metrics.counter_with_labels(
                     "dispatcher.payload_total",
-                    &[MetricLabel::new("type", "tenant_notice")],
+                    &[MetricLabel::new("type", "app_notice")],
                     1,
                 );
-                if let Some(notices) = &self.tenant_notices {
+                if let Some(notices) = &self.app_notices {
                     notices.notice(notice);
                 }
             }

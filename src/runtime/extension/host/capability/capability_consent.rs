@@ -109,7 +109,7 @@ struct ConsentRevokeRequest {
 impl CapabilityApi {
     fn consent_scope(&self, user: &str) -> PluginConsentScope {
         PluginConsentScope {
-            tenant_id: self.default_tenant_id.clone(),
+            app_id: self.default_app_id.clone(),
             user_id: user.to_owned(),
         }
     }

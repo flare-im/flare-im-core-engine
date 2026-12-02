@@ -416,14 +416,14 @@ impl ClientRuntime {
             ),
             None => merge_sdk_config(snap.1.as_ref()),
         };
-        let tenant = config
-            .tenant_id
+        let app = config
+            .app_id
             .as_deref()
-            .unwrap_or(crate::domain::config::model::defaults::DEFAULT_TENANT_ID);
+            .unwrap_or(crate::domain::config::model::defaults::DEFAULT_APP_ID);
         let scoped_store = matches!(&db, LoginDbKind::Open(_));
-        let vault = refresh_token_vault_for(&db, tenant);
+        let vault = refresh_token_vault_for(&db, app);
         let OpenedAccountStore { stores, resources } = self
-            .open_account_store(db, &data_root, tenant, user_id, opening_generation)
+            .open_account_store(db, &data_root, app, user_id, opening_generation)
             .await?;
         let mut assembly = AssemblyOptions {
             config,
@@ -488,16 +488,14 @@ impl ClientRuntime {
         &self,
         db: LoginDbKind,
         data_root: &std::path::Path,
-        tenant: &str,
+        app: &str,
         user_id: &str,
         opening_generation: u64,
     ) -> Result<OpenedAccountStore> {
         let OpenedAccountStore { stores, resources } = self
             .in_session_generation(opening_generation, async {
                 match db {
-                    LoginDbKind::Open(opener) => {
-                        opener.open_managed(data_root, tenant, user_id).await
-                    }
+                    LoginDbKind::Open(opener) => opener.open_managed(data_root, app, user_id).await,
                     LoginDbKind::Provided(stores) => Ok(OpenedAccountStore {
                         stores: *stores,
                         resources: None,
@@ -675,7 +673,7 @@ impl ClientRuntime {
             engine.adopt_app_state(foreground);
             engine.adopt_notification_host(self.device.notification_host.clone());
 
-            let tenant_id = Self::resolve_tenant_id(&g);
+            let app_id = Self::resolve_app_id(&g);
             if let Some(context) = g.http_request_context.as_ref() {
                 if first_start {
                     context.clear_scoped_context().await;
@@ -685,7 +683,7 @@ impl ClientRuntime {
                 } else if first_start && g.connect_token.is_none() {
                     context.set_auth_context(String::new(), None).await;
                 }
-                context.ensure_identity(user_id, &tenant_id).await;
+                context.ensure_identity(user_id, &app_id).await;
             }
             if let Some(token) = token {
                 g.connect_token = Some(token);
@@ -780,20 +778,18 @@ async fn fork_account_http(
     Some(context)
 }
 
-/// 以加密本地库登录时，刷新令牌与库密钥放进同一个宿主安全存储（同一组命名空间与租户，用途不同）。
+/// 以加密本地库登录时，刷新令牌与库密钥放进同一个宿主安全存储（同一组命名空间与应用，用途不同）。
 /// 其它登录方式宿主没有给安全存储，刷新令牌只在内存里。
 fn refresh_token_vault_for(
     db: &LoginDbKind,
-    tenant: &str,
+    app: &str,
 ) -> Option<super::refresh_vault::RefreshTokenVault> {
     let LoginDbKind::Open(opener) = db else {
         return None;
     };
-    opener
-        .credential_store(tenant)
-        .map(|(store, namespace, tenant)| {
-            super::refresh_vault::RefreshTokenVault::new(store, &namespace, &tenant)
-        })
+    opener.credential_store(app).map(|(store, namespace, app)| {
+        super::refresh_vault::RefreshTokenVault::new(store, &namespace, &app)
+    })
 }
 
 /// 上一个会话的用户（原生端记在数据根下，冷启动也能判断「同一用户」）。

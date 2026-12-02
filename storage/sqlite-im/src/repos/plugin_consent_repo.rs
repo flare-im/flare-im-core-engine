@@ -27,14 +27,14 @@ fn storage_error(_: sqlx::Error) -> CoreSdkError {
 pub(super) async fn create_table(pool: &SqlitePool) -> Result<()> {
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS plugin_capability_consents (
-            tenant_id TEXT NOT NULL,
+            app_id TEXT NOT NULL,
             user_id TEXT NOT NULL,
             plugin_id TEXT NOT NULL,
             capability TEXT NOT NULL,
             manifest_major TEXT NOT NULL,
             level INTEGER NOT NULL DEFAULT 0 CHECK(level BETWEEN 0 AND 255),
             granted_at_ms INTEGER NOT NULL DEFAULT 0,
-            PRIMARY KEY (tenant_id, user_id, plugin_id, capability)
+            PRIMARY KEY (app_id, user_id, plugin_id, capability)
         )"#,
     )
     .execute(pool)
@@ -70,9 +70,9 @@ impl PluginConsentStore for SqlitePluginConsentRepo {
         sqlx::query(
             "SELECT plugin_id, capability, manifest_major, level, granted_at_ms \
              FROM plugin_capability_consents \
-             WHERE tenant_id = ? AND user_id = ? AND plugin_id = ? AND capability = ?",
+             WHERE app_id = ? AND user_id = ? AND plugin_id = ? AND capability = ?",
         )
-        .bind(&scope.tenant_id)
+        .bind(&scope.app_id)
         .bind(&scope.user_id)
         .bind(plugin_id)
         .bind(capability)
@@ -89,13 +89,13 @@ impl PluginConsentStore for SqlitePluginConsentRepo {
         consent.validate()?;
         sqlx::query(
             "INSERT INTO plugin_capability_consents \
-             (tenant_id, user_id, plugin_id, capability, manifest_major, level, granted_at_ms) \
+             (app_id, user_id, plugin_id, capability, manifest_major, level, granted_at_ms) \
              VALUES (?, ?, ?, ?, ?, ?, ?) \
-             ON CONFLICT (tenant_id, user_id, plugin_id, capability) DO UPDATE SET \
+             ON CONFLICT (app_id, user_id, plugin_id, capability) DO UPDATE SET \
              manifest_major = excluded.manifest_major, level = excluded.level, \
              granted_at_ms = excluded.granted_at_ms",
         )
-        .bind(&scope.tenant_id)
+        .bind(&scope.app_id)
         .bind(&scope.user_id)
         .bind(&consent.plugin_id)
         .bind(&consent.capability)
@@ -122,9 +122,9 @@ impl PluginConsentStore for SqlitePluginConsentRepo {
             Some(capability) => {
                 sqlx::query(
                     "DELETE FROM plugin_capability_consents \
-                 WHERE tenant_id = ? AND user_id = ? AND plugin_id = ? AND capability = ?",
+                 WHERE app_id = ? AND user_id = ? AND plugin_id = ? AND capability = ?",
                 )
-                .bind(&scope.tenant_id)
+                .bind(&scope.app_id)
                 .bind(&scope.user_id)
                 .bind(plugin_id)
                 .bind(capability)
@@ -134,9 +134,9 @@ impl PluginConsentStore for SqlitePluginConsentRepo {
             None => {
                 sqlx::query(
                     "DELETE FROM plugin_capability_consents \
-                 WHERE tenant_id = ? AND user_id = ? AND plugin_id = ?",
+                 WHERE app_id = ? AND user_id = ? AND plugin_id = ?",
                 )
-                .bind(&scope.tenant_id)
+                .bind(&scope.app_id)
                 .bind(&scope.user_id)
                 .bind(plugin_id)
                 .execute(&self.pool)
@@ -156,10 +156,10 @@ impl PluginConsentStore for SqlitePluginConsentRepo {
         let rows = sqlx::query(
             "SELECT plugin_id, capability, manifest_major, level, granted_at_ms \
              FROM plugin_capability_consents \
-             WHERE tenant_id = ? AND user_id = ? AND (? IS NULL OR plugin_id = ?) \
+             WHERE app_id = ? AND user_id = ? AND (? IS NULL OR plugin_id = ?) \
              ORDER BY plugin_id, capability",
         )
-        .bind(&scope.tenant_id)
+        .bind(&scope.app_id)
         .bind(&scope.user_id)
         .bind(plugin_id)
         .bind(plugin_id)
@@ -176,7 +176,7 @@ mod tests {
 
     fn scope() -> PluginConsentScope {
         PluginConsentScope {
-            tenant_id: "201".into(),
+            app_id: "201".into(),
             user_id: "u1".into(),
         }
     }
@@ -220,7 +220,7 @@ mod tests {
 
         // Another user sees nothing.
         let other = PluginConsentScope {
-            tenant_id: "201".into(),
+            app_id: "201".into(),
             user_id: "u2".into(),
         };
         assert!(repo.list(&other, None).await.unwrap().is_empty());

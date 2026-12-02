@@ -45,12 +45,12 @@ impl IndexedDbAccountStore {
 
     async fn open_account(
         &self,
-        tenant: &str,
+        app: &str,
         user: &str,
         managed: bool,
     ) -> Result<OpenedAccountStore> {
         let scope =
-            flare_im_core_engine::storage::local_storage_scope("flare-im-core-sdk", tenant, user);
+            flare_im_core_engine::storage::local_storage_scope("flare-im-core-sdk", app, user);
         let account = host::StorageAccount::new(self.host.clone(), scope);
         let user = user.trim().to_owned();
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -90,18 +90,18 @@ impl AccountStoreOpener for IndexedDbAccountStore {
     async fn open(
         &self,
         _data_root: &std::path::Path,
-        tenant: &str,
+        app: &str,
         user: &str,
     ) -> Result<StoreProvider> {
-        Ok(self.open_account(tenant, user, false).await?.stores)
+        Ok(self.open_account(app, user, false).await?.stores)
     }
 
     async fn open_managed(
         &self,
         _data_root: &std::path::Path,
-        tenant: &str,
+        app: &str,
         user: &str,
     ) -> Result<OpenedAccountStore> {
-        self.open_account(tenant, user, true).await
+        self.open_account(app, user, true).await
     }
 }

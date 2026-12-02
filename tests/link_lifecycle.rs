@@ -660,14 +660,14 @@ async fn a_transient_rejection_backs_off_until_admitted() {
     let _ = client.logout().await;
 }
 
-/// 租户不可用：终止，不再尝试；只能由用户动作离开（重新登录）。
+/// 应用不可用：终止，不再尝试；只能由用户动作离开（重新登录）。
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn tenant_unavailable_terminates_the_link() {
-    let (a, _ledger, root) = one_access_point("tenant").await;
-    *a.gate.mode.lock().unwrap() = GateMode::TenantUnavailable;
+async fn app_unavailable_terminates_the_link() {
+    let (a, _ledger, root) = one_access_point("app").await;
+    *a.gate.mode.lock().unwrap() = GateMode::AppUnavailable;
     let client = lab_client(development_endpoints(a.ws_url()), &root, |_| {}).await;
     let Err(error) = client.connect(USER_ID, Some("token")).await else {
-        panic!("tenant unavailable");
+        panic!("app unavailable");
     };
     assert_eq!(error.code(), Some(ErrorCode::PermissionDenied), "{error}");
     let status = wait_phase(
@@ -676,7 +676,7 @@ async fn tenant_unavailable_terminates_the_link() {
         Duration::from_secs(5),
     )
     .await;
-    assert_eq!(status.reason.as_deref(), Some("tenantUnavailable"));
+    assert_eq!(status.reason.as_deref(), Some("appUnavailable"));
     let attempts = a.gate.attempts.load(Ordering::SeqCst);
     client.reconnect_now().await.expect("accepted, but ignored");
     client

@@ -323,7 +323,7 @@ pub extern "C" fn flare_sdk_logout(
 pub extern "C" fn flare_sdk_update_access_token(
     handle: FlareHandle,
     access_token: *const c_char,
-    tenant_id: *const c_char,
+    app_id: *const c_char,
     context: *mut c_void,
     callback: FlareResultCallback,
 ) -> i32 {
@@ -342,11 +342,11 @@ pub extern "C" fn flare_sdk_update_access_token(
             }
         };
 
-        let tenant_id = match abi::read_c_str_opt(tenant_id) {
+        let app_id = match abi::read_c_str_opt(app_id) {
             Ok(v) => v,
             Err(code) => {
                 let ctx = CallbackContext::new(context, callback);
-                return_error(&ctx, code, "Invalid tenant_id");
+                return_error(&ctx, code, "Invalid app_id");
                 return code;
             }
         };
@@ -359,7 +359,7 @@ pub extern "C" fn flare_sdk_update_access_token(
             client
                 .in_session_generation(
                     generation,
-                    client.update_access_token(access_token, tenant_id.as_deref()),
+                    client.update_access_token(access_token, app_id.as_deref()),
                 )
                 .await
         });

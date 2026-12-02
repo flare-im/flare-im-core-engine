@@ -597,12 +597,12 @@
         "phase": "actionRequired",
         "protocol": null,
         "quality": null,
-        "reason": "tenantUnavailable",
+        "reason": "appUnavailable",
         "rttMs": null
       },
       "input": {
         "facts": {
-          "actionReason": "tenantUnavailable",
+          "actionReason": "appUnavailable",
           "attempt": 2,
           "developmentMode": false,
           "endpointRevision": 1,
@@ -614,7 +614,7 @@
         },
         "phase": "terminated"
       },
-      "name": "terminated by an unavailable tenant"
+      "name": "terminated by an unavailable app"
     },
     {
       "expected": {

@@ -403,7 +403,7 @@ impl ClientRuntime {
         Some(AccessTokenIssuer::new(
             http,
             path,
-            Some(Self::resolve_tenant_id(g)),
+            Some(Self::resolve_app_id(g)),
             g.sdk_config
                 .as_ref()
                 .and_then(|overlay| overlay.device_id.clone())
@@ -458,7 +458,7 @@ impl ClientRuntime {
             return Err(Self::not_connected());
         }
         let user = g.current_user_id.clone().ok_or_else(Self::not_connected)?;
-        let tenant = Self::resolve_tenant_id(&g);
+        let app = Self::resolve_app_id(&g);
         if initial || issued.refresh_token.is_some() {
             g.refresh_token = issued.refresh_token.clone();
         }
@@ -467,7 +467,7 @@ impl ClientRuntime {
         }
         if let Some(context) = &g.http_request_context {
             context.set_auth_context(issued.token.clone(), None).await;
-            context.ensure_identity(&user, &tenant).await;
+            context.ensure_identity(&user, &app).await;
         }
         g.connect_token = Some(issued.token.clone());
         Ok(())

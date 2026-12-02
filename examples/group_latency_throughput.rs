@@ -412,7 +412,7 @@ async fn login_client(
     user_id: &str,
     ws_url: &str,
     data_root: &Path,
-    tenant_id: &str,
+    app_id: &str,
     issuer: &str,
     secret: &str,
     ack_max_in_flight: usize,
@@ -428,7 +428,7 @@ async fn login_client(
     let overlay = SdkConfigOverlay {
         data_url: Some(data_root.to_string_lossy().to_string()),
         endpoints: Some(core_endpoints::for_websocket(ws_url.to_string())),
-        tenant_id: Some(tenant_id.to_string()),
+        app_id: Some(app_id.to_string()),
         device_id: Some(device_id.clone()),
         ack_max_in_flight: Some(ack_max_in_flight),
         ack_timeout_secs: Some(ack_timeout_secs),
@@ -443,7 +443,7 @@ async fn login_client(
         user_id: user_id.to_string(),
         ttl_secs: 3600,
         device_id: Some(device_id),
-        tenant_id: Some(tenant_id.to_string()),
+        app_id: Some(app_id.to_string()),
     })?;
     // 压测可选内存库（FLARE_GROUP_E2E_INMEM=1）：消除每客户端 SQLite 落盘 I/O，隔离服务端吞吐。
     let db_kind = if env_bool("FLARE_GROUP_E2E_INMEM", false) {
@@ -534,7 +534,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     ));
     let send_timeout = Duration::from_millis(env_u64("FLARE_GROUP_E2E_SEND_TIMEOUT_MS", 30_000));
     let settle_delay = Duration::from_millis(env_u64("FLARE_GROUP_E2E_SETTLE_MS", 2_000));
-    let tenant_id = env::var("TENANT_ID").unwrap_or_else(|_| "0".to_string());
+    let app_id = env::var("APP_ID").unwrap_or_else(|_| "0".to_string());
     let issuer = env::var("TOKEN_ISSUER").unwrap_or_else(|_| "flare-im-core".to_string());
     let secret = token_secret()?;
     let run = env::var("FLARE_GROUP_E2E_RUN_ID").unwrap_or_else(|_| run_id());
@@ -616,7 +616,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 user_id,
                 &ws_url,
                 &data_root,
-                &tenant_id,
+                &app_id,
                 &issuer,
                 &secret,
                 ack_max_in_flight,

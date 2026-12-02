@@ -165,7 +165,7 @@ impl BundleBridge {
             | BridgeRequest::StorageRemove(_)
             | BridgeRequest::StorageKeys(_)) => Box::pin(async move {
                 let scope = crate::extension::capability::port::PluginBundleStorageScope {
-                    tenant_id: context.tenant_id.clone(),
+                    app_id: context.app_id.clone(),
                     user_id: context.viewer.clone(),
                     plugin_id: context.plugin_id.clone(),
                 };
@@ -288,7 +288,7 @@ impl BundleBridge {
     ) -> std::result::Result<Value, BridgeError> {
         use base64::Engine as _;
         if !self.plugin_host.uploads.owns(
-            &context.tenant_id,
+            &context.app_id,
             &context.viewer,
             &context.plugin_id,
             file_id,

@@ -113,9 +113,7 @@ fn core_wire_dto_keys_are_camel_case() {
 
     let mut message =
         common::build_single_text("conv_wire", "user_wire", "group_wire", "wire text");
-    message
-        .attributes
-        .insert("tenantId".into(), "tenant_wire".into());
+    message.attributes.insert("appId".into(), "app_wire".into());
 
     for (name, value) in [
         (

@@ -25,7 +25,7 @@ mod grpc {
 
     pub(crate) struct CapabilityCall {
         pub capability_id: String,
-        pub tenant_id: String,
+        pub app_id: String,
         pub user_id: String,
         pub conversation_id: String,
         pub message_id: String,
@@ -45,7 +45,7 @@ mod grpc {
             };
             Ok(Self {
                 capability_id: call.capability_id,
-                tenant_id: call.tenant_id,
+                app_id: call.app_id,
                 user_id: call.user_id,
                 conversation_id: call.conversation_id,
                 payload_json,

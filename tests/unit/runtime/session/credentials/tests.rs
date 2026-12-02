@@ -36,7 +36,7 @@ fn jwt_exp_is_read_from_payload() {
             user_id: "u".into(),
             ttl_secs: 3600,
             device_id: None,
-            tenant_id: None,
+            app_id: None,
         },
     )
     .unwrap();

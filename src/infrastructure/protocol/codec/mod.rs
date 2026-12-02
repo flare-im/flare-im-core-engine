@@ -94,8 +94,8 @@ fn decode_data_payload(payload: &[u8]) -> Result<DownlinkPayload> {
             Some(DataPacketPayload::RealtimeControl(control)) => {
                 return Ok(DownlinkPayload::RealtimeControl(control.into()));
             }
-            Some(DataPacketPayload::TenantNotice(notice)) => {
-                return Ok(DownlinkPayload::TenantNotice(notice));
+            Some(DataPacketPayload::AppNotice(notice)) => {
+                return Ok(DownlinkPayload::AppNotice(notice));
             }
             _ => {}
         }

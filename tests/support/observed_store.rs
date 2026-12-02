@@ -30,20 +30,20 @@ impl ObservedStore {
 
 #[async_trait::async_trait]
 impl AccountStoreOpener for ObservedStore {
-    async fn open(&self, root: &Path, tenant: &str, user: &str) -> Result<StoreProvider> {
-        let stores = self.opener.open(root, tenant, user).await?;
+    async fn open(&self, root: &Path, app: &str, user: &str) -> Result<StoreProvider> {
+        let stores = self.opener.open(root, app, user).await?;
         *self.opened.lock().unwrap() = Some(stores.clone());
         Ok(stores)
     }
 
     fn credential_store(
         &self,
-        tenant: &str,
+        app: &str,
     ) -> Option<(
         Arc<dyn flare_im_core_engine::storage::SecureKeyStore>,
         String,
         String,
     )> {
-        self.opener.credential_store(tenant)
+        self.opener.credential_store(app)
     }
 }

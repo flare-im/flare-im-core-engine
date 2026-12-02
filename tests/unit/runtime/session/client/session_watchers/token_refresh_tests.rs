@@ -8,7 +8,7 @@ fn token(ttl_secs: u64) -> String {
         user_id: "u".into(),
         ttl_secs,
         device_id: None,
-        tenant_id: None,
+        app_id: None,
     })
     .unwrap()
 }

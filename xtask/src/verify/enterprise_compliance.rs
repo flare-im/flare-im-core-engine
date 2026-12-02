@@ -32,8 +32,8 @@ pub(crate) fn verify_enterprise_compliance_gate(root: &Path) -> Result<()> {
         ),
         "admin gateway audit middleware",
         // 中间件已改为验网关签发的 Staff 签名上下文（x-flare-ctx）：只认一份、只认 Staff、
-        // 必须落到一个具体应用；权限与租户由路由表加签名里的权限决定，伪造的身份头一律
-        // 剥掉。原来点名的员工控制令牌校验、租户头与操作者头比对和三个用例名随之换掉，
+        // 必须落到一个具体应用；权限与应用由路由表加签名里的权限决定，伪造的身份头一律
+        // 剥掉。原来点名的员工控制令牌校验、应用头与操作者头比对和三个用例名随之换掉，
         // 这里按现实现逐条点名，判据不少于原来。
         &[
             "verify_signed_context_metadata(&metadata, verifier)",

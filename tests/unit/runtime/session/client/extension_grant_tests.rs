@@ -158,7 +158,7 @@ impl ServiceCredentialSource for PausedCredentials {
         }
         Some(ServiceCredentials {
             owner: ServiceCredentialOwner {
-                tenant_id: "test".into(),
+                app_id: "test".into(),
                 user_id: "alice".into(),
                 generation: 1,
             },

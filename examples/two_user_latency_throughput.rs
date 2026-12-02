@@ -129,7 +129,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let in_flight = env_usize("FLARE_E2E_IN_FLIGHT", 32).min(total);
     let ack_max_in_flight = env_usize("FLARE_E2E_ACK_MAX_IN_FLIGHT", 32);
     let receive_timeout = Duration::from_millis(env_u64("FLARE_E2E_RECEIVE_TIMEOUT_MS", 30_000));
-    let tenant_id = env::var("TENANT_ID").unwrap_or_else(|_| "0".to_string());
+    let app_id = env::var("APP_ID").unwrap_or_else(|_| "0".to_string());
     let issuer = env::var("TOKEN_ISSUER").unwrap_or_else(|_| "flare-im-core".to_string());
     let secret = token_secret()?;
     let run = run_id();
@@ -150,7 +150,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let bob = IMClient::new();
     let overlay = SdkConfigOverlay {
         endpoints: Some(core_endpoints::for_websocket(ws_url.clone())),
-        tenant_id: Some(tenant_id.clone()),
+        app_id: Some(app_id.clone()),
         ack_max_in_flight: Some(ack_max_in_flight),
         ..Default::default()
     };
@@ -165,7 +165,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         user_id: alice_user.clone(),
         ttl_secs: 3600,
         device_id: None,
-        tenant_id: Some(tenant_id.clone()),
+        app_id: Some(app_id.clone()),
     })?;
     let bob_token = core_token::generate_core_token(&CoreTokenConfig {
         secret: secret.clone(),
@@ -173,7 +173,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         user_id: bob_user.clone(),
         ttl_secs: 3600,
         device_id: None,
-        tenant_id: Some(tenant_id.clone()),
+        app_id: Some(app_id.clone()),
     })?;
 
     let alice_apis = alice

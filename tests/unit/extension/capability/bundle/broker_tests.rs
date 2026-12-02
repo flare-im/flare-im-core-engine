@@ -74,7 +74,7 @@ fn session_with(approved: &[&str], host_native: &[&str]) -> BridgeSession {
     BridgeSession::new(
         "s1".into(),
         SessionContext {
-            tenant_id: "t1".into(),
+            app_id: "t1".into(),
             viewer: "u1".into(),
             plugin_id: "example.board".into(),
             plugin_version: "1.0.0".into(),
@@ -90,7 +90,7 @@ fn session_with(approved: &[&str], host_native: &[&str]) -> BridgeSession {
     )
 }
 
-/// Approved by the tenant: query, command, navigation and storage; not the
+/// Approved by the app: query, command, navigation and storage; not the
 /// clipboard nor external links.
 fn session() -> BridgeSession {
     session_with(
@@ -217,7 +217,7 @@ fn the_bridge_privilege_table() {
             json!({"operation": "example.board.other"}),
             Some(PermissionDenied),
         ),
-        // Asked for in bundle.json, not approved by the tenant.
+        // Asked for in bundle.json, not approved by the app.
         (
             "clip",
             "clipboard.write",

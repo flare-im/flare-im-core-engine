@@ -95,7 +95,7 @@ async fn public_text_send_does_not_publish_an_upload_before_enqueue() {
             Some("development".into()),
             Some(SdkConfigOverlay {
                 data_url: Some(root.display().to_string()),
-                tenant_id: Some("t".into()),
+                app_id: Some("t".into()),
                 ..Default::default()
             }),
         )

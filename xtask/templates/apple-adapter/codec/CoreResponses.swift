@@ -168,7 +168,7 @@ func dataRootResponseFromJson(_ value: [String: AnySendable]) throws -> DataRoot
     return try DataRootResponse(
         dataRoot: requiredStringField(json, "dataRoot", context),
         developmentMode: json["developmentMode"].flatMap { $0 is NSNull ? nil : $0 }.map { _ in try requiredBoolField(json, "developmentMode", context) },
-        tenantId: json["tenantId"].flatMap { $0 is NSNull ? nil : $0 }.map { _ in try requiredStringField(json, "tenantId", context) }
+        appId: json["appId"].flatMap { $0 is NSNull ? nil : $0 }.map { _ in try requiredStringField(json, "appId", context) }
     )
 }
 

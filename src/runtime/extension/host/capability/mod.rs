@@ -49,6 +49,8 @@ mod native_tests;
 #[path = "capability_page.rs"]
 mod page;
 pub use file_upload::{PluginFileUploadPage, PluginFileUploadRequest};
+#[path = "capability_app_notices.rs"]
+mod app_notices;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "../../../../../tests/unit/runtime/extension/host/capability/capability_page_tests.rs"]
 mod page_tests;
@@ -60,15 +62,13 @@ mod plugin_bundle;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "../../../../../tests/unit/runtime/extension/host/capability/plugin_bundle_tests.rs"]
 mod plugin_bundle_tests;
-#[path = "capability_tenant_notices.rs"]
-mod tenant_notices;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "../../../../../tests/unit/runtime/extension/host/capability/capability_ui_tests.rs"]
 mod ui_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "../../../../../tests/unit/runtime/extension/host/capability/capability_ui_v2_tests.rs"]
 mod ui_v2_tests;
-pub(crate) use tenant_notices::TenantNotices;
+pub(crate) use app_notices::AppNotices;
 #[path = "capability_viewer.rs"]
 mod viewer;
 
@@ -110,7 +110,7 @@ pub struct CapabilityApi {
     pub(super) session_guard: SessionGuard,
     #[cfg(not(target_arch = "wasm32"))]
     grpc: Arc<CapabilityGrpc>,
-    pub(super) default_tenant_id: String,
+    pub(super) default_app_id: String,
 }
 
 mod catalog;
@@ -125,7 +125,7 @@ impl CapabilityApi {
     pub(crate) fn new(
         grpc_endpoint: impl Into<String>,
         current_user_id: Arc<RwLock<String>>,
-        default_tenant_id: impl Into<String>,
+        default_app_id: impl Into<String>,
         http_request_context: Arc<HttpRequestContext>,
     ) -> Self {
         #[cfg(target_arch = "wasm32")]
@@ -156,8 +156,8 @@ impl CapabilityApi {
                 grpc_endpoint.into(),
                 http_request_context,
             )),
-            default_tenant_id: crate::domain::config::model::defaults::normalize_tenant_id(
-                default_tenant_id.into(),
+            default_app_id: crate::domain::config::model::defaults::normalize_app_id(
+                default_app_id.into(),
             ),
         }
     }
@@ -306,7 +306,7 @@ impl CapabilityApi {
         capability_id: &str,
         payload: Value,
         conversation_id: Option<&str>,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
         user_id: Option<&str>,
         message_id: Option<&str>,
     ) -> Result<CapabilityDispatchResult> {
@@ -327,7 +327,7 @@ impl CapabilityApi {
                         "sdk.capability.session_required",
                     )
                 })?;
-                if tenant_id.is_some_and(|tenant| tenant != self.default_tenant_id)
+                if app_id.is_some_and(|app| app != self.default_app_id)
                     || user_id.is_some_and(|expected| expected != user)
                 {
                     return Err(CoreSdkError::localized(
@@ -338,7 +338,7 @@ impl CapabilityApi {
                 let mut request = serde_json::json!({
                     "capabilityId": capability_id, "payload": payload,
                     "conversationId": conversation_id, "requestId": request_id,
-                    "expectedTenantId": self.default_tenant_id, "expectedUserId": user,
+                    "expectedAppId": self.default_app_id, "expectedUserId": user,
                 });
                 if let Some(message_id) = message_id {
                     request["messageId"] = Value::from(message_id);
@@ -363,14 +363,14 @@ impl CapabilityApi {
         capability_id: &str,
         payload: Value,
         conversation_id: Option<&str>,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
         user_id: Option<&str>,
     ) -> Result<CapabilityDispatchResult> {
         self.dispatch_with(
             capability_id,
             payload,
             conversation_id,
-            tenant_id,
+            app_id,
             user_id,
             None,
         )
@@ -387,7 +387,7 @@ impl CapabilityApi {
         capability_id: &str,
         payload: Value,
         conversation_id: Option<&str>,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
         user_id: Option<&str>,
         message_id: Option<&str>,
     ) -> Result<CapabilityDispatchResult> {
@@ -397,7 +397,7 @@ impl CapabilityApi {
                     capability_id,
                     payload,
                     conversation_id,
-                    tenant_id,
+                    app_id,
                     user_id,
                     message_id,
                 )
@@ -407,16 +407,14 @@ impl CapabilityApi {
         let api = self.clone();
         let capability_id = capability_id.to_string();
         let conversation_id = conversation_id.map(str::to_string);
-        let tenant_id = tenant_id.map(str::to_string);
+        let app_id = app_id.map(str::to_string);
         let user_id = user_id.map(str::to_string);
         let message_id = message_id.map(str::to_string);
         self.session_guard
             .run_with_user(move |session_user_id| async move {
                 let user = session_user_id
                     .ok_or_else(|| CoreSdkError::localized(ErrorCode::NotConnected, "未连接"))?;
-                if tenant_id
-                    .as_deref()
-                    .is_some_and(|id| id != api.default_tenant_id)
+                if app_id.as_deref().is_some_and(|id| id != api.default_app_id)
                     || user_id.as_deref().is_some_and(|id| id != user)
                 {
                     return Err(CoreSdkError::localized(
@@ -430,7 +428,7 @@ impl CapabilityApi {
                         epoch,
                         CapabilityCall {
                             capability_id,
-                            tenant_id: api.default_tenant_id.clone(),
+                            app_id: api.default_app_id.clone(),
                             user_id: user,
                             conversation_id: conversation_id.unwrap_or_default(),
                             message_id: message_id.unwrap_or_default(),
@@ -457,7 +455,7 @@ impl CapabilityApi {
         capability_id: &str,
         payload: Value,
         conversation_id: Option<&str>,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
         user_id: Option<&str>,
         message_id: Option<&str>,
     ) -> Result<CapabilityDispatchResult> {
@@ -465,7 +463,7 @@ impl CapabilityApi {
             capability_id,
             payload,
             conversation_id,
-            tenant_id,
+            app_id,
             user_id,
             message_id,
         )

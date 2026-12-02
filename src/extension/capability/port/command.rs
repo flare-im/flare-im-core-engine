@@ -71,13 +71,13 @@ impl PluginCommand {
 }
 #[derive(Clone, Debug)]
 pub struct PluginCommandScope {
-    pub tenant_id: String,
+    pub app_id: String,
     pub user_id: String,
     pub slot: String,
 }
 impl PluginCommandScope {
     pub fn validate(&self) -> Result<()> {
-        if [&self.tenant_id, &self.user_id, &self.slot]
+        if [&self.app_id, &self.user_id, &self.slot]
             .iter()
             .any(|s| !valid_key(s))
         {

@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 const NS: &str = "example.declared";
-const TENANT: &str = "tenant-declared";
+const APP: &str = "app-declared";
 const USER: &str = "viewer";
 
 fn schema(version: u32) -> RecordSchema {
@@ -99,7 +99,7 @@ impl Account {
             .unwrap();
         let overlay = SdkConfigOverlay {
             data_url: Some(format!("file://{}", self.root.path().display())),
-            tenant_id: Some(TENANT.into()),
+            app_id: Some(APP.into()),
             ..Default::default()
         };
         client.init(None, Some(overlay)).await.unwrap();
@@ -132,7 +132,7 @@ impl Account {
 
 fn scope(partition: &str) -> RecordScope {
     RecordScope {
-        tenant: TENANT.into(),
+        app: APP.into(),
         user: USER.into(),
         namespace: NS.into(),
         partition: partition.into(),

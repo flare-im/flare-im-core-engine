@@ -101,7 +101,7 @@ async fn roster_fallback_follows_pages_and_returns_only_requested_members() {
     )
     .with_http_transport(HttpClient::new(base));
     let context = SessionContext {
-        tenant_id: "201".into(),
+        app_id: "201".into(),
         viewer: "viewer".into(),
         plugin_id: "example.schedule".into(),
         plugin_version: "0.1.0".into(),
@@ -183,7 +183,7 @@ async fn roster_cache_miss_filters_profiles_and_preserves_authorization_failures
     )
     .await;
     let mut context = SessionContext {
-        tenant_id: "201".into(),
+        app_id: "201".into(),
         viewer: "viewer".into(),
         plugin_id: "example.schedule".into(),
         plugin_version: "0.1.0".into(),
@@ -203,9 +203,9 @@ async fn roster_cache_miss_filters_profiles_and_preserves_authorization_failures
             .unwrap(),
         json!({"people":[local.clone()]})
     );
-    context.tenant_id = "202".into();
+    context.app_id = "202".into();
     assert!(api.bundles().bundle_people(&context, &ids).await.is_err());
-    context.tenant_id = "201".into();
+    context.app_id = "201".into();
     context.viewer = "different-viewer".into();
     assert!(api.bundles().bundle_people(&context, &ids).await.is_err());
     context.viewer = "viewer".into();

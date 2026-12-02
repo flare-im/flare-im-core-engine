@@ -5,7 +5,7 @@ use flare_im_core_engine::ErrorCode;
 #[tokio::test]
 async fn local_database_key_is_generated_once_and_reused() {
     let store = VolatileSecureKeyStore::new();
-    let descriptor = SecureKeyDescriptor::local_database("flare", "tenant-a", "alice");
+    let descriptor = SecureKeyDescriptor::local_database("flare", "app-a", "alice");
 
     let first = load_or_create_local_database_key(&store, &descriptor)
         .await
@@ -21,7 +21,7 @@ async fn local_database_key_is_generated_once_and_reused() {
 #[tokio::test]
 async fn invalid_stored_database_key_is_rejected() {
     let store = VolatileSecureKeyStore::new();
-    let descriptor = SecureKeyDescriptor::local_database("flare", "tenant-a", "alice");
+    let descriptor = SecureKeyDescriptor::local_database("flare", "app-a", "alice");
     store
         .put_secret(&descriptor, SecureSecret::new(vec![1, 2, 3]).unwrap())
         .await
@@ -45,10 +45,7 @@ fn secure_secret_debug_redacts_material() {
 
 #[test]
 fn descriptor_storage_key_is_platform_safe() {
-    let descriptor = SecureKeyDescriptor::new("flare im", "tenant/a", "user:b", "local db");
+    let descriptor = SecureKeyDescriptor::new("flare im", "app/a", "user:b", "local db");
 
-    assert_eq!(
-        descriptor.storage_key(),
-        "flare_im:tenant_a:user_b:local_db"
-    );
+    assert_eq!(descriptor.storage_key(), "flare_im:app_a:user_b:local_db");
 }

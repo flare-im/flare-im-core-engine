@@ -32,7 +32,7 @@ fn decode(row: &sqlx::sqlite::SqliteRow) -> Result<PluginCommandRecord> {
     Ok(PluginCommandRecord { command, response })
 }
 pub(super) async fn init_schema(pool: &SqlitePool) -> Result<()> {
-    sqlx::query("CREATE TABLE IF NOT EXISTS plugin_commands_v1 (tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, slot TEXT NOT NULL, command_json TEXT NOT NULL CHECK(length(CAST(command_json AS BLOB)) <= 32768), response_json TEXT CHECK(length(CAST(response_json AS BLOB)) <= 65536), PRIMARY KEY(tenant_id,user_id,slot))")
+    sqlx::query("CREATE TABLE IF NOT EXISTS plugin_commands_v1 (app_id TEXT NOT NULL, user_id TEXT NOT NULL, slot TEXT NOT NULL, command_json TEXT NOT NULL CHECK(length(CAST(command_json AS BLOB)) <= 32768), response_json TEXT CHECK(length(CAST(response_json AS BLOB)) <= 65536), PRIMARY KEY(app_id,user_id,slot))")
         .execute(pool).await.map_err(storage_error)?;
     Ok(())
 }
@@ -59,17 +59,17 @@ impl PluginCommandStore for SqlitePluginCommandRepo {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage_error)?;
-        if let Some(row) = sqlx::query("SELECT command_json,response_json FROM plugin_commands_v1 WHERE tenant_id=? AND user_id=? AND slot=?")
-            .bind(&s.tenant_id).bind(&s.user_id).bind(&s.slot).fetch_optional(&mut *tx).await.map_err(storage_error)? {
+        if let Some(row) = sqlx::query("SELECT command_json,response_json FROM plugin_commands_v1 WHERE app_id=? AND user_id=? AND slot=?")
+            .bind(&s.app_id).bind(&s.user_id).bind(&s.slot).fetch_optional(&mut *tx).await.map_err(storage_error)? {
             let record = decode(&row)?;
             if record.command != *c { return Err(command_error("pending_requires_reconciliation")); }
             tx.commit().await.map_err(storage_error)?;
             return Ok(record);
         }
         let count: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM plugin_commands_v1 WHERE tenant_id=? AND user_id=?",
+            "SELECT count(*) FROM plugin_commands_v1 WHERE app_id=? AND user_id=?",
         )
-        .bind(&s.tenant_id)
+        .bind(&s.app_id)
         .bind(&s.user_id)
         .fetch_one(&mut *tx)
         .await
@@ -79,9 +79,9 @@ impl PluginCommandStore for SqlitePluginCommandRepo {
         }
         let encoded = serde_json::to_string(c).map_err(|_| command_error("invalid_command"))?;
         sqlx::query(
-            "INSERT INTO plugin_commands_v1(tenant_id,user_id,slot,command_json) VALUES(?,?,?,?)",
+            "INSERT INTO plugin_commands_v1(app_id,user_id,slot,command_json) VALUES(?,?,?,?)",
         )
-        .bind(&s.tenant_id)
+        .bind(&s.app_id)
         .bind(&s.user_id)
         .bind(&s.slot)
         .bind(encoded)
@@ -96,8 +96,8 @@ impl PluginCommandStore for SqlitePluginCommandRepo {
     }
     async fn pending(&self, s: &PluginCommandScope) -> Result<Option<PluginCommandRecord>> {
         s.validate()?;
-        sqlx::query("SELECT command_json,response_json FROM plugin_commands_v1 WHERE tenant_id=? AND user_id=? AND slot=?")
-            .bind(&s.tenant_id).bind(&s.user_id).bind(&s.slot).fetch_optional(&self.pool).await.map_err(storage_error)?
+        sqlx::query("SELECT command_json,response_json FROM plugin_commands_v1 WHERE app_id=? AND user_id=? AND slot=?")
+            .bind(&s.app_id).bind(&s.user_id).bind(&s.slot).fetch_optional(&self.pool).await.map_err(storage_error)?
             .as_ref().map(decode).transpose()
     }
     async fn complete(
@@ -117,8 +117,8 @@ impl PluginCommandStore for SqlitePluginCommandRepo {
         if result.len() > 65536 {
             return Err(command_error("response_limit"));
         }
-        let row = sqlx::query("UPDATE plugin_commands_v1 SET response_json=COALESCE(response_json,?) WHERE tenant_id=? AND user_id=? AND slot=? AND command_json=? RETURNING command_json,response_json")
-            .bind(result).bind(&s.tenant_id).bind(&s.user_id).bind(&s.slot).bind(encoded).fetch_optional(&self.pool).await.map_err(storage_error)?
+        let row = sqlx::query("UPDATE plugin_commands_v1 SET response_json=COALESCE(response_json,?) WHERE app_id=? AND user_id=? AND slot=? AND command_json=? RETURNING command_json,response_json")
+            .bind(result).bind(&s.app_id).bind(&s.user_id).bind(&s.slot).bind(encoded).fetch_optional(&self.pool).await.map_err(storage_error)?
             .ok_or_else(|| command_error("command_changed"))?;
         decode(&row)
     }
@@ -132,12 +132,12 @@ impl PluginCommandStore for SqlitePluginCommandRepo {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage_error)?;
-        if let Some(row) = sqlx::query("SELECT command_json,response_json FROM plugin_commands_v1 WHERE tenant_id=? AND user_id=? AND slot=?")
-            .bind(&s.tenant_id).bind(&s.user_id).bind(&s.slot).fetch_optional(&mut *tx).await.map_err(storage_error)? {
+        if let Some(row) = sqlx::query("SELECT command_json,response_json FROM plugin_commands_v1 WHERE app_id=? AND user_id=? AND slot=?")
+            .bind(&s.app_id).bind(&s.user_id).bind(&s.slot).fetch_optional(&mut *tx).await.map_err(storage_error)? {
             let record = decode(&row)?;
             if record.command.command_id != id || record.response.is_none() { return Err(command_error("unresolved_command")); }
-            sqlx::query("DELETE FROM plugin_commands_v1 WHERE tenant_id=? AND user_id=? AND slot=?")
-                .bind(&s.tenant_id).bind(&s.user_id).bind(&s.slot).execute(&mut *tx).await.map_err(storage_error)?;
+            sqlx::query("DELETE FROM plugin_commands_v1 WHERE app_id=? AND user_id=? AND slot=?")
+                .bind(&s.app_id).bind(&s.user_id).bind(&s.slot).execute(&mut *tx).await.map_err(storage_error)?;
         }
         tx.commit().await.map_err(storage_error)?;
         Ok(())

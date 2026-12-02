@@ -35,7 +35,7 @@ pub(super) struct CoreAuthState {
     token: String,
     epoch: u64,
     user: String,
-    tenant: String,
+    app: String,
     renewal: Option<Arc<dyn CoreBearerRenewal>>,
 }
 
@@ -46,7 +46,7 @@ pub struct HttpRequestContext {
     /// Bearers of route scopes an extension owns (scope name → bearer), kept apart from
     /// the Core bearer so that installing one never overwrites the other.
     scoped_bearers: RwLock<HashMap<String, String>>,
-    tenant_id: RwLock<String>,
+    app_id: RwLock<String>,
     user_id: RwLock<String>,
     session_id: RwLock<String>,
     trace_id: Arc<RwLock<String>>,
@@ -136,7 +136,7 @@ impl HttpRequestContext {
             }
             if token.trim().is_empty() {
                 core.user.clear();
-                core.tenant.clear();
+                core.app.clear();
             }
             core.token = token;
         }
@@ -146,13 +146,13 @@ impl HttpRequestContext {
     }
 
     /// Install the bearer of credential `scope` with the request identity
-    /// (`x-tenant-id` / `x-user-id` / `x-trace-id`). Clients bound to the scope
+    /// (`x-app-id` / `x-user-id` / `x-trace-id`). Clients bound to the scope
     /// ([`HttpClient::with_credential_scope`]) send it; Core HTTP never does.
     pub async fn set_scoped_context(
         &self,
         scope: &str,
         bearer: String,
-        tenant_id: String,
+        app_id: String,
         user_id: String,
         language: Option<String>,
     ) {
@@ -160,7 +160,7 @@ impl HttpRequestContext {
             .write()
             .await
             .insert(scope.to_string(), bearer);
-        *self.tenant_id.write().await = tenant_id;
+        *self.app_id.write().await = app_id;
         *self.user_id.write().await = user_id;
         if self.trace_id.read().await.is_empty() {
             *self.trace_id.write().await = Uuid::new_v4().to_string();
@@ -173,7 +173,7 @@ impl HttpRequestContext {
     /// Drop every scoped bearer and the request identity and session installed with them.
     pub async fn clear_scoped_context(&self) {
         self.scoped_bearers.write().await.clear();
-        *self.tenant_id.write().await = String::new();
+        *self.app_id.write().await = String::new();
         *self.user_id.write().await = String::new();
         *self.session_id.write().await = String::new();
     }
@@ -184,23 +184,23 @@ impl HttpRequestContext {
         *self.session_id.write().await = session_id.trim().to_string();
     }
 
-    /// 补齐或刷新 `x-user-id` / `x-tenant-id`（IM `login` 后扩展的后台请求依赖此字段）。
-    pub async fn ensure_identity(&self, user_id: &str, tenant_id: &str) {
+    /// 补齐或刷新 `x-user-id` / `x-app-id`（IM `login` 后扩展的后台请求依赖此字段）。
+    pub async fn ensure_identity(&self, user_id: &str, app_id: &str) {
         let uid = user_id.trim();
-        let tid = if tenant_id.trim().is_empty() {
+        let tid = if app_id.trim().is_empty() {
             String::new()
         } else {
-            crate::domain::config::model::defaults::normalize_tenant_id(tenant_id.trim())
+            crate::domain::config::model::defaults::normalize_app_id(app_id.trim())
         };
         {
             let mut core = self.core_auth.write().await;
-            if (!uid.is_empty() && core.user != uid) || (!tid.is_empty() && core.tenant != tid) {
+            if (!uid.is_empty() && core.user != uid) || (!tid.is_empty() && core.app != tid) {
                 core.epoch = core.epoch.wrapping_add(1);
                 if !uid.is_empty() {
                     core.user = uid.to_string();
                 }
                 if !tid.is_empty() {
-                    core.tenant = tid.clone();
+                    core.app = tid.clone();
                 }
             }
         }
@@ -209,7 +209,7 @@ impl HttpRequestContext {
             *self.user_id.write().await = uid.to_string();
         }
         if !tid.is_empty() {
-            *self.tenant_id.write().await = tid;
+            *self.app_id.write().await = tid;
         }
     }
 
@@ -268,8 +268,8 @@ impl HttpRequestContext {
             );
         }
         headers.insert(
-            "x-tenant-id".into(),
-            crate::domain::config::model::defaults::normalize_tenant_id(core.tenant),
+            "x-app-id".into(),
+            crate::domain::config::model::defaults::normalize_app_id(core.app),
         );
         if !core.user.is_empty() {
             headers.insert("x-user-id".into(), core.user);
@@ -282,8 +282,8 @@ impl HttpRequestContext {
     /// none without a scope. Identity and session headers are shared by all scopes.
     pub async fn build_scoped_headers(&self, scope: Option<&str>) -> HashMap<String, String> {
         let token = self.scoped_bearer(scope).await;
-        let mut tenant_id = crate::domain::config::model::defaults::normalize_tenant_id(
-            self.tenant_id.read().await.trim(),
+        let mut app_id = crate::domain::config::model::defaults::normalize_app_id(
+            self.app_id.read().await.trim(),
         );
         let mut user_id = self.user_id.read().await.trim().to_string();
         if user_id.is_empty()
@@ -293,10 +293,10 @@ impl HttpRequestContext {
             user_id = sub.clone();
             *self.user_id.write().await = sub;
         }
-        if tenant_id.is_empty() {
-            tenant_id = "0".to_string();
+        if app_id.is_empty() {
+            app_id = "0".to_string();
         }
-        *self.tenant_id.write().await = tenant_id.clone();
+        *self.app_id.write().await = app_id.clone();
         let session_id = self.session_id.read().await.clone();
         let mut headers = self.metadata_headers().await;
         if !token.trim().is_empty() {
@@ -305,8 +305,8 @@ impl HttpRequestContext {
                 format!("Bearer {}", token.trim()),
             );
         }
-        if !tenant_id.is_empty() {
-            headers.insert("x-tenant-id".to_string(), tenant_id);
+        if !app_id.is_empty() {
+            headers.insert("x-app-id".to_string(), app_id);
         }
         if !user_id.is_empty() {
             headers.insert("x-user-id".to_string(), user_id);

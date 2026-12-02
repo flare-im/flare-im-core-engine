@@ -425,7 +425,7 @@ impl ExtensionRuntime {
                 tasks: scope.tasks,
                 backend: account.backend.clone(),
                 scope: records::RecordScope {
-                    tenant: account.tenant.clone(),
+                    app: account.app.clone(),
                     user: user.clone(),
                     namespace: namespace.to_owned(),
                     partition: String::new(),
@@ -858,7 +858,7 @@ pub struct LifecycleScope {
 #[derive(Clone)]
 pub(crate) struct AccountRecords {
     pub(crate) backend: Option<Arc<dyn records::RecordBackend>>,
-    pub(crate) tenant: String,
+    pub(crate) app: String,
     pub(crate) session: Arc<dyn crate::domain::session::port::SessionScope>,
 }
 

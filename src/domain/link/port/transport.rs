@@ -13,7 +13,7 @@ use crate::error::Result;
 pub struct AuthContext {
     pub user_id: String,
     pub token: String,
-    pub tenant_id: Option<String>,
+    pub app_id: Option<String>,
     pub device_id: Option<String>,
     pub metadata: HashMap<String, Vec<u8>>,
 }

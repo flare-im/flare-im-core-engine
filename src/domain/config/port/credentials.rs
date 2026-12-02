@@ -8,7 +8,7 @@ use crate::error::{CoreSdkError, ErrorCode, Result};
 /// The producer's opaque session generation, not an identity inferred from a JWT.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ServiceCredentialOwner {
-    pub tenant_id: String,
+    pub app_id: String,
     pub user_id: String,
     pub generation: u64,
 }
@@ -76,7 +76,7 @@ impl ServiceCredentialLease {
 }
 
 fn validate(credentials: &ServiceCredentials) -> Result<()> {
-    if credentials.owner.tenant_id.trim().is_empty()
+    if credentials.owner.app_id.trim().is_empty()
         || credentials.owner.user_id.trim().is_empty()
         || credentials.bearer.trim().is_empty()
     {

@@ -59,7 +59,7 @@ impl HttpClient {
     /// [`Self::put_private_bytes_full_url`] with caller-supplied, non-identity
     /// headers (e.g. the app build headers a gateway's version gate reads). They
     /// pass the same checks as a private read's headers: no session, cookie,
-    /// tenant or forwarding header is accepted.
+    /// app or forwarding header is accepted.
     pub async fn put_private_bytes_full_url_with_headers(
         &self,
         url: &str,

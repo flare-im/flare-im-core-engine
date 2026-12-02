@@ -7,7 +7,7 @@ use flare_proto::common::{
 
 use crate::domain::message::model::IMMessage;
 use crate::domain::message::{
-    DeliveryLocalSnapshot, MessageDeliveryService, SendFailure, TENANT_UNAVAILABLE_REASON,
+    APP_UNAVAILABLE_REASON, DeliveryLocalSnapshot, MessageDeliveryService, SendFailure,
 };
 use crate::error::ErrorCode;
 
@@ -45,14 +45,14 @@ pub fn durable_accepted_from_ack(ack: &SendAck) -> Option<&SendAccepted> {
 ///
 /// 这类拒绝用同一个 `client_msg_id` 稍后重发即可——message-ingest 按它做摄入幂等，重发
 /// 不会多出一条消息（首发其实已成功时直接回放首发的结果；首发还在处理时回
-/// `SERVICE_UNAVAILABLE` 让客户端稍后再来）。其余错误（参数非法、无权限、租户不可用、
+/// `SERVICE_UNAVAILABLE` 让客户端稍后再来）。其余错误（参数非法、无权限、应用不可用、
 /// 内部错误等）重发也不会变，按终态失败处理。
 pub fn is_retryable_ack_error(ack: &SendAck) -> bool {
     let Some(send_ack::Result::Error(error)) = ack.result.as_ref() else {
         return false;
     };
-    if error.reason.contains(TENANT_UNAVAILABLE_REASON)
-        || error.message.contains(TENANT_UNAVAILABLE_REASON)
+    if error.reason.contains(APP_UNAVAILABLE_REASON)
+        || error.message.contains(APP_UNAVAILABLE_REASON)
     {
         return false;
     }

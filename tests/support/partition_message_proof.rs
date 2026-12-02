@@ -34,8 +34,8 @@ struct Ready {
 
 // READY establishes only that the normal SDK connect call completed. Its
 // binding hash identifies the private fixture configuration, not a separate
-// server-validated tenant claim or completed background bootstrap. CONNECT's
-// actual tenant/user/device authority comes from the preissued trusted token.
+// server-validated app claim or completed background bootstrap. CONNECT's
+// actual app/user/device authority comes from the preissued trusted token.
 
 enum Input {
     Line(Vec<u8>),
@@ -132,7 +132,7 @@ pub async fn run_partition_message_proof() -> i32 {
             service_base_urls: Default::default(),
             quic_url: None,
         }),
-        tenant_id: Some(config.app_id.clone()),
+        app_id: Some(config.app_id.clone()),
         device_id: Some(config.device_id.clone()),
         connect_timeout_secs: Some(config.connect_timeout_ms.div_ceil(1_000)),
         tls_ca_cert_path: config.tls_ca_cert_path.clone(),

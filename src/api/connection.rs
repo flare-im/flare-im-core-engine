@@ -103,8 +103,8 @@ impl IMClient {
 
     /// Refresh Core HTTP (media/presence/capabilities) with the IM bearer.
     /// A host-owned BFF bearer has a separate purpose and must remain untouched.
-    pub async fn sync_core_http_context(&self, tenant_id: Option<&str>) -> Result<()> {
-        self.runtime.sync_core_http_context(tenant_id).await
+    pub async fn sync_core_http_context(&self, app_id: Option<&str>) -> Result<()> {
+        self.runtime.sync_core_http_context(app_id).await
     }
 
     /// 安装宿主托管令牌的续期回调：重连被网关按鉴权拒绝时，核心向宿主要一枚新的连接令牌。
@@ -122,11 +122,9 @@ impl IMClient {
     pub async fn update_access_token(
         &self,
         access_token: impl Into<String>,
-        tenant_id: Option<&str>,
+        app_id: Option<&str>,
     ) -> Result<()> {
-        self.runtime
-            .update_access_token(access_token, tenant_id)
-            .await
+        self.runtime.update_access_token(access_token, app_id).await
     }
 
     /// An external refresh producer may update only the exact Core session and
@@ -135,7 +133,7 @@ impl IMClient {
         &self,
         token: String,
         expected_user: &str,
-        expected_tenant: &str,
+        expected_app: &str,
         expected_generation: u64,
         expected_token_fingerprint: [u8; 32],
     ) -> Result<()> {
@@ -143,7 +141,7 @@ impl IMClient {
             .update_access_token_for_session(
                 token,
                 expected_user,
-                expected_tenant,
+                expected_app,
                 expected_generation,
                 expected_token_fingerprint,
             )

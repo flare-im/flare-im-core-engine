@@ -327,10 +327,9 @@ fn action_error(reason: ActionRequiredReason) -> CoreSdkError {
             ErrorCode::UpgradeRequired,
             "the server requires a newer app build",
         ),
-        ActionRequiredReason::TenantUnavailable => (
-            ErrorCode::PermissionDenied,
-            crate::error::TENANT_UNAVAILABLE,
-        ),
+        ActionRequiredReason::AppUnavailable => {
+            (ErrorCode::PermissionDenied, crate::error::APP_UNAVAILABLE)
+        }
     };
     CoreSdkError::localized(code, message)
 }

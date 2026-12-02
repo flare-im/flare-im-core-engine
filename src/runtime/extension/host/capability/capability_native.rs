@@ -4,7 +4,7 @@
 //!
 //! A capability runs only when all three allow it:
 //! 1. the plugin's signed manifest declares it (`clientExtensions.nativeCapabilities`,
-//!    as the tenant-approved catalog carries it);
+//!    as the app-approved catalog carries it);
 //! 2. the host profile allows it (`plugin.set_host_profile` `nativeAllowlist`);
 //! 3. the viewer consents ([`crate::runtime::extension::host::capability::consent`]; none asked for `clipboardWrite`,
 //!    `selectImage` and `selectFile`).
@@ -261,7 +261,7 @@ impl CapabilityApi {
         let order = PaymentConfirmationOrder::from_result(plugin_id, data)?;
         if let Some(user) = user.filter(|user| !user.is_empty()) {
             self.plugin_host.capability_host.orders.record(
-                HeldPaymentKey::new(&self.default_tenant_id, user, plugin_id, &order.order_id),
+                HeldPaymentKey::new(&self.default_app_id, user, plugin_id, &order.order_id),
                 order.clone(),
                 page.map(str::to_owned),
                 self.server_clock.now_ms(),
@@ -483,7 +483,7 @@ impl CapabilityApi {
                     .capability_host
                     .orders
                     .get(&HeldPaymentKey::new(
-                        &self.default_tenant_id,
+                        &self.default_app_id,
                         user,
                         &plugin.plugin_id,
                         order_id,
@@ -640,7 +640,7 @@ impl CapabilityApi {
             return Err(invalid());
         }
         let context = UiRenderContext {
-            tenant: &self.default_tenant_id,
+            app: &self.default_app_id,
             platform: request.platform,
             kind: UiContributionKind::Page,
             locale: &request.locale,
@@ -835,7 +835,7 @@ impl ConfirmationExchange for HostConfirmation<'_> {
             None => outcome,
         };
         let conversation = request.conversation_id.as_deref();
-        let tenant = Some(self.api.default_tenant_id.as_str());
+        let app = Some(self.api.default_app_id.as_str());
         let ticket = {
             let answer = self
                 .host
@@ -877,7 +877,7 @@ impl ConfirmationExchange for HostConfirmation<'_> {
                         "expiresAtMs": order.expires_at_ms, "confirmation": proof,
                     }),
                     conversation,
-                    tenant,
+                    app,
                     Some(user),
                     None,
                 )
@@ -932,14 +932,14 @@ impl HostConfirmation<'_> {
         let plugin = self.plugin;
         let order = &self.call.order;
         let conversation = self.call.request.conversation_id.as_deref();
-        let tenant = Some(self.api.default_tenant_id.as_str());
+        let app = Some(self.api.default_app_id.as_str());
         let response = match self
             .api
             .dispatch_with(
                 &order.operation,
                 json!({"orderId": order.order_id, "ticket": ticket}),
                 conversation,
-                tenant,
+                app,
                 Some(self.call.user),
                 None,
             )
@@ -953,7 +953,7 @@ impl HostConfirmation<'_> {
         };
         if response.success {
             let key = HeldPaymentKey::new(
-                &self.api.default_tenant_id,
+                &self.api.default_app_id,
                 self.call.user,
                 &plugin.plugin_id,
                 &order.order_id,
@@ -1062,7 +1062,7 @@ impl ClientRuntime {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct NativeInvokeSession {
-    tenant_id: String,
+    app_id: String,
     user_id: String,
 }
 /// `plugin_native_invoke` input.
@@ -1138,7 +1138,7 @@ impl CapabilityApi {
                 let viewer = viewer.ok_or_else(denied)?;
                 if request.expected_user_id != viewer
                     || request.session.user_id != viewer
-                    || request.session.tenant_id != self.default_tenant_id
+                    || request.session.app_id != self.default_app_id
                 {
                     return Err(denied());
                 }
@@ -1150,7 +1150,7 @@ impl CapabilityApi {
                     .ok_or_else(denied)?;
                 let target = catalog
                     .action(
-                        &self.default_tenant_id,
+                        &self.default_app_id,
                         &request.plugin_id,
                         source,
                         &request.action_id,
@@ -1196,7 +1196,7 @@ impl CapabilityApi {
                         &request.operation,
                         request.payload,
                         request.conversation_id.as_deref(),
-                        Some(&self.default_tenant_id),
+                        Some(&self.default_app_id),
                         Some(&viewer),
                         None,
                     )

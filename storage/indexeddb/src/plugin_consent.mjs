@@ -1,5 +1,5 @@
 // Plugin capability consents of the signed-in user, one row per
-// (tenant, user, plugin, capability). Only grants are stored.
+// (app, user, plugin, capability). Only grants are stored.
 export async function pluginConsentStore(encoded) {
   const p = JSON.parse(encoded);
   const db = await new Promise((resolve, reject) => {
@@ -17,20 +17,20 @@ export async function pluginConsentStore(encoded) {
     try { tx = db.transaction("consents", p.operation === "get" || p.operation === "list" ? "readonly" : "readwrite"); }
     catch (e) { db.close(); reject(e); return; }
     const store = tx.objectStore("consents");
-    const owner = [p.tenantId, p.userId];
+    const owner = [p.appId, p.userId];
     const consent = row => ({pluginId: row.pluginId, capability: row.capability, manifestMajor: row.manifestMajor,
       level: row.level, grantedAtMs: row.grantedAtMs});
     let result = null;
     tx.oncomplete = () => { db.close(); resolve(JSON.stringify(result)); };
     tx.onerror = tx.onabort = () => { db.close(); reject(new Error("consent transaction failed")); };
     if (p.operation === "get") {
-      const request = store.get([p.tenantId, p.userId, p.pluginId, p.capability]);
+      const request = store.get([p.appId, p.userId, p.pluginId, p.capability]);
       request.onsuccess = () => { result = request.result ? consent(request.result) : null; };
       return;
     }
     if (p.operation === "grant") {
       const c = p.consent;
-      store.put({key: [p.tenantId, p.userId, c.pluginId, c.capability], owner, pluginId: c.pluginId,
+      store.put({key: [p.appId, p.userId, c.pluginId, c.capability], owner, pluginId: c.pluginId,
         capability: c.capability, manifestMajor: c.manifestMajor, level: c.level, grantedAtMs: c.grantedAtMs});
       result = {};
       return;

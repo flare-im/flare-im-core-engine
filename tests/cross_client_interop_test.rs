@@ -57,7 +57,7 @@ async fn login(ws_url: &str, user_id: &str, token: &str) -> (Session, UnboundedR
                     media_base_url: None,
                     service_base_urls: Default::default(),
                 }),
-                tenant_id: Some("0".to_string()),
+                app_id: Some("0".to_string()),
                 ..Default::default()
             }),
         )

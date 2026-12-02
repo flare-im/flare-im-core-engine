@@ -22,7 +22,7 @@ fn builds_upload_parts_from_manifest() {
         remote_upload_id: None,
         file_id: None,
         storage_upload_id: None,
-        tenant_id: "0".to_string(),
+        app_id: "0".to_string(),
         user_id: "u1".to_string(),
         source_kind: crate::domain::UploadSourceKind::StableFile,
         source_locator: "/tmp/a.bin".to_string(),

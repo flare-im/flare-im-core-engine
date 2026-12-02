@@ -370,7 +370,7 @@ impl MediaService {
             remote_upload_id: None,
             file_id: None,
             storage_upload_id: None,
-            tenant_id: String::new(),
+            app_id: String::new(),
             user_id: input.user_id.to_string(),
             source_kind: UploadSourceKind::StableFile,
             source_locator: input.source_locator.to_string(),

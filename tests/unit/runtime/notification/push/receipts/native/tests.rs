@@ -81,7 +81,7 @@ async fn the_extension_log_is_ingested_once() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 扩展日志里推送发给别的账号的行丢掉，没写账号的也丢掉；`default` 租户按默认租户算。
+/// 扩展日志里推送发给别的账号的行丢掉，没写账号的也丢掉；`default` 应用按默认应用算。
 #[tokio::test]
 async fn extension_lines_of_another_account_are_dropped() {
     let dir = temp_dir();
@@ -112,7 +112,7 @@ async fn extension_lines_of_another_account_are_dropped() {
         .iter()
         .map(|queued| queued.receipt.seq)
         .collect();
-    assert_eq!(seqs, vec![1, 6], "只留发给 alice（默认租户）的");
+    assert_eq!(seqs, vec![1, 6], "只留发给 alice（默认应用）的");
     assert!(state.queue.iter().all(|queued| queued.user_id == "alice"));
     drop(state);
     assert!(
@@ -353,7 +353,7 @@ fn queued_for_flush(
         device_id: "d-1".into(),
         http: HttpClient::with_context(url, context.clone()).with_core_bearer(),
         user_id: "alice".into(),
-        tenant_id: "0".into(),
+        app_id: "0".into(),
         epoch: 1,
         generation: generation.clone(),
     });

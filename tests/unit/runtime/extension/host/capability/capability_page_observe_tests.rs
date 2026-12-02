@@ -35,7 +35,7 @@ impl Pending {
             "continuation":{"page":"example.poll.original-result","input":{}}
         })).unwrap();
         let scope = PluginCommandScope {
-            tenant_id: "201".into(),
+            app_id: "201".into(),
             user_id: "u1".into(),
             slot: SLOT.into(),
         };
@@ -130,16 +130,15 @@ impl Pending {
 #[tokio::test]
 async fn observes_original_payload_through_current_declared_query_without_a_write() {
     let p = Pending::new().await;
-    let value = p
-        .f
-        .api
-        .invoke_plugin_action(json!({
-            "page":{"pluginId":"example.poll","page":"example.poll.recovery"},
-            "platform":"web","actionId":"observe","userGesture":true,
-            "data":{"_session":{"tenantId":"201","userId":"u1"},"override":{"commandId":"forged"}}
-        }))
-        .await
-        .unwrap();
+    let value =
+        p.f.api
+            .invoke_plugin_action(json!({
+                "page":{"pluginId":"example.poll","page":"example.poll.recovery"},
+                "platform":"web","actionId":"observe","userGesture":true,
+                "data":{"_session":{"appId":"201","userId":"u1"},"override":{"commandId":"forged"}}
+            }))
+            .await
+            .unwrap();
     assert_eq!(value["kind"], "host");
     assert_eq!(value["target"]["page"], "example.poll.original-result");
     let queries: Vec<_> =
@@ -200,7 +199,7 @@ async fn invalid_identity_digest_and_not_found_never_complete_or_ack() {
 #[tokio::test]
 async fn query_descriptor_authorization_expiry_and_identity_are_fail_closed() {
     let p = Pending::new().await;
-    for kind in ["noDescriptor", "notAuthorized", "expired", "tenant"] {
+    for kind in ["noDescriptor", "notAuthorized", "expired", "app"] {
         let mut catalog = p.catalog();
         match kind {
             "noDescriptor" => catalog.plugins[0].query_operations.clear(),
@@ -208,7 +207,7 @@ async fn query_descriptor_authorization_expiry_and_identity_are_fail_closed() {
                 catalog.plugins[0].operations.remove(QUERY);
             }
             "expired" => catalog.valid_until_ms = 0,
-            "tenant" => catalog.tenant_id = "other".into(),
+            "app" => catalog.app_id = "other".into(),
             _ => unreachable!(),
         }
         assert!(p.observe(&catalog, "u1").await.is_err(), "{kind}");
@@ -231,7 +230,7 @@ async fn known_terminal_rejection_is_preserved_and_reused_without_network() {
             .invoke_plugin_action(json!({
                 "page":{"pluginId":"example.poll","page":"example.poll.recovery"},
                 "platform":"web","actionId":"observe","userGesture":true,
-                "data":{"_session":{"tenantId":"201","userId":"u1"},"override":{}}
+                "data":{"_session":{"appId":"201","userId":"u1"},"override":{}}
             }))
             .await
             .unwrap();
@@ -276,7 +275,7 @@ async fn a_wrong_outer_plugin_or_query_identity_cannot_settle_an_original_comman
                 .invoke_plugin_action(json!({
                     "page":{"pluginId":"example.poll","page":"example.poll.recovery"},
                     "platform":"web","actionId":"observe","userGesture":true,
-                    "data":{"_session":{"tenantId":"201","userId":"u1"},"override":{}}
+                    "data":{"_session":{"appId":"201","userId":"u1"},"override":{}}
                 }))
                 .await
                 .is_err()
@@ -302,7 +301,7 @@ async fn removing_the_current_observe_declaration_prevents_any_query() {
             .invoke_plugin_action(json!({
                 "page":{"pluginId":"example.poll","page":"example.poll.recovery"},
                 "platform":"web","actionId":"observe","userGesture":true,
-                "data":{"_session":{"tenantId":"201","userId":"u1"},"override":{}}
+                "data":{"_session":{"appId":"201","userId":"u1"},"override":{}}
             }))
             .await
             .is_err()

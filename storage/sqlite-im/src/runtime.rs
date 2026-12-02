@@ -86,7 +86,7 @@ async fn open_sqlite_stores(
                 .key_namespace
                 .as_deref()
                 .unwrap_or(&config.namespace),
-            &config.tenant_id,
+            &config.app_id,
             user_id,
             config
                 .encryption
@@ -100,19 +100,13 @@ async fn open_sqlite_stores(
         return open_sqlite_store_for_user_with_security(
             &base_data_dir,
             &config.namespace,
-            &config.tenant_id,
+            &config.app_id,
             user_id,
             security,
         )
         .await;
     }
-    open_sqlite_store_for_user(
-        &base_data_dir,
-        &config.namespace,
-        &config.tenant_id,
-        user_id,
-    )
-    .await
+    open_sqlite_store_for_user(&base_data_dir, &config.namespace, &config.app_id, user_id).await
 }
 
 #[cfg(test)]

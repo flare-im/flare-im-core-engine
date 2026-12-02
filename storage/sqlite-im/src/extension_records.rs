@@ -13,18 +13,13 @@ fn db(error: impl std::fmt::Display) -> CoreSdkError {
     CoreSdkError::localized(ErrorCode::DatabaseError, error.to_string())
 }
 fn partition(scope: &RecordScope) -> Result<String> {
-    serde_json::to_string(&[
-        &scope.tenant,
-        &scope.user,
-        &scope.namespace,
-        &scope.partition,
-    ])
-    .map_err(db)
+    serde_json::to_string(&[&scope.app, &scope.user, &scope.namespace, &scope.partition])
+        .map_err(db)
 }
 /// JSON-array prefix shared by every partition of one account's namespace.
 fn namespace_prefix(scope: &RecordScope) -> Result<String> {
     let mut prefix =
-        serde_json::to_string(&[&scope.tenant, &scope.user, &scope.namespace]).map_err(db)?;
+        serde_json::to_string(&[&scope.app, &scope.user, &scope.namespace]).map_err(db)?;
     prefix.pop(); // the closing bracket
     prefix.push(',');
     Ok(prefix)
