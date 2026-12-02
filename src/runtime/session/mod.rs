@@ -153,13 +153,9 @@ impl SessionScope for SessionEndWatch {
 }
 
 pub(crate) mod client;
-pub(crate) mod conversation;
 mod handle;
-pub(crate) mod media;
-pub(crate) mod message;
-pub(crate) mod message_build;
 pub(crate) mod token_broker;
 
 pub(crate) use client::IMClientInner;
 pub use client::{ClientRuntime, NetworkChangeEvent, RuntimeHealthSnapshot, ServerClockEstimate};
-pub use handle::ConnectedApis;
+pub(crate) use handle::{AccountSnapshot, MessageDraft, account_operation};

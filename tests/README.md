@@ -39,7 +39,7 @@ rtk make core-codegen-check
 
 `cross_client_interop_test.rs` 和 `tauri_desktop_remote_test.rs` 默认忽略。实际联调使用 `-- --ignored --nocapture`，按文件说明配置网关、测试账号和消息标记。显式运行时缺前置条件会失败。
 
-`scripts/live_stack.py` 使用独立端口、数据库和消息队列启动本地服务。换址验收用两台客户端先收发消息，再切换发送端的 WebSocket 网关并检查会话世代及接收端消息序号。
+`scripts/live_stack.py` 使用独立端口、数据库和消息队列启动本地服务。换址验收先在接收端打开时间线，再切换发送端的 WebSocket 网关，检查会话世代、接收端消息序号和时间线更新版本。
 
 ```bash
 rtk proxy python3 scripts/live_stack.py up

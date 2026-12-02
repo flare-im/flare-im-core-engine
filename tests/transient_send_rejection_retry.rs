@@ -360,7 +360,7 @@ async fn transient_rejection_is_resent_with_the_same_id_until_accepted() {
     let message = &messages[0];
     assert_eq!(message.client_msg_id, client_msg_id);
     assert_eq!(message.server_id, SERVER_MSG_ID);
-    assert_eq!(message.status, MessageStatus::Sent as i32);
+    assert_eq!(message.status, MessageStatus::Sent);
     assert!(!message.local_state.sending && !message.local_state.failed);
 
     // 接收之后不再重发。
@@ -409,7 +409,7 @@ async fn transient_rejections_are_retried_a_bounded_number_of_times() {
 
     let messages = local_messages(&stores).await;
     assert_eq!(messages.len(), 1, "{messages:?}");
-    assert_eq!(messages[0].status, MessageStatus::Failed as i32);
+    assert_eq!(messages[0].status, MessageStatus::Failed);
 
     let _ = client.disconnect().await;
     server.stop().await.expect("stop server");

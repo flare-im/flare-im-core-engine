@@ -9,16 +9,14 @@
 //!
 //! 摘要只在本机的视图消息上，以 [`READ_SUMMARY_JSON_KEY`] 这个本地属性携带：不入库、不上 wire
 //! （收发两个方向都剥离），序列化给宿主时变成 `receipt.readSummary` 并从 `attributes` 里拿掉。
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
 
-use crate::domain::message::model::{ConversationType, IMMessage, MessageStatus};
+use crate::domain::conversation::model::ConversationType;
+use crate::domain::message::model::{IMMessage, MessageStatus};
 
 /// 视图消息上携带已读摘要的本地属性键（JSON：[`MessageReadSummary`]）。
 pub(crate) const READ_SUMMARY_JSON_KEY: &str = "readSummaryJson";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MessageReceiptStatus {
     /// 本地已构建、尚未进入发送。
     Pending,
@@ -33,8 +31,7 @@ pub enum MessageReceiptStatus {
 }
 
 /// 群聊里本人一条消息的已读情况（不含发送者本人）。`total = readCount + unreadCount`。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MessageReadSummary {
     pub read_count: u32,
     pub unread_count: u32,
@@ -48,17 +45,15 @@ impl MessageReadSummary {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MessageReceiptView {
     pub status: MessageReceiptStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_summary: Option<MessageReadSummary>,
 }
 
 impl IMMessage {
     fn is_group_message(&self) -> bool {
-        self.conversation_type == ConversationType::Group as i32
+        self.conversation_type == ConversationType::Group
     }
 
     /// 视图消息携带的群已读摘要；不是群消息、没有或不可展示时为 `None`。
@@ -90,10 +85,10 @@ impl IMMessage {
     /// 这条消息的回执投影。发送者是不是本人由宿主判断（Kit 对他人消息不画回执）。
     pub fn receipt_view(&self) -> MessageReceiptView {
         let read_summary = self.read_summary();
-        let status = if self.local_state.failed || self.status == MessageStatus::Failed as i32 {
+        let status = if self.local_state.failed || self.status == MessageStatus::Failed {
             MessageReceiptStatus::Failed
-        } else if self.conversation_seq == 0 && self.status <= MessageStatus::Created as i32 {
-            if self.status == MessageStatus::Created as i32
+        } else if self.conversation_seq == 0 && self.status <= MessageStatus::Created {
+            if self.status == MessageStatus::Created
                 || self.local_state.sending
                 || self.local_state.uploading
             {

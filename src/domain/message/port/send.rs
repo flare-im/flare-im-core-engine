@@ -24,3 +24,9 @@ pub trait MessageIdentity: Clone + std::fmt::Debug {
     fn now_ms() -> u64;
     fn next_client_id() -> String;
 }
+
+/// 插件卡片能不能转发：它在当前授权目录里的 message-content 贡献声明了 `forwardable`。
+#[async_trait::async_trait]
+pub(crate) trait ForwardableCards: Send + Sync {
+    async fn forwardable(&self, card: &flare_im_plugin_protocol::ui::PluginMessage) -> bool;
+}

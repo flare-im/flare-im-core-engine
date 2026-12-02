@@ -4,7 +4,7 @@ use sdk::prelude::*;
 use sdk::storage::StoreProvider;
 
 fn message(server: &str, client: &str, conversation: &str) -> IMMessage {
-    let mut row = IMMessage::new(Default::default());
+    let mut row = IMMessage::default();
     row.server_id = server.into();
     row.client_msg_id = client.into();
     row.conversation_id = conversation.into();
@@ -74,7 +74,12 @@ async fn public_message_reads_prefer_canonical_ids_and_reject_ambiguous_aliases(
             .unwrap();
         let api = client.connected_apis().await.unwrap().message_api;
         assert_eq!(
-            api.get("target-server").await.unwrap().unwrap().server_id,
+            api.get("target-server")
+                .await
+                .unwrap()
+                .value
+                .unwrap()
+                .server_id,
             "target-server",
             "{kind}"
         );
@@ -82,12 +87,16 @@ async fn public_message_reads_prefer_canonical_ids_and_reject_ambiguous_aliases(
             api.get_raw("target-server")
                 .await
                 .unwrap()
+                .value
                 .unwrap()
                 .conversation_id,
             "wanted",
             "{kind}"
         );
-        assert!(api.get_raw("shared").await.unwrap().is_none(), "{kind}");
+        assert!(
+            api.get_raw("shared").await.unwrap().value.is_none(),
+            "{kind}"
+        );
         assert!(
             stores
                 .messages
@@ -101,6 +110,7 @@ async fn public_message_reads_prefer_canonical_ids_and_reject_ambiguous_aliases(
             api.get_raw("unique-client")
                 .await
                 .unwrap()
+                .value
                 .unwrap()
                 .server_id,
             "unique-server",
@@ -115,6 +125,7 @@ async fn public_message_reads_prefer_canonical_ids_and_reject_ambiguous_aliases(
             api.get_raw("alias-server")
                 .await
                 .unwrap()
+                .value
                 .unwrap()
                 .reactions
                 .is_empty(),
@@ -152,7 +163,7 @@ async fn trusted_reaction_snapshots_recover_missed_events_without_regressing_new
             event_seq: 20,
             active: false,
         }];
-        let snapshot = IMMessage::new(snapshot);
+        let snapshot = IMMessage::try_from(snapshot).unwrap();
         assert_eq!(
             snapshot
                 .attributes

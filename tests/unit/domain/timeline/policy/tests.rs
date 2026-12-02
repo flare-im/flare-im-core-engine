@@ -53,6 +53,41 @@ fn from_ranges_normalises_unordered_overlapping_rows() {
 }
 
 #[test]
+fn bulk_and_incremental_ranges_agree_for_unsorted_fragments_and_the_upper_boundary() {
+    let fragments = (1..=200)
+        .rev()
+        .flat_map(|seq| {
+            [
+                range(seq * 10, seq * 10 + 3),
+                range(seq * 10 + 4, seq * 10 + 5),
+            ]
+        })
+        .chain([range(u64::MAX, u64::MAX), range(u64::MAX - 3, u64::MAX - 1)])
+        .collect::<Vec<_>>();
+    let bulk = TimelineCoverage::from_ranges(fragments.iter().copied());
+    let mut incremental = TimelineCoverage::new();
+    for fragment in fragments {
+        incremental.insert(fragment);
+    }
+    assert_eq!(bulk, incremental);
+    assert_eq!(bulk.ranges().len(), 201);
+    assert_eq!(bulk.range_containing(15), Some(range(10, 15)));
+    assert_eq!(bulk.range_containing(16), None);
+    assert_eq!(bulk.latest_range(), Some(range(u64::MAX - 3, u64::MAX)));
+}
+
+#[test]
+fn contiguous_cursor_handles_duplicates_missing_sequences_and_the_upper_boundary() {
+    assert_eq!(contiguous_message_seq(0, &[0, 0, 1, 1, 3]), 1);
+    assert_eq!(contiguous_message_seq(42, &[1, 41, 43, 43, 44, 46]), 44);
+    assert_eq!(
+        contiguous_message_seq(u64::MAX - 1, &[u64::MAX, u64::MAX]),
+        u64::MAX
+    );
+    assert_eq!(contiguous_message_seq(u64::MAX, &[u64::MAX]), u64::MAX);
+}
+
+#[test]
 fn lookups_answer_from_the_merged_ranges() {
     let coverage = TimelineCoverage::from_ranges([range(1, 36), range(980, 1000)]);
     assert_eq!(coverage.range_containing(36), Some(range(1, 36)));

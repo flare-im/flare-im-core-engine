@@ -21,7 +21,7 @@ fn card(server_id: &str, plugin_id: &str) -> IMMessage {
         "pluginId": plugin_id, "contributionId": format!("{plugin_id}.card"), "schemaVersion": 1,
         "summary": "Poll", "payload": {"pollId": "poll-1"}
     });
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = server_id.into();
     message.client_msg_id = format!("client-{server_id}");
     message.conversation_id = "group-1".into();
@@ -77,7 +77,6 @@ async fn plugin_state_event_applies_by_version_and_replays_after_its_message() {
     let messages = stores.messages.clone();
     let dispatcher = Dispatcher::new(
         bus.clone(),
-        None,
         None,
         None,
         Some(stores),

@@ -2,15 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
-
 use crate::error::{CoreSdkError, ErrorCode, Result};
 
 /// The credential a route attaches to its requests.
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum RouteCredential {
     /// The session bearer installed for this namespace; only sent to trusted origins.
     Session,
@@ -23,27 +18,19 @@ pub enum RouteCredential {
     None,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ServiceRoute {
     /// Base URL. Absent: the namespace's address in `endpoints.serviceBaseUrls`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_url: Option<String>,
-    #[serde(default)]
     pub credential: RouteCredential,
     /// Required for `session`: the host explicitly trusts this route's origin with the session bearer.
-    #[serde(default)]
     pub trust_session: bool,
     /// SPKI SHA-256 pins, in the form endpoint pins use, checked on top of the trust roots.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pins: Vec<String>,
     /// Default request headers; caller headers override them except injected credentials.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub headers: BTreeMap<String, String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_ms: Option<u64>,
     /// Lets full URLs and redirects reach loopback / private / link-local hosts through this route.
-    #[serde(default)]
     pub allow_private_network: bool,
 }
 

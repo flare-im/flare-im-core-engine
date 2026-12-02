@@ -2,7 +2,7 @@ use super::*;
 use crate::domain::message::model::MessageLocalState;
 
 fn message(conversation_type: ConversationType, status: MessageStatus, seq: u64) -> IMMessage {
-    let mut message = IMMessage::new(flare_proto::common::Message {
+    let mut message = IMMessage::try_from(flare_proto::common::Message {
         server_id: if seq > 0 {
             format!("s{seq}")
         } else {
@@ -15,9 +15,10 @@ fn message(conversation_type: ConversationType, status: MessageStatus, seq: u64)
         conversation_seq: seq,
         status: status as i32,
         ..Default::default()
-    });
+    })
+    .unwrap();
     message.conversation_seq = seq;
-    message.status = status as i32;
+    message.status = status;
     message
 }
 
@@ -124,7 +125,8 @@ fn the_summary_rides_as_receipt_never_as_an_attribute_or_on_the_wire() {
         r#"{"readCount":9,"unreadCount":0,"total":9}"#.into(),
     );
     assert!(
-        !IMMessage::new(incoming)
+        !IMMessage::try_from(incoming)
+            .unwrap()
             .attributes
             .contains_key(READ_SUMMARY_JSON_KEY)
     );

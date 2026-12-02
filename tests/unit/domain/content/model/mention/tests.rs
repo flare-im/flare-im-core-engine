@@ -69,49 +69,6 @@ fn non_member_mention_is_ignored() {
     );
 }
 
-fn text_content_with(
-    mentions: Vec<flare_proto::common::Mention>,
-) -> flare_proto::common::MessageContent {
-    flare_proto::common::MessageContent {
-        content: Some(flare_proto::common::message_content::Content::Text(
-            flare_proto::common::TextContent {
-                text: "hi".to_string(),
-                mentions,
-            },
-        )),
-    }
-}
-
-#[test]
-fn mention_all_survives_the_round_trip() {
-    // 这条钉的是跨端那一段：发送侧把 @全员 写进 content，接收侧必须读回来。
-    // 曾经只写不读，对端收到的 mentionAll 恒为 false。
-    let content = text_content_with(vec![flare_proto::common::Mention {
-        r#type: flare_proto::common::MentionType::All as i32,
-        ..Default::default()
-    }]);
-    assert!(mentions_from_content(&content).mention_all);
-}
-
-#[test]
-fn user_mentions_survive_the_round_trip() {
-    let content = text_content_with(vec![
-        flare_proto::common::Mention {
-            r#type: flare_proto::common::MentionType::User as i32,
-            user_id: "u1".to_string(),
-            ..Default::default()
-        },
-        flare_proto::common::Mention {
-            r#type: flare_proto::common::MentionType::Multi as i32,
-            user_ids: vec!["u2".to_string(), "u1".to_string()],
-            ..Default::default()
-        },
-    ]);
-    let parsed = mentions_from_content(&content);
-    assert!(!parsed.mention_all);
-    assert_eq!(parsed.user_ids, vec!["u1".to_string(), "u2".to_string()]);
-}
-
 #[test]
 fn duplicate_mentions_are_deduped_in_order() {
     let parsed = parse_mentions("@张三 @u2 @webtest2", &candidates());

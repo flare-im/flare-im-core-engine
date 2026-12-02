@@ -51,9 +51,18 @@ impl MessageStore for SqliteMessageRepo {
         } else {
             new_content
         };
+        let content = decode_content_bytes(&new_content)
+            .ok()
+            .as_ref()
+            .map(decoded_content_to_elem)
+            .transpose()?
+            .flatten();
         let now_ms = now_ms_i64();
-        let text = text_for_sqlite_from_content_bytes(&new_content);
-        let search_text = search_text_for_content_bytes(&new_content).or_else(|| text.clone());
+        let text = content.as_ref().and_then(preview_for_content_element);
+        let search_text = content
+            .as_ref()
+            .and_then(elem_search_text)
+            .or_else(|| text.clone());
         // currentEditVersion 仅作「已编辑」布尔信号（见 model::message::is_edited_from_attributes），
         // 精确计数对客户端无意义；本地单调自增即可，顺序已由 event_seq 保证。
         let current_edit_version = attributes
@@ -229,7 +238,7 @@ impl MessageStore for SqliteMessageRepo {
         let mut message = match row {
             Some(row) => self.row_to_immessage(&row)?,
             None => {
-                let mut message = IMMessage::new(Default::default());
+                let mut message = IMMessage::default();
                 message.server_id = message_server_id.to_owned();
                 message.conversation_id = conversation_id.to_owned();
                 message

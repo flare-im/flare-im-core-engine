@@ -17,11 +17,10 @@
 //! 拿到的是侧表里的最新快照。
 
 use std::collections::{HashSet, VecDeque};
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use crate::domain::IMMessage;
+use crate::domain::message::port::RemoteMessageLookup;
 use crate::domain::session::port::CurrentUser;
 use crate::domain::{MessageStore, OperationApplyResult};
 use crate::error::Result;
@@ -34,17 +33,6 @@ pub(crate) const MAX_IN_FLIGHT: usize = 2;
 pub(crate) const MAX_PENDING: usize = 32;
 /// 本进程记账的消息（补读过或在排队）。
 pub(crate) const MAX_TRACKED: usize = 4096;
-
-pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
-
-/// 按会话序号从服务端读一条消息；不存在或不可见时为 `None`。
-pub(crate) trait RemoteMessageLookup: Send + Sync {
-    fn message_at_seq<'a>(
-        &'a self,
-        conversation_id: &'a str,
-        seq: u64,
-    ) -> BoxFuture<'a, Result<Option<IMMessage>>>;
-}
 
 struct Target {
     conversation_id: String,

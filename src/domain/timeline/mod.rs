@@ -8,3 +8,4 @@ pub use crate::domain::timeline::policy::{
     SeqRange, TimelineCoverage, backfill_page_range, cleared_history_range, contiguous_page_range,
     cursor_advance_range, snapshot_rows_range, tail_page_range,
 };
+pub(crate) use policy::contiguous_message_seq;

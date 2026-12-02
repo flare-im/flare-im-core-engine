@@ -1,6 +1,24 @@
 use super::*;
 
 impl ViewEngine {
+    pub(super) async fn register_timeline(
+        &self,
+        view_id: String,
+        registration: TimelineViewRegistration,
+    ) -> bool {
+        let mut views = self.inner.views.write().await;
+        let order = registration.order;
+        let conversation_id = registration.window.conversation_id.clone();
+        if !views.insert_timeline(view_id, registration) {
+            return false;
+        }
+        if !conversation_id.is_empty() && order > views.foreground_order {
+            views.foreground_order = order;
+            self.inner.attention.open_timeline(conversation_id);
+        }
+        true
+    }
+
     /// 视图当前的快照与版本号（宿主发现版本号不连续时整体替换用）。
     pub(crate) async fn timeline_snapshot(
         &self,
@@ -16,13 +34,16 @@ impl ViewEngine {
         request: TimelineViewRequest,
     ) -> Result<ViewOpenResponse> {
         let view_id = required_view_id(&request.view_id)?;
-        self.with_timeline(&view_id, |view| ViewOpenResponse {
-            view_id: view_id.clone(),
-            revision: view.revision,
-            snapshot: ViewSnapshot::Timeline(view.window.snapshot()),
+        let not_open = || CoreSdkError::localized(ErrorCode::InvalidParameter, "sdk.view.not_open");
+        let (revision, snapshot) = self
+            .with_timeline(&view_id, |view| (view.revision, view.snapshot()))
+            .await
+            .ok_or_else(not_open)?;
+        Ok(ViewOpenResponse {
+            view_id,
+            revision,
+            snapshot: ViewSnapshot::Timeline(snapshot),
         })
-        .await
-        .ok_or_else(|| CoreSdkError::localized(ErrorCode::InvalidParameter, "sdk.view.not_open"))
     }
 
     pub(crate) async fn open_conversation_list(
@@ -70,20 +91,33 @@ impl ViewEngine {
         }
         let (closed_timeline, closed_list) = {
             let mut views = self.inner.views.write().await;
+            let timeline = views.timelines.remove(view_id);
+            if let Some(registration) = &timeline
+                && registration.order == views.foreground_order
+            {
+                self.inner
+                    .attention
+                    .close_timeline(&registration.window.conversation_id);
+            }
             (
-                views.timelines.remove(view_id),
+                timeline.is_some(),
                 views.conversation_lists.remove(view_id).is_some(),
             )
         };
-        // 关时间线即清注意力前台——否则已关会话永远保持 P0，持续错误抢占收敛优先级。
-        if let Some(registration) = &closed_timeline {
-            self.inner
-                .attention
-                .close_timeline(&registration.window.conversation_id);
-        }
         Ok(CloseViewResponse {
-            closed: closed_timeline.is_some() || closed_list,
+            closed: closed_timeline || closed_list,
         })
+    }
+
+    pub(super) async fn with_timeline_for_paging<T>(
+        &self,
+        view_id: &str,
+        read: impl FnOnce(&TimelineViewRegistration) -> T,
+    ) -> Option<T> {
+        let mut views = self.inner.views.write().await;
+        let view = views.timelines.get_mut(view_id)?;
+        view.pending_anchor = None;
+        Some(read(view))
     }
 
     pub(super) async fn with_timeline<T>(

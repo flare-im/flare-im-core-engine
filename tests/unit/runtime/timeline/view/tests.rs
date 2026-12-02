@@ -25,14 +25,16 @@ fn foreground_pull_guard_dedups_in_flight_and_releases_on_finish() {
 fn message_batch_refresh_plan_carries_live_messages_only() {
     let event = SdkEvent::Message(MessageEvent::ReceivedBatch {
         messages: vec![
-            IMMessage::new(ProtoMessage {
+            IMMessage::try_from(ProtoMessage {
                 conversation_id: "c1".into(),
                 ..Default::default()
-            }),
-            IMMessage::new(ProtoMessage {
+            })
+            .unwrap(),
+            IMMessage::try_from(ProtoMessage {
                 conversation_id: "c2".into(),
                 ..Default::default()
-            }),
+            })
+            .unwrap(),
         ],
     });
     let plan = view_refresh_plan(&event).expect("message event refreshes views");
@@ -151,7 +153,9 @@ fn registration(conversation_id: &str, order: u64) -> TimelineViewRegistration {
         page_size: 50,
         order,
         revision: 1,
+        freshness: Default::default(),
         cached_open: false,
+        pending_anchor: None,
         window: TimelineWindow {
             conversation_id: conversation_id.to_string(),
             conversation: None,

@@ -1,7 +1,7 @@
 //! 未读总数：首页快照与 Tab 角标共用的唯一口径。宿主不再自己对会话列表求和。
 
-use crate::domain::Conversation;
 use crate::domain::conversation::model::ConversationUnreadState;
+use crate::domain::{Conversation, ConversationView};
 
 impl ConversationUnreadState {
     pub fn of(conversation: &Conversation) -> Self {
@@ -28,16 +28,41 @@ impl ConversationUnreadState {
 ///
 /// 「@我」取本地投影的 `mention_count`；只有 `mention_me` 标记而计数为 0 时按 1 条计。
 pub fn unread_counted_in_total(conversation: &Conversation) -> u32 {
-    if conversation.is_archived {
+    unread_contribution(
+        conversation.is_archived,
+        conversation.is_muted,
+        conversation.unread_count,
+        conversation.mention_count,
+        conversation.mention_me,
+    )
+}
+
+impl ConversationView {
+    pub fn unread_counted_in_total(&self) -> u32 {
+        unread_contribution(
+            self.is_archived,
+            self.is_muted,
+            self.unread_count,
+            self.mention_count,
+            self.mention_me,
+        )
+    }
+}
+
+fn unread_contribution(
+    is_archived: bool,
+    is_muted: bool,
+    unread_count: u32,
+    mention_count: u32,
+    mention_me: bool,
+) -> u32 {
+    if is_archived {
         return 0;
     }
-    if !conversation.is_muted {
-        return conversation.unread_count;
+    if !is_muted {
+        return unread_count;
     }
-    let mentions = conversation
-        .mention_count
-        .max(u32::from(conversation.mention_me));
-    mentions.min(conversation.unread_count)
+    mention_count.max(u32::from(mention_me)).min(unread_count)
 }
 
 /// 全部会话的未读总数（[`unread_counted_in_total`] 之和）。调用方传入完整列表，

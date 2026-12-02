@@ -19,6 +19,7 @@ use crate::domain::config::port::{
 };
 use crate::domain::config::{CoreEndpoints, RouteCredential, ServiceRoute};
 use crate::domain::link::port::LinkEndpoints;
+use crate::domain::session::port::SessionScope;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 
 /// Request headers the SDK injects; callers cannot set them.
@@ -68,6 +69,29 @@ impl ServiceRoutes {
         self.get(namespace)
             .and_then(|registered| registered.route.base_url.clone())
             .or_else(|| endpoints?.service_base_urls.get(namespace).cloned())
+    }
+
+    fn validate_session_target(
+        &self,
+        credential: RouteCredential,
+        namespace: Option<&str>,
+        url: &str,
+        endpoints: Option<&CoreEndpoints>,
+        lease: Option<&ServiceCredentialLease>,
+    ) -> Result<()> {
+        if credential == RouteCredential::Session {
+            if namespace.is_none() || !self.session_allowed(url, endpoints) {
+                return Err(denied(
+                    "the session credential needs a trusted route origin".into(),
+                ));
+            }
+            if lease.is_none() {
+                return Err(unauthenticated(
+                    "a session request requires a credential lease".into(),
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// The session hook: only origins of trusted session routes receive the session bearer.
@@ -126,6 +150,9 @@ pub(crate) struct ServiceHttpAdapter {
     routes: Arc<ServiceRoutes>,
     transport: HttpClient,
     bound: Option<String>,
+    session: Option<Arc<dyn SessionScope>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    tasks: &'static dyn crate::domain::session::port::TaskSpawner,
 }
 
 impl ServiceHttpAdapter {
@@ -134,12 +161,17 @@ impl ServiceHttpAdapter {
         connection: Arc<dyn LinkEndpoints>,
         routes: Arc<ServiceRoutes>,
         transport: &HttpClient,
+        #[cfg(not(target_arch = "wasm32"))]
+        tasks: &'static dyn crate::domain::session::port::TaskSpawner,
     ) -> Self {
         Self {
             connection,
             routes,
             transport: transport.anonymous_clone(),
             bound: None,
+            session: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            tasks,
         }
     }
 
@@ -167,6 +199,10 @@ impl ServiceHttpAdapter {
             ))),
             _ => Ok(()),
         }
+    }
+
+    fn retired_account() -> CoreSdkError {
+        CoreSdkError::localized(ErrorCode::NotConnected, "extension account retired")
     }
 
     fn request_route(
@@ -229,18 +265,7 @@ impl ServiceHttpAdapter {
             .map(|r| r.route.clone())
             .unwrap_or_default();
         let credential = request.credential.unwrap_or(route.credential);
-        if credential == RouteCredential::Session {
-            if namespace.is_none() || !routes.session_allowed(&url, endpoints) {
-                return Err(denied(
-                    "the session credential needs a trusted route origin".into(),
-                ));
-            }
-            if lease.is_none() {
-                return Err(unauthenticated(
-                    "a session request requires a credential lease".into(),
-                ));
-            }
-        }
+        routes.validate_session_target(credential, namespace.as_deref(), &url, endpoints, lease)?;
         let initial_origin = origin(&url);
         if let Some(lease) = lease {
             lease.ensure_current().await?;
@@ -442,7 +467,19 @@ impl ServiceHttpAdapter {
             if let (Some(on_upload), Some(total)) = (&transfer.on_upload, sent_total) {
                 on_upload(total);
             }
-            let body = receive(response, transfer, exchange.lease).await?;
+            let body = if let Some(destination) = &transfer.download_to {
+                super::service_download::receive(
+                    self.tasks,
+                    response,
+                    destination.clone(),
+                    transfer.on_download.clone(),
+                    exchange.lease.cloned(),
+                )
+                .await?;
+                Vec::new()
+            } else {
+                receive_bytes(response, transfer).await?
+            };
             return Ok(without_set_cookie(HttpResponseParts {
                 status,
                 headers,
@@ -666,77 +703,28 @@ fn write<T>(lock: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
     lock.write().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The response body: into memory, or streamed into `download_to` through a hidden
-/// temporary sibling renamed on success (removed on any failure or cancellation).
 #[cfg(not(target_arch = "wasm32"))]
-async fn receive(
-    response: reqwest::Response,
-    transfer: &ServiceTransfer,
-    lease: Option<&ServiceCredentialLease>,
-) -> Result<Vec<u8>> {
+async fn receive_bytes(response: reqwest::Response, transfer: &ServiceTransfer) -> Result<Vec<u8>> {
     use futures_util::StreamExt as _;
-    use tokio::io::AsyncWriteExt as _;
 
+    let Some(report) = &transfer.on_download else {
+        return Ok(response
+            .bytes()
+            .await
+            .map_err(super::http_client::send_failure)?
+            .to_vec());
+    };
     let total = response.content_length();
-    let report = |downloaded: u64| {
-        if let Some(on_download) = &transfer.on_download {
-            on_download(crate::domain::FileDownloadProgress { downloaded, total });
-        }
-    };
-    let Some(dest) = &transfer.download_to else {
-        if transfer.on_download.is_none() {
-            return Ok(response
-                .bytes()
-                .await
-                .map_err(super::http_client::send_failure)?
-                .to_vec());
-        }
-        let mut body = Vec::new();
-        let mut stream = response.bytes_stream();
-        while let Some(chunk) = stream.next().await {
-            body.extend_from_slice(&chunk.map_err(super::http_client::send_failure)?);
-            report(body.len() as u64);
-        }
-        return Ok(body);
-    };
-    let name = dest
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "download".into());
-    let temp = dest.with_file_name(format!(".{name}.flaredownload"));
-    // Removes the temporary file unless the download completed and was renamed.
-    struct Cleanup<'a>(&'a std::path::Path, bool);
-    impl Drop for Cleanup<'_> {
-        fn drop(&mut self) {
-            if !self.1 {
-                let _ = std::fs::remove_file(self.0); // best effort: the file may not exist yet
-            }
-        }
-    }
-    let mut cleanup = Cleanup(&temp, false);
-    let io = |e: std::io::Error| {
-        CoreSdkError::localized(
-            ErrorCode::OperationFailed,
-            format!("download write failed: {e}"),
-        )
-    };
-    let mut file = tokio::fs::File::create(&temp).await.map_err(io)?;
-    let mut downloaded = 0u64;
+    let mut body = Vec::new();
     let mut stream = response.bytes_stream();
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(super::http_client::send_failure)?;
-        file.write_all(&chunk).await.map_err(io)?;
-        downloaded += chunk.len() as u64;
-        report(downloaded);
+        body.extend_from_slice(&chunk.map_err(super::http_client::send_failure)?);
+        report(crate::domain::FileDownloadProgress {
+            downloaded: u64::try_from(body.len()).unwrap_or(u64::MAX),
+            total,
+        });
     }
-    file.flush().await.map_err(io)?;
-    drop(file);
-    if let Some(lease) = lease {
-        lease.ensure_current().await?;
-    }
-    tokio::fs::rename(&temp, dest).await.map_err(io)?;
-    cleanup.1 = true;
-    Ok(Vec::new())
+    Ok(body)
 }
 
 /// Sets the streamed body's `Content-Type` (unless the caller set one) so interceptors see it;
@@ -803,11 +791,27 @@ fn invalid(reason: String) -> CoreSdkError {
 #[async_trait::async_trait]
 impl ServiceHttpPort for ServiceHttpAdapter {
     /// A handle limited to the route of `namespace`.
-    fn bound_to(&self, namespace: &str) -> Arc<dyn ServiceHttpPort> {
+    fn bound_to(
+        &self,
+        namespace: &str,
+        session: Arc<dyn SessionScope>,
+    ) -> Arc<dyn ServiceHttpPort> {
         Arc::new(Self {
             bound: Some(namespace.to_owned()),
+            session: Some(session),
             ..self.clone()
         })
+    }
+
+    fn ensure_current(&self) -> Result<()> {
+        if self
+            .session
+            .as_ref()
+            .is_some_and(|session| session.is_ended())
+        {
+            return Err(Self::retired_account());
+        }
+        Ok(())
     }
 
     /// The namespace this handle is bound to; `None` for the host handle.
@@ -818,6 +822,7 @@ impl ServiceHttpPort for ServiceHttpAdapter {
     /// The base URL route `id` resolves to now: its registered base, else
     /// `endpoints.serviceBaseUrls[id]`. Missing → `ConfigurationError`.
     fn route_base(&self, id: &str) -> Result<String> {
+        self.ensure_current()?;
         self.may_use(id)?;
         let snapshot = self.connection.endpoint_snapshot().ok();
         self.routes
@@ -855,12 +860,16 @@ impl ServiceHttpPort for ServiceHttpAdapter {
 
     /// Whether a request finally sent to `url` may carry the session bearer.
     fn session_allowed(&self, url: &str) -> bool {
+        if self.ensure_current().is_err() {
+            return false;
+        }
         let snapshot = self.connection.endpoint_snapshot().ok();
         self.routes
             .session_allowed(url, snapshot.as_ref().map(|snapshot| &snapshot.endpoints))
     }
 
     fn credential_for(&self, request: &ServiceRequest) -> Result<RouteCredential> {
+        self.ensure_current()?;
         let snapshot = self.connection.endpoint_snapshot().ok();
         let namespace = self.request_route(
             request,
@@ -884,24 +893,39 @@ impl ServiceHttpPort for ServiceHttpAdapter {
         transfer: ServiceTransfer,
         lease: Option<&ServiceCredentialLease>,
     ) -> Result<HttpResponseParts> {
-        let Some(id) = transfer.transfer_id.clone() else {
-            return self.exchange(request, transfer, lease).await;
+        let exchange = async {
+            let Some(id) = transfer.transfer_id.clone() else {
+                return self.exchange(request, transfer, lease).await;
+            };
+            let (handle, registration) = futures::future::AbortHandle::new_pair();
+            let _active = self
+                .routes
+                .transfers
+                .admit(self.bound.as_deref(), &id, handle)?;
+            futures::future::Abortable::new(self.exchange(request, transfer, lease), registration)
+                .await
+                .unwrap_or_else(|_| Err(cancelled()))
         };
-        let (handle, registration) = futures::future::AbortHandle::new_pair();
-        let _active = self
-            .routes
-            .transfers
-            .admit(self.bound.as_deref(), &id, handle)?;
-        futures::future::Abortable::new(self.exchange(request, transfer, lease), registration)
-            .await
-            .unwrap_or_else(|_| Err(cancelled()))
+        let Some(session) = &self.session else {
+            return exchange.await;
+        };
+        tokio::select! {
+            biased;
+            () = session.ended() => Err(Self::retired_account()),
+            result = exchange => {
+                self.ensure_current()?;
+                result
+            }
+        }
     }
 
     /// Stop the transfer started with `transfer_id` on this handle; false when none runs.
     fn cancel_transfer(&self, transfer_id: &str) -> bool {
-        self.routes
-            .transfers
-            .cancel(self.bound.as_deref(), transfer_id)
+        self.ensure_current().is_ok()
+            && self
+                .routes
+                .transfers
+                .cancel(self.bound.as_deref(), transfer_id)
     }
 }
 

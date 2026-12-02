@@ -1,3 +1,9 @@
+use crate::application::commands::session::SessionOperation;
+use crate::application::queries::timeline::freshness::read_checkpoint;
+use crate::domain::message::port::ForwardableCards;
+use crate::domain::timeline::model::{ReadResult, TimelineSyncScope};
+use crate::error::CoreSdkError;
+use crate::error::ErrorCode;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -14,7 +20,7 @@ pub struct MessageViewAssembler {
     store: Arc<dyn MessageStore>,
     profile_reader: Arc<dyn UserReader>,
     /// Group read summaries of the viewer's own messages (`receipt.readSummary`).
-    read_summaries: Option<Arc<crate::application::commands::ReadSummaryService>>,
+    read_summaries: Option<Arc<dyn crate::domain::conversation::port::ReadReceiptView>>,
     /// Where group member nicknames are read from when sender names are projected.
     conversations: Option<Arc<dyn ConversationStore>>,
 }
@@ -36,25 +42,23 @@ impl MessageViewAssembler {
         self
     }
 
-    /// View messages carry the group read summary of the viewer's own messages,
-    /// fetched in the background for the messages views show.
+    /// Queries attach the cached group read summary of the viewer's own messages.
     pub(crate) fn with_read_summaries(
         mut self,
-        read_summaries: Arc<crate::application::commands::ReadSummaryService>,
+        read_summaries: Arc<dyn crate::domain::conversation::port::ReadReceiptView>,
     ) -> Self {
         self.read_summaries = Some(read_summaries);
         self
     }
 
     pub async fn get(&self, message_id: &str) -> Result<Option<IMMessage>> {
-        let Some(mut view) = self.get_visible_message(message_id).await? else {
-            return Ok(None);
-        };
-        self.hydrate_reactions_for_messages(std::slice::from_mut(&mut view))
-            .await?;
-        self.fill_sender_profiles_for_messages(std::slice::from_mut(&mut view))
-            .await?;
-        Ok(Some(view))
+        self.project_message(self.find_by_id(message_id).await?, true)
+            .await
+    }
+
+    pub(crate) async fn get_raw(&self, message_id: &str) -> Result<Option<IMMessage>> {
+        self.project_message(self.find_by_id(message_id).await?, false)
+            .await
     }
 
     pub async fn get_by_key(&self, key: &crate::domain::MessageKey) -> Result<Option<IMMessage>> {
@@ -72,26 +76,32 @@ impl MessageViewAssembler {
         Ok(Some(message))
     }
 
-    pub async fn get_raw(&self, message_id: &str) -> Result<Option<IMMessage>> {
-        let mut msg = self.get_visible_message(message_id).await?;
-        if let Some(view) = msg.as_mut() {
-            self.hydrate_reactions_for_messages(std::slice::from_mut(view))
-                .await?;
-        }
-        Ok(msg)
+    async fn find_by_id(&self, message_id: &str) -> Result<Option<IMMessage>> {
+        crate::domain::MessageLocatorService
+            .find_by_any_id(self.store.as_ref(), message_id)
+            .await
     }
 
-    async fn get_visible_message(&self, message_id: &str) -> Result<Option<IMMessage>> {
-        let message = crate::domain::MessageLocatorService
-            .find_by_any_id(self.store.as_ref(), message_id)
-            .await?;
-        let Some(message) = message else {
+    async fn project_message(
+        &self,
+        message: Option<IMMessage>,
+        include_sender: bool,
+    ) -> Result<Option<IMMessage>> {
+        let Some(mut message) = message else {
             return Ok(None);
         };
         let floor = self
             .history_visibility_floor(&message.conversation_id)
             .await?;
-        Ok(message_visible_after_clear(&message, floor).then_some(message))
+        if !message_visible_after_clear(&message, floor) {
+            return Ok(None);
+        }
+        let view = std::slice::from_mut(&mut message);
+        self.hydrate_reactions_for_messages(view).await?;
+        if include_sender {
+            self.fill_sender_profiles_for_messages(view).await?;
+        }
+        Ok(Some(message))
     }
 
     async fn history_visibility_floor(&self, conversation_id: &str) -> Result<u64> {
@@ -226,7 +236,7 @@ impl MessageViewAssembler {
         let mut request = NameRequest::default();
         let mut group_conversation_ids: Vec<String> = Vec::new();
         for view in views.iter() {
-            let kind = ConversationType::from_proto_int(view.conversation_type);
+            let kind = view.conversation_type;
             request.person(&view.conversation_id, kind, view.sender_id());
             if member_nicknames_apply(kind)
                 && !view.conversation_id.trim().is_empty()
@@ -274,32 +284,13 @@ impl MessageViewAssembler {
                 .unwrap_or_default();
             view.sender = book.person(
                 &view.conversation_id,
-                ConversationType::from_proto_int(view.conversation_type),
+                view.conversation_type,
                 &sender_id,
                 row_nickname,
                 &view.sender_name,
             );
         }
         Ok(())
-    }
-
-    pub async fn search(&self, keyword: &str, limit: u32) -> Result<Vec<IMMessage>> {
-        self.search_by_query(&MessageSearchQuery::text(keyword, limit))
-            .await
-    }
-
-    pub async fn search_in_conversation(
-        &self,
-        conversation_id: &str,
-        keyword: &str,
-        limit: u32,
-    ) -> Result<Vec<IMMessage>> {
-        self.search_by_query(&MessageSearchQuery::in_conversation(
-            conversation_id,
-            keyword,
-            limit,
-        ))
-        .await
     }
 
     pub async fn search_by_query(&self, query: &MessageSearchQuery) -> Result<Vec<IMMessage>> {
@@ -337,3 +328,158 @@ impl MessageViewAssembler {
 #[cfg(test)]
 #[path = "../../../../tests/unit/application/queries/message/message_view/tests.rs"]
 mod tests;
+
+#[derive(Clone)]
+pub(crate) struct MessageQueries {
+    pub(super) view_assembler: Arc<MessageViewAssembler>,
+    pub(super) session_guard: SessionOperation,
+    cursors: Arc<dyn crate::domain::SyncCursorReader>,
+    pub(super) plugin_cards: Option<Arc<dyn ForwardableCards>>,
+}
+
+impl MessageQueries {
+    pub(crate) fn new(
+        view_assembler: Arc<MessageViewAssembler>,
+        session_guard: SessionOperation,
+        cursors: Arc<dyn crate::domain::SyncCursorReader>,
+    ) -> Self {
+        Self {
+            view_assembler,
+            session_guard,
+            cursors,
+            plugin_cards: None,
+        }
+    }
+
+    pub(crate) fn with_session(mut self, session: SessionOperation) -> Self {
+        self.session_guard = session;
+        self
+    }
+
+    pub(crate) fn with_plugin_cards(mut self, capability: Arc<dyn ForwardableCards>) -> Self {
+        self.plugin_cards = Some(capability);
+        self
+    }
+
+    async fn read_in_conversation<T>(
+        &self,
+        conversation_id: &str,
+        operation: impl std::future::Future<Output = Result<T>>,
+    ) -> Result<ReadResult<T>> {
+        self.session_guard
+            .run_with_user(|user_id| async move {
+                let freshness = read_checkpoint(
+                    self.cursors.as_ref(),
+                    user_id.as_deref(),
+                    TimelineSyncScope::Conversation(conversation_id),
+                )
+                .await?;
+                Ok(ReadResult {
+                    value: operation.await?,
+                    freshness,
+                })
+            })
+            .await
+    }
+
+    async fn read_by_id(
+        &self,
+        message_id: &str,
+        include_sender: bool,
+    ) -> Result<ReadResult<Option<IMMessage>>> {
+        self.session_guard
+            .run_with_user(|user_id| async move {
+                let assembler = &self.view_assembler;
+                let Some(message) = assembler.find_by_id(message_id).await? else {
+                    return Ok(ReadResult {
+                        value: None,
+                        freshness: Default::default(),
+                    });
+                };
+                let freshness = read_checkpoint(
+                    self.cursors.as_ref(),
+                    user_id.as_deref(),
+                    TimelineSyncScope::Conversation(&message.conversation_id),
+                )
+                .await?;
+                if freshness == Default::default() {
+                    let value = assembler
+                        .project_message(Some(message), include_sender)
+                        .await?;
+                    return Ok(ReadResult { value, freshness });
+                }
+
+                // The first row resolves the scope. Read the row after the checkpoint so
+                // a concurrent sync cannot give a pre-sync row a post-sync version.
+                let current = assembler.find_by_id(message_id).await?;
+                let same_scope = current
+                    .as_ref()
+                    .is_some_and(|row| row.conversation_id == message.conversation_id);
+                let value = assembler.project_message(current, include_sender).await?;
+                let freshness = if same_scope && value.is_some() {
+                    freshness
+                } else {
+                    Default::default()
+                };
+                Ok(ReadResult { value, freshness })
+            })
+            .await
+    }
+
+    pub(crate) async fn get(&self, message_id: &str) -> Result<ReadResult<Option<IMMessage>>> {
+        self.read_by_id(message_id, true).await
+    }
+
+    pub(crate) async fn get_by_key(
+        &self,
+        key: crate::domain::MessageKey,
+    ) -> Result<ReadResult<Option<IMMessage>>> {
+        if [&key.conversation_id, &key.sender_id, &key.client_msg_id]
+            .iter()
+            .any(|id| id.trim().is_empty())
+        {
+            return Err(CoreSdkError::localized(
+                ErrorCode::InvalidParameter,
+                "incomplete message key",
+            ));
+        }
+        self.read_in_conversation(&key.conversation_id, self.view_assembler.get_by_key(&key))
+            .await
+    }
+
+    pub(crate) async fn get_raw(&self, message_id: &str) -> Result<ReadResult<Option<IMMessage>>> {
+        self.read_by_id(message_id, false).await
+    }
+
+    /// `before_seq == 0` reads the latest page. Other values read older local rows.
+    pub(crate) async fn list(
+        &self,
+        conversation_id: &str,
+        before_seq: u64,
+        limit: u32,
+    ) -> Result<ReadResult<Vec<IMMessage>>> {
+        self.read_in_conversation(
+            conversation_id,
+            self.view_assembler.list(conversation_id, before_seq, limit),
+        )
+        .await
+    }
+
+    pub(crate) async fn search_by_query(
+        &self,
+        query: &MessageSearchQuery,
+    ) -> Result<ReadResult<Vec<IMMessage>>> {
+        let search = self.view_assembler.search_by_query(query);
+        if let Some(conversation_id) = query.normalized_conversation_id() {
+            return self.read_in_conversation(conversation_id, search).await;
+        }
+        self.session_guard
+            .run(async {
+                Ok(ReadResult {
+                    value: search.await?,
+                    freshness: Default::default(),
+                })
+            })
+            .await
+    }
+}

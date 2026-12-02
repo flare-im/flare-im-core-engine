@@ -1,17 +1,14 @@
 use super::*;
 
-fn message(sender: &str, message_type: i32, status: i32) -> IMMessage {
-    let mut m = IMMessage::new(flare_proto::common::Message {
+fn message(sender: &str, message_type: MessageType, status: MessageStatus) -> IMMessage {
+    IMMessage {
         server_id: "m1".to_string(),
         sender_id: sender.to_string(),
         message_type,
         status,
+        is_recalled: status == MessageStatus::Recalled,
         ..Default::default()
-    });
-    m.message_type = message_type;
-    m.status = status;
-    m.sender_id = sender.to_string();
-    m
+    }
 }
 
 fn ctx() -> MessageActionContext {
@@ -25,7 +22,7 @@ fn ctx() -> MessageActionContext {
 #[test]
 fn pin_and_unpin_are_never_offered_together() {
     // Android 的静态菜单同时常显 Pin 与 Unpin —— 其中一个必然是错的。
-    let m = message("me", TYPE_TEXT, 3);
+    let m = message("me", MessageType::Text, MessageStatus::Persisted);
     let unpinned = message_action_availability(&m, &ctx());
     assert!(unpinned.can_pin && !unpinned.can_unpin);
 
@@ -39,10 +36,16 @@ fn pin_and_unpin_are_never_offered_together() {
 
 #[test]
 fn only_own_messages_can_be_recalled_or_edited() {
-    let mine = message_action_availability(&message("me", TYPE_TEXT, 3), &ctx());
+    let mine = message_action_availability(
+        &message("me", MessageType::Text, MessageStatus::Persisted),
+        &ctx(),
+    );
     assert!(mine.can_recall && mine.can_edit);
 
-    let theirs = message_action_availability(&message("other", TYPE_TEXT, 3), &ctx());
+    let theirs = message_action_availability(
+        &message("other", MessageType::Text, MessageStatus::Persisted),
+        &ctx(),
+    );
     assert!(
         !theirs.can_recall && !theirs.can_edit,
         "别人的消息不能撤回/编辑——点了必然失败"
@@ -51,38 +54,60 @@ fn only_own_messages_can_be_recalled_or_edited() {
 
 #[test]
 fn only_text_like_messages_are_editable() {
-    for t in [TYPE_TEXT, TYPE_RICH_TEXT] {
-        assert!(message_action_availability(&message("me", t, 3), &ctx()).can_edit);
-    }
-    for t in MEDIA_TYPES {
+    for t in [MessageType::Text, MessageType::RichText] {
         assert!(
-            !message_action_availability(&message("me", t, 3), &ctx()).can_edit,
-            "类型 {t} 不该显示编辑"
+            message_action_availability(&message("me", t, MessageStatus::Persisted), &ctx())
+                .can_edit
+        );
+    }
+    for t in [
+        MessageType::Image,
+        MessageType::Video,
+        MessageType::Audio,
+        MessageType::File,
+        MessageType::ImageGroup,
+    ] {
+        assert!(
+            !message_action_availability(&message("me", t, MessageStatus::Persisted), &ctx())
+                .can_edit,
+            "类型 {t:?} 不该显示编辑"
         );
     }
 }
 
 #[test]
 fn recalled_and_deleted_messages_are_terminal() {
-    for status in [STATUS_RECALLED, STATUS_DELETED] {
-        let a = message_action_availability(&message("me", TYPE_TEXT, status), &ctx());
+    for status in [MessageStatus::Recalled, MessageStatus::Deleted] {
+        let a = message_action_availability(&message("me", MessageType::Text, status), &ctx());
         assert_eq!(
             a,
             MessageActionAvailability::default(),
-            "status={status} 是终态，不该再有任何可用动作"
+            "status={status:?} 是终态，不该再有任何可用动作"
         );
     }
 }
 
 #[test]
 fn media_can_be_saved_but_text_cannot() {
-    assert!(message_action_availability(&message("me", 2, 3), &ctx()).can_save);
-    assert!(!message_action_availability(&message("me", TYPE_TEXT, 3), &ctx()).can_save);
+    assert!(
+        message_action_availability(
+            &message("me", MessageType::Image, MessageStatus::Persisted),
+            &ctx()
+        )
+        .can_save
+    );
+    assert!(
+        !message_action_availability(
+            &message("me", MessageType::Text, MessageStatus::Persisted),
+            &ctx()
+        )
+        .can_save
+    );
 }
 
 #[test]
 fn resend_requires_own_failed_message_and_a_connection() {
-    let failed = message("me", TYPE_TEXT, STATUS_FAILED);
+    let failed = message("me", MessageType::Text, MessageStatus::Failed);
     assert!(message_action_availability(&failed, &ctx()).can_resend);
 
     let offline = MessageActionContext {
@@ -94,8 +119,11 @@ fn resend_requires_own_failed_message_and_a_connection() {
         "断线时重发只会再失败一次"
     );
     assert!(
-        !message_action_availability(&message("other", TYPE_TEXT, STATUS_FAILED), &ctx())
-            .can_resend,
+        !message_action_availability(
+            &message("other", MessageType::Text, MessageStatus::Failed),
+            &ctx()
+        )
+        .can_resend,
         "别人的失败消息轮不到我重发"
     );
 }
@@ -106,7 +134,10 @@ fn pending_message_blocks_actions_that_need_a_server_id() {
         is_pending: true,
         ..ctx()
     };
-    let a = message_action_availability(&message("me", TYPE_TEXT, 1), &pending);
+    let a = message_action_availability(
+        &message("me", MessageType::Text, MessageStatus::Created),
+        &pending,
+    );
     assert!(!a.can_react && !a.can_pin && !a.can_forward && !a.can_edit);
     assert!(a.can_delete, "本地待发的消息仍应可以删掉");
 }
@@ -117,7 +148,10 @@ fn multi_select_mode_hides_single_message_actions() {
         multi_select_mode: true,
         ..ctx()
     };
-    let a = message_action_availability(&message("me", TYPE_TEXT, 3), &multi);
+    let a = message_action_availability(
+        &message("me", MessageType::Text, MessageStatus::Persisted),
+        &multi,
+    );
     assert!(!a.can_reply && !a.can_edit && !a.can_recall);
     assert!(a.can_forward, "多选下转发仍然成立（批量转发）");
 }
@@ -128,7 +162,7 @@ fn plugin_cards_forward_only_when_their_contribution_allows_it() {
         "pluginId": "example.poll", "contributionId": "example.poll.card",
         "schemaVersion": 1, "summary": "Poll", "payload": {"pollId": "poll-1"}
     });
-    let mut card = message("other", 21, 3);
+    let mut card = message("other", MessageType::AppCard, MessageStatus::Persisted);
     card.content = Some(crate::domain::Elem::Custom(
         crate::domain::content::model::message_elem::CustomElem {
             r#type: "flare.plugin.message.v1".into(),
@@ -152,7 +186,11 @@ fn plugin_cards_forward_only_when_their_contribution_allows_it() {
     };
     assert!(message_action_availability(&card, &allowed).can_forward);
     assert!(
-        message_action_availability(&message("other", TYPE_TEXT, 3), &ctx()).can_forward,
+        message_action_availability(
+            &message("other", MessageType::Text, MessageStatus::Persisted),
+            &ctx()
+        )
+        .can_forward,
         "other messages are unaffected"
     );
 }
@@ -161,21 +199,21 @@ fn plugin_cards_forward_only_when_their_contribution_allows_it() {
 /// declare `forwardable` cannot be forwarded; pending is the menu's own fact.
 #[test]
 fn message_forwardable_is_the_rule_behind_can_forward() {
-    let text = message("other", TYPE_TEXT, 3);
+    let text = message("other", MessageType::Text, MessageStatus::Persisted);
     assert!(message_forwardable(&text, false));
     assert!(!message_forwardable(
-        &message("other", TYPE_TEXT, STATUS_RECALLED),
+        &message("other", MessageType::Text, MessageStatus::Recalled),
         false
     ));
     assert!(!message_forwardable(
-        &message("other", TYPE_TEXT, STATUS_DELETED),
+        &message("other", MessageType::Text, MessageStatus::Deleted),
         true
     ));
     assert!(message_forwardable(
-        &message("me", TYPE_TEXT, STATUS_FAILED),
+        &message("me", MessageType::Text, MessageStatus::Failed),
         false
     ));
-    let mut card = message("other", 21, 3);
+    let mut card = message("other", MessageType::AppCard, MessageStatus::Persisted);
     card.content = Some(crate::domain::Elem::Custom(
         crate::domain::content::model::message_elem::CustomElem {
             r#type: "flare.plugin.message.v1".into(),
@@ -232,8 +270,8 @@ fn action_availability_vectors() -> serde_json::Value {
         (
             "自己的文本",
             "me",
-            TYPE_TEXT,
-            0i32,
+            MessageType::Text,
+            MessageStatus::Unspecified,
             true,
             false,
             false,
@@ -244,8 +282,8 @@ fn action_availability_vectors() -> serde_json::Value {
         (
             "别人的文本",
             "other",
-            TYPE_TEXT,
-            0,
+            MessageType::Text,
+            MessageStatus::Unspecified,
             true,
             false,
             false,
@@ -256,8 +294,8 @@ fn action_availability_vectors() -> serde_json::Value {
         (
             "自己的图片(无正文)",
             "me",
-            MEDIA_TYPES[0],
-            0,
+            MessageType::Image,
+            MessageStatus::Unspecified,
             false,
             false,
             false,
@@ -268,8 +306,8 @@ fn action_availability_vectors() -> serde_json::Value {
         (
             "自己的富文本",
             "me",
-            TYPE_RICH_TEXT,
-            0,
+            MessageType::RichText,
+            MessageStatus::Unspecified,
             true,
             false,
             false,
@@ -280,8 +318,8 @@ fn action_availability_vectors() -> serde_json::Value {
         (
             "已撤回",
             "me",
-            TYPE_TEXT,
-            STATUS_RECALLED,
+            MessageType::Text,
+            MessageStatus::Recalled,
             true,
             false,
             false,
@@ -292,8 +330,8 @@ fn action_availability_vectors() -> serde_json::Value {
         (
             "已删除",
             "me",
-            TYPE_TEXT,
-            STATUS_DELETED,
+            MessageType::Text,
+            MessageStatus::Deleted,
             true,
             false,
             false,
@@ -304,8 +342,8 @@ fn action_availability_vectors() -> serde_json::Value {
         (
             "发送失败",
             "me",
-            TYPE_TEXT,
-            STATUS_FAILED,
+            MessageType::Text,
+            MessageStatus::Failed,
             true,
             false,
             false,
@@ -316,8 +354,8 @@ fn action_availability_vectors() -> serde_json::Value {
         (
             "发送失败且断线",
             "me",
-            TYPE_TEXT,
-            STATUS_FAILED,
+            MessageType::Text,
+            MessageStatus::Failed,
             true,
             false,
             false,
@@ -328,8 +366,8 @@ fn action_availability_vectors() -> serde_json::Value {
         (
             "发送中(pending)",
             "me",
-            TYPE_TEXT,
-            0,
+            MessageType::Text,
+            MessageStatus::Unspecified,
             true,
             true,
             false,
@@ -340,8 +378,8 @@ fn action_availability_vectors() -> serde_json::Value {
         (
             "已置顶",
             "me",
-            TYPE_TEXT,
-            0,
+            MessageType::Text,
+            MessageStatus::Unspecified,
             true,
             false,
             true,
@@ -352,8 +390,8 @@ fn action_availability_vectors() -> serde_json::Value {
         (
             "对方已读",
             "me",
-            TYPE_TEXT,
-            0,
+            MessageType::Text,
+            MessageStatus::Unspecified,
             true,
             false,
             false,
@@ -364,8 +402,8 @@ fn action_availability_vectors() -> serde_json::Value {
         (
             "别人发的",
             "other",
-            TYPE_TEXT,
-            0,
+            MessageType::Text,
+            MessageStatus::Unspecified,
             true,
             false,
             false,
@@ -376,8 +414,8 @@ fn action_availability_vectors() -> serde_json::Value {
         (
             "多选模式",
             "me",
-            TYPE_TEXT,
-            0,
+            MessageType::Text,
+            MessageStatus::Unspecified,
             true,
             false,
             false,
@@ -386,16 +424,7 @@ fn action_availability_vectors() -> serde_json::Value {
             false,
         ),
     ] {
-        let mut m = IMMessage::new(flare_proto::common::Message {
-            server_id: "m1".to_string(),
-            sender_id: sender.to_string(),
-            message_type: mtype,
-            status,
-            ..Default::default()
-        });
-        m.message_type = mtype;
-        m.status = status;
-        m.sender_id = sender.to_string();
+        let mut m = message(sender, mtype, status);
         // 复制的判据是「有没有可复制的正文」，所以正文必须走真实内容而不是补个字段。
         // 已读维度：label 带「已读」的用例把 is_read 打开，用来钉双勾。
         m.is_read = label.contains("已读");
@@ -424,7 +453,7 @@ fn action_availability_vectors() -> serde_json::Value {
             "label": label,
             "input": {
                 "isSelf": sender == "me", "isRead": m.is_read,
-                "messageType": mtype, "status": status,
+                "messageType": i32::from(mtype), "status": i32::from(status),
                 "hasText": has_text, "isPending": pending, "isPinned": pinned,
                 "isConnected": connected, "multiSelectMode": multi, "isFailed": failed,
             },

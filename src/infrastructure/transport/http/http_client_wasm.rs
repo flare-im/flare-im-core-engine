@@ -3,6 +3,7 @@
 use crate::domain::session::port::LocalTaskSpawner;
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::future::Future;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -16,10 +17,10 @@ use super::{HTTP_REQUEST_TIMEOUT, http_error_from_response_status, request_timed
 use crate::error::{CoreSdkError, Result};
 
 /// An object PUT can take longer than a control request on a slow uplink.
-const OBJECT_UPLOAD_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+pub(super) const OBJECT_UPLOAD_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const BROWSER_FILE_PART_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 
-/// `fetch` 的总时限：到点由 `AbortController` 中止请求（连同读响应体）。drop 时撤销定时器。
+/// 到点或取消时用 `AbortController` 中止请求和响应体读取。
 ///
 /// 浏览器的 `fetch` 自己不超时：网络卡住（切网、弱网、半开的 TCP）时请求会一直挂着，等它的
 /// 调用方以及串行执行的 invoke 链都跟着卡死。原生端由 reqwest 的总时限兜住，这里补齐同一个时限。
@@ -28,6 +29,7 @@ struct FetchDeadline {
     window: Window,
     handle: i32,
     fired: Rc<Cell<bool>>,
+    finished: bool,
     _on_timeout: Closure<dyn FnMut()>,
 }
 
@@ -58,6 +60,7 @@ impl FetchDeadline {
             window: window.clone(),
             handle,
             fired,
+            finished: false,
             _on_timeout: on_timeout,
         })
     }
@@ -68,6 +71,10 @@ impl FetchDeadline {
 
     fn abort(&self) {
         self.controller.abort();
+    }
+
+    fn finish(&mut self) {
+        self.finished = true;
     }
 }
 
@@ -83,50 +90,66 @@ pub async fn put_private_bytes(
     use futures::FutureExt;
     let (mut sender, receiver) = futures::channel::oneshot::channel();
     spawn(Box::pin(async move {
-        let result=async {
-            let window=web_sys::window().ok_or_else(||CoreSdkError::system("browser window unavailable"))?;
-            let headers=Headers::new().map_err(|_|CoreSdkError::system("private upload headers unavailable"))?;
-            headers.set("Content-Type",&content_type).map_err(|_|CoreSdkError::system("private upload content type invalid"))?;
+        let result = async {
+            let window = web_sys::window()
+                .ok_or_else(|| CoreSdkError::system("browser window unavailable"))?;
+            let headers = Headers::new()
+                .map_err(|_| CoreSdkError::system("private upload headers unavailable"))?;
+            headers
+                .set("Content-Type", &content_type)
+                .map_err(|_| CoreSdkError::system("private upload content type invalid"))?;
             for (key, value) in &explicit_headers {
-                headers.set(key, value).map_err(|_|CoreSdkError::system("private upload header invalid"))?;
+                headers
+                    .set(key, value)
+                    .map_err(|_| CoreSdkError::system("private upload header invalid"))?;
             }
-            let init=RequestInit::new();
-            init.set_method("PUT");init.set_mode(RequestMode::Cors);init.set_headers(&headers);
+            let init = RequestInit::new();
+            init.set_method("PUT");
+            init.set_mode(RequestMode::Cors);
+            init.set_headers(&headers);
             init.set_credentials(web_sys::RequestCredentials::Omit);
             init.set_redirect(web_sys::RequestRedirect::Error);
             init.set_cache(web_sys::RequestCache::NoStore);
             init.set_referrer_policy(web_sys::ReferrerPolicy::NoReferrer);
             init.set_body(Uint8Array::from(body.as_slice()).as_ref());
-            let deadline=FetchDeadline::arm(&window,&init,HTTP_REQUEST_TIMEOUT)?;
-            let request=Request::new_with_str_and_init(&url,&init).map_err(|_|CoreSdkError::system("private upload request invalid"))?;
-            let fetch=JsFuture::from(window.fetch_with_request(&request)).fuse();
-            let canceled=sender.cancellation().fuse();
-            futures::pin_mut!(fetch,canceled);
-            let response=futures::select_biased! {
-                _=canceled=> {deadline.abort();return Err(CoreSdkError::system("private upload canceled"))},
+            let mut deadline = FetchDeadline::arm(&window, &init, HTTP_REQUEST_TIMEOUT)?;
+            let request = Request::new_with_str_and_init(&url, &init)
+                .map_err(|_| CoreSdkError::system("private upload request invalid"))?;
+            let fetch = JsFuture::from(window.fetch_with_request(&request)).fuse();
+            let canceled = sender.cancellation().fuse();
+            futures::pin_mut!(fetch, canceled);
+            let response = futures::select_biased! {
+                _=canceled=>return Err(CoreSdkError::system("private upload canceled")),
                 response=fetch=>response,
             };
-            let response=response.map_err(|_|CoreSdkError::localized(if deadline.fired() {crate::error::ErrorCode::OperationTimeout}else{crate::error::ErrorCode::ServiceUnavailable},"private upload transport failed"))?;
-            let response:Response=response.dyn_into().map_err(|_|CoreSdkError::system("private upload response invalid"))?;
-            if !response.ok() {return Err(CoreSdkError::localized(crate::error::ErrorCode::ServiceUnavailable,"private upload rejected"))}
+            let response = response.map_err(|_| {
+                CoreSdkError::localized(
+                    if deadline.fired() {
+                        crate::error::ErrorCode::OperationTimeout
+                    } else {
+                        crate::error::ErrorCode::ServiceUnavailable
+                    },
+                    "private upload transport failed",
+                )
+            })?;
+            let response: Response = response
+                .dyn_into()
+                .map_err(|_| CoreSdkError::system("private upload response invalid"))?;
+            if !response.ok() {
+                return Err(CoreSdkError::localized(
+                    crate::error::ErrorCode::ServiceUnavailable,
+                    "private upload rejected",
+                ));
+            }
+            deadline.finish();
             Ok(())
-        }.await;
+        }
+        .await;
         let _ = sender.send(result);
     }));
     receiver
         .await
         .map_err(|_| CoreSdkError::system("private upload task unavailable"))?
-}
-
-/// Keeps cancellation/timeout attached until the complete bounded body is read.
-/// Unlike ordinary JSON calls, a private read aborts even when its Rust caller
-/// drops the future or a response is refused before the body is consumed.
-struct PrivateDownloadGuard(FetchDeadline);
-
-impl Drop for PrivateDownloadGuard {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
 }
 
 struct PrivateStreamReader {
@@ -187,10 +210,8 @@ pub async fn get_private_bytes(
             init.set_redirect(web_sys::RequestRedirect::Error);
             init.set_cache(web_sys::RequestCache::NoStore);
             init.set_referrer_policy(web_sys::ReferrerPolicy::NoReferrer);
-            let deadline = PrivateDownloadGuard(
-                FetchDeadline::arm(&window, &init, HTTP_REQUEST_TIMEOUT)
-                    .map_err(|_| private::configuration())?,
-            );
+            let mut deadline = FetchDeadline::arm(&window, &init, HTTP_REQUEST_TIMEOUT)
+                .map_err(|_| private::configuration())?;
             let read = read_private_response(spawn, &window, &init, &url, max_bytes).fuse();
             let canceled = sender.cancellation().fuse();
             futures::pin_mut!(read, canceled);
@@ -198,8 +219,11 @@ pub async fn get_private_bytes(
                 _ = canceled => Err(private::transport(false)),
                 outcome = read => outcome,
             };
+            if outcome.is_ok() {
+                deadline.finish();
+            }
             match outcome {
-                Err(_) if deadline.0.fired() => Err(private::transport(true)),
+                Err(_) if deadline.fired() => Err(private::transport(true)),
                 outcome => outcome,
             }
         }
@@ -289,6 +313,9 @@ async fn read_private_response(
 impl Drop for FetchDeadline {
     fn drop(&mut self) {
         self.window.clear_timeout_with_handle(self.handle);
+        if !self.finished {
+            self.abort();
+        }
     }
 }
 
@@ -411,9 +438,8 @@ async fn fetch_bytes_with_headers(
     let content_type = content_type.map(|s| s.to_string());
     let extra_headers = extra_headers.cloned();
 
-    let (tx, rx) = futures::channel::oneshot::channel();
-    spawn(Box::pin(async move {
-        let result = fetch_bytes_with_headers_local(
+    spawn_browser_request(spawn, async move {
+        fetch_bytes_with_headers_local(
             &method,
             url,
             body,
@@ -422,12 +448,32 @@ async fn fetch_bytes_with_headers(
             extra_headers.as_ref(),
             timeout,
         )
-        .await;
-        // 接收端被丢弃（调用方取消）时忽略发送失败。
+        .await
+    })
+    .await
+}
+
+pub(super) fn spawn_browser_request<T: Send + 'static>(
+    spawn: LocalTaskSpawner,
+    request: impl Future<Output = Result<T>> + 'static,
+) -> impl Future<Output = Result<T>> + Send {
+    use futures::FutureExt;
+
+    let (mut tx, rx) = futures::channel::oneshot::channel();
+    spawn(Box::pin(async move {
+        let request = request.fuse();
+        let canceled = tx.cancellation().fuse();
+        futures::pin_mut!(request, canceled);
+        let result = futures::select_biased! {
+            _ = canceled => return,
+            result = request => result,
+        };
         let _ = tx.send(result);
     }));
-    rx.await
-        .map_err(|_| CoreSdkError::system("http fetch task dropped before completion"))?
+    async move {
+        rx.await
+            .map_err(|_| CoreSdkError::system("browser HTTP task dropped before completion"))?
+    }
 }
 
 /// `!Send` 内部实现：真正执行浏览器 `fetch`。仅经 [`fetch_bytes_with_headers`]
@@ -462,8 +508,12 @@ async fn fetch_bytes_with_headers_local(
         init.set_body(array.as_ref());
     }
 
-    let deadline = FetchDeadline::arm(&window, &init, timeout)?;
-    match fetch_and_read(&window, &init, method, &url).await {
+    let mut deadline = FetchDeadline::arm(&window, &init, timeout)?;
+    let outcome = fetch_and_read(&window, &init, method, &url).await;
+    if outcome.is_ok() {
+        deadline.finish();
+    }
+    match outcome {
         // 到点被中止的请求，fetch / 读响应体报的是 AbortError；按超时上报，与原生超时同类。
         Err(_) if deadline.fired() => Err(request_timed_out(method, &url, timeout)),
         outcome => outcome,
@@ -541,135 +591,6 @@ async fn fetch_and_read(
     Ok((array.to_vec(), response_headers))
 }
 
-/// 带上传进度的 PUT（直传对象存储用）。`fetch` 不暴露上传进度，这里走 XHR 的
-/// `upload.onprogress`；和 [`fetch_bytes_with_headers`] 一样把 `!Send` 部分收进
-/// `spawn_local`，对外返回 Send future。
-pub async fn put_bytes_with_progress(
-    spawn: LocalTaskSpawner,
-    url: String,
-    body: Vec<u8>,
-    extra_headers: HashMap<String, String>,
-    on_sent: super::SentBytesCallback,
-) -> Result<HashMap<String, String>> {
-    let (tx, rx) = futures::channel::oneshot::channel();
-    spawn(Box::pin(async move {
-        let result = put_bytes_with_progress_local(url, body, extra_headers, on_sent).await;
-        let _ = tx.send(result);
-    }));
-    rx.await
-        .map_err(|_| CoreSdkError::system("http upload task dropped before completion"))?
-}
-
-async fn put_bytes_with_progress_local(
-    url: String,
-    body: Vec<u8>,
-    extra_headers: HashMap<String, String>,
-    on_sent: super::SentBytesCallback,
-) -> Result<HashMap<String, String>> {
-    use std::cell::RefCell;
-    use std::rc::Rc;
-    use wasm_bindgen::closure::Closure;
-    use web_sys::{ProgressEvent, XmlHttpRequest};
-
-    let total = body.len() as u64;
-    let xhr = XmlHttpRequest::new()
-        .map_err(|e| CoreSdkError::system(format!("xhr init failed: {e:?}")))?;
-    xhr.open_with_async("PUT", &url, true)
-        .map_err(|e| CoreSdkError::system(format!("xhr open failed: {e:?}")))?;
-    for (key, value) in &extra_headers {
-        // 浏览器自己算 Content-Length，手动设会被拒（unsafe header）。
-        if key.eq_ignore_ascii_case("content-length") {
-            continue;
-        }
-        xhr.set_request_header(key, value)
-            .map_err(|e| CoreSdkError::system(format!("xhr set header failed: {e:?}")))?;
-    }
-
-    // 0 = 成功（load 事件），其余是失败原因；只取第一次结果。
-    let (done_tx, done_rx) =
-        futures::channel::oneshot::channel::<std::result::Result<(), String>>();
-    let done_tx = Rc::new(RefCell::new(Some(done_tx)));
-    let finish = {
-        let done_tx = done_tx.clone();
-        move |outcome: std::result::Result<(), String>| {
-            if let Some(tx) = done_tx.borrow_mut().take() {
-                let _ = tx.send(outcome);
-            }
-        }
-    };
-    let on_load = {
-        let finish = finish.clone();
-        Closure::<dyn FnMut()>::new(move || finish(Ok(())))
-    };
-    let on_error = {
-        let finish = finish.clone();
-        Closure::<dyn FnMut()>::new(move || finish(Err("network error".to_string())))
-    };
-    let on_abort = {
-        let finish = finish.clone();
-        Closure::<dyn FnMut()>::new(move || finish(Err("aborted".to_string())))
-    };
-    let on_progress = {
-        let on_sent = on_sent.clone();
-        Closure::<dyn FnMut(ProgressEvent)>::new(move |event: ProgressEvent| {
-            on_sent((event.loaded() as u64).min(total));
-        })
-    };
-    xhr.set_onload(Some(on_load.as_ref().unchecked_ref()));
-    xhr.set_onerror(Some(on_error.as_ref().unchecked_ref()));
-    xhr.set_onabort(Some(on_abort.as_ref().unchecked_ref()));
-    xhr.set_ontimeout(Some(on_error.as_ref().unchecked_ref()));
-    let upload = xhr
-        .upload()
-        .map_err(|e| CoreSdkError::system(format!("xhr upload handle failed: {e:?}")))?;
-    upload.set_onprogress(Some(on_progress.as_ref().unchecked_ref()));
-
-    let array = Uint8Array::from(body.as_slice());
-    xhr.send_with_opt_buffer_source(Some(array.as_ref()))
-        .map_err(|e| CoreSdkError::system(format!("xhr send failed: {e:?}")))?;
-    let outcome = done_rx
-        .await
-        .unwrap_or_else(|_| Err("upload callback dropped".to_string()));
-
-    xhr.set_onload(None);
-    xhr.set_onerror(None);
-    xhr.set_onabort(None);
-    xhr.set_ontimeout(None);
-    upload.set_onprogress(None);
-    drop((on_load, on_error, on_abort, on_progress));
-
-    if let Err(reason) = outcome {
-        let reason = format!("http upload failed: PUT {url}: {reason}");
-        let offline = web_sys::window().is_some_and(|w| !w.navigator().on_line());
-        return Err(if offline {
-            CoreSdkError::localized(crate::error::ErrorCode::NetworkUnreachable, reason)
-        } else {
-            CoreSdkError::system(reason)
-        });
-    }
-    let status = xhr
-        .status()
-        .map_err(|e| CoreSdkError::system(format!("xhr status failed: {e:?}")))?;
-    if !(200..300).contains(&status) {
-        let body = xhr.response_text().ok().flatten().unwrap_or_default();
-        tracing::warn!(url = %url, status, body = %body, "http upload failed");
-        return Err(http_error_from_response_status(status, &body));
-    }
-    tracing::debug!(url = %url, status, "http upload ok");
-    let mut headers = HashMap::new();
-    let raw = xhr.get_all_response_headers().unwrap_or_default();
-    for line in raw.split("\r\n") {
-        if let Some((key, value)) = line.split_once(':') {
-            let key = key.trim().to_ascii_lowercase();
-            if !key.is_empty() {
-                headers.insert(key, value.trim().to_string());
-            }
-        }
-    }
-    on_sent(total);
-    Ok(headers)
-}
-
 fn collect_response_headers(headers: Headers) -> Result<HashMap<String, String>> {
     let mut out = HashMap::new();
     let iterator = js_sys::try_iter(headers.as_ref())
@@ -731,12 +652,10 @@ pub(crate) async fn fetch_raw(
     timeout: Duration,
 ) -> Result<(u16, HashMap<String, String>, Vec<u8>)> {
     let method = method.to_string();
-    let (tx, rx) = futures::channel::oneshot::channel();
-    spawn(Box::pin(async move {
-        let _ = tx.send(fetch_raw_local(&method, url, headers, body, timeout).await);
-    }));
-    rx.await
-        .map_err(|_| CoreSdkError::system("http fetch task dropped before completion"))?
+    spawn_browser_request(spawn, async move {
+        fetch_raw_local(&method, url, headers, body, timeout).await
+    })
+    .await
 }
 
 async fn fetch_raw_local(
@@ -759,7 +678,7 @@ async fn fetch_raw_local(
     if let Some(body) = body {
         init.set_body(Uint8Array::from(body.as_slice()).as_ref());
     }
-    let deadline = FetchDeadline::arm(&window, &init, timeout)?;
+    let mut deadline = FetchDeadline::arm(&window, &init, timeout)?;
     let unavailable = |e: wasm_bindgen::JsValue| {
         CoreSdkError::localized(
             crate::error::ErrorCode::ServiceUnavailable,
@@ -786,6 +705,9 @@ async fn fetch_raw_local(
         Ok((status, response_headers, Uint8Array::new(&buffer).to_vec()))
     }
     .await;
+    if outcome.is_ok() {
+        deadline.finish();
+    }
     match outcome {
         Err(_) if deadline.fired() => Err(request_timed_out(method, &url, timeout)),
         outcome => outcome,

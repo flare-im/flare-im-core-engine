@@ -22,7 +22,7 @@ fn expires_after_ttl_without_refresh() {
     assert_eq!(p.snapshot("c", TTL - 1), vec!["u1".to_string()]);
     // prune after ttl clears it and reports the change
     assert_eq!(p.prune(TTL + 1), vec![("c".to_string(), vec![])]);
-    assert!(p.is_empty());
+    assert!(p.by_conversation.is_empty());
 }
 
 #[test]
@@ -45,14 +45,28 @@ fn multiple_users_sorted() {
 }
 
 #[test]
-fn aggregate_replaces_set() {
+fn late_stop_clears_the_published_indicator_before_the_sweep() {
     let mut p = TypingPresence::new();
     p.apply_user("c", "u1", true, 0, TTL);
-    // server aggregate says u2,u3 are typing now → u1 dropped
-    assert_eq!(
-        p.apply_aggregate("c", &["u3".into(), "u2".into()], 100, TTL),
-        Some(vec!["u2".to_string(), "u3".to_string()])
-    );
-    // empty aggregate clears
-    assert_eq!(p.apply_aggregate("c", &[], 200, TTL), Some(vec![]));
+    assert_eq!(p.apply_user("c", "u1", false, TTL, TTL), Some(vec![]));
+    assert!(p.by_conversation.is_empty());
+}
+
+#[test]
+fn tracks_bounded_live_sets_and_admits_new_entries_after_expiry() {
+    let mut p = TypingPresence::new();
+    for index in 0..MAX_TYPING_CONVERSATIONS {
+        p.apply_user(&index.to_string(), "user", true, 0, TTL);
+    }
+    assert_eq!(p.apply_user("overflow", "user", true, 0, TTL), None);
+    assert_eq!(p.by_conversation.len(), MAX_TYPING_CONVERSATIONS);
+    for index in 1..MAX_TYPING_USERS_PER_CONVERSATION {
+        p.apply_user("0", &index.to_string(), true, 0, TTL);
+    }
+    assert_eq!(p.apply_user("0", "overflow", true, 0, TTL), None);
+    assert_eq!(p.snapshot("0", 0).len(), MAX_TYPING_USERS_PER_CONVERSATION);
+    p.apply_user("0", "user", true, TTL - 1, TTL);
+    p.prune(TTL);
+    assert_eq!(p.snapshot("0", TTL), vec!["user"]);
+    assert!(p.apply_user("overflow", "user", true, TTL, TTL).is_some());
 }

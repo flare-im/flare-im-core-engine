@@ -1,8 +1,22 @@
 use super::*;
 
 #[test]
+fn summary_rejects_unknown_preview_type() {
+    let summary = ConversationSummary {
+        last_message: Some(MessagePreview {
+            r#type: -1,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let error = Conversation::try_from(summary).unwrap_err();
+    assert_eq!(error.code(), Some(crate::ErrorCode::InvalidParameter));
+    assert!(error.to_string().contains("lastMessage.type"));
+}
+
+#[test]
 fn summary_conversion_populates_persisted_last_message_fields() {
-    let conversation = Conversation::from(ConversationSummary {
+    let conversation = Conversation::try_from(ConversationSummary {
         conversation_id: "conv-1".to_string(),
         conversation_type: "single".to_string(),
         max_conversation_seq: 7,
@@ -14,7 +28,8 @@ fn summary_conversion_populates_persisted_last_message_fields() {
             ..Default::default()
         }),
         ..Default::default()
-    });
+    })
+    .unwrap();
 
     assert_eq!(conversation.last_message_id.as_deref(), Some("msg-7"));
     assert_eq!(conversation.last_sender_id.as_deref(), Some("u2"));
@@ -33,7 +48,7 @@ fn summary_conversion_drops_impossible_peer_read_seq() {
         .attributes
         .insert("peer_read_seq".to_string(), "999999".to_string());
 
-    let conversation = Conversation::from(summary);
+    let conversation = Conversation::try_from(summary).unwrap();
 
     assert_eq!(conversation.peer_read_seq, 0);
     assert_eq!(

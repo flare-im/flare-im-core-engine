@@ -2,9 +2,6 @@
 
 use crate::domain::config::CoreEndpoints;
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-
 use flare_im_transport::config_types::TlsConfig as CoreTlsConfig;
 
 use crate::domain::config::model::defaults::RELIABLE_QUEUE_MAX_IN_FLIGHT;
@@ -15,8 +12,7 @@ use std::path::PathBuf;
 ///
 /// The profile only supplies defaults. Explicit numeric config fields still win,
 /// so production apps can tune one knob without forking the whole profile.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum SdkResourceProfile {
     /// Balanced defaults for desktop and server-like hosts.
     #[default]
@@ -59,50 +55,33 @@ impl SdkResourceProfile {
 ///
 /// 只用宿主（或平台包代采）给的真实值；没给的字段不上报，服务端看到缺省即知「未知」，
 /// 不能用一个假值冒充。
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SdkAppConfig {
     /// 版本名（如 `3.2.1`），CONNECT 时作为 `app_version` 上报，只用于展示。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
     /// 构建号：单调递增的整数，服务端做版本比较（强制升级、灰度）只看它。CONNECT 时以十进制字符串
     /// 放进 `app_build`。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build: Option<u64>,
     /// 分发渠道：`appstore`、`play`、`appgallery`、`direct`、`web`、`tauri` 等，CONNECT 时作为
     /// `distribution` 上报。浏览器（wasm）未配置时取 `web`。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub distribution: Option<String>,
     /// 更新通道（如 `stable`、`beta`）：更新中心按它挑发布清单，不上报到 CONNECT。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel: Option<String>,
     /// Web 运行中的构建标识（如 `20261105-abc`）：Web 的 `build` 不单调可比，是否更新看它。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_id: Option<String>,
     /// 桌面目标（如 `darwin-aarch64`）：发布清单按它挑桌面制品。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
     /// 界面语言（BCP-47，如 `zh-Hant-TW`）。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locale: Option<String>,
 }
 
-impl SdkAppConfig {
-    fn is_default(value: &Self) -> bool {
-        *value == Self::default()
-    }
-}
-
 /// Optional SDK-managed connect token issuance and renewal through the configured Core API.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SdkAuthConfig {
     /// 签发接口在 Core API 上的路径（以 `/` 开头的相对路径）；不给用 [`Self::DEFAULT_TOKEN_PATH`]。
     /// 相对于 `endpoints.baseUrl`，必须以 `/` 开头。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token_endpoint: Option<String>,
     /// 到期前多少秒刷新，默认 300。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refresh_lead_secs: Option<u64>,
 }
 
@@ -149,13 +128,10 @@ impl SdkAuthConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(bound(serialize = "", deserialize = ""))]
+#[derive(Debug, Clone)]
 pub struct SdkConfigFor<D: DeviceIdentity<ConfiguredId = String>> {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub endpoints: Option<CoreEndpoints>,
     /// 宿主应用信息（版本、构建号、分发渠道、更新通道）。
-    #[serde(default, skip_serializing_if = "SdkAppConfig::is_default")]
     pub app: SdkAppConfig,
     pub tenant_id: Option<String>,
     /// Stable client device id used by connection metadata and sync cursors.
@@ -164,13 +140,10 @@ pub struct SdkConfigFor<D: DeviceIdentity<ConfiguredId = String>> {
     /// device, and [`Self::effective_device_id`] then reports the one id of
     /// the current process or web page. Push and token binding need the host's
     /// persisted value and read this field, so a default never stands in for it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_id: Option<D::ConfiguredId>,
     /// 单次握手（传输 + TLS + CONNECT_ACK）时限的本机覆盖（秒）。不设时用清单
     /// 默认 8 秒；只在联调慢网络或测试时设置。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connect_timeout_secs: Option<u64>,
-    #[serde(default)]
     pub resource_profile: SdkResourceProfile,
     pub sync_batch_size: Option<u32>,
     pub init_message_sync_concurrency: Option<u32>,
@@ -182,15 +155,12 @@ pub struct SdkConfigFor<D: DeviceIdentity<ConfiguredId = String>> {
     pub ack_max_in_flight: Option<usize>,
     /// 私有部署的信任根（全局）：自建 CA 的证书路径。证书钉扎不在这里，按接入点来自接入清单
     /// （`spkiPins`），建连、REST 请求与探活时只对选中的那个接入点生效。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_cert_path: Option<String>,
     /// 内联的信任 CA 证书（PEM 文本或 base64 DER）。移动端没有可靠的文件路径可给 `tls_ca_cert_path`，
     /// 用它把自建 CA 直接塞进配置；与 `tls_ca_cert_path` 同时给时以本项为准。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_cert: Option<String>,
     pub enable_metrics: bool,
     /// SDK 托管连接令牌；`None` 表示令牌由宿主给。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth: Option<SdkAuthConfig>,
 }
 

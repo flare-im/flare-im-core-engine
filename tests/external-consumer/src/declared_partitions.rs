@@ -4,7 +4,7 @@
 //! on the SQLite account store and the in-memory one.
 use async_trait::async_trait;
 use flare_im_core_engine::{
-    Result,
+    ErrorCode, Result,
     client::{IMClient, LoginDbKind, SdkConfigOverlay},
     spi::{
         CheckpointUpdate, CheckpointWrite, ExtensionLifecycle, ExtensionLifecycleContext,
@@ -159,7 +159,21 @@ async fn batch_commit_is_atomic(store: Store) {
         Some(1),
         "the login hook wrote through its own context"
     );
-    assert!(context.partition("undeclared").await.is_err());
+    let denied = context
+        .partition("undeclared")
+        .await
+        .err()
+        .expect("missing partition grant");
+    assert_eq!(denied.code(), Some(ErrorCode::InvalidParameter));
+    assert_eq!(denied.reason(), "undeclared extension partition");
+    assert!(
+        account
+            .backend()
+            .installed(&scope("undeclared"))
+            .await
+            .unwrap()
+            .is_none()
+    );
     let items = context.partition("items").await.unwrap();
     let cursors = context.partition("cursors").await.unwrap();
 

@@ -9,19 +9,19 @@ impl SyncPolicy {
     pub fn critical_event_query_plan() -> CriticalEventQueryPlan {
         CriticalEventQueryPlan {
             event_types: vec![
-                EventType::EventMessageRecall as i32,
-                EventType::EventMessageEdit as i32,
-                EventType::EventMessageDelete as i32,
-                EventType::EventMessageRetentionScheduled as i32,
-                EventType::EventMessageRetentionExpired as i32,
-                EventType::EventMessageRetentionPurged as i32,
-                EventType::EventReaction as i32,
-                EventType::EventPin as i32,
-                EventType::EventUnpin as i32,
-                EventType::EventMark as i32,
-                EventType::EventUnmark as i32,
+                EventType::EventMessageRecall,
+                EventType::EventMessageEdit,
+                EventType::EventMessageDelete,
+                EventType::EventMessageRetentionScheduled,
+                EventType::EventMessageRetentionExpired,
+                EventType::EventMessageRetentionPurged,
+                EventType::EventReaction,
+                EventType::EventPin,
+                EventType::EventUnpin,
+                EventType::EventMark,
+                EventType::EventUnmark,
                 // 插件实体共享状态：离线期间别人投的票、接龙条目，重连后靠它收敛。
-                EventType::EventMessagePluginState as i32,
+                EventType::EventMessagePluginState,
             ],
         }
     }

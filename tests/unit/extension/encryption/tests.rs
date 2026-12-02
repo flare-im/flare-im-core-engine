@@ -82,9 +82,8 @@ impl ContentCodec for PrefixCodec {
 }
 
 fn text_message() -> IMMessage {
-    MessageBuilder::text("conv-1", "alice", "hello")
-        .expect("text message")
-        .into()
+    IMMessage::try_from(MessageBuilder::text("conv-1", "alice", "hello").expect("text message"))
+        .unwrap()
 }
 
 fn session() -> E2eeSessionDescriptor {
@@ -284,7 +283,7 @@ async fn e2e_policy_wraps_plaintext_content_in_encrypted_placeholder() {
 
     interceptor.before_send(&mut message, &ctx).await.unwrap();
 
-    assert_eq!(message.message_type, MessageType::Placeholder as i32);
+    assert_eq!(message.message_type, MessageType::Placeholder);
     assert!(message.content.is_none());
     let envelope = encrypted_content_envelope(&message).expect("encrypted envelope");
     assert!(envelope.ciphertext.starts_with(b"cipher:"));
@@ -347,7 +346,7 @@ async fn transport_policy_leaves_plaintext_content_unchanged() {
 
     interceptor.before_send(&mut message, &ctx).await.unwrap();
 
-    assert_ne!(message.message_type, MessageType::Placeholder as i32);
+    assert_ne!(message.message_type, MessageType::Placeholder);
     assert!(encrypted_content_envelope(&message).is_none());
 }
 
@@ -358,7 +357,7 @@ async fn e2e_policy_rejects_empty_plaintext_content() {
     ));
     let interceptor = ContentEncryptionInterceptor::new(resolver, Arc::new(PrefixCodec));
     let ctx = MessageMiddlewareContext::new(MessageOperation::DirectSend);
-    let mut message = IMMessage::new(ProtoMessage::default());
+    let mut message = IMMessage::default();
     message.conversation_id = "conv-1".to_string();
 
     let err = interceptor

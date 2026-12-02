@@ -1,58 +1,30 @@
 //! 在线状态：网关 REST 读写，加上按事件更新、按会话用户隔离的缓存。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::{RwLock, mpsc, watch};
 
 use crate::application::queries::presence::{
     BatchGetUserPresenceResponse, ConnectionQualityDto, DevicePresenceDto, UserPresenceDto,
 };
 use crate::error::{CoreSdkError, ErrorCode, Result};
-use crate::events::{EventBus, MessageEvent, SdkEvent};
-use crate::infrastructure::transport::http::{HttpApiResponse, HttpClient, unwrap_api_response};
+use crate::events::{
+    EventBus, MessageEvent, MessageEventType, PresenceChangeOrigin, SdkEvent, SdkEventType,
+};
+use crate::infrastructure::protocol::wire::presence::{
+    KickDeviceHttpRequest, KickDeviceHttpResponse, ListUserDevicesHttpResponse,
+    LogoutPresenceHttpRequest, LogoutPresenceHttpResponse,
+};
+use crate::infrastructure::transport::http::{
+    HttpApiResponse, HttpClient, encode_path_segment, unwrap_api_response,
+};
 use crate::runtime::session::guard::SessionGuard;
-use wire::BatchGetUserPresenceHttpRequest;
+use cache::PresenceCache;
 
-mod wire;
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct BatchGetUserPresenceHttpResponse {
-    presences: HashMap<String, UserPresenceDto>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct LogoutPresenceHttpRequest {
-    conversation_id: String,
-}
-
-/// `POST /api/v1/presence/logout` 的 `data`：网关回 `{"success": bool}`（Online 登出的结果），
-/// 不是空体。按 `()` 解码会在每次登出时报「error decoding response body」。
-#[derive(Debug, Deserialize)]
-struct LogoutPresenceHttpResponse {
-    success: bool,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ListUserDevicesHttpResponse {
-    devices: Vec<DevicePresenceDto>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct KickDeviceHttpRequest {
-    reason: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct KickDeviceHttpResponse {
-    success: bool,
-}
+mod cache;
+mod refresh;
+mod subscriptions;
 
 #[derive(Clone)]
 pub(crate) struct PresenceEngine {
@@ -60,9 +32,9 @@ pub(crate) struct PresenceEngine {
     http: HttpClient,
     current_user_id: Arc<RwLock<String>>,
     device_id: String,
-    cache: Arc<RwLock<HashMap<String, UserPresenceDto>>>,
-    cache_owner_user_id: Arc<RwLock<Option<String>>>,
-    subscribed_user_ids: Arc<Mutex<HashSet<String>>>,
+    cache: Arc<RwLock<PresenceCache>>,
+    refreshes: mpsc::Sender<refresh::RefreshBatch>,
+    subscriptions: watch::Sender<Option<subscriptions::Registration>>,
 }
 
 impl PresenceEngine {
@@ -82,37 +54,33 @@ impl PresenceEngine {
         http: HttpClient,
         current_user_id: Arc<RwLock<String>>,
         device_id: impl Into<String>,
-        default_tenant_id: impl Into<String>,
         bus: EventBus,
     ) -> Self {
         let http = http.with_core_bearer();
-        let cache = Arc::new(RwLock::new(HashMap::new()));
-        let cache_owner_user_id = Arc::new(RwLock::new(None));
+        let cache = Arc::new(RwLock::new(PresenceCache::default()));
         let cache_for_task = cache.clone();
-        let cache_owner_for_task = cache_owner_user_id.clone();
         let current_user_id_for_task = current_user_id.clone();
-        let mut rx = bus.subscribe();
+        let refreshes = refresh::start(http.clone(), cache.clone(), bus.clone());
+        let subscriptions = subscriptions::start(http.clone(), cache.clone(), bus.clone());
+        let mut rx = bus.subscribe_filter(SdkEventType::Message(MessageEventType::PresenceChanged));
         crate::runtime::executor::spawn_background(async move {
             loop {
                 let ev = match rx.recv().await {
                     Ok(event) => event,
                     Err(_) => break,
                 };
-                if let SdkEvent::Message(MessageEvent::PresenceChanged {
+                if let SdkEvent::Sync(crate::events::SyncNotify::ResyncNeeded { .. }) = ev {
+                    cache_for_task.write().await.clear();
+                } else if let SdkEvent::Message(MessageEvent::PresenceChanged {
                     conversation_id,
                     event,
+                    origin: PresenceChangeOrigin::Realtime,
                 }) = ev
                 {
-                    let owner_user_id = current_user_id_for_task.read().await.trim().to_string();
+                    let user = current_user_id_for_task.read().await;
+                    let owner_user_id = user.trim();
                     if owner_user_id.is_empty() {
                         continue;
-                    }
-                    {
-                        let mut owner = cache_owner_for_task.write().await;
-                        if owner.as_deref() != Some(owner_user_id.as_str()) {
-                            cache_for_task.write().await.clear();
-                            *owner = Some(owner_user_id);
-                        }
                     }
                     let user_id = event.user_id.clone();
                     let status = event.status.clone();
@@ -137,22 +105,23 @@ impl PresenceEngine {
                             server_id: String::new(),
                         }],
                         display: None,
+                        freshness: Default::default(),
                     };
-                    cache_for_task.write().await.insert(user_id, dto);
+                    let mut cache = cache_for_task.write().await;
+                    cache.select_owner(owner_user_id);
+                    cache.apply_hint(owner_user_id, user_id, dto);
                 }
             }
         });
 
-        let _ =
-            crate::domain::config::model::defaults::normalize_tenant_id(default_tenant_id.into());
         Self {
             session_guard: SessionGuard::new(current_user_id.clone(), "presence"),
             http,
             current_user_id,
             device_id: device_id.into().trim().to_string(),
             cache,
-            cache_owner_user_id,
-            subscribed_user_ids: Arc::new(Mutex::new(HashSet::new())),
+            refreshes,
+            subscriptions,
         }
     }
 
@@ -164,6 +133,7 @@ impl PresenceEngine {
             last_seen_ms: 0,
             devices: Vec::new(),
             display: None,
+            freshness: Default::default(),
         }
     }
 
@@ -173,156 +143,95 @@ impl PresenceEngine {
             .capture_user()
             .await?
             .ok_or_else(|| CoreSdkError::localized(ErrorCode::NotConnected, "未连接"))?;
-        let should_clear = {
-            let mut owner = self.cache_owner_user_id.write().await;
-            if owner.as_deref() == Some(user_id.as_str()) {
-                false
-            } else {
-                *owner = Some(user_id.clone());
-                true
-            }
-        };
-        if should_clear {
-            self.cache.write().await.clear();
+        let user = self.current_user_id.read().await;
+        if user.trim() != user_id || self.session_guard.retired() {
+            return Err(self.session_guard.session_changed_error());
         }
+        self.cache.write().await.select_owner(&user_id);
         Ok(user_id)
     }
 
-    async fn fetch_user_presence_unbound(&self, user_id: &str) -> Result<UserPresenceDto> {
-        let path = format!("/api/v1/presence/users/{user_id}");
+    async fn fetch_user_presence_from_gateway(
+        &self,
+        user_segment: &str,
+    ) -> Result<UserPresenceDto> {
+        let path = format!("/api/v1/presence/users/{user_segment}");
         let body: HttpApiResponse<UserPresenceDto> = self.http.get(&path, None).await?;
         unwrap_api_response(body, "get user presence")
     }
 
-    async fn fetch_user_presence(&self, user_id: &str) -> Result<UserPresenceDto> {
-        let api = self.clone();
-        let user_id = user_id.to_string();
-        self.session_guard
-            .run_with_user(move |session_user_id| async move {
-                let session_user_id = session_user_id
-                    .ok_or_else(|| CoreSdkError::localized(ErrorCode::NotConnected, "未连接"))?;
-                let dto = api.fetch_user_presence_unbound(&user_id).await?;
-                api.session_guard
-                    .ensure_unchanged(Some(&session_user_id))
-                    .await?;
-                api.cache.write().await.insert(user_id, dto.clone());
-                Ok(dto)
-            })
-            .await
-    }
-
     pub(crate) async fn get_user_presence(&self, user_id: &str) -> Result<UserPresenceDto> {
-        let uid = user_id.trim();
-        if uid.is_empty() {
-            return Err(CoreSdkError::localized(
-                ErrorCode::InvalidParameter,
-                "sdk.presence.user_id_required",
-            ));
-        }
-        self.ensure_session_cache().await?;
-        if let Some(cached) = self.cache.read().await.get(uid).cloned() {
-            return Ok(cached.projected());
-        }
-        match self.fetch_user_presence(uid).await {
-            Ok(dto) => Ok(dto.projected()),
-            Err(err) if err.code() == Some(ErrorCode::NotConnected) => Err(err),
-            Err(_) => Ok(Self::offline(uid).projected()),
-        }
+        let id = user_id.trim();
+        presence_path_segment(id, "sdk.presence.user_id_required")?;
+        let owner = self.ensure_session_cache().await?;
+        let presence = self.read_projection(&owner, &[id]).await?;
+        Ok(presence
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| Self::offline(id).projected()))
     }
 
     pub(crate) async fn batch_get_user_presence(
         &self,
         user_ids: &[String],
     ) -> Result<BatchGetUserPresenceResponse> {
-        let ids: Vec<String> = user_ids
+        let mut seen = HashSet::new();
+        let ids: Vec<&str> = user_ids
             .iter()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
+            .map(|id| id.trim())
+            .filter(|id| !id.is_empty() && seen.insert(*id))
             .collect();
         if ids.is_empty() {
             return Ok(BatchGetUserPresenceResponse::default());
         }
-        self.ensure_session_cache().await?;
-
-        let mut out = HashMap::new();
-        let mut missing = Vec::new();
-        {
-            let cache = self.cache.read().await;
-            for id in &ids {
-                if let Some(dto) = cache.get(id) {
-                    out.insert(id.clone(), dto.clone());
-                } else {
-                    missing.push(id.clone());
-                }
-            }
-        }
-
-        if !missing.is_empty() {
-            let req = BatchGetUserPresenceHttpRequest {
-                user_ids: missing.clone(),
-            };
-            let api = self.clone();
-            let fetch_result = self
-                .session_guard
-                .run_with_user(move |session_user_id| async move {
-                    let session_user_id = session_user_id.ok_or_else(|| {
-                        CoreSdkError::localized(ErrorCode::NotConnected, "未连接")
-                    })?;
-                    let body = api
-                        .http
-                        .post::<_, HttpApiResponse<BatchGetUserPresenceHttpResponse>>(
-                            "/api/v1/presence/users/batch",
-                            &req,
-                        )
-                        .await?;
-                    let data = unwrap_api_response(body, "batch get user presence")?;
-                    api.session_guard
-                        .ensure_unchanged(Some(&session_user_id))
-                        .await?;
-                    Ok(data)
-                })
-                .await;
-            match fetch_result {
-                Ok(body) => {
-                    let mut cache = self.cache.write().await;
-                    for (user_id, dto) in body.presences {
-                        cache.insert(user_id.clone(), dto.clone());
-                        out.insert(user_id, dto);
-                    }
-                }
-                Err(err) if err.code() == Some(ErrorCode::NotConnected) => return Err(err),
-                Err(_) => {
-                    for id in missing {
-                        out.entry(id.clone()).or_insert_with(|| Self::offline(&id));
-                    }
-                }
-            }
-        }
-
-        // One entry per distinct requested id, in request order.
-        let mut presences = Vec::with_capacity(ids.len());
-        for id in ids {
-            if let Some(mut dto) = out.remove(&id) {
-                if dto.user_id.is_empty() {
-                    dto.user_id = id;
-                }
-                presences.push(dto.projected());
-            } else if !presences.iter().any(|p: &UserPresenceDto| p.user_id == id) {
-                presences.push(Self::offline(&id).projected());
-            }
-        }
+        let owner = self.ensure_session_cache().await?;
+        let presences = self.read_projection(&owner, &ids).await?;
         Ok(BatchGetUserPresenceResponse { presences })
     }
 
+    async fn read_projection(&self, owner: &str, ids: &[&str]) -> Result<Vec<UserPresenceDto>> {
+        let now = chrono::Utc::now().timestamp_millis();
+        let mut cache = self.cache.write().await;
+        let presences = ids
+            .iter()
+            .map(|id| {
+                cache
+                    .get(owner, id)
+                    .cloned()
+                    .unwrap_or_else(|| Self::offline(id))
+                    .projected()
+            })
+            .collect();
+        for chunk in ids.chunks(refresh::REFRESH_BATCH_SIZE) {
+            let Ok(slot) = self.refreshes.try_reserve() else {
+                break;
+            };
+            let peers: Vec<_> = chunk
+                .iter()
+                .filter_map(|id| cache.reserve_refresh(owner, id, now))
+                .collect();
+            if !peers.is_empty() {
+                slot.send(refresh::RefreshBatch {
+                    guard: self.session_guard.clone(),
+                    owner: owner.to_owned(),
+                    peers,
+                });
+            }
+        }
+        drop(cache);
+        self.session_guard.ensure_unchanged(Some(owner)).await?;
+        Ok(presences)
+    }
+
     pub(crate) async fn list_current_user_devices(&self) -> Result<Vec<DevicePresenceDto>> {
-        let api = self.clone();
         self.session_guard
             .run_with_user(move |session_user_id| async move {
                 let user_id = session_user_id
                     .ok_or_else(|| CoreSdkError::localized(ErrorCode::NotConnected, "未连接"))?;
-                let path = format!("/api/v1/presence/users/{user_id}/devices");
-                let body: HttpApiResponse<ListUserDevicesHttpResponse> =
-                    api.http.get(&path, None).await?;
+                let segment = presence_path_segment(&user_id, "sdk.presence.user_id_required")?;
+                let path = format!("/api/v1/presence/users/{segment}/devices");
+                let body: HttpApiResponse<ListUserDevicesHttpResponse<DevicePresenceDto>> =
+                    self.http.get(&path, None).await?;
                 let data = unwrap_api_response(body, "list user devices")?;
                 Ok(data.devices)
             })
@@ -330,54 +239,49 @@ impl PresenceEngine {
     }
 
     pub(crate) async fn get_device(&self, device_id: &str) -> Result<DevicePresenceDto> {
-        let device_id = device_id.trim();
-        if device_id.is_empty() {
-            return Err(CoreSdkError::localized(
-                ErrorCode::InvalidParameter,
-                "sdk.presence.device_id_required",
-            ));
-        }
-        let path = format!("/api/v1/presence/devices/{device_id}");
-        let body: HttpApiResponse<DevicePresenceDto> = self.http.get(&path, None).await?;
-        unwrap_api_response(body, "get device")
+        let segment = presence_path_segment(device_id.trim(), "sdk.presence.device_id_required")?;
+        self.session_guard
+            .run(async {
+                let path = format!("/api/v1/presence/devices/{segment}");
+                let body: HttpApiResponse<DevicePresenceDto> = self.http.get(&path, None).await?;
+                unwrap_api_response(body, "get device")
+            })
+            .await
     }
 
     pub(crate) async fn kick_device(&self, device_id: &str, reason: &str) -> Result<bool> {
-        let device_id = device_id.trim();
-        if device_id.is_empty() {
-            return Err(CoreSdkError::localized(
-                ErrorCode::InvalidParameter,
-                "sdk.presence.device_id_required",
-            ));
-        }
-        let req = KickDeviceHttpRequest {
-            reason: reason.trim().to_string(),
-        };
-        let path = format!("/api/v1/presence/devices/{device_id}/kick");
-        let body: HttpApiResponse<KickDeviceHttpResponse> = self.http.post(&path, &req).await?;
-        Ok(unwrap_api_response(body, "kick device")?.success)
+        let segment = presence_path_segment(device_id.trim(), "sdk.presence.device_id_required")?;
+        self.session_guard
+            .run(async {
+                let req = KickDeviceHttpRequest {
+                    reason: reason.trim().to_string(),
+                };
+                let path = format!("/api/v1/presence/devices/{segment}/kick");
+                let body: HttpApiResponse<KickDeviceHttpResponse> =
+                    self.http.post(&path, &req).await?;
+                Ok(unwrap_api_response(body, "kick device")?.success)
+            })
+            .await
     }
 
     pub(crate) async fn logout_current_device_presence(&self) -> Result<()> {
-        let user_id = self.current_user_id.read().await.trim().to_string();
-        if user_id.is_empty() {
-            return Ok(());
-        }
-        self.logout_user_device_presence(&user_id).await
+        self.session_guard
+            .run_with_user(|user_id| async move {
+                let user_id = user_id
+                    .ok_or_else(|| CoreSdkError::localized(ErrorCode::NotConnected, "未连接"))?;
+                self.logout_user_device_presence(&user_id).await
+            })
+            .await
     }
 
     pub(crate) async fn logout_user_device_presence(&self, user_id: &str) -> Result<()> {
-        let user_id = user_id.trim().to_string();
-        if user_id.is_empty() {
-            return Ok(());
-        }
-
         let device_id = self.device_id.trim();
         if device_id.is_empty() {
             return Ok(());
         }
 
-        let presence = self.fetch_user_presence_unbound(&user_id).await?;
+        let segment = presence_path_segment(user_id.trim(), "sdk.presence.user_id_required")?;
+        let presence = self.fetch_user_presence_from_gateway(&segment).await?;
         let Some(device) = current_device_presence(presence.devices, device_id) else {
             self.cache.write().await.clear();
             return Ok(());
@@ -400,16 +304,28 @@ impl PresenceEngine {
     }
 
     pub(crate) async fn subscribe_user_presence(&self, user_ids: Vec<String>) -> Result<()> {
-        self.ensure_session_cache().await?;
-        let mut subscribed = self.subscribed_user_ids.lock().await;
-        for user_id in user_ids {
-            let uid = user_id.trim();
-            if !uid.is_empty() {
-                subscribed.insert(uid.to_string());
-            }
-        }
-        Ok(())
+        let owner = self.ensure_session_cache().await?;
+        subscriptions::register(
+            &self.subscriptions,
+            owner,
+            self.session_guard.clone(),
+            user_ids,
+        )
     }
+}
+
+fn presence_path_segment<'a>(
+    value: &'a str,
+    required_message: &'static str,
+) -> Result<std::borrow::Cow<'a, str>> {
+    encode_path_segment(value).ok_or_else(|| {
+        let message = if value.is_empty() {
+            required_message
+        } else {
+            "invalid presence path identifier"
+        };
+        CoreSdkError::localized(ErrorCode::InvalidParameter, message)
+    })
 }
 
 fn current_device_presence(

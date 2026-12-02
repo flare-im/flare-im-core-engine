@@ -4,7 +4,7 @@ use crate::domain::content::model::message_elem::{
 };
 
 fn message(content: Option<Elem>) -> IMMessage {
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.content = content;
     message
 }

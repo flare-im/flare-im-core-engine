@@ -9,9 +9,10 @@ use crate::domain::notification::UserSettingsChange;
 use crate::events::port::EventPublisher;
 use crate::events::{EventBus, MessageEvent, NotificationEvent, SdkEvent};
 
-use super::center::NotifyCenter;
 use super::registry::NotificationHandlerRegistry;
-use crate::domain::notification::port::{InboundDelivery, InboundNotificationView};
+use crate::domain::notification::port::{
+    InboundDelivery, InboundNotificationView, LiveNotificationSink,
+};
 
 /// `NotificationContent.persistent=false`：触达但不落本地库、不参与会话摘要投影。
 pub fn partition_notification_durability(
@@ -46,7 +47,7 @@ pub struct NotificationInboundPipeline {
     message_deduper: MessageDeduper,
     bus: EventBus,
     /// 链路在线时的提示决策点。引擎为各条连接的分发器装上；同步与单测的管道没有它，不提示。
-    notify: Option<Arc<NotifyCenter>>,
+    notify: Option<Arc<dyn LiveNotificationSink>>,
 }
 
 impl NotificationInboundPipeline {
@@ -63,7 +64,7 @@ impl NotificationInboundPipeline {
         }
     }
 
-    pub(crate) fn with_notify_center(mut self, notify: Arc<NotifyCenter>) -> Self {
+    pub(crate) fn with_live_notifications(mut self, notify: Arc<dyn LiveNotificationSink>) -> Self {
         self.notify = Some(notify);
         self
     }

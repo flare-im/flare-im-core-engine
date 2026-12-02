@@ -2,12 +2,11 @@
 
 use crate::extension::storage::LoginDbKind;
 use crate::runtime::assembler::account_config::SdkConfigOverlay;
-use crate::runtime::session::{ConnectedApis, RuntimeHealthSnapshot};
 
 use std::sync::Arc;
 
 use crate::application::commands::sync::engine::domain::SyncDomain;
-use crate::domain::media::port::{MediaProcessorPort, MediaServicePort, MediaUploaderPort};
+use crate::domain::media::port::{MediaProcessor, MediaServiceAdapter, MediaUploader};
 use crate::domain::notification::port::NotificationHandler;
 use crate::error::Result;
 use crate::extension::capability::SdkCapabilityPlugin;
@@ -25,7 +24,8 @@ pub use crate::runtime::assembler::device_config::{SdkConfig, SdkConfigBuilder};
 use crate::runtime::assembler::platform::MediaAdapter;
 use crate::runtime::assembler::{AssemblyOptions, assemble};
 
-use crate::runtime::session::ClientRuntime;
+use super::ConnectedApis;
+use crate::runtime::session::{ClientRuntime, RuntimeHealthSnapshot};
 
 /// Device client. Account lifecycle and background work belong to the runtime.
 ///
@@ -100,7 +100,7 @@ impl IMClientBuilder {
     }
 
     /// Install the host's media service.
-    pub fn media_service(mut self, service: Arc<dyn MediaServicePort>) -> Self {
+    pub fn media_service(mut self, service: Arc<dyn MediaServiceAdapter>) -> Self {
         self.options.extensions.media_adapter = Some(MediaAdapter::Service(service));
         self
     }
@@ -108,8 +108,8 @@ impl IMClientBuilder {
     /// Install the host's uploader and optional media preparation strategy.
     pub fn media_upload(
         mut self,
-        uploader: Arc<dyn MediaUploaderPort>,
-        processor: Option<Arc<dyn MediaProcessorPort>>,
+        uploader: Arc<dyn MediaUploader>,
+        processor: Option<Arc<dyn MediaProcessor>>,
     ) -> Self {
         self.options.extensions.media_adapter = Some(MediaAdapter::Upload {
             uploader,
@@ -323,8 +323,7 @@ impl IMClient {
 
     /// 一步登录：[`Self::prepare`] + [`Self::connect`] 的组合，供不做预热的调用方使用。
     ///
-    /// `before_connect` 在 `prepare` 之后、建连之前收到会话订阅句柄和受会话校验的消息入口
-    /// （预热路径下等价于在 `prepare` 与 `connect` 之间订阅事件）。
+    /// `before_connect` 在 `prepare` 后、建连前收到会话订阅与消息句柄。
     pub async fn login<F>(
         &self,
         user_id: &str,
@@ -336,8 +335,11 @@ impl IMClient {
         F: FnOnce(crate::events::SessionEvents, crate::api::MessageApi) + Send + 'static,
     {
         self.runtime
-            .login_account(user_id, explicit_token, db, before_connect)
+            .login_account(user_id, explicit_token, db, move |bus, snapshot| {
+                before_connect(bus, crate::api::MessageApi::from_snapshot(&snapshot));
+            })
             .await
+            .map(|snapshot| ConnectedApis::from_snapshot(&snapshot))
     }
 
     /// 启动或恢复当前准备好的账号的链路，返回该账号的 API 快照。
@@ -358,6 +360,7 @@ impl IMClient {
                 .runtime
                 .connect_account(&user_id, token.as_deref(), generation)
                 .await
+                .map(|snapshot| ConnectedApis::from_snapshot(&snapshot))
         }
     }
 

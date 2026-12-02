@@ -7,31 +7,21 @@ mod media;
 pub use media::*;
 mod cards;
 pub use cards::*;
-mod decode;
-mod encode;
 mod plugin;
 mod preview;
 
-pub use decode::{
-    decoded_content_to_elem, image_elem_is_motion, image_info_elem_is_motion,
-    proto_image_content_is_motion,
-};
-pub use encode::elem_to_message_content;
 pub(crate) use plugin::{
     MAX_PLUGIN_CARD_ENVELOPE_BYTES, PLUGIN_MESSAGE_CARD_TYPE, UNSUPPORTED_CONTENT_REASON,
     plugin_card_envelope,
 };
 pub use preview::{elem_plain_summary, elem_plain_text, elem_preview_storage_payload};
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 // ---------- 各 Content 类型的 Elem 结构 ----------
 
 /// 解码后的消息内容枚举；JSON 为 `#[serde(tag = "contentType", rename_all = "snake_case")]`。
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "contentType", rename_all = "snake_case")]
+#[derive(Debug, Clone)]
 pub enum Elem {
     Text(TextElem),
     Image(ImageElem),
@@ -46,15 +36,11 @@ pub enum Elem {
     LinkCard(LinkCardElem),
     Forward(ForwardElem),
     Thread(ThreadElem),
-    MiniProgram(MiniProgramElem),
+    AppCard(AppCardElem),
     RichText(RichTextElem),
     ImageGroup(ImageGroupElem),
     System(SystemElem),
     Notification(NotificationElem),
-    Vote(VoteElem),
-    Task(TaskElem),
-    Schedule(ScheduleElem),
-    Announcement(AnnouncementElem),
     Custom(CustomElem),
     Placeholder(PlaceholderElem),
 }

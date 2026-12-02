@@ -358,6 +358,8 @@ impl Supervisor {
                 Wake::HandedOver(handed_over) => self.on_handed_over(handed_over).await,
                 Wake::Timer => self.on_timer().await,
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            self.connection.heartbeat_learning.persist_pending().await;
             // 托管交接不在进行（交接完并关掉了连接、被放弃，或根本没有）：等它收尾的调用方可以返回了。
             if self.hand_over.is_none() {
                 for waiter in self.parking_waiters.drain(..) {

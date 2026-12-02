@@ -1,9 +1,4 @@
-use super::decode::{image_info_out, proto_content_to_out};
-use super::encode::image_info_in;
 use super::*;
-use crate::domain::content::policy::preview_storage::keys;
-use flare_proto::common::{ImageFormat, message_content::Content as ProtoContent};
-use serde_json::json;
 
 /// A card envelope is read through a `Value` into its type, and reads exactly as the bytes read
 /// straight into the type did: the same envelopes pass, the same are refused.
@@ -70,85 +65,4 @@ fn a_card_envelope_reads_as_its_bytes_read_straight_into_the_type() {
     );
     assert!(typed(over.as_bytes()).is_some());
     assert_eq!(plugin_card_envelope(over.as_bytes()), None);
-}
-
-#[test]
-fn image_info_mapping_preserves_blurhash() {
-    let elem = ImageInfoElem {
-        uuid: "image-1".to_string(),
-        image_id: "media-1".to_string(),
-        url: String::new(),
-        mime_type: "image/jpeg".to_string(),
-        size: 128,
-        width: 16,
-        height: 9,
-        format: ImageFormat::Jpeg as i32,
-        animated: false,
-        blurhash: "LEHV6nWB2yk8pyo0adR*.7kCMdnj".to_string(),
-    };
-
-    let proto = image_info_in(&elem);
-    assert_eq!(proto.blurhash, elem.blurhash);
-
-    let roundtrip = image_info_out(Some(&proto)).expect("image info");
-    assert_eq!(roundtrip.blurhash, elem.blurhash);
-}
-
-/// The platform's card as the conversation list sums it up: `[plugin] summary` from the
-/// envelope, never anything from the card data (a red packet's amount stays out).
-#[test]
-fn a_platform_posted_plugin_card_previews_as_its_name_and_summary() {
-    let card = |envelope: serde_json::Value, summary: &str| {
-        proto_content_to_out(&ProtoContent::AppCard(
-            flare_proto::common::AppCardContent {
-                app_id: "plugin.example".into(),
-                card_type: PLUGIN_MESSAGE_CARD_TYPE.into(),
-                summary: summary.into(),
-                payload_schema: "flare.plugin.message/v1".into(),
-                payload: serde_json::to_vec(&envelope).unwrap(),
-                ..Default::default()
-            },
-        ))
-        .expect("projected")
-    };
-    let envelope = |display_name: Option<&str>, summary: &str| {
-        let mut value = json!({
-            "pluginId": "plugin.example", "contributionId": "plugin.example.card",
-            "schemaVersion": 1, "summary": summary,
-            "payload": {"packetId": "p1", "amountMinor": "8888", "amountText": "¥88.88"}
-        });
-        if let Some(name) = display_name {
-            value["displayName"] = json!(name);
-        }
-        value
-    };
-    let preview = |elem: &Elem| elem_preview_storage_payload(elem);
-
-    let named = preview(&card(envelope(Some("示例"), "恭喜发财"), ""));
-    assert_eq!(named.k, keys::CUSTOM);
-    assert_eq!(named.a["d"], "[示例] 恭喜发财");
-    assert!(
-        !serde_json::to_string(&named).unwrap().contains("88"),
-        "{named:?}"
-    );
-    // No name written: the summary alone; no summary: the name alone.
-    assert_eq!(
-        preview(&card(envelope(None, " 午饭吃什么？ "), "")).a["d"],
-        "午饭吃什么？"
-    );
-    assert_eq!(
-        preview(&card(envelope(Some("投票"), ""), "")).a["d"],
-        "[投票]"
-    );
-    // An envelope the SDK refuses is an ordinary custom message: its own description.
-    let broken = preview(&card(json!({"pluginId": "plugin.example"}), "旧摘要"));
-    assert_eq!(broken.a["d"], "旧摘要");
-    // Any other custom message keeps its description.
-    let other = Elem::Custom(CustomElem {
-        r#type: "acme.sticker".into(),
-        payload: Vec::new(),
-        description: "[贴纸]".into(),
-        metadata: Default::default(),
-    });
-    assert_eq!(preview(&other).a["d"], "[贴纸]");
 }

@@ -96,7 +96,7 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
 
     let conversation = apis
         .conversation_api
-        .get_one(CONVERSATION_PEER, &ConversationType::Single)
+        .get_or_create(CONVERSATION_PEER, &ConversationType::Single)
         .await?;
     let message = apis
         .message_build_api
@@ -112,7 +112,8 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let stored = apis
         .message_api
         .list(&conversation.conversation_id, 0, 1)
-        .await?;
+        .await?
+        .value;
     let Some(stored) = stored.into_iter().next() else {
         return Err("服务端没有返回刚发的消息".into());
     };

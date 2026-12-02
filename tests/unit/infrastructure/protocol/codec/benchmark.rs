@@ -5,7 +5,7 @@ use flare_proto::common::data_packet::Payload as DataPacketPayload;
 use flare_proto::common::{CustomData, DataPacket};
 use prost::Message as ProstMessage;
 
-use super::ProtobufCodec;
+use super::{DownlinkPayload, PayloadType, ProtobufCodec};
 
 #[path = "../../../../support/perf_message.rs"]
 mod perf_message;
@@ -13,18 +13,23 @@ mod perf_message;
 use perf_message::sample_proto_message;
 
 #[test]
-#[ignore = "run explicitly to measure the decoder"]
+#[ignore = "run from the performance baseline gate"]
 fn benchmark_downlink_decoder() {
     let mut c = Criterion::default().without_plots();
     let data_packet = DataPacket {
         payload: Some(DataPacketPayload::UserCustom(CustomData {
-            r#type: "im.message.send".to_string(),
+            r#type: "bench.payload".to_string(),
             payload: sample_proto_message(1).encode_to_vec(),
             attributes: HashMap::new(),
         })),
     };
     let encoded = data_packet.encode_to_vec();
     let codec = ProtobufCodec;
+    let payload_type = PayloadType::Data as i32;
+    assert!(matches!(
+        codec.decode_server_payload(payload_type, &encoded),
+        Ok(DownlinkPayload::CustomData(_))
+    ));
 
     let mut group = c.benchmark_group("protocol_codec");
     group.throughput(Throughput::Bytes(encoded.len() as u64));
@@ -32,7 +37,7 @@ fn benchmark_downlink_decoder() {
         b.iter(|| {
             black_box(
                 codec
-                    .decode_server(black_box(encoded.as_slice()))
+                    .decode_server_payload(payload_type, black_box(encoded.as_slice()))
                     .expect("data packet decodes"),
             );
         });

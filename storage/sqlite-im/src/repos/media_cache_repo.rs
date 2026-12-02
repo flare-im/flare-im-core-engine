@@ -221,6 +221,23 @@ impl MediaCacheStore for SqliteMediaCacheRepo {
             .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))
     }
 
+    async fn cached_file_path(&self, file_id: &str) -> Result<Option<String>> {
+        let _format_guard = self.format_paths.lock().await;
+        let path: Option<String> =
+            sqlx::query_scalar("SELECT local_path FROM media_local_cache WHERE file_id = ?")
+                .bind(file_id.trim())
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        let Some(path) = path else {
+            return Ok(None);
+        };
+        Ok(tokio::fs::metadata(&path)
+            .await
+            .is_ok_and(|metadata| metadata.is_file())
+            .then_some(path))
+    }
+
     async fn get_cached(&self, file_id: &str) -> Result<Option<MediaCacheEntryVo>> {
         let _format_guard = self.format_paths.lock().await;
         let fid = file_id.trim();

@@ -48,9 +48,6 @@ impl ClientRuntime {
         notify.bind_settings_scope(&tenant_id, user_id);
         notify.attach_session(user_id, &tenant_id);
         // 到达回执的队列在数据根下，只记、只报这个账号的。
-        if let Some(root) = g.data_root.clone() {
-            self.device.push_inbox.receipts().set_root(root);
-        }
         self.device
             .push_inbox
             .receipts()
@@ -62,6 +59,12 @@ impl ClientRuntime {
             alerts: engine.alert_ledger().clone(),
             link: engine.link().clone(),
         });
+    }
+
+    pub(super) async fn restore_push_receipts(&self, g: &IMClientInner) {
+        if let Some(root) = g.data_root.clone() {
+            self.device.push_inbox.receipts().set_root(root).await;
+        }
     }
     pub(super) async fn configure_push_transport(&self) {
         use crate::infrastructure::transport::http::{HttpClient, HttpRequestContext};
@@ -239,12 +242,12 @@ impl ClientRuntime {
         });
     }
 
-    /// 读进通知扩展记下的回执，再把排着的回执报上去。没有会话、没有上报通道时只读不报。
+    /// 读进通知扩展记下的回执，再用当前会话上报。
     pub(super) async fn sync_push_receipts(&self) {
         let receipts = self.device.push_inbox.receipts().clone();
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(directory) = self.device.notification_host.snapshot_directory() {
-            receipts.ingest(&directory);
+            receipts.ingest(directory).await;
         }
         receipts.flush().await;
     }

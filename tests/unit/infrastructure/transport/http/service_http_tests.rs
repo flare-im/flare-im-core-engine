@@ -281,8 +281,12 @@ async fn http_safety_interceptor_cannot_see_token() {
         1,
         "a short-circuit sends nothing"
     );
+    let generation = Arc::new(std::sync::atomic::AtomicU64::new(1));
+    let signal = crate::runtime::session::SessionEndSignal::new();
     assert!(
-        http.bound_to("ext.sso").add_interceptor("*", spy).is_err(),
+        http.bound_to("ext.sso", Arc::new(signal.watch(&generation, 1)))
+            .add_interceptor("*", spy)
+            .is_err(),
         "only host code registers interceptors"
     );
 }
@@ -538,4 +542,81 @@ async fn transfers_stream_downloads_to_file_and_send_multipart() {
         !http.cancel_transfer("h7"),
         "a finished transfer is no longer cancellable"
     );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn cancelling_one_of_two_file_transfers_preserves_the_completed_download() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let slow_base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        socket.read(&mut [0_u8; 4096]).await.unwrap();
+        socket
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\npartial")
+            .await
+            .unwrap();
+        std::future::pending::<()>().await;
+    });
+    let (fast_base, _) = origin_server(|_| ok()).await;
+    let (http, _) = service_http().await;
+    http.register_route("ext.slow", route(&slow_base, RouteCredential::None), None)
+        .unwrap();
+    http.register_route("ext.fast", route(&fast_base, RouteCredential::None), None)
+        .unwrap();
+    let root = std::env::temp_dir().join(format!("flare-http-file-{}", uuid::Uuid::new_v4()));
+    tokio::fs::create_dir(&root).await.unwrap();
+    let destination = root.join("file.bin");
+    let received = Arc::new(tokio::sync::Notify::new());
+    let progress = received.clone();
+    let pending = http.clone();
+    let staged_destination = destination.clone();
+    let slow = tokio::spawn(async move {
+        pending
+            .request_with(
+                get(on_route("ext.slow")),
+                ServiceTransfer {
+                    download_to: Some(staged_destination),
+                    transfer_id: Some("slow".into()),
+                    on_download: Some(Arc::new(move |_| progress.notify_one())),
+                    ..Default::default()
+                },
+            )
+            .await
+    });
+    let budget = std::time::Duration::from_secs(2);
+    tokio::time::timeout(budget, received.notified())
+        .await
+        .unwrap();
+    assert!(!destination.exists());
+    http.request_with(
+        get(on_route("ext.fast")),
+        ServiceTransfer {
+            download_to: Some(destination.clone()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 2);
+    assert!(http.cancel_transfer("slow"));
+    assert!(
+        tokio::time::timeout(budget, slow)
+            .await
+            .unwrap()
+            .unwrap()
+            .is_err()
+    );
+    tokio::time::timeout(budget, async {
+        while std::fs::read_dir(&root).unwrap().count() != 1 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(tokio::fs::read(&destination).await.unwrap(), b"ok");
+    server.abort();
+    tokio::fs::remove_dir_all(root).await.unwrap();
 }

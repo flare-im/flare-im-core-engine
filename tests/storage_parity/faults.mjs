@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {withBindings} from './clients.mjs';
-import {sendSample} from './session.mjs';
+import {readConversation, sendSample} from './session.mjs';
 import {
   comparable, connect, durable, eventually, gateway, getOne, missed, offline, online,
   prepare, raw, readReceivedState, receiptEvents, runId, serverRows, snapshot, status,
@@ -61,7 +61,7 @@ async function faults(label, open, native) {
     await eventually('loss of ACK connection', () => status(client), s => !['online','syncing'].includes(s.phase));
     console.log(label, 'lost gateway persisted ACK after database commit', first.server_id);
 
-    const before = await client.invoke('conversation.get', {conversationId: cid});
+    const before = await readConversation(client.invoke, cid);
     const pending = await raw(client, online.clientMsgId);
     assert.ok(pending.localState.sending);
     assert.equal(pending.conversationSeq, 0);
@@ -79,7 +79,7 @@ async function faults(label, open, native) {
     assert.equal(await raw(recovered, offline.clientMsgId), null);
     assert.equal(await raw(recovered, missed.clientMsgId), null);
     assert.deepEqual(await raw(recovered, online.clientMsgId), pending);
-    assert.deepEqual(await recovered.invoke('conversation.get', {conversationId: cid}), before);
+    assert.deepEqual(await readConversation(recovered.invoke, cid), before);
     assert.deepEqual(await recovered.outbox(), [[online.clientMsgId, cid]]);
     wire.restore();
     await connect(recovered, user);
@@ -132,7 +132,7 @@ async function receiveFaults(label, open, native) {
     await durable(other, online, cid);
     await eventually('device delivery ACK withheld', () => wire.withheldReceipts, a => a.includes(1));
     const first = await raw(client, online.clientMsgId);
-    const before = await client.invoke('conversation.get', {conversationId: cid});
+    const before = await readConversation(client.invoke, cid);
     assert.equal(before.unreadCount, 1);
     assert.equal(before.lastMessageId, first.serverId);
 
@@ -148,12 +148,12 @@ async function receiveFaults(label, open, native) {
     await prepare(recovered, user, wire.url);
     assert.deepEqual(await raw(recovered, online.clientMsgId), first);
     assert.equal(await raw(recovered, offline.clientMsgId), null);
-    const initial = await recovered.invoke('conversation.get', {conversationId: cid});
+    const initial = await readConversation(recovered.invoke, cid);
     assert.deepEqual([initial.unreadCount, initial.lastMessageId, initial.maxSeq], [1, first.serverId, 1]);
     assert.deepEqual(await recovered.outbox(), []);
     wire.restore();
     await connect(recovered, user);
-    await eventually('both incoming messages projected', () => recovered.invoke('conversation.get', {conversationId: cid}),
+    await eventually('both incoming messages projected', () => readConversation(recovered.invoke, cid),
       c => c.unreadCount === 2 && c.maxSeq === 2 && c.lastMessageId === rows[1].server_id);
 
     const state = await readReceivedState(recovered, cid, peer, rows);

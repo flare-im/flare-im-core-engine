@@ -23,6 +23,41 @@ async fn make_repo() -> SqliteMessageRepo {
     SqliteMessageRepo::new(pool)
 }
 
+#[tokio::test]
+async fn persisted_message_enum_values_are_checked_on_read() {
+    use flare_im_core_engine::model::MessageSource;
+
+    let repo = make_repo().await;
+    let mut message = text_message("typed-1", "typed-cid", "sender", 1, 1, "hello");
+    message.conversation_type = ConversationType::Group;
+    message.source = MessageSource::Bot;
+    message.message_type = MessageType::Text;
+    message.status = MessageStatus::Persisted;
+    repo.save_batch(&[message]).await.unwrap();
+    let row: (i32, i32, i32, i32) = sqlx::query_as(
+        "SELECT conversation_type, source, message_type, status FROM messages WHERE server_id = ?",
+    )
+    .bind("typed-1")
+    .fetch_one(&repo.pool)
+    .await
+    .unwrap();
+    assert_eq!(row, (2, 3, 1, 3));
+
+    sqlx::query("UPDATE messages SET source = ? WHERE server_id = ?")
+        .bind(-1_i32)
+        .bind("typed-1")
+        .execute(&repo.pool)
+        .await
+        .unwrap();
+    let ids = ["typed-1".to_owned()];
+    let error = repo.get_by_message_ids(&ids).await.unwrap_err();
+    assert_eq!(
+        error.code(),
+        Some(flare_im_core_engine::ErrorCode::DatabaseError)
+    );
+    assert!(error.to_string().contains("source"));
+}
+
 fn text_message(
     server_id: &str,
     conversation_id: &str,
@@ -31,7 +66,7 @@ fn text_message(
     created_at: u64,
     text: &str,
 ) -> IMMessage {
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = server_id.to_string();
     message.client_msg_id = format!("client-{server_id}");
     message.conversation_id = conversation_id.to_string();
@@ -217,7 +252,7 @@ async fn update_status_reports_missing_target_and_applies_when_present() {
 
     // 本地尚无该消息：必须反馈 0 行，供调用方保留事件重放（Recall 先于消息到达）。
     let affected = repo
-        .update_status("missing-server-id", MessageStatus::Recalled as i32)
+        .update_status("missing-server-id", MessageStatus::Recalled)
         .await
         .unwrap();
     assert_eq!(affected, 0);
@@ -226,7 +261,7 @@ async fn update_status_reports_missing_target_and_applies_when_present() {
     repo.save_batch(&[message]).await.unwrap();
 
     let affected = repo
-        .update_status("server-recall-1", MessageStatus::Recalled as i32)
+        .update_status("server-recall-1", MessageStatus::Recalled)
         .await
         .unwrap();
     assert!(affected > 0);
@@ -236,7 +271,7 @@ async fn update_status_reports_missing_target_and_applies_when_present() {
         .unwrap()
         .expect("message should be stored");
     assert!(stored.is_recalled);
-    assert_eq!(stored.status, MessageStatus::Recalled as i32);
+    assert_eq!(stored.status, MessageStatus::Recalled);
 }
 
 #[tokio::test]
@@ -253,7 +288,7 @@ async fn reopened_history_preserves_recall_card_origin_and_unknown_payload() {
     sqlite_init_schema(&pool).await.unwrap();
     let repo = SqliteMessageRepo::new(pool.clone());
     let message = |id: &str, content| {
-        IMMessage::new(Message {
+        IMMessage::try_from(Message {
             server_id: id.into(),
             client_msg_id: format!("client-{id}"),
             conversation_id: "conv".into(),
@@ -263,6 +298,7 @@ async fn reopened_history_preserves_recall_card_origin_and_unknown_payload() {
             }),
             ..Default::default()
         })
+        .unwrap()
     };
     let card = message("card", Content::AppCard(AppCardContent {
         app_id: "example.poll".into(),
@@ -283,7 +319,7 @@ async fn reopened_history_preserves_recall_card_origin_and_unknown_payload() {
     let recalled = text_message("recalled", "conv", "peer", 3, 1000, "text");
     repo.save_batch(&[card, unknown, recalled]).await.unwrap();
     assert_eq!(
-        repo.update_status("recalled", MessageStatus::Recalled as i32)
+        repo.update_status("recalled", MessageStatus::Recalled)
             .await
             .unwrap(),
         1
@@ -295,7 +331,7 @@ async fn reopened_history_preserves_recall_card_origin_and_unknown_payload() {
     let repo = SqliteMessageRepo::new(pool.clone());
     let recalled = repo.get("recalled").await.unwrap().unwrap();
     assert!(recalled.is_recalled);
-    assert_eq!(recalled.status, MessageStatus::Recalled as i32);
+    assert_eq!(recalled.status, MessageStatus::Recalled);
     let card = repo.get("card").await.unwrap().unwrap();
     assert_eq!(
         card.plugin_message().unwrap().contribution_id,
@@ -334,7 +370,7 @@ async fn message_windows_read_aliases_recovered_by_account_repair() {
         17_000,
         "hello-from-peer",
     );
-    message.conversation_type = ConversationType::Single.to_proto_int();
+    message.conversation_type = ConversationType::Single;
     message.channel_id = "peer-12".to_string();
     message_repo.save_one(&message).await.unwrap();
 
@@ -402,7 +438,7 @@ fn file_message(
     mime_type: &str,
     description: &str,
 ) -> IMMessage {
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = server_id.to_string();
     message.client_msg_id = format!("client-{server_id}");
     message.conversation_id = conversation_id.to_string();
@@ -410,7 +446,7 @@ fn file_message(
     message.conversation_seq = conversation_seq;
     message.created_at = created_at;
     message.client_created_at = created_at;
-    message.message_type = MessageType::File as i32;
+    message.message_type = MessageType::File;
     message.content = Some(flare_im_core_engine::model::Elem::File(
         flare_im_core_engine::content::message_elem::FileElem {
             file_id: format!("file-{server_id}"),
@@ -537,7 +573,7 @@ async fn advanced_search_filters_conversation_sender_time_and_media_kind() {
         2_000,
         "alpha image",
     );
-    image.message_type = MessageType::Image as i32;
+    image.message_type = MessageType::Image;
     let mut other_sender = text_message(
         "server-search-other",
         "conv-search",
@@ -546,7 +582,7 @@ async fn advanced_search_filters_conversation_sender_time_and_media_kind() {
         3_000,
         "alpha other",
     );
-    other_sender.message_type = MessageType::Image as i32;
+    other_sender.message_type = MessageType::Image;
     let other_conversation = text_message(
         "server-search-foreign",
         "conv-foreign",
@@ -770,7 +806,7 @@ async fn a_conversation_created_by_saving_a_message_stores_no_name() {
     let message_repo = SqliteMessageRepo::new(pool.clone());
     let conversation_repo = SqliteConversationRepo::new(pool.clone());
     let mut message = text_message("server-new-1", "1A_new", "peer-7", 1, 1_000, "hi");
-    message.conversation_type = ConversationType::Single.to_proto_int();
+    message.conversation_type = ConversationType::Single;
     message.channel_id = "peer-7".to_string();
     message.sender_name = "Peer at send time".to_string();
     message_repo.save_one(&message).await.unwrap();
@@ -958,12 +994,12 @@ async fn deleting_client_only_pending_message_rebuilds_preview() {
 #[tokio::test]
 async fn update_after_ack_clamps_self_echo_to_sent() {
     let repo = make_repo().await;
-    let mut pending = IMMessage::new(flare_proto::common::Message::default());
+    let mut pending = IMMessage::default();
     pending.server_id = "client-ack-1".to_string();
     pending.client_msg_id = "client-ack-1".to_string();
     pending.conversation_id = "conv-ack".to_string();
     pending.sender_id = "u1".to_string();
-    pending.status = MessageStatus::Created as i32;
+    pending.status = MessageStatus::Created;
     pending.local_state.sending = true;
     pending.local_state.is_local = true;
     repo.save_batch(&[pending.clone()]).await.unwrap();
@@ -971,7 +1007,7 @@ async fn update_after_ack_clamps_self_echo_to_sent() {
     let mut echoed = pending;
     echoed.server_id = "server-ack-1".to_string();
     echoed.conversation_seq = 11;
-    echoed.status = MessageStatus::Persisted as i32;
+    echoed.status = MessageStatus::Persisted;
     echoed.is_read = true;
 
     repo.update_after_ack("client-ack-1", &echoed)
@@ -979,7 +1015,7 @@ async fn update_after_ack_clamps_self_echo_to_sent() {
         .unwrap();
 
     let stored = repo.get("server-ack-1").await.unwrap().unwrap();
-    assert_eq!(stored.status, MessageStatus::Sent as i32);
+    assert_eq!(stored.status, MessageStatus::Sent);
     assert!(!stored.is_read);
     assert!(!stored.local_state.sending);
     assert!(!stored.local_state.is_local);
@@ -989,12 +1025,12 @@ async fn update_after_ack_clamps_self_echo_to_sent() {
 #[tokio::test]
 async fn save_batch_collapses_self_echo_with_same_client_msg_id() {
     let repo = make_repo().await;
-    let mut pending = IMMessage::new(flare_proto::common::Message::default());
+    let mut pending = IMMessage::default();
     pending.server_id = "client-dupe-1".to_string();
     pending.client_msg_id = "client-dupe-1".to_string();
     pending.conversation_id = "conv-dupe".to_string();
     pending.sender_id = "u1".to_string();
-    pending.status = MessageStatus::Created as i32;
+    pending.status = MessageStatus::Created;
     pending.local_state.sending = true;
     pending.local_state.is_local = true;
     repo.save_batch(&[pending.clone()]).await.unwrap();
@@ -1003,7 +1039,7 @@ async fn save_batch_collapses_self_echo_with_same_client_msg_id() {
     echoed.server_id = "server-dupe-1".to_string();
     echoed.conversation_seq = 12;
     echoed.created_at = 2_000;
-    echoed.status = MessageStatus::Persisted as i32;
+    echoed.status = MessageStatus::Persisted;
     echoed.local_state.sending = false;
     echoed.local_state.is_local = false;
     repo.save_batch(&[echoed]).await.unwrap();
@@ -1039,7 +1075,7 @@ async fn save_batch_collapses_self_echo_with_same_client_msg_id() {
 #[tokio::test]
 async fn update_after_ack_collapses_noncanonical_same_client_msg_id_row() {
     let repo = make_repo().await;
-    let mut stale = IMMessage::new(flare_proto::common::Message::default());
+    let mut stale = IMMessage::default();
     stale.server_id = "stale-local-ack-1".to_string();
     stale.client_msg_id = "client-ack-dupe-1".to_string();
     stale.conversation_id = "conv-ack-dupe".to_string();
@@ -1051,7 +1087,7 @@ async fn update_after_ack_collapses_noncanonical_same_client_msg_id_row() {
     let mut acked = stale;
     acked.server_id = "server-ack-dupe-1".to_string();
     acked.conversation_seq = 21;
-    acked.status = MessageStatus::Persisted as i32;
+    acked.status = MessageStatus::Persisted;
 
     repo.update_after_ack("client-ack-dupe-1", &acked)
         .await
@@ -1060,7 +1096,7 @@ async fn update_after_ack_collapses_noncanonical_same_client_msg_id_row() {
     assert!(repo.get("stale-local-ack-1").await.unwrap().is_none());
     let stored = repo.get("server-ack-dupe-1").await.unwrap().unwrap();
     assert_eq!(stored.client_msg_id, "client-ack-dupe-1");
-    assert_eq!(stored.status, MessageStatus::Sent as i32);
+    assert_eq!(stored.status, MessageStatus::Sent);
 
     let timeline = repo
         .get_by_conversation("conv-ack-dupe", 0, 10)
@@ -1110,13 +1146,13 @@ async fn reconcile_outgoing_read_by_peer_seq_never_downgrades_read() {
     // 读态单调:偏低/陈旧的 peer_read_seq(冷启摘要可能为 0 或落后)不得把已读消息退回未读,
     // 否则「双勾过一下变单勾」。
     let repo = make_repo().await;
-    let mut first = IMMessage::new(flare_proto::common::Message::default());
+    let mut first = IMMessage::default();
     first.server_id = "server-read-1".to_string();
     first.client_msg_id = "client-read-1".to_string();
     first.conversation_id = "conv-read".to_string();
     first.sender_id = "u1".to_string();
     first.conversation_seq = 1;
-    first.status = MessageStatus::Sent as i32;
+    first.status = MessageStatus::Sent;
     first.is_read = true;
 
     let mut tail = first.clone();
@@ -1140,18 +1176,18 @@ async fn reconcile_outgoing_read_by_peer_seq_never_downgrades_read() {
     let first = repo.get("server-read-1").await.unwrap().unwrap();
     let tail = repo.get("server-read-2").await.unwrap().unwrap();
     let other = repo.get("server-read-other").await.unwrap().unwrap();
-    assert_eq!(first.status, MessageStatus::Sent as i32);
+    assert_eq!(first.status, MessageStatus::Sent);
     assert!(first.is_read);
-    assert_eq!(tail.status, MessageStatus::Sent as i32);
+    assert_eq!(tail.status, MessageStatus::Sent);
     assert!(tail.is_read);
-    assert_eq!(other.status, MessageStatus::Sent as i32);
+    assert_eq!(other.status, MessageStatus::Sent);
     assert!(other.is_read);
 }
 
 #[tokio::test]
 async fn apply_edit_event_ignores_stale_seq_and_accepts_newer_seq() {
     let repo = make_repo().await;
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "server-1".to_string();
     message.client_msg_id = "client-1".to_string();
     message.conversation_id = "conv-1".to_string();
@@ -1201,7 +1237,7 @@ async fn apply_edit_event_ignores_stale_seq_and_accepts_newer_seq() {
 #[tokio::test]
 async fn apply_pin_event_ignores_stale_seq_and_accepts_newer_seq() {
     let repo = make_repo().await;
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "server-2".to_string();
     message.client_msg_id = "client-2".to_string();
     message.conversation_id = "conv-1".to_string();
@@ -1248,7 +1284,7 @@ async fn apply_pin_event_ignores_stale_seq_and_accepts_newer_seq() {
 #[tokio::test]
 async fn save_batch_preserves_pin_event_attributes_when_snapshot_omits_them() {
     let repo = make_repo().await;
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "server-2-persist".to_string();
     message.client_msg_id = "client-2-persist".to_string();
     message.conversation_id = "conv-1".to_string();
@@ -1310,7 +1346,7 @@ async fn save_batch_preserves_pin_event_attributes_when_snapshot_omits_them() {
 #[tokio::test]
 async fn apply_mark_event_ignores_stale_seq_and_accepts_newer_seq() {
     let repo = make_repo().await;
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "server-3".to_string();
     message.client_msg_id = "client-3".to_string();
     message.conversation_id = "conv-1".to_string();
@@ -1360,7 +1396,7 @@ async fn apply_mark_event_ignores_stale_seq_and_accepts_newer_seq() {
 #[tokio::test]
 async fn apply_reaction_event_ignores_stale_seq_and_accepts_newer_seq() {
     let repo = make_repo().await;
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "server-4".to_string();
     message.client_msg_id = "client-4".to_string();
     message.conversation_id = "conv-1".to_string();
@@ -1428,7 +1464,7 @@ async fn apply_reaction_event_ignores_stale_seq_and_accepts_newer_seq() {
 #[tokio::test]
 async fn rejected_reaction_write_does_not_advance_its_clock() {
     let repo = make_repo().await;
-    let mut message = IMMessage::new(Default::default());
+    let mut message = IMMessage::default();
     message.server_id = "atomic-reaction".into();
     message.conversation_id = "c".into();
     repo.save_one(&message).await.unwrap();
@@ -1474,7 +1510,7 @@ async fn rejected_reaction_write_does_not_advance_its_clock() {
 #[tokio::test]
 async fn apply_reaction_remove_clears_message_snapshot_immediately() {
     let repo = make_repo().await;
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "server-local-reaction".to_string();
     message.client_msg_id = "client-local-reaction".to_string();
     message.conversation_id = "conv-1".to_string();
@@ -1510,7 +1546,7 @@ async fn apply_reaction_remove_clears_message_snapshot_immediately() {
 #[tokio::test]
 async fn save_batch_without_reaction_snapshot_keeps_existing_reactions() {
     let repo = make_repo().await;
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "server-5".to_string();
     message.client_msg_id = "client-5".to_string();
     message.conversation_id = "conv-1".to_string();
@@ -1540,7 +1576,7 @@ async fn save_batch_without_reaction_snapshot_keeps_existing_reactions() {
     );
 
     // 模拟同步下行：消息不带 reactions 快照（attributes 无 reactionsJson、reactions 为空）。
-    let mut sync_message = IMMessage::new(flare_proto::common::Message::default());
+    let mut sync_message = IMMessage::default();
     sync_message.server_id = "server-5".to_string();
     sync_message.client_msg_id = "client-5".to_string();
     sync_message.conversation_id = "conv-1".to_string();
@@ -1591,7 +1627,7 @@ async fn apply_reaction_event_before_message_arrival_is_not_lost() {
     );
 
     // 后续消息同步到本地
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "server-9".to_string();
     message.client_msg_id = "client-9".to_string();
     message.conversation_id = "conv-9".to_string();
@@ -1659,7 +1695,8 @@ async fn timeline_read_resolves_current_identity_then_falls_back() {
         .message_api
         .list("conv", 0, 50)
         .await
-        .unwrap();
+        .unwrap()
+        .value;
     let name_of = |id: &str| {
         list.iter()
             .find(|m| m.server_id == id)
@@ -1786,7 +1823,7 @@ async fn plugin_message_state_is_monotonic_and_survives_ack_sync_and_edit() {
     let repo = make_repo().await;
     let mut pending = text_message("client-plugin-1", "conv-plugin", "u1", 0, 1_000, "card");
     pending.client_msg_id = "client-plugin-1".to_string();
-    pending.status = MessageStatus::Created as i32;
+    pending.status = MessageStatus::Created;
     pending.local_state.sending = true;
     pending.local_state.is_local = true;
     repo.save_batch(&[pending.clone()]).await.unwrap();
@@ -1808,7 +1845,7 @@ async fn plugin_message_state_is_monotonic_and_survives_ack_sync_and_edit() {
     let mut acked = pending;
     acked.server_id = "server-plugin-1".to_string();
     acked.conversation_seq = 5;
-    acked.status = MessageStatus::Persisted as i32;
+    acked.status = MessageStatus::Persisted;
     acked.attributes.clear();
     repo.update_after_ack("client-plugin-1", &acked)
         .await
@@ -1875,7 +1912,7 @@ async fn plugin_shared_state_moves_forward_only_and_keeps_the_newer_of_wire_and_
     let repo = make_repo().await;
     let mut pending = text_message("client-shared-1", "conv-plugin", "u1", 0, 1_000, "card");
     pending.client_msg_id = "client-shared-1".to_string();
-    pending.status = MessageStatus::Created as i32;
+    pending.status = MessageStatus::Created;
     pending.local_state.sending = true;
     pending.local_state.is_local = true;
     repo.save_batch(&[pending.clone()]).await.unwrap();
@@ -1905,7 +1942,7 @@ async fn plugin_shared_state_moves_forward_only_and_keeps_the_newer_of_wire_and_
     let mut acked = pending;
     acked.server_id = "server-shared-1".to_string();
     acked.conversation_seq = 5;
-    acked.status = MessageStatus::Persisted as i32;
+    acked.status = MessageStatus::Persisted;
     acked.attributes.clear();
     repo.update_after_ack("client-shared-1", &acked)
         .await
@@ -2010,7 +2047,7 @@ async fn orphan_reaction_clocks_upgrade_and_survive_reopening_before_message_hyd
             .unwrap(),
         OperationApplyResult::IgnoredStale
     );
-    let mut old = IMMessage::new(Default::default());
+    let mut old = IMMessage::default();
     old.server_id = "cold".into();
     old.client_msg_id = "local-cold".into();
     old.conversation_id = "c".into();

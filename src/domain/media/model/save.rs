@@ -5,25 +5,20 @@
 //! 图片存成 `IMG_`、视频 `VID_`、语音 `AUD_` 加 `yyyyMMdd_HHmmss`（本机时区），文件用发送方给的
 //! 名字去掉目录。下载键取 fileId，没有就取地址。
 
-use serde::{Deserialize, Serialize};
-
 use crate::domain::content::Elem;
 use crate::domain::content::model::message_elem::ImageInfoElem;
 
 /// `media.save_message_media` 与 `media.save_plan` 的请求。
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default)]
 pub struct SaveMessageMediaRequest {
     /// 消息的客户端或服务端 id。
     pub message_id: String,
     /// 多图消息里要存的那一张（按显示顺序）；缺省时存全部。
-    #[serde(default)]
     pub image_index: Option<u32>,
 }
 
 /// 一次保存落到哪里（[`crate::domain::UserFileDownloadResultVo`] 的同形值）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SavedMediaFile {
     pub path: String,
     pub directory: String,
@@ -34,31 +29,26 @@ pub struct SavedMediaFile {
 }
 
 /// `media.save_message_media` 应答：每个存下的文件一条，按消息里的顺序。
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SaveMessageMediaResponse {
     pub saved: Vec<SavedMediaFile>,
 }
 
 /// `media.saved_key` 请求。
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default)]
 pub struct MediaSavedKeyRequest {
     pub message_id: String,
 }
 
 /// `media.saved_key` 应答：时间线上按它查这条消息是否已存（`media.user_download_get_saved_path`）。
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MediaSavedKeyResponse {
     /// 单张图片、视频、文件才有；多图逐张保存，不单独记状态。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub download_key: Option<String>,
 }
 
 /// 一项要存的媒体是什么。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaSaveKind {
     Image,
     Video,
@@ -68,14 +58,11 @@ pub enum MediaSaveKind {
 
 /// 「保存到本机」的一项：原生端交给 `media.download_to_user_directory`，浏览器按
 /// `url`（或用 `fileId` 换来的地址）下载。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MediaSavePlanItem {
     /// 存储 id；有它时不看地址。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_id: Option<String>,
     /// 没有存储 id 时通过校验的 http(s) 地址。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     pub file_name: String,
     /// 记下这次保存用的键：存储 id，没有就是地址。
@@ -84,8 +71,7 @@ pub struct MediaSavePlanItem {
 }
 
 /// `media.save_plan` 应答：按消息里的顺序；没有可存的内容时为空。
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MediaSavePlanResponse {
     pub items: Vec<MediaSavePlanItem>,
 }

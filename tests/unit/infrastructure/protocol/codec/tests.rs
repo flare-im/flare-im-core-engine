@@ -5,6 +5,45 @@ use flare_proto::common::{
 use prost::Message as _;
 
 #[test]
+fn realtime_settings_are_classified_as_an_internal_signal() {
+    use crate::infrastructure::protocol::wire::realtime::RealtimePayload;
+    use flare_proto::common::{
+        RealtimeControlPacket, UserSettingsChanged, realtime_control_packet,
+    };
+
+    let settings = UserSettingsChanged {
+        conversation_id: "c1".to_owned(),
+        settings_version: 12,
+        notify_all: true,
+    };
+    let packet = DataPacket {
+        payload: Some(DataPacketPayload::RealtimeControl(RealtimeControlPacket {
+            conversation_id: Some("inbox:u1".to_owned()),
+            payload: Some(realtime_control_packet::Payload::Custom(CustomData {
+                r#type: "flare.user_settings_changed".to_owned(),
+                payload: settings.encode_to_vec(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        })),
+    };
+    let DownlinkPayload::RealtimeControl(control) = ProtobufCodec
+        .decode_server_payload(PayloadType::Data as i32, &packet.encode_to_vec())
+        .unwrap()
+    else {
+        panic!("expected a realtime control");
+    };
+    assert_eq!(control.conversation_id, "inbox:u1");
+    let Some(RealtimePayload::UserSettingsChanged(signal)) = control.payload else {
+        panic!("settings must stay internal");
+    };
+    let decoded = signal.decode().unwrap();
+    assert_eq!(decoded.conversation_id, "c1");
+    assert_eq!(decoded.settings_version, 12);
+    assert!(decoded.notify_all);
+}
+
+#[test]
 fn payload_type_event_decodes_event_envelope_without_message_push_guessing() {
     let envelope = EventEnvelope {
         events: vec![Event {

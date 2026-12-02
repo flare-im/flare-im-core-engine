@@ -2,6 +2,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::*;
+use crate::infrastructure::protocol::wire::reachability::device_state_report;
+use flare_proto::common::{DeviceAppState, DeviceAttention};
 
 fn reach(platform: &str) -> DeviceReach {
     DeviceReach::new(ReachProfile::for_platform(platform))
@@ -92,7 +94,7 @@ fn the_alert_surface_follows_who_confirms() {
             "{platform}"
         );
         reach.begin_parking();
-        reach.on_state_ack(DeviceAppState::Parking);
+        reach.on_state_ack(DeviceLinkState::Parking);
         assert_eq!(reach.alert_surface(), None, "{platform} parked");
     }
 }
@@ -132,7 +134,7 @@ fn nothing_is_confirmed_after_the_parking_ack() {
     assert!(reach.parking_pending());
     assert!(reach.confirms_deliveries(), "应答之前到的帧照常确认");
 
-    reach.on_state_ack(DeviceAppState::Parking);
+    reach.on_state_ack(DeviceLinkState::Parking);
     assert!(!reach.parking_pending());
     assert!(!reach.confirms_deliveries());
 
@@ -144,16 +146,16 @@ fn nothing_is_confirmed_after_the_parking_ack() {
 #[test]
 fn a_stray_ack_does_not_hand_the_link_over() {
     let reach = reach("ios");
-    reach.on_state_ack(DeviceAppState::Parking);
+    reach.on_state_ack(DeviceLinkState::Parking);
     assert!(reach.confirms_deliveries());
 
     reach.begin_parking();
-    reach.on_state_ack(DeviceAppState::Active);
-    reach.on_state_ack(DeviceAppState::Standby);
+    reach.on_state_ack(DeviceLinkState::Active);
+    reach.on_state_ack(DeviceLinkState::Standby);
     assert!(reach.parking_pending());
 
     reach.end_parking();
-    reach.on_state_ack(DeviceAppState::Parking);
+    reach.on_state_ack(DeviceLinkState::Parking);
     assert!(
         reach.confirms_deliveries(),
         "用户已经回来，迟到的应答不能让前台停止确认"
@@ -165,7 +167,7 @@ fn a_stray_ack_does_not_hand_the_link_over() {
 async fn the_parking_ack_wakes_the_waiter() {
     let reach = Arc::new(reach("ios"));
     reach.begin_parking();
-    reach.on_state_ack(DeviceAppState::Parking);
+    reach.on_state_ack(DeviceLinkState::Parking);
     tokio::time::timeout(Duration::from_secs(1), reach.parking_acked())
         .await
         .expect("an ack that came first is not missed");
@@ -184,7 +186,7 @@ async fn the_parking_ack_wakes_the_waiter() {
         tokio::spawn(async move { reach.parking_acked().await })
     };
     tokio::task::yield_now().await;
-    reach.on_state_ack(DeviceAppState::Parking);
+    reach.on_state_ack(DeviceLinkState::Parking);
     tokio::time::timeout(Duration::from_secs(1), waiter)
         .await
         .expect("the waiter is woken")

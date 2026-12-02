@@ -4,8 +4,9 @@
 use std::sync::Arc;
 
 use crate::domain::content::policy::message_builder::forward_sender_name;
-use crate::domain::conversation::model::id as conversation_id;
+use crate::domain::conversation::model::{ConversationType, id as conversation_id};
 use crate::domain::message::model::IMMessage;
+use crate::domain::message::port::ForwardableCards;
 use crate::domain::{ConversationIdentityService, ConversationStore, UserReader};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 
@@ -24,7 +25,7 @@ fn needs_member_roster(conv: &crate::domain::Conversation) -> bool {
         .get("group_source")
         .map(|source| source == "user_ids")
         .unwrap_or(false);
-    // 已建群的判据(任一即可):① 显式建群 RPC 成功(get_group_by_user_ids 置 group_server_established=1)——
+    // 已建群的判据(任一即可):① 显式建群 RPC 成功(get_or_create_group_by_user_ids 置 group_server_established=1)——
     // 这样**首条消息**就不带成员表;② 已有带服务端 seq 的消息落地(max_seq>0)——RPC 失败兜底路径建群后亦不再带。
     let server_established = conv
         .ext
@@ -33,12 +34,6 @@ fn needs_member_roster(conv: &crate::domain::Conversation) -> bool {
         .unwrap_or(false)
         || conv.max_seq > 0;
     !(is_user_set_group && server_established)
-}
-
-/// 插件卡片能不能转发：它在当前授权目录里的 message-content 贡献声明了 `forwardable`。
-#[async_trait::async_trait]
-pub(crate) trait ForwardableCards: Send + Sync {
-    async fn forwardable(&self, card: &flare_im_plugin_protocol::ui::PluginMessage) -> bool;
 }
 
 #[derive(Clone)]
@@ -148,8 +143,10 @@ impl MessageDraftRouting {
         let Some(mut conv) = self.conversations.get(conversation_id).await? else {
             // A recipient already authorized on the server can address this CID
             // before its local summary arrives. The server resolves membership.
-            if let Ok(kind) = conversation_id::validate_conversation_id(conversation_id) {
-                msg.conversation_type = kind as i32;
+            if let Ok(kind) = conversation_id::validate_conversation_id(conversation_id)
+                && let Some(kind) = ConversationType::from_prefix(kind.prefix())
+            {
+                msg.conversation_type = kind;
                 msg.channel_id.clear();
             }
             return Ok(msg);
@@ -173,7 +170,7 @@ impl MessageDraftRouting {
         }
 
         msg.channel_id = conv.channel_id.clone();
-        msg.conversation_type = conv.conversation_type.to_proto_int();
+        msg.conversation_type = conv.conversation_type;
         if conv.conversation_type.is_group_chat_conversation() && needs_member_roster(&conv) {
             let participant_ids = conv
                 .participants

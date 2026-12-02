@@ -483,6 +483,83 @@ async fn cancelled_put_keeps_revoke_intent_after_server_effect() {
 }
 
 #[tokio::test]
+async fn cancelled_journal_waiter_keeps_the_lease_until_the_write_is_published() {
+    let f = Fixture::new().await;
+    let lifecycle = PushLifecycle::default();
+    f.attach(&lifecycle, "alice", Arc::new(AtomicU64::new(1)))
+        .await
+        .unwrap();
+    let root = lifecycle.lock().journal.as_ref().unwrap().root().to_owned();
+    let (entered, started) = tokio::sync::oneshot::channel();
+    let (resume, wait) = std::sync::mpsc::sync_channel(1);
+    let worker = lifecycle.clone();
+    let waiter = tokio::spawn(async move {
+        let lease = worker.journal_lease().await;
+        worker
+            .run_journal_io(&lease, move |worker| {
+                entered.send(()).unwrap();
+                wait.recv_timeout(Duration::from_secs(5)).unwrap();
+                worker.apply_journal_change(JournalChange::Record(Intent {
+                    revocation_token: "a".repeat(64),
+                    endpoint: "b".repeat(64),
+                    provider: "fcm".into(),
+                }))
+            })
+            .await
+    });
+
+    tokio::time::timeout(Duration::from_secs(2), started)
+        .await
+        .unwrap()
+        .unwrap();
+    waiter.abort();
+    assert!(waiter.await.unwrap_err().is_cancelled());
+    assert!(lifecycle.io.try_lock().is_err());
+    assert_eq!(lifecycle.status().pending_revocations, 0);
+    resume.try_send(()).unwrap();
+
+    let _lease = tokio::time::timeout(Duration::from_secs(2), lifecycle.journal_lease())
+        .await
+        .unwrap();
+    assert_eq!(lifecycle.status().pending_revocations, 1);
+    let bytes = tokio::fs::read(root.join("push-revocations.json"))
+        .await
+        .unwrap();
+    let entries: Vec<Intent> = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].revocation_token, "a".repeat(64));
+}
+
+#[tokio::test]
+async fn failed_journal_write_prevents_registration_until_retry() {
+    let f = Fixture::new().await;
+    let lifecycle = PushLifecycle::default();
+    f.attach(&lifecycle, "alice", Arc::new(AtomicU64::new(1)))
+        .await
+        .unwrap();
+    lifecycle.update(token("OS_PRIVATE")).unwrap();
+    lifecycle.permission(true);
+    let path = lifecycle
+        .lock()
+        .journal
+        .as_ref()
+        .unwrap()
+        .root()
+        .join("push-revocations.json");
+    tokio::fs::remove_file(&path).await.unwrap();
+    tokio::fs::create_dir(&path).await.unwrap();
+
+    let status = lifecycle.reconcile().await;
+    assert_eq!(status.pending_revocations, 0);
+    assert_eq!(status.last_error.as_deref(), Some("unavailable"));
+    assert_eq!(f.model.lock().unwrap().puts, 0);
+
+    tokio::fs::remove_dir(&path).await.unwrap();
+    assert_eq!(lifecycle.reconcile().await.state, "registered");
+    assert_eq!(f.model.lock().unwrap().puts, 1);
+}
+
+#[tokio::test]
 async fn storage_lease_endpoint_fence_and_stale_session_fail_closed() {
     let f = Fixture::new().await;
     let lifecycle = PushLifecycle::default();
@@ -547,8 +624,8 @@ fn validates_os_input_and_private_journal_bounds() {
         assert!(validate(&token(bad)).is_err());
     }
     assert_eq!(
-        path("a/b?c#d e%"),
-        "/api/v1/devices/a%2Fb%3Fc%23d%20e%25/push-token"
+        encode_path_segment("a/b?c#d e%").as_deref(),
+        Some("a%2Fb%3Fc%23d%20e%25")
     );
     assert!(!format!("{:?}", token("OS_PRIVATE")).contains("OS_PRIVATE"));
     let root = std::env::temp_dir().join(format!("flare-push-journal-{}", uuid::Uuid::new_v4()));

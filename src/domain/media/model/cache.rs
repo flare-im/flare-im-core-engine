@@ -1,19 +1,17 @@
 //! 媒体本地缓存（file_id ↔ 磁盘路径），与 SQLite `media_local_cache` 表对应。
 
 /// 单条缓存记录（展示层可用 `local_path` 拼 `file://`）
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct MediaCacheEntryVo {
     pub file_id: String,
     pub local_path: String,
-    #[serde(default)]
     pub mime_type: String,
-    #[serde(default)]
     pub size_bytes: i64,
     pub updated_at_ms: i64,
 }
 
 /// 本地媒体缓存空间概览（供设置页 / 清理 UI）。
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct MediaCacheStatsVo {
     /// 当前实际使用的根目录（绝对路径）
     pub effective_root: String,
@@ -22,7 +20,6 @@ pub struct MediaCacheStatsVo {
     /// 实际生效的容量上限（字节）。未设置时为默认上限 [`DEFAULT_MEDIA_CACHE_MAX_BYTES`]。
     pub max_bytes: u64,
     /// 容量上限是否为默认值（用户没有设置过）。
-    #[serde(default)]
     pub max_bytes_is_default: bool,
     pub total_bytes: i64,
     pub entry_count: i64,
@@ -33,8 +30,7 @@ pub struct MediaCacheStatsVo {
 pub const DEFAULT_MEDIA_CACHE_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// 「保存到本机」的目标目录（设置页「下载位置」）。
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserDownloadDirectoryVo {
     /// 实际生效的目录（绝对路径）。
     pub directory: String,
@@ -42,7 +38,6 @@ pub struct UserDownloadDirectoryVo {
     /// 共享存储 `Download/` 下的子目录，iOS 为「文件」App 可见的 `Documents/` 下的子目录。
     pub default_directory: String,
     /// 用户自选的目录；未自选为 `None`。
-    #[serde(default)]
     pub custom_directory: Option<String>,
     pub is_custom: bool,
     /// 默认目录里的子文件夹名。
@@ -50,8 +45,7 @@ pub struct UserDownloadDirectoryVo {
 }
 
 /// 一次「保存到本机」的结果。
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserFileDownloadResultVo {
     /// 保存后的文件（绝对路径）。
     pub path: String,

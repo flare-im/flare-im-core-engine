@@ -40,178 +40,230 @@ impl ConversationProjectionApplier {
             }
         }
         for (conversation_id, messages) in grouped {
-            let Some(latest) = messages
-                .iter()
-                .min_by(|a, b| IMMessage::compare_for_latest_window_desc(a, b))
-            else {
-                continue;
-            };
-            self.ensure_or_repair_conversation_shell(latest, current_user_id)
+            self.commit_message_batch(conversation_id, &messages, current_user_id, unread_mode)
                 .await?;
-            let mut committed = false;
-            for _ in 0..3 {
-                let previous = self
-                    .stores
-                    .conversations
-                    .get(conversation_id)
-                    .await?
-                    .unwrap_or_else(|| Conversation {
-                        conversation_id: conversation_id.to_owned(),
-                        ..Default::default()
-                    });
-                let has_receipt = previous
-                    .ext
-                    .contains_key(crate::domain::EXT_MESSAGE_PROJECTION);
-                let previous_read = ReadPosition::from_conversation(&previous);
-                let previous_read = if has_receipt {
-                    previous_read
-                } else {
-                    previous_read.normalize_for_unread_delta()
-                };
-                let previous_receipt = crate::domain::message_projection_receipt(&previous)?;
-                // Local counts can have holes; only a summary supplies an inferred prefix.
-                let summary_seq = if has_receipt {
-                    previous_receipt.summary_seq
-                } else {
-                    previous_read
-                        .last_read_seq
-                        .saturating_add(previous_read.unread_count as u64)
-                };
-                let mut coverage =
-                    crate::domain::TimelineCoverage::from_ranges(previous_receipt.ranges);
-                // A proven cursor folds interleaved operation gaps into one receipt range.
-                if let Some(cursor) = self
-                    .stores
-                    .cursors
-                    .get_conversation_cursor(current_user_id, conversation_id)
-                    .await?
-                    && let Some(range) = crate::domain::SeqRange::new(1, cursor.last_seq)
-                {
-                    coverage.insert(range);
-                }
-                let mut ids = std::collections::HashSet::new();
-                let pending: Vec<&IMMessage> = messages
-                    .iter()
-                    .copied()
-                    .filter(|message| {
-                        coverage
-                            .range_containing(message.conversation_seq)
-                            .is_none()
-                            && ids.insert(if message.server_id.is_empty() {
-                                message.client_msg_id.as_str()
-                            } else {
-                                message.server_id.as_str()
-                            })
-                    })
-                    .collect();
-                let mut projected = previous.clone();
-                let materialized_max = self
-                    .stores
-                    .conversations
-                    .get_local_max_seq(conversation_id)
-                    .await?
-                    .max(previous_receipt.materialized_seq);
-                if latest.conversation_seq >= materialized_max {
-                    projected.last_message_id = Some(latest.server_id().to_string());
-                    projected.last_sender_id = Some(latest.sender_id().to_string());
-                    projected.last_message_at = Some(latest.display_time_ms());
-                    projected.last_message_preview = latest.text_for_storage();
-                    projected.last_message = Some(MessagePreviewElem {
-                        message_id: latest.server_id.clone(),
-                        sender_id: latest.sender_id.clone(),
-                        r#type: latest.message_type,
-                        text: latest.text_for_storage().unwrap_or_default(),
-                        time: latest.display_time_ms(),
-                    });
-                }
-                projected.max_seq = projected.max_seq.max(latest.conversation_seq);
-                let unread_delta = self.unread_delta_for_conversation(
-                    &pending,
+        }
+        Ok(())
+    }
+
+    async fn commit_message_batch(
+        &self,
+        conversation_id: &str,
+        messages: &[&IMMessage],
+        current_user_id: &str,
+        unread_mode: InboundSource,
+    ) -> Result<()> {
+        let Some(latest) = messages
+            .iter()
+            .copied()
+            .min_by(|a, b| IMMessage::compare_for_latest_window_desc(a, b))
+        else {
+            return Ok(());
+        };
+        self.ensure_or_repair_conversation_shell(latest, current_user_id)
+            .await?;
+
+        for _ in 0..3 {
+            let (previous, projected) = self
+                .project_message_batch(
                     conversation_id,
+                    messages,
+                    latest,
                     current_user_id,
-                    previous_read,
                     unread_mode,
-                    summary_seq,
-                );
-                if unread_delta > 0 {
-                    projected.unread_count = projected.unread_count.saturating_add(unread_delta);
-                    projected.last_read_seq = Self::read_seq_for_unread_window(
-                        previous_read,
-                        projected.max_seq,
-                        projected.unread_count,
-                    );
+                )
+                .await?;
+            if self
+                .stores
+                .conversations
+                .commit_message_projection(&previous, &projected)
+                .await?
+            {
+                if projected.unread_count != previous.unread_count {
+                    self.bus.emit(SdkEvent::Conversation(
+                        ConversationEvent::UnreadCountChanged {
+                            conversation_id: conversation_id.to_owned(),
+                            unread_count: projected.unread_count,
+                        },
+                    ));
                 }
-                let mention_delta = Self::mention_delta_for_conversation(
-                    &pending,
-                    conversation_id,
-                    current_user_id,
-                    previous_read,
-                    unread_mode,
-                    summary_seq,
-                );
-                if mention_delta > 0 {
-                    projected.mention_me = true;
-                    projected.mention_count = projected.mention_count.saturating_add(mention_delta);
-                }
-                for message in &pending {
-                    if let Some(range) = crate::domain::SeqRange::new(
-                        message.conversation_seq,
-                        message.conversation_seq,
-                    ) {
-                        coverage.insert(range);
-                    }
-                }
-                // Read/cleared history no longer needs individual receipts.
-                coverage = coverage.with_visibility_floor(
-                    previous
-                        .last_read_seq
-                        .max(crate::domain::sync_visibility_floor(&previous)),
-                );
-                projected.ext.insert(
-                    crate::domain::EXT_MESSAGE_PROJECTION.into(),
-                    serde_json::to_string(&crate::domain::MessageProjectionReceipt {
-                        ranges: coverage.ranges().to_vec(),
-                        summary_seq,
-                        materialized_seq: materialized_max.max(
-                            messages
-                                .iter()
-                                .map(|m| m.conversation_seq)
-                                .max()
-                                .unwrap_or(0),
-                        ),
-                    })
-                    .map_err(|e| {
-                        crate::error::CoreSdkError::localized(
-                            crate::error::ErrorCode::DatabaseError,
-                            e.to_string(),
-                        )
-                    })?,
-                );
-                if self
-                    .stores
-                    .conversations
-                    .commit_message_projection(&previous, &projected)
-                    .await?
-                {
-                    if projected.unread_count != previous.unread_count {
-                        self.bus.emit(SdkEvent::Conversation(
-                            ConversationEvent::UnreadCountChanged {
-                                conversation_id: conversation_id.to_owned(),
-                                unread_count: projected.unread_count,
-                            },
-                        ));
-                    }
-                    committed = true;
-                    break;
-                }
-            }
-            if !committed {
-                return Err(crate::error::CoreSdkError::localized(
-                    crate::error::ErrorCode::DatabaseError,
-                    "conversation projection changed; retry message application",
-                ));
+                return Ok(());
             }
         }
+        Err(crate::error::CoreSdkError::localized(
+            crate::error::ErrorCode::DatabaseError,
+            "conversation projection changed; retry message application",
+        ))
+    }
+
+    async fn project_message_batch(
+        &self,
+        conversation_id: &str,
+        messages: &[&IMMessage],
+        latest: &IMMessage,
+        current_user_id: &str,
+        unread_mode: InboundSource,
+    ) -> Result<(Conversation, Conversation)> {
+        let previous = self
+            .stores
+            .conversations
+            .get(conversation_id)
+            .await?
+            .unwrap_or_else(|| Conversation {
+                conversation_id: conversation_id.to_owned(),
+                ..Default::default()
+            });
+        let has_receipt = previous
+            .ext
+            .contains_key(crate::domain::EXT_MESSAGE_PROJECTION);
+        let previous_read = ReadPosition::from_conversation(&previous);
+        let previous_read = if has_receipt {
+            previous_read
+        } else {
+            previous_read.normalize_for_unread_delta()
+        };
+        let previous_receipt = crate::domain::message_projection_receipt(&previous)?;
+        // Local counts can have holes; only a summary supplies an inferred prefix.
+        let summary_seq = if has_receipt {
+            previous_receipt.summary_seq
+        } else {
+            previous_read
+                .last_read_seq
+                .saturating_add(previous_read.unread_count as u64)
+        };
+        let mut coverage = crate::domain::TimelineCoverage::from_ranges(previous_receipt.ranges);
+        // A proven cursor folds interleaved operation gaps into one receipt range.
+        if let Some(cursor) = self
+            .stores
+            .cursors
+            .get_conversation_cursor(current_user_id, conversation_id)
+            .await?
+            && let Some(range) = crate::domain::SeqRange::new(1, cursor.last_seq)
+        {
+            coverage.insert(range);
+        }
+        let mut ids = std::collections::HashSet::new();
+        let pending: Vec<&IMMessage> = messages
+            .iter()
+            .copied()
+            .filter(|message| {
+                coverage
+                    .range_containing(message.conversation_seq)
+                    .is_none()
+                    && ids.insert(if message.server_id.is_empty() {
+                        message.client_msg_id.as_str()
+                    } else {
+                        message.server_id.as_str()
+                    })
+            })
+            .collect();
+        let mut projected = previous.clone();
+        let materialized_max = self
+            .stores
+            .conversations
+            .get_local_max_seq(conversation_id)
+            .await?
+            .max(previous_receipt.materialized_seq);
+        Self::project_latest_message(&mut projected, latest, materialized_max);
+        projected.max_seq = projected.max_seq.max(latest.conversation_seq);
+        let unread_delta = self.unread_delta_for_conversation(
+            &pending,
+            conversation_id,
+            current_user_id,
+            previous_read,
+            unread_mode,
+            summary_seq,
+        );
+        if unread_delta > 0 {
+            projected.unread_count = projected.unread_count.saturating_add(unread_delta);
+            projected.last_read_seq = Self::read_seq_for_unread_window(
+                previous_read,
+                projected.max_seq,
+                projected.unread_count,
+            );
+        }
+        let mention_delta = Self::mention_delta_for_conversation(
+            &pending,
+            conversation_id,
+            current_user_id,
+            previous_read,
+            unread_mode,
+            summary_seq,
+        );
+        if mention_delta > 0 {
+            projected.mention_me = true;
+            projected.mention_count = projected.mention_count.saturating_add(mention_delta);
+        }
+        for message in &pending {
+            if let Some(range) =
+                crate::domain::SeqRange::new(message.conversation_seq, message.conversation_seq)
+            {
+                coverage.insert(range);
+            }
+        }
+        // Read/cleared history no longer needs individual receipts.
+        coverage = coverage.with_visibility_floor(
+            previous
+                .last_read_seq
+                .max(crate::domain::sync_visibility_floor(&previous)),
+        );
+        Self::write_projection_receipt(
+            &mut projected,
+            coverage,
+            summary_seq,
+            materialized_max,
+            messages,
+        )?;
+        Ok((previous, projected))
+    }
+
+    fn project_latest_message(
+        projected: &mut Conversation,
+        latest: &IMMessage,
+        materialized_max: u64,
+    ) {
+        if latest.conversation_seq >= materialized_max {
+            projected.last_message_id = Some(latest.server_id().to_string());
+            projected.last_sender_id = Some(latest.sender_id().to_string());
+            projected.last_message_at = Some(latest.display_time_ms());
+            projected.last_message_preview = latest.text_for_storage();
+            projected.last_message = Some(MessagePreviewElem {
+                message_id: latest.server_id.clone(),
+                sender_id: latest.sender_id.clone(),
+                r#type: latest.message_type,
+                text: latest.text_for_storage().unwrap_or_default(),
+                time: latest.display_time_ms(),
+            });
+        }
+    }
+
+    fn write_projection_receipt(
+        projected: &mut Conversation,
+        coverage: crate::domain::TimelineCoverage,
+        summary_seq: u64,
+        materialized_max: u64,
+        messages: &[&IMMessage],
+    ) -> Result<()> {
+        projected.ext.insert(
+            crate::domain::EXT_MESSAGE_PROJECTION.into(),
+            serde_json::to_string(&crate::domain::MessageProjectionReceipt {
+                ranges: coverage.ranges().to_vec(),
+                summary_seq,
+                materialized_seq: materialized_max.max(
+                    messages
+                        .iter()
+                        .map(|m| m.conversation_seq)
+                        .max()
+                        .unwrap_or(0),
+                ),
+            })
+            .map_err(|e| {
+                crate::error::CoreSdkError::localized(
+                    crate::error::ErrorCode::DatabaseError,
+                    e.to_string(),
+                )
+            })?,
+        );
         Ok(())
     }
 
@@ -323,7 +375,7 @@ impl ConversationProjectionApplier {
             return Ok(());
         }
 
-        let conversation_type = ConversationType::from_proto_int(message.conversation_type);
+        let conversation_type = message.conversation_type;
         let preview = message.text_for_storage().unwrap_or_default();
         let mut conversation = Conversation {
             conversation_id: conversation_id.to_string(),
@@ -384,8 +436,7 @@ impl ConversationProjectionApplier {
         current_user_id: &str,
     ) -> bool {
         let is_single = conversation.conversation_type.is_single_chat_conversation()
-            || ConversationType::from_proto_int(message.conversation_type)
-                .is_single_chat_conversation()
+            || message.conversation_type.is_single_chat_conversation()
             || conversation_id::is_single_chat_conversation(&conversation.conversation_id);
         if !is_single {
             return false;

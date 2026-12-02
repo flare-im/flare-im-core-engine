@@ -93,7 +93,7 @@ pub(crate) struct MessageFacts<'a> {
     pub count: u32,
     pub preview: NotificationPreview,
     /// The owning extension's text for a notification-type message (see
-    /// [`crate::application::commands::notification::NotificationPreviewProvider`]); `None` keeps the notification's own.
+    /// [`crate::domain::notification::port::NotificationPreviewProvider`]); `None` keeps the notification's own.
     pub notice_text: Option<&'a NotificationPreviewText>,
 }
 
@@ -300,24 +300,26 @@ fn content_of(elem: &Elem) -> Content {
     }
     let payload = elem_preview_storage_payload(elem);
     let words = payload.verbatim_text();
-    let arg = |key: &str| {
-        payload
-            .a
-            .get(key)
-            .and_then(serde_json::Value::as_str)
-            .and_then(|value| clean(value, BODY_MAX_CHARS))
-    };
     match payload.k.as_str() {
         keys::IMAGE | keys::IMAGE_GROUP => labeled(Phrase::Image, &words),
         keys::VIDEO => labeled(Phrase::Video, &words),
         keys::AUDIO => labeled(Phrase::Voice, &words),
         keys::LINK => labeled(Phrase::Link, &words),
-        keys::FILE => arg("n").map_or(Content::Placeholder(Phrase::File), |name| {
-            Content::Labeled(Phrase::File, name)
-        }),
-        keys::LOCATION => arg("label").map_or(Content::Placeholder(Phrase::Location), |label| {
-            Content::Labeled(Phrase::Location, label)
-        }),
+        keys::FILE => payload
+            .a
+            .file_name()
+            .and_then(|value| clean(value, BODY_MAX_CHARS))
+            .map_or(Content::Placeholder(Phrase::File), |name| {
+                Content::Labeled(Phrase::File, name)
+            }),
+        keys::LOCATION => payload
+            .a
+            .label
+            .as_deref()
+            .and_then(|value| clean(value, BODY_MAX_CHARS))
+            .map_or(Content::Placeholder(Phrase::Location), |label| {
+                Content::Labeled(Phrase::Location, label)
+            }),
         keys::CARD => Content::Placeholder(Phrase::Contact),
         keys::STICKER => Content::Placeholder(Phrase::Sticker),
         keys::EMOJI => Content::Placeholder(Phrase::Emoji),

@@ -63,23 +63,6 @@ impl SessionGuard {
         self.generation = Some(watch);
     }
 
-    pub(crate) fn guard_callback<T: 'static>(
-        &self,
-        callback: Option<Arc<dyn Fn(T) + Send + Sync>>,
-    ) -> Option<Arc<dyn Fn(T) + Send + Sync>> {
-        let watch = self.generation.clone();
-        callback.map(|callback| {
-            Arc::new(move |value| {
-                if watch
-                    .as_ref()
-                    .is_none_or(|generation| !generation.is_ended())
-                {
-                    callback(value);
-                }
-            }) as _
-        })
-    }
-
     pub(crate) fn retired(&self) -> bool {
         self.generation
             .as_ref()
@@ -169,19 +152,10 @@ impl SessionGuard {
         F: FnOnce(Option<String>) -> Fut,
         Fut: Future<Output = Result<T>>,
     {
-        let session_user_id = self.capture_user().await?;
-        let operation = operation(session_user_id.clone());
-        if session_user_id.is_none() && self.generation.is_none() {
-            return operation.await;
+        if self.current_user_id.is_none() && self.generation.is_none() {
+            return operation(None).await;
         }
-        tokio::select! {
-            biased;
-            _ = self.wait_until_session_changes(session_user_id.as_deref().unwrap_or_default()) => Err(self.session_changed_error()),
-            result = operation => {
-                self.ensure_unchanged(session_user_id.as_deref()).await?;
-                result
-            }
-        }
+        crate::application::commands::session::run_with_user(self, operation).await
     }
 }
 

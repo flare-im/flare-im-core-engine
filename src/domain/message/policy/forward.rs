@@ -5,37 +5,29 @@
 //! record per source per target (Core's `create_forward` takes exactly one source when `merge` is
 //! false). Sources keep the order given (the timeline's).
 
-use serde::{Deserialize, Serialize};
-
 /// `message.forward` request.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default)]
 pub struct ForwardMessagesRequest {
     /// Conversations to forward to, in the order they are served.
     pub target_ids: Vec<String>,
     /// The picked messages (client or server ids), in the order they go out.
     pub source_message_ids: Vec<String>,
-    #[serde(default)]
     pub merge: bool,
     /// Title of a merged record; empty lets the kit name it.
-    #[serde(default)]
     pub forward_title: String,
     /// `deliveredKeys` of an earlier answer for the same pick: those forwards are not sent again.
-    #[serde(default)]
     pub delivered_keys: Vec<String>,
 }
 
 /// Whether Core refused some of the picked messages (the rest could go) or all of them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ForwardRefusalScope {
     Some,
     All,
 }
 
 /// Core refused the forward; nothing was sent this round.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForwardRefusal {
     pub scope: ForwardRefusalScope,
     /// The refused sources as Core names them (server id, else client id).
@@ -43,15 +35,13 @@ pub struct ForwardRefusal {
 }
 
 /// `message.forward` answer.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ForwardMessagesResponse {
     /// Targets that did not get every forward, in request order.
     pub failed_target_ids: Vec<String>,
     /// Every forward of this pick sent so far (the request's plus this round's); pass back to retry.
     pub delivered_keys: Vec<String>,
     /// Set when Core refused some or all sources.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<ForwardRefusal>,
 }
 

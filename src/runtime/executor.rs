@@ -167,6 +167,27 @@ fn fallback_runtime() -> Option<&'static tokio::runtime::Runtime> {
         .as_ref()
 }
 
+/// Use Core's blocking pool when called from a host that has no Core Tokio reactor.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn run_blocking<T: Send + 'static>(
+    operation: impl FnOnce() -> crate::error::Result<T> + Send + 'static,
+) -> crate::error::Result<T> {
+    use crate::error::{CoreSdkError, ErrorCode};
+
+    let handle = tokio::runtime::Handle::try_current()
+        .ok()
+        .or_else(|| fallback_runtime().map(|runtime| runtime.handle().clone()))
+        .ok_or_else(|| {
+            CoreSdkError::localized(ErrorCode::InternalError, "blocking pool unavailable")
+        })?;
+    handle.spawn_blocking(operation).await.map_err(|error| {
+        CoreSdkError::localized(
+            ErrorCode::InternalError,
+            format!("blocking task failed: {error}"),
+        )
+    })?
+}
+
 /// Spawn a fire-and-forget background task.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn spawn_background<F>(future: F)
@@ -247,10 +268,11 @@ impl TaskHandle for BackgroundTask {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn try_spawn_current_task(
-    task: impl Future<Output = ()> + Send + 'static,
-) -> Option<tokio::task::JoinHandle<()>> {
-    Some(tokio::runtime::Handle::try_current().ok()?.spawn(task))
+pub(crate) fn try_spawn_native_task(task: TaskFuture) -> Option<tokio::task::JoinHandle<()>> {
+    let handle = tokio::runtime::Handle::try_current()
+        .ok()
+        .or_else(|| fallback_runtime().map(|runtime| runtime.handle().clone()))?;
+    Some(handle.spawn(task))
 }
 
 impl TaskSpawner for PlatformTasks {

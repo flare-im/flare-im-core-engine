@@ -5,11 +5,11 @@
 
 mod extract;
 mod from_html;
-mod from_markdown;
+pub(crate) mod from_markdown;
 pub mod pipeline;
 pub mod validate;
 
-pub use crate::domain::content::model::rich_doc_v2::RichDocV2Error;
+pub use crate::domain::content::model::rich_doc_v2::{RichDocRenderHints, RichDocV2Error};
 pub use crate::domain::content::policy::rich_doc_v2::extract::{
     RichDocDerived, derive_from_json_str, derive_from_value,
 };

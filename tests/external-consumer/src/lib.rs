@@ -134,6 +134,7 @@ mod tests {
                         .get_by_key(p.message.message_key().unwrap())
                         .await
                         .unwrap()
+                        .value
                         .is_some()
                 );
             }
@@ -141,6 +142,75 @@ mod tests {
         }
         assert_eq!(commits.load(Ordering::Relaxed), samples.len());
     }
+
+    #[tokio::test]
+    async fn builtin_opener_leaves_the_published_unscoped_database_untouched() {
+        use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+
+        let root = tempfile::tempdir().unwrap();
+        let fixture = sample();
+        let user = fixture["senderId"].as_str().unwrap();
+        let tenant = fixture["tenantId"].as_str().unwrap();
+        // The published 1.2.0 path identifies a user but records no tenant or namespace.
+        let old_dir = root.path().join("users").join(user);
+        std::fs::create_dir_all(&old_dir).unwrap();
+        let old_db = old_dir.join("flare_im_sdk.db");
+        let pool = SqlitePoolOptions::new()
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(&old_db)
+                    .create_if_missing(true),
+            )
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE fixture_owner (owner TEXT NOT NULL)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO fixture_owner VALUES ('unscoped')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
+        let original = std::fs::read(&old_db).unwrap();
+
+        let backend = || flare_im_core_engine_storage_sqlite_im::sqlite();
+        let client = open(root.path(), backend(), user).await;
+        let conversation = fixture["conversationId"].as_str().unwrap();
+        let draft = client
+            .message_build()
+            .unwrap()
+            .create_text(conversation, "scoped write", false, &[])
+            .await
+            .unwrap();
+        let key = draft.message_key().unwrap();
+        client.message().unwrap().send(draft).await.unwrap();
+        client.logout().await.unwrap();
+        drop(client);
+
+        let scoped_db = flare_im_core_engine_storage_sqlite_im::provider::resolve_user_db_path(
+            root.path(),
+            "flare-im-core-sdk",
+            tenant,
+            user,
+        );
+        assert!(scoped_db.exists());
+        let reopened = open(root.path(), backend(), user).await;
+        assert!(
+            reopened
+                .message()
+                .unwrap()
+                .get_by_key(key)
+                .await
+                .unwrap()
+                .value
+                .is_some()
+        );
+        reopened.logout().await.unwrap();
+        assert_eq!(std::fs::read(&old_db).unwrap(), original);
+        assert_eq!(std::fs::read_dir(old_dir).unwrap().count(), 1);
+    }
+
     #[tokio::test]
     async fn opaque_extension_payload_survives_reopening_without_its_plugin() {
         use flare_im_core_engine::content::{ContentBuilder, message_elem::Elem};
@@ -192,6 +262,7 @@ mod tests {
             .get_by_key(key)
             .await
             .unwrap()
+            .value
             .unwrap();
         let Some(Elem::Custom(envelope)) = stored.content else {
             panic!("lost custom envelope")

@@ -1,18 +1,8 @@
+use crate::domain::MessageActor;
 use crate::domain::message::model::IMMessage;
-use crate::domain::{MessageActor, MessageContentPolicy};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 
-pub struct MessageDraftService {
-    content_policy: MessageContentPolicy,
-}
-
-impl Default for MessageDraftService {
-    fn default() -> Self {
-        Self {
-            content_policy: MessageContentPolicy,
-        }
-    }
-}
+pub struct MessageDraftService;
 
 impl MessageDraftService {
     pub fn prepare_outbound_identity(
@@ -40,22 +30,6 @@ impl MessageDraftService {
         if message.client_created_at == 0 {
             message.client_created_at = message.created_at;
         }
-        Ok(message)
-    }
-
-    pub fn validate_outbound_message(&self, message: &IMMessage) -> Result<()> {
-        self.content_policy.validate_outbound_message(message)
-    }
-
-    pub fn prepare_outbound_message(
-        &self,
-        actor: &MessageActor,
-        clock: &dyn crate::domain::link::port::Clock,
-        new_client_id: impl FnOnce() -> String,
-        message: IMMessage,
-    ) -> Result<IMMessage> {
-        let message = self.prepare_outbound_identity(actor, clock, new_client_id, message)?;
-        self.validate_outbound_message(&message)?;
         Ok(message)
     }
 }

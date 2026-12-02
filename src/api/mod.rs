@@ -1,6 +1,7 @@
 //! Stable client entry points for the device and its prepared account.
 
 mod connection;
+pub(crate) mod content;
 mod conversation;
 pub mod events;
 mod host;
@@ -27,6 +28,7 @@ pub use crate::extension::{
     ExtensionLifecycle, ExtensionLifecycleContext, ExtensionRegistry, ExtensionSlots, SdkExtension,
 };
 pub use connection::{NetworkChangeEvent, ServerClockEstimate, connect_platform};
+pub use content::MessageBuildApi;
 pub use conversation::ConversationApi;
 pub use flare_im_transport::{HeartbeatAppState, TlsConfig};
 pub use im_client::{IMClient, IMClientBuilder, SdkConfig, SdkConfigBuilder};
@@ -36,7 +38,7 @@ pub use media::{
 };
 pub use message::{
     CreateLocationRequest, CreateRichDocRequest, CreateStickerRequest, EditRichDocRequest,
-    MessageApi, MessageBuildApi,
+    MessageApi,
 };
 pub use session::ConnectedApis;
 pub use session::HostTokenBroker;
@@ -48,6 +50,7 @@ pub use session::{
 };
 
 pub(crate) mod handles {
+    pub use super::content::MessageBuildApi;
     pub use super::session::{
         CapabilityApi, CapabilityConsentPrompt, CapabilityDescriptorDto, CapabilityHostAnswer,
         CapabilityHostRequests, CapturedFile, ConfirmationDriver, ConfirmationExchange,

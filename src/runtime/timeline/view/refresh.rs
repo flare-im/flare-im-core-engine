@@ -1,23 +1,39 @@
 //! 打开中视图的刷新：订阅事件、按计划重读窗口与会话列表、推出增量。
 
+use crate::application::queries::timeline::timeline_projection::commit_timeline_at_checkpoint;
+use crate::domain::link::event::ConnectionPhase;
+use crate::events::ConnectionEvent;
 use crate::runtime::timeline::view::*;
+
+fn became_online(event: &SdkEvent, online: &mut bool) -> bool {
+    let SdkEvent::Connection(ConnectionEvent::Status(status)) = event else {
+        return false;
+    };
+    let was_online = *online;
+    *online = status.phase == ConnectionPhase::Online;
+    *online && !was_online
+}
 
 impl ViewEngine {
     pub(super) fn spawn_refresh_worker(&self) -> BackgroundTask {
         let inner = Arc::downgrade(&self.inner);
         let bus = self.inner.bus.clone();
-        // 先订阅再起任务：构造之后、任务第一次运行之前写入的名字也不会漏掉。
+        // 先订阅再起任务，接住构造之后、任务第一次运行之前的变更。
         let name_changes = bus.subscribe_name_changes();
+        let mut rx = bus.subscribe_raw();
         spawn_background_task(async move {
-            let mut rx = bus.subscribe_raw();
+            let mut online = false;
             loop {
+                let mut retry_anchors = false;
                 let mut plan = tokio::select! {
                     event = rx.recv() => match event {
                         Ok(event) => {
-                            let Some(plan) = view_refresh_plan(&event) else {
-                                continue;
-                            };
-                            plan
+                            retry_anchors = became_online(&event, &mut online);
+                            match view_refresh_plan(&event) {
+                                Some(plan) => plan,
+                                None if retry_anchors => ViewRefreshPlan::default(),
+                                None => continue,
+                            }
                         }
                         Err(_) => break,
                     },
@@ -29,6 +45,7 @@ impl ViewEngine {
                 loop {
                     match rx.try_recv() {
                         Ok(event) => {
+                            retry_anchors |= became_online(&event, &mut online);
                             if let Some(next_plan) = view_refresh_plan(&event) {
                                 plan.merge(next_plan);
                             }
@@ -55,7 +72,12 @@ impl ViewEngine {
                 };
                 if bus
                     .lifetime()
-                    .until_retired(api.refresh_open_views(plan))
+                    .until_retired(async {
+                        api.refresh_open_views(plan).await;
+                        if retry_anchors && online {
+                            api.retry_pending_anchors().await;
+                        }
+                    })
                     .await
                     .is_none()
                 {
@@ -122,22 +144,24 @@ impl ViewEngine {
     }
 
     pub(super) async fn refresh_live(&self, messages: &[IMMessage]) {
-        let mut by_conversation: HashMap<String, Vec<IMMessage>> = HashMap::new();
+        let mut by_conversation: HashMap<&str, Vec<&IMMessage>> = HashMap::new();
         for message in messages {
             let conversation_id = message.conversation_id.trim();
             if !conversation_id.is_empty() {
                 by_conversation
-                    .entry(conversation_id.to_string())
+                    .entry(conversation_id)
                     .or_default()
-                    .push(message.clone());
+                    .push(message);
             }
         }
         // 脱离最新的视图里出现了本机刚发出的待发送行，或接在最新的视图还没有已发送的行：
         // 换成最新窗口（待发送行已先落库，随最新窗口一起推出）。其余视图做有序合并。
         let targets = self
             .timeline_views(|_, view| {
-                let incoming = by_conversation.get(&view.window.conversation_id)?;
-                let own_send = incoming.iter().any(is_local_pending_send);
+                let incoming = by_conversation.get(view.window.conversation_id.as_str())?;
+                let own_send = incoming
+                    .iter()
+                    .any(|message| is_local_pending_send(message));
                 let reset = (!view.window.attached_to_latest && own_send)
                     || (view.window.attached_to_latest && view.window.oldest_seq().is_none());
                 Some((
@@ -145,6 +169,7 @@ impl ViewEngine {
                     view.page_size,
                     reset,
                     view.cached_open,
+                    own_send,
                 ))
             })
             .await;
@@ -152,8 +177,9 @@ impl ViewEngine {
             return;
         }
 
-        let mut hydrated: HashMap<String, (Vec<IMMessage>, Option<Conversation>)> = HashMap::new();
-        for (view_id, (conversation_id, page_size, reset, cached_open)) in targets {
+        let mut hydrated: HashMap<String, (Vec<IMMessage>, Option<ConversationView>)> =
+            HashMap::new();
+        for (view_id, (conversation_id, page_size, reset, cached_open, own_send)) in targets {
             if cached_open {
                 self.reread_windows(&ViewRefreshTarget::conversation(&conversation_id))
                     .await;
@@ -161,16 +187,16 @@ impl ViewEngine {
             }
             if reset {
                 match self.latest_window(&conversation_id, page_size).await {
-                    Ok(latest) => self.replace_window(&view_id, latest).await,
+                    Ok(latest) => self.replace_window(&view_id, latest, own_send).await,
                     Err(error) => warn_refresh(&view_id, &error),
                 }
                 continue;
             }
             if !hydrated.contains_key(&conversation_id) {
-                let mut rows = by_conversation
-                    .get(&conversation_id)
-                    .cloned()
-                    .unwrap_or_default();
+                let mut rows = by_conversation[conversation_id.as_str()]
+                    .iter()
+                    .map(|message| (*message).clone())
+                    .collect::<Vec<_>>();
                 if let Err(error) = self
                     .inner
                     .timeline
@@ -432,84 +458,111 @@ impl ViewEngine {
     /// 待发送行），脱离最新时只读窗口两端之间。`hasOlder` 由区间与窗口之下的本地行回答，
     /// 所以重读不会让它回跳。
     pub(super) async fn reread_windows(&self, target: &ViewRefreshTarget) {
-        let targets = self
+        let views = self
             .timeline_views(|_, view| {
                 target
                     .matches_timeline(&view.window.conversation_id)
-                    .then(|| {
-                        (
-                            view.window.conversation_id.clone(),
-                            view.page_size,
-                            view.window.attached_to_latest,
-                            view.cached_open,
-                            view.window.oldest_seq(),
-                            view.window.newest_seq(),
-                        )
-                    })
+                    .then_some(())
             })
             .await;
-        for (view_id, (conversation_id, page_size, attached, cached_open, oldest, newest)) in
-            targets
-        {
-            let mut pending = None;
-            if cached_open && let Ok(latest) = self.latest_window(&conversation_id, page_size).await
-            {
-                if latest.oldest_seq().is_some() || !latest.has_older {
-                    let update = {
-                        let mut views = self.inner.views.write().await;
-                        views.timelines.get_mut(&view_id).and_then(|view| {
-                            if !view.cached_open {
-                                return None;
-                            }
-                            commit_timeline(&view_id, view, latest, CompareRows::All)
-                        })
-                    };
-                    self.publish(update);
-                    continue;
-                }
-                pending = Some(latest.messages);
-            }
-            let (Some(oldest), Some(newest)) = (oldest, newest) else {
-                if attached {
-                    match self.latest_window(&conversation_id, page_size).await {
-                        Ok(latest) => self.commit_window(&view_id, latest, None).await,
-                        Err(error) => warn_refresh(&view_id, &error),
-                    }
-                }
-                continue;
-            };
-            let reread = if attached {
-                self.inner
-                    .timeline
-                    .reload_timeline_window(&conversation_id, oldest, MAX_TIMELINE_WINDOW_MESSAGES)
-                    .await
-                    .map(|snapshot| (snapshot.conversation, snapshot.messages, snapshot.has_more))
-            } else {
-                self.reread_detached(&conversation_id, oldest, newest).await
-            };
-            match reread {
-                Ok((conversation, mut messages, has_older)) => {
-                    if let Some(pending) = pending {
-                        messages.extend(pending);
-                    }
-                    let window = TimelineWindow {
-                        conversation_id: conversation_id.clone(),
-                        conversation,
-                        messages,
-                        has_older,
-                        attached_to_latest: attached,
-                        anchor_key: None,
-                    };
-                    self.commit_window(
-                        &view_id,
-                        window,
-                        Some((oldest, (!attached).then_some(newest))),
-                    )
-                    .await
-                }
-                Err(error) => warn_refresh(&view_id, &error),
+        for (view_id, ()) in views {
+            // Retry once when concurrent paging or live delivery changes the window shape.
+            if !self.reread_registered_window(&view_id).await {
+                self.reread_registered_window(&view_id).await;
             }
         }
+    }
+
+    async fn reread_registered_window(&self, view_id: &str) -> bool {
+        let Some((conversation_id, page_size, revision, attached, cached_open, range)) = self
+            .with_timeline(view_id, |view| {
+                (
+                    view.window.conversation_id.clone(),
+                    view.page_size,
+                    view.revision,
+                    view.window.attached_to_latest,
+                    view.cached_open,
+                    view.window.oldest_seq().zip(view.window.newest_seq()),
+                )
+            })
+            .await
+        else {
+            return true;
+        };
+        // The rows must be read after the checkpoint was sampled.
+        let checkpoint = self.inner.timeline.freshness(&conversation_id).await;
+        if let Err(error) = &checkpoint {
+            warn_refresh(view_id, error);
+        }
+        let mut window = match self
+            .read_current_window(&conversation_id, page_size, attached, cached_open, range)
+            .await
+        {
+            Ok(Some(window)) => window,
+            Ok(None) => return true,
+            Err(error) => {
+                warn_refresh(view_id, &error);
+                return true;
+            }
+        };
+        let mut views = self.inner.views.write().await;
+        let Some(view) = views.timelines.get_mut(view_id) else {
+            return true;
+        };
+        if view.revision != revision {
+            return false;
+        }
+        window.anchor_key = view.window.anchor_key.clone();
+        if window.attached_to_latest {
+            window.trim_older_end(MAX_TIMELINE_WINDOW_MESSAGES);
+        } else {
+            window.trim_newer_end(MAX_TIMELINE_WINDOW_MESSAGES);
+        }
+        let update =
+            commit_timeline_at_checkpoint(view_id, view, window, CompareRows::All, checkpoint.ok());
+        self.publish(update);
+        true
+    }
+
+    async fn read_current_window(
+        &self,
+        conversation_id: &str,
+        page_size: u32,
+        attached: bool,
+        cached_open: bool,
+        range: Option<(u64, u64)>,
+    ) -> Result<Option<TimelineWindow>> {
+        let mut pending = Vec::new();
+        if cached_open || (attached && range.is_none()) {
+            let latest = self.latest_window(conversation_id, page_size).await?;
+            if !cached_open || latest.oldest_seq().is_some() || !latest.has_older {
+                return Ok(Some(latest));
+            }
+            pending = latest.messages;
+        }
+        let Some((oldest, newest)) = range else {
+            return Ok(None);
+        };
+        let (conversation, mut messages, has_older) = if attached {
+            let snapshot = self
+                .inner
+                .timeline
+                .reload_timeline_window(conversation_id, oldest, MAX_TIMELINE_WINDOW_MESSAGES)
+                .await?;
+            (snapshot.conversation, snapshot.messages, snapshot.has_more)
+        } else {
+            self.reread_detached(conversation_id, oldest, newest)
+                .await?
+        };
+        messages.extend(pending);
+        Ok(Some(TimelineWindow {
+            conversation_id: conversation_id.to_owned(),
+            conversation,
+            messages,
+            has_older,
+            attached_to_latest: attached,
+            anchor_key: None,
+        }))
     }
 
     pub(super) async fn reread_detached(
@@ -517,7 +570,7 @@ impl ViewEngine {
         conversation_id: &str,
         oldest: u64,
         newest: u64,
-    ) -> Result<(Option<Conversation>, Vec<IMMessage>, bool)> {
+    ) -> Result<(Option<ConversationView>, Vec<IMMessage>, bool)> {
         let api = &self.inner.timeline;
         let (conversation, coverage) = api.timeline_paging_state(conversation_id).await?;
         let (messages, _) = api
@@ -542,63 +595,27 @@ impl ViewEngine {
         ))
     }
 
-    /// 用重读得到的窗口替换当前窗口。`reread_range` 是重读覆盖的 seq 范围（`newest = None`
-    /// 表示一直到最新）：重读期间往旧、往新翻页并入的范围外的行保留，hasOlder 随之保留。
-    pub(super) async fn commit_window(
+    pub(super) async fn replace_window(
         &self,
         view_id: &str,
-        mut fresh: TimelineWindow,
-        reread_range: Option<(u64, Option<u64>)>,
+        latest: TimelineWindow,
+        skip_unchanged: bool,
     ) {
         let update = {
             let mut views = self.inner.views.write().await;
             let Some(registration) = views.timelines.get_mut(view_id) else {
                 return;
             };
-            let current = &registration.window;
-            fresh.anchor_key = current.anchor_key.clone();
-            let floor = fresh
-                .conversation
-                .as_ref()
-                .map_or(0, crate::domain::sync_visibility_floor);
-            if let Some((from, to)) = reread_range {
-                if current.attached_to_latest != fresh.attached_to_latest {
-                    // 重读期间窗口换了方向（回到最新）：这份重读已经过时。
-                    return;
-                }
-                let outside = current
-                    .messages
-                    .iter()
-                    .filter(|message| {
-                        let seq = message.conversation_seq;
-                        seq > floor && seq > 0 && (seq < from || to.is_some_and(|to| seq > to))
-                    })
-                    .cloned()
-                    .collect::<Vec<_>>();
-                if outside.iter().any(|row| row.conversation_seq < from) {
-                    fresh.has_older = current.has_older;
-                }
-                if !outside.is_empty() {
-                    fresh.messages.extend(outside);
-                    fresh.messages.sort_by(IMMessage::compare_for_timeline_asc);
-                }
-            }
-            if fresh.attached_to_latest {
-                fresh.trim_older_end(MAX_TIMELINE_WINDOW_MESSAGES);
-            } else {
-                fresh.trim_newer_end(MAX_TIMELINE_WINDOW_MESSAGES);
-            }
-            commit_timeline(view_id, registration, fresh, CompareRows::All)
-        };
-        self.publish(update);
-    }
-
-    pub(super) async fn replace_window(&self, view_id: &str, latest: TimelineWindow) {
-        let update = {
-            let mut views = self.inner.views.write().await;
-            let Some(registration) = views.timelines.get_mut(view_id) else {
+            // The foreground reread may already have included this pending row.
+            if skip_unchanged
+                && registration.window.anchor_key == latest.anchor_key
+                && matches!(
+                    timeline_change(&registration.window, &latest, CompareRows::All),
+                    TimelineChange::None
+                )
+            {
                 return;
-            };
+            }
             replace_timeline(view_id, registration, latest)
         };
         self.publish(Some(update));
@@ -629,7 +646,7 @@ impl ViewEngine {
             };
             let floor = header
                 .as_ref()
-                .map(crate::domain::sync_visibility_floor)
+                .map(ConversationView::visibility_floor)
                 .unwrap_or(0);
             let reset = self
                 .with_timeline(&view_id, |view| {
@@ -637,7 +654,7 @@ impl ViewEngine {
                         .window
                         .conversation
                         .as_ref()
-                        .map(crate::domain::sync_visibility_floor)
+                        .map(ConversationView::visibility_floor)
                         .unwrap_or(0);
                     floor > old_floor
                         && view.window.messages.iter().any(|message| {
@@ -648,7 +665,7 @@ impl ViewEngine {
                 .unwrap_or(false);
             if reset {
                 match self.latest_window(&conversation_id, page_size).await {
-                    Ok(latest) => self.replace_window(&view_id, latest).await,
+                    Ok(latest) => self.replace_window(&view_id, latest, false).await,
                     Err(error) => warn_refresh(&view_id, &error),
                 }
                 continue;

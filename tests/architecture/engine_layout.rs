@@ -47,8 +47,7 @@ fn valid_path(parts: &[&str]) -> bool {
         }
         ["infrastructure", "mod.rs"] => true,
         ["infrastructure", "platform" | "persistence", _, ..] => true,
-        // Protocol correlation and egress files are allowed directly under protocol.
-        ["infrastructure", "protocol", _] => true,
+        ["infrastructure", "protocol", "mod.rs"] => true,
         ["infrastructure", "protocol", "codec" | "wire", _, ..] => true,
         ["infrastructure", "transport", "mod.rs"] => true,
         ["infrastructure", "transport", "socket" | "http", _, ..] => true,

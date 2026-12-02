@@ -195,7 +195,7 @@ impl HttpClient {
         on_sent: Option<SentBytesCallback>,
     ) -> Result<HashMap<String, String>> {
         if let Some(on_sent) = on_sent {
-            return wasm_http::put_bytes_with_progress(
+            return super::super::wasm_upload_progress::put_bytes_with_progress(
                 self.local_tasks,
                 url.to_string(),
                 data.to_vec(),
@@ -355,16 +355,12 @@ impl HttpClient {
         let query = query.cloned();
         let body = body.map(|value| value.as_bytes().to_vec());
         let extra = extra_headers.cloned().unwrap_or_default();
-        let (tx, rx) = futures::channel::oneshot::channel();
-        (self.local_tasks)(Box::pin(async move {
-            let result = client
+        let bytes = wasm_http::spawn_browser_request(self.local_tasks, async move {
+            client
                 .request_wasm_loop(&method, &target, query.as_ref(), body, &extra, core_epoch)
-                .await;
-            let _ = tx.send(result);
-        }));
-        let bytes = rx
-            .await
-            .map_err(|_| CoreSdkError::system("http renewal task dropped"))??;
+                .await
+        })
+        .await?;
         self.decode_scoped_json(&bytes, core_epoch).await
     }
 

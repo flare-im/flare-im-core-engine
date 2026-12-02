@@ -3,36 +3,29 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use std::collections::{BTreeMap, HashMap};
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-
 use crate::domain::timeline::model::HomeTimelineSnapshot;
 
 /// Version stamp used by sync summary reconciliation.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConversationVersion {
     pub conversation_id: String,
     pub version: u64,
 }
 
 /// Request for summary sync with client-known conversation versions.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SyncConversationSummariesRequest {
     pub known_versions: Vec<ConversationVersion>,
 }
 
 /// Conversations whose local version is missing or newer than the caller's snapshot.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SyncConversationSummariesResponse {
     pub changed_conversations: Vec<ConversationVersion>,
 }
 
 /// Result of direct local-store historical backfill for one conversation.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConversationHistoryBackfillResponse {
     pub conversation_id: String,
     pub pages_loaded: u32,
@@ -43,8 +36,7 @@ pub struct ConversationHistoryBackfillResponse {
 }
 
 /// Core-owned startup sync policy shared by all platform SDKs.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartupHomeSyncRequest {
     pub conversation_limit: u32,
     pub start_background_convergence: bool,
@@ -68,14 +60,12 @@ impl Default for StartupHomeSyncRequest {
 }
 
 /// First usable home snapshot plus diagnostics about the startup sync path.
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Clone, Debug)]
 pub struct StartupHomeSyncResponse {
     pub snapshot: HomeTimelineSnapshot,
     pub served_from_local: bool,
     pub cold_sync_performed: bool,
     pub background_convergence_started: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub degraded_reason: Option<String>,
 }
 
@@ -86,6 +76,7 @@ impl Default for StartupHomeSyncResponse {
                 conversations: Vec::new(),
                 total_unread: 0,
                 sync_state: crate::domain::timeline::model::TimelineSyncState::LocalReady,
+                freshness: Default::default(),
             },
             served_from_local: false,
             cold_sync_performed: false,
@@ -657,7 +648,7 @@ mod run_context_tests;
 
 #[derive(Debug, Clone)]
 pub(crate) struct CriticalEventQueryPlan {
-    pub event_types: Vec<i32>,
+    pub event_types: Vec<super::event::EventType>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

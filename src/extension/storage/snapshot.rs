@@ -55,6 +55,7 @@ impl TryFrom<StoredMessage> for IMMessage {
                 CoreSdkError::localized(ErrorCode::DatabaseError, error.to_string())
             })?;
         message.materialize_encoded_content_from_elem();
+        message.restore_app_card_projection()?;
         Ok(message)
     }
 }

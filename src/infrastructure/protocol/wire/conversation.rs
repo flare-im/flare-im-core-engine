@@ -7,6 +7,9 @@ use flare_proto::common::{
 
 use crate::domain::content::model::message_elem::MessagePreviewElem;
 use crate::domain::conversation::model::{Conversation, ConversationParticipant, ConversationType};
+use crate::error::CoreSdkError;
+
+use super::message::decode_message_enum;
 
 fn proto_ms_to_u64(ms: i64) -> u64 {
     if ms > 0 { ms as u64 } else { 0 }
@@ -17,14 +20,14 @@ fn u64_to_proto_ms(ms: u64) -> i64 {
 }
 
 /// 从 proto MessagePreview 转为可序列化的 MessagePreviewElem（供会话列表等使用）
-fn message_preview_from_proto(p: &MessagePreview) -> MessagePreviewElem {
-    MessagePreviewElem {
-        message_id: p.message_id.clone(),
-        sender_id: p.sender_id.clone(),
-        r#type: p.r#type,
-        text: p.text.clone(),
+fn message_preview_from_proto(p: MessagePreview) -> Result<MessagePreviewElem, CoreSdkError> {
+    Ok(MessagePreviewElem {
+        message_id: p.message_id,
+        sender_id: p.sender_id,
+        r#type: decode_message_enum("lastMessage.type", p.r#type)?,
+        text: p.text,
         time: proto_ms_to_u64(p.created_at),
-    }
+    })
 }
 
 /// MessagePreviewElem 转为 proto MessagePreview（持久化/回写用）
@@ -32,7 +35,7 @@ fn message_preview_to_proto(e: &MessagePreviewElem) -> MessagePreview {
     MessagePreview {
         message_id: e.message_id.clone(),
         sender_id: e.sender_id.clone(),
-        r#type: e.r#type,
+        r#type: e.r#type.into(),
         text: e.text.clone(),
         created_at: u64_to_proto_ms(e.time),
     }
@@ -41,7 +44,6 @@ fn message_preview_to_proto(e: &MessagePreviewElem) -> MessagePreview {
 impl From<WireParticipant> for ConversationParticipant {
     fn from(p: WireParticipant) -> Self {
         let nickname = p.attributes.get("nickname").cloned().unwrap_or_default();
-        let name = ConversationParticipant::nickname_name(&p.user_id, &nickname);
         Self {
             user_id: p.user_id,
             roles: p.roles,
@@ -50,7 +52,6 @@ impl From<WireParticipant> for ConversationParticipant {
             attributes: p.attributes,
             joined_at: proto_ms_to_u64(p.joined_at),
             nickname,
-            name,
         }
     }
 }
@@ -79,11 +80,13 @@ impl From<ConversationParticipant> for WireParticipant {
     }
 }
 
-impl From<ConversationSummary> for Conversation {
-    fn from(s: ConversationSummary) -> Self {
+impl TryFrom<ConversationSummary> for Conversation {
+    type Error = CoreSdkError;
+
+    fn try_from(s: ConversationSummary) -> Result<Self, Self::Error> {
         let updated_at = proto_ms_to_u64(s.updated_at);
         let created_at = proto_ms_to_u64(s.created_at);
-        let last_message = s.last_message.as_ref().map(message_preview_from_proto);
+        let last_message = s.last_message.map(message_preview_from_proto).transpose()?;
         let business_type = s
             .attributes
             .get("business_type")
@@ -110,7 +113,7 @@ impl From<ConversationSummary> for Conversation {
             s.unread_count
         };
         let last_read_seq = s.last_read_seq.max(visible_after_seq);
-        Self {
+        Ok(Self {
             conversation_id: s.conversation_id,
             conversation_type: ConversationType::from(s.conversation_type.as_str()),
             business_type,
@@ -167,7 +170,6 @@ impl From<ConversationSummary> for Conversation {
             mention_count: 0,
             mention_me: false,
             badge: None,
-            role: None,
             ext: {
                 let mut ext = s.attributes.clone();
                 ext.insert("peer_read_seq".to_string(), peer_read_seq.to_string());
@@ -189,7 +191,7 @@ impl From<ConversationSummary> for Conversation {
                 ext
             },
             ..Default::default()
-        }
+        })
     }
 }
 
@@ -249,3 +251,25 @@ impl From<&Conversation> for ConversationSummary {
 #[cfg(test)]
 #[path = "../../../../tests/unit/infrastructure/protocol/wire/conversation/tests.rs"]
 mod tests;
+
+impl ConversationType {
+    pub fn to_proto_int(self) -> i32 {
+        self.projection_code()
+    }
+
+    pub fn from_proto_int(value: i32) -> Self {
+        Self::try_from(value).unwrap_or_default()
+    }
+}
+
+impl TryFrom<i32> for ConversationType {
+    type Error = prost::UnknownEnumValue;
+
+    fn try_from(value: i32) -> Result<Self, Self::Error> {
+        Self::wire_order()
+            .iter()
+            .copied()
+            .find(|kind| kind.to_proto_int() == value)
+            .ok_or(prost::UnknownEnumValue(value))
+    }
+}

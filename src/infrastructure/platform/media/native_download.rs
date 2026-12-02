@@ -3,10 +3,10 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures_util::StreamExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio_util::sync::CancellationToken;
 
 use crate::domain::{FileDownloadProgress, FileDownloadProgressCallback};
 use crate::domain::{MediaCacheEntryVo, MediaCacheStore};
@@ -64,6 +64,7 @@ pub(super) async fn ensure_writable_dir(dir: &Path) -> Result<()> {
             format!("download directory is not writable: {e}"),
         )
     })?;
+    // A failed cleanup does not change the result of the directory write probe.
     let _ = tokio::fs::remove_file(&probe).await;
     Ok(())
 }
@@ -102,13 +103,9 @@ pub(super) fn extension_for_mime(mime: &str) -> Option<&'static str> {
     })
 }
 
-/// 目标文件同目录下的临时文件名：隐藏、带专用后缀，完成后改名成目标。
-pub(super) fn temp_sibling(dest: &Path) -> PathBuf {
-    let name = dest
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "download".to_string());
-    dest.with_file_name(format!(".{name}.flaredownload"))
+/// Each transfer stages under its own hidden name in the destination directory.
+pub(super) fn download_temp_path(directory: &Path) -> PathBuf {
+    directory.join(format!(".{}.flaredownload", uuid::Uuid::new_v4().simple()))
 }
 
 /// 一次落盘的结果。
@@ -139,21 +136,31 @@ pub(super) fn check_budget(
     Ok(())
 }
 
-fn cancelled_error() -> CoreSdkError {
+pub(super) fn cancelled_error() -> CoreSdkError {
     CoreSdkError::localized(ErrorCode::OperationFailed, "download cancelled")
 }
 
-/// 把 `url` 流式写到 `dest`（通常是 [`temp_sibling`]）。任何失败或取消都删掉 `dest`。
+async fn wait_for_cancellation(cancellation: Option<&CancellationToken>) {
+    match cancellation {
+        Some(token) => token.cancelled().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// 把 `url` 流式写到 `dest`。任何失败或取消都删掉 `dest`。
 pub(super) async fn stream_http_to_file(
     http: &HttpClient,
     url: &str,
     dest: &Path,
     max_bytes: u64,
-    run_flag: Option<&AtomicBool>,
+    cancellation: Option<&CancellationToken>,
     on_progress: Option<&FileDownloadProgressCallback>,
 ) -> Result<WrittenFile> {
     let result = async {
-        let resp = http.get_response_direct_url(url).await?;
+        let resp = tokio::select! {
+            _ = wait_for_cancellation(cancellation) => return Err(cancelled_error()),
+            response = http.get_response_direct_url(url) => response?,
+        };
         let total = resp.content_length();
         let content_type = resp
             .headers()
@@ -169,15 +176,18 @@ pub(super) async fn stream_http_to_file(
             .filter(|v| !v.is_empty());
         check_budget(total, 0, 0, max_bytes)?;
         emit_progress(on_progress, 0, total);
+        if cancellation.is_some_and(CancellationToken::is_cancelled) {
+            return Err(cancelled_error());
+        }
         let mut stream = resp.bytes_stream();
         let mut file = tokio::fs::File::create(dest)
             .await
             .map_err(|e| CoreSdkError::general_error(format!("create dest: {e}")))?;
         let mut downloaded: u64 = 0;
-        while let Some(item) = stream.next().await {
-            if run_flag.is_some_and(|f| !f.load(Ordering::Relaxed)) {
-                return Err(cancelled_error());
-            }
+        while let Some(item) = tokio::select! {
+            _ = wait_for_cancellation(cancellation) => return Err(cancelled_error()),
+            item = stream.next() => item,
+        } {
             let chunk = item.map_err(|e| CoreSdkError::system(format!("http chunk: {e}")))?;
             check_budget(total, downloaded, chunk.len() as u64, max_bytes)?;
             file.write_all(&chunk)
@@ -202,6 +212,7 @@ pub(super) async fn stream_http_to_file(
     }
     .await;
     if result.is_err() {
+        // Preserve the transfer error if removing the incomplete file fails.
         let _ = tokio::fs::remove_file(dest).await;
     }
     result
@@ -212,20 +223,20 @@ pub(super) async fn copy_file_to(
     src: &Path,
     dest: &Path,
     max_bytes: u64,
-    run_flag: Option<&AtomicBool>,
+    cancellation: Option<&CancellationToken>,
     on_progress: Option<&FileDownloadProgressCallback>,
 ) -> Result<WrittenFile> {
     let result = async {
-        if !src.is_file() {
-            return Err(CoreSdkError::localized(
-                ErrorCode::InvalidParameter,
-                "source file does not exist",
-            ));
-        }
-        let total = tokio::fs::metadata(src)
-            .await
-            .map_err(|e| CoreSdkError::general_error(format!("metadata: {e}")))?
-            .len();
+        let metadata = match tokio::fs::metadata(src).await {
+            Ok(metadata) if metadata.is_file() => metadata,
+            _ => {
+                return Err(CoreSdkError::localized(
+                    ErrorCode::InvalidParameter,
+                    "source file does not exist",
+                ));
+            }
+        };
+        let total = metadata.len();
         check_budget(Some(total), 0, 0, max_bytes)?;
         emit_progress(on_progress, 0, Some(total));
         let mut reader = tokio::fs::File::open(src)
@@ -237,7 +248,7 @@ pub(super) async fn copy_file_to(
         let mut buf = vec![0u8; 256 * 1024];
         let mut copied: u64 = 0;
         loop {
-            if run_flag.is_some_and(|f| !f.load(Ordering::Relaxed)) {
+            if cancellation.is_some_and(CancellationToken::is_cancelled) {
                 return Err(cancelled_error());
             }
             let n = reader
@@ -265,6 +276,7 @@ pub(super) async fn copy_file_to(
     }
     .await;
     if result.is_err() {
+        // Preserve the copy error if removing the incomplete file fails.
         let _ = tokio::fs::remove_file(dest).await;
     }
     result
@@ -307,6 +319,7 @@ pub(super) async fn fill_cache_from_url(
     let mime = mime_of(url, written.content_type.as_deref(), &head);
     let result = cache.put_file(file_id, &staged, &mime, true).await;
     if result.is_err() {
+        // Preserve the cache error if the temporary file cannot be removed.
         let _ = tokio::fs::remove_file(&staged).await;
     }
     result

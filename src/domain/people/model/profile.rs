@@ -3,11 +3,8 @@
 //! 可由 SyncTask 同步或本地缓存填充。名字由 [`crate::domain::resolve_person_name`] 决定，
 //! 没有名字时投影为结构化的「无名」，不把 user_id 当名字。
 
-use serde::{Deserialize, Serialize};
-
 /// 用户资料：显示名称 + 头像，供消息发送者/会话最后一条发送者展示
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UserProfile {
     pub user_id: String,
     /// 展示用名称（昵称或业务 display_name）
@@ -15,7 +12,6 @@ pub struct UserProfile {
     /// 头像 URL
     pub avatar_url: String,
     /// 当前用户给这个账号起的私有标签（业务层里的好友备注）；人名解析链里排第一。
-    #[serde(default)]
     pub alias: String,
 }
 

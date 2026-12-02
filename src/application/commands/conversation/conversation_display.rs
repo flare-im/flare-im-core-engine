@@ -93,7 +93,7 @@ impl ConversationDisplayProjectionApplier {
         };
 
         if let Some(remark) = snapshot.remark.as_ref() {
-            conversation.remark = normalize_text(remark);
+            conversation.account.remark = normalize_text(remark);
         }
         if let Some(avatar) = normalize_text(&snapshot.avatar_url) {
             conversation.avatar_url = avatar;
@@ -136,7 +136,7 @@ fn conversation_display_changed(left: &Conversation, right: &Conversation) -> bo
         || left.channel_id != right.channel_id
         || left.display_name != right.display_name
         || left.avatar_url != right.avatar_url
-        || left.remark != right.remark
+        || left.account.remark != right.account.remark
         || left.members_count != right.members_count
 }
 

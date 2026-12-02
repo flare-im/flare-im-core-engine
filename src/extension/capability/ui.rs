@@ -214,6 +214,8 @@ pub struct PluginComposerAction {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     pub order: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_screen_rank: Option<u16>,
     /// Who sees the entry (conversation types, group roles); absent: everyone.
     /// Hosts filter with the open conversation; presentation only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -300,6 +302,7 @@ pub(crate) fn composer_actions(
                         .and_then(Value::as_i64)
                         .and_then(|order| i32::try_from(order).ok())
                         .map_or(c.order, |order| order.saturating_add(c.order)),
+                    first_screen_rank: c.first_screen_rank,
                     audience: c.audience.clone().filter(|a| *a != UiAudience::default()),
                     client_action: c.client_action.clone().filter(|a| is_ui_client_action(a)),
                     availability: c.availability.clone(),

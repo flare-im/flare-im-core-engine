@@ -8,13 +8,13 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use tokio_util::sync::CancellationToken;
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::infrastructure::platform::media::native_download::{
-    AUTO_CACHE_MAX_ENTRY_BYTES, WrittenFile, copy_file_to, ensure_writable_dir, extension_for_mime,
-    fill_cache_from_url, platform_default_download_root, read_head, stream_http_to_file,
-    temp_sibling,
+    AUTO_CACHE_MAX_ENTRY_BYTES, WrittenFile, cancelled_error, copy_file_to, download_temp_path,
+    ensure_writable_dir, extension_for_mime, fill_cache_from_url, platform_default_download_root,
+    read_head, stream_http_to_file,
 };
 use crate::infrastructure::platform::media::upload_shared::{
     bind_upload_purpose, build_control_headers as shared_build_control_headers,
@@ -32,9 +32,10 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, SeekFrom};
 use tokio::sync::RwLock;
 
 use crate::domain::media::port::{
-    MediaMetadata, MediaProcessorPort, MediaServicePort, MediaSourceDescriptor, MediaSourceKind,
-    MediaUploaderPort, ProcessedMedia, UploadProgressSink,
+    MediaMetadata, MediaProcessor, MediaServiceAdapter, MediaSourceDescriptor, MediaSourceKind,
+    MediaUploader, ProcessedMedia, UploadProgressSink,
 };
+use crate::domain::session::port::TaskFuture;
 use crate::domain::{
     DirectUploadTransportKindVo, MediaCacheAdmin, MediaCacheEntryVo, MediaCacheStore,
     MediaUploadManifestVo, UploadManifestState, UploadManifestStore, UploadSourceKind,
@@ -57,15 +58,15 @@ const MAX_CONCURRENT_DIRECT_UPLOAD_PARTS: usize = 4;
 
 #[derive(Clone)]
 pub struct MediaService {
-    start_cache_fill: fn(MediaCacheFill) -> Option<tokio::task::JoinHandle<()>>,
+    start_media_task: fn(TaskFuture) -> Option<tokio::task::JoinHandle<()>>,
     http: HttpClient,
     current_user_id: Arc<RwLock<String>>,
     upload_manifest_store: Option<Arc<dyn UploadManifestStore>>,
     media_cache_store: Option<Arc<dyn MediaCacheStore>>,
     media_cache_admin: Option<Arc<dyn MediaCacheAdmin>>,
     user_file_download_store: Option<Arc<dyn UserFileDownloadStore>>,
-    /// 与 `download_key` 对应；`false` 表示取消下载。
-    download_cancel_flags: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    download_cancellations: Arc<Mutex<HashMap<String, CancellationToken>>>,
+    download_publish: Arc<tokio::sync::Mutex<()>>,
     /// 正在后台自动缓存的 `file_id`（同一张图同时只拉一次）。
     #[cfg(not(target_arch = "wasm32"))]
     auto_cache_inflight: Arc<Mutex<HashSet<String>>>,
@@ -97,7 +98,7 @@ mod upload_file;
 
 impl MediaService {
     pub fn new(
-        start_cache_fill: fn(MediaCacheFill) -> Option<tokio::task::JoinHandle<()>>,
+        start_media_task: fn(TaskFuture) -> Option<tokio::task::JoinHandle<()>>,
         http: HttpClient,
         current_user_id: Arc<RwLock<String>>,
         upload_manifest_store: Option<Arc<dyn UploadManifestStore>>,
@@ -106,14 +107,15 @@ impl MediaService {
         user_file_download_store: Option<Arc<dyn UserFileDownloadStore>>,
     ) -> Self {
         Self {
-            start_cache_fill,
+            start_media_task,
             http,
             current_user_id,
             upload_manifest_store,
             media_cache_store,
             media_cache_admin,
             user_file_download_store,
-            download_cancel_flags: Arc::new(Mutex::new(HashMap::new())),
+            download_cancellations: Arc::default(),
+            download_publish: Arc::default(),
             #[cfg(not(target_arch = "wasm32"))]
             auto_cache_inflight: Arc::new(Mutex::new(HashSet::new())),
         }
@@ -533,7 +535,6 @@ fn emit_progress(on_progress: Option<&UploadProgressCallback>, progress: UploadP
 #[cfg(not(target_arch = "wasm32"))]
 mod download;
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use download::MediaCacheFill;
 
 /// 上传后进缓存时记下的 MIME：上传结果里的类型（非通用二进制时）→ 文件名后缀 → 文件头。
 #[cfg(not(target_arch = "wasm32"))]
@@ -616,8 +617,8 @@ fn resolve_user_download_source_path(raw: &str) -> std::path::PathBuf {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn checked_user_download_destination(dir: &Path, file_name: &str) -> Result<PathBuf> {
-    let dest = unique_user_download_destination(dir, file_name);
+async fn checked_user_download_destination(dir: &Path, file_name: &str) -> Result<PathBuf> {
+    let dest = unique_user_download_destination(dir, file_name).await?;
     ensure_user_download_destination_in_dir(dir, dest)
 }
 
@@ -634,10 +635,10 @@ fn ensure_user_download_destination_in_dir(dir: &Path, dest: PathBuf) -> Result<
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn unique_user_download_destination(dir: &Path, file_name: &str) -> PathBuf {
+async fn unique_user_download_destination(dir: &Path, file_name: &str) -> Result<PathBuf> {
     let dest = dir.join(file_name);
-    if !dest.exists() {
-        return dest;
+    if !download_destination_exists(&dest).await? {
+        return Ok(dest);
     }
     let stem = Path::new(file_name)
         .file_stem()
@@ -650,15 +651,26 @@ fn unique_user_download_destination(dir: &Path, file_name: &str) -> PathBuf {
         .unwrap_or_default();
     for i in 1..10_000 {
         let candidate = dir.join(format!("{stem} ({i}){ext}"));
-        if !candidate.exists() {
-            return candidate;
+        if !download_destination_exists(&candidate).await? {
+            return Ok(candidate);
         }
     }
     let t = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    dir.join(format!("{stem}_{t}{ext}"))
+    Ok(dir.join(format!("{stem}_{t}{ext}")))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn download_destination_exists(path: &Path) -> Result<bool> {
+    match tokio::fs::symlink_metadata(path).await {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(CoreSdkError::general_error(format!(
+            "check download destination failed: {error}"
+        ))),
+    }
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

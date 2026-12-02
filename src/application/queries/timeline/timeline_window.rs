@@ -7,7 +7,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::domain::{Conversation, IMMessage, TimelineViewSnapshot, ViewDelta};
+use crate::domain::{
+    ConversationView, IMMessage, TimelineFreshness, TimelineViewSnapshot, ViewDelta,
+};
 
 /// 滑动窗口上限：往旧翻超过时从新的一端裁掉（窗口随之脱离最新），往新翻或实时追加超过时
 /// 从旧的一端裁掉。
@@ -16,7 +18,7 @@ pub(crate) const MAX_TIMELINE_WINDOW_MESSAGES: usize = 2_000;
 #[derive(Clone, Debug)]
 pub(crate) struct TimelineWindow {
     pub conversation_id: String,
-    pub conversation: Option<Conversation>,
+    pub conversation: Option<ConversationView>,
     /// 时间线顺序（旧在前）。
     pub messages: Vec<IMMessage>,
     pub has_older: bool,
@@ -29,7 +31,7 @@ impl TimelineWindow {
         !self.attached_to_latest
     }
 
-    pub fn snapshot(&self) -> TimelineViewSnapshot {
+    pub fn snapshot(&self, freshness: TimelineFreshness) -> TimelineViewSnapshot {
         TimelineViewSnapshot {
             conversation: self.conversation.clone(),
             messages: self.messages.clone(),
@@ -37,6 +39,7 @@ impl TimelineWindow {
             has_newer: self.has_newer(),
             attached_to_latest: self.attached_to_latest,
             anchor_key: self.anchor_key.clone(),
+            freshness: Some(freshness),
         }
     }
 
@@ -178,19 +181,16 @@ pub(crate) fn timeline_change(
     let upsert = new
         .messages
         .iter()
-        .filter(|message| {
-            let key = message.row_key();
-            let Some(index) = old_index.get(key.as_str()) else {
-                return false;
-            };
+        .zip(&new_keys)
+        .filter_map(|(message, key)| {
+            let index = old_index.get(key.as_str())?;
             let should_compare = match &compare {
                 CompareRows::None => false,
-                CompareRows::Keys(keys) => keys.contains(&key),
+                CompareRows::Keys(keys) => keys.contains(key),
                 CompareRows::All => true,
             };
-            should_compare && row_changed(&old.messages[*index], message)
+            (should_compare && row_changed(&old.messages[*index], message)).then(|| message.clone())
         })
-        .cloned()
         .collect::<Vec<_>>();
 
     let conversation_changed = json_changed(&old.conversation, &new.conversation);
@@ -259,6 +259,7 @@ pub(crate) fn append_newer(window: &mut TimelineWindow, newer: &[IMMessage]) -> 
 /// （含待发送行）按时间线顺序并入。脱离最新时只更新已在窗口里的行，新行一律不进。
 /// 返回窗口是否变化。
 pub(crate) fn merge_live(window: &mut TimelineWindow, incoming: &[IMMessage]) -> bool {
+    const LOCAL_KEY_PREFIX: &str = IMMessage::CLIENT_TIMELINE_KEY_PREFIX;
     let mut index_by_key = window
         .messages
         .iter()
@@ -266,6 +267,8 @@ pub(crate) fn merge_live(window: &mut TimelineWindow, incoming: &[IMMessage]) ->
         .map(|(index, message)| (message.row_key(), index))
         .collect::<HashMap<_, _>>();
     let oldest = window.oldest_seq();
+    let mut local_key = String::with_capacity(LOCAL_KEY_PREFIX.len() + 32);
+    local_key.push_str(LOCAL_KEY_PREFIX);
     let mut changed = false;
     for message in incoming
         .iter()
@@ -273,14 +276,21 @@ pub(crate) fn merge_live(window: &mut TimelineWindow, incoming: &[IMMessage]) ->
     {
         let key = message.row_key();
         let index = index_by_key.get(&key).copied().or_else(|| {
-            window
-                .messages
-                .iter()
-                .position(|row| row.matches_local_send(message))
+            if message.client_msg_id.is_empty() {
+                return None;
+            }
+            local_key.truncate(LOCAL_KEY_PREFIX.len());
+            local_key.push_str(&message.client_msg_id);
+            let index = index_by_key.get(&local_key).copied()?;
+            // A client ID only identifies a pending row for the same sender and conversation.
+            if !window.messages[index].matches_local_send(message) {
+                return None;
+            }
+            index_by_key.remove(&local_key);
+            index_by_key.insert(key.clone(), index);
+            Some(index)
         });
         if let Some(index) = index {
-            index_by_key.remove(&window.messages[index].row_key());
-            index_by_key.insert(key, index);
             if row_changed(&window.messages[index], message) {
                 window.messages[index] = message.clone();
                 changed = true;
@@ -314,12 +324,12 @@ pub(crate) fn apply_reread_rows(
     rows: &[IMMessage],
     visibility_floor: u64,
 ) {
-    let fresh = rows
-        .iter()
-        .filter(|message| {
-            message.conversation_id.trim() == window.conversation_id
-                && (message.conversation_seq == 0 || message.conversation_seq > visibility_floor)
-        })
+    let visible = rows.iter().filter(|message| {
+        message.conversation_id.trim() == window.conversation_id
+            && (message.conversation_seq == 0 || message.conversation_seq > visibility_floor)
+    });
+    let fresh = visible
+        .clone()
         .map(|message| (message.row_key(), message))
         .collect::<HashMap<_, _>>();
     window.messages.retain_mut(|message| {
@@ -330,7 +340,7 @@ pub(crate) fn apply_reread_rows(
         match fresh
             .get(&key)
             .copied()
-            .or_else(|| rows.iter().find(|row| message.matches_local_send(row)))
+            .or_else(|| visible.clone().find(|row| message.matches_local_send(row)))
         {
             Some(row) => {
                 *message = row.clone();

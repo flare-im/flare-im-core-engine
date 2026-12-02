@@ -22,7 +22,7 @@ use crate::domain::{IMMessage, ReliableSendQueuePort};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 use crate::extension::metrics::{MetricLabel, MetricsRecorder};
-use crate::infrastructure::protocol::PacketSender;
+use crate::infrastructure::transport::socket::PacketSender;
 use crate::runtime::executor::delay;
 use crate::runtime::executor::now_millis;
 use crate::runtime::executor::spawn_background_task;
@@ -542,154 +542,10 @@ impl Drop for ReliableSendQueue {
 
 async fn handle_command(st: &mut QueueState, cmd: QueueCommand) -> Result<()> {
     match cmd {
-        QueueCommand::Enqueue { message: msg, resp } => {
-            st.metrics.counter("reliable_queue.enqueue_total", 1);
-            let msg = *msg;
-            let enqueued_at_ms = next_enqueue_ms(st, now_millis());
-            let mut optimistic = msg.clone();
-            optimistic.server_id = msg.client_msg_id.clone();
-            let sort_ts = match msg.local_state.sort_ts {
-                0 => enqueued_at_ms,
-                sort_ts => sort_ts,
-            };
-            optimistic.local_state = MessageLocalState {
-                sending: true,
-                failed: false,
-                is_local: true,
-                uploading: false,
-                upload_progress: msg.local_state.upload_progress,
-                sort_ts,
-            };
-            let entry = PendingSendVo {
-                client_msg_id: msg.client_msg_id.clone(),
-                conversation_id: msg.conversation_id.clone(),
-                message: msg,
-                enqueued_at_ms,
-            };
-            let result = st.outgoing.enqueue_send(&optimistic, &entry).await;
-            if let Err(error) = result {
-                let _ = resp.send(Err(error));
-                return Ok(());
-            }
-            st.bus
-                .publish(SdkEvent::Message(MessageEvent::ReceivedBatch {
-                    messages: vec![optimistic],
-                }));
-            let _ = resp.send(Ok(()));
-            try_send_next(st).await?;
+        QueueCommand::Enqueue { message, resp } => {
+            return enqueue_message(st, *message, resp).await;
         }
-        QueueCommand::AckReceived(ack) => {
-            st.metrics.counter("reliable_queue.ack_received_total", 1);
-            let ack = *ack;
-            let active_conversation = st
-                .in_flight
-                .get(&ack.client_msg_id)
-                .map(|v| &v.entry.conversation_id)
-                .or_else(|| {
-                    st.awaiting_durable
-                        .get(&ack.client_msg_id)
-                        .map(|v| &v.entry.conversation_id)
-                })
-                .or_else(|| {
-                    st.pending_commits
-                        .get(&ack.client_msg_id)
-                        .map(|(m, _)| &m.conversation_id)
-                });
-            if active_conversation.is_some_and(|cid| !ack_matches_conversation(&ack, cid)) {
-                return Ok(());
-            }
-            if let Some((message, _)) = st.pending_commits.get(&ack.client_msg_id)
-                && (!message.local_state.failed
-                    || crate::infrastructure::protocol::send_ack::durable_accepted_from_ack(&ack)
-                        .is_none())
-            {
-                return Ok(());
-            }
-            if let Some(in_flight) = st.in_flight.remove(&ack.client_msg_id) {
-                match apply_ack_and_publish(st, &in_flight.entry, ack).await {
-                    AckApplyResult::Terminal | AckApplyResult::RetryScheduled => {}
-                    AckApplyResult::KeepInFlight => {
-                        // 服务端回了话（虽未终态）：连接是活的，「没回执」从现在重新计时。
-                        st.in_flight.insert(
-                            in_flight.entry.client_msg_id.clone(),
-                            InFlightSend {
-                                sent_at_ms: now_millis(),
-                                ..in_flight
-                            },
-                        );
-                    }
-                    AckApplyResult::AwaitDurable => {
-                        st.awaiting_durable.insert(
-                            in_flight.entry.client_msg_id.clone(),
-                            AwaitingDurableAck {
-                                entry: in_flight.entry,
-                                deadline_ms: deadline_after(st.timeout_duration),
-                            },
-                        );
-                    }
-                }
-            } else if let Some(awaiting) = st.awaiting_durable.remove(&ack.client_msg_id) {
-                match apply_ack_and_publish(st, &awaiting.entry, ack).await {
-                    AckApplyResult::Terminal | AckApplyResult::RetryScheduled => {}
-                    AckApplyResult::KeepInFlight | AckApplyResult::AwaitDurable => {
-                        st.awaiting_durable.insert(
-                            awaiting.entry.client_msg_id.clone(),
-                            AwaitingDurableAck {
-                                entry: awaiting.entry,
-                                deadline_ms: awaiting.deadline_ms,
-                            },
-                        );
-                    }
-                }
-            } else if let Some(entry) = st.pending_reader.get(&ack.client_msg_id).await? {
-                if !ack_matches_conversation(&ack, &entry.conversation_id) {
-                    return Ok(());
-                }
-                // Still queued but not in flight: waiting out a retry backoff, or for a free send
-                // slot. Settling it takes no slot, so it happens now rather than when the entry
-                // would next be picked to send; until then the message would show as sending
-                // although the server already answered for it.
-                st.retry_backoff.remove(&entry.client_msg_id);
-                match apply_ack_and_publish(st, &entry, ack).await {
-                    AckApplyResult::Terminal | AckApplyResult::RetryScheduled => {}
-                    AckApplyResult::KeepInFlight => {
-                        st.in_flight.insert(
-                            entry.client_msg_id.clone(),
-                            InFlightSend {
-                                entry,
-                                deadline_ms: deadline_after(st.timeout_duration),
-                                sent_at_ms: now_millis(),
-                                send_failed: false,
-                            },
-                        );
-                    }
-                    AckApplyResult::AwaitDurable => {
-                        st.awaiting_durable.insert(
-                            entry.client_msg_id.clone(),
-                            AwaitingDurableAck {
-                                entry,
-                                deadline_ms: deadline_after(st.timeout_duration),
-                            },
-                        );
-                    }
-                }
-            } else if crate::infrastructure::protocol::send_ack::accepted_from_ack(&ack).is_some()
-                || crate::infrastructure::protocol::send_ack::error_message_from_ack(&ack).is_some()
-            {
-                match apply_orphan_durable_ack(st, &ack).await {
-                    Ok(false) => return Ok(()),
-                    Ok(true) => {}
-                    Err(error) => {
-                        warn!(%error, client_msg_id = %ack.client_msg_id, "apply orphan durable ack failed");
-                        return Ok(());
-                    }
-                }
-                st.bus.publish(SdkEvent::Message(MessageEvent::SendAck {
-                    ack: Box::new(ack),
-                }));
-            }
-            try_send_next(st).await?;
-        }
+        QueueCommand::AckReceived(ack) => return handle_ack(st, *ack).await,
         QueueCommand::SendAttemptFinished {
             entry,
             retries,
@@ -737,6 +593,170 @@ async fn handle_command(st: &mut QueueState, cmd: QueueCommand) -> Result<()> {
     }
     record_queue_health(st);
     Ok(())
+}
+
+async fn enqueue_message(
+    st: &mut QueueState,
+    msg: IMMessage,
+    resp: oneshot::Sender<Result<()>>,
+) -> Result<()> {
+    st.metrics.counter("reliable_queue.enqueue_total", 1);
+    let enqueued_at_ms = next_enqueue_ms(st, now_millis());
+    let mut optimistic = msg.clone();
+    optimistic.server_id = msg.client_msg_id.clone();
+    let sort_ts = match msg.local_state.sort_ts {
+        0 => enqueued_at_ms,
+        sort_ts => sort_ts,
+    };
+    optimistic.local_state = MessageLocalState {
+        sending: true,
+        failed: false,
+        is_local: true,
+        uploading: false,
+        upload_progress: msg.local_state.upload_progress,
+        sort_ts,
+    };
+    let entry = PendingSendVo {
+        client_msg_id: msg.client_msg_id.clone(),
+        conversation_id: msg.conversation_id.clone(),
+        message: msg,
+        enqueued_at_ms,
+    };
+    let result = st.outgoing.enqueue_send(&optimistic, &entry).await;
+    if let Err(error) = result {
+        let _ = resp.send(Err(error));
+        return Ok(());
+    }
+    st.bus
+        .publish(SdkEvent::Message(MessageEvent::ReceivedBatch {
+            messages: vec![optimistic],
+        }));
+    let _ = resp.send(Ok(()));
+    try_send_next(st).await?;
+    record_queue_health(st);
+    Ok(())
+}
+
+async fn handle_ack(st: &mut QueueState, ack: SendAck) -> Result<()> {
+    st.metrics.counter("reliable_queue.ack_received_total", 1);
+    let active_conversation = st
+        .in_flight
+        .get(&ack.client_msg_id)
+        .map(|v| &v.entry.conversation_id)
+        .or_else(|| {
+            st.awaiting_durable
+                .get(&ack.client_msg_id)
+                .map(|v| &v.entry.conversation_id)
+        })
+        .or_else(|| {
+            st.pending_commits
+                .get(&ack.client_msg_id)
+                .map(|(m, _)| &m.conversation_id)
+        });
+    if active_conversation.is_some_and(|cid| !ack_matches_conversation(&ack, cid)) {
+        return Ok(());
+    }
+    if let Some((message, _)) = st.pending_commits.get(&ack.client_msg_id)
+        && (!message.local_state.failed
+            || crate::infrastructure::protocol::wire::send_ack::durable_accepted_from_ack(&ack)
+                .is_none())
+    {
+        return Ok(());
+    }
+    if let Some(in_flight) = st.in_flight.remove(&ack.client_msg_id) {
+        apply_in_flight_ack(st, in_flight, ack).await;
+    } else if let Some(awaiting) = st.awaiting_durable.remove(&ack.client_msg_id) {
+        match apply_ack_and_publish(st, &awaiting.entry, ack).await {
+            AckApplyResult::Terminal | AckApplyResult::RetryScheduled => {}
+            AckApplyResult::KeepInFlight | AckApplyResult::AwaitDurable => {
+                st.awaiting_durable.insert(
+                    awaiting.entry.client_msg_id.clone(),
+                    AwaitingDurableAck {
+                        entry: awaiting.entry,
+                        deadline_ms: awaiting.deadline_ms,
+                    },
+                );
+            }
+        }
+    } else if let Some(entry) = st.pending_reader.get(&ack.client_msg_id).await? {
+        if !ack_matches_conversation(&ack, &entry.conversation_id) {
+            return Ok(());
+        }
+        apply_queued_ack(st, entry, ack).await;
+    } else if crate::infrastructure::protocol::wire::send_ack::accepted_from_ack(&ack).is_some()
+        || crate::infrastructure::protocol::wire::send_ack::error_message_from_ack(&ack).is_some()
+    {
+        match apply_orphan_durable_ack(st, &ack).await {
+            Ok(false) => return Ok(()),
+            Ok(true) => {}
+            Err(error) => {
+                warn!(%error, client_msg_id = %ack.client_msg_id, "apply orphan durable ack failed");
+                return Ok(());
+            }
+        }
+        st.bus.publish(SdkEvent::Message(MessageEvent::SendAck {
+            ack: Box::new(ack),
+        }));
+    }
+    try_send_next(st).await?;
+    record_queue_health(st);
+    Ok(())
+}
+
+async fn apply_in_flight_ack(st: &mut QueueState, in_flight: InFlightSend, ack: SendAck) {
+    match apply_ack_and_publish(st, &in_flight.entry, ack).await {
+        AckApplyResult::Terminal | AckApplyResult::RetryScheduled => {}
+        AckApplyResult::KeepInFlight => {
+            // 服务端回了话（虽未终态）：连接是活的，「没回执」从现在重新计时。
+            st.in_flight.insert(
+                in_flight.entry.client_msg_id.clone(),
+                InFlightSend {
+                    sent_at_ms: now_millis(),
+                    ..in_flight
+                },
+            );
+        }
+        AckApplyResult::AwaitDurable => {
+            st.awaiting_durable.insert(
+                in_flight.entry.client_msg_id.clone(),
+                AwaitingDurableAck {
+                    entry: in_flight.entry,
+                    deadline_ms: deadline_after(st.timeout_duration),
+                },
+            );
+        }
+    }
+}
+
+async fn apply_queued_ack(st: &mut QueueState, entry: PendingSendVo, ack: SendAck) {
+    // Still queued but not in flight: waiting out a retry backoff, or for a free send
+    // slot. Settling it takes no slot, so it happens now rather than when the entry
+    // would next be picked to send; until then the message would show as sending
+    // although the server already answered for it.
+    st.retry_backoff.remove(&entry.client_msg_id);
+    match apply_ack_and_publish(st, &entry, ack).await {
+        AckApplyResult::Terminal | AckApplyResult::RetryScheduled => {}
+        AckApplyResult::KeepInFlight => {
+            st.in_flight.insert(
+                entry.client_msg_id.clone(),
+                InFlightSend {
+                    entry,
+                    deadline_ms: deadline_after(st.timeout_duration),
+                    sent_at_ms: now_millis(),
+                    send_failed: false,
+                },
+            );
+        }
+        AckApplyResult::AwaitDurable => {
+            st.awaiting_durable.insert(
+                entry.client_msg_id.clone(),
+                AwaitingDurableAck {
+                    entry,
+                    deadline_ms: deadline_after(st.timeout_duration),
+                },
+            );
+        }
+    }
 }
 
 mod window;

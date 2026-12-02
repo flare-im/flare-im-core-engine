@@ -51,8 +51,8 @@ pub use selector::{
 };
 pub use types::{
     ConnectionEvent, ConversationEvent, ExtensionEvent, MessageEvent, NotificationEvent,
-    PLUGIN_CATALOG_TOPIC, PluginEvent, PluginRealtime, ReadinessStage, SdkEvent, SyncNotify,
-    SyncPhase, TENANT_NOTICE_SOURCE,
+    PLUGIN_CATALOG_TOPIC, PluginEvent, PluginRealtime, PresenceChangeOrigin, ReadinessStage,
+    SdkEvent, SyncNotify, SyncPhase, TENANT_NOTICE_SOURCE,
 };
 
 pub use crate::domain::link::event::{

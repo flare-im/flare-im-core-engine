@@ -8,6 +8,7 @@ fn presence(is_online: bool, status: &str, last_seen_ms: i64) -> UserPresenceDto
         last_seen_ms,
         devices: Vec::new(),
         display: None,
+        freshness: Default::default(),
     }
     .projected()
 }

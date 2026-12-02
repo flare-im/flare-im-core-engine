@@ -1,6 +1,53 @@
 use super::*;
+use std::collections::hash_map::Entry;
 
-pub(crate) struct MediaCacheFill {
+const MAX_AUTO_CACHE_FILLS: usize = 4;
+
+struct ActiveDownload {
+    transfers: Arc<Mutex<HashMap<String, CancellationToken>>>,
+    key: String,
+    cancellation: CancellationToken,
+}
+
+impl ActiveDownload {
+    fn start(
+        transfers: &Arc<Mutex<HashMap<String, CancellationToken>>>,
+        key: &str,
+    ) -> Result<Self> {
+        let mut active = transfers.lock().map_err(|_| {
+            CoreSdkError::localized(
+                ErrorCode::InternalError,
+                "active download registry lock failed",
+            )
+        })?;
+        match active.entry(key.to_owned()) {
+            Entry::Occupied(_) => Err(CoreSdkError::localized(
+                ErrorCode::InvalidParameter,
+                "download already active",
+            )),
+            Entry::Vacant(slot) => {
+                let cancellation = CancellationToken::new();
+                slot.insert(cancellation.clone());
+                Ok(Self {
+                    transfers: transfers.clone(),
+                    key: key.to_owned(),
+                    cancellation,
+                })
+            }
+        }
+    }
+}
+
+impl Drop for ActiveDownload {
+    fn drop(&mut self) {
+        self.transfers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.key);
+    }
+}
+
+struct MediaCacheFill {
     cache: Arc<dyn MediaCacheStore>,
     http: HttpClient,
     inflight: Arc<Mutex<HashSet<String>>>,
@@ -9,36 +56,105 @@ pub(crate) struct MediaCacheFill {
 }
 
 impl MediaCacheFill {
-    pub(crate) async fn run(self) {
-        let Self {
-            cache,
-            http,
-            inflight,
-            fid,
-            url,
-        } = self;
+    async fn run(self) {
         // The caller saw no cached file, then asked the gateway for a URL: a task for the
         // same file can finish in between and give its slot back. A task writes the cache
         // before it gives the slot back, so holding the slot, a second look sees that
         // file and does not fetch it again.
-        let cached = matches!(cache.get_cached(&fid).await, Ok(Some(_)));
+        let cached = matches!(self.cache.get_cached(&self.fid).await, Ok(Some(_)));
         if !cached
             && let Err(e) = fill_cache_from_url(
-                &http,
-                &cache,
-                &fid,
-                &url,
+                &self.http,
+                &self.cache,
+                &self.fid,
+                &self.url,
                 AUTO_CACHE_MAX_ENTRY_BYTES,
                 media_mime_of,
             )
             .await
         {
-            tracing::debug!(file_id = %fid, error = %e, "media auto cache skipped");
-        }
-        if let Ok(mut set) = inflight.lock() {
-            set.remove(&fid);
+            tracing::debug!(file_id = %self.fid, error = %e, "media auto cache skipped");
         }
     }
+}
+
+impl Drop for MediaCacheFill {
+    fn drop(&mut self) {
+        self.inflight
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.fid);
+    }
+}
+
+fn prepare_user_download(request: UserFileDownloadRequest) -> Result<UserFileDownloadRequest> {
+    let UserFileDownloadRequest {
+        download_key,
+        display_file_name,
+        source_path,
+        source_http_url,
+        remote_file_id,
+        message_conversation_id,
+        message_seq,
+        expires_in,
+        on_progress,
+    } = request;
+    let non_empty = |v: Option<String>| v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let source_path = non_empty(source_path);
+    let source_http_url = non_empty(source_http_url);
+    let remote_file_id = non_empty(remote_file_id);
+    if message_conversation_id.is_some() || message_seq.is_some() {
+        let valid = matches!((&message_conversation_id, message_seq), (Some(conversation), Some(seq))
+            if !conversation.is_empty() && conversation.len() <= 128 && conversation.trim() == conversation && (1..i64::MAX).contains(&seq));
+        if !valid || remote_file_id.is_none() || source_path.is_some() || source_http_url.is_some()
+        {
+            return Err(CoreSdkError::localized(
+                ErrorCode::InvalidParameter,
+                "invalid message-bound file download reference",
+            ));
+        }
+    }
+    if source_path.is_none() && source_http_url.is_none() && remote_file_id.is_none() {
+        return Err(CoreSdkError::localized(
+            ErrorCode::InvalidParameter,
+            "provide source_path, source_http_url, or remote_file_id",
+        ));
+    }
+    if let Some(url) = &source_http_url
+        && !(url.starts_with("http://") || url.starts_with("https://"))
+    {
+        return Err(CoreSdkError::localized(
+            ErrorCode::InvalidParameter,
+            "source_http_url must be http(s)",
+        ));
+    }
+    let key = non_empty(Some(download_key))
+        .or_else(|| remote_file_id.clone())
+        .or_else(|| source_http_url.clone())
+        .or_else(|| source_path.clone())
+        .unwrap_or_default();
+    let wanted_name = non_empty(Some(display_file_name)).unwrap_or_else(|| {
+        source_path
+            .as_deref()
+            .or(source_http_url
+                .as_deref()
+                .map(|u| u.split('?').next().unwrap_or(u)))
+            .and_then(|s| s.rsplit(['/', '\\']).find(|seg| !seg.is_empty()))
+            .map(str::to_string)
+            .or_else(|| remote_file_id.clone())
+            .unwrap_or_else(|| "download".to_string())
+    });
+    Ok(UserFileDownloadRequest {
+        download_key: key,
+        display_file_name: wanted_name,
+        source_path,
+        source_http_url,
+        remote_file_id,
+        message_conversation_id,
+        message_seq,
+        expires_in,
+        on_progress,
+    })
 }
 
 impl MediaService {
@@ -48,10 +164,10 @@ impl MediaService {
         if k.is_empty() {
             return false;
         }
-        let Ok(g) = self.download_cancel_flags.lock() else {
+        let Ok(g) = self.download_cancellations.lock() else {
             return false;
         };
-        g.get(k).map(|f| f.store(false, Ordering::SeqCst)).is_some()
+        g.get(k).map(CancellationToken::cancel).is_some()
     }
 
     pub async fn user_download_get_subfolder(&self) -> Result<String> {
@@ -74,8 +190,8 @@ impl MediaService {
         store.set_download_subfolder(name).await
     }
 
-    /// 这个 key 保存过的文件路径。记录指向的文件已被用户删掉（或挪走）时删记录、返回 `None`：
-    /// 宿主据此把「在文件夹中显示」换回「下载」。
+    /// Returns the saved path while the file is still present. A subsequent download replaces
+    /// a stale record after the new file is committed.
     pub async fn user_download_get_saved_path(&self, download_key: &str) -> Result<Option<String>> {
         if let Some(cache) = &self.media_cache_store
             && let Some(source) = cache.upload_source(download_key).await?
@@ -86,8 +202,8 @@ impl MediaService {
             {
                 return Ok(Some(source));
             }
-            if let Some(entry) = cache.get_cached(download_key).await? {
-                return Ok(Some(entry.local_path));
+            if let Some(path) = cache.cached_file_path(download_key).await? {
+                return Ok(Some(path));
             }
         }
         let store = self.user_file_download_store.as_ref().ok_or_else(|| {
@@ -99,15 +215,10 @@ impl MediaService {
         let Some(path) = store.get_saved_path(download_key).await? else {
             return Ok(None);
         };
-        let present = tokio::fs::metadata(&path)
+        Ok(tokio::fs::metadata(&path)
             .await
-            .map(|m| m.is_file())
-            .unwrap_or(false);
-        if present {
-            return Ok(Some(path));
-        }
-        store.delete_download_record(download_key).await?;
-        Ok(None)
+            .is_ok_and(|metadata| metadata.is_file())
+            .then_some(path))
     }
 
     pub(super) async fn local_media_path(
@@ -237,203 +348,200 @@ impl MediaService {
         &self,
         request: UserFileDownloadRequest,
     ) -> Result<UserFileDownloadResultVo> {
-        let UserFileDownloadRequest {
-            download_key,
-            display_file_name,
-            source_path,
-            source_http_url,
-            remote_file_id,
-            message_conversation_id,
-            message_seq,
-            expires_in,
-            on_progress,
-        } = request;
-        let non_empty =
-            |v: Option<String>| v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-        let source_path = non_empty(source_path);
-        let source_http_url = non_empty(source_http_url);
-        let remote_file_id = non_empty(remote_file_id);
-        if message_conversation_id.is_some() || message_seq.is_some() {
-            let valid = matches!((&message_conversation_id, message_seq), (Some(conversation), Some(seq))
-                if !conversation.is_empty() && conversation.len() <= 128 && conversation.trim() == conversation && (1..i64::MAX).contains(&seq));
-            if !valid
-                || remote_file_id.is_none()
-                || source_path.is_some()
-                || source_http_url.is_some()
-            {
-                return Err(CoreSdkError::localized(
-                    ErrorCode::InvalidParameter,
-                    "invalid message-bound file download reference",
-                ));
-            }
-        }
-        if source_path.is_none() && source_http_url.is_none() && remote_file_id.is_none() {
-            return Err(CoreSdkError::localized(
-                ErrorCode::InvalidParameter,
-                "provide source_path, source_http_url, or remote_file_id",
-            ));
-        }
-        if let Some(url) = &source_http_url
-            && !(url.starts_with("http://") || url.starts_with("https://"))
-        {
-            return Err(CoreSdkError::localized(
-                ErrorCode::InvalidParameter,
-                "source_http_url must be http(s)",
-            ));
-        }
-        let key = non_empty(Some(download_key))
-            .or_else(|| remote_file_id.clone())
-            .or_else(|| source_http_url.clone())
-            .or_else(|| source_path.clone())
-            .unwrap_or_default();
-        let wanted_name = non_empty(Some(display_file_name)).unwrap_or_else(|| {
-            source_path
-                .as_deref()
-                .or(source_http_url
-                    .as_deref()
-                    .map(|u| u.split('?').next().unwrap_or(u)))
-                .and_then(|s| s.rsplit(['/', '\\']).find(|seg| !seg.is_empty()))
-                .map(str::to_string)
-                .or_else(|| remote_file_id.clone())
-                .unwrap_or_else(|| "download".to_string())
-        });
-
+        let request = prepare_user_download(request)?;
         let store = self.download_store()?.clone();
-        let run_flag = Arc::new(AtomicBool::new(true));
+        let active = ActiveDownload::start(&self.download_cancellations, &request.download_key)?;
+        // A caller can drop its future on logout. The worker owns the staged file
+        // and finishes cancellation cleanup before releasing this key.
+        let _cancel_on_drop = active.cancellation.clone().drop_guard();
+        let service = self.clone();
+        let (complete, result) = tokio::sync::oneshot::channel();
+        let task = (self.start_media_task)(Box::pin(async move {
+            let saved = service
+                .save_user_download(&request, &store, &active.cancellation)
+                .await;
+            drop(active);
+            // The receiver may already have left after cancelling the transfer.
+            let _ = complete.send(saved);
+        }));
+        if task.is_none() {
+            return Err(CoreSdkError::localized(
+                ErrorCode::InternalError,
+                "download worker unavailable",
+            ));
+        }
+        result.await.map_err(|_| {
+            CoreSdkError::localized(ErrorCode::InternalError, "download worker stopped")
+        })?
+    }
+
+    async fn save_user_download(
+        &self,
+        request: &UserFileDownloadRequest,
+        store: &Arc<dyn UserFileDownloadStore>,
+        cancellation: &CancellationToken,
+    ) -> Result<UserFileDownloadResultVo> {
+        let key = &request.download_key;
+        let wanted_name = &request.display_file_name;
+        let source_path = &request.source_path;
+        let remote_file_id = &request.remote_file_id;
+        let dir = self.effective_download_directory(store).await?;
+        let safe_name = sanitize_user_download_file_name(wanted_name);
+        let tmp = download_temp_path(&dir);
+
+        let cached = match (remote_file_id, &self.media_cache_store) {
+            (Some(fid), Some(cache)) if source_path.is_none() => cache.get_cached(fid).await?,
+            _ => None,
+        };
+        let (written, from_cache, fetched_url) = self
+            .transfer_user_download(request, &tmp, cancellation, cached.as_ref())
+            .await?;
+
+        // 文件的类型：缓存记录 → 响应头 / 来源地址 → 文件头。
+        let head = read_head(&tmp, 16).await;
+        let mime = cached
+            .as_ref()
+            .map(|hit| hit.mime_type.clone())
+            .filter(|m| !m.is_empty() && m != "application/octet-stream")
+            .unwrap_or_else(|| {
+                let origin = fetched_url
+                    .as_deref()
+                    .or(source_path.as_deref())
+                    .unwrap_or("");
+                media_mime_of(origin, written.content_type.as_deref(), &head)
+            });
+        // 图片、视频通常没有文件名：名字没扩展名就按类型补上，否则存下来的文件打不开。
+        let final_name = match extension_for_mime(&mime) {
+            Some(ext) if Path::new(&safe_name).extension().is_none() => {
+                format!("{safe_name}.{ext}")
+            }
+            _ => safe_name.clone(),
+        };
+        let dest = self
+            .publish_user_download(&dir, &final_name, &tmp, cancellation)
+            .await?;
+
+        // 远端来的图片顺带进缓存：之后显示与再次保存都不再走网络。
+        if let (Some(_), Some(fid), Some(cache)) =
+            (&fetched_url, remote_file_id, &self.media_cache_store)
+            && written.size <= AUTO_CACHE_MAX_ENTRY_BYTES
+            && mime.starts_with("image/")
         {
-            let mut m = self.download_cancel_flags.lock().map_err(|_| {
-                CoreSdkError::localized(ErrorCode::InternalError, "download cancel map lock failed")
-            })?;
-            m.insert(key.clone(), run_flag.clone());
+            // The saved download is already usable if the optional cache copy fails.
+            let _ = cache.put_file(fid, &dest, &mime, false).await;
         }
 
+        let path_str = dest.to_string_lossy().into_owned();
+        let file_name = dest
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| safe_name.clone());
+        store
+            .save_download_record(key, &path_str, wanted_name)
+            .await?;
+        Ok(UserFileDownloadResultVo {
+            path: path_str,
+            directory: dir.to_string_lossy().into_owned(),
+            file_name,
+            size_bytes: written.size,
+            from_cache,
+            download_key: key.clone(),
+        })
+    }
+
+    async fn publish_user_download(
+        &self,
+        dir: &Path,
+        file_name: &str,
+        tmp: &Path,
+        cancellation: &CancellationToken,
+    ) -> Result<PathBuf> {
+        // Serialize destination selection and publish for downloads sharing this service.
+        let _publish = self.download_publish.lock().await;
         let result = async {
-            let dir = self.effective_download_directory(&store).await?;
-            let safe_name = sanitize_user_download_file_name(&wanted_name);
-            let mut dest = checked_user_download_destination(&dir, &safe_name)?;
-            let tmp = temp_sibling(&dest);
-            let flag = Some(run_flag.as_ref());
-            let progress = on_progress.as_ref();
-
-            let cached = match (&remote_file_id, &self.media_cache_store) {
-                (Some(fid), Some(cache)) if source_path.is_none() => cache.get_cached(fid).await?,
-                _ => None,
-            };
-            let mut from_cache = false;
-            let mut fetched_url: Option<String> = None;
-            let written: WrittenFile = if let Some(p) = &source_path {
-                let src = resolve_user_download_source_path(p);
-                copy_file_to(&src, &tmp, MAX_USER_DOWNLOAD_BYTES, flag, progress).await?
-            } else if let Some(hit) = &cached {
-                from_cache = true;
-                copy_file_to(
-                    Path::new(&hit.local_path),
-                    &tmp,
-                    MAX_USER_DOWNLOAD_BYTES,
-                    flag,
-                    progress,
-                )
-                .await?
-            } else {
-                let url = match (&source_http_url, &remote_file_id) {
-                    (Some(u), _) => u.clone(),
-                    (None, Some(fid)) => {
-                        let access = self
-                            .get_message_download_url(
-                                fid,
-                                expires_in,
-                                message_conversation_id.as_deref(),
-                                message_seq,
-                            )
-                            .await?;
-                        let u = pick_download_url(&access).to_string();
-                        if u.is_empty() {
-                            return Err(CoreSdkError::localized(
-                                ErrorCode::GeneralError,
-                                "empty download url from gateway",
-                            ));
-                        }
-                        u
-                    }
-                    (None, None) => unreachable!("checked above"),
-                };
-                let w = stream_http_to_file(
-                    &self.http,
-                    &url,
-                    &tmp,
-                    MAX_USER_DOWNLOAD_BYTES,
-                    flag,
-                    progress,
-                )
-                .await?;
-                fetched_url = Some(url);
-                w
-            };
-
-            // 文件的类型：缓存记录 → 响应头 / 来源地址 → 文件头。
-            let head = read_head(&tmp, 16).await;
-            let mime = cached
-                .as_ref()
-                .map(|hit| hit.mime_type.clone())
-                .filter(|m| !m.is_empty() && m != "application/octet-stream")
-                .unwrap_or_else(|| {
-                    let origin = fetched_url
-                        .as_deref()
-                        .or(source_path.as_deref())
-                        .unwrap_or("");
-                    media_mime_of(origin, written.content_type.as_deref(), &head)
-                });
-            // 图片、视频通常没有文件名：名字没扩展名就按类型补上，否则存下来的文件打不开。
-            let final_name = match extension_for_mime(&mime) {
-                Some(ext) if Path::new(&safe_name).extension().is_none() => {
-                    format!("{safe_name}.{ext}")
-                }
-                _ => safe_name.clone(),
-            };
-            // 等待期间同名文件可能被别处写出来了：改名前再挑一次不冲突的名字。
-            if final_name != safe_name || dest.exists() {
-                dest = checked_user_download_destination(&dir, &final_name)?;
+            let dest = checked_user_download_destination(dir, file_name).await?;
+            if cancellation.is_cancelled() {
+                return Err(cancelled_error());
             }
-            if let Err(e) = tokio::fs::rename(&tmp, &dest).await {
-                let _ = tokio::fs::remove_file(&tmp).await;
-                return Err(CoreSdkError::general_error(format!(
-                    "save downloaded file failed: {e}"
-                )));
-            }
-
-            // 远端来的图片顺带进缓存：之后显示与再次保存都不再走网络。
-            if let (Some(_), Some(fid), Some(cache)) =
-                (&fetched_url, &remote_file_id, &self.media_cache_store)
-                && written.size <= AUTO_CACHE_MAX_ENTRY_BYTES
-                && mime.starts_with("image/")
-            {
-                let _ = cache.put_file(fid, &dest, &mime, false).await;
-            }
-
-            let path_str = dest.to_string_lossy().into_owned();
-            let file_name = dest
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| safe_name.clone());
-            store
-                .save_download_record(&key, &path_str, &wanted_name)
-                .await?;
-            Ok(UserFileDownloadResultVo {
-                path: path_str,
-                directory: dir.to_string_lossy().into_owned(),
-                file_name,
-                size_bytes: written.size,
-                from_cache,
-                download_key: key.clone(),
-            })
+            tokio::fs::rename(tmp, &dest).await.map_err(|e| {
+                CoreSdkError::general_error(format!("save downloaded file failed: {e}"))
+            })?;
+            Ok(dest)
         }
         .await;
-
-        if let Ok(mut m) = self.download_cancel_flags.lock() {
-            m.remove(&key);
+        if result.is_err() {
+            // Best-effort cleanup, keeping the original publish failure.
+            let _ = tokio::fs::remove_file(tmp).await;
         }
-
         result
+    }
+
+    async fn transfer_user_download(
+        &self,
+        request: &UserFileDownloadRequest,
+        tmp: &Path,
+        cancellation: &CancellationToken,
+        cached: Option<&MediaCacheEntryVo>,
+    ) -> Result<(WrittenFile, bool, Option<String>)> {
+        let progress = request.on_progress.as_ref();
+        let mut from_cache = false;
+        let mut fetched_url: Option<String> = None;
+        let written: WrittenFile = if let Some(p) = &request.source_path {
+            let src = resolve_user_download_source_path(p);
+            copy_file_to(
+                &src,
+                tmp,
+                MAX_USER_DOWNLOAD_BYTES,
+                Some(cancellation),
+                progress,
+            )
+            .await?
+        } else if let Some(hit) = cached {
+            from_cache = true;
+            copy_file_to(
+                Path::new(&hit.local_path),
+                tmp,
+                MAX_USER_DOWNLOAD_BYTES,
+                Some(cancellation),
+                progress,
+            )
+            .await?
+        } else {
+            let url = match (&request.source_http_url, &request.remote_file_id) {
+                (Some(u), _) => u.clone(),
+                (None, Some(fid)) => {
+                    let access = self
+                        .get_message_download_url(
+                            fid,
+                            request.expires_in,
+                            request.message_conversation_id.as_deref(),
+                            request.message_seq,
+                        )
+                        .await?;
+                    let u = pick_download_url(&access).to_string();
+                    if u.is_empty() {
+                        return Err(CoreSdkError::localized(
+                            ErrorCode::GeneralError,
+                            "empty download url from gateway",
+                        ));
+                    }
+                    u
+                }
+                (None, None) => unreachable!("checked above"),
+            };
+            let w = stream_http_to_file(
+                &self.http,
+                &url,
+                tmp,
+                MAX_USER_DOWNLOAD_BYTES,
+                Some(cancellation),
+                progress,
+            )
+            .await?;
+            fetched_url = Some(url);
+            w
+        };
+        Ok((written, from_cache, fetched_url))
     }
 
     /// 解析媒体访问方式：本地缓存命中返回本地文件，否则返回短时 URL。
@@ -479,23 +587,18 @@ impl MediaService {
         }
         {
             let mut inflight = self.auto_cache_inflight.lock().ok()?;
-            if !inflight.insert(file_id.to_string()) {
+            if inflight.len() >= MAX_AUTO_CACHE_FILLS || !inflight.insert(file_id.to_string()) {
                 return None;
             }
         }
-        let task = (self.start_cache_fill)(MediaCacheFill {
+        let fill = MediaCacheFill {
             cache,
             http: self.http.clone(),
             inflight: self.auto_cache_inflight.clone(),
             fid: file_id.to_owned(),
             url: url.to_owned(),
-        });
-        if task.is_none()
-            && let Ok(mut inflight) = self.auto_cache_inflight.lock()
-        {
-            inflight.remove(file_id);
-        }
-        task
+        };
+        (self.start_media_task)(Box::pin(fill.run()))
     }
 
     /// 上传成功后把发送方手里的源文件按上传得到的 `file_id` **复制**进媒体缓存（原文件留在原处）。

@@ -203,7 +203,7 @@ fn poll() -> Value {
 }
 
 fn card(server_id: &str, envelope: &Value) -> crate::domain::IMMessage {
-    let mut card = crate::domain::IMMessage::new(flare_proto::common::Message::default());
+    let mut card = crate::domain::IMMessage::default();
     card.server_id = server_id.into();
     card.client_msg_id = format!("client-{server_id}");
     card.conversation_id = "group-1".into();
@@ -1071,15 +1071,12 @@ struct ServedCard {
     remote: crate::domain::IMMessage,
     calls: std::sync::atomic::AtomicUsize,
 }
-impl crate::application::commands::RemoteMessageLookup for ServedCard {
+impl crate::domain::message::port::RemoteMessageLookup for ServedCard {
     fn message_at_seq<'a>(
         &'a self,
         _conversation_id: &'a str,
         seq: u64,
-    ) -> crate::application::commands::extension::plugin_state_refetch::BoxFuture<
-        'a,
-        crate::error::Result<Option<crate::domain::IMMessage>>,
-    > {
+    ) -> crate::domain::message::port::RemoteMessage<'a> {
         self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Box::pin(
             async move { Ok((self.remote.conversation_seq == seq).then(|| self.remote.clone())) },

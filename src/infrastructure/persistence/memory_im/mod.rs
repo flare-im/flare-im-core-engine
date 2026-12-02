@@ -21,8 +21,10 @@ use crate::domain::{
     message_attribute_seq, retention_hides_content, validate_plugin_shared_state,
     write_message_mark, write_plugin_message_state, write_plugin_shared_state,
 };
-use crate::domain::{decode_content_bytes, decoded_content_to_elem};
 use crate::error::{CoreSdkError, ErrorCode, Result};
+use crate::infrastructure::protocol::wire::content::{
+    decode_content_bytes, decoded_content_to_elem,
+};
 use flare_im_plugin_protocol::state::{SharedState, SharedStateOrder};
 use flare_im_plugin_protocol::ui::PluginMessageState;
 use flare_proto::common::{MessageRetentionPolicy, MessageRetentionState, MessageStatus};
@@ -32,6 +34,7 @@ mod convergence;
 mod conversation;
 mod message;
 mod outgoing;
+mod search;
 
 pub use conversation::MemoryConversationStore;
 use conversation::clear_retained_conversation_preview;

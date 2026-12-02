@@ -157,7 +157,7 @@ impl MessageMutationUseCase {
         self.store
             .update_status(
                 resolved.server_id(),
-                flare_proto::common::MessageStatus::Recalled as i32,
+                flare_proto::common::MessageStatus::Recalled,
             )
             .await?;
         // 只改存储是不够的：可观测视图靠总线事件刷新。

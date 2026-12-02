@@ -9,7 +9,7 @@ struct RecordingProcessor {
 }
 
 #[async_trait]
-impl MediaProcessorPort for RecordingProcessor {
+impl MediaProcessor for RecordingProcessor {
     async fn inspect(&self, _source: &MediaSourceDescriptor) -> Result<MediaMetadata> {
         Ok(MediaMetadata {
             file_name: "processed.jpg".to_string(),
@@ -40,7 +40,7 @@ struct RecordingUploader {
 }
 
 #[async_trait]
-impl MediaUploaderPort for RecordingUploader {
+impl MediaUploader for RecordingUploader {
     async fn upload(
         &self,
         media: ProcessedMedia,

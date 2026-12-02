@@ -1,12 +1,13 @@
-use flare_im_core_engine::storage::StoreProvider;
+use flare_im_core_engine::storage::{AccountStoreResources, OpenedAccountStore, StoreProvider};
 
 use std::sync::{Arc, OnceLock};
 
 use flare_im_core_engine_storage_sqlite::{
     SqliteSecurityConfig, create_pool_with_security, database_url_from_path, open_pool,
-    open_pool_with_security, register_schema_init_with,
+    open_pool_with_security, register_schema_init_with, run_registered_schema_inits,
 };
 
+use super::account_resources::SqliteAccountResources;
 use super::repos::{
     SqliteConversationParticipantRepo, SqliteConversationRepo, SqliteMediaCacheRepo,
     SqliteMessageRepo, SqlitePendingSendRepo, SqliteSyncCursorRepo, SqliteTimelineCoverageRepo,
@@ -98,7 +99,13 @@ pub async fn open_sqlite_store_provider_with_security(
             format!("open_pool failed: {}", e),
         )
     })?;
+    stores_from_pool(pool, media_cache_dir).await
+}
 
+async fn stores_from_pool(
+    pool: sqlx::SqlitePool,
+    media_cache_dir: Option<&std::path::Path>,
+) -> Result<StoreProvider> {
     let conversations = Arc::new(SqliteConversationRepo::new(pool.clone()));
     conversations.repair_account_projections().await?;
     let pending_repo = Arc::new(SqlitePendingSendRepo::new(pool.clone()));
@@ -158,6 +165,7 @@ pub async fn sqlite_security_config_from_secure_key_store(
 }
 
 /// 在 `data_root` 下按用户目录打开库（路径规则见 [`resolve_user_db_path`]）。
+/// The caller owns the storage lifecycle and must coordinate exclusive writes.
 pub async fn open_sqlite_store_for_user(
     base_data_dir: &std::path::Path,
     namespace: &str,
@@ -183,19 +191,38 @@ pub async fn open_sqlite_store_for_user_with_security(
     security: SqliteSecurityConfig,
 ) -> Result<StoreProvider> {
     let db_path = resolve_user_db_path(base_data_dir, namespace, tenant_id, user_id);
-    let cache_dir = resolve_media_cache_dir_next_to_db(&db_path);
-    if let Some(parent) = db_path.parent() {
-        tokio::fs::create_dir_all(parent).await.map_err(|e| {
-            CoreSdkError::localized(
-                ErrorCode::ConfigurationError,
-                format!(
-                    "sqlite database directory create_dir_all failed: path={}, error={}",
-                    parent.display(),
-                    e
-                ),
-            )
-        })?;
-    }
+    open_account_pools(None, &db_path, security).await
+}
+
+pub(super) async fn open_account_store(
+    base_data_dir: &std::path::Path,
+    namespace: &str,
+    tenant_id: &str,
+    user_id: &str,
+    security: impl Future<Output = Result<SqliteSecurityConfig>>,
+) -> Result<OpenedAccountStore> {
+    let path = resolve_user_db_path(base_data_dir, namespace, tenant_id, user_id);
+    let (mut resources, db_path) = SqliteAccountResources::acquire(&path).await?;
+    let security = security.await?;
+    let stores = match open_account_pools(Some(&mut resources), &db_path, security).await {
+        Ok(stores) => stores,
+        Err(error) => {
+            resources.close().await;
+            return Err(error);
+        }
+    };
+    Ok(OpenedAccountStore {
+        stores,
+        resources: Some(Box::new(resources)),
+    })
+}
+
+async fn open_account_pools(
+    mut resources: Option<&mut SqliteAccountResources>,
+    db_path: &std::path::Path,
+    security: SqliteSecurityConfig,
+) -> Result<StoreProvider> {
+    let cache_dir = resolve_media_cache_dir_next_to_db(db_path);
     tokio::fs::create_dir_all(&cache_dir).await.map_err(|e| {
         CoreSdkError::localized(
             ErrorCode::ConfigurationError,
@@ -212,12 +239,31 @@ pub async fn open_sqlite_store_for_user_with_security(
         encrypted = security.is_encryption_required(),
         "Opening SQLite store"
     );
-    let database_url = sqlite_database_url_from_path(&db_path);
+    let database_url = sqlite_database_url_from_path(db_path);
     let records_url =
         sqlite_database_url_from_path(&db_path.with_file_name("extension_records.db"));
-    let mut stores =
+    let mut stores = if let Some(resources) = resources.as_deref_mut() {
+        ensure_core_sqlite_schema_registered();
+        let pool = create_pool_with_security(&database_url, security.clone())
+            .await
+            .map_err(|e| {
+                CoreSdkError::localized(
+                    ErrorCode::ConfigurationError,
+                    format!("open_pool failed: {e}"),
+                )
+            })?;
+        resources.retain_pool(&pool);
+        run_registered_schema_inits(&pool).await.map_err(|e| {
+            CoreSdkError::localized(
+                ErrorCode::ConfigurationError,
+                format!("SQLite schema init failed: {e}"),
+            )
+        })?;
+        stores_from_pool(pool, Some(&cache_dir)).await?
+    } else {
         open_sqlite_store_provider_with_security(&database_url, Some(&cache_dir), security.clone())
-            .await?;
+            .await?
+    };
     let records = create_pool_with_security(&records_url, security)
         .await
         .map_err(|e| {
@@ -226,6 +272,9 @@ pub async fn open_sqlite_store_for_user_with_security(
                 format!("extension records pool failed: {e}"),
             )
         })?;
+    if let Some(resources) = resources {
+        resources.retain_pool(&records);
+    }
     stores.extension_records = Some(Arc::new(
         super::extension_records::SqliteExtensionRecords::open(records).await?,
     ));
@@ -258,6 +307,30 @@ pub async fn open_sqlite_store_for_user_with_secure_key_store(
     .await
 }
 
+pub(super) async fn open_account_store_with_secure_key_store(
+    base_data_dir: &std::path::Path,
+    user_id: &str,
+    key_namespace: &str,
+    tenant_id: &str,
+    key_name: Option<&str>,
+    key_store: &dyn SecureKeyStore,
+) -> Result<OpenedAccountStore> {
+    let descriptor = SecureKeyDescriptor::new(
+        key_namespace,
+        tenant_id,
+        user_id,
+        key_name.unwrap_or("local_database.v1"),
+    );
+    open_account_store(
+        base_data_dir,
+        key_namespace,
+        tenant_id,
+        user_id,
+        sqlite_security_config_from_secure_key_store(key_store, &descriptor),
+    )
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::secure_key_fixture::VolatileSecureKeyStore;
@@ -276,6 +349,65 @@ mod tests {
 
         assert!(resolve_user_db_path(&root, "flare-im-core-sdk", "0", "hugo").exists());
         let _ = tokio::fs::remove_dir_all(root).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn account_writer_uses_the_same_lock_through_a_storage_root_alias() {
+        let root = std::env::temp_dir().join(format!("flare-writer-{}", uuid::Uuid::new_v4()));
+        let real = root.join("real");
+        let alias = root.join("alias");
+        tokio::fs::create_dir_all(&real).await.unwrap();
+        tokio::fs::symlink(&real, &alias).await.unwrap();
+        let open = |path: PathBuf| async move {
+            open_account_store(&path, "test", "tenant", "user", async {
+                Ok(Default::default())
+            })
+            .await
+        };
+
+        let owner = open(real).await.unwrap();
+        let contender = open(alias.clone()).await.err().expect("conflicting writer");
+        assert_eq!(contender.code(), Some(ErrorCode::LocalStoreInUse));
+        assert!(!contender.is_retryable());
+
+        owner.resources.unwrap().close().await;
+        let stale_read = owner.stores.messages.get("stale").await.unwrap_err();
+        assert_eq!(stale_read.code(), Some(ErrorCode::DatabaseError));
+        let successor = open(alias).await.unwrap();
+        assert!(
+            successor
+                .stores
+                .messages
+                .get("missing")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        successor.resources.unwrap().close().await;
+        tokio::fs::remove_dir_all(root).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn failed_extension_pool_open_releases_the_account_writer() {
+        let root = std::env::temp_dir().join(format!("flare-writer-{}", uuid::Uuid::new_v4()));
+        let records = resolve_user_db_path(&root, "test", "tenant", "user")
+            .with_file_name("extension_records.db");
+        tokio::fs::create_dir_all(&records).await.unwrap();
+        let open = || {
+            open_account_store(&root, "test", "tenant", "user", async {
+                Ok(Default::default())
+            })
+        };
+
+        let error = open().await.err().expect("extension pool open must fail");
+        assert_eq!(error.code(), Some(ErrorCode::ConfigurationError));
+        assert!(error.to_string().contains("extension records pool failed"));
+        tokio::fs::remove_dir(&records).await.unwrap();
+        let recovered = open().await.unwrap();
+        recovered.resources.unwrap().close().await;
+        assert!(records.is_file());
+        tokio::fs::remove_dir_all(root).await.unwrap();
     }
 
     #[tokio::test]

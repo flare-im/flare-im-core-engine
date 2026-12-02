@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use serde::Deserializer;
 use serde_json::{Map, Value};
 
 /// Card type of the generic plugin card envelope (APP_CARD only).
@@ -23,7 +23,9 @@ pub(crate) fn plugin_card_envelope(
     if payload.len() > MAX_PLUGIN_CARD_ENVELOPE_BYTES {
         return None;
     }
-    let EnvelopeJson(value) = serde_json::from_slice(payload).ok()?;
+    let mut decoder = serde_json::Deserializer::from_slice(payload);
+    let value = decoder.deserialize_map(EnvelopeObject).ok()?;
+    decoder.end().ok()?;
     crate::domain::content::policy::json::from_value::<flare_im_plugin_protocol::ui::PluginMessage>(
         value,
     )
@@ -34,30 +36,23 @@ pub(crate) fn plugin_card_envelope(
 /// A card envelope's JSON as a `Value`, refusing an object that repeats a key: a typed read
 /// refuses a repeated field, a `Value` would keep the last one. Nested values (the card's own
 /// `payload`) are plain `Value`s, as they were in the typed read.
-struct EnvelopeJson(Value);
+struct EnvelopeObject;
 
-impl<'de> Deserialize<'de> for EnvelopeJson {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Envelope;
-        impl<'de> serde::de::Visitor<'de> for Envelope {
-            type Value = Value;
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("a plugin card envelope")
-            }
-            fn visit_map<A: serde::de::MapAccess<'de>>(
-                self,
-                mut map: A,
-            ) -> Result<Value, A::Error> {
-                let mut object = Map::new();
-                while let Some(key) = map.next_key::<String>()? {
-                    let value = map.next_value::<Value>()?;
-                    if object.insert(key, value).is_some() {
-                        return Err(serde::de::Error::custom("repeated key"));
-                    }
-                }
-                Ok(Value::Object(object))
+impl<'de> serde::de::Visitor<'de> for EnvelopeObject {
+    type Value = Value;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a plugin card envelope")
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
+        let mut object = Map::new();
+        while let Some(key) = map.next_key::<String>()? {
+            let value = map.next_value::<Value>()?;
+            if object.insert(key, value).is_some() {
+                return Err(serde::de::Error::custom("repeated key"));
             }
         }
-        deserializer.deserialize_any(Envelope).map(EnvelopeJson)
+        Ok(Value::Object(object))
     }
 }

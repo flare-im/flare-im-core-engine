@@ -81,6 +81,8 @@ int main(void) {
             rc = flare_sdk_init(handle, body, NULL, on_result);
         else if (!strcmp(line, "sdk.prepare"))
             rc = flare_sdk_prepare(handle, body, NULL, NULL, on_result);
+        else if (!strcmp(line, "sdk.logout"))
+            rc = flare_sdk_logout(handle, NULL, on_result);
         else if (!strcmp(line, "sdk.connect")) {
             char *token = strchr(body, '\t');
             if (!token) return 1;

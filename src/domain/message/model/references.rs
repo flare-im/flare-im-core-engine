@@ -1,9 +1,5 @@
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-
 /// Scoped client identity, stable from local enqueue through durable ACK.
-#[derive(Clone, Debug, Eq, PartialEq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct MessageKey {
     pub conversation_id: String,
     pub sender_id: String,
@@ -13,25 +9,20 @@ pub struct MessageKey {
 /// Remote outcome of a message that `send` accepted locally. `send` returns once the
 /// message and its outbox entry are committed on this device; this reports what the
 /// server decided.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "state", rename_all = "camelCase")]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SendConfirmation {
     /// The server committed the message; the local row now carries its coordinates.
-    #[serde(rename_all = "camelCase")]
     Persisted {
         server_id: String,
         conversation_seq: u64,
     },
     /// Terminal failure. A retryable rejection keeps the message queued instead.
-    #[serde(rename_all = "camelCase")]
     Failed { reason: String },
 }
 
 /// Which queued message to wait for, and for how long.
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug)]
 pub struct ConfirmationRequest {
-    #[serde(flatten)]
     pub key: MessageKey,
     pub timeout_ms: u64,
 }

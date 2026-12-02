@@ -4,17 +4,13 @@
 //! 形状一致，宿主只认一种；用户级设置与协议里的 `UserNotificationSettings` 一一对应，
 //! 由核心存储、经同步通道读写。
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-
 pub use crate::domain::notification::model::alert::{
     AlertQuietHours, NotificationAlertPreferences, NotificationAlertSaveResult,
     alert_preferences_of, alert_update_of,
 };
 
 /// One notification to show (or to replace in place).
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, PartialEq, Eq)]
 pub struct NotificationPresentation {
     /// Notification identity: one per conversation. Used as the iOS notification identifier and
     /// the Android notification tag, so a later notification for the same conversation replaces it.
@@ -58,8 +54,7 @@ impl std::fmt::Debug for NotificationPresentation {
 }
 
 /// Payload of notification.clear: remove these notifications of the app.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NotificationClearEvent {
     /// Collapse ids of the notifications to remove.
     pub collapse_ids: Vec<String>,
@@ -68,8 +63,7 @@ pub struct NotificationClearEvent {
 }
 
 /// Payload of notification.badge: the app badge as an absolute value.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NotificationBadgeEvent {
     /// Unread total, counted like the conversation list (archived conversations do not count,
     /// muted ones only with mentions).
@@ -77,8 +71,7 @@ pub struct NotificationBadgeEvent {
 }
 
 /// How much of a message a notification shows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NotificationPreview {
     /// Sender and content.
     #[default]
@@ -90,8 +83,7 @@ pub enum NotificationPreview {
 }
 
 /// What a phone does with an alert while another device of the same user is in use.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MultiDeviceAlertPolicy {
     /// Wait about 15 seconds; reading the conversation elsewhere in that time cancels the alert.
     #[default]
@@ -103,8 +95,7 @@ pub enum MultiDeviceAlertPolicy {
 }
 
 /// Do-not-disturb hours, in the device's local time.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct QuietHours {
     /// Start, minute of the day (0..1439), inclusive.
     pub start_minute: u32,
@@ -118,59 +109,45 @@ pub struct QuietHours {
 }
 
 /// The user's notification settings, shared by all of the user's devices.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UserNotificationSettings {
     /// Do-not-disturb hours; absent when the user has none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quiet_hours: Option<QuietHours>,
     /// How much a notification shows.
-    #[serde(default)]
     pub preview: NotificationPreview,
     /// What a phone does while another device of the user is in use.
-    #[serde(default)]
     pub multi_device: MultiDeviceAlertPolicy,
     /// Version of the settings; 0 when the user never changed them. Pass it back as
     /// baseSettingsVersion so a concurrent change elsewhere is not overwritten.
-    #[serde(default)]
     pub settings_version: u64,
 }
 
 /// A partial update of the user's notification settings: items left out keep their value; at
 /// least one item must be given.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UpdateUserNotificationSettingsRequest {
     /// New do-not-disturb hours, replacing the old ones.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quiet_hours: Option<QuietHours>,
     /// Remove the do-not-disturb hours. Rejected together with quietHours.
-    #[serde(default)]
     pub clear_quiet_hours: bool,
     /// New preview mode.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<NotificationPreview>,
     /// New multi-device policy.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub multi_device: Option<MultiDeviceAlertPolicy>,
     /// The settingsVersion the change is based on; 0 skips the check. When the stored settings
     /// changed in the meantime the whole update is rejected: read them again and retry.
-    #[serde(default)]
     pub base_settings_version: u64,
 }
 
 /// The conversation the user is looking at.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SetNotificationFocusRequest {
     /// Conversation on screen; absent when no conversation is open.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation_id: Option<String>,
 }
 
 /// Whether the platform presents alerts itself while the app is in the background.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SetBackgroundPresenterRequest {
     /// The platform push module posts local notifications for the engine while the app is in
     /// the background.
@@ -178,27 +155,23 @@ pub struct SetBackgroundPresenterRequest {
 }
 
 /// Where the engine keeps the notification snapshot an iOS notification service extension reads.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SetNotificationSnapshotDirectoryRequest {
     /// Directory shared with the extension (the App Group container on iOS). The engine writes
     /// snapshot.json there and reads the extension's receipts.log from it. Absent: stop writing;
     /// files already there are left alone.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub directory: Option<String>,
 }
 
 /// One background refresh the platform granted the app (iOS BGAppRefreshTask).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BackgroundRefreshRequest {
     /// Time the platform grants, in milliseconds; the engine uses at most 25000 of it.
     pub budget_ms: u32,
 }
 
 /// How a background refresh ended.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BackgroundRefreshResult {
     /// The link came up and the incremental sync finished within the budget. False when the
     /// budget ran out or no session could connect.

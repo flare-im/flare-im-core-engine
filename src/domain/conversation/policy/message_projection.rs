@@ -4,9 +4,7 @@ use crate::error::{CoreSdkError, ErrorCode, Result};
 
 /// Business label for a locally materialized conversation shell.
 pub fn projected_business_type(message: &crate::domain::IMMessage) -> &str {
-    let conv_type = crate::domain::conversation::model::ConversationType::from_proto_int(
-        message.conversation_type,
-    );
+    let conv_type = message.conversation_type;
     if message.local_state.is_local && !message.channel_id.trim().is_empty() {
         message
             .attributes
@@ -23,12 +21,10 @@ pub fn projected_business_type(message: &crate::domain::IMMessage) -> &str {
 
 pub const EXT_MESSAGE_PROJECTION: &str = "_local.messageProjectionRanges";
 
-#[derive(Default, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default)]
 pub struct MessageProjectionReceipt {
     pub ranges: Vec<SeqRange>,
     pub materialized_seq: u64,
-    #[serde(default)]
     pub summary_seq: u64,
 }
 

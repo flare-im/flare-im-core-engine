@@ -34,15 +34,16 @@ fn setup(max_seq: u64) -> Setup<'static> {
 
 /// 会话里的一条消息，发送者与会话类型可选（测试台的 `row` 都是 u2 发的、不带会话类型）。
 fn message(conversation_id: &str, seq: u64, sender: &str, kind: ConversationType) -> IMMessage {
-    let mut message = IMMessage::new(ProtoMessage {
+    let mut message = IMMessage::try_from(ProtoMessage {
         conversation_id: conversation_id.into(),
         server_id: format!("{conversation_id}-s{seq}"),
         client_msg_id: format!("{conversation_id}-m{seq}"),
         sender_id: sender.into(),
         conversation_seq: seq,
         ..Default::default()
-    });
-    message.conversation_type = kind.to_proto_int();
+    })
+    .unwrap();
+    message.conversation_type = kind;
     message
 }
 
@@ -370,7 +371,7 @@ async fn conversation_lists_update_the_conversations_named_after_the_person() {
     let last_from = |sender: &str, at: u64| MessagePreviewElem {
         message_id: format!("last-{at}"),
         sender_id: sender.into(),
-        r#type: 1,
+        r#type: crate::domain::MessageType::Text,
         text: "hi".into(),
         time: at,
     };
@@ -490,7 +491,7 @@ async fn conversation_lists_update_the_conversations_named_after_the_person() {
         .collect::<HashMap<_, _>>();
     for (key, value) in host.iter_mut() {
         if let Some(item) = items.get(key) {
-            *value = item.clone();
+            *value = serde_json::to_value(item).unwrap();
         }
     }
     let fresh = h.view.open_conversation_list(request).await.unwrap();

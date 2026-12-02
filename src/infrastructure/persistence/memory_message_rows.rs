@@ -9,6 +9,8 @@ pub(super) struct MemoryMessageRows {
     rows: HashMap<String, IMMessage>,
     by_conversation: HashMap<String, HashSet<String>>,
     by_client_id: HashMap<String, HashSet<String>>,
+    persisted_order: HashMap<String, u64>,
+    last_persisted_order: u64,
 }
 
 impl MemoryMessageRows {
@@ -17,6 +19,7 @@ impl MemoryMessageRows {
     }
 
     pub(super) fn get_mut(&mut self, key: &str) -> Option<&mut IMMessage> {
+        self.persisted_order.remove(key);
         self.rows.get_mut(key)
     }
 
@@ -47,6 +50,7 @@ impl MemoryMessageRows {
     }
 
     pub(super) fn insert(&mut self, key: String, row: IMMessage) {
+        self.persisted_order.remove(&key);
         let previous = self.rows.insert(key.clone(), row);
         let row = &self.rows[&key];
         if previous
@@ -76,6 +80,7 @@ impl MemoryMessageRows {
     }
 
     pub(super) fn remove(&mut self, key: &str) {
+        self.persisted_order.remove(key);
         if let Some(row) = self.rows.remove(key) {
             remove_index_key(&mut self.by_conversation, &row.conversation_id, key);
             remove_index_key(&mut self.by_client_id, &row.client_msg_id, key);
@@ -103,6 +108,7 @@ impl MemoryMessageRows {
         mut visit: impl FnMut(&mut IMMessage),
     ) {
         for key in self.by_conversation.get(id).into_iter().flatten() {
+            self.persisted_order.remove(key);
             if let Some(row) = self.rows.get_mut(key) {
                 visit(row);
             }
@@ -114,6 +120,7 @@ impl MemoryMessageRows {
             return 0;
         };
         for key in &keys {
+            self.persisted_order.remove(key);
             if let Some(row) = self.rows.get_mut(key) {
                 row.conversation_id = to.to_owned();
             }
@@ -125,6 +132,40 @@ impl MemoryMessageRows {
             .extend(keys);
         count
     }
+
+    pub(super) fn record_persisted(&mut self, key: &str) {
+        if self.rows.get(key).is_some_and(|message| {
+            message.server_id == key
+                && message.conversation_seq > 0
+                && !message.local_state.is_local
+                && !message.local_state.sending
+                && !message.local_state.uploading
+                && !message.local_state.failed
+        }) {
+            self.last_persisted_order += 1;
+            self.persisted_order
+                .insert(key.to_owned(), self.last_persisted_order);
+        }
+    }
+
+    pub(super) fn prune_persisted(&mut self, limit: usize) {
+        if self.persisted_order.len() <= limit {
+            return;
+        }
+        // Prune one batch by confirmation/restore order so approaching the
+        // capacity does not sort the cache on every single-row save.
+        let keep = limit.saturating_sub(limit / 4);
+        let mut entries: Vec<_> = self.persisted_order.iter().collect();
+        let evict = entries.len() - keep;
+        entries.select_nth_unstable_by_key(evict - 1, |(_, sequence)| **sequence);
+        let keys: Vec<_> = entries[..evict]
+            .iter()
+            .map(|(key, _)| (*key).clone())
+            .collect();
+        for key in keys {
+            self.remove(&key);
+        }
+    }
 }
 
 fn remove_index_key(index: &mut HashMap<String, HashSet<String>>, id: &str, key: &str) {
@@ -135,3 +176,7 @@ fn remove_index_key(index: &mut HashMap<String, HashSet<String>>, id: &str, key:
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/infrastructure/persistence/memory_message_rows/tests.rs"]
+mod tests;

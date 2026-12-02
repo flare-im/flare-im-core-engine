@@ -1,50 +1,15 @@
-//! 消息模型 — 与 proto Message 对齐，定义 SDK 统一使用的 IMMessage（属性与 Message 一致，content 使用 Elem）
-//!
-//! ## content 设计说明（为何在 IMMessage 内直接持有一个解码后的 Elem）
-//!
-//! **选择：在 IMMessage 构造时用协议层 `MessageContent` + `decoded_content_to_elem` 解码并缓存 `content: Option<Elem>`。**
-//!
-//! - **一次解码、多处使用**：列表/详情/搜索等都会用到同一条消息的展示内容，若由上层按需调用
-//!   `decoded_content_to_elem`，要么重复解码（浪费 CPU/分配），要么每层自己缓存，逻辑分散且易错。
-//! - **与常见 IM SDK 一致**：多数 SDK 在消息对象上暴露“解码后的内容”为构造时或懒计算的一次性结果，
-//!   上层只读即可，无需关心解码时机。
-//! - **职责清晰**：解码与类型映射集中在 model 层完成，接入层（Tauri/FFI）只消费 `content`，无需依赖
-//!   `DecodedContent` 与 `decoded_content_to_elem` 的细节；协议边界仍保留 `encoded_content` 作为强类型内容的编码缓存。
-//!
-//! 因此不采用“仅暴露 `decoded_content_to_elem` 给上层按需调用”的方案，而是保留 `content` 字段。
+//! The committed message projection and its local state.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use flare_proto::common::{
-    Message as ProtoMessage, MessageContent, MessageRetentionPolicy, MessageRetentionState,
-    OfflinePushInfo,
-};
-use schemars::JsonSchema;
-use serde::ser::{SerializeStruct, Serializer};
-use serde::{Deserialize, Serialize};
+use flare_proto::common::{MessageRetentionPolicy, MessageRetentionState, OfflinePushInfo};
 
 use crate::domain::content::model::message_elem::{
-    Elem, PLUGIN_MESSAGE_CARD_TYPE, decoded_content_to_elem, elem_plain_summary,
-    elem_preview_storage_payload, elem_to_message_content,
+    Elem, elem_plain_summary, elem_preview_storage_payload,
 };
-use crate::domain::content::policy::decoder::decode_content_bytes;
-use crate::domain::content::policy::preview_storage::is_redundant_content_text_extra;
+use crate::domain::conversation::model::ConversationType as DomainConversationType;
 use crate::domain::people::policy::display_name::DisplayName;
-use prost::Message as ProstMessage;
-
-/// 从下行 `Message.attributes` 推断是否已编辑（与 storage writer 写入的 `messageFsmState`、`currentEditVersion` 对齐）。
-fn is_edited_from_attributes(attributes: &HashMap<String, String>) -> bool {
-    if attributes.get("messageFsmState").map(|s| s.as_str()) == Some("EDITED") {
-        return true;
-    }
-    if let Some(v) = attributes.get("currentEditVersion")
-        && v.trim().parse::<i32>().unwrap_or(0) > 0
-    {
-        return true;
-    }
-    false
-}
 
 const REACTIONS_JSON_KEY: &str = "reactionsJson";
 
@@ -54,28 +19,6 @@ pub(crate) const PLUGIN_STATE_JSON_KEY: &str = "pluginStateJson";
 pub(crate) const PLUGIN_STATE_VERSION_KEY: &str = "pluginStateVersion";
 /// 本人层计算时依据的共享层版本（`PluginMessageState::based_on_version`）；没有时不写。
 pub(crate) const PLUGIN_STATE_BASED_ON_KEY: &str = "pluginStateBasedOnVersion";
-
-fn strip_local_message_state(attributes: &mut HashMap<String, String>) {
-    attributes.remove(PLUGIN_STATE_JSON_KEY);
-    attributes.remove(PLUGIN_STATE_VERSION_KEY);
-    attributes.remove(PLUGIN_STATE_BASED_ON_KEY);
-    attributes.retain(|key, _| {
-        !matches!(
-            key.as_str(),
-            "serverReactions"
-                | "lastEditEventSeq"
-                | "lastDeleteEventSeq"
-                | "lastPinEventSeq"
-                | "lastMarkEventSeq"
-                | "lastRetentionScheduledEventSeq"
-                | "lastRetentionExpiredEventSeq"
-                | "lastRetentionPurgedEventSeq"
-        ) && !key.starts_with("lastMarkEventSeq:")
-            && !key.starts_with("lastReactionEventSeq:")
-    });
-    // The view-only read summary never crosses the wire either way.
-    attributes.remove(crate::domain::message::model::receipt::READ_SUMMARY_JSON_KEY);
-}
 
 /// Core 在历史、同步与实时下发里给「不是实体绑定那条」的插件卡片（伪造或转发的副本）挂上的标记，
 /// 值为 `"true"`。呈现时这样的卡片只读（`unavailableReason: unbound_copy`）。与共享层一样来自 wire、
@@ -90,19 +33,10 @@ pub(crate) const PLUGIN_SHARED_STATE_VERSION_KEY: &str = "pluginSharedStateVersi
 /// 实体 id 由事件写入；历史 extra 不带它时，呈现时取卡片载荷 `entityPath` 处的值。
 pub(crate) const PLUGIN_SHARED_ENTITY_KEY: &str = "pluginSharedEntity";
 
-fn strip_plugin_shared_state(attributes: &mut HashMap<String, String>) {
-    attributes.remove(PLUGIN_SHARED_STATE_JSON_KEY);
-    attributes.remove(PLUGIN_SHARED_STATE_VERSION_KEY);
-    attributes.remove(PLUGIN_SHARED_ENTITY_KEY);
-    attributes.remove(PLUGIN_CARD_UNBOUND_KEY);
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default)]
 pub struct ReactionEntry {
     pub emoji: String,
     // 容错读旧服务端的 snake_case key（曾因 server 发 user_ids/客户端要 userIds 导致同步后对端反应丢失）。
-    #[serde(default, alias = "user_ids")]
     pub user_ids: Vec<String>,
     pub count: u32,
 }
@@ -128,8 +62,7 @@ fn write_reactions_to_attributes(
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default)]
 pub struct MessageLocalState {
     /// 是否发送中
     pub sending: bool,
@@ -138,10 +71,8 @@ pub struct MessageLocalState {
     /// 本地消息
     pub is_local: bool,
     /// 本地媒体上传中；仅用于 SDK 本地时间线展示，不写入服务端协议语义。
-    #[serde(default)]
     pub uploading: bool,
     /// 本地媒体上传进度，范围 0..=100。
-    #[serde(default)]
     pub upload_progress: u32,
     /// 本地列表排序时间（毫秒），**不是**服务端会话 `conversation_seq`。
     ///
@@ -152,8 +83,7 @@ pub struct MessageLocalState {
 
 /// SDK 层消息类型：与 message.proto 的 Message 属性一致，content 为解码后的 Elem；
 /// 另保留 raw_content 与 proto 一致用于持久化/网络，并增加发送者展示字段。
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default)]
 pub struct IMMessage {
     // ==============================
     // Identity
@@ -168,7 +98,7 @@ pub struct IMMessage {
     pub conversation_id: String,
 
     /// 会话类型
-    pub conversation_type: i32,
+    pub conversation_type: DomainConversationType,
 
     /// 会话频道 ID：单聊=对方 user_id，群聊=群 ID，频道/话题=对应 ID
     pub channel_id: String,
@@ -177,7 +107,7 @@ pub struct IMMessage {
     pub sender_id: String,
 
     /// 消息来源
-    pub source: i32,
+    pub source: MessageSource,
 
     // ==============================
     // Sequence / Ordering
@@ -195,18 +125,15 @@ pub struct IMMessage {
     // Message Content
     // ==============================
     /// 消息类型
-    pub message_type: i32,
+    pub message_type: MessageType,
 
     /// proto结构
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<Elem>,
 
     /// 当前 `MessageContent` 的 protobuf 编码缓存（反序列化时由上层编码生成，不从前端传入）。
-    #[serde(skip, default)]
     pub encoded_content: Vec<u8>,
 
     /// 列表、搜索、绑定层使用的纯文本预览。
-    #[serde(default)]
     pub text_preview: String,
 
     // ==============================
@@ -221,26 +148,22 @@ pub struct IMMessage {
 
     /// 发送者名：别名、群会话里的会话内昵称、资料名、发送时快照（`sender_name`），都没有时为
     /// 结构化的「无名」。读取时由核心投影，不落库；SDK 交出的消息都带它。
-    #[serde(default)]
     pub sender: DisplayName,
 
     // ==============================
     // Reply / Quote
     // ==============================
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub reply_to: Option<String>,
 
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub quote_preview: Option<String>,
 
     /// 话题/线程根消息 ID；普通消息为空，话题回复使用该 typed field。
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub thread_id: Option<String>,
 
     // ==============================
     // Status
     // ==============================
-    pub status: i32,
+    pub status: MessageStatus,
 
     pub is_read: bool,
 
@@ -249,11 +172,9 @@ pub struct IMMessage {
     pub is_edited: bool,
 
     /// 保留/过期策略（服务端权威）。
-    #[serde(skip, default)]
     pub retention_policy: Option<MessageRetentionPolicy>,
 
     /// 保留/过期生命周期（服务端权威）。
-    #[serde(skip, default)]
     pub retention_state: Option<MessageRetentionState>,
 
     // ==============================
@@ -266,7 +187,6 @@ pub struct IMMessage {
     // ==============================
     // Push
     // ==============================
-    #[serde(skip, default)]
     pub offline_push_info: Option<OfflinePushInfo>,
 
     // ==============================
@@ -275,11 +195,9 @@ pub struct IMMessage {
     pub attributes: HashMap<String, String>,
 
     /// 扩展数据；未提供时为空。
-    #[serde(default)]
     pub extensions: HashMap<String, Vec<u8>>,
 
     /// 表情反应快照（由 ReactionEvent 驱动更新并持久化）
-    #[serde(default)]
     pub reactions: Vec<ReactionEntry>,
 
     // ==============================
@@ -292,73 +210,7 @@ pub struct IMMessage {
     // ==============================
     // Local State（SDK 本地状态；绑定层用于展示发送中/失败/本地待 ACK 状态）
     // ==============================
-    #[serde(default)]
     pub local_state: MessageLocalState,
-}
-
-impl Serialize for IMMessage {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut state = serializer.serialize_struct("IMMessage", 35)?;
-        state.serialize_field("serverId", &self.server_id)?;
-        state.serialize_field("clientMsgId", &self.client_msg_id)?;
-        state.serialize_field("conversationId", &self.conversation_id)?;
-        state.serialize_field("conversationType", &self.conversation_type)?;
-        state.serialize_field("channelId", &self.channel_id)?;
-        state.serialize_field("senderId", &self.sender_id)?;
-        state.serialize_field("source", &self.source)?;
-        state.serialize_field("conversationSeq", &self.conversation_seq)?;
-        state.serialize_field("createdAt", &self.created_at)?;
-        state.serialize_field("clientCreatedAt", &self.client_created_at)?;
-        state.serialize_field("messageType", &self.message_type)?;
-        if let Some(content) = &self.content {
-            state.serialize_field("content", content)?;
-        }
-        state.serialize_field("textPreview", &self.text_preview)?;
-        state.serialize_field("senderName", &self.sender_name)?;
-        state.serialize_field("senderAvatar", &self.sender_avatar)?;
-        state.serialize_field("senderDisplayName", &self.sender_display_name)?;
-        state.serialize_field("sender", &self.wire_sender())?;
-        if let Some(reply_to) = &self.reply_to {
-            state.serialize_field("replyTo", reply_to)?;
-        }
-        if let Some(quote_preview) = &self.quote_preview {
-            state.serialize_field("quotePreview", quote_preview)?;
-        }
-        if let Some(thread_id) = &self.thread_id {
-            state.serialize_field("threadId", thread_id)?;
-        }
-        state.serialize_field("status", &self.status)?;
-        state.serialize_field("isRead", &self.is_read)?;
-        state.serialize_field("isRecalled", &self.is_recalled)?;
-        state.serialize_field("isEdited", &self.is_edited)?;
-        state.serialize_field("mentionUsers", &self.mention_users)?;
-        state.serialize_field("mentionAll", &self.mention_all)?;
-        if self
-            .attributes
-            .contains_key(crate::domain::message::model::receipt::READ_SUMMARY_JSON_KEY)
-        {
-            let mut attributes = self.attributes.clone();
-            attributes.remove(crate::domain::message::model::receipt::READ_SUMMARY_JSON_KEY);
-            state.serialize_field("attributes", &attributes)?;
-        } else {
-            state.serialize_field("attributes", &self.attributes)?;
-        }
-        state.serialize_field("extensions", &self.extensions)?;
-        state.serialize_field(
-            "reactions",
-            &crate::domain::message::normalized_reactions(&self.reactions),
-        )?;
-        state.serialize_field("version", &self.version)?;
-        state.serialize_field("updatedAt", &self.updated_at)?;
-        state.serialize_field("localState", &self.local_state)?;
-        state.serialize_field("timelineKey", &self.timeline_key())?;
-        state.serialize_field("timelineSortTs", &self.timeline_sort_ts())?;
-        state.serialize_field("receipt", &self.receipt_view())?;
-        state.end()
-    }
 }
 
 /// Reading a message from JSON.
@@ -388,153 +240,6 @@ impl IMMessage {
 }
 
 impl IMMessage {
-    pub fn new(message: ProtoMessage) -> Self {
-        let encoded_content = message
-            .content
-            .as_ref()
-            .map(|content| content.encode_to_vec())
-            .unwrap_or_default();
-        let decoded_opt = decode_content_bytes(&encoded_content).ok();
-        // 提及在 wire 上走 content 里的 mentions；`mention_all` / `mention_users`
-        // 是本地派生字段。发送侧一直写进 content，接收侧却从来没读回来——
-        // 于是对端收到的消息 mentionAll 恒为 false（跨端 @ 高亮与「只接收@我」都因此失效）。
-        let decoded_mentions = message
-            .content
-            .as_ref()
-            .map(crate::domain::content::mentions_from_content)
-            .unwrap_or_default();
-        let content = decoded_opt.as_ref().and_then(decoded_content_to_elem);
-        let text_preview = decoded_opt
-            .as_ref()
-            .map(|decoded| decoded.text_preview())
-            .unwrap_or_default();
-        let mut attributes = message.attributes.clone();
-        strip_local_message_state(&mut attributes);
-        if message.last_edit_seq > 0 {
-            attributes.insert("lastEditEventSeq".into(), message.last_edit_seq.to_string());
-        }
-        if content.is_none()
-            && let Some(ref decoded) = decoded_opt
-        {
-            let p = decoded.text_preview();
-            if !is_redundant_content_text_extra(&p) {
-                attributes.entry("contentText".into()).or_insert(p);
-            }
-        }
-        let is_edited = is_edited_from_attributes(&attributes);
-        let reactions = parse_reactions_from_attributes(&attributes);
-        let is_recalled = message.status == flare_proto::common::MessageStatus::Recalled as i32;
-        let created_at = message.created_at.max(0) as u64;
-        let thread_id = message
-            .thread_id
-            .filter(|thread_id| !thread_id.trim().is_empty());
-        let mut reply_to: Option<String> = None;
-        let mut quote_preview: Option<String> = None;
-        if let Some(Elem::Quote(q)) = content.as_ref() {
-            if !q.quoted_message_id.is_empty() {
-                reply_to = Some(q.quoted_message_id.clone());
-            }
-            let preview = if !q.quoted_text_preview.is_empty() {
-                q.quoted_text_preview.clone()
-            } else {
-                q.quoted_content
-                    .as_deref()
-                    .map(elem_plain_summary)
-                    .unwrap_or_default()
-            };
-            if !preview.is_empty() {
-                quote_preview = Some(preview);
-            }
-        }
-        let sender = crate::domain::resolve_person_name(
-            &message.sender_id,
-            &crate::domain::PersonNameCandidates {
-                snapshot: &message.sender_name,
-                ..Default::default()
-            },
-            Some(
-                crate::domain::conversation::model::ConversationType::from_proto_int(
-                    message.conversation_type,
-                ),
-            ),
-        );
-        let mut view = Self {
-            server_id: message.server_id,
-            conversation_id: message.conversation_id,
-            client_msg_id: message.client_msg_id,
-            sender_id: message.sender_id,
-            source: message.source,
-            conversation_seq: message.conversation_seq,
-            created_at,
-            client_created_at: created_at,
-            conversation_type: message.conversation_type,
-            message_type: message.message_type,
-            channel_id: message.channel_id,
-            sender_name: message.sender_name,
-            sender_avatar: message.sender_avatar,
-            content,
-            encoded_content,
-            text_preview,
-            reply_to,
-            quote_preview,
-            thread_id,
-            status: message.status,
-            is_read: false,
-            is_recalled,
-            is_edited,
-            retention_policy: message.retention_policy,
-            retention_state: message.retention_state,
-            mention_users: decoded_mentions.user_ids,
-            mention_all: decoded_mentions.mention_all,
-            offline_push_info: message.offline_push_info,
-            attributes,
-            extensions: message.extensions,
-            reactions,
-            sender_display_name: String::new(),
-            sender,
-            version: 0,
-            updated_at: 0,
-            local_state: MessageLocalState {
-                sending: false,
-                failed: false,
-                is_local: false,
-                uploading: false,
-                upload_progress: 0,
-                sort_ts: created_at,
-            },
-        };
-        for state in message.reaction_states {
-            if state.event_seq > 0 {
-                let key = format!("lastReactionEventSeq:{}:{}", state.user_id, state.emoji);
-                if crate::domain::message_attribute_seq(&view.attributes, &key) >= state.event_seq {
-                    continue;
-                }
-                view.attributes.insert(key, state.event_seq.to_string());
-                view.apply_reaction_change(
-                    &state.user_id,
-                    &state.emoji,
-                    if state.active {
-                        ReactionAction::Add
-                    } else {
-                        ReactionAction::Remove
-                    } as i32,
-                );
-            }
-        }
-        view
-    }
-
-    /// wire 上的 `sender`。字段还是默认值（「无名」且没有 id 尾）而消息有发送者 id 或发送时快照时，
-    /// 说明它没经过投影，也不是从 proto 构造的（例如宿主发回的 JSON 不带 `sender`），这时给出发送时快照。
-    /// 投影的结果不会是这个默认值：有发送者 id 时「无名」带 id 尾，有快照时是快照。
-    fn wire_sender(&self) -> std::borrow::Cow<'_, DisplayName> {
-        if self.sender == DisplayName::default() {
-            std::borrow::Cow::Owned(self.snapshot_sender())
-        } else {
-            std::borrow::Cow::Borrowed(&self.sender)
-        }
-    }
-
     /// 消息自己能说明的发送者名：发送时快照，没有就是结构化的「无名」。
     /// 读取时的投影（别名、会话内昵称、资料名）由视图组装覆盖它。
     pub fn snapshot_sender(&self) -> DisplayName {
@@ -544,11 +249,7 @@ impl IMMessage {
                 snapshot: &self.sender_name,
                 ..Default::default()
             },
-            Some(
-                crate::domain::conversation::model::ConversationType::from_proto_int(
-                    self.conversation_type,
-                ),
-            ),
+            Some(self.conversation_type),
         )
     }
 
@@ -556,19 +257,6 @@ impl IMMessage {
     pub fn with_sender_profile(mut self, display_name: impl Into<String>) -> Self {
         self.sender_display_name = display_name.into();
         self
-    }
-
-    /// 若 `encoded_content` 为空且存在 `content`（Elem），则编码为 `MessageContent` 写入 `encoded_content`。
-    ///
-    /// 供发送前落库、可靠队列持久化等与 `to_proto` 一致。
-    pub fn materialize_encoded_content_from_elem(&mut self) {
-        if !self.encoded_content.is_empty() {
-            return;
-        }
-        if let Some(ref elem) = self.content {
-            self.text_preview = elem_plain_summary(elem);
-            self.encoded_content = elem_to_message_content(elem).encode_to_vec();
-        }
     }
 
     /// 按 `ReactionAction`（1=ADD, 2=REMOVE）应用一次表情反应变更，并同步到 `attributes.reactionsJson`。
@@ -610,102 +298,6 @@ impl IMMessage {
         }
         self.reactions.sort_by(|a, b| a.emoji.cmp(&b.emoji));
         write_reactions_to_attributes(&mut self.attributes, &self.reactions);
-    }
-
-    /// 转为 proto Message（用于持久化/网络发送）。
-    pub fn to_proto(&self) -> ProtoMessage {
-        let content = self
-            .encoded_content
-            .is_empty()
-            .then(|| self.content.as_ref().map(elem_to_message_content))
-            .flatten()
-            .or_else(|| MessageContent::decode(self.encoded_content.as_slice()).ok())
-            .or_else(|| self.content.as_ref().map(elem_to_message_content));
-        ProtoMessage {
-            server_id: self.server_id.clone(),
-            conversation_id: self.conversation_id.clone(),
-            client_msg_id: self.client_msg_id.clone(),
-            sender_id: self.sender_id.clone(),
-            source: self.source,
-            conversation_seq: self.conversation_seq,
-            created_at: self.created_at as i64,
-            conversation_type: self.conversation_type,
-            message_type: self.message_type,
-            message_seq: None,
-            channel_id: self.channel_id.clone(),
-            sender_name: self.sender_name.clone(),
-            sender_avatar: self.sender_avatar.clone(),
-            thread_id: self.thread_id.clone(),
-            content,
-            status: self.status,
-            last_edit_seq: 0,
-            reaction_states: Vec::new(),
-            retention_policy: self.retention_policy.clone(),
-            retention_state: self.retention_state.clone(),
-            offline_push_info: self.offline_push_info.clone(),
-            attributes: {
-                let mut attributes = self.attributes.clone();
-                strip_local_message_state(&mut attributes);
-                strip_plugin_shared_state(&mut attributes);
-                attributes
-            },
-            extensions: self.extensions.clone(),
-        }
-    }
-
-    /// 通用插件消息信封；不是插件消息或信封无效时为 `None`。
-    ///
-    /// 只认顶层 APP_CARD `flare.plugin.message.v1`（平台代发的卡片）。`content` 里的 Custom 形态是它的
-    /// 投影，只在消息还没有编码缓存时代表它（宿主经 JSON 交来、尚未编码的本地消息；编码时还原成
-    /// APP_CARD）。有编码缓存时以缓存为准：wire 上同名的 Custom 不是插件卡（入口不拒收它、Core 不给它
-    /// 绑定实体），解码时已投影成占位。
-    pub fn plugin_message(&self) -> Option<flare_im_plugin_protocol::ui::PluginMessage> {
-        let payload = match self.content.as_ref() {
-            Some(Elem::Custom(custom)) if custom.r#type == PLUGIN_MESSAGE_CARD_TYPE => {
-                if self.encoded_content.is_empty() {
-                    custom.payload.clone()
-                } else {
-                    Self::wire_plugin_card_payload(&self.encoded_content)?
-                }
-            }
-            // A card always projects to its Custom form; nothing else needs decoding.
-            Some(_) => return None,
-            None => Self::wire_plugin_card_payload(&self.encoded_content)?,
-        };
-        crate::domain::content::model::message_elem::plugin_card_envelope(&payload)
-    }
-
-    /// 顶层是不是插件卡（APP_CARD `flare.plugin.message.v1`），不论信封是否合法。有编码缓存时以缓存
-    /// 为准；没有时看投影出的 Custom 形态（只有插件卡与宿主经 JSON 交来的本地卡片会是它）。
-    pub(crate) fn is_top_level_plugin_card(&self) -> bool {
-        if !self.encoded_content.is_empty() {
-            return Self::wire_plugin_card_payload(&self.encoded_content).is_some();
-        }
-        matches!(
-            self.content.as_ref(),
-            Some(Elem::Custom(custom)) if custom.r#type == PLUGIN_MESSAGE_CARD_TYPE
-        )
-    }
-
-    /// wire 内容的顶层是不是插件卡（APP_CARD `flare.plugin.message.v1`）。
-    pub(crate) fn content_is_plugin_card(content: &MessageContent) -> bool {
-        matches!(
-            &content.content,
-            Some(flare_proto::common::message_content::Content::AppCard(card))
-                if card.card_type == PLUGIN_MESSAGE_CARD_TYPE
-        )
-    }
-
-    /// 编码内容是顶层插件卡 APP_CARD 时它的载荷。
-    fn wire_plugin_card_payload(encoded: &[u8]) -> Option<Vec<u8>> {
-        match MessageContent::decode(encoded).ok()?.content? {
-            flare_proto::common::message_content::Content::AppCard(card)
-                if card.card_type == PLUGIN_MESSAGE_CARD_TYPE =>
-            {
-                Some(card.payload)
-            }
-            _ => None,
-        }
     }
 
     /// 本机保存的插件卡片状态；缺失、损坏或超出协议边界时为 `None`。
@@ -786,9 +378,11 @@ impl IMMessage {
         self.conversation_seq
     }
 
-    pub fn status(&self) -> i32 {
+    pub fn status(&self) -> MessageStatus {
         self.status
     }
+
+    pub(crate) const CLIENT_TIMELINE_KEY_PREFIX: &str = "client:";
 
     /// UI/平台 SDK 使用的稳定时间线行 key。
     ///
@@ -799,13 +393,13 @@ impl IMMessage {
             && self.local_state.is_local
             && !self.client_msg_id.trim().is_empty()
         {
-            return format!("client:{}", self.client_msg_id);
+            return format!("{}{}", Self::CLIENT_TIMELINE_KEY_PREFIX, self.client_msg_id);
         }
         if !self.server_id.trim().is_empty() {
             return format!("server:{}", self.server_id);
         }
         if !self.client_msg_id.trim().is_empty() {
-            return format!("client:{}", self.client_msg_id);
+            return format!("{}{}", Self::CLIENT_TIMELINE_KEY_PREFIX, self.client_msg_id);
         }
         if self.conversation_seq > 0 {
             return format!("seq:{}:{}", self.conversation_id, self.conversation_seq);
@@ -919,12 +513,6 @@ impl IMMessage {
     /// 发送者头像 URL（来自 proto sender_avatar）
     pub fn avatar_url(&self) -> &str {
         &self.sender_avatar
-    }
-}
-
-impl From<ProtoMessage> for IMMessage {
-    fn from(message: ProtoMessage) -> Self {
-        Self::new(message)
     }
 }
 

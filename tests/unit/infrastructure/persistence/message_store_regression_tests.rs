@@ -5,7 +5,7 @@ use flare_proto::common::{
 };
 
 fn message() -> IMMessage {
-    let mut message = IMMessage::new(Default::default());
+    let mut message = IMMessage::default();
     message.server_id = "m".into();
     message.client_msg_id = "local".into();
     message.conversation_id = "c".into();
@@ -15,10 +15,9 @@ fn message() -> IMMessage {
     message
         .attributes
         .insert("contentText".into(), "private searchable text".into());
-    message.encoded_content =
-        crate::domain::content::ContentBuilder::text("private searchable text")
-            .build()
-            .encode();
+    message.encoded_content = crate::content::ContentBuilder::text("private searchable text")
+        .build()
+        .encode();
     message
 }
 
@@ -180,8 +179,8 @@ async fn sqlite_retention_and_application_partitions_survive_reopening() {
 }
 
 async fn ordered_operations(store: &dyn MessageStore) {
+    use crate::content::ContentBuilder;
     use crate::domain::EditApplyResult;
-    use crate::domain::content::ContentBuilder;
     use flare_proto::common::ReactionAction;
     let mut m = message();
     m.server_id = "ops".into();
@@ -332,7 +331,7 @@ async fn terminal_snapshots_and_content_copies(stores: &super::StoreProvider) {
     store
         .apply_edit_event(
             "snapshot",
-            crate::domain::content::ContentBuilder::text("new private edit")
+            crate::content::ContentBuilder::text("new private edit")
                 .build()
                 .encode(),
             Some(20),
@@ -408,7 +407,7 @@ async fn terminal_snapshots_and_content_copies(stores: &super::StoreProvider) {
             last_message: Some(crate::domain::MessagePreviewElem {
                 message_id: original.server_id.clone(),
                 sender_id: "u".into(),
-                r#type: 0,
+                r#type: crate::domain::MessageType::Unspecified,
                 time: 1,
                 text: "private preview".into(),
             }),
@@ -722,7 +721,7 @@ async fn canonical_ids_do_not_mutate_a_client_id_alias(store: &dyn MessageStore)
         .unwrap();
     assert_eq!(reactions[&first.server_id][0].user_ids, vec!["first-user"]);
     assert_eq!(reactions[&other.server_id][0].user_ids, vec!["other-user"]);
-    let replacement = crate::domain::content::ContentBuilder::text("edited first")
+    let replacement = crate::content::ContentBuilder::text("edited first")
         .build()
         .encode();
     store
@@ -738,10 +737,7 @@ async fn canonical_ids_do_not_mutate_a_client_id_alias(store: &dyn MessageStore)
         .await
         .unwrap();
     store
-        .update_status(
-            &first.server_id,
-            flare_proto::common::MessageStatus::Sent as i32,
-        )
+        .update_status(&first.server_id, flare_proto::common::MessageStatus::Sent)
         .await
         .unwrap();
     assert_eq!(
@@ -987,14 +983,14 @@ async fn authoritative_edit_snapshots(store: &dyn MessageStore) {
     store
         .apply_edit_event(
             "m",
-            crate::domain::content::ContentBuilder::text("first edit")
+            crate::content::ContentBuilder::text("first edit")
                 .build()
                 .encode(),
             Some(10),
         )
         .await
         .unwrap();
-    let latest = IMMessage::new(flare_proto::common::Message {
+    let latest = IMMessage::try_from(flare_proto::common::Message {
         server_id: "m".into(),
         client_msg_id: "local".into(),
         conversation_id: "c".into(),
@@ -1004,7 +1000,7 @@ async fn authoritative_edit_snapshots(store: &dyn MessageStore) {
         content: Some({
             use prost::Message;
             flare_proto::common::MessageContent::decode(
-                crate::domain::content::ContentBuilder::text("latest edit")
+                crate::content::ContentBuilder::text("latest edit")
                     .build()
                     .encode()
                     .as_slice(),
@@ -1012,7 +1008,8 @@ async fn authoritative_edit_snapshots(store: &dyn MessageStore) {
             .unwrap()
         }),
         ..Default::default()
-    });
+    })
+    .unwrap();
     store.save_one(&latest).await.unwrap();
     store.save_one(&original).await.unwrap();
     let got = store.get("m").await.unwrap().unwrap();

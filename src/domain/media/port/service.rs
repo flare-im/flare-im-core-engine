@@ -262,7 +262,7 @@ pub trait MediaTranscoder: Send + Sync {
 
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-pub trait MediaProcessorPort: Send + Sync {
+pub trait MediaProcessor: Send + Sync {
     async fn inspect(&self, source: &MediaSourceDescriptor) -> Result<MediaMetadata>;
 
     async fn prepare_upload(
@@ -276,7 +276,21 @@ pub type UploadProgressSink = Box<dyn Fn(UploadProgress) + Send + Sync>;
 
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-pub trait MediaUploaderPort: Send + Sync {
+pub trait MediaUploader: Send + Sync {
+    async fn upload(
+        &self,
+        media: ProcessedMedia,
+        options: Option<UploadOptions>,
+        progress: Option<UploadProgressSink>,
+    ) -> Result<UploadedMedia>;
+}
+
+/// Runs and cancels uploads admitted by the account's transfer registry.
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+pub(crate) trait UploadTransferPort: Send + Sync {
+    fn cancel(&self, id: &str) -> bool;
+
     async fn upload(
         &self,
         media: ProcessedMedia,
@@ -294,7 +308,7 @@ pub trait MediaUploaderPort: Send + Sync {
 /// uni-app temp file, Android content URI, iOS asset, or Flutter plugin IO.
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-pub trait MediaServicePort: Send + Sync {
+pub trait MediaServiceAdapter: Send + Sync {
     fn upload_recovery(
         &self,
         _source: &MediaSourceKind,

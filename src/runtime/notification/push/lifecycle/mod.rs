@@ -10,7 +10,9 @@ pub use crate::domain::notification::model::push::{
 };
 use crate::{
     error::{CoreSdkError, ErrorCode, Result},
-    infrastructure::transport::http::{HttpApiResponse, HttpClient, unwrap_api_response},
+    infrastructure::transport::http::{
+        HttpApiResponse, HttpClient, encode_path_segment, unwrap_api_response,
+    },
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -27,13 +29,13 @@ mod journal;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "../../../../../tests/unit/runtime/notification/push/lifecycle/tests.rs"]
 pub(crate) mod tests;
-use crate::runtime::notification::push::lifecycle::journal::{Intent, Journal};
+use journal::{Intent, Journal, JournalChange, JournalLease};
 
 #[derive(Clone)]
 struct Session {
     epoch: u64,
     generation: Arc<AtomicU64>,
-    device: String,
+    push_token_path: String,
     http: HttpClient,
     /// The binding's `expiresAtMs` is checked against the server's clock.
     server_clock: crate::runtime::link::server_clock::ServerClock,
@@ -70,10 +72,10 @@ struct State {
     attempts: BTreeMap<String, Attempt>,
     last_error: Option<String>,
 }
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct PushLifecycle {
-    state: Mutex<State>,
-    io: tokio::sync::Mutex<()>,
+    state: Arc<Mutex<State>>,
+    io: Arc<tokio::sync::Mutex<()>>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -254,10 +256,16 @@ impl PushLifecycle {
     /// Load revoke-only intent without a login. Serializes endpoint changes with IO;
     /// old capabilities are never forwarded to a newly configured deployment.
     pub async fn configure(&self, http: HttpClient, root: PathBuf, device: &str) -> Result<()> {
-        let _io = self.io.lock().await;
-        self.configure_locked(http, root, device)
+        let lease = self.journal_lease().await;
+        self.configure_under_lease(&lease, http, root, device).await
     }
-    fn configure_locked(&self, http: HttpClient, root: PathBuf, device: &str) -> Result<()> {
+    async fn configure_under_lease(
+        &self,
+        lease: &JournalLease,
+        http: HttpClient,
+        root: PathBuf,
+        device: &str,
+    ) -> Result<()> {
         if cfg!(target_arch = "wasm32") {
             return Ok(());
         }
@@ -280,7 +288,7 @@ impl PushLifecycle {
                 return Err(failure(ErrorCode::ConfigurationError));
             }
         }
-        if device.is_empty()
+        if matches!(device, "" | "." | "..")
             || device.len() > 128
             || device.chars().any(|c| c.is_control() || c.is_whitespace())
         {
@@ -289,26 +297,22 @@ impl PushLifecycle {
         let root = root
             .join("push-lifecycle")
             .join(digest(&format!("{}\0{device}", http.endpoint_identity())));
-        let mut s = self.lock();
-        if s.journal
-            .as_ref()
-            .is_none_or(|j| j.root() != root.as_path())
+        let transport = http.anonymous_clone();
         {
-            s.session = None;
-            if s.journal.as_ref().is_some_and(|j| !j.entries.is_empty()) {
-                s.last_error = Some("storage".into());
-                return Err(failure(ErrorCode::DatabaseError));
+            let mut state = self.lock();
+            if state
+                .journal
+                .as_ref()
+                .is_some_and(|journal| journal.root() == root)
+            {
+                state.transport = Some(transport);
+                return Ok(());
             }
-            // Release an empty old lease before opening another namespace.
-            s.journal = None;
-            s.journal = Some(Journal::open(root).inspect_err(|_| {
-                s.last_error = Some("storage".into());
-            })?);
-            s.attempts.clear();
-            s.session = None;
         }
-        s.transport = Some(http.anonymous_clone());
-        Ok(())
+        self.run_journal_io(lease, move |lifecycle| {
+            lifecycle.open_journal(root, transport)
+        })
+        .await
     }
     pub async fn attach(&self, request: AttachPushSession) -> Result<()> {
         if cfg!(target_arch = "wasm32") {
@@ -345,12 +349,16 @@ impl PushLifecycle {
         {
             return Err(failure(ErrorCode::AuthenticationFailed));
         }
+        let segment =
+            encode_path_segment(&device).ok_or_else(|| failure(ErrorCode::InvalidParameter))?;
+        let push_token_path = format!("/api/v1/devices/{segment}/push-token");
         let pinned = http.pinned_core_auth(token, &user, &app).await;
-        let _io = self.io.lock().await;
+        let lease = self.journal_lease().await;
         if generation.load(Ordering::Acquire) != epoch {
             return Err(failure(ErrorCode::NotConnected));
         }
-        self.configure_locked(pinned.clone(), root, &device)?;
+        self.configure_under_lease(&lease, pinned.clone(), root, &device)
+            .await?;
         let mut s = self.lock();
         if generation.load(Ordering::Acquire) != epoch {
             return Err(failure(ErrorCode::NotConnected));
@@ -358,7 +366,7 @@ impl PushLifecycle {
         s.session = Some(Session {
             epoch,
             generation,
-            device,
+            push_token_path,
             http: pinned,
             server_clock,
         });
@@ -431,7 +439,7 @@ impl PushLifecycle {
         if cfg!(target_arch = "wasm32") {
             return Ok(());
         }
-        let _io = self.io.lock().await;
+        let lease = self.journal_lease().await;
         let (transport, entries) = {
             let s = self.lock();
             (
@@ -446,46 +454,8 @@ impl PushLifecycle {
             return Ok(());
         };
         let endpoint = digest(&transport.endpoint_identity());
-        for intent in entries {
-            if intent.endpoint != endpoint {
-                return Err(failure(ErrorCode::ConfigurationError));
-            }
-            let id = digest(&intent.revocation_token);
-            if self.keep(&id) {
-                let (confirmed, session) = {
-                    let s = self.lock();
-                    (
-                        s.attempts.get(&id).is_some_and(|a| a.confirmed),
-                        s.session.clone(),
-                    )
-                };
-                if confirmed {
-                    continue;
-                }
-                if let Some(session) = session {
-                    let view = self.inspect(&session, &intent.provider, &id).await?;
-                    if view.state == "active" && view.current_binding_id == id && self.keep(&id) {
-                        if let Some(a) = self.lock().attempts.get_mut(&id) {
-                            a.confirmed = true;
-                        }
-                        continue;
-                    }
-                }
-            }
-            let response: HttpApiResponse<Revoked> = io(transport.post(
-                "/api/v1/push/bindings/revoke",
-                &serde_json::json!({"revocationToken":intent.revocation_token}),
-            ))
+        self.reconcile_journal(&lease, &transport, entries, &endpoint)
             .await?;
-            if !unwrap_api_response(response, "revoke push binding")?.success {
-                return Err(failure(ErrorCode::InternalError));
-            }
-            let mut s = self.lock();
-            if let Some(journal) = s.journal.as_mut() {
-                journal.remove(&id)?;
-            }
-            s.attempts.remove(&id);
-        }
         let (session, desired, permission) = {
             let s = self.lock();
             (s.session.clone(), s.desired.clone(), s.permission)
@@ -504,70 +474,149 @@ impl PushLifecycle {
             if already_registered {
                 continue;
             }
-            let view = self.inspect(&session, &input.provider, "").await?;
-            let secret = rand::random::<[u8; 32]>()
-                .iter()
-                .map(|v| format!("{v:02x}"))
-                .collect::<String>();
-            let id = digest(&secret);
-            let intent = Intent {
-                revocation_token: secret,
-                endpoint: endpoint.clone(),
-                provider: input.provider.clone(),
-            };
+            if !self
+                .register_provider(&lease, &session, &endpoint, &input)
+                .await?
             {
-                let mut s = self.lock();
-                if !s.permission
-                    || !session.current()
-                    || s.session.as_ref().is_none_or(|v| v.epoch != session.epoch)
-                    || s.desired
-                        .get(&input.provider)
-                        .is_none_or(|v| input_digest(v) != input_digest(&input))
-                {
-                    return Ok(());
-                }
-                s.journal
-                    .as_mut()
-                    .ok_or_else(|| failure(ErrorCode::DatabaseError))?
-                    .add(intent)?;
-                s.attempts.insert(
-                    id.clone(),
-                    Attempt {
-                        epoch: session.epoch,
-                        provider: input.provider.clone(),
-                        digest: input_digest(&input),
-                        confirmed: false,
-                    },
-                );
-            }
-            // The server refuses a deadline outside its own next ten minutes: count from its clock.
-            let now = session.server_clock.now_ms();
-            let body = binding_body(&input, &id, &view.version, now + 120_000);
-            let response: HttpApiResponse<Registered> =
-                io(session.http.put(&path(&session.device), &body)).await?;
-            let response = unwrap_api_response(response, "register push binding")?;
-            if !response.success || response.binding_id != id {
-                return Err(failure(ErrorCode::InternalError));
-            }
-            if self.keep(&id)
-                && let Some(a) = self.lock().attempts.get_mut(&id)
-            {
-                a.confirmed = true;
+                return Ok(());
             }
         }
         self.lock().last_error = None;
         Ok(())
     }
+
+    async fn register_provider(
+        &self,
+        lease: &JournalLease,
+        session: &Session,
+        endpoint: &str,
+        input: &PushTokenInput,
+    ) -> Result<bool> {
+        let attempt = Attempt {
+            epoch: session.epoch,
+            provider: input.provider.clone(),
+            digest: input_digest(input),
+            confirmed: false,
+        };
+        if !session.current() || !Self::registration_is_current(&self.lock(), &attempt) {
+            return Ok(false);
+        }
+        let view = self.inspect(session, &input.provider, "").await?;
+        if !Self::registration_is_current(&self.lock(), &attempt) {
+            return Ok(false);
+        }
+        let secret = rand::random::<[u8; 32]>()
+            .iter()
+            .map(|v| format!("{v:02x}"))
+            .collect::<String>();
+        let id = digest(&secret);
+        let intent = Intent {
+            revocation_token: secret,
+            endpoint: endpoint.to_owned(),
+            provider: input.provider.clone(),
+        };
+        self.persist_journal_change(lease, JournalChange::Record(intent))
+            .await?;
+        {
+            let mut state = self.lock();
+            if !Self::registration_is_current(&state, &attempt) {
+                return Ok(false);
+            }
+            state.attempts.insert(id.clone(), attempt);
+        }
+        // The server enforces the deadline against its own clock.
+        let now = session.server_clock.now_ms();
+        let body = binding_body(input, &id, &view.version, now + 120_000);
+        let response: HttpApiResponse<Registered> =
+            io(session.http.put(&session.push_token_path, &body)).await?;
+        let response = unwrap_api_response(response, "register push binding")?;
+        if !response.success || response.binding_id != id {
+            return Err(failure(ErrorCode::InternalError));
+        }
+        let mut state = self.lock();
+        if self.keep_unlocked(&state, &id)
+            && let Some(attempt) = state.attempts.get_mut(&id)
+        {
+            attempt.confirmed = true;
+        }
+        Ok(true)
+    }
+
+    async fn retain_registered_binding(&self, id: &str, provider: &str) -> Result<bool> {
+        if !self.keep(id) {
+            return Ok(false);
+        }
+        let (confirmed, session) = {
+            let s = self.lock();
+            (
+                s.attempts.get(id).is_some_and(|a| a.confirmed),
+                s.session.clone(),
+            )
+        };
+        if confirmed {
+            return Ok(true);
+        }
+        let Some(session) = session else {
+            return Ok(false);
+        };
+        let view = self.inspect(&session, provider, id).await?;
+        if view.state != "active" || view.current_binding_id != id || !self.keep(id) {
+            return Ok(false);
+        }
+        if let Some(attempt) = self.lock().attempts.get_mut(id) {
+            attempt.confirmed = true;
+        }
+        Ok(true)
+    }
+
+    async fn reconcile_journal(
+        &self,
+        lease: &JournalLease,
+        transport: &HttpClient,
+        entries: Vec<Intent>,
+        endpoint: &str,
+    ) -> Result<()> {
+        for intent in entries {
+            if intent.endpoint != endpoint {
+                return Err(failure(ErrorCode::ConfigurationError));
+            }
+            let id = digest(&intent.revocation_token);
+            if self
+                .retain_registered_binding(&id, &intent.provider)
+                .await?
+            {
+                continue;
+            }
+            let response: HttpApiResponse<Revoked> = io(transport.post(
+                "/api/v1/push/bindings/revoke",
+                &serde_json::json!({"revocationToken":intent.revocation_token}),
+            ))
+            .await?;
+            if !unwrap_api_response(response, "revoke push binding")?.success {
+                return Err(failure(ErrorCode::InternalError));
+            }
+            self.persist_journal_change(lease, JournalChange::Remove(id))
+                .await?;
+        }
+        Ok(())
+    }
+
     fn keep_unlocked(&self, s: &State, id: &str) -> bool {
-        s.permission
-            && s.attempts.get(id).is_some_and(|a| {
-                s.session
-                    .as_ref()
-                    .is_some_and(|v| v.current() && v.epoch == a.epoch)
-                    && s.desired
-                        .get(&a.provider)
-                        .is_some_and(|v| input_digest(v) == a.digest)
-            })
+        s.attempts
+            .get(id)
+            .is_some_and(|attempt| Self::registration_is_current(s, attempt))
+    }
+
+    fn registration_is_current(state: &State, attempt: &Attempt) -> bool {
+        state.permission
+            && state
+                .session
+                .as_ref()
+                .is_some_and(|session| session.current() && session.epoch == attempt.epoch)
+            && state
+                .desired
+                .get(&attempt.provider)
+                .is_some_and(|input| input_digest(input) == attempt.digest)
     }
     async fn inspect(&self, session: &Session, provider: &str, id: &str) -> Result<View> {
         let query = std::collections::HashMap::from([
@@ -575,7 +624,7 @@ impl PushLifecycle {
             ("bindingId".into(), id.into()),
         ]);
         let result: HttpApiResponse<View> =
-            io(session.http.get(&path(&session.device), Some(&query))).await?;
+            io(session.http.get(&session.push_token_path, Some(&query))).await?;
         let value = unwrap_api_response(result, "inspect push binding")?;
         if (!value.version.is_empty() && !hex_id(&value.version))
             || (!value.current_binding_id.is_empty() && !hex_id(&value.current_binding_id))
@@ -588,21 +637,6 @@ impl PushLifecycle {
         }
         Ok(value)
     }
-}
-fn path(device: &str) -> String {
-    format!(
-        "/api/v1/devices/{}/push-token",
-        device
-            .bytes()
-            .map(
-                |b| if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.') {
-                    (b as char).to_string()
-                } else {
-                    format!("%{b:02X}")
-                }
-            )
-            .collect::<String>()
-    )
 }
 fn hex_id(s: &str) -> bool {
     s.len() == 64

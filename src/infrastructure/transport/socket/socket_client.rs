@@ -15,7 +15,7 @@ use tracing::{debug, info, warn};
 use crate::domain::config::{SdkConfigFor, port::DeviceIdentity};
 use crate::domain::link::model::{DeviceLinkState, OpenRequest};
 use crate::error::Result;
-use crate::infrastructure::protocol::PacketSender;
+use crate::infrastructure::transport::socket::PacketSender;
 use flare_im_transport::platform::async_time::timeout;
 
 #[cfg(not(target_arch = "wasm32"))]

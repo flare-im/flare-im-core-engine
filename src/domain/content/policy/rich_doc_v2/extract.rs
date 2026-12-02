@@ -1,20 +1,21 @@
 //! 从 Rich Doc v2 JSON 派生 `plain_text` / `search_text` / `render_hints`（权威实现）。
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::domain::content::policy::rich_doc_v2::RichDocV2Error;
 
 pub use crate::domain::content::model::rich_doc_v2::RichDocDerived;
+use crate::domain::content::model::rich_doc_v2::RichDocRenderHints;
 
 /// 从已解析 JSON 派生（调用方应先 `validate_doc_json`）。
 pub fn derive_from_value(root: &Value) -> Result<RichDocDerived, RichDocV2Error> {
-    let mut hints = HintAcc::default();
+    let mut hints = RichDocRenderHints::default();
     let plain = block_children_plain(root, true, &mut hints)?;
     let search = normalize_for_search(&plain);
     Ok(RichDocDerived {
         plain_text: plain,
         search_text: search,
-        render_hints: hints.finish(),
+        render_hints: hints,
     })
 }
 
@@ -24,29 +25,10 @@ pub fn derive_from_json_str(doc_json: &str) -> Result<RichDocDerived, RichDocV2E
     derive_from_value(&v)
 }
 
-#[derive(Default)]
-struct HintAcc {
-    block_count: u32,
-    has_code_block: bool,
-    max_heading_level: Option<u8>,
-    plain_char_count: usize,
-}
-
-impl HintAcc {
-    fn finish(self) -> Value {
-        json!({
-            "block_count": self.block_count,
-            "has_code_block": self.has_code_block,
-            "max_heading_level": self.max_heading_level,
-            "plain_char_count": self.plain_char_count,
-        })
-    }
-}
-
 fn block_children_plain(
     v: &Value,
     is_root: bool,
-    hints: &mut HintAcc,
+    hints: &mut RichDocRenderHints,
 ) -> Result<String, RichDocV2Error> {
     if is_root {
         let obj = v
@@ -70,7 +52,7 @@ fn block_children_plain(
     block_plain(v, hints)
 }
 
-fn block_plain(v: &Value, hints: &mut HintAcc) -> Result<String, RichDocV2Error> {
+fn block_plain(v: &Value, hints: &mut RichDocRenderHints) -> Result<String, RichDocV2Error> {
     let obj = v
         .as_object()
         .ok_or_else(|| RichDocV2Error::InvalidStructure("block must be object".into()))?;
@@ -106,7 +88,10 @@ fn block_plain(v: &Value, hints: &mut HintAcc) -> Result<String, RichDocV2Error>
     }
 }
 
-fn join_blocks(obj: &Map<String, Value>, hints: &mut HintAcc) -> Result<String, RichDocV2Error> {
+fn join_blocks(
+    obj: &Map<String, Value>,
+    hints: &mut RichDocRenderHints,
+) -> Result<String, RichDocV2Error> {
     let Some(Value::Array(children)) = obj.get("children") else {
         return Ok(String::new());
     };

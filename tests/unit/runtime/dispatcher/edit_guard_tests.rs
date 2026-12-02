@@ -83,7 +83,11 @@ impl MessageWriter for UnreadableWhileFailing {
         self.inner.save_one(message).await
     }
 
-    async fn update_status(&self, message_id: &str, status: i32) -> Result<u64> {
+    async fn update_status(
+        &self,
+        message_id: &str,
+        status: crate::domain::message::model::MessageStatus,
+    ) -> Result<u64> {
         self.inner.update_status(message_id, status).await
     }
 
@@ -145,14 +149,15 @@ fn card() -> MessageContent {
 }
 
 fn stored(server_id: &str, seq: u64, content: MessageContent) -> IMMessage {
-    let mut message = IMMessage::new(flare_proto::common::Message {
+    let mut message = IMMessage::try_from(flare_proto::common::Message {
         server_id: server_id.into(),
         client_msg_id: format!("client-{server_id}"),
         conversation_id: "group-1".into(),
         conversation_seq: seq,
         content: Some(content.clone()),
         ..Default::default()
-    });
+    })
+    .unwrap();
     message.encoded_content = content.encode_to_vec();
     message
 }
@@ -203,7 +208,6 @@ async fn an_edit_whose_message_cannot_be_read_is_not_applied_and_is_replayed() {
         .unwrap();
     let dispatcher = Dispatcher::new(
         bus.clone(),
-        None,
         None,
         None,
         Some(stores),

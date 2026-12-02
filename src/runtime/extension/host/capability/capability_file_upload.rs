@@ -2,8 +2,8 @@
 //! durable plugin command journal; business ownership remains with the plugin.
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::runtime::extension::host::capability::{CapabilityApi, PluginCallFuture};
-use flare_im_plugin_protocol::manifest::{ClientPlatform, UiContributionKind};
-use flare_im_plugin_protocol::ui::{UiFileReference, UiInput, UiRenderContext};
+use flare_im_plugin_protocol::manifest::{ClientPlatform, UiContribution, UiContributionKind};
+use flare_im_plugin_protocol::ui::{UiFileInput, UiFileReference, UiInput, UiRenderContext};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -104,6 +104,66 @@ fn same_private_upload_origin(base: &str, target: &str) -> bool {
         && target.fragment().is_none()
 }
 
+fn validate_upload_request(request: &PluginFileUploadRequest) -> Result<()> {
+    if !valid_id(&request.page.plugin_id)
+        || !valid_id(&request.page.page)
+        || !valid_id(&request.input_id)
+        || !valid_id(&request.command_id)
+        || request.locale.len() > 64
+        || request.file_name.trim().is_empty()
+        || request.file_name.chars().count() > 255
+        || request
+            .file_name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\'))
+        || request.bytes.is_empty()
+        || request.bytes.len() > flare_im_plugin_protocol::ui::UI_FILE_MAX_BYTES as usize
+        || !object(&request.arguments)
+        || !object(&request.data)
+        || !object(&request.form_values)
+        || request
+            .conversation_id
+            .as_deref()
+            .is_some_and(|v| !valid_id(v))
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+fn declared_upload<'a>(
+    contribution: &'a UiContribution,
+    plugin: &flare_im_plugin_protocol::ui::ClientPlugin,
+    request: &PluginFileUploadRequest,
+) -> Result<&'a UiFileInput> {
+    let declaration = contribution
+        .schema
+        .inputs
+        .iter()
+        .find(|input| input.id == request.input_id && input.kind.is_upload())
+        .ok_or_else(unavailable)?;
+    let file = declaration
+        .file
+        .as_ref()
+        .filter(|file| file.is_valid())
+        .ok_or_else(unavailable)?;
+    for operation in [
+        &file.upload.prepare_operation,
+        &file.upload.complete_operation,
+    ] {
+        if !crate::domain::config::model::defaults::is_under_namespace(operation, &plugin.plugin_id)
+            || !plugin.operations.contains(operation)
+            || plugin.query_operations.contains(operation)
+        {
+            return Err(unavailable());
+        }
+    }
+    if !file.accept.contains(&request.content_type) || request.bytes.len() as u64 > file.max_bytes {
+        return Err(invalid());
+    }
+    Ok(file)
+}
+
 impl CapabilityApi {
     /// Upload one file of a real, visible page form. Prepare and complete are
     /// direct declared plugin commands, with the caller's stable commandId.
@@ -117,29 +177,7 @@ impl CapabilityApi {
     async fn plugin_file_upload_now(&self, value: Value) -> Result<Value> {
         let request: PluginFileUploadRequest =
             crate::domain::content::policy::json::from_value(value).map_err(|_| invalid())?;
-        if !valid_id(&request.page.plugin_id)
-            || !valid_id(&request.page.page)
-            || !valid_id(&request.input_id)
-            || !valid_id(&request.command_id)
-            || request.locale.len() > 64
-            || request.file_name.trim().is_empty()
-            || request.file_name.chars().count() > 255
-            || request
-                .file_name
-                .chars()
-                .any(|c| c.is_control() || matches!(c, '/' | '\\'))
-            || request.bytes.is_empty()
-            || request.bytes.len() > flare_im_plugin_protocol::ui::UI_FILE_MAX_BYTES as usize
-            || !object(&request.arguments)
-            || !object(&request.data)
-            || !object(&request.form_values)
-            || request
-                .conversation_id
-                .as_deref()
-                .is_some_and(|v| !valid_id(v))
-        {
-            return Err(invalid());
-        }
+        validate_upload_request(&request)?;
         self.session_guard
             .run_with_user(|viewer| async move {
                 let viewer = viewer.ok_or_else(unavailable)?;
@@ -165,191 +203,184 @@ impl CapabilityApi {
                 let (plugin, contribution) = catalog
                     .page(&request.page.plugin_id, &request.page.page, &context)
                     .map_err(|_| unavailable())?;
-                let declaration = contribution
-                    .schema
-                    .inputs
-                    .iter()
-                    .find(|input| input.id == request.input_id && input.kind.is_upload())
-                    .ok_or_else(unavailable)?;
-                let file = declaration
-                    .file
-                    .as_ref()
-                    .filter(|file| file.is_valid())
-                    .ok_or_else(unavailable)?;
-                for operation in [
-                    &file.upload.prepare_operation,
-                    &file.upload.complete_operation,
-                ] {
-                    if !crate::domain::config::model::defaults::is_under_namespace(
-                        operation,
-                        &plugin.plugin_id,
-                    ) || !plugin.operations.contains(operation)
-                        || plugin.query_operations.contains(operation)
-                    {
-                        return Err(unavailable());
-                    }
-                }
-                if !file.accept.contains(&request.content_type)
-                    || request.bytes.len() as u64 > file.max_bytes
-                {
-                    return Err(invalid());
-                }
-                // Re-read the authenticated page; caller data cannot replace its
-                // choices/defaults, disablement, grants or current visible actions.
-                let mut page_request = json!({
-                    "pluginId": request.page.plugin_id, "page": request.page.page,
-                    "platform": request.platform, "locale": request.locale,
-                });
-                if let Some(conversation) = &request.conversation_id {
-                    page_request["conversationId"] = json!(conversation);
-                }
-                if let Some(arguments) = &request.arguments {
-                    page_request["arguments"] = arguments.clone();
-                }
-                let view = self.plugin_page(page_request).await?;
-                if view.get("available") != Some(&Value::Bool(true))
-                    || view.pointer("/data/_session") != Some(&session)
-                {
-                    return Err(unavailable());
-                }
-                let resolved: Vec<UiInput> =
-                    crate::domain::content::policy::json::from_value(view["inputs"].clone())
-                        .map_err(|_| unavailable())?;
-                let form_values = request.form_values.as_ref().unwrap_or(&Value::Null);
-                if form_values.as_object().is_some_and(|values| {
-                    values
-                        .keys()
-                        .any(|id| !resolved.iter().any(|input| &input.id == id))
-                }) {
-                    return Err(invalid());
-                }
-                let visible = contribution.schema.actions.iter().any(|action| {
-                    if !action.form.contains(&request.input_id) {
-                        return false;
-                    }
-                    let offered = ["actions", "menuActions"].iter().any(|key| {
-                        view[*key].as_array().is_some_and(|actions| {
-                            actions.iter().any(|v| {
-                                v["id"] == action.id && v.get("form") == Some(&json!(action.form))
-                            })
-                        })
-                    });
-                    let scope: Vec<&UiInput> = action
-                        .form
-                        .iter()
-                        .filter_map(|id| resolved.iter().find(|input| &input.id == id))
-                        .collect();
-                    offered
-                        && scope.len() == action.form.len()
-                        && flare_im_plugin_protocol::ui::validate_input_conditions(&scope).is_ok()
-                        && scope
-                            .iter()
-                            .find(|input| input.id == request.input_id)
-                            .is_some_and(|input| {
-                                input.file.as_ref() == Some(file)
-                                    && flare_im_plugin_protocol::ui::form_input_is_visible(
-                                        input,
-                                        &scope,
-                                        form_values,
-                                    )
-                            })
-                });
-                if !visible {
-                    return Err(unavailable());
-                }
-                let sha256 = hex::encode(Sha256::digest(&request.bytes));
-                let prepared = self
-                    .dispatch(
-                        &file.upload.prepare_operation,
-                        json!({
-                            "commandId": request.command_id, "purpose": file.upload.purpose,
-                            "fileName": request.file_name, "contentType": request.content_type,
-                            "sizeBytes": request.bytes.len(), "sha256": sha256,
-                        }),
-                        request.conversation_id.as_deref(),
-                        Some(&self.default_tenant_id),
-                        Some(&viewer),
-                    )
+                let file = declared_upload(contribution, plugin, &request)?;
+                self.check_upload_visibility(&request, contribution, file, &session)
                     .await?;
-                if !prepared.success {
-                    return Err(unavailable());
-                }
-                let prepared: PreparedFile =
-                    crate::domain::content::policy::json::from_value(prepared.data)
-                        .map_err(|_| invalid())?;
-                let reference = UiFileReference {
-                    file_id: prepared.file_id,
-                };
-                if !reference.is_valid()
-                    || prepared.content_type != request.content_type
-                    || prepared.size_bytes != request.bytes.len() as u64
-                    || prepared.sha256 != sha256
-                {
-                    return Err(invalid());
-                }
-                let uploads = &self.plugin_host.uploads;
-                if prepared.ready {
-                    uploads.record(
-                        &self.default_tenant_id,
-                        &viewer,
-                        &request.page.plugin_id,
-                        &reference.file_id,
-                    );
-                    return serde_json::to_value(reference).map_err(|_| invalid());
-                }
-                if prepared
-                    .expires_at_ms
-                    .is_some_and(|expiry| expiry <= self.server_clock.now_ms())
-                {
-                    return Err(unavailable());
-                }
-                let relative = prepared
-                    .upload_url
-                    .as_deref()
-                    .filter(|url| valid_private_path(url))
-                    .ok_or_else(invalid)?;
-                let http = self.plugin_host.file_http().ok_or_else(unavailable)?;
-                let base = http.url_for("/").await?;
-                let target = http.url_for(relative).await?;
-                if !same_private_upload_origin(&base, &target) {
-                    return Err(invalid());
-                }
-                http.put_private_bytes_full_url(
-                    &target,
-                    &request.bytes,
-                    &request.content_type,
-                    file.max_bytes as usize,
-                )
-                .await?;
-                let complete = self
-                    .dispatch(
-                        &file.upload.complete_operation,
-                        json!({
-                            "commandId": request.command_id, "fileId": reference.file_id,
-                        }),
-                        request.conversation_id.as_deref(),
-                        Some(&self.default_tenant_id),
-                        Some(&viewer),
-                    )
-                    .await?;
-                if !complete.success {
-                    return Err(unavailable());
-                }
-                let completed: UiFileReference =
-                    crate::domain::content::policy::json::from_value(complete.data)
-                        .map_err(|_| invalid())?;
-                if completed != reference || !completed.is_valid() {
-                    return Err(invalid());
-                }
-                uploads.record(
-                    &self.default_tenant_id,
-                    &viewer,
-                    &request.page.plugin_id,
-                    &completed.file_id,
-                );
-                serde_json::to_value(completed).map_err(|_| invalid())
+                self.transfer_private_file(&request, file, &viewer).await
             })
             .await
+    }
+
+    async fn check_upload_visibility(
+        &self,
+        request: &PluginFileUploadRequest,
+        contribution: &UiContribution,
+        file: &UiFileInput,
+        session: &Value,
+    ) -> Result<()> {
+        // Re-read the authenticated page; caller data cannot replace its
+        // choices/defaults, disablement, grants or current visible actions.
+        let mut page_request = json!({
+            "pluginId": request.page.plugin_id, "page": request.page.page,
+            "platform": request.platform, "locale": request.locale,
+        });
+        if let Some(conversation) = &request.conversation_id {
+            page_request["conversationId"] = json!(conversation);
+        }
+        if let Some(arguments) = &request.arguments {
+            page_request["arguments"] = arguments.clone();
+        }
+        let view = self.plugin_page(page_request).await?;
+        if view.get("available") != Some(&Value::Bool(true))
+            || view.pointer("/data/_session") != Some(session)
+        {
+            return Err(unavailable());
+        }
+        let resolved: Vec<UiInput> =
+            crate::domain::content::policy::json::from_value(view["inputs"].clone())
+                .map_err(|_| unavailable())?;
+        let form_values = request.form_values.as_ref().unwrap_or(&Value::Null);
+        if form_values.as_object().is_some_and(|values| {
+            values
+                .keys()
+                .any(|id| !resolved.iter().any(|input| &input.id == id))
+        }) {
+            return Err(invalid());
+        }
+        let visible = contribution.schema.actions.iter().any(|action| {
+            if !action.form.contains(&request.input_id) {
+                return false;
+            }
+            let offered = ["actions", "menuActions"].iter().any(|key| {
+                view[*key].as_array().is_some_and(|actions| {
+                    actions
+                        .iter()
+                        .any(|v| v["id"] == action.id && v.get("form") == Some(&json!(action.form)))
+                })
+            });
+            let scope: Vec<&UiInput> = action
+                .form
+                .iter()
+                .filter_map(|id| resolved.iter().find(|input| &input.id == id))
+                .collect();
+            offered
+                && scope.len() == action.form.len()
+                && flare_im_plugin_protocol::ui::validate_input_conditions(&scope).is_ok()
+                && scope
+                    .iter()
+                    .find(|input| input.id == request.input_id)
+                    .is_some_and(|input| {
+                        input.file.as_ref() == Some(file)
+                            && flare_im_plugin_protocol::ui::form_input_is_visible(
+                                input,
+                                &scope,
+                                form_values,
+                            )
+                    })
+        });
+        if !visible {
+            return Err(unavailable());
+        }
+        Ok(())
+    }
+
+    async fn transfer_private_file(
+        &self,
+        request: &PluginFileUploadRequest,
+        file: &UiFileInput,
+        viewer: &str,
+    ) -> Result<Value> {
+        let sha256 = hex::encode(Sha256::digest(&request.bytes));
+        let prepared = self
+            .dispatch(
+                &file.upload.prepare_operation,
+                json!({
+                    "commandId": request.command_id, "purpose": file.upload.purpose,
+                    "fileName": request.file_name, "contentType": request.content_type,
+                    "sizeBytes": request.bytes.len(), "sha256": sha256,
+                }),
+                request.conversation_id.as_deref(),
+                Some(&self.default_tenant_id),
+                Some(viewer),
+            )
+            .await?;
+        if !prepared.success {
+            return Err(unavailable());
+        }
+        let prepared: PreparedFile =
+            crate::domain::content::policy::json::from_value(prepared.data)
+                .map_err(|_| invalid())?;
+        let reference = UiFileReference {
+            file_id: prepared.file_id,
+        };
+        if !reference.is_valid()
+            || prepared.content_type != request.content_type
+            || prepared.size_bytes != request.bytes.len() as u64
+            || prepared.sha256 != sha256
+        {
+            return Err(invalid());
+        }
+        let uploads = &self.plugin_host.uploads;
+        if prepared.ready {
+            uploads.record(
+                &self.default_tenant_id,
+                viewer,
+                &request.page.plugin_id,
+                &reference.file_id,
+            );
+            return serde_json::to_value(reference).map_err(|_| invalid());
+        }
+        if prepared
+            .expires_at_ms
+            .is_some_and(|expiry| expiry <= self.server_clock.now_ms())
+        {
+            return Err(unavailable());
+        }
+        let relative = prepared
+            .upload_url
+            .as_deref()
+            .filter(|url| valid_private_path(url))
+            .ok_or_else(invalid)?;
+        let http = self.plugin_host.file_http().ok_or_else(unavailable)?;
+        let base = http.url_for("/").await?;
+        let target = http.url_for(relative).await?;
+        if !same_private_upload_origin(&base, &target) {
+            return Err(invalid());
+        }
+        http.put_private_bytes_full_url(
+            &target,
+            &request.bytes,
+            &request.content_type,
+            file.max_bytes as usize,
+        )
+        .await?;
+        let complete = self
+            .dispatch(
+                &file.upload.complete_operation,
+                json!({
+                    "commandId": request.command_id, "fileId": reference.file_id,
+                }),
+                request.conversation_id.as_deref(),
+                Some(&self.default_tenant_id),
+                Some(viewer),
+            )
+            .await?;
+        if !complete.success {
+            return Err(unavailable());
+        }
+        let completed: UiFileReference =
+            crate::domain::content::policy::json::from_value(complete.data)
+                .map_err(|_| invalid())?;
+        if completed != reference || !completed.is_valid() {
+            return Err(invalid());
+        }
+        uploads.record(
+            &self.default_tenant_id,
+            viewer,
+            &request.page.plugin_id,
+            &completed.file_id,
+        );
+        serde_json::to_value(completed).map_err(|_| invalid())
     }
 }
 

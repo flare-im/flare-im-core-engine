@@ -3,14 +3,10 @@
 //! 只有数据定义；状态机负责何时、以什么值发出。字段名与取值是跨端契约
 //! （Kit `ConnectionNotice`、平台包事件类型），改名要同步契约与 Kit 向量。
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-
 use crate::domain::SdkState;
 
 /// 对外阶段（`connection://status` 的 `phase`）。取值与 Kit `ConnectionNotice` 契约一致。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ConnectionPhase {
     Idle,
     Connecting,
@@ -40,16 +36,14 @@ impl ConnectionPhase {
 }
 
 /// 在线时的链路质量。两种取值都不显示横幅（「网络较差」只在诊断页出现）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LinkQuality {
     Good,
     Poor,
 }
 
 /// `actionRequired` 的原因：链路停下，只能由用户动作恢复。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ActionRequiredReason {
     /// 被结束会话的踢线（同平台新设备登录）。
     Kicked,
@@ -73,8 +67,7 @@ impl ActionRequiredReason {
 }
 
 /// `connection://status.reason` 中的计划重连原因。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SwitchReason {
     /// 服务端计划性关闭（排空、停机、再均衡）。
     Drain,
@@ -94,8 +87,7 @@ impl SwitchReason {
 /// `connection://status` 的载荷，也是 `connection.get_status` 的返回值。
 ///
 /// 除直连配置的版本号外，没有值的字段为 `null`。宿主每收到一个事件就整体替换状态。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ConnectionStatus {
     pub phase: ConnectionPhase,
     /// 只在 `online` 有值。
@@ -103,7 +95,6 @@ pub struct ConnectionStatus {
     /// `quic` / `ws`。
     pub protocol: Option<String>,
     /// Generation of the host-selected address group.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub endpoint_revision: Option<u32>,
     /// 最近的心跳往返（没有样本时为握手耗时）。
     pub rtt_ms: Option<u32>,

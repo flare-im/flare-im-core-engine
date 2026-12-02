@@ -5,25 +5,20 @@ use serde_json::json;
 fn decode_user_text_roundtrip() {
     let p = decode_or_user_text("hello");
     assert_eq!(p.k, keys::USER_TEXT);
-    assert_eq!(p.a.get("t").and_then(|v| v.as_str()), Some("hello"));
+    assert_eq!(p.a.text.as_deref(), Some("hello"));
 }
 
 #[test]
 fn localizable_system_with_i18n_key() {
     let mut data = HashMap::new();
     data.insert("i18n_key".into(), "example.contact.linked".into());
-    data.insert("i18n_params".into(), json!({"user_a": "a"}).to_string());
+    let params = json!({"user_a": "a", "labels": ["b", {"level": 2}]});
+    data.insert("i18n_params".into(), params.to_string());
     let p = localizable_system_preview("contact.linked", "你们已建立联系", &data);
     assert_eq!(p.k, keys::SYSTEM);
-    assert_eq!(
-        p.a.get("ik").and_then(|v| v.as_str()),
-        Some("example.contact.linked")
-    );
-    assert!(p.a.contains_key("p"));
-    assert_eq!(
-        p.a.get("fb").and_then(|v| v.as_str()),
-        Some("你们已建立联系")
-    );
+    assert_eq!(p.a.i18n_key.as_deref(), Some("example.contact.linked"));
+    assert_eq!(serde_json::to_value(&p).unwrap()["a"]["p"], params);
+    assert_eq!(p.a.fallback.as_deref(), Some("你们已建立联系"));
 }
 
 /// What a preview reads the same in every language, and what only a reader's own words can say.
@@ -31,7 +26,7 @@ fn localizable_system_with_i18n_key() {
 fn verbatim_text_keeps_the_words_and_leaves_type_words_to_the_reader() {
     let payload = |k: &str, a: serde_json::Value| PreviewStoragePayload {
         k: k.to_string(),
-        a: a.as_object().cloned().unwrap_or_default(),
+        a: serde_json::from_value(a).unwrap(),
     };
     assert_eq!(
         payload(keys::USER_TEXT, json!({"t": " 今晚七点见 "})).verbatim_text(),
@@ -74,7 +69,6 @@ fn verbatim_text_keeps_the_words_and_leaves_type_words_to_the_reader() {
         payload(keys::CARD, json!({"label": "林夏"})),
         payload(keys::EMOJI, json!({"e": "hundred_points"})),
         payload(keys::STICKER, json!({})),
-        payload(keys::VOTE, json!({})),
         payload(keys::FORWARD_MANY, json!({"n": 3})),
         payload(keys::CUSTOM, json!({})),
         payload(
@@ -97,8 +91,5 @@ fn localizable_notification_fallback_type() {
         &data,
     );
     assert_eq!(p.k, keys::NOTIFICATION);
-    assert_eq!(
-        p.a.get("ik").and_then(|v| v.as_str()),
-        Some("example.contact.request")
-    );
+    assert_eq!(p.a.i18n_key.as_deref(), Some("example.contact.request"));
 }

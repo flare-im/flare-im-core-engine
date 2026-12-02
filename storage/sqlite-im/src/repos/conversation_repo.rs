@@ -75,8 +75,8 @@ fn merge_identity_conversation(mut target: Conversation, mut source: Conversatio
     if target.avatar_url.trim().is_empty() {
         target.avatar_url = source.avatar_url;
     }
-    if target.remark.is_none() {
-        target.remark = source.remark;
+    if target.account.remark.is_none() {
+        target.account.remark = source.account.remark;
     }
     if target.description.is_none() {
         target.description = source.description;
@@ -118,8 +118,8 @@ fn merge_identity_conversation(mut target: Conversation, mut source: Conversatio
     if target.badge.is_none() {
         target.badge = source.badge;
     }
-    if target.role.is_none() {
-        target.role = source.role;
+    if target.account.role.is_none() {
+        target.account.role = source.account.role;
     }
     for (key, value) in source.ext {
         target.ext.entry(key).or_insert(value);
@@ -179,156 +179,10 @@ impl SqliteConversationRepo {
         identity_repair::repair_single_chat_message_aliases(&self.pool).await?;
         // Seek to the next distinct conversation in the index. Most conversations
         // already have a projection and need no visit to their message bodies.
-        sqlx::query(
-            r#"WITH RECURSIVE conversation_ids(conversation_id) AS (
-                   SELECT MIN(conversation_id) FROM messages
-                   UNION ALL
-                   SELECT (
-                       SELECT MIN(conversation_id) FROM messages
-                       WHERE conversation_id > ids.conversation_id
-                   )
-                   FROM conversation_ids ids
-                   WHERE ids.conversation_id IS NOT NULL
-               ), latest_messages AS (
-                   SELECT
-                       m.conversation_id,
-                       CASE
-                           WHEN COALESCE(m.conversation_type, 0) > 0 THEN m.conversation_type
-                           ELSE 1
-                       END AS conversation_type,
-                       m.channel_id,
-                       m.sender_id,
-                       m.sender_name,
-                       m.sender_display_name,
-                       m.server_id,
-                       m.client_msg_id,
-                       m.conversation_seq,
-                       COALESCE(
-                           NULLIF(TRIM(m.text), ''),
-                           NULLIF(TRIM(CASE WHEN json_valid(COALESCE(m.attributes, '')) THEN json_extract(m.attributes, '$.contentText') ELSE NULL END), ''),
-                           ''
-                       ) AS preview,
-                       CASE
-                           WHEN m.conversation_seq > 0 THEN COALESCE(NULLIF(m.created_at, 0), NULLIF(m.client_created_at, 0), NULLIF(m.sort_ts, 0), 0)
-                           ELSE max(max(COALESCE(m.sort_ts, 0), COALESCE(m.created_at, 0)), COALESCE(m.client_created_at, 0))
-                       END AS effective_at
-                   FROM conversation_ids ids
-                   JOIN messages m ON m.rowid = (
-                         SELECT s.rowid
-                         FROM messages s
-                         WHERE s.conversation_id = ids.conversation_id
-                           AND COALESCE(s.is_recalled, 0) = 0
-                         ORDER BY
-                             CASE
-                                 WHEN s.conversation_seq = 0
-                                  AND max(max(COALESCE(s.sort_ts, 0), COALESCE(s.created_at, 0)), COALESCE(s.client_created_at, 0)) >
-                                      COALESCE((
-                                          SELECT max(COALESCE(NULLIF(x.created_at, 0), NULLIF(x.client_created_at, 0), NULLIF(x.sort_ts, 0), 0))
-                                          FROM messages x
-                                          WHERE x.conversation_id = s.conversation_id
-                                            AND x.conversation_seq > 0
-                                            AND COALESCE(x.is_recalled, 0) = 0
-                                      ), 0)
-                                 THEN 3
-                                 WHEN s.conversation_seq > 0
-                                 THEN 2
-                                 ELSE 0
-                             END DESC,
-                             CASE WHEN s.conversation_seq > 0 THEN s.conversation_seq ELSE 0 END DESC,
-                             CASE
-                                 WHEN s.conversation_seq > 0 THEN COALESCE(NULLIF(s.created_at, 0), NULLIF(s.client_created_at, 0), NULLIF(s.sort_ts, 0), 0)
-                                 ELSE max(max(COALESCE(s.sort_ts, 0), COALESCE(s.created_at, 0)), COALESCE(s.client_created_at, 0))
-                             END DESC,
-                             s.rowid DESC
-                         LIMIT 1
-                   )
-                   WHERE TRIM(COALESCE(ids.conversation_id, '')) != ''
-                     AND NOT EXISTS (
-                         SELECT 1 FROM conversations c
-                         WHERE c.conversation_id = ids.conversation_id
-                     )
-               )
-               INSERT OR IGNORE INTO conversations (
-                   conversation_id, conversation_type, business_type, channel_id, members_count,
-                   display_name, avatar_url, remark, description,
-                   last_message_id, last_sender_id, last_message_at, last_message_preview,
-                   last_sender_nickname, last_sender_avatar_url,
-                   unread_count, last_read_seq, max_seq,
-                   is_pinned, is_muted, is_archived,
-                   version, updated_at, created_at, updated_at_ts,
-                   ext, draft, mention_count, mention_me, badge, role
-               )
-               SELECT
-                   lm.conversation_id,
-                   lm.conversation_type,
-                   CASE
-                       WHEN lm.conversation_type = 1 THEN 'single'
-                       WHEN lm.conversation_type = 2 THEN 'group'
-                       WHEN lm.conversation_type = 3 THEN 'ai'
-                       WHEN lm.conversation_type = 4 THEN 'system'
-                       WHEN lm.conversation_type = 5 THEN 'customer'
-                       WHEN lm.conversation_type = 6 THEN 'temp'
-                       WHEN lm.conversation_type = 7 THEN 'channel'
-                       WHEN lm.conversation_type = 8 THEN 'broadcast'
-                       ELSE 'chat'
-                   END,
-                   COALESCE(
-                       NULLIF(TRIM(lm.channel_id), ''),
-                       CASE
-                           WHEN lm.conversation_type = 1 THEN NULLIF(TRIM(lm.sender_id), '')
-                           ELSE NULL
-                       END,
-                       lm.conversation_id
-                   ),
-                   0,
-                   '',
-                   '',
-                   NULL,
-                   NULL,
-                   COALESCE(NULLIF(TRIM(lm.server_id), ''), NULLIF(TRIM(lm.client_msg_id), '')),
-                   NULLIF(TRIM(lm.sender_id), ''),
-                   CASE
-                       WHEN COALESCE(lm.effective_at, 0) > 0 THEN lm.effective_at
-                       ELSE CAST(strftime('%s', 'now') AS INTEGER) * 1000
-                   END,
-                   lm.preview,
-                   '',
-                   '',
-                   0,
-                   0,
-                   COALESCE((
-                       SELECT MAX(COALESCE(mm.conversation_seq, 0))
-                       FROM messages mm
-                       WHERE mm.conversation_id = lm.conversation_id
-                         AND COALESCE(mm.is_recalled, 0) = 0
-                   ), 0),
-                   0,
-                   0,
-                   0,
-                   0,
-                   CASE
-                       WHEN COALESCE(lm.effective_at, 0) > 0 THEN lm.effective_at
-                       ELSE CAST(strftime('%s', 'now') AS INTEGER) * 1000
-                   END,
-                   CASE
-                       WHEN COALESCE(lm.effective_at, 0) > 0 THEN lm.effective_at
-                       ELSE CAST(strftime('%s', 'now') AS INTEGER) * 1000
-                   END,
-                   CASE
-                       WHEN COALESCE(lm.effective_at, 0) > 0 THEN lm.effective_at
-                       ELSE CAST(strftime('%s', 'now') AS INTEGER) * 1000
-                   END,
-                   '',
-                   NULL,
-                   0,
-                   0,
-                   NULL,
-                   NULL
-               FROM latest_messages lm"#,
-        )
-        .execute(&self.pool)
-        .await
-        .map_err(sqlx_err)?;
+        sqlx::query(REPAIR_MISSING_CONVERSATION_PROJECTIONS)
+            .execute(&self.pool)
+            .await
+            .map_err(sqlx_err)?;
         Ok(())
     }
 
@@ -495,7 +349,7 @@ impl SqliteConversationRepo {
         let last_message = last_message_id.as_ref().map(|id| MessagePreviewElem {
             message_id: id.clone(),
             sender_id: last_sender_id.clone().unwrap_or_default(),
-            r#type: 0,
+            r#type: Default::default(),
             text: last_message_preview.clone().unwrap_or_default(),
             time: last_message_at.map(|ts| ts.max(0) as u64).unwrap_or(0),
         });
@@ -507,9 +361,11 @@ impl SqliteConversationRepo {
             channel_id,
             members_count: members_count.max(0) as u32,
             display_name,
-            title: Default::default(),
             avatar_url,
-            remark,
+            account: flare_im_core_engine::model::conversation::ConversationAccountState {
+                remark,
+                role,
+            },
             description,
             last_message_id,
             last_sender_id,
@@ -517,7 +373,6 @@ impl SqliteConversationRepo {
             last_message_preview,
             last_message,
             last_sender_nickname,
-            last_sender: None,
             last_sender_avatar_url,
             unread_count: unread_count.max(0) as u32,
             last_read_seq: last_read_seq.max(0) as u64,
@@ -527,7 +382,6 @@ impl SqliteConversationRepo {
             is_pinned: is_pinned != 0,
             is_muted: is_muted != 0,
             is_mention_only: is_mention_only.map(|value| value != 0),
-            notify_all: false,
             is_archived: is_archived != 0,
             version: version.max(0) as u64,
             updated_at: updated_at.max(0) as u64,
@@ -546,9 +400,7 @@ impl SqliteConversationRepo {
             draft,
             mention_count: mention_count.max(0) as u32,
             mention_me: mention_me != 0,
-            unread_state: Default::default(),
             badge,
-            role,
             participants: Vec::new(),
             local_state: ConversationLocalState::default(),
         })
@@ -558,7 +410,7 @@ impl SqliteConversationRepo {
 fn preview_from_encoded_content(bytes: &[u8]) -> Option<String> {
     decode_content_bytes(bytes)
         .ok()
-        .and_then(|decoded| decoded_content_to_elem(&decoded))
+        .and_then(|decoded| decoded_content_to_elem(&decoded).ok().flatten())
         .and_then(|elem| {
             let payload = elem_preview_storage_payload(&elem);
             if payload.is_empty_for_last_preview() {
@@ -857,7 +709,7 @@ impl ConversationWriter for SqliteConversationRepo {
             .bind(merged.members_count as i64)
             .bind(&merged.display_name)
             .bind(&merged.avatar_url)
-            .bind(&merged.remark)
+            .bind(&merged.account.remark)
             .bind(&merged.description)
             .bind(&merged.last_message_id)
             .bind(&merged.last_sender_id)
@@ -882,7 +734,7 @@ impl ConversationWriter for SqliteConversationRepo {
             .bind(merged.mention_count as i32)
             .bind(if merged.mention_me { 1i32 } else { 0 })
             .bind(&merged.badge)
-            .bind(&merged.role)
+            .bind(&merged.account.role)
             .bind(&member_preview_json)
             .bind(merged.participant_version as i64)
             .execute(&mut *tx)
@@ -1445,3 +1297,149 @@ impl ConversationWriter for SqliteConversationRepo {
 #[cfg(test)]
 #[path = "../../../../tests/unit/storage/sqlite/conversation_repo/tests.rs"]
 mod tests;
+
+const REPAIR_MISSING_CONVERSATION_PROJECTIONS: &str = r#"WITH RECURSIVE conversation_ids(conversation_id) AS (
+                   SELECT MIN(conversation_id) FROM messages
+                   UNION ALL
+                   SELECT (
+                       SELECT MIN(conversation_id) FROM messages
+                       WHERE conversation_id > ids.conversation_id
+                   )
+                   FROM conversation_ids ids
+                   WHERE ids.conversation_id IS NOT NULL
+               ), latest_messages AS (
+                   SELECT
+                       m.conversation_id,
+                       CASE
+                           WHEN COALESCE(m.conversation_type, 0) > 0 THEN m.conversation_type
+                           ELSE 1
+                       END AS conversation_type,
+                       m.channel_id,
+                       m.sender_id,
+                       m.sender_name,
+                       m.sender_display_name,
+                       m.server_id,
+                       m.client_msg_id,
+                       m.conversation_seq,
+                       COALESCE(
+                           NULLIF(TRIM(m.text), ''),
+                           NULLIF(TRIM(CASE WHEN json_valid(COALESCE(m.attributes, '')) THEN json_extract(m.attributes, '$.contentText') ELSE NULL END), ''),
+                           ''
+                       ) AS preview,
+                       CASE
+                           WHEN m.conversation_seq > 0 THEN COALESCE(NULLIF(m.created_at, 0), NULLIF(m.client_created_at, 0), NULLIF(m.sort_ts, 0), 0)
+                           ELSE max(max(COALESCE(m.sort_ts, 0), COALESCE(m.created_at, 0)), COALESCE(m.client_created_at, 0))
+                       END AS effective_at
+                   FROM conversation_ids ids
+                   JOIN messages m ON m.rowid = (
+                         SELECT s.rowid
+                         FROM messages s
+                         WHERE s.conversation_id = ids.conversation_id
+                           AND COALESCE(s.is_recalled, 0) = 0
+                         ORDER BY
+                             CASE
+                                 WHEN s.conversation_seq = 0
+                                  AND max(max(COALESCE(s.sort_ts, 0), COALESCE(s.created_at, 0)), COALESCE(s.client_created_at, 0)) >
+                                      COALESCE((
+                                          SELECT max(COALESCE(NULLIF(x.created_at, 0), NULLIF(x.client_created_at, 0), NULLIF(x.sort_ts, 0), 0))
+                                          FROM messages x
+                                          WHERE x.conversation_id = s.conversation_id
+                                            AND x.conversation_seq > 0
+                                            AND COALESCE(x.is_recalled, 0) = 0
+                                      ), 0)
+                                 THEN 3
+                                 WHEN s.conversation_seq > 0
+                                 THEN 2
+                                 ELSE 0
+                             END DESC,
+                             CASE WHEN s.conversation_seq > 0 THEN s.conversation_seq ELSE 0 END DESC,
+                             CASE
+                                 WHEN s.conversation_seq > 0 THEN COALESCE(NULLIF(s.created_at, 0), NULLIF(s.client_created_at, 0), NULLIF(s.sort_ts, 0), 0)
+                                 ELSE max(max(COALESCE(s.sort_ts, 0), COALESCE(s.created_at, 0)), COALESCE(s.client_created_at, 0))
+                             END DESC,
+                             s.rowid DESC
+                         LIMIT 1
+                   )
+                   WHERE TRIM(COALESCE(ids.conversation_id, '')) != ''
+                     AND NOT EXISTS (
+                         SELECT 1 FROM conversations c
+                         WHERE c.conversation_id = ids.conversation_id
+                     )
+               )
+               INSERT OR IGNORE INTO conversations (
+                   conversation_id, conversation_type, business_type, channel_id, members_count,
+                   display_name, avatar_url, remark, description,
+                   last_message_id, last_sender_id, last_message_at, last_message_preview,
+                   last_sender_nickname, last_sender_avatar_url,
+                   unread_count, last_read_seq, max_seq,
+                   is_pinned, is_muted, is_archived,
+                   version, updated_at, created_at, updated_at_ts,
+                   ext, draft, mention_count, mention_me, badge, role
+               )
+               SELECT
+                   lm.conversation_id,
+                   lm.conversation_type,
+                   CASE
+                       WHEN lm.conversation_type = 1 THEN 'single'
+                       WHEN lm.conversation_type = 2 THEN 'group'
+                       WHEN lm.conversation_type = 3 THEN 'ai'
+                       WHEN lm.conversation_type = 4 THEN 'system'
+                       WHEN lm.conversation_type = 5 THEN 'customer'
+                       WHEN lm.conversation_type = 6 THEN 'temp'
+                       WHEN lm.conversation_type = 7 THEN 'channel'
+                       WHEN lm.conversation_type = 8 THEN 'broadcast'
+                       ELSE 'chat'
+                   END,
+                   COALESCE(
+                       NULLIF(TRIM(lm.channel_id), ''),
+                       CASE
+                           WHEN lm.conversation_type = 1 THEN NULLIF(TRIM(lm.sender_id), '')
+                           ELSE NULL
+                       END,
+                       lm.conversation_id
+                   ),
+                   0,
+                   '',
+                   '',
+                   NULL,
+                   NULL,
+                   COALESCE(NULLIF(TRIM(lm.server_id), ''), NULLIF(TRIM(lm.client_msg_id), '')),
+                   NULLIF(TRIM(lm.sender_id), ''),
+                   CASE
+                       WHEN COALESCE(lm.effective_at, 0) > 0 THEN lm.effective_at
+                       ELSE CAST(strftime('%s', 'now') AS INTEGER) * 1000
+                   END,
+                   lm.preview,
+                   '',
+                   '',
+                   0,
+                   0,
+                   COALESCE((
+                       SELECT MAX(COALESCE(mm.conversation_seq, 0))
+                       FROM messages mm
+                       WHERE mm.conversation_id = lm.conversation_id
+                         AND COALESCE(mm.is_recalled, 0) = 0
+                   ), 0),
+                   0,
+                   0,
+                   0,
+                   0,
+                   CASE
+                       WHEN COALESCE(lm.effective_at, 0) > 0 THEN lm.effective_at
+                       ELSE CAST(strftime('%s', 'now') AS INTEGER) * 1000
+                   END,
+                   CASE
+                       WHEN COALESCE(lm.effective_at, 0) > 0 THEN lm.effective_at
+                       ELSE CAST(strftime('%s', 'now') AS INTEGER) * 1000
+                   END,
+                   CASE
+                       WHEN COALESCE(lm.effective_at, 0) > 0 THEN lm.effective_at
+                       ELSE CAST(strftime('%s', 'now') AS INTEGER) * 1000
+                   END,
+                   '',
+                   NULL,
+                   0,
+                   0,
+                   NULL,
+                   NULL
+               FROM latest_messages lm"#;

@@ -302,266 +302,244 @@ impl DispatchBus {
     }
 
     fn dispatch_typed_callbacks(&self, ev: &SdkEvent) -> usize {
-        let mut dispatched = 0;
         match ev {
-            SdkEvent::Connection(ce) => match ce {
-                ConnectionEvent::Status(status) => {
-                    dispatched += dispatch_callbacks_with(
-                        &self.lifetime,
-                        &self.on_connection_status,
-                        || status.clone(),
-                        |f, status| f(status.clone()),
-                    );
-                }
-                ConnectionEvent::SyncStateChanged { state } => {
-                    let s = *state;
-                    dispatched +=
-                        dispatch_callbacks(&self.lifetime, &self.on_sync_state_changed, move |f| {
-                            f(s);
-                        });
-                }
-                ConnectionEvent::ServerClock { .. } => {}
-            },
-            SdkEvent::Message(me) => match me {
-                MessageEvent::Received { message } => {
-                    dispatched += dispatch_callbacks_with(
-                        &self.lifetime,
-                        &self.on_message,
-                        || message.as_ref().clone(),
-                        |f, message| f(message.clone()),
-                    );
-                }
-                MessageEvent::ReceivedBatch { messages } => {
-                    dispatched += dispatch_callbacks_with(
-                        &self.lifetime,
-                        &self.on_message_batch,
-                        || messages.clone(),
-                        |f, messages| f(messages.clone()),
-                    );
-                }
-                MessageEvent::SendAck { ack } => {
-                    dispatched += dispatch_callbacks_with(
-                        &self.lifetime,
-                        &self.on_send_ack,
-                        || ack.as_ref().clone(),
-                        |f, ack| f(ack.clone()),
-                    );
-                }
-                MessageEvent::SendFailed {
-                    client_msg_id,
-                    reason,
-                    ..
-                } => {
-                    dispatched += dispatch_callbacks_with(
-                        &self.lifetime,
-                        &self.on_send_failed,
-                        || (client_msg_id.clone(), reason.clone()),
-                        |f, (client_msg_id, reason)| {
-                            f(client_msg_id.clone(), reason.clone());
-                        },
-                    );
-                }
-                MessageEvent::Recalled {
-                    conversation_id,
-                    event,
-                } => {
-                    dispatched += dispatch_callbacks_with(
-                        &self.lifetime,
-                        &self.on_recalled,
-                        || (conversation_id.clone(), event.clone()),
-                        |f, (conversation_id, event)| {
-                            f(conversation_id.clone(), event.clone());
-                        },
-                    );
-                }
-                MessageEvent::Typing {
-                    conversation_id,
-                    event,
-                } => {
-                    dispatched += dispatch_callbacks_with(
-                        &self.lifetime,
-                        &self.on_typing,
-                        || (conversation_id.clone(), event.clone()),
-                        |f, (conversation_id, event)| {
-                            f(conversation_id.clone(), event.clone());
-                        },
-                    );
-                }
-                MessageEvent::TypingAggregate {
-                    conversation_id,
-                    event,
-                } => {
-                    dispatched += dispatch_callbacks_with(
-                        &self.lifetime,
-                        &self.on_typing_aggregate,
-                        || (conversation_id.clone(), event.clone()),
-                        |f, (conversation_id, event)| {
-                            f(conversation_id.clone(), event.clone());
-                        },
-                    );
-                }
-                MessageEvent::ReadReceipt {
-                    conversation_id,
-                    event,
-                } => {
-                    dispatched += dispatch_callbacks_with(
-                        &self.lifetime,
-                        &self.on_read_receipt,
-                        || (conversation_id.clone(), event.clone()),
-                        |f, (conversation_id, event)| {
-                            f(conversation_id.clone(), event.clone());
-                        },
-                    );
-                }
-                MessageEvent::Edited { .. }
-                | MessageEvent::ReactionChanged { .. }
-                | MessageEvent::Deleted { .. }
-                | MessageEvent::RetentionScheduled { .. }
-                | MessageEvent::RetentionExpired { .. }
-                | MessageEvent::RetentionPurged { .. }
-                | MessageEvent::Pinned { .. }
-                | MessageEvent::Unpinned { .. }
-                | MessageEvent::Marked { .. }
-                | MessageEvent::Unmarked { .. }
-                | MessageEvent::PresenceChanged { .. }
-                | MessageEvent::Custom { .. }
-                | MessageEvent::PluginStateChanged { .. }
-                | MessageEvent::ReadSummariesChanged { .. } => {}
-            },
+            SdkEvent::Connection(event) => self.dispatch_connection_callbacks(event),
+            SdkEvent::Message(event) => self.dispatch_message_callbacks(event),
             SdkEvent::Notification(NotificationEvent::Received { message }) => {
-                dispatched += dispatch_callbacks_with(
+                dispatch_callbacks_with(
                     &self.lifetime,
                     &self.on_notification,
                     || message.as_ref().clone(),
                     |f, message| f(message.clone()),
-                );
+                )
             }
             SdkEvent::Notification(
                 NotificationEvent::Present(_)
                 | NotificationEvent::Clear { .. }
-                | NotificationEvent::Badge { .. },
-            ) => {}
-            SdkEvent::Conversation(ce) => match ce {
-                ConversationEvent::Synced { conversation_ids } => {
-                    dispatched += dispatch_callbacks_with(
-                        &self.lifetime,
-                        &self.on_conversation_synced,
-                        || conversation_ids.clone(),
-                        |f, conversation_ids| f(conversation_ids.clone()),
-                    );
-                }
-                ConversationEvent::Created { conversation_id } => {
-                    dispatched += dispatch_callbacks_with(
-                        &self.lifetime,
-                        &self.on_conversation_created,
-                        || conversation_id.clone(),
-                        |f, conversation_id| f(conversation_id.clone()),
-                    );
-                }
-                ConversationEvent::Updated { conversation_id } => {
-                    dispatched += dispatch_callbacks_with(
-                        &self.lifetime,
-                        &self.on_conversation_updated,
-                        || conversation_id.clone(),
-                        |f, conversation_id| f(conversation_id.clone()),
-                    );
-                }
-                ConversationEvent::UnreadCountChanged {
-                    conversation_id,
-                    unread_count,
-                } => {
-                    dispatched += dispatch_callbacks_with(
-                        &self.lifetime,
-                        &self.on_conversation_unread_count_changed,
-                        || (conversation_id.clone(), *unread_count),
-                        |f, (conversation_id, unread_count)| {
-                            f(conversation_id.clone(), *unread_count);
-                        },
-                    );
-                }
-                ConversationEvent::Deleted { conversation_id } => {
-                    dispatched += dispatch_callbacks_with(
-                        &self.lifetime,
-                        &self.on_conversation_deleted,
-                        || conversation_id.clone(),
-                        |f, conversation_id| f(conversation_id.clone()),
-                    );
-                }
-            },
-            SdkEvent::Sync(se) => match se {
-                SyncNotify::Started { run } if run.visibility.emits_status_events() => {
-                    dispatched +=
-                        dispatch_callbacks(&self.lifetime, &self.on_sync_started, |f| f());
-                }
-                SyncNotify::Finished { run, phase } if run.visibility.emits_status_events() => {
-                    dispatched += dispatch_callbacks_with(
-                        &self.lifetime,
-                        &self.on_sync_finished,
-                        || phase.clone(),
-                        |f, phase| f(phase.clone()),
-                    );
-                }
-                SyncNotify::Failed { run, task, message }
-                    if run.visibility.emits_status_events() =>
-                {
-                    dispatched += dispatch_callbacks_with(
-                        &self.lifetime,
-                        &self.on_sync_failed,
-                        || (task.clone(), message.clone()),
-                        |f, (task, message)| f(task.clone(), message.clone()),
-                    );
-                }
-                SyncNotify::Progress {
-                    run,
-                    task,
-                    progress,
-                    detail,
-                } if run.visibility.emits_status_events() => {
-                    dispatched += dispatch_callbacks_with(
-                        &self.lifetime,
-                        &self.on_sync_progress,
-                        || (task.clone(), *progress, detail.clone()),
-                        |f, (task, progress, detail)| {
-                            f(task.clone(), *progress, detail.clone());
-                        },
-                    );
-                }
-                SyncNotify::TaskCompleted { run, task } if run.visibility.emits_status_events() => {
-                    dispatched += dispatch_callbacks_with(
-                        &self.lifetime,
-                        &self.on_sync_task_completed,
-                        || task.clone(),
-                        |f, task| f(task.clone()),
-                    );
-                }
-                SyncNotify::StateChanged { run, state } if run.visibility.emits_status_events() => {
-                    let s = *state;
-                    dispatched +=
-                        dispatch_callbacks(&self.lifetime, &self.on_sync_state_changed, move |f| {
-                            f(s);
-                        });
-                }
-                _ => {}
-            },
-            SdkEvent::Extension(ext) => {
-                dispatched += dispatch_callbacks_with(
-                    &self.lifetime,
-                    &self.on_extension,
-                    || {
-                        (
-                            ext.source.clone(),
-                            ext.event_type.clone(),
-                            ext.payload.clone(),
-                        )
-                    },
-                    |f, (source, event_type, payload)| {
-                        f(source.clone(), event_type.clone(), payload.clone());
-                    },
-                );
-            }
-            SdkEvent::View(_) | SdkEvent::Plugin(_) => {}
+                | NotificationEvent::Badge { .. }
+                | NotificationEvent::SettingsUpdated { .. },
+            ) => 0,
+            SdkEvent::Conversation(event) => self.dispatch_conversation_callbacks(event),
+            SdkEvent::Sync(event) => self.dispatch_sync_callbacks(event),
+            SdkEvent::Extension(ext) => dispatch_callbacks_with(
+                &self.lifetime,
+                &self.on_extension,
+                || {
+                    (
+                        ext.source.clone(),
+                        ext.event_type.clone(),
+                        ext.payload.clone(),
+                    )
+                },
+                |f, (source, event_type, payload)| {
+                    f(source.clone(), event_type.clone(), payload.clone());
+                },
+            ),
+            SdkEvent::View(_) | SdkEvent::Plugin(_) => 0,
         }
-        dispatched
+    }
+
+    fn dispatch_connection_callbacks(&self, event: &ConnectionEvent) -> usize {
+        match event {
+            ConnectionEvent::Status(status) => dispatch_callbacks_with(
+                &self.lifetime,
+                &self.on_connection_status,
+                || status.clone(),
+                |f, status| f(status.clone()),
+            ),
+            ConnectionEvent::SyncStateChanged { state } => {
+                let s = *state;
+                dispatch_callbacks(&self.lifetime, &self.on_sync_state_changed, move |f| {
+                    f(s);
+                })
+            }
+            ConnectionEvent::ServerClock { .. } => 0,
+        }
+    }
+
+    fn dispatch_message_callbacks(&self, event: &MessageEvent) -> usize {
+        match event {
+            MessageEvent::Received { message } => dispatch_callbacks_with(
+                &self.lifetime,
+                &self.on_message,
+                || message.as_ref().clone(),
+                |f, message| f(message.clone()),
+            ),
+            MessageEvent::ReceivedBatch { messages } => dispatch_callbacks_with(
+                &self.lifetime,
+                &self.on_message_batch,
+                || messages.clone(),
+                |f, messages| f(messages.clone()),
+            ),
+            MessageEvent::SendAck { ack } => dispatch_callbacks_with(
+                &self.lifetime,
+                &self.on_send_ack,
+                || ack.as_ref().clone(),
+                |f, ack| f(ack.clone()),
+            ),
+            MessageEvent::SendFailed {
+                client_msg_id,
+                reason,
+                ..
+            } => dispatch_callbacks_with(
+                &self.lifetime,
+                &self.on_send_failed,
+                || (client_msg_id.clone(), reason.clone()),
+                |f, (client_msg_id, reason)| {
+                    f(client_msg_id.clone(), reason.clone());
+                },
+            ),
+            MessageEvent::Recalled {
+                conversation_id,
+                event,
+            } => dispatch_callbacks_with(
+                &self.lifetime,
+                &self.on_recalled,
+                || (conversation_id.clone(), event.clone()),
+                |f, (conversation_id, event)| {
+                    f(conversation_id.clone(), event.clone());
+                },
+            ),
+            MessageEvent::Typing {
+                conversation_id,
+                event,
+            } => dispatch_callbacks_with(
+                &self.lifetime,
+                &self.on_typing,
+                || (conversation_id.clone(), event.clone()),
+                |f, (conversation_id, event)| {
+                    f(conversation_id.clone(), event.clone());
+                },
+            ),
+            MessageEvent::TypingAggregate {
+                conversation_id,
+                event,
+            } => dispatch_callbacks_with(
+                &self.lifetime,
+                &self.on_typing_aggregate,
+                || (conversation_id.clone(), event.clone()),
+                |f, (conversation_id, event)| {
+                    f(conversation_id.clone(), event.clone());
+                },
+            ),
+            MessageEvent::ReadReceipt {
+                conversation_id,
+                event,
+            } => dispatch_callbacks_with(
+                &self.lifetime,
+                &self.on_read_receipt,
+                || (conversation_id.clone(), event.clone()),
+                |f, (conversation_id, event)| {
+                    f(conversation_id.clone(), event.clone());
+                },
+            ),
+            MessageEvent::Edited { .. }
+            | MessageEvent::ReactionChanged { .. }
+            | MessageEvent::Deleted { .. }
+            | MessageEvent::RetentionScheduled { .. }
+            | MessageEvent::RetentionExpired { .. }
+            | MessageEvent::RetentionPurged { .. }
+            | MessageEvent::Pinned { .. }
+            | MessageEvent::Unpinned { .. }
+            | MessageEvent::Marked { .. }
+            | MessageEvent::Unmarked { .. }
+            | MessageEvent::PresenceChanged { .. }
+            | MessageEvent::Custom { .. }
+            | MessageEvent::PluginStateChanged { .. }
+            | MessageEvent::ReadSummariesChanged { .. } => 0,
+        }
+    }
+
+    fn dispatch_conversation_callbacks(&self, event: &ConversationEvent) -> usize {
+        match event {
+            ConversationEvent::Synced { conversation_ids } => dispatch_callbacks_with(
+                &self.lifetime,
+                &self.on_conversation_synced,
+                || conversation_ids.clone(),
+                |f, conversation_ids| f(conversation_ids.clone()),
+            ),
+            ConversationEvent::Created { conversation_id } => dispatch_callbacks_with(
+                &self.lifetime,
+                &self.on_conversation_created,
+                || conversation_id.clone(),
+                |f, conversation_id| f(conversation_id.clone()),
+            ),
+            ConversationEvent::Updated { conversation_id } => dispatch_callbacks_with(
+                &self.lifetime,
+                &self.on_conversation_updated,
+                || conversation_id.clone(),
+                |f, conversation_id| f(conversation_id.clone()),
+            ),
+            ConversationEvent::UnreadCountChanged {
+                conversation_id,
+                unread_count,
+            } => dispatch_callbacks_with(
+                &self.lifetime,
+                &self.on_conversation_unread_count_changed,
+                || (conversation_id.clone(), *unread_count),
+                |f, (conversation_id, unread_count)| {
+                    f(conversation_id.clone(), *unread_count);
+                },
+            ),
+            ConversationEvent::Deleted { conversation_id } => dispatch_callbacks_with(
+                &self.lifetime,
+                &self.on_conversation_deleted,
+                || conversation_id.clone(),
+                |f, conversation_id| f(conversation_id.clone()),
+            ),
+        }
+    }
+
+    fn dispatch_sync_callbacks(&self, event: &SyncNotify) -> usize {
+        match event {
+            SyncNotify::Started { run } if run.visibility.emits_status_events() => {
+                dispatch_callbacks(&self.lifetime, &self.on_sync_started, |f| f())
+            }
+            SyncNotify::Finished { run, phase } if run.visibility.emits_status_events() => {
+                dispatch_callbacks_with(
+                    &self.lifetime,
+                    &self.on_sync_finished,
+                    || phase.clone(),
+                    |f, phase| f(phase.clone()),
+                )
+            }
+            SyncNotify::Failed { run, task, message } if run.visibility.emits_status_events() => {
+                dispatch_callbacks_with(
+                    &self.lifetime,
+                    &self.on_sync_failed,
+                    || (task.clone(), message.clone()),
+                    |f, (task, message)| f(task.clone(), message.clone()),
+                )
+            }
+            SyncNotify::Progress {
+                run,
+                task,
+                progress,
+                detail,
+            } if run.visibility.emits_status_events() => dispatch_callbacks_with(
+                &self.lifetime,
+                &self.on_sync_progress,
+                || (task.clone(), *progress, detail.clone()),
+                |f, (task, progress, detail)| {
+                    f(task.clone(), *progress, detail.clone());
+                },
+            ),
+            SyncNotify::TaskCompleted { run, task } if run.visibility.emits_status_events() => {
+                dispatch_callbacks_with(
+                    &self.lifetime,
+                    &self.on_sync_task_completed,
+                    || task.clone(),
+                    |f, task| f(task.clone()),
+                )
+            }
+            SyncNotify::StateChanged { run, state } if run.visibility.emits_status_events() => {
+                let s = *state;
+                dispatch_callbacks(&self.lifetime, &self.on_sync_state_changed, move |f| {
+                    f(s);
+                })
+            }
+            _ => 0,
+        }
     }
 
     fn has_typed_callbacks(&self) -> bool {

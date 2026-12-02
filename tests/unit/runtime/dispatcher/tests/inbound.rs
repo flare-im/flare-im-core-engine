@@ -35,7 +35,6 @@ async fn message_push_does_not_publish_a_failed_commit() {
         bus.clone(),
         None,
         None,
-        None,
         Some(stores),
         current_user_id,
         deduper,
@@ -107,7 +106,6 @@ async fn concurrent_message_push_dispatch_is_lossless_for_slow_subscriber() {
     };
     let dispatcher = Arc::new(Dispatcher::new(
         bus.clone(),
-        None,
         None,
         None,
         Some(stores.clone()),
@@ -227,7 +225,6 @@ async fn persist_worker_publishes_after_message_and_conversation_commit() {
         bus.clone(),
         None,
         None,
-        None,
         Some(stores),
         current_user_id,
         deduper,
@@ -317,7 +314,6 @@ async fn persist_worker_under_concurrent_dispatch_loses_nothing() {
         test_notification_pipeline_with_deduper(bus.clone(), message_deduper.clone());
     let dispatcher = Arc::new(Dispatcher::new(
         bus.clone(),
-        None,
         None,
         None,
         Some(stores),

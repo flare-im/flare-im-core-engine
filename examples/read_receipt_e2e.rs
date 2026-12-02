@@ -136,11 +136,11 @@ async fn main() -> std::result::Result<(), AnyErr> {
     tokio::time::sleep(Duration::from_millis(1500)).await;
     let conv = alice_apis
         .conversation_api
-        .get_group_by_user_ids(&roster, Some("read receipt e2e"))
+        .get_or_create_group_by_user_ids(&roster, Some("read receipt e2e"))
         .await?;
     let _ = bob_apis
         .conversation_api
-        .get_group_by_user_ids(&roster, Some("read receipt e2e"))
+        .get_or_create_group_by_user_ids(&roster, Some("read receipt e2e"))
         .await?;
     println!("conversation_id: {}", conv.conversation_id);
     tokio::time::sleep(Duration::from_millis(2000)).await;

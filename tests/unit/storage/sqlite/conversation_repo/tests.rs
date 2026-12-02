@@ -24,7 +24,7 @@ fn conversation(conversation_id: &str, conversation_seq: u64, text: &str) -> Con
         last_message: Some(MessagePreviewElem {
             message_id: format!("msg-{conversation_seq}"),
             sender_id: "u1".to_string(),
-            r#type: 1,
+            r#type: flare_im_core_engine::model::MessageType::Text,
             text: text.to_string(),
             time: conversation_seq * 1000,
         }),
@@ -250,17 +250,17 @@ async fn save_batch_keeps_local_remark_when_summary_has_none() {
     let mut local = conversation("conv-1", 10, "hello");
     local.conversation_type = flare_im_core_engine::model::conversation::ConversationType::Single;
     local.channel_id = "peer-u2".to_string();
-    local.remark = Some("我的备注".to_string());
+    local.account.remark = Some("我的备注".to_string());
     repo.save_one(&local).await.unwrap();
 
     let mut summary = conversation("conv-1", 10, "hello");
     summary.conversation_type = flare_im_core_engine::model::conversation::ConversationType::Single;
     summary.channel_id = "123456".to_string();
-    summary.remark = None;
+    summary.account.remark = None;
     repo.save_batch(&[summary]).await.unwrap();
 
     let loaded = repo.get("conv-1").await.unwrap().unwrap();
-    assert_eq!(loaded.remark.as_deref(), Some("我的备注"));
+    assert_eq!(loaded.account.remark.as_deref(), Some("我的备注"));
     assert_eq!(loaded.channel_id, "peer-u2");
 }
 
@@ -672,7 +672,7 @@ async fn read_model_uses_latest_visible_message_when_summary_preview_is_missing(
 async fn read_model_uses_latest_visible_message_when_summary_preview_is_stale() {
     let repo = repo().await;
     let mut summary = conversation("conv-1", 12, "stale-summary");
-    summary.remark = Some("local title".to_string());
+    summary.account.remark = Some("local title".to_string());
     summary.last_message_id = Some("msg-11".to_string());
     summary.last_sender_id = Some("u1".to_string());
     summary.last_message_at = Some(11_000);
@@ -706,7 +706,7 @@ async fn read_model_uses_latest_visible_message_when_summary_preview_is_stale() 
     let ids = ["conv-1".to_string(), "missing".to_string()];
     let snapshots = repo.get_stored_many(&ids).await.unwrap();
     assert_eq!(snapshots.len(), 1);
-    assert_eq!(snapshots[0].remark.as_deref(), Some("local title"));
+    assert_eq!(snapshots[0].account.remark.as_deref(), Some("local title"));
     assert_eq!(
         snapshots[0].last_message_preview.as_deref(),
         Some("stale-summary")
@@ -942,7 +942,7 @@ async fn sqlite_and_memory_share_summary_merge_under_reordered_updates() {
     local.unread_count = 4;
     local.mention_count = 2;
     local.mention_me = true;
-    local.remark = Some("local remark".into());
+    local.account.remark = Some("local remark".into());
     local.is_pinned = true;
     local.draft = Some("offline draft".into());
     local.ext.insert(EXT_SETTINGS_DIRTY.into(), "1".into());
@@ -982,7 +982,7 @@ async fn sqlite_and_memory_share_summary_merge_under_reordered_updates() {
         assert_eq!(
             (
                 &a.ext,
-                &a.remark,
+                &a.account.remark,
                 &a.draft,
                 a.is_pinned,
                 a.visible_after_seq,
@@ -991,7 +991,7 @@ async fn sqlite_and_memory_share_summary_merge_under_reordered_updates() {
             ),
             (
                 &b.ext,
-                &b.remark,
+                &b.account.remark,
                 &b.draft,
                 b.is_pinned,
                 b.visible_after_seq,
@@ -1010,5 +1010,5 @@ async fn sqlite_and_memory_share_summary_merge_under_reordered_updates() {
         (24, 18, 3)
     );
     assert_eq!(final_row.last_message_id.as_deref(), Some("msg-24"));
-    assert_eq!(final_row.remark.as_deref(), Some("local remark"));
+    assert_eq!(final_row.account.remark.as_deref(), Some("local remark"));
 }

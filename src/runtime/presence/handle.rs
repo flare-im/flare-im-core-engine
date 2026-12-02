@@ -38,11 +38,11 @@ impl PresenceApi {
         http: HttpClient,
         current_user_id: Arc<RwLock<String>>,
         device_id: impl Into<String>,
-        default_tenant_id: impl Into<String>,
+        _default_tenant_id: impl Into<String>,
         bus: EventBus,
     ) -> Self {
         Self {
-            engine: PresenceEngine::new(http, current_user_id, device_id, default_tenant_id, bus),
+            engine: PresenceEngine::new(http, current_user_id, device_id, bus),
         }
     }
 
@@ -77,6 +77,8 @@ impl PresenceApi {
         self.engine.logout_user_device_presence(user_id).await
     }
 
+    /// Adds up to 100 distinct users to the session's presence subscription.
+    /// Snapshots arrive asynchronously on the presence change event stream.
     pub async fn subscribe_user_presence(&self, user_ids: Vec<String>) -> Result<()> {
         self.engine.subscribe_user_presence(user_ids).await
     }

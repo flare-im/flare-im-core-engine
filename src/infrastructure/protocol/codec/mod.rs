@@ -15,50 +15,6 @@ pub const MAX_DOWNLINK_PAYLOAD_BYTES: usize = 8 * 1024 * 1024;
 pub(crate) struct ProtobufCodec;
 
 impl ProtobufCodec {
-    #[cfg(test)]
-    fn decode_server(&self, payload: &[u8]) -> Result<DownlinkPayload> {
-        ensure_payload_budget(payload)?;
-        if let Ok(push) = MessagePush::decode(payload) {
-            return Ok(DownlinkPayload::MessagePush(push));
-        }
-        if let Ok(ev) = Event::decode(payload) {
-            return Ok(DownlinkPayload::Event(ev));
-        }
-        if let Ok(env) = EventEnvelope::decode(payload) {
-            return Ok(DownlinkPayload::EventEnvelope(env));
-        }
-        if let Ok(packet) = DataPacket::decode(payload) {
-            match packet.payload {
-                Some(DataPacketPayload::SyncResponse(res)) => {
-                    return Ok(DownlinkPayload::SyncResp(res));
-                }
-                Some(DataPacketPayload::UserCustom(c)) => {
-                    return Ok(DownlinkPayload::CustomData(c));
-                }
-                Some(DataPacketPayload::Capability(c)) => {
-                    return Ok(DownlinkPayload::Capability(c));
-                }
-                Some(DataPacketPayload::RealtimeControl(control)) => {
-                    return Ok(DownlinkPayload::RealtimeControl(control));
-                }
-                Some(DataPacketPayload::TenantNotice(notice)) => {
-                    return Ok(DownlinkPayload::TenantNotice(notice));
-                }
-                _ => {}
-            }
-        }
-        if let Ok(data) = CustomData::decode(payload) {
-            return Ok(DownlinkPayload::CustomData(data));
-        }
-        if let Ok(resp) = SyncRes::decode(payload) {
-            return Ok(DownlinkPayload::SyncResp(resp));
-        }
-        Err(CoreSdkError::deserialization_error(
-            "payload is not MessagePush, Event, EventEnvelope, DataPacket, CustomData, or SyncRes"
-                .to_string(),
-        ))
-    }
-
     pub(crate) fn decode_server_payload(
         &self,
         payload_type: i32,
@@ -125,7 +81,9 @@ fn decode_data_payload(payload: &[u8]) -> Result<DownlinkPayload> {
     if let Ok(packet) = DataPacket::decode(payload) {
         match packet.payload {
             Some(DataPacketPayload::SyncResponse(res)) => {
-                return Ok(DownlinkPayload::SyncResp(res));
+                return Ok(DownlinkPayload::SyncResp {
+                    has_payload: res.payload.is_some(),
+                });
             }
             Some(DataPacketPayload::UserCustom(c)) => {
                 return Ok(DownlinkPayload::CustomData(c));
@@ -134,7 +92,7 @@ fn decode_data_payload(payload: &[u8]) -> Result<DownlinkPayload> {
                 return Ok(DownlinkPayload::Capability(c));
             }
             Some(DataPacketPayload::RealtimeControl(control)) => {
-                return Ok(DownlinkPayload::RealtimeControl(control));
+                return Ok(DownlinkPayload::RealtimeControl(control.into()));
             }
             Some(DataPacketPayload::TenantNotice(notice)) => {
                 return Ok(DownlinkPayload::TenantNotice(notice));
@@ -146,7 +104,9 @@ fn decode_data_payload(payload: &[u8]) -> Result<DownlinkPayload> {
         return Ok(DownlinkPayload::CustomData(data));
     }
     if let Ok(resp) = SyncRes::decode(payload) {
-        return Ok(DownlinkPayload::SyncResp(resp));
+        return Ok(DownlinkPayload::SyncResp {
+            has_payload: resp.payload.is_some(),
+        });
     }
     Err(CoreSdkError::deserialization_error(
         "payload type Data is not DataPacket, CustomData, or SyncRes".to_string(),

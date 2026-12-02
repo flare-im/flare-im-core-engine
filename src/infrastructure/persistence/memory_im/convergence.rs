@@ -13,10 +13,18 @@ impl MessageStore for MemoryMessageStore {
         else {
             return Ok(EditApplyResult::NotFound);
         };
-        if !advance_message_event(&mut message.attributes, "lastEditEventSeq", event_seq) {
+        let event_seq = event_seq.filter(|seq| *seq > 0);
+        if event_seq.is_some_and(|seq| {
+            seq <= message_attribute_seq(&message.attributes, "lastEditEventSeq")
+        }) {
             return Ok(EditApplyResult::IgnoredStale);
         }
-        Self::update_message_content(message, new_content);
+        Self::update_message_content(message, new_content)?;
+        if let Some(seq) = event_seq {
+            message
+                .attributes
+                .insert("lastEditEventSeq".into(), seq.to_string());
+        }
         let version =
             message_attribute_seq(&message.attributes, "currentEditVersion").saturating_add(1);
         message

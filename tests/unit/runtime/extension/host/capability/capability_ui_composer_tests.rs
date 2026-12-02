@@ -198,7 +198,7 @@ async fn composer_actions_list_authorized_entries_for_the_platform_in_order() {
         contributions.push(composer_contribution(
             "example.poll.create",
             "投票",
-            json!({"icon": "poll", "order": 100}),
+            json!({"icon": "poll", "order": 100, "firstScreenRank": 30}),
         ));
         // Older catalogs or a hand-made projection: the bad icon is dropped, not the entry.
         let mut odd = composer_contribution("example.poll.odd", "问卷", json!({"order": 100}));
@@ -222,6 +222,7 @@ async fn composer_actions_list_authorized_entries_for_the_platform_in_order() {
         .composer_actions(ClientPlatform::Ios, "zh-CN")
         .await
         .unwrap();
+    assert_eq!(ios[0].first_screen_rank, Some(30));
     let listed: Vec<_> = ios
         .iter()
         .map(|a| {
@@ -257,7 +258,7 @@ async fn composer_actions_list_authorized_entries_for_the_platform_in_order() {
         .unwrap();
     assert_eq!(
         bound["actions"][0],
-        json!({"pluginId":"example.poll","contributionId":"example.poll.create","title":"投票 (en)","icon":"poll","order":100})
+        json!({"pluginId":"example.poll","contributionId":"example.poll.create","title":"投票 (en)","icon":"poll","order":100,"firstScreenRank":30})
     );
     assert!(bound["actions"][1].get("icon").is_none());
     for bad in [

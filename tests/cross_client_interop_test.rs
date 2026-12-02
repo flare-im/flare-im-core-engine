@@ -151,7 +151,7 @@ async fn cross_client_actions_reach_the_other_side() {
         .conversation_async()
         .await
         .expect("conversation api")
-        .get_group_by_user_ids(&members, Some("interop"))
+        .get_or_create_group_by_user_ids(&members, Some("interop"))
         .await
         .expect("取/建互通测试会话");
     let cid = conversation.conversation_id.clone();
@@ -160,7 +160,7 @@ async fn cross_client_actions_reach_the_other_side() {
         .conversation_async()
         .await
         .expect("conversation api")
-        .get_group_by_user_ids(&members, Some("interop"))
+        .get_or_create_group_by_user_ids(&members, Some("interop"))
         .await
         .expect("观察端也要物化这个会话");
     println!("INTEROP_CID={cid}");
@@ -320,6 +320,7 @@ async fn cross_client_actions_reach_the_other_side() {
         .get(&second_id)
         .await
         .expect("取本地第二条")
+        .value
         .map(|m| m.conversation_seq)
         .expect("观察端本地必须已有第二条");
     observer

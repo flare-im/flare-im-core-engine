@@ -189,7 +189,7 @@ async fn prepare_is_invisible_during_outbox_recovery_and_after_a_recovery_failur
     std::fs::remove_dir_all(root).unwrap();
 }
 #[tokio::test]
-async fn deferred_lifecycle_calls_are_rejected_after_same_account_is_prepared_again() {
+async fn deferred_session_calls_are_rejected_after_same_account_is_prepared_again() {
     use flare_im_core_engine::ErrorCode;
 
     let client = IMClient::new();
@@ -208,6 +208,12 @@ async fn deferred_lifecycle_calls_are_rejected_after_same_account_is_prepared_ag
         .prepare_with_event_receiver("alice", LoginDbKind::provided(in_memory_im_provider()))
         .await
         .unwrap();
+    let old_session = client.connected_apis().await.unwrap();
+    let read = old_session.message_api.get("absent-message");
+    let conversations = old_session.conversation_api.list();
+    let draft = old_session
+        .message_build_api
+        .create_text("c1", "stale", false, &[]);
     let connect = client.connect("alice", Some("previous-session"));
     let disconnect = client.disconnect();
     let reconnect = client.reconnect_now();
@@ -220,6 +226,9 @@ async fn deferred_lifecycle_calls_are_rejected_after_same_account_is_prepared_ag
         .unwrap();
     let generation = client.session_generation_snapshot();
     for stale in [
+        read.await.map(|_| ()),
+        conversations.await.map(|_| ()),
+        draft.await.map(|_| ()),
         connect.await.map(|_| ()),
         disconnect.await,
         reconnect.await,
@@ -232,6 +241,16 @@ async fn deferred_lifecycle_calls_are_rejected_after_same_account_is_prepared_ag
     assert!(client.session_active_sync());
     assert_eq!(client.current_user_id().await.as_deref(), Some("alice"));
     assert!(old_events.is_retired());
+    let new_session = client.connected_apis().await.unwrap();
+    assert!(
+        new_session
+            .message_api
+            .get("absent-message")
+            .await
+            .unwrap()
+            .value
+            .is_none()
+    );
     client.logout().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }

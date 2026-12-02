@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionQualityDto {
     pub rtt_ms: i64,
@@ -12,7 +12,7 @@ pub struct ConnectionQualityDto {
     pub signal_strength: i32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DevicePresenceDto {
     pub device_id: String,
@@ -28,7 +28,7 @@ pub struct DevicePresenceDto {
     pub server_id: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UserPresenceDto {
     pub user_id: String,
@@ -39,6 +39,21 @@ pub struct UserPresenceDto {
     /// 头像旁显示的状态（[`PresenceDisplay`]）；从没见过这个用户时缺省。读取时由核心投影。
     #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub display: Option<PresenceDisplay>,
+    /// Local projection checkpoint. Gateway payloads cannot set this field.
+    #[serde(default, skip_deserializing)]
+    pub freshness: PresenceFreshness,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresenceFreshness {
+    /// Revision of the cached presence for this account session.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_version: Option<u64>,
+    /// Unix time of the last complete snapshot. A realtime hint is partial.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_synced_at: Option<i64>,
+    pub first_sync_complete: bool,
 }
 
 /// `presence.batch_get` 的结果：每个不同的请求 id 一条，按请求顺序。
@@ -89,19 +104,25 @@ impl PresenceDisplay {
             Self::online_with(status)
         }
     }
+
+    pub fn of_snapshot(status: &str, online: bool, known: bool) -> Option<Self> {
+        if online {
+            Some(Self::online_with(status))
+        } else {
+            known.then_some(Self::Offline)
+        }
+    }
 }
 
 impl UserPresenceDto {
+    pub(crate) fn is_known(&self) -> bool {
+        self.is_online || self.last_seen_ms > 0 || !self.devices.is_empty()
+    }
+
     /// 带上 [`Self::display`]：在线时按 `status` 分忙碌、离开，其余为在线；不在线但见过
     /// （有最后在线时间或设备）为离线；从没见过为 `None`。
     pub fn projected(mut self) -> Self {
-        self.display = if self.is_online {
-            Some(PresenceDisplay::online_with(&self.status))
-        } else if self.last_seen_ms > 0 || !self.devices.is_empty() {
-            Some(PresenceDisplay::Offline)
-        } else {
-            None
-        };
+        self.display = PresenceDisplay::of_snapshot(&self.status, self.is_online, self.is_known());
         self
     }
 }

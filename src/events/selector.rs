@@ -271,6 +271,7 @@ pub enum NotificationEventType {
     Present,
     Clear,
     Badge,
+    SettingsUpdated,
     NotificationType(String),
 }
 
@@ -284,7 +285,8 @@ impl NotificationEventType {
             (Self::Received, NotificationEvent::Received { .. }) => true,
             (Self::Present, NotificationEvent::Present(_))
             | (Self::Clear, NotificationEvent::Clear { .. })
-            | (Self::Badge, NotificationEvent::Badge { .. }) => true,
+            | (Self::Badge, NotificationEvent::Badge { .. })
+            | (Self::SettingsUpdated, NotificationEvent::SettingsUpdated { .. }) => true,
             (Self::NotificationType(expected), NotificationEvent::Received { message }) => {
                 notification_type_of_message(message)
                     .is_some_and(|actual| actual.trim() == expected.as_str())
@@ -557,73 +559,7 @@ impl SdkEvent {
             Self::Connection(ConnectionEvent::ServerClock { .. }) => {
                 SdkEventType::Connection(ConnectionEventType::ServerClock)
             }
-            Self::Message(MessageEvent::Received { .. }) => {
-                SdkEventType::Message(MessageEventType::Received)
-            }
-            Self::Message(MessageEvent::ReceivedBatch { .. }) => {
-                SdkEventType::Message(MessageEventType::ReceivedBatch)
-            }
-            Self::Message(MessageEvent::SendAck { .. }) => {
-                SdkEventType::Message(MessageEventType::SendAck)
-            }
-            Self::Message(MessageEvent::SendFailed { .. }) => {
-                SdkEventType::Message(MessageEventType::SendFailed)
-            }
-            Self::Message(MessageEvent::Recalled { .. }) => {
-                SdkEventType::Message(MessageEventType::Recalled)
-            }
-            Self::Message(MessageEvent::Typing { .. })
-            | Self::Message(MessageEvent::TypingAggregate { .. }) => {
-                SdkEventType::Message(MessageEventType::Typing)
-            }
-            Self::Message(MessageEvent::Edited { .. }) => {
-                SdkEventType::Message(MessageEventType::Edited)
-            }
-            Self::Message(MessageEvent::ReactionChanged { .. }) => {
-                SdkEventType::Message(MessageEventType::ReactionChanged)
-            }
-            Self::Message(MessageEvent::Deleted { .. }) => {
-                SdkEventType::Message(MessageEventType::Deleted)
-            }
-            Self::Message(MessageEvent::ReadReceipt { .. }) => {
-                SdkEventType::Message(MessageEventType::ReadReceipt)
-            }
-            Self::Message(MessageEvent::RetentionScheduled { .. }) => {
-                SdkEventType::Message(MessageEventType::RetentionScheduled)
-            }
-            Self::Message(MessageEvent::RetentionExpired { .. }) => {
-                SdkEventType::Message(MessageEventType::RetentionExpired)
-            }
-            Self::Message(MessageEvent::RetentionPurged { .. }) => {
-                SdkEventType::Message(MessageEventType::RetentionPurged)
-            }
-            Self::Message(MessageEvent::Pinned { .. }) => {
-                SdkEventType::Message(MessageEventType::Pinned)
-            }
-            Self::Message(MessageEvent::Unpinned { .. }) => {
-                SdkEventType::Message(MessageEventType::Unpinned)
-            }
-            Self::Message(MessageEvent::Marked { .. }) => {
-                SdkEventType::Message(MessageEventType::Marked)
-            }
-            Self::Message(MessageEvent::Unmarked { .. }) => {
-                SdkEventType::Message(MessageEventType::Unmarked)
-            }
-            Self::Message(MessageEvent::PresenceChanged { .. }) => {
-                SdkEventType::Message(MessageEventType::PresenceChanged)
-            }
-            Self::Message(MessageEvent::PluginStateChanged { .. }) => {
-                SdkEventType::Message(MessageEventType::PluginStateChanged)
-            }
-            Self::Message(MessageEvent::ReadSummariesChanged { .. }) => {
-                SdkEventType::Message(MessageEventType::ReadSummariesChanged)
-            }
-            Self::Message(MessageEvent::Custom { event, .. }) => {
-                SdkEventType::Message(MessageEventType::CustomNamed(
-                    CustomEventSelector::new(event.namespace.clone(), event.name.clone())
-                        .with_version(event.version.clone()),
-                ))
-            }
+            Self::Message(event) => SdkEventType::Message(message_event_type(event)),
             Self::Notification(NotificationEvent::Received { message }) => {
                 match notification_type_of_message(message) {
                     Some(notification_type) if !notification_type.is_empty() => {
@@ -642,6 +578,9 @@ impl SdkEvent {
             }
             Self::Notification(NotificationEvent::Badge { .. }) => {
                 SdkEventType::Notification(NotificationEventType::Badge)
+            }
+            Self::Notification(NotificationEvent::SettingsUpdated { .. }) => {
+                SdkEventType::Notification(NotificationEventType::SettingsUpdated)
             }
             Self::Conversation(ConversationEvent::Synced { .. }) => {
                 SdkEventType::Conversation(ConversationEventType::Synced)
@@ -708,6 +647,37 @@ impl SdkEvent {
         payload: impl Into<Vec<u8>>,
     ) -> Self {
         Self::Extension(ExtensionEvent::new(source, event_type, payload))
+    }
+}
+
+fn message_event_type(event: &MessageEvent) -> MessageEventType {
+    match event {
+        MessageEvent::Received { .. } => MessageEventType::Received,
+        MessageEvent::ReceivedBatch { .. } => MessageEventType::ReceivedBatch,
+        MessageEvent::SendAck { .. } => MessageEventType::SendAck,
+        MessageEvent::SendFailed { .. } => MessageEventType::SendFailed,
+        MessageEvent::Recalled { .. } => MessageEventType::Recalled,
+        MessageEvent::Typing { .. } | MessageEvent::TypingAggregate { .. } => {
+            MessageEventType::Typing
+        }
+        MessageEvent::Edited { .. } => MessageEventType::Edited,
+        MessageEvent::ReactionChanged { .. } => MessageEventType::ReactionChanged,
+        MessageEvent::Deleted { .. } => MessageEventType::Deleted,
+        MessageEvent::ReadReceipt { .. } => MessageEventType::ReadReceipt,
+        MessageEvent::RetentionScheduled { .. } => MessageEventType::RetentionScheduled,
+        MessageEvent::RetentionExpired { .. } => MessageEventType::RetentionExpired,
+        MessageEvent::RetentionPurged { .. } => MessageEventType::RetentionPurged,
+        MessageEvent::Pinned { .. } => MessageEventType::Pinned,
+        MessageEvent::Unpinned { .. } => MessageEventType::Unpinned,
+        MessageEvent::Marked { .. } => MessageEventType::Marked,
+        MessageEvent::Unmarked { .. } => MessageEventType::Unmarked,
+        MessageEvent::PresenceChanged { .. } => MessageEventType::PresenceChanged,
+        MessageEvent::PluginStateChanged { .. } => MessageEventType::PluginStateChanged,
+        MessageEvent::ReadSummariesChanged { .. } => MessageEventType::ReadSummariesChanged,
+        MessageEvent::Custom { event, .. } => MessageEventType::CustomNamed(
+            CustomEventSelector::new(event.namespace.clone(), event.name.clone())
+                .with_version(event.version.clone()),
+        ),
     }
 }
 

@@ -1,0 +1,497 @@
+use super::*;
+
+impl NotifyCenter {
+    // ---------------------------------------------------------------------------------------
+    // 实时到达的消息
+    // ---------------------------------------------------------------------------------------
+
+    /// 一批实时到达的消息里可能要提示的那些（同步不阻塞，供时间线先拿走消息）。此刻提示归推送时
+    /// 一条不剩。
+    pub(crate) fn live_candidates(&self, messages: &[IMMessage], user_id: &str) -> Vec<IMMessage> {
+        let Some(surface) = self.reach.alert_surface() else {
+            return Vec::new();
+        };
+        let host = self.host.load();
+        messages
+            .iter()
+            .filter(|message| alertable(message, user_id))
+            .filter(|message| {
+                surface != AlertSurface::InApp || !host.is_focused(&message.conversation_id)
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// 决策、过闸门（或按会话合并）、出文案、交给宿主。在送达确认之前做完：确认即承诺由本进程提示。
+    pub(crate) async fn present_live(&self, candidates: Vec<IMMessage>, user_id: &str) {
+        if candidates.is_empty() || self.ended() {
+            return;
+        }
+        let Some(surface) = self.reach.alert_surface() else {
+            return;
+        };
+        let now = self.clock.now_ms() as i64;
+        let summaries = self.summaries(&candidates).await;
+        let settings = self.cached_settings();
+        let user = user_prefs(settings.as_ref());
+        let local_time = Some(local_minute_of_week(now));
+
+        let mut admitted = Vec::with_capacity(candidates.len());
+        for message in candidates {
+            let summary = summaries.get(&message.conversation_id);
+            let class = alert_class(&message);
+            let mention = mentioned(&message, user_id);
+            let decision = decide(&DecideInput {
+                class,
+                mentioned: mention,
+                from_self: false,
+                conversation: conversation_prefs(summary),
+                user,
+                local_time,
+                // 链路在线时看不到别的设备是否在用；多端延迟只在服务端做。
+                other_device_attentive: false,
+            });
+            let Some(tier) = decision.without_delay().tier() else {
+                continue;
+            };
+            let kind = conversation_kind(conversation_type_of(summary, &message));
+            admitted.push(Candidate {
+                message,
+                tier,
+                mentioned: mention == Mentioned::Yes,
+                urgent: class == AlertClass::Urgent,
+                kind,
+            });
+        }
+        if admitted.is_empty() {
+            return;
+        }
+        let (orders, tails) = {
+            let mut state = self.lock_state();
+            if state.user_id != user_id {
+                state.user_id = user_id.to_owned();
+            }
+            match surface {
+                AlertSurface::InApp => {
+                    (self.coalesce_in_app(&mut state, admitted, now), Vec::new())
+                }
+                AlertSurface::System => self.admit_system(&mut state, admitted, now),
+            }
+        };
+        for (conversation_id, due_ms) in tails {
+            self.schedule_tail(conversation_id, due_ms);
+        }
+        self.present(orders, &summaries, user_id).await;
+    }
+
+    /// 前台：同一会话一条横幅，条数累加，不过闸门；一批里最多响一次，两次响铃至少隔 1 秒。
+    fn coalesce_in_app(
+        &self,
+        state: &mut CenterState,
+        admitted: Vec<Candidate>,
+        now: i64,
+    ) -> Vec<Order> {
+        // 按会话归拢，会话的先后取它最后一条的位置。
+        let mut grouped: Vec<(String, Vec<Candidate>)> = Vec::new();
+        for candidate in admitted {
+            let conversation_id = candidate.message.conversation_id.clone();
+            match grouped.iter().position(|(id, _)| *id == conversation_id) {
+                Some(index) => {
+                    let mut entry = grouped.remove(index);
+                    entry.1.push(candidate);
+                    grouped.push(entry);
+                }
+                None => grouped.push((conversation_id, vec![candidate])),
+            }
+        }
+        let CenterState {
+            slots,
+            last_in_app_ring_ms,
+            ..
+        } = state;
+        let mut orders = Vec::with_capacity(grouped.len());
+        let mut rang = false;
+        for (conversation_id, mut group) in grouped {
+            let Some(last) = group.pop() else {
+                continue;
+            };
+            let messages = group.len() as u32 + 1;
+            let tier = group
+                .iter()
+                .map(|candidate| candidate.tier)
+                .fold(last.tier, louder);
+            let urgent = last.urgent || group.iter().any(|candidate| candidate.urgent);
+            let max_seq = group
+                .iter()
+                .map(|candidate| candidate.message.conversation_seq)
+                .fold(last.message.conversation_seq, std::cmp::max);
+            let Some(slot) = self.slot(slots, &conversation_id, last.kind, now) else {
+                continue;
+            };
+            slot.max_seq = slot.max_seq.max(max_seq);
+            slot.in_app_count = slot.in_app_count.saturating_add(messages);
+            let sound = tier != Tier::Quiet
+                && !rang
+                && now.saturating_sub(*last_in_app_ring_ms) >= IN_APP_RING_GAP_MS;
+            if sound {
+                rang = true;
+                *last_in_app_ring_ms = now;
+            }
+            orders.push(Order::Message {
+                collapse_id: slot.collapse_id.clone(),
+                count: slot.in_app_count,
+                candidate: Box::new(Candidate { urgent, ..last }),
+                sound,
+                surface: AlertSurface::InApp,
+                replace: false,
+            });
+        }
+        orders
+    }
+
+    /// 后台：逐条过闸门。立即发的出文案；吞并的记下最新一条，到间隔结束补一次尾部刷新。
+    fn admit_system(
+        &self,
+        state: &mut CenterState,
+        admitted: Vec<Candidate>,
+        now: i64,
+    ) -> (Vec<Order>, Vec<(String, i64)>) {
+        let CenterState { device, slots, .. } = state;
+        let mut orders = Vec::new();
+        let mut tails = Vec::new();
+        for candidate in admitted {
+            let conversation_id = candidate.message.conversation_id.clone();
+            let Some(slot) = self.slot(slots, &conversation_id, candidate.kind, now) else {
+                continue;
+            };
+            slot.max_seq = slot.max_seq.max(candidate.message.conversation_seq);
+            let input = GateInput {
+                kind: slot.kind,
+                tier: candidate.tier,
+                tag: slot.tag,
+            };
+            let admitted = self.gate.admit(now, input, &mut slot.gate, device);
+            match admitted.slot {
+                SlotAction::Loud { count } | SlotAction::Quiet { count } => {
+                    slot.latest = None;
+                    orders.push(Order::Message {
+                        collapse_id: slot.collapse_id.clone(),
+                        count,
+                        sound: matches!(admitted.slot, SlotAction::Loud { .. }),
+                        candidate: Box::new(candidate),
+                        surface: AlertSurface::System,
+                        replace: false,
+                    });
+                }
+                SlotAction::Defer { due_ms, .. } => {
+                    slot.latest = Some(Box::new(candidate));
+                    slot.tail_due_ms = Some(due_ms);
+                    tails.push((conversation_id, due_ms));
+                }
+                SlotAction::CountOnly { .. } => {
+                    slot.latest = Some(Box::new(candidate));
+                }
+            }
+            if let Some(digest) = admitted.digest {
+                orders.push(Order::Digest {
+                    conversations: u32::from(digest.conversations),
+                    messages: digest.messages,
+                });
+            }
+        }
+        (orders, tails)
+    }
+
+    /// 取（必要时新建）一个会话的通知状态。还没定下租户、算不出合并键时为 `None`。
+    fn slot<'a>(
+        &self,
+        slots: &'a mut HashMap<String, Slot>,
+        conversation_id: &str,
+        kind: ConversationKind,
+        now: i64,
+    ) -> Option<&'a mut Slot> {
+        if !slots.contains_key(conversation_id) {
+            let collapse_id = self.alerts.collapse_id(conversation_id)?;
+            if slots.len() >= MAX_SLOTS {
+                let oldest = slots
+                    .iter()
+                    .filter(|(_, slot)| slot.shown.is_none() && slot.tail_due_ms.is_none())
+                    .min_by_key(|(_, slot)| slot.touched_ms)
+                    .map(|(id, _)| id.clone());
+                if let Some(oldest) = oldest {
+                    slots.remove(&oldest);
+                }
+            }
+            slots.insert(
+                conversation_id.to_owned(),
+                Slot {
+                    collapse_id,
+                    kind,
+                    tag: ConversationTag::of(conversation_id.as_bytes()),
+                    gate: SlotState::default(),
+                    max_seq: 0,
+                    latest: None,
+                    tail_due_ms: None,
+                    shown: None,
+                    in_app_count: 0,
+                    touched_ms: now,
+                },
+            );
+        }
+        let slot = slots.get_mut(conversation_id)?;
+        slot.kind = kind;
+        slot.touched_ms = now;
+        Some(slot)
+    }
+
+    /// 本地会话摘要（偏好、标题、类型）。读不到的会话按默认偏好放行、用通用标题。
+    async fn summaries(&self, messages: &[IMMessage]) -> HashMap<String, Conversation> {
+        let mut ids: Vec<String> = Vec::new();
+        for message in messages {
+            if !ids.contains(&message.conversation_id) {
+                ids.push(message.conversation_id.clone());
+            }
+        }
+        match self.stores.conversations.get_many(&ids).await {
+            Ok(rows) => rows
+                .into_iter()
+                .map(|row| (row.conversation_id.clone(), row))
+                .collect(),
+            Err(error) => {
+                tracing::warn!(%error, "reading conversations for notifications failed; using defaults");
+                HashMap::new()
+            }
+        }
+    }
+
+    /// 出文案、记进提示台账、交给宿主。
+    async fn present(
+        &self,
+        orders: Vec<Order>,
+        summaries: &HashMap<String, Conversation>,
+        user_id: &str,
+    ) {
+        if orders.is_empty() {
+            return;
+        }
+        let preview = self
+            .cached_settings()
+            .map(|settings| settings.preview)
+            .unwrap_or_default();
+        let book = self.names(&orders, summaries, user_id).await;
+        for order in orders {
+            match order {
+                Order::Message {
+                    candidate,
+                    collapse_id,
+                    count,
+                    sound,
+                    surface,
+                    replace,
+                } => {
+                    let message = &candidate.message;
+                    let summary = summaries.get(&message.conversation_id);
+                    let conversation_type = conversation_type_of(summary, message);
+                    let title = conversation_title(&book, summary, message, user_id, self.lang);
+                    let sender = member_nicknames_apply(conversation_type)
+                        .then(|| sender_name(&book, summary, message, conversation_type))
+                        .flatten();
+                    let notice_text = match message.content.as_ref() {
+                        Some(Elem::Notification(notice)) => {
+                            self.previews.preview_text(notice, language_code(self.lang))
+                        }
+                        _ => None,
+                    };
+                    let copy = AlertCopy::message(
+                        message,
+                        &MessageFacts {
+                            title: title.as_deref(),
+                            sender: sender.as_deref(),
+                            mentioned: candidate.mentioned,
+                            count,
+                            preview,
+                            notice_text: notice_text.as_ref(),
+                        },
+                    );
+                    let seq = message.conversation_seq;
+                    if let Err(skip) = self.alerts.claim_alert(&collapse_id, seq, replace) {
+                        tracing::debug!(?skip, seq, "notification already shown elsewhere");
+                        continue;
+                    }
+                    let text = copy.render(self.lang);
+                    let channel_name = channel(&candidate, sound);
+                    self.note_shown(
+                        &message.conversation_id,
+                        Shown {
+                            seq,
+                            message_id: message.server_id.clone(),
+                            title: copy.plain_title().map(str::to_owned),
+                            count,
+                            surface,
+                        },
+                    );
+                    self.publish_presentation(NotificationPresentation {
+                        thread_id: collapse_id.clone(),
+                        collapse_id,
+                        conversation_id: message.conversation_id.clone(),
+                        message_id: message.server_id.clone(),
+                        seq,
+                        title: text.title,
+                        body: text.body,
+                        count: count.max(1),
+                        sound,
+                        channel: channel_name.to_owned(),
+                        surface: surface.as_str().to_owned(),
+                    });
+                }
+                Order::Digest {
+                    conversations,
+                    messages,
+                } => {
+                    let text = AlertCopy::digest(conversations, messages).render(self.lang);
+                    self.lock_state().digest_shown = true;
+                    self.publish_presentation(NotificationPresentation {
+                        collapse_id: DIGEST_COLLAPSE_ID.to_owned(),
+                        thread_id: DIGEST_COLLAPSE_ID.to_owned(),
+                        conversation_id: String::new(),
+                        message_id: String::new(),
+                        seq: 0,
+                        title: text.title,
+                        body: text.body,
+                        count: messages.max(1),
+                        sound: true,
+                        channel: "messages".to_owned(),
+                        surface: AlertSurface::System.as_str().to_owned(),
+                    });
+                }
+            }
+        }
+    }
+
+    /// 文案要用的名字：会话标题、发送者，一次读齐。
+    async fn names(
+        &self,
+        orders: &[Order],
+        summaries: &HashMap<String, Conversation>,
+        user_id: &str,
+    ) -> NameBook {
+        let mut request = NameRequest::default();
+        for order in orders {
+            let Order::Message { candidate, .. } = order else {
+                continue;
+            };
+            let message = &candidate.message;
+            let summary = summaries.get(&message.conversation_id);
+            if let Some(summary) = summary {
+                request.conversation(summary, user_id);
+            }
+            request.person(
+                &message.conversation_id,
+                conversation_type_of(summary, message),
+                &message.sender_id,
+            );
+        }
+        let profiles =
+            crate::extension::storage::profile_reader(self.stores.user_profiles_reader.as_ref());
+        request
+            .load(profiles.as_ref(), Some(self.stores.conversations.as_ref()))
+            .await
+    }
+
+    fn note_shown(&self, conversation_id: &str, shown: Shown) {
+        if let Some(slot) = self.lock_state().slots.get_mut(conversation_id) {
+            slot.shown = Some(shown);
+        }
+    }
+
+    pub(super) fn publish_presentation(&self, presentation: NotificationPresentation) {
+        self.bus
+            .emit(SdkEvent::Notification(NotificationEvent::Present(
+                Box::new(presentation),
+            )));
+    }
+
+    pub(super) fn publish_clear(&self, collapse_ids: Vec<String>, all: bool) {
+        if collapse_ids.is_empty() && !all {
+            return;
+        }
+        self.bus
+            .emit(SdkEvent::Notification(NotificationEvent::Clear {
+                collapse_ids,
+                all,
+            }));
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // 尾部刷新
+    // ---------------------------------------------------------------------------------------
+
+    fn schedule_tail(&self, conversation_id: String, due_ms: i64) {
+        let wait = due_ms.saturating_sub(self.clock.now_ms() as i64).max(0) as u64;
+        let center = self.me.clone();
+        let clock = self.clock;
+        self.tasks.detach(Box::pin(async move {
+            clock.sleep(Duration::from_millis(wait)).await;
+            if let Some(center) = center.upgrade() {
+                center.on_tail_due(conversation_id, due_ms).await;
+            }
+        }));
+    }
+
+    /// 尾部刷新到期：静默替换成最新一条与正确计数。被读、被取消、换了登记的到期不算数。
+    pub(super) async fn on_tail_due(&self, conversation_id: String, due_ms: i64) {
+        if self.ended() {
+            return;
+        }
+        // 定时器可能比墙上时钟早醒几毫秒：按登记的时刻算，不会因此再推一轮。
+        let now = (self.clock.now_ms() as i64).max(due_ms);
+        let mut reschedule = None;
+        let due = {
+            let mut state = self.lock_state();
+            let CenterState { device, slots, .. } = &mut *state;
+            let Some(slot) = slots.get_mut(&conversation_id) else {
+                return;
+            };
+            if slot.tail_due_ms != Some(due_ms) {
+                return;
+            }
+            slot.tail_due_ms = None;
+            match self.gate.on_due(now, &mut slot.gate, device) {
+                DueAction::Tail { count } => slot
+                    .latest
+                    .take()
+                    .map(|candidate| (candidate, count, slot.collapse_id.clone())),
+                DueAction::Defer { due_ms } => {
+                    slot.tail_due_ms = Some(due_ms);
+                    reschedule = Some(due_ms);
+                    None
+                }
+                DueAction::Nothing => None,
+            }
+        };
+        if let Some(due_ms) = reschedule {
+            self.schedule_tail(conversation_id, due_ms);
+            return;
+        }
+        let Some((candidate, count, collapse_id)) = due else {
+            return;
+        };
+        // 用户回到了前台（系统通知已对过账），或提示已交给推送：不再补发系统通知。
+        if self.reach.alert_surface() != Some(AlertSurface::System) {
+            return;
+        }
+        let summaries = self
+            .summaries(std::slice::from_ref(&candidate.message))
+            .await;
+        let user_id = self.lock_state().user_id.clone();
+        let order = Order::Message {
+            candidate,
+            collapse_id,
+            count,
+            sound: false,
+            surface: AlertSurface::System,
+            replace: true,
+        };
+        self.present(vec![order], &summaries, &user_id).await;
+    }
+}

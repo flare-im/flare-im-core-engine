@@ -48,7 +48,7 @@ async fn single_chat_snapshot_stores_neither_the_profile_name_nor_the_remark() {
     .unwrap();
     let stored = stores.conversations.get("1A_cid").await.unwrap().unwrap();
     assert_eq!(stored.display_name, "");
-    assert_eq!(stored.remark.as_deref(), Some("好友备注"));
+    assert_eq!(stored.account.remark.as_deref(), Some("好友备注"));
 }
 
 #[tokio::test]

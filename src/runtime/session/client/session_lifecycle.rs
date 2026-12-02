@@ -6,15 +6,29 @@ use flare_im_transport::HeartbeatAppState;
 use crate::CoreSdkError;
 use crate::domain::SdkState;
 use crate::error::{ErrorCode, Result};
-use crate::extension::storage::LoginDbKind;
+use crate::extension::storage::{LoginDbKind, OpenedAccountStore};
+use crate::infrastructure::transport::http::HttpRequestContext;
 use crate::runtime::assembler::account_config::{
     merge_sdk_config, resolve_connect_token, resolve_sdk_data_root,
 };
 use crate::runtime::assembler::{AssemblyOptions, assemble};
 use crate::runtime::executor::timeout;
-use crate::runtime::session::ConnectedApis;
+use crate::runtime::session::AccountSnapshot;
 
-use super::{ClientRuntime, NetworkChangeEvent, spawn_im_background};
+use super::{
+    ClientRuntime, IMClientInner, NetworkChangeEvent, SdkConfigOverlay, spawn_im_background,
+};
+
+struct PreparedAccount<'a> {
+    inner: IMClientInner,
+    opening_generation: u64,
+    user_id: &'a str,
+    preserve_outbox: bool,
+    same_user: bool,
+    previous_user: Option<String>,
+    previous_vault: Option<super::refresh_vault::RefreshTokenVault>,
+    applied_network: Option<NetworkChangeEvent>,
+}
 
 impl ClientRuntime {
     /// IM 链路是否在线。账号的本地能力是否可用由 [`Self::session_active_sync`] 报告。
@@ -197,15 +211,8 @@ impl ClientRuntime {
         if let Some(engine) = engine.as_ref() {
             engine.deactivate_local_session().await;
         }
-        if let Some(api) = presence_api.as_ref() {
-            let logout_result = if let Some(user_id) = presence_user_id
-                .as_deref()
-                .filter(|id| !id.trim().is_empty())
-            {
-                api.logout_user_device_presence(user_id).await
-            } else {
-                api.logout_current_device_presence().await
-            };
+        if let (Some(api), Some(user_id)) = (presence_api.as_ref(), presence_user_id.as_deref()) {
+            let logout_result = api.logout_user_device_presence(user_id).await;
             if let Err(err) = logout_result {
                 tracing::warn!(%err, "active presence logout failed; falling back to transport disconnect");
             }
@@ -220,6 +227,9 @@ impl ClientRuntime {
             Self::notify_extension_disconnect_snapshot(&lifecycle).await;
         }
         Self::notify_extension_logout_snapshot(&lifecycle).await;
+        if let Some(mut engine) = engine {
+            engine.close_account_storage().await;
+        }
         Ok(generation)
     }
 
@@ -306,17 +316,8 @@ impl ClientRuntime {
             engine.deactivate_local_session().await;
         }
 
-        if let Some(api) = presence_api.as_ref() {
-            let logout_future = async {
-                if let Some(user_id) = presence_user_id
-                    .as_deref()
-                    .filter(|id| !id.trim().is_empty())
-                {
-                    api.logout_user_device_presence(user_id).await
-                } else {
-                    api.logout_current_device_presence().await
-                }
-            };
+        if let (Some(api), Some(user_id)) = (presence_api.as_ref(), presence_user_id.as_deref()) {
+            let logout_future = api.logout_user_device_presence(user_id);
             match timeout(PRESENCE_LOGOUT_TIMEOUT, logout_future).await {
                 Ok(Ok(())) => {}
                 Ok(Err(err)) => {
@@ -337,6 +338,9 @@ impl ClientRuntime {
             }
         }
         Self::notify_extension_logout_snapshot(&lifecycle).await;
+        if let Some(mut engine) = engine {
+            engine.close_account_storage().await;
+        }
         Ok(generation)
     }
 
@@ -403,21 +407,7 @@ impl ClientRuntime {
             )
         };
         let opening_generation = self.logout_for_login(snap.12).await?;
-        let data_root = match snap.2.clone() {
-            Some(path) => path,
-            None => {
-                let path =
-                    resolve_sdk_data_root(snap.1.as_ref().and_then(|cfg| cfg.data_url.as_deref()))?;
-                #[cfg(not(target_arch = "wasm32"))]
-                std::fs::create_dir_all(&path).map_err(|e| {
-                    CoreSdkError::localized(
-                        ErrorCode::InvalidParameter,
-                        format!("sdk data root create_dir_all failed: {}", e),
-                    )
-                })?;
-                path
-            }
-        };
+        let data_root = account_data_root(snap.2, snap.1.as_ref()).await?;
         // 以构建期配置为底叠 overlay（只拿默认值作底会把宿主在构建期配好的项在登录那一刻顶掉）。
         let config = match snap.7 {
             Some(base) => crate::runtime::assembler::account_config::merge_sdk_config_onto(
@@ -432,15 +422,9 @@ impl ClientRuntime {
             .unwrap_or(crate::domain::config::model::defaults::DEFAULT_TENANT_ID);
         let scoped_store = matches!(&db, LoginDbKind::Open(_));
         let vault = refresh_token_vault_for(&db, tenant);
-        let stores = self
-            .in_session_generation(opening_generation, async {
-                match db {
-                    LoginDbKind::Open(opener) => opener.open(&data_root, tenant, user_id).await,
-                    LoginDbKind::Provided(stores) => Ok(*stores),
-                }
-            })
+        let OpenedAccountStore { stores, resources } = self
+            .open_account_store(db, &data_root, tenant, user_id, opening_generation)
             .await?;
-        stores.require_reliable_outbox()?;
         let mut assembly = AssemblyOptions {
             config,
             stores: Some(stores),
@@ -450,17 +434,7 @@ impl ClientRuntime {
             extensions: snap.4,
             ..AssemblyOptions::default()
         };
-        if let Some(ctx) = &snap.3 {
-            let context = Arc::new(ctx.fork_auth_scope());
-            if let Some(refresher) = snap.6.clone() {
-                context
-                    .set_core_bearer_renewal(Some(Arc::new(
-                        crate::runtime::session::credentials::ConnectTokenRenewal(refresher),
-                    )))
-                    .await;
-            }
-            assembly.http_request_context = Some(context);
-        }
+        assembly.http_request_context = fork_account_http(snap.3.as_deref(), snap.6.clone()).await;
         let mut inner = assemble(assembly)?;
         inner.environment = snap.0;
         inner.sdk_config = snap.1;
@@ -482,17 +456,79 @@ impl ClientRuntime {
         let same_user = previous_user
             .as_deref()
             .is_none_or(|previous| previous == user_id);
+        inner
+            .engine
+            .as_mut()
+            .ok_or_else(Self::not_connected)?
+            .account_storage = resources;
+        let root = inner.data_root.clone();
+        let prepared_generation = self
+            .publish_prepared_account(PreparedAccount {
+                inner,
+                opening_generation,
+                user_id,
+                preserve_outbox: scoped_store || same_user,
+                same_user,
+                previous_user,
+                previous_vault: snap.10.or(vault),
+                applied_network: snap.9,
+            })
+            .await?;
+        self.in_session_generation(prepared_generation, async {
+            if let Some(root) = root.as_deref() {
+                write_last_session_user(root, user_id).await;
+            }
+            self.finish_extension_login(prepared_generation).await;
+            Ok(prepared_generation)
+        })
+        .await
+    }
+
+    async fn open_account_store(
+        &self,
+        db: LoginDbKind,
+        data_root: &std::path::Path,
+        tenant: &str,
+        user_id: &str,
+        opening_generation: u64,
+    ) -> Result<OpenedAccountStore> {
+        let OpenedAccountStore { stores, resources } = self
+            .in_session_generation(opening_generation, async {
+                match db {
+                    LoginDbKind::Open(opener) => {
+                        opener.open_managed(data_root, tenant, user_id).await
+                    }
+                    LoginDbKind::Provided(stores) => Ok(OpenedAccountStore {
+                        stores: *stores,
+                        resources: None,
+                    }),
+                }
+            })
+            .await?;
+        stores.require_reliable_outbox()?;
+        Ok(OpenedAccountStore { stores, resources })
+    }
+
+    async fn publish_prepared_account(&self, account: PreparedAccount<'_>) -> Result<u64> {
+        let PreparedAccount {
+            mut inner,
+            opening_generation,
+            user_id,
+            preserve_outbox,
+            same_user,
+            previous_user,
+            previous_vault,
+            mut applied_network,
+        } = account;
         let engine = inner.engine.as_ref().ok_or_else(Self::not_connected)?;
         self.in_session_generation(
             opening_generation,
-            engine.prepare_account(user_id, scoped_store || same_user),
+            engine.prepare_account(user_id, preserve_outbox),
         )
         .await?;
-        let root = inner.data_root.clone();
         inner.session_generation = opening_generation.wrapping_add(1);
         let apis = self.connected_apis_from_inner(&inner)?;
         let prepared_generation = inner.session_generation;
-        let mut applied_network = snap.9;
         loop {
             let mut current = self.device.inner.write().await;
             if current.session_generation != opening_generation {
@@ -524,29 +560,22 @@ impl ClientRuntime {
             // （宿主的安全存储是同一个，按用户分项）。
             if !same_user
                 && let Some(previous) = previous_user.as_deref()
-                && let Some(previous_vault) = snap.10.as_ref().or(vault.as_ref())
+                && let Some(previous_vault) = previous_vault.as_ref()
             {
                 previous_vault.clear(previous).await;
             }
             if let (Some(previous), Some(next)) = (&current.connection, &inner.connection) {
                 next.set_protocol_mode(previous.protocol_mode());
             }
+            self.restore_push_receipts(&inner).await;
             inner.last_network = current.last_network.clone();
             *current = inner;
             self.store_state_snapshot(SdkState::Disconnected);
             self.store_session_generation_snapshot(prepared_generation);
             self.attach_push_inbox(&current);
             self.store_connected_apis_snapshot(apis);
-            break;
+            return Ok(prepared_generation);
         }
-        self.in_session_generation(prepared_generation, async {
-            if let Some(root) = root.as_deref() {
-                write_last_session_user(root, user_id).await;
-            }
-            self.finish_extension_login(prepared_generation).await;
-            Ok(prepared_generation)
-        })
-        .await
     }
 
     /// 一步登录：[`Self::prepare`] + [`Self::connect`] 的组合，供不做预热的调用方使用。
@@ -560,11 +589,9 @@ impl ClientRuntime {
         explicit_token: Option<&str>,
         db: LoginDbKind,
         before_connect: F,
-    ) -> Result<ConnectedApis>
+    ) -> Result<AccountSnapshot>
     where
-        F: FnOnce(crate::events::SessionEvents, crate::runtime::session::message::MessageApi)
-            + Send
-            + 'static,
+        F: FnOnce(crate::events::SessionEvents, Arc<AccountSnapshot>) + Send + 'static,
     {
         let generation = self.prepare_session(user_id, db).await?;
         let (bus, messages) = {
@@ -575,7 +602,7 @@ impl ClientRuntime {
             let engine = g.engine.as_ref().ok_or_else(Self::not_connected)?;
             (
                 engine.bus().clone().into_session_events(),
-                self.connected_apis_from_inner(&g)?.message_api.clone(),
+                self.connected_apis_from_inner(&g)?,
             )
         };
         before_connect(bus, messages);
@@ -593,7 +620,7 @@ impl ClientRuntime {
         user_id: &str,
         explicit_token: Option<&str>,
         generation: u64,
-    ) -> Result<ConnectedApis> {
+    ) -> Result<AccountSnapshot> {
         self.connect_internal(user_id, explicit_token, generation)
             .await
     }
@@ -604,7 +631,7 @@ impl ClientRuntime {
         user_id: &str,
         explicit_token: Option<&str>,
         generation: u64,
-    ) -> Result<ConnectedApis> {
+    ) -> Result<AccountSnapshot> {
         // 宿主此前报过的前后台带进这次会话（平台常在登录前就报过，之后对相同状态去重）。被系统在后台
         // 拉起的进程若按前台建连，服务端会以为这台设备自己提示新消息，不再转给推送。
         let foreground = self.is_app_foreground_snapshot();
@@ -634,6 +661,9 @@ impl ClientRuntime {
             let bus = engine.bus().clone();
             let clock = engine.server_clock().clone();
             let first_start = !g.link_watchers_started;
+            if first_start {
+                self.restore_push_receipts(&g).await;
+            }
             // 令牌已在当前会话中时，保留它及 HTTP 鉴权上下文。SDK 托管签发由链路负责。
             let token = match explicit_token.map(str::trim).filter(|t| !t.is_empty()) {
                 Some(token) => Some(token.to_owned()),
@@ -716,6 +746,38 @@ impl ClientRuntime {
         })
         .await
     }
+}
+
+async fn account_data_root(
+    existing: Option<std::path::PathBuf>,
+    overlay: Option<&SdkConfigOverlay>,
+) -> Result<std::path::PathBuf> {
+    if let Some(path) = existing {
+        return Ok(path);
+    }
+    let path = resolve_sdk_data_root(overlay.and_then(|cfg| cfg.data_url.as_deref()))?;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let path = path.clone();
+        crate::runtime::executor::run_blocking(move || super::create_data_directory(&path)).await?;
+    }
+    Ok(path)
+}
+
+async fn fork_account_http(
+    context: Option<&HttpRequestContext>,
+    refresher: Option<Arc<dyn crate::domain::ConnectTokenRefresher>>,
+) -> Option<Arc<HttpRequestContext>> {
+    let ctx = context?;
+    let context = Arc::new(ctx.fork_auth_scope());
+    if let Some(refresher) = refresher {
+        context
+            .set_core_bearer_renewal(Some(Arc::new(
+                crate::runtime::session::credentials::ConnectTokenRenewal(refresher),
+            )))
+            .await;
+    }
+    Some(context)
 }
 
 /// 以加密本地库登录时，刷新令牌与库密钥放进同一个宿主安全存储（同一组命名空间与租户，用途不同）。

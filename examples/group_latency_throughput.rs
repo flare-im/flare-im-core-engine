@@ -658,7 +658,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         let conversation = client
             .apis
             .conversation_api
-            .get_group_by_user_ids(&group_user_ids, Some(&display_name))
+            .get_or_create_group_by_user_ids(&group_user_ids, Some(&display_name))
             .await?;
         if conversation_id.is_empty() {
             conversation_id = conversation.conversation_id.clone();

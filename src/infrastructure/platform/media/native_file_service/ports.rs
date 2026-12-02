@@ -1,7 +1,7 @@
 use super::*;
 
 #[async_trait]
-impl MediaProcessorPort for MediaService {
+impl MediaProcessor for MediaService {
     async fn inspect(&self, source: &MediaSourceDescriptor) -> Result<MediaMetadata> {
         if let Some(metadata) = &source.metadata {
             return Ok(metadata.clone());
@@ -46,7 +46,7 @@ impl MediaProcessorPort for MediaService {
 }
 
 #[async_trait]
-impl MediaUploaderPort for MediaService {
+impl MediaUploader for MediaService {
     async fn upload(
         &self,
         media: ProcessedMedia,
@@ -73,7 +73,7 @@ impl MediaUploaderPort for MediaService {
 }
 
 #[async_trait]
-impl MediaServicePort for MediaService {
+impl MediaServiceAdapter for MediaService {
     fn upload_recovery(
         &self,
         source: &crate::domain::media::port::MediaSourceKind,
@@ -92,7 +92,7 @@ impl MediaServicePort for MediaService {
         options: Option<UploadOptions>,
         progress: Option<UploadProgressSink>,
     ) -> Result<UploadedMedia> {
-        <Self as MediaUploaderPort>::upload(self, media, options, progress).await
+        <Self as MediaUploader>::upload(self, media, options, progress).await
     }
 
     async fn delete_file(&self, file_id: &str, hard_delete: bool) -> Result<bool> {
@@ -225,7 +225,7 @@ impl MediaServicePort for MediaService {
                 .await;
         };
         // Authorize the exact visible attachment before using a file-id cache hit.
-        let remote = MediaServicePort::get_file_url_with_reference(
+        let remote = MediaServiceAdapter::get_file_url_with_reference(
             self,
             file_id,
             expires_in,

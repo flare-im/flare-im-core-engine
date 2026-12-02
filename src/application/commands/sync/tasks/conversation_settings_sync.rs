@@ -3,20 +3,9 @@
 
 use std::pin::Pin;
 
+pub use crate::domain::conversation::model::user_settings::ConversationUserSettingsPatch;
 use crate::domain::sync::port::SessionSyncRunner;
 use crate::error::Result;
-
-/// 单次设置 patch（optional 表示是否修改该字段）
-#[derive(Debug, Clone, Default)]
-pub struct ConversationUserSettingsPatch {
-    pub is_pinned: Option<bool>,
-    pub is_muted: Option<bool>,
-    pub is_archived: Option<bool>,
-    pub draft: Option<String>,
-    pub clear_history_through_seq: Option<u64>,
-    /// 大群里显式开启「全部消息通知」。
-    pub notify_all: Option<bool>,
-}
 
 pub trait ConversationSettingsSync: SessionSyncRunner {
     /// 把 `patch` 里改了的项推给服务端，`base_settings_version` 是本地手上的版本。
@@ -32,8 +21,7 @@ pub trait ConversationSettingsSync: SessionSyncRunner {
     fn ensure_conversation<'a>(
         &'a self,
         conversation_id: &'a str,
-        conversation_type: i32,
-        business_type: &'a str,
+        conversation_type: crate::domain::conversation::model::ConversationType,
         channel_id: &'a str,
         member_ids: Vec<String>,
     ) -> Pin<Box<dyn std::future::Future<Output = Result<bool>> + Send + 'a>>;

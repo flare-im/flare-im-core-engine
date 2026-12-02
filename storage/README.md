@@ -75,6 +75,8 @@ client.prepare("alice", sqlite()).await?;
 
 加密库用 `encrypted_sqlite(key_store, scope)` 注入宿主密钥存储。宿主也可用 `SqliteAccountStore::open_with_config` 打开配置指定的后端，再将返回的 `StoreProvider` 交给引擎。自定义后端实现 `storage::AccountStoreOpener`，或通过 `LoginDbKind::Provided` 传入已打开的仓储。账号准备阶段校验原子发送仓储和成对的 outbox 读写端口。IndexedDB 通过 `storage::cache` 复用内存投影，在宿主事务成功后更新热缓存。
 
+内建账号 opener 在实际账号目录取得独占写锁后打开 SQLite 或 SQLCipher。第二个会话准备同库会收到 `LOCAL_STORE_IN_USE`，显式断链后原会话继续持锁。登出等业务与存储收尾、两个连接池关闭并释放锁后才返回成功，随后可显式重新准备账号。直接传入已打开仓储的宿主负责其独占写入和关闭。
+
 ### 重开发信对测
 
 在 Engine 仓库执行以下命令。需要 C 编译器、Python 3、Node、wasm-pack，以及相邻 Core SDK 和 Web 示例中已安装的 JS 依赖。Chrome 可用 `CHROME_PATH` 指定，也可使用 Playwright 安装的 Chromium。
@@ -163,6 +165,10 @@ ACK_BENCH_STAGES=1 ACK_BENCH_LEVELS=16,32 ACK_BENCH_MESSAGES=1024 ACK_BENCH_ROUN
 
 生产实现位于 `storage/indexeddb`：Memory 热存储配合 JS IndexedDB 宿主，写入等待宿主确认，恢复失败返回错误。
 
+内建 Web 宿主在账号预热读快照前取得该 IndexedDB 分区的独占 Web Lock。已打开时第二个标签页收到 `LOCAL_STORE_IN_USE`。断链保留写锁，登出先等旧会话已发到宿主的写入完成，再释放锁并返回。浏览器须提供 Web Locks。自备宿主可以实现 `acquireAccountWriter`，返回可等待的释放函数或用 `null` 表示冲突。自管写入权的宿主须保证同一分区只有一个写者。
+
+用离线对测同一组 C 和 WASM 制品参数运行 `node tests/storage_parity/indexeddb_writer.mjs`，验证同源标签页竞争和登出后立即接管。
+
 ## 设计原则
 
 1. **存储与 core 解耦**：SQLite 连接底座可独立复用，IM 适配器通过 Engine 的仓储契约接入。
@@ -172,7 +178,7 @@ ACK_BENCH_STAGES=1 ACK_BENCH_LEVELS=16,32 ACK_BENCH_MESSAGES=1024 ACK_BENCH_ROUN
 
 ### 应用与用户分区
 
-`build_web_store_provider(namespace, tenant_id, user_id)` 返回 `Result<StoreProvider>`。分区由 Core 的 `local_storage_scope` 生成，覆盖消息、待发和游标；插件存储继续使用显式的 tenant / user / plugin 身份，不把消息缓存的分区键当作真实用户；JS 宿主的 `userId` 是该不透明分区键，不是消息发送者的用户 ID。
+IndexedDB 账号 opener 通过 Core 的 `local_storage_scope` 生成分区，覆盖消息、待发和游标。JS 宿主的 `userId` 是该不透明分区键。插件存储使用显式的 tenant / user / plugin 身份。
 
 SQLite 的 `resolve_user_db_path(base, namespace, tenant_id, user_id)` 使用 `scopes/v2-<SHA-256>/flare_im_core_sdk.db`，媒体缓存与库同目录；加密和非加密路径都使用同一组身份，业务扩展也共享该分区。长度前缀与完整摘要避免分隔符和文件名净化导致的身份碰撞。
 

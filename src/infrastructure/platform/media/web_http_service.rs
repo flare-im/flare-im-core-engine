@@ -18,14 +18,15 @@ use wasm_bindgen_futures::JsFuture;
 use web_sys::{Headers, Request, RequestCredentials, RequestInit, RequestRedirect, Response};
 
 use crate::domain::media::port::{
-    MediaMetadata, MediaProcessorPort, MediaServicePort, MediaSourceDescriptor, MediaSourceKind,
-    MediaUploaderPort, ProcessedMedia, UploadProgressSink,
-};
-use crate::domain::{
-    DirectUploadTransportKindVo, UploadPhase, UploadProgress, UploadProgressCallback,
+    MediaMetadata, MediaProcessor, MediaServiceAdapter, MediaSourceDescriptor, MediaSourceKind,
+    MediaUploader, ProcessedMedia, UploadProgressSink,
 };
 use crate::domain::{MediaAccessUrl, MediaResolvedAccess, UploadOptions, UploadedMedia};
+use crate::domain::{UploadPhase, UploadProgress, UploadProgressCallback};
 use crate::error::{CoreSdkError, ErrorCode, Result};
+use crate::infrastructure::platform::media::browser_uploads::{
+    BrowserFileUpload, BrowserFileUploads,
+};
 use crate::infrastructure::platform::media::upload_shared::{
     bind_upload_purpose, build_control_headers, build_upload_metadata, build_upload_parts,
     compute_bytes_fingerprints, compute_head_tail_fingerprints, infer_file_type, random_upload_id,
@@ -50,16 +51,6 @@ const PRESIGN_BATCH_SIZE: usize = 8;
 const FINGERPRINT_SAMPLE_SIZE: u64 = 1024 * 1024;
 const BROWSER_FILE_DESIRED_PART_SIZE: i64 = 8 * 1024 * 1024;
 const UPLOAD_RETRY_DELAYS: [u64; 7] = [1, 2, 4, 8, 16, 32, 60];
-
-type BrowserFileKey = (String, String, &'static str);
-type BrowserFileUploads = HashMap<BrowserFileKey, Arc<Mutex<BrowserFileUpload>>>;
-
-#[derive(Default)]
-struct BrowserFileUpload {
-    session: Option<InitiateDirectUploadHttpResponse>,
-    completing: bool,
-    completed: Option<UploadedMedia>,
-}
 
 impl BrowserFileUpload {
     fn forget_expired(&mut self, error: &CoreSdkError) {
@@ -116,6 +107,42 @@ async fn retry_upload<T>(enabled: bool, mut attempt: impl AsyncFnMut() -> Result
 enum WebUploadSource<'a> {
     Bytes(&'a [u8]),
     Blob { locator: &'a str, size: u64 },
+}
+
+struct WebDirectUpload<'a> {
+    source: &'a WebUploadSource<'a>,
+    file_name: &'a str,
+    mime_type: &'a str,
+    user_id: &'a str,
+    size: i64,
+    on_progress: Option<&'a UploadProgressCallback>,
+}
+
+impl WebDirectUpload<'_> {
+    fn is_browser_file(&self) -> bool {
+        matches!(self.source, WebUploadSource::Blob { .. })
+    }
+
+    fn progress(
+        &self,
+        upload_id: &str,
+        phase: UploadPhase,
+        uploaded_bytes: u64,
+        chunk_index: Option<u32>,
+        total_chunks: Option<u32>,
+    ) {
+        if let Some(on_progress) = self.on_progress {
+            on_progress(UploadProgress {
+                file_name: self.file_name.to_owned(),
+                upload_id: upload_id.to_owned(),
+                phase,
+                uploaded_bytes,
+                total_bytes: self.source.size(),
+                chunk_index,
+                total_chunks,
+            });
+        }
+    }
 }
 
 impl WebUploadSource<'_> {
@@ -330,14 +357,7 @@ impl MediaService {
             WebUploadSource::Bytes(_) => None,
         };
         let slot = if let Some(key) = &browser_key {
-            Some(
-                self.browser_uploads
-                    .lock()
-                    .await
-                    .entry(key.clone())
-                    .or_default()
-                    .clone(),
-            )
+            Some(self.browser_uploads.lock().await.acquire(key)?)
         } else {
             None
         };
@@ -348,81 +368,26 @@ impl MediaService {
         };
         self.ensure_upload_user(&user_id).await?;
         if let Some(uploaded) = saved.as_ref().and_then(|state| state.completed.as_ref()) {
+            if let (Some(key), Some(slot)) = (&browser_key, &slot) {
+                self.browser_uploads
+                    .lock()
+                    .await
+                    .release_completed(key, slot);
+            }
             return Ok(uploaded.clone());
         }
+        let upload = WebDirectUpload {
+            source: &source,
+            file_name: &file_name,
+            mime_type: &mime_type,
+            user_id: &user_id,
+            size,
+            on_progress,
+        };
         let init = if let Some(init) = saved.as_ref().and_then(|state| state.session.as_ref()) {
             init.clone()
         } else {
-            let file_type = infer_file_type(&mime_type);
-            let (file_fingerprint, head_tail_sha256, full_sha256) = source.fingerprints().await?;
-            let file_fingerprint = bind_upload_purpose(file_fingerprint, options.purpose);
-            let local_upload_id = random_upload_id("web");
-
-            emit_progress(
-                on_progress,
-                UploadProgress {
-                    file_name: file_name.clone(),
-                    upload_id: local_upload_id.clone(),
-                    phase: UploadPhase::Preparing,
-                    uploaded_bytes: 0,
-                    total_bytes,
-                    chunk_index: None,
-                    total_chunks: None,
-                },
-            );
-
-            let headers = build_control_headers(&local_upload_id);
-            let req = InitiateDirectUploadHttpRequest {
-                metadata: build_upload_metadata(
-                    file_name.clone(),
-                    mime_type.clone(),
-                    size,
-                    file_type,
-                    local_upload_id.clone(),
-                    user_id.clone(),
-                    options.purpose,
-                ),
-                desired_part_size: if matches!(source, WebUploadSource::Blob { .. }) {
-                    BROWSER_FILE_DESIRED_PART_SIZE
-                } else {
-                    i64::try_from(options.chunk_size)
-                        .map_err(|_| CoreSdkError::general_error("invalid part size"))?
-                },
-                file_fingerprint,
-                head_tail_sha256,
-                full_sha256: full_sha256.unwrap_or_default(),
-            };
-            // A lost successful initiate response cannot recover its server-generated ID. Only
-            // retry a start that could not be dispatched, so a transient error never starts twins.
-            let mut attempts = UPLOAD_RETRY_DELAYS.into_iter();
-            let body: HttpApiResponse<InitiateDirectUploadHttpResponse> = loop {
-                self.ensure_upload_user(&user_id).await?;
-                match self
-                    .http
-                    .post_with_headers("/api/v1/medias/uploads/initiate", &req, &headers)
-                    .await
-                {
-                    Err(error)
-                        if browser_key.is_some()
-                            && error.code() == Some(ErrorCode::NetworkUnreachable) =>
-                    {
-                        if let Some(seconds) = attempts.next() {
-                            delay(Duration::from_secs(seconds)).await;
-                        } else {
-                            return Err(error);
-                        }
-                    }
-                    result => break result?,
-                }
-            };
-            let init = unwrap_api_response(body, "initiate direct upload")?;
-            if !init.success {
-                return Err(CoreSdkError::localized(
-                    ErrorCode::GeneralError,
-                    init.error_message
-                        .unwrap_or_else(|| "initiate direct upload failed".to_string()),
-                ));
-            }
+            let init = self.initiate_web_upload(&upload, &options).await?;
             if let Some(state) = saved.as_mut()
                 && matches!(
                     init.transport_kind,
@@ -434,84 +399,63 @@ impl MediaService {
             init
         };
 
-        let upload_id = init.upload_id.clone();
-        let transport = match &init.transport_kind {
-            DirectUploadTransportKindHttp::SinglePut => DirectUploadTransportKindVo::SinglePut,
-            DirectUploadTransportKindHttp::MultipartPut => {
-                DirectUploadTransportKindVo::MultipartPut
+        match &init.transport_kind {
+            DirectUploadTransportKindHttp::SinglePut => {
+                self.put_single_web_upload(&upload, &init).await?;
             }
-        };
-
-        match transport {
-            DirectUploadTransportKindVo::SinglePut => {
-                let upload_url = init.upload_url.as_deref().ok_or_else(|| {
-                    CoreSdkError::localized(
-                        ErrorCode::GeneralError,
-                        "single put upload_url missing",
-                    )
-                })?;
-                emit_progress(
-                    on_progress,
-                    UploadProgress {
-                        file_name: file_name.clone(),
-                        upload_id: upload_id.clone(),
-                        phase: UploadPhase::Uploading,
-                        uploaded_bytes: 0,
-                        total_bytes,
-                        chunk_index: Some(0),
-                        total_chunks: Some(1),
-                    },
-                );
-                let mut put_headers = HashMap::new();
-                put_headers.insert("Content-Type".to_string(), mime_type.clone());
-                let on_sent = single_put_progress(on_progress, &file_name, &upload_id, total_bytes);
-                let bytes = source.read_part(0, total_bytes).await?;
-                self.http
-                    .put_bytes_full_url_with_progress(upload_url, &bytes, &put_headers, on_sent)
-                    .await?;
-            }
-            DirectUploadTransportKindVo::MultipartPut => {
-                if !saved.as_ref().is_some_and(|state| state.completing) {
-                    if let Err(error) = upload_multipart_bytes(
-                        self,
-                        &source,
-                        &init,
-                        &user_id,
-                        &file_name,
-                        on_progress,
-                    )
-                    .await
-                    {
-                        if let Some(state) = saved.as_mut() {
-                            state.forget_expired(&error);
-                        }
-                        return Err(error);
-                    }
+            DirectUploadTransportKindHttp::MultipartPut
+                if !saved.as_ref().is_some_and(|state| state.completing) =>
+            {
+                if let Err(error) = upload_multipart_bytes(self, &upload, &init).await {
                     if let Some(state) = saved.as_mut() {
-                        state.completing = true;
+                        state.forget_expired(&error);
                     }
+                    return Err(error);
+                }
+                if let Some(state) = saved.as_mut() {
+                    state.completing = true;
                 }
             }
+            DirectUploadTransportKindHttp::MultipartPut => {}
         }
+        let data = self
+            .finish_web_upload(&upload, &init, saved.as_deref_mut())
+            .await?;
 
-        emit_progress(
-            on_progress,
-            UploadProgress {
-                file_name: file_name.clone(),
-                upload_id: upload_id.clone(),
-                phase: UploadPhase::Completing,
-                uploaded_bytes: total_bytes,
-                total_bytes,
-                chunk_index: None,
-                total_chunks: Some(init.total_parts.max(1)),
-            },
+        let uploaded = upload_file_to_uploaded_media(data, file_name, mime_type, size);
+        if let Some(state) = saved.as_mut() {
+            state.completed = Some(uploaded.clone());
+        }
+        if let (Some(key), Some(slot)) = (&browser_key, &slot) {
+            self.browser_uploads
+                .lock()
+                .await
+                .release_completed(key, slot);
+        }
+        Ok(uploaded)
+    }
+
+    async fn finish_web_upload(
+        &self,
+        upload: &WebDirectUpload<'_>,
+        init: &InitiateDirectUploadHttpResponse,
+        mut saved: Option<&mut BrowserFileUpload>,
+    ) -> Result<UploadFileHttpResponse> {
+        let total_bytes = upload.source.size();
+        let total_parts = Some(init.total_parts.max(1));
+        upload.progress(
+            &init.upload_id,
+            UploadPhase::Completing,
+            total_bytes,
+            None,
+            total_parts,
         );
 
-        let data = match retry_upload(browser_key.is_some(), async || {
-            self.ensure_upload_user(&user_id).await?;
+        let data = match retry_upload(upload.is_browser_file(), async || {
+            self.ensure_upload_user(upload.user_id).await?;
             self.complete_direct_upload(
-                &init,
-                size,
+                init,
+                upload.size,
                 saved.as_ref().is_some_and(|state| state.completing),
             )
             .await
@@ -533,36 +477,118 @@ impl MediaService {
                     .unwrap_or_else(|| "complete direct upload failed".to_string()),
             ));
         }
-        if browser_key.is_some()
+        if upload.is_browser_file()
             && (data.file_id != init.file_id
-                || data.info.as_ref().is_some_and(|info| info.size != size))
+                || data
+                    .info
+                    .as_ref()
+                    .is_some_and(|info| info.size != upload.size))
         {
             return Err(CoreSdkError::general_error(
                 "completed upload metadata does not match the upload session",
             ));
         }
 
-        emit_progress(
-            on_progress,
-            UploadProgress {
-                file_name: file_name.clone(),
-                upload_id,
-                phase: UploadPhase::Finished,
-                uploaded_bytes: total_bytes,
-                total_bytes,
-                chunk_index: None,
-                total_chunks: Some(init.total_parts.max(1)),
-            },
+        upload.progress(
+            &init.upload_id,
+            UploadPhase::Finished,
+            total_bytes,
+            None,
+            total_parts,
         );
+        Ok(data)
+    }
 
-        let uploaded = upload_file_to_uploaded_media(data, file_name, mime_type, size);
-        if let Some(state) = saved.as_mut() {
-            state.completed = Some(uploaded.clone());
+    async fn initiate_web_upload(
+        &self,
+        upload: &WebDirectUpload<'_>,
+        options: &UploadOptions,
+    ) -> Result<InitiateDirectUploadHttpResponse> {
+        let file_type = infer_file_type(upload.mime_type);
+        let (file_fingerprint, head_tail_sha256, full_sha256) =
+            upload.source.fingerprints().await?;
+        let file_fingerprint = bind_upload_purpose(file_fingerprint, options.purpose);
+        let local_upload_id = random_upload_id("web");
+
+        upload.progress(&local_upload_id, UploadPhase::Preparing, 0, None, None);
+
+        let headers = build_control_headers(&local_upload_id);
+        let req = InitiateDirectUploadHttpRequest {
+            metadata: build_upload_metadata(
+                upload.file_name.to_owned(),
+                upload.mime_type.to_owned(),
+                upload.size,
+                file_type,
+                local_upload_id.clone(),
+                upload.user_id.to_owned(),
+                options.purpose,
+            ),
+            desired_part_size: if upload.is_browser_file() {
+                BROWSER_FILE_DESIRED_PART_SIZE
+            } else {
+                i64::try_from(options.chunk_size)
+                    .map_err(|_| CoreSdkError::general_error("invalid part size"))?
+            },
+            file_fingerprint,
+            head_tail_sha256,
+            full_sha256: full_sha256.unwrap_or_default(),
+        };
+        // A lost successful initiate response cannot recover its server-generated ID. Only
+        // retry a start that could not be dispatched, so a transient error never starts twins.
+        let mut attempts = UPLOAD_RETRY_DELAYS.into_iter();
+        let body: HttpApiResponse<InitiateDirectUploadHttpResponse> = loop {
+            self.ensure_upload_user(upload.user_id).await?;
+            match self
+                .http
+                .post_with_headers("/api/v1/medias/uploads/initiate", &req, &headers)
+                .await
+            {
+                Err(error)
+                    if upload.is_browser_file()
+                        && error.code() == Some(ErrorCode::NetworkUnreachable) =>
+                {
+                    if let Some(seconds) = attempts.next() {
+                        delay(Duration::from_secs(seconds)).await;
+                    } else {
+                        return Err(error);
+                    }
+                }
+                result => break result?,
+            }
+        };
+        let init = unwrap_api_response(body, "initiate direct upload")?;
+        if !init.success {
+            return Err(CoreSdkError::localized(
+                ErrorCode::GeneralError,
+                init.error_message
+                    .unwrap_or_else(|| "initiate direct upload failed".to_string()),
+            ));
         }
-        if let Some(key) = &browser_key {
-            self.browser_uploads.lock().await.remove(key);
-        }
-        Ok(uploaded)
+        Ok(init)
+    }
+
+    async fn put_single_web_upload(
+        &self,
+        upload: &WebDirectUpload<'_>,
+        init: &InitiateDirectUploadHttpResponse,
+    ) -> Result<()> {
+        let upload_url = init.upload_url.as_deref().ok_or_else(|| {
+            CoreSdkError::localized(ErrorCode::GeneralError, "single put upload_url missing")
+        })?;
+        upload.progress(&init.upload_id, UploadPhase::Uploading, 0, Some(0), Some(1));
+        let put_headers = HashMap::from([("Content-Type".to_owned(), upload.mime_type.to_owned())]);
+        let total_bytes = upload.source.size();
+        let on_sent = single_put_progress(
+            upload.on_progress,
+            upload.file_name,
+            &init.upload_id,
+            total_bytes,
+        );
+        let bytes = upload.source.read_part(0, total_bytes).await?;
+        self.http
+            .put_bytes_full_url_with_progress(upload_url, &bytes, &put_headers, on_sent)
+            .await?;
+        Ok(())
     }
 
     async fn ensure_upload_user(&self, user_id: &str) -> Result<()> {
@@ -639,12 +665,11 @@ impl MediaService {
 
 async fn upload_multipart_bytes(
     service: &MediaService,
-    source: &WebUploadSource<'_>,
+    upload: &WebDirectUpload<'_>,
     init: &InitiateDirectUploadHttpResponse,
-    user_id: &str,
-    file_name: &str,
-    on_progress: Option<&UploadProgressCallback>,
 ) -> Result<()> {
+    let source = upload.source;
+    let user_id = upload.user_id;
     let upload_id = &init.upload_id;
     let part_size = u64::try_from(init.part_size).unwrap_or_default();
     let total_parts = init.total_parts;
@@ -660,61 +685,7 @@ async fn upload_multipart_bytes(
     }
     let http = &service.http;
     let headers = build_control_headers(upload_id);
-    let status_query = HashMap::from([("upload_id".to_string(), upload_id.to_string())]);
-    let status_body: HttpApiResponse<GetDirectUploadStatusHttpResponse> =
-        retry_upload(browser_file, async || {
-            service.ensure_upload_user(user_id).await?;
-            http.get_with_headers(
-                "/api/v1/medias/uploads/status",
-                Some(&status_query),
-                &headers,
-            )
-            .await
-        })
-        .await?;
-    let status = unwrap_api_response(status_body, "get direct upload status")?;
-    if browser_file
-        && (!status.success
-            || status.upload_id != *upload_id
-            || status.file_id != init.file_id
-            || status.part_size != init.part_size
-            || u64::try_from(status.total_size).ok() != Some(total_bytes)
-            || status.total_parts != total_parts
-            || !matches!(
-                status.transport_kind,
-                DirectUploadTransportKindHttp::MultipartPut
-            ))
-    {
-        return Err(CoreSdkError::general_error(
-            "saved browser upload does not match the server session",
-        ));
-    }
-    let mut parts = build_upload_parts(total_bytes, part_size, total_parts, upload_id);
-    for server_part in status.uploaded_parts {
-        if let Some(part) = parts
-            .iter_mut()
-            .find(|part| part.part_number == server_part.part_number)
-        {
-            if browser_file
-                && (part.uploaded
-                    || server_part.etag.trim().is_empty()
-                    || u64::try_from(server_part.size).ok() != Some(part.size)
-                    || !server_part.sha256.as_deref().is_some_and(|digest| {
-                        digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
-                    }))
-            {
-                return Err(CoreSdkError::general_error(
-                    "invalid committed browser file part",
-                ));
-            }
-            part.uploaded = true;
-            part.etag = Some(server_part.etag);
-        } else if browser_file {
-            return Err(CoreSdkError::general_error(
-                "invalid committed browser file part number",
-            ));
-        }
-    }
+    let parts = get_web_upload_parts(service, upload, init, part_size, &headers).await?;
 
     let missing: Vec<_> = parts.iter().filter(|part| !part.uploaded).collect();
 
@@ -738,17 +709,12 @@ async fn upload_multipart_bytes(
         };
 
         for part in batch {
-            emit_progress(
-                on_progress,
-                UploadProgress {
-                    file_name: file_name.to_string(),
-                    upload_id: upload_id.to_string(),
-                    phase: UploadPhase::Uploading,
-                    uploaded_bytes,
-                    total_bytes,
-                    chunk_index: Some(part.part_number - 1),
-                    total_chunks: Some(total_parts),
-                },
+            upload.progress(
+                upload_id,
+                UploadPhase::Uploading,
+                uploaded_bytes,
+                Some(part.part_number - 1),
+                Some(total_parts),
             );
             let data = source.read_part(part.offset, part.size).await?;
             let sha256 = hex::encode(Sha256::digest(&data));
@@ -783,46 +749,134 @@ async fn upload_multipart_bytes(
                 .ok_or_else(|| {
                     CoreSdkError::general_error("object storage response missing ETag")
                 })?;
-            let mut commit_headers = headers.clone();
-            if browser_file {
-                let etag_key = hex::encode(Sha256::digest(etag.as_bytes()));
-                commit_headers.insert(
-                    "Idempotency-Key".into(),
-                    format!("{upload_id}-{}-{etag_key}", part.part_number),
-                );
-            }
-            let commit = CommitDirectUploadPartsHttpRequest {
-                upload_id: upload_id.to_string(),
-                parts: vec![UploadedPartInfoHttp {
-                    part_number: part.part_number,
-                    etag,
-                    size: part.size as i64,
-                    sha256: Some(sha256),
-                }],
-            };
-            let commit_body: HttpApiResponse<CommitDirectUploadPartsHttpResponse> =
-                retry_upload(browser_file, async || {
-                    service.ensure_upload_user(user_id).await?;
-                    http.post_with_headers(
-                        "/api/v1/medias/uploads/commit-parts",
-                        &commit,
-                        &commit_headers,
-                    )
-                    .await
-                })
-                .await?;
-            let committed = unwrap_api_response(commit_body, "commit direct upload part")?;
-            if browser_file
-                && (!committed.success || !committed.committed_parts.contains(&part.part_number))
-            {
-                return Err(CoreSdkError::general_error(
-                    "server did not commit the browser file part",
-                ));
-            }
+            commit_web_part(service, upload, upload_id, &headers, part, etag, sha256).await?;
             uploaded_bytes = uploaded_bytes.saturating_add(part.size);
         }
     }
     Ok(())
+}
+
+async fn commit_web_part(
+    service: &MediaService,
+    upload: &WebDirectUpload<'_>,
+    upload_id: &str,
+    headers: &HashMap<String, String>,
+    part: &crate::domain::MediaUploadPartVo,
+    etag: String,
+    sha256: String,
+) -> Result<()> {
+    let http = &service.http;
+    let browser_file = upload.is_browser_file();
+    let mut commit_headers = headers.clone();
+    if browser_file {
+        let etag_key = hex::encode(Sha256::digest(etag.as_bytes()));
+        commit_headers.insert(
+            "Idempotency-Key".into(),
+            format!("{upload_id}-{}-{etag_key}", part.part_number),
+        );
+    }
+    let commit = CommitDirectUploadPartsHttpRequest {
+        upload_id: upload_id.to_string(),
+        parts: vec![UploadedPartInfoHttp {
+            part_number: part.part_number,
+            etag,
+            size: part.size as i64,
+            sha256: Some(sha256),
+        }],
+    };
+    let commit_body: HttpApiResponse<CommitDirectUploadPartsHttpResponse> =
+        retry_upload(browser_file, async || {
+            service.ensure_upload_user(upload.user_id).await?;
+            http.post_with_headers(
+                "/api/v1/medias/uploads/commit-parts",
+                &commit,
+                &commit_headers,
+            )
+            .await
+        })
+        .await?;
+    let committed = unwrap_api_response(commit_body, "commit direct upload part")?;
+    if browser_file
+        && (!committed.success || !committed.committed_parts.contains(&part.part_number))
+    {
+        return Err(CoreSdkError::general_error(
+            "server did not commit the browser file part",
+        ));
+    }
+    Ok(())
+}
+
+async fn get_web_upload_parts(
+    service: &MediaService,
+    upload: &WebDirectUpload<'_>,
+    init: &InitiateDirectUploadHttpResponse,
+    part_size: u64,
+    headers: &HashMap<String, String>,
+) -> Result<Vec<crate::domain::MediaUploadPartVo>> {
+    let upload_id = &init.upload_id;
+    let total_parts = init.total_parts;
+    let total_bytes = upload.source.size();
+    let browser_file = upload.is_browser_file();
+    let user_id = upload.user_id;
+    let http = &service.http;
+    let status_query = HashMap::from([("upload_id".to_string(), upload_id.to_string())]);
+    let status_body: HttpApiResponse<GetDirectUploadStatusHttpResponse> =
+        retry_upload(browser_file, async || {
+            service.ensure_upload_user(user_id).await?;
+            http.get_with_headers(
+                "/api/v1/medias/uploads/status",
+                Some(&status_query),
+                headers,
+            )
+            .await
+        })
+        .await?;
+    let status = unwrap_api_response(status_body, "get direct upload status")?;
+    if browser_file
+        && (!status.success
+            || status.upload_id != *upload_id
+            || status.file_id != init.file_id
+            || status.part_size != init.part_size
+            || u64::try_from(status.total_size).ok() != Some(total_bytes)
+            || status.total_parts != total_parts
+            || !matches!(
+                status.transport_kind,
+                DirectUploadTransportKindHttp::MultipartPut
+            ))
+    {
+        return Err(CoreSdkError::general_error(
+            "saved browser upload does not match the server session",
+        ));
+    }
+    let mut parts = build_upload_parts(total_bytes, part_size, total_parts, upload_id);
+    for server_part in status.uploaded_parts {
+        let part = server_part
+            .part_number
+            .checked_sub(1)
+            .and_then(|index| usize::try_from(index).ok())
+            .and_then(|index| parts.get_mut(index));
+        if let Some(part) = part {
+            if browser_file
+                && (part.uploaded
+                    || server_part.etag.trim().is_empty()
+                    || u64::try_from(server_part.size).ok() != Some(part.size)
+                    || !server_part.sha256.as_deref().is_some_and(|digest| {
+                        digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+                    }))
+            {
+                return Err(CoreSdkError::general_error(
+                    "invalid committed browser file part",
+                ));
+            }
+            part.uploaded = true;
+            part.etag = Some(server_part.etag);
+        } else if browser_file {
+            return Err(CoreSdkError::general_error(
+                "invalid committed browser file part number",
+            ));
+        }
+    }
+    Ok(parts)
 }
 
 async fn presign_upload_parts(
@@ -851,7 +905,7 @@ async fn presign_upload_parts(
 
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-impl MediaProcessorPort for MediaService {
+impl MediaProcessor for MediaService {
     async fn inspect(&self, source: &MediaSourceDescriptor) -> Result<MediaMetadata> {
         if let Some(metadata) = &source.metadata {
             return Ok(metadata.clone());
@@ -878,7 +932,7 @@ impl MediaProcessorPort for MediaService {
 
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-impl MediaUploaderPort for MediaService {
+impl MediaUploader for MediaService {
     async fn upload(
         &self,
         media: ProcessedMedia,
@@ -916,7 +970,7 @@ impl MediaUploaderPort for MediaService {
 
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-impl MediaServicePort for MediaService {
+impl MediaServiceAdapter for MediaService {
     fn upload_recovery(
         &self,
         source: &crate::domain::media::port::MediaSourceKind,
@@ -934,7 +988,7 @@ impl MediaServicePort for MediaService {
         options: Option<UploadOptions>,
         progress: Option<UploadProgressSink>,
     ) -> Result<UploadedMedia> {
-        <Self as MediaUploaderPort>::upload(self, media, options, progress).await
+        <Self as MediaUploader>::upload(self, media, options, progress).await
     }
 
     async fn delete_file(&self, file_id: &str, hard_delete: bool) -> Result<bool> {
@@ -1007,12 +1061,6 @@ impl MediaServicePort for MediaService {
             ErrorCode::OperationNotSupported,
             "media cache is disabled on web/wasm",
         ))
-    }
-}
-
-fn emit_progress(on_progress: Option<&UploadProgressCallback>, progress: UploadProgress) {
-    if let Some(cb) = on_progress {
-        cb(progress);
     }
 }
 

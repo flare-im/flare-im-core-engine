@@ -1,5 +1,5 @@
 use crate::domain::content::model::message_elem::{AudioInfoElem, ImageInfoElem, VideoInfoElem};
-use crate::domain::{Elem, MessageSearchKind, decode_content_bytes, decoded_content_to_elem};
+use crate::domain::{Elem, MessageSearchKind};
 use flare_proto::common::MessageType;
 
 fn push_search_part(out: &mut String, value: &str) {
@@ -34,34 +34,9 @@ pub fn elem_search_text(elem: &Elem) -> Option<String> {
         Elem::Text(text) => {
             push_search_part(&mut out, &text.text);
         }
-        Elem::RichText(rich) => {
-            if let Some(title) = &rich.title {
-                push_search_part(&mut out, title);
-            }
-            push_search_part(&mut out, &rich.plain_text);
-            if let Some(search_text) = &rich.search_text {
-                push_search_part(&mut out, search_text);
-            }
-        }
-        Elem::Image(image) => {
-            push_search_part(&mut out, &image.description);
-            if let Some(source) = &image.source {
-                push_image_info_search_text(&mut out, source);
-            }
-            if let Some(thumbnail) = &image.thumbnail {
-                push_image_info_search_text(&mut out, thumbnail);
-            }
-        }
-        Elem::Video(video) => {
-            push_search_part(&mut out, &video.description);
-            push_search_part(&mut out, &video.video_id);
-            if let Some(source) = &video.source {
-                push_video_info_search_text(&mut out, source);
-            }
-            if let Some(cover) = &video.cover {
-                push_image_info_search_text(&mut out, cover);
-            }
-        }
+        Elem::RichText(rich) => push_rich_text_search_text(&mut out, rich),
+        Elem::Image(image) => push_image_search_text(&mut out, image),
+        Elem::Video(video) => push_video_search_text(&mut out, video),
         Elem::Audio(audio) => {
             push_search_part(&mut out, &audio.description);
             push_search_part(&mut out, &audio.audio_id);
@@ -87,50 +62,19 @@ pub fn elem_search_text(elem: &Elem) -> Option<String> {
             push_search_part(&mut out, &emoji.emoji);
             push_search_part(&mut out, &emoji.description);
         }
-        Elem::Quote(quote) => {
-            push_search_part(&mut out, &quote.quoted_text_preview);
-            if let Some(current) = &quote.current_content
-                && let Some(text) = elem_search_text(current)
-            {
-                push_search_part(&mut out, &text);
-            }
-            if let Some(quoted) = &quote.quoted_content
-                && let Some(text) = elem_search_text(quoted)
-            {
-                push_search_part(&mut out, &text);
-            }
-        }
+        Elem::Quote(quote) => push_quote_search_text(&mut out, quote),
         Elem::LinkCard(link) => {
             push_search_part(&mut out, &link.title);
             push_search_part(&mut out, &link.description);
             push_search_part(&mut out, &link.site_name);
             push_search_part(&mut out, &link.url);
         }
-        Elem::Forward(forward) => {
-            if let Some(title) = &forward.title {
-                push_search_part(&mut out, title);
-            }
-            for item in &forward.items {
-                push_search_part(&mut out, &item.plain_text);
-                if let Some(content) = &item.content
-                    && let Some(text) = elem_search_text(content)
-                {
-                    push_search_part(&mut out, &text);
-                }
-            }
-        }
-        Elem::Thread(thread) => {
-            push_search_part(&mut out, &thread.thread_title);
-            if let Some(root) = &thread.root_content
-                && let Some(text) = elem_search_text(root)
-            {
-                push_search_part(&mut out, &text);
-            }
-        }
-        Elem::MiniProgram(mini) => {
-            push_search_part(&mut out, &mini.title);
-            push_search_part(&mut out, &mini.app_id);
-            push_search_part(&mut out, &mini.page_path);
+        Elem::Forward(forward) => push_forward_search_text(&mut out, forward),
+        Elem::Thread(thread) => push_thread_search_text(&mut out, thread),
+        Elem::AppCard(card) => {
+            push_search_part(&mut out, &card.title);
+            push_search_part(&mut out, &card.subtitle);
+            push_search_part(&mut out, &card.summary);
         }
         Elem::ImageGroup(group) => {
             push_search_part(&mut out, &group.description);
@@ -146,23 +90,6 @@ pub fn elem_search_text(elem: &Elem) -> Option<String> {
             push_search_part(&mut out, &notification.title);
             push_search_part(&mut out, &notification.body);
             push_search_part(&mut out, &notification.notification_type);
-        }
-        Elem::Vote(vote) => {
-            push_search_part(&mut out, &vote.title);
-            for option in &vote.options {
-                push_search_part(&mut out, option);
-            }
-        }
-        Elem::Task(task) => {
-            push_search_part(&mut out, &task.title);
-            push_search_part(&mut out, &task.status);
-        }
-        Elem::Schedule(schedule) => {
-            push_search_part(&mut out, &schedule.title);
-        }
-        Elem::Announcement(announcement) => {
-            push_search_part(&mut out, &announcement.title);
-            push_search_part(&mut out, &announcement.body);
         }
         Elem::Custom(custom) => {
             push_search_part(&mut out, &custom.r#type);
@@ -181,40 +108,119 @@ pub fn elem_search_text(elem: &Elem) -> Option<String> {
     (!out.is_empty()).then_some(out)
 }
 
-pub fn search_text_for_content_bytes(bytes: &[u8]) -> Option<String> {
-    decode_content_bytes(bytes)
-        .ok()
-        .and_then(|decoded| decoded_content_to_elem(&decoded))
-        .and_then(|elem| elem_search_text(&elem))
-}
-
-pub fn message_type_values_for_search(kinds: &[MessageSearchKind]) -> Vec<i32> {
+pub fn message_types_for_search(kinds: &[MessageSearchKind]) -> Vec<MessageType> {
     let mut values = Vec::new();
     for kind in kinds {
         match kind {
             MessageSearchKind::Message => return Vec::new(),
             MessageSearchKind::Text => {
-                values.push(MessageType::Text as i32);
-                values.push(MessageType::RichText as i32);
-                values.push(MessageType::Quote as i32);
+                values.push(MessageType::Text);
+                values.push(MessageType::RichText);
+                values.push(MessageType::Quote);
             }
             MessageSearchKind::Media => {
-                values.push(MessageType::Image as i32);
-                values.push(MessageType::Video as i32);
-                values.push(MessageType::Audio as i32);
-                values.push(MessageType::File as i32);
-                values.push(MessageType::ImageGroup as i32);
+                values.push(MessageType::Image);
+                values.push(MessageType::Video);
+                values.push(MessageType::Audio);
+                values.push(MessageType::File);
+                values.push(MessageType::ImageGroup);
             }
             MessageSearchKind::Image => {
-                values.push(MessageType::Image as i32);
-                values.push(MessageType::ImageGroup as i32);
+                values.push(MessageType::Image);
+                values.push(MessageType::ImageGroup);
             }
-            MessageSearchKind::Video => values.push(MessageType::Video as i32),
-            MessageSearchKind::Audio => values.push(MessageType::Audio as i32),
-            MessageSearchKind::File => values.push(MessageType::File as i32),
+            MessageSearchKind::Video => values.push(MessageType::Video),
+            MessageSearchKind::Audio => values.push(MessageType::Audio),
+            MessageSearchKind::File => values.push(MessageType::File),
         }
     }
     values.sort_unstable();
     values.dedup();
     values
+}
+
+fn push_rich_text_search_text(
+    out: &mut String,
+    rich: &crate::domain::content::model::message_elem::RichTextElem,
+) {
+    if let Some(title) = &rich.title {
+        push_search_part(out, title);
+    }
+    push_search_part(out, &rich.plain_text);
+    if let Some(search_text) = &rich.search_text {
+        push_search_part(out, search_text);
+    }
+}
+
+fn push_quote_search_text(
+    out: &mut String,
+    quote: &crate::domain::content::model::message_elem::QuoteElem,
+) {
+    push_search_part(out, &quote.quoted_text_preview);
+    if let Some(current) = &quote.current_content
+        && let Some(text) = elem_search_text(current)
+    {
+        push_search_part(out, &text);
+    }
+    if let Some(quoted) = &quote.quoted_content
+        && let Some(text) = elem_search_text(quoted)
+    {
+        push_search_part(out, &text);
+    }
+}
+
+fn push_forward_search_text(
+    out: &mut String,
+    forward: &crate::domain::content::model::message_elem::ForwardElem,
+) {
+    if let Some(title) = &forward.title {
+        push_search_part(out, title);
+    }
+    for item in &forward.items {
+        push_search_part(out, &item.plain_text);
+        if let Some(content) = &item.content
+            && let Some(text) = elem_search_text(content)
+        {
+            push_search_part(out, &text);
+        }
+    }
+}
+
+fn push_thread_search_text(
+    out: &mut String,
+    thread: &crate::domain::content::model::message_elem::ThreadElem,
+) {
+    push_search_part(out, &thread.thread_title);
+    if let Some(root) = &thread.root_content
+        && let Some(text) = elem_search_text(root)
+    {
+        push_search_part(out, &text);
+    }
+}
+
+fn push_image_search_text(
+    out: &mut String,
+    image: &crate::domain::content::model::message_elem::ImageElem,
+) {
+    push_search_part(out, &image.description);
+    if let Some(source) = &image.source {
+        push_image_info_search_text(out, source);
+    }
+    if let Some(thumbnail) = &image.thumbnail {
+        push_image_info_search_text(out, thumbnail);
+    }
+}
+
+fn push_video_search_text(
+    out: &mut String,
+    video: &crate::domain::content::model::message_elem::VideoElem,
+) {
+    push_search_part(out, &video.description);
+    push_search_part(out, &video.video_id);
+    if let Some(source) = &video.source {
+        push_video_info_search_text(out, source);
+    }
+    if let Some(cover) = &video.cover {
+        push_image_info_search_text(out, cover);
+    }
 }

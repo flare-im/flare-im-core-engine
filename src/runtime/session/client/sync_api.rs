@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::CoreSdkError;
 use crate::application::commands::sync::tasks::conversation_summary_sync::ConversationSummarySync;
+use crate::application::queries::conversation::reads::ConversationQueries;
 use crate::domain::sync::model::SyncRunContext;
 use crate::domain::{
     BootstrapHomeTimelineRequest, ConversationHistoryBackfillResponse, ConversationVersion,
@@ -10,7 +11,6 @@ use crate::domain::{
     SyncConversationSummariesResponse, TimelineSyncState,
 };
 use crate::error::{ErrorCode, Result};
-use crate::runtime::session::conversation::ConversationApi;
 
 use super::{ClientRuntime, spawn_im_background};
 
@@ -88,7 +88,7 @@ impl ClientRuntime {
             let engine = current.engine.as_ref().ok_or_else(Self::not_connected)?;
             let conversation = self
                 .connected_apis_from_inner(&current)?
-                .conversation_api
+                .conversation_queries
                 .clone();
             (conversation, engine.startup_convergence.clone())
         };
@@ -134,7 +134,7 @@ impl ClientRuntime {
         &self,
         request: StartupHomeSyncRequest,
         generation: u64,
-        conversation: ConversationApi,
+        conversation: ConversationQueries,
         gate: Arc<AtomicBool>,
     ) -> bool {
         if !request.start_background_convergence {
@@ -168,7 +168,7 @@ impl ClientRuntime {
         &self,
         request: StartupHomeSyncRequest,
         generation: u64,
-        conversation_api: ConversationApi,
+        conversation_api: ConversationQueries,
     ) {
         if !self.is_generation_current(generation).await {
             return;
@@ -185,7 +185,7 @@ impl ClientRuntime {
         }
 
         let conversations = match conversation_api.list_including_archived().await {
-            Ok(conversations) => conversations,
+            Ok(conversations) => conversations.value,
             Err(error) => {
                 tracing::debug!(session_generation = generation, %error, "startup history conversation list failed");
                 return;
@@ -274,7 +274,7 @@ impl ClientRuntime {
                 return Err(Self::not_connected());
             }
             self.sync_conversation_summaries_for(generation).await?;
-            let conversations = apis.conversation_api.list_raw().await?;
+            let conversations = apis.conversation_queries.list_stored().await?.value;
             let current_versions =
                 conversations
                     .into_iter()
@@ -502,7 +502,7 @@ impl ClientRuntime {
     ) -> Result<()> {
         self.read_assembled_apis()
             .await?
-            .message_api
+            .message_commands
             .typing(conversation_id, is_typing)
             .await
     }

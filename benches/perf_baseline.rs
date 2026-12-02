@@ -1,7 +1,7 @@
 use criterion::{BenchmarkId, Criterion, Throughput, black_box, criterion_group, criterion_main};
 use flare_im_core_engine::event::{MessageEvent, MessageEventType, SdkEventType};
 use flare_im_core_engine::prelude::*;
-use flare_im_core_engine::storage::in_memory_im_provider;
+use flare_im_core_engine::storage::{SeqRange, TimelineCoverage, in_memory_im_provider};
 use prost::Message as ProstMessage;
 
 #[path = "../tests/support/perf_message.rs"]
@@ -10,7 +10,7 @@ mod perf_message;
 use perf_message::sample_proto_message;
 
 fn sample_im_message(seq: u64) -> IMMessage {
-    IMMessage::new(sample_proto_message(seq))
+    IMMessage::try_from(sample_proto_message(seq)).unwrap()
 }
 
 fn bench_event_bus_publish(c: &mut Criterion) {
@@ -203,6 +203,27 @@ fn bench_event_json_serialization(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_fragmented_timeline_coverage(c: &mut Criterion) {
+    let mut group = c.benchmark_group("timeline_coverage");
+    for count in [100, 1_000] {
+        let fragments = (0..count)
+            .map(|index| {
+                let seq = (index * 37 % count) * 3 + 1;
+                SeqRange::new(seq, seq).expect("positive sequence")
+            })
+            .collect::<Vec<_>>();
+        group.throughput(Throughput::Elements(count));
+        group.bench_function(BenchmarkId::new("normalize_fragments", count), |b| {
+            b.iter(|| {
+                black_box(TimelineCoverage::from_ranges(black_box(
+                    fragments.iter().copied(),
+                )))
+            });
+        });
+    }
+    group.finish();
+}
+
 criterion_group!(
     perf_baseline,
     bench_event_bus_publish,
@@ -213,5 +234,6 @@ criterion_group!(
     bench_message_receive_batch,
     bench_sync_messages_thousand,
     bench_event_json_serialization,
+    bench_fragmented_timeline_coverage,
 );
 criterion_main!(perf_baseline);

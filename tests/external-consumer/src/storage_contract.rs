@@ -11,7 +11,7 @@ use flare_proto::common::{
 pub const CID: &str = "group-contract";
 
 fn inbound(seq: u64) -> IMMessage {
-    IMMessage::new(ProtoMessage {
+    IMMessage::try_from(ProtoMessage {
         conversation_id: CID.into(),
         server_id: format!("contract-s{seq}"),
         client_msg_id: format!("contract-c{seq}"),
@@ -25,6 +25,7 @@ fn inbound(seq: u64) -> IMMessage {
         }),
         ..Default::default()
     })
+    .unwrap()
 }
 
 fn ids(rows: &[IMMessage]) -> Vec<String> {

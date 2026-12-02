@@ -7,8 +7,7 @@ impl ViewEngine {
     ///    不够 `L` 行而 `r = 1` 就是到了起点；`r > 1` 则以 `before = r` 回填缺的行数，区间扩展后
     ///    在新的区间内接着读。
     /// 2. 区间之外先读取能直接接上窗口的本地连续行，再从第一个缺失位置请求回填。
-    /// 3. 断网时返回已经读取的连续行。如果一条也接不上，显示缺口下面独立的一段本地历史；
-    ///    将窗口标为脱离最新，让向新翻页仍能补齐缺口。其他回填错误保留已有行，并交给宿主。
+    /// 3. 回填失败时先提交已读取的连续行，在缺口处把错误交给宿主重试。
     /// 4. 窗口里没有已发送的行：以会话已知最新 seq 之上一位为 `O`。
     ///
     /// 并入的行只经 `view.updated` 推出；返回值只有并入了几行与包含这一页的版本号。
@@ -31,7 +30,7 @@ impl ViewEngine {
         // view 已关闭（用户切走会话 / silent_refresh 替换了 view）是无害竞态：
         // 加载更多历史对已关闭的 timeline 无意义，静默返回而非报错打断 UI。
         let Some((conversation_id, oldest_seq)) = self
-            .with_timeline(&view_id, |view| {
+            .with_timeline_for_paging(&view_id, |view| {
                 (
                     view.window.conversation_id.clone(),
                     view.window.oldest_seq(),
@@ -52,23 +51,7 @@ impl ViewEngine {
             let Some(registration) = views.timelines.get_mut(&view_id) else {
                 return Ok(closed_page(view_id));
             };
-            // 窗口在往返期间被整体换掉（回到最新、清空记录）：这一页接不到新窗口下面。
-            if registration.window.oldest_seq() != oldest_seq {
-                (0, registration.revision, None)
-            } else {
-                let mut next = registration.window.clone();
-                if page.detached {
-                    next.messages.clear();
-                    next.attached_to_latest = false;
-                    next.anchor_key = None;
-                    registration.cached_open = false;
-                }
-                let loaded = prepend_older(&mut next, &page.messages);
-                next.has_older = page.has_older;
-                next.trim_newer_end(MAX_TIMELINE_WINDOW_MESSAGES);
-                let update = commit_timeline(&view_id, registration, next, CompareRows::None);
-                (loaded, registration.revision, update)
-            }
+            registration.commit_older_page(&view_id, oldest_seq, &page.messages, page.has_older)
         };
         self.publish(update);
         if let Some(error) = page.error {
@@ -92,7 +75,7 @@ impl ViewEngine {
         let (conversation, mut coverage) = api.timeline_paging_state(conversation_id).await?;
         let visible_from = conversation
             .as_ref()
-            .map(crate::domain::sync_visibility_floor)
+            .map(ConversationView::visibility_floor)
             .unwrap_or(0)
             .saturating_add(1);
         let window_oldest = match oldest_seq {
@@ -142,7 +125,7 @@ impl ViewEngine {
             // Older clients can have durable rows without a coverage entry.
             // A materialized adjacent sequence fills that one position for
             // this read. Leave the persisted coverage for server proofs.
-            let (cached, more) = if oldest_seq.is_some() {
+            let (cached, _) = if oldest_seq.is_some() {
                 api.timeline_rows_in_range(
                     conversation_id,
                     visible_from,
@@ -178,39 +161,6 @@ impl ViewEngine {
                 .backfill_before(conversation_id, before, limit - messages.len())
                 .await
             {
-                if matches!(
-                    error.code(),
-                    Some(ErrorCode::NotConnected | ErrorCode::NetworkUnreachable)
-                ) {
-                    if !messages.is_empty() {
-                        return Ok(PageRead::older(messages, true));
-                    }
-                    if oldest_seq.is_some()
-                        && let Some(newest) = cached.first()
-                    {
-                        let lower = coverage
-                            .range_containing(newest.conversation_seq)
-                            .map_or(newest.conversation_seq, |range| range.from);
-                        let mut lower = lower;
-                        let count = cached
-                            .iter()
-                            .take_while(|row| {
-                                if row.conversation_seq < lower.saturating_sub(1) {
-                                    return false;
-                                }
-                                lower = lower.min(row.conversation_seq);
-                                true
-                            })
-                            .count();
-                        let hidden = count < cached.len();
-                        let mut page = PageRead::older(
-                            cached.into_iter().take(count).collect(),
-                            coverage.has_older(lower, more || hidden),
-                        );
-                        page.detached = true;
-                        return Ok(page);
-                    }
-                }
                 return Ok(PageRead::older(messages, true).failed(error));
             }
             let (_, extended) = api.timeline_paging_state(conversation_id).await?;
@@ -260,7 +210,7 @@ impl ViewEngine {
         let view_id = required_view_id(&request.view_id)?;
         let page_limit = normalized_message_limit(request.message_limit) as usize;
         let Some((conversation_id, newest_seq, attached, revision, page_size)) = self
-            .with_timeline(&view_id, |view| {
+            .with_timeline_for_paging(&view_id, |view| {
                 (
                     view.window.conversation_id.clone(),
                     view.window.newest_seq(),
@@ -296,21 +246,12 @@ impl ViewEngine {
             let Some(registration) = views.timelines.get_mut(&view_id) else {
                 return Ok(closed_page(view_id));
             };
-            if registration.window.attached_to_latest
-                || registration.window.newest_seq() != Some(newest_seq)
-            {
-                (0, registration.revision, None)
-            } else {
-                let mut next = registration.window.clone();
-                let mut loaded = append_newer(&mut next, &page.messages);
-                if page.reached_latest {
-                    loaded += append_newer(&mut next, &page.head);
-                    next.attached_to_latest = true;
-                }
-                next.trim_older_end(MAX_TIMELINE_WINDOW_MESSAGES);
-                let update = commit_timeline(&view_id, registration, next, CompareRows::None);
-                (loaded, registration.revision, update)
-            }
+            registration.commit_newer_page(
+                &view_id,
+                newest_seq,
+                &page.messages,
+                page.reached_latest.then_some(page.head.as_slice()),
+            )
         };
         self.publish(update);
         if let Some(error) = page.error {
@@ -432,7 +373,7 @@ impl ViewEngine {
     ) -> Result<TimelineViewPageResponse> {
         let view_id = required_view_id(&request.view_id)?;
         let Some((conversation_id, page_size)) = self
-            .with_timeline(&view_id, |view| {
+            .with_timeline_for_paging(&view_id, |view| {
                 (view.window.conversation_id.clone(), view.page_size)
             })
             .await

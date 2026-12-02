@@ -130,6 +130,7 @@ pub enum MessageEvent {
     PresenceChanged {
         conversation_id: String,
         event: PresenceHintPacket,
+        origin: PresenceChangeOrigin,
     },
     /// 自定义领域事件（custom）
     Custom {
@@ -150,6 +151,12 @@ pub enum MessageEvent {
         conversation_id: String,
         message_ids: Vec<String>,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PresenceChangeOrigin {
+    Realtime,
+    Snapshot { online: bool, known: bool },
 }
 
 /// 会话域事件：新会话、会话信息变更、未读数变化、会话删除、列表同步完成
@@ -352,6 +359,10 @@ pub enum NotificationEvent {
     /// 应用角标改成这个绝对值（`notification.badge`）：未读总数，口径与首页一致。
     Badge {
         count: u32,
+    },
+    /// The account's confirmed notification settings became available or changed.
+    SettingsUpdated {
+        settings_version: u64,
     },
 }
 

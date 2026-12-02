@@ -127,19 +127,7 @@ impl SyncTask for MessagesSyncTask {
             let mut scheduler =
                 ConvergenceScheduler::with_attention(total.max(1), attention_snapshot);
 
-            // 近期活跃(按 last_message_at)标为 P2：即便无 app 注意力信号，最近的会话也先补齐（秒展示）。
-            const RECENCY_WINDOW: usize = 20;
-            let mut by_recency: Vec<&crate::domain::Conversation> = list.iter().collect();
-            by_recency.sort_by(|a, b| {
-                b.last_message_at
-                    .unwrap_or(0)
-                    .cmp(&a.last_message_at.unwrap_or(0))
-            });
-            let recent_ids: Vec<String> = by_recency
-                .into_iter()
-                .take(RECENCY_WINDOW)
-                .map(|conversation| conversation.conversation_id.clone())
-                .collect();
+            let recent_ids = recently_active_conversations(&list);
             // 本轮 recency 标记：播种调度器 + 每批快照复用（两处同一定义）。
             let seed_recency = |attention: &mut AttentionState| {
                 for conversation_id in &recent_ids {
@@ -148,36 +136,8 @@ impl SyncTask for MessagesSyncTask {
             };
             seed_recency(scheduler.attention_mut());
 
-            // 一次批量读全部游标（I7 同款批量优于 N+1；WASM/IndexedDB 上逐会话读=每会话一次桥往返）。
-            // 批量失败 → 空表 → 全部视为待收敛（保守，绝不欠拉）。
-            let conversation_ids: Vec<String> = list
-                .iter()
-                .map(|conversation| conversation.conversation_id.clone())
-                .collect();
-            let cursor_map = ctx
-                .store
-                .cursors
-                .get_conversation_cursors(&user_id, &conversation_ids)
-                .await
-                .unwrap_or_default();
-
-            let mut skipped = 0usize;
-            for conversation in list.iter() {
-                let cursor_seq = cursor_map
-                    .get(&conversation.conversation_id)
-                    .map(|cursor| cursor.last_seq)
-                    .unwrap_or(0);
-                if crate::domain::sync::policy::watermark_provably_clean(
-                    conversation.max_seq,
-                    cursor_seq,
-                ) {
-                    skipped += 1;
-                    continue;
-                }
-                scheduler.enqueue(ConvergenceTarget::Conversation(
-                    conversation.conversation_id.clone(),
-                ));
-            }
+            let skipped =
+                enqueue_changed_conversations(&ctx, &user_id, &list, &mut scheduler).await;
 
             let enqueued = scheduler.pending_len();
             let mut remaining: Vec<String> =
@@ -243,6 +203,58 @@ impl SyncTask for MessagesSyncTask {
             Ok(SyncTaskResult::ok())
         })
     }
+}
+
+async fn enqueue_changed_conversations(
+    ctx: &SyncContext,
+    user_id: &str,
+    conversations: &[crate::domain::Conversation],
+    scheduler: &mut ConvergenceScheduler,
+) -> usize {
+    // 一次批量读全部游标（I7 同款批量优于 N+1；WASM/IndexedDB 上逐会话读=每会话一次桥往返）。
+    // 批量失败 → 空表 → 全部视为待收敛（保守，绝不欠拉）。
+    let conversation_ids: Vec<String> = conversations
+        .iter()
+        .map(|conversation| conversation.conversation_id.clone())
+        .collect();
+    let cursor_map = ctx
+        .store
+        .cursors
+        .get_conversation_cursors(user_id, &conversation_ids)
+        .await
+        .unwrap_or_default();
+
+    let mut skipped = 0usize;
+    for conversation in conversations {
+        let cursor_seq = cursor_map
+            .get(&conversation.conversation_id)
+            .map(|cursor| cursor.last_seq)
+            .unwrap_or(0);
+        if crate::domain::sync::policy::watermark_provably_clean(conversation.max_seq, cursor_seq) {
+            skipped += 1;
+            continue;
+        }
+        scheduler.enqueue(ConvergenceTarget::Conversation(
+            conversation.conversation_id.clone(),
+        ));
+    }
+    skipped
+}
+
+fn recently_active_conversations(conversations: &[crate::domain::Conversation]) -> Vec<String> {
+    // 近期活跃(按 last_message_at)标为 P2：即便无 app 注意力信号，最近的会话也先补齐（秒展示）。
+    const RECENCY_WINDOW: usize = 20;
+    let mut by_recency: Vec<&crate::domain::Conversation> = conversations.iter().collect();
+    by_recency.sort_by(|a, b| {
+        b.last_message_at
+            .unwrap_or(0)
+            .cmp(&a.last_message_at.unwrap_or(0))
+    });
+    by_recency
+        .into_iter()
+        .take(RECENCY_WINDOW)
+        .map(|conversation| conversation.conversation_id.clone())
+        .collect()
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use crate::domain::media::port::{
-    MediaProcessorPort, MediaServicePort, MediaUploaderPort, ProcessedMedia, UploadProgressSink,
+    MediaProcessor, MediaServiceAdapter, MediaUploader, ProcessedMedia, UploadProgressSink,
 };
 use crate::domain::{UploadOptions, UploadedMedia};
 use crate::error::Result;
@@ -13,12 +13,12 @@ use crate::error::Result;
 /// Adapter used when a host can upload media but does not implement media
 /// cache/download administration yet.
 pub struct UploadOnlyMediaService {
-    uploader: Arc<dyn MediaUploaderPort>,
-    processor: Option<Arc<dyn MediaProcessorPort>>,
+    uploader: Arc<dyn MediaUploader>,
+    processor: Option<Arc<dyn MediaProcessor>>,
 }
 
 impl UploadOnlyMediaService {
-    pub fn new(uploader: Arc<dyn MediaUploaderPort>) -> Self {
+    pub fn new(uploader: Arc<dyn MediaUploader>) -> Self {
         Self {
             uploader,
             processor: None,
@@ -26,8 +26,8 @@ impl UploadOnlyMediaService {
     }
 
     pub fn with_processor(
-        uploader: Arc<dyn MediaUploaderPort>,
-        processor: Arc<dyn MediaProcessorPort>,
+        uploader: Arc<dyn MediaUploader>,
+        processor: Arc<dyn MediaProcessor>,
     ) -> Self {
         Self {
             uploader,
@@ -38,7 +38,7 @@ impl UploadOnlyMediaService {
 
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-impl MediaServicePort for UploadOnlyMediaService {
+impl MediaServiceAdapter for UploadOnlyMediaService {
     async fn upload(
         &self,
         media: ProcessedMedia,

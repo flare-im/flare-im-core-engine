@@ -3,7 +3,7 @@ use crate::domain::IMMessage;
 use crate::events::EventBus;
 use crate::extension::metrics::MetricsRecorder;
 use crate::infrastructure::persistence::in_memory_im_provider;
-use crate::infrastructure::protocol::PacketSender;
+use crate::infrastructure::transport::socket::PacketSender;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, RwLock};
@@ -46,7 +46,7 @@ async fn unsent_attempts_are_resent_as_soon_as_the_connection_is_back() {
         metrics: metrics.clone(),
         start_paused: false,
     });
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.client_msg_id = "client-offline-1".to_string();
     message.conversation_id = "conv-offline".to_string();
     message.sender_id = "u1".to_string();

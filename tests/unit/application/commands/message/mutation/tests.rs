@@ -27,8 +27,8 @@ fn typing_source_throttle_suppresses_within_window_and_passes_stop() {
     // 不同会话独立
     assert!(typing_should_send(&mut map, "c2", true, t0, window));
 }
+use crate::content::ContentBuilder;
 use crate::domain::Conversation;
-use crate::domain::content::ContentBuilder;
 use crate::domain::message::model::IMMessage;
 use crate::domain::session::port::CurrentUser;
 use crate::domain::{
@@ -38,7 +38,7 @@ use crate::domain::{
 use crate::error::ErrorCode;
 use crate::events::EventBus;
 use crate::infrastructure::persistence::memory_im::{MemoryConversationStore, MemoryMessageStore};
-use crate::infrastructure::protocol::PacketSender;
+use crate::infrastructure::transport::socket::PacketSender;
 use std::sync::Arc;
 use tokio::sync::{Mutex, RwLock};
 
@@ -48,7 +48,7 @@ fn resolved_message(conversation_id: &str) -> ResolvedMessage {
         server_id: "server-1".to_string(),
         ..Default::default()
     };
-    ResolvedMessage::new(IMMessage::new(proto))
+    ResolvedMessage::new(IMMessage::try_from(proto).unwrap())
 }
 
 fn text_message(
@@ -58,7 +58,7 @@ fn text_message(
     text: &str,
 ) -> IMMessage {
     let content = ContentBuilder::text(text).build();
-    IMMessage::new(flare_proto::common::Message {
+    IMMessage::try_from(flare_proto::common::Message {
         server_id: server_id.to_string(),
         client_msg_id: client_msg_id.to_string(),
         conversation_id: conversation_id.to_string(),
@@ -69,6 +69,7 @@ fn text_message(
         content: Some(content.inner),
         ..Default::default()
     })
+    .unwrap()
 }
 
 fn encoded_text(text: &str) -> Vec<u8> {

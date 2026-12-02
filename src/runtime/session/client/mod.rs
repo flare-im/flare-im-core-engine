@@ -20,7 +20,7 @@ use crate::infrastructure::transport::http::HttpRequestContext;
 use crate::runtime::SdkEngine;
 use crate::runtime::assembler::ExtensionComponents;
 use crate::runtime::assembler::account_config::{SdkConfigOverlay, resolve_sdk_data_root};
-use crate::runtime::session::ConnectedApis;
+use crate::runtime::session::AccountSnapshot;
 use crate::runtime::session::{SessionEndSignal, SessionEndWatch};
 use flare_im_transport::HeartbeatAppState;
 use std::future::Future;
@@ -121,7 +121,7 @@ pub(crate) struct IMClientInner {
     /// 宿主托管令牌时的续期回调（见 [`crate::domain::ConnectTokenRefresher`]）。
     pub connect_token_refresher: Option<Arc<dyn crate::domain::ConnectTokenRefresher>>,
     pub engine: Option<SdkEngine>,
-    pub apis: Option<ConnectedApis>,
+    pub apis: Option<AccountSnapshot>,
     pub notification_registry: Option<Arc<NotificationHandlerRegistry>>,
     pub extension_runtime: Option<Arc<ExtensionRuntime>>,
     pub extension_components: ExtensionComponents,
@@ -142,14 +142,14 @@ pub struct ClientRuntime {
 
 struct DeviceRuntime {
     inner: RwLock<IMClientInner>,
-    session_snapshot: ArcSwapOption<ConnectedApis>,
+    session_snapshot: ArcSwapOption<AccountSnapshot>,
     state_snapshot: AtomicU8,
     session_generation_snapshot: Arc<AtomicU64>,
     app_foreground: tokio::sync::watch::Sender<bool>,
     session_end: SessionEndSignal,
     push_lifecycle: Arc<crate::runtime::notification::push::lifecycle::PushLifecycle>,
     push_inbox: Arc<crate::runtime::notification::push::inbox::PushInbox>,
-    notification_host: Arc<crate::application::commands::notification::NotificationHost>,
+    notification_host: Arc<crate::runtime::notification::NotificationHost>,
     extension_slots: crate::extension::ExtensionSlots,
 }
 
@@ -299,11 +299,11 @@ impl ClientRuntime {
         self.device.session_snapshot.store(None);
     }
 
-    fn store_connected_apis_snapshot(&self, apis: Arc<ConnectedApis>) {
+    fn store_connected_apis_snapshot(&self, apis: Arc<AccountSnapshot>) {
         self.device.session_snapshot.store(Some(apis));
     }
 
-    fn active_connected_apis_snapshot(&self) -> Option<Arc<ConnectedApis>> {
+    fn active_connected_apis_snapshot(&self) -> Option<Arc<AccountSnapshot>> {
         self.device
             .session_snapshot
             .load_full()
@@ -320,7 +320,7 @@ impl ClientRuntime {
         self.session_end_watch(generation).run(operation).await
     }
 
-    fn connected_apis_from_inner(&self, g: &IMClientInner) -> Result<Arc<ConnectedApis>> {
+    fn connected_apis_from_inner(&self, g: &IMClientInner) -> Result<Arc<AccountSnapshot>> {
         let apis = g.apis.as_ref().ok_or_else(Self::not_connected)?;
         Ok(Arc::new(apis.for_session(
             g.session_generation,
@@ -328,7 +328,7 @@ impl ClientRuntime {
         )))
     }
 
-    pub(crate) fn connected_apis_sync(&self) -> Result<Arc<ConnectedApis>> {
+    pub(crate) fn connected_apis_sync(&self) -> Result<Arc<AccountSnapshot>> {
         if let Some(apis) = self.active_connected_apis_snapshot() {
             return Ok(apis);
         }
@@ -381,7 +381,7 @@ impl ClientRuntime {
         Ok(f(e))
     }
 
-    pub(crate) async fn read_assembled_apis(&self) -> Result<Arc<ConnectedApis>> {
+    pub(crate) async fn read_assembled_apis(&self) -> Result<Arc<AccountSnapshot>> {
         if let Some(apis) = self.active_connected_apis_snapshot() {
             return Ok(apis);
         }
@@ -390,7 +390,7 @@ impl ClientRuntime {
     }
 
     /// 登录成功后导出 Facade 快照，供 Tauri `SdkState` 缓存（避免每条 IPC 抢 `ClientRuntime` 锁）。
-    pub(crate) async fn read_active_apis(&self) -> Result<ConnectedApis> {
+    pub(crate) async fn read_active_apis(&self) -> Result<AccountSnapshot> {
         if let Some(apis) = self.active_connected_apis_snapshot() {
             return Ok(apis.as_ref().clone());
         }
@@ -440,21 +440,21 @@ impl ClientRuntime {
         }
         let data_root =
             resolve_sdk_data_root(sdk_config.as_ref().and_then(|cfg| cfg.data_url.as_deref()))?;
-        // Synchronous dir creation: this runs inside a host command future (e.g. the Tauri
-        // tokio runtime), and core's `tokio::fs` (a possibly different tokio version) would
-        // look up its own runtime handle and panic with "no reactor running". A one-time
-        // mkdir needs no async anyway.
-        #[cfg(not(target_arch = "wasm32"))]
-        std::fs::create_dir_all(&data_root).map_err(|e| {
-            CoreSdkError::localized(
-                ErrorCode::InvalidParameter,
-                format!("sdk data root create_dir_all failed: {}", e),
-            )
-        })?;
         let connection = Arc::new(crate::runtime::link::ConnectionRuntime::new(
             direct,
             allow_cleartext,
         ));
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let root = data_root.clone();
+            let connection = connection.clone();
+            crate::runtime::executor::run_blocking(move || {
+                create_data_directory(&root)?;
+                connection.heartbeat_learning.persist_under(&root);
+                Ok(())
+            })
+            .await?;
+        }
         // Invalidate an account open started against the preceding configuration.
         g.session_generation = g.session_generation.wrapping_add(1);
         self.store_session_generation_snapshot(g.session_generation);
@@ -470,9 +470,6 @@ impl ClientRuntime {
                 network.fingerprint_hint.as_deref(),
             );
         }
-        // 后台心跳按网络学到的间隔存在数据根下，换了进程也接着用。
-        #[cfg(not(target_arch = "wasm32"))]
-        connection.heartbeat_learning.persist_under(&data_root);
         g.connection = Some(connection);
         g.data_root = Some(data_root);
         g.sdk_config = sdk_config;
@@ -485,7 +482,7 @@ impl ClientRuntime {
     #[cfg(all(not(target_arch = "wasm32"), feature = "dev-proofs"))]
     pub(crate) async fn proof_packet_sender(
         &self,
-    ) -> Option<Arc<crate::infrastructure::protocol::PacketSender>> {
+    ) -> Option<Arc<crate::infrastructure::transport::socket::PacketSender>> {
         let state = self.device.inner.read().await;
         state.engine.as_ref().map(|engine| engine.sender().clone())
     }
@@ -611,12 +608,8 @@ impl ClientRuntime {
         let p = root.join(relative.as_ref());
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(parent) = p.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| {
-                CoreSdkError::localized(
-                    ErrorCode::InvalidParameter,
-                    format!("resolve_data_subpath create_dir_all failed: {}", e),
-                )
-            })?;
+            let parent = parent.to_path_buf();
+            crate::runtime::executor::run_blocking(move || create_data_directory(&parent)).await?;
         }
         Ok(p)
     }
@@ -696,6 +689,16 @@ impl ClientRuntime {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn create_data_directory(path: &std::path::Path) -> Result<()> {
+    std::fs::create_dir_all(path).map_err(|error| {
+        CoreSdkError::localized(
+            ErrorCode::InvalidParameter,
+            format!("create SDK data directory failed: {error}"),
+        )
+    })
+}
+
 impl Default for ClientRuntime {
     fn default() -> Self {
         Self::new()
@@ -708,6 +711,10 @@ mod push_journal_tests;
 #[cfg(test)]
 #[path = "../../../../tests/unit/runtime/session/client/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/runtime/session/client/extension_grant_tests.rs"]
+mod extension_grant_tests;
 
 #[cfg(test)]
 #[path = "../../../../tests/unit/runtime/session/client/runtime_observability.rs"]

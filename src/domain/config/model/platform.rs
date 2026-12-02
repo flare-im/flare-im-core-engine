@@ -1,7 +1,6 @@
 //! Platform and storage configuration values.
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlatformKind {
     Web,
     Android,
@@ -16,8 +15,7 @@ pub enum PlatformKind {
     Native,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StorageKind {
     Memory,
     Sqlite,
@@ -49,14 +47,13 @@ impl StorageEncryptionConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StorageConfig {
     pub kind: StorageKind,
     pub namespace: String,
     pub tenant_id: String,
     pub user_id: String,
     pub path: Option<String>,
-    #[serde(default)]
     pub encryption: StorageEncryptionConfig,
 }
 

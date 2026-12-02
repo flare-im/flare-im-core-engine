@@ -19,7 +19,6 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::application::commands::notification::{AlertLedger, AlertSkip};
 use crate::domain::ConversationStore;
 use crate::domain::config::model::defaults::normalize_tenant_id;
 pub use crate::domain::notification::NotificationPresentation;
@@ -28,6 +27,7 @@ use crate::runtime::executor::spawn_background;
 use crate::runtime::executor::timeout;
 use crate::runtime::link::{LinkHandle, WakeSource};
 use crate::runtime::notification::push::receipts::PushReceipts;
+use crate::runtime::notification::{AlertLedger, AlertSkip};
 
 /// 读本地已读进度的时限。整个调用要在 150 ms 内答复：读不完就当没读到，照常展示。
 const READ_STATE_CAP: Duration = Duration::from_millis(100);

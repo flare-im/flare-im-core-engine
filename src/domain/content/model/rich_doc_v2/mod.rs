@@ -2,16 +2,24 @@ mod error;
 
 pub use error::RichDocV2Error;
 
-use serde_json::Value;
+use serde::Serialize;
 
 pub const CONTENT_SCHEMA_RICH_DOC: &str = "rich_doc";
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct RichDocRenderHints {
+    pub block_count: u32,
+    pub has_code_block: bool,
+    pub max_heading_level: Option<u8>,
+    pub plain_char_count: usize,
+}
 
 /// 与 `RichTextContent` 写入字段对齐的派生结果。
 #[derive(Debug, Clone)]
 pub struct RichDocDerived {
     pub plain_text: String,
     pub search_text: String,
-    pub render_hints: Value,
+    pub render_hints: RichDocRenderHints,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -28,7 +36,7 @@ pub struct NormalizeOutput {
     pub plain_text: String,
     pub search_text: String,
     /// 渲染提示对象；落库时写入 `render_hints_json`。
-    pub render_hints: Value,
+    pub render_hints: RichDocRenderHints,
     pub input_format: Option<String>,
     /// 可选：`source_payload` 单键快照（如 markdown / html）。
     pub source_payload: Option<(String, String)>,

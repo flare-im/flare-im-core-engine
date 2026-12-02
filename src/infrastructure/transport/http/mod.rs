@@ -1,3 +1,5 @@
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod capability_grpc;
 #[cfg(test)]
 #[path = "../../../../tests/support/core_token.rs"]
 pub(crate) mod core_token;
@@ -14,8 +16,12 @@ pub mod media_dto;
 mod private_download;
 pub(crate) mod read_receipt_api;
 pub mod router;
+#[cfg(not(target_arch = "wasm32"))]
+mod service_download;
 pub mod service_http;
 mod service_transfer;
+#[cfg(target_arch = "wasm32")]
+mod wasm_upload_progress;
 pub use http_client::{CoreBearerRenewal, HttpClient, HttpRequestContext, SentBytesCallback};
 pub use media_dto::{
     AbortDirectUploadHttpRequest, CommitDirectUploadPartsHttpRequest,
@@ -35,6 +41,35 @@ pub const IDEMPOTENCY_KEY_HEADER: &str = "Idempotency-Key";
 /// Creates a key for one logical write. Reuse the key when retrying that write.
 pub fn new_idempotency_key() -> String {
     uuid::Uuid::new_v4().to_string()
+}
+
+/// Encode an opaque HTTP path segment. URL parsers normalize standalone dot segments.
+pub(crate) fn encode_path_segment(value: &str) -> Option<std::borrow::Cow<'_, str>> {
+    use std::borrow::Cow;
+
+    fn unreserved(byte: u8) -> bool {
+        byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~')
+    }
+
+    if matches!(value, "" | "." | "..") {
+        return None;
+    }
+    if value.bytes().all(unreserved) {
+        return Some(Cow::Borrowed(value));
+    }
+
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if unreserved(byte) {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push('%');
+            encoded.push(char::from(HEX[usize::from(byte >> 4)]));
+            encoded.push(char::from(HEX[usize::from(byte & 0x0F)]));
+        }
+    }
+    Some(Cow::Owned(encoded))
 }
 
 /// 单次 HTTP 请求的总时限（从发起到读完响应体），原生与 wasm 共用。

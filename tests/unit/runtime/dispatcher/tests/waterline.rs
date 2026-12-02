@@ -2,18 +2,20 @@ use super::*;
 
 #[test]
 fn seq_helpers_ignore_duplicates_and_find_contiguous_tail() {
-    assert_eq!(max_contiguous_seq(10, &[12, 11, 11, 13]), 13);
-    assert_eq!(max_contiguous_seq(10, &[12, 13]), 10);
-    assert_eq!(first_gap_after(10, &[11, 13, 14]), Some(11));
-    assert_eq!(first_gap_after(10, &[11, 12, 13]), None);
+    assert_eq!(contiguous_message_seq(10, &[11, 11, 12, 13]), 13);
+    assert_eq!(contiguous_message_seq(10, &[12, 13]), 10);
+    assert_eq!(gap_after_contiguous(11, &[11, 13, 14]), Some(11));
+    assert_eq!(gap_after_contiguous(13, &[11, 12, 13]), None);
+    assert_eq!(gap_after_contiguous(u64::MAX, &[u64::MAX]), None);
 }
 
 fn message_with(sender: &str, seq: u64) -> IMMessage {
-    IMMessage::new(flare_proto::common::Message {
+    IMMessage::try_from(flare_proto::common::Message {
         sender_id: sender.to_string(),
         conversation_seq: seq,
         ..Default::default()
     })
+    .unwrap()
 }
 
 #[test]
@@ -72,11 +74,12 @@ fn gen_seqs(rng: &mut Lcg) -> Vec<u64> {
 fn prop_max_contiguous_seq_is_the_maximal_present_run_from_known() {
     let mut rng = Lcg(0x1234_5678_9abc_def0);
     for _ in 0..4000 {
-        let seqs = gen_seqs(&mut rng);
+        let mut seqs = gen_seqs(&mut rng);
+        seqs.sort_unstable();
         let known = rng.below(8);
         let set: std::collections::BTreeSet<u64> = seqs.iter().copied().collect();
 
-        let m = max_contiguous_seq(known, &seqs);
+        let m = contiguous_message_seq(known, &seqs);
         assert!(
             m >= known,
             "result below known: m={m} known={known} seqs={seqs:?}"
@@ -100,13 +103,14 @@ fn prop_max_contiguous_seq_is_the_maximal_present_run_from_known() {
 fn prop_first_gap_after_is_contiguous_tail_iff_data_beyond_hole() {
     let mut rng = Lcg(0xdead_beef_cafe_babe);
     for _ in 0..4000 {
-        let seqs = gen_seqs(&mut rng);
+        let mut seqs = gen_seqs(&mut rng);
+        seqs.sort_unstable();
         let known = rng.below(8);
         let set: std::collections::BTreeSet<u64> = seqs.iter().copied().collect();
-        let m = max_contiguous_seq(known, &seqs);
+        let m = contiguous_message_seq(known, &seqs);
         let has_later = set.iter().any(|s| *s > m + 1);
 
-        match first_gap_after(known, &seqs) {
+        match gap_after_contiguous(m, &seqs) {
             Some(g) => {
                 assert_eq!(
                     g, m,
@@ -129,9 +133,9 @@ fn prop_first_gap_after_is_contiguous_tail_iff_data_beyond_hole() {
 fn prop_first_internal_gap_from_matches_independent_reference() {
     let mut rng = Lcg(0x0f0f_0f0f_1357_9bdf);
     for _ in 0..4000 {
-        let seqs = gen_seqs(&mut rng);
+        let mut seqs = gen_seqs(&mut rng);
         let base = rng.below(8);
-        // 实现内部对 >= base 后还会再滤掉 0(0 非真实 seq),参考须对齐:>= base 且 > 0。
+        // 0 非真实 seq，参考只考虑 >= base 的已分配序号。
         let mut t: Vec<u64> = seqs
             .iter()
             .copied()
@@ -140,6 +144,7 @@ fn prop_first_internal_gap_from_matches_independent_reference() {
         t.sort_unstable();
         t.dedup();
         let expected = t.windows(2).find(|w| w[1] > w[0] + 1).map(|w| w[0]);
+        seqs.sort_unstable();
         assert_eq!(
             first_internal_gap_after_from(base, &seqs),
             expected,
@@ -211,7 +216,6 @@ async fn empty_event_envelope_waterline_triggers_message_sync() {
     let dispatcher = Dispatcher::new(
         bus.clone(),
         None,
-        None,
         Some(sync.clone()),
         None,
         current_user_id,
@@ -245,7 +249,6 @@ async fn event_envelope_messages_publish_one_batch() {
     let current_user_id: CurrentUserIdStore = Arc::new(RwLock::new("u1".to_string()));
     let dispatcher = Dispatcher::new(
         bus.clone(),
-        None,
         None,
         None,
         None,
@@ -320,7 +323,6 @@ async fn standalone_event_waterline_triggers_message_sync() {
     let dispatcher = Dispatcher::new(
         bus.clone(),
         None,
-        None,
         Some(sync.clone()),
         None,
         current_user_id,
@@ -387,14 +389,15 @@ async fn seed_waterline_conversation(
     local_max: u64,
 ) {
     for seq in 1..=local_max {
-        let mut message = IMMessage::new(flare_proto::common::Message {
+        let mut message = IMMessage::try_from(flare_proto::common::Message {
             server_id: format!("m-{seq}"),
             client_msg_id: format!("c-{seq}"),
             conversation_id: conversation_id.to_string(),
             sender_id: "u2".to_string(),
             conversation_seq: seq,
             ..Default::default()
-        });
+        })
+        .unwrap();
         message.conversation_seq = seq;
         message_store.save_batch(&[message]).await.unwrap();
     }
@@ -416,7 +419,6 @@ pub(super) fn waterline_dispatcher(
     let bus = EventBus::new();
     Dispatcher::new(
         bus.clone(),
-        None,
         None,
         Some(sync),
         Some(stores),
@@ -588,7 +590,6 @@ async fn in_flight_waterline_ping_runs_follow_up_pull() {
     let dispatcher = Dispatcher::new(
         bus.clone(),
         None,
-        None,
         Some(sync.clone()),
         None,
         current_user_id,
@@ -640,7 +641,6 @@ async fn unread_conversation_update_without_seq_triggers_message_sync() {
     let dispatcher = Dispatcher::new(
         bus.clone(),
         None,
-        None,
         Some(sync.clone()),
         None,
         current_user_id,
@@ -680,7 +680,6 @@ async fn unread_conversation_update_uses_typed_payload_conversation_id() {
     let dispatcher = Dispatcher::new(
         bus.clone(),
         None,
-        None,
         Some(sync.clone()),
         None,
         current_user_id,
@@ -718,7 +717,7 @@ async fn recall_event_without_outer_conversation_id_publishes_local_message_conv
     let mut receiver = bus.subscribe_raw();
     let current_user_id: CurrentUserIdStore = Arc::new(RwLock::new("u1".to_string()));
     let message_store = Arc::new(MemoryMessageStore::new());
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "server-1".to_string();
     message.conversation_id = "conversation-1".to_string();
     message_store.save_one(&message).await.unwrap();
@@ -746,7 +745,6 @@ async fn recall_event_without_outer_conversation_id_publishes_local_message_conv
     };
     let dispatcher = Dispatcher::new(
         bus.clone(),
-        None,
         None,
         None,
         Some(stores),
@@ -816,7 +814,6 @@ async fn recall_event_before_message_arrival_is_forgotten_and_replayable() {
         bus.clone(),
         None,
         None,
-        None,
         Some(stores),
         current_user_id,
         EventDeduper::new(Some(64)),
@@ -847,7 +844,7 @@ async fn recall_event_before_message_arrival_is_forgotten_and_replayable() {
     );
 
     // 消息到达后重放同一事件（同 event_id）：若去重键未回滚将被永久吞掉。
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "server-1".to_string();
     message.conversation_id = "conversation-1".to_string();
     message_store.save_one(&message).await.unwrap();
@@ -876,7 +873,7 @@ async fn recall_event_before_message_arrival_is_forgotten_and_replayable() {
         .expect("message should exist");
     assert_eq!(
         stored.status,
-        crate::domain::message::model::MessageStatus::Recalled as i32
+        crate::domain::message::model::MessageStatus::Recalled
     );
 }
 
@@ -916,7 +913,6 @@ async fn waterline_uses_materialized_message_seq_not_cursor_seq() {
     let dispatcher = Dispatcher::new(
         bus.clone(),
         None,
-        None,
         Some(sync.clone()),
         Some(stores),
         current_user_id,
@@ -945,9 +941,12 @@ async fn waterline_uses_materialized_message_seq_not_cursor_seq() {
 
 #[test]
 fn internal_gap_detection_uses_local_window() {
-    assert_eq!(first_internal_gap_after(&[590, 591, 596]), Some(591));
-    assert_eq!(first_internal_gap_after(&[590, 591, 592]), None);
-    assert_eq!(first_internal_gap_after(&[0, 590, 590, 591]), None);
+    assert_eq!(
+        first_internal_gap_after_from(0, &[590, 591, 596]),
+        Some(591)
+    );
+    assert_eq!(first_internal_gap_after_from(0, &[590, 591, 592]), None);
+    assert_eq!(first_internal_gap_after_from(0, &[0, 590, 590, 591]), None);
 }
 
 #[test]
@@ -955,12 +954,10 @@ fn seq_repair_cursor_stops_before_existing_local_tail_gap() {
     let cursor_seq = 100;
     let local_tail_and_incoming = [101, 103, 104];
 
+    let contiguous = contiguous_message_seq(cursor_seq, &local_tail_and_incoming);
+    assert_eq!(contiguous, 101);
     assert_eq!(
-        max_contiguous_seq(cursor_seq, &local_tail_and_incoming),
-        101
-    );
-    assert_eq!(
-        first_gap_after(cursor_seq, &local_tail_and_incoming),
+        gap_after_contiguous(contiguous, &local_tail_and_incoming),
         Some(101)
     );
 }
@@ -982,14 +979,14 @@ fn internal_gap_detection_ignores_historical_gaps_before_base() {
 fn seq_repair_gap_prefers_recent_window_gap_over_stale_prefix_gap() {
     let seqs = [520, 521, 624, 644, 645];
 
-    assert_eq!(seq_repair_gap_after(419, 624, &seqs), Some(624));
+    assert_eq!(seq_repair_gap_after(419, 624, 419, &seqs), Some(624));
 }
 
 #[test]
 fn seq_repair_gap_falls_back_to_prefix_gap_without_recent_gap() {
     let seqs = [421, 422, 423];
 
-    assert_eq!(seq_repair_gap_after(419, 423, &seqs), Some(419));
+    assert_eq!(seq_repair_gap_after(419, 423, 419, &seqs), Some(419));
 }
 
 /// 游标之下是**已经证明过**的连续区间，缺口判定不能再回头翻它。
@@ -1002,13 +999,16 @@ fn seq_repair_gap_falls_back_to_prefix_gap_without_recent_gap() {
 /// 在线人数越多放大越狠。
 #[test]
 fn seq_repair_ignores_holes_below_the_proven_cursor() {
-    assert_eq!(seq_repair_gap_after(137, 135, &[135, 138]), None);
+    assert_eq!(seq_repair_gap_after(137, 135, 138, &[135, 138]), None);
 }
 
 /// 反向：游标**之上**的真缺口仍必须报出来，否则漏消息。
 #[test]
 fn seq_repair_still_reports_gaps_above_the_cursor() {
-    assert_eq!(seq_repair_gap_after(137, 135, &[135, 138, 140]), Some(138));
+    assert_eq!(
+        seq_repair_gap_after(137, 135, 138, &[135, 138, 140]),
+        Some(138)
+    );
 }
 
 #[test]

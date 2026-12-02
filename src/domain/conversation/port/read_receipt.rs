@@ -1,6 +1,5 @@
 //! Application-side transport contract for read receipts.
 use async_trait::async_trait;
-use serde::{Deserialize, Serialize};
 
 use crate::domain::MessageReadSummary;
 use crate::error::Result;
@@ -13,8 +12,7 @@ pub(crate) struct SummaryPage {
 }
 
 /// 名单里的哪一侧。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MessageReaderState {
     Read,
     Unread,
@@ -29,30 +27,24 @@ impl MessageReaderState {
 }
 
 /// 名单查询（绑定入参）。
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub struct ReadReceiptMembersRequest {
     pub conversation_id: String,
     pub server_msg_id: String,
     pub state: MessageReaderState,
-    #[serde(default)]
     pub cursor: Option<String>,
-    #[serde(default)]
     pub limit: Option<u32>,
 }
 
 /// 名单的一页（绑定出参）：按 user_id 升序，`nextCursor` 在 `hasMore` 时给出。
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReadReceiptMembersPage {
     pub conversation_id: String,
     pub server_msg_id: String,
     /// false：非群聊或超大群，名单不可用（`userIds` 为空）。
     pub available: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<MessageReadSummary>,
     pub user_ids: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
     pub has_more: bool,
 }
@@ -67,6 +59,14 @@ pub(crate) trait ReadReceiptTransport: Send + Sync {
         server_msg_ids: &[String],
     ) -> Result<SummaryPage>;
     async fn members(&self, request: &ReadReceiptMembersRequest) -> Result<ReadReceiptMembersPage>;
+}
+
+/// Read-side access to summaries already cached by the session and member pages from Core.
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+pub(crate) trait ReadReceiptView: Send + Sync {
+    async fn decorate(&self, messages: &mut [crate::domain::IMMessage]);
+    async fn members(&self, request: ReadReceiptMembersRequest) -> Result<ReadReceiptMembersPage>;
 }
 
 pub(crate) type ClearLocalHistory = for<'a> fn(

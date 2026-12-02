@@ -691,18 +691,22 @@ impl ExtensionContext {
     }
 
     pub(crate) fn with_http(mut self, http: crate::domain::config::port::ServiceHttp) -> Self {
-        self.http = Some(http);
+        if let Some(source) = &self.records {
+            self.http = Some(http.bound_to(&source.scope.namespace, source.session.clone()));
+        }
         self
     }
 
-    /// HTTP bound to this extension's namespace route; Err before the client is initialised.
+    /// HTTP bound to this extension's namespace and account generation.
     pub fn http(&self) -> Result<&crate::domain::config::port::ServiceHttp> {
-        self.http.as_ref().ok_or_else(|| {
+        let http = self.http.as_ref().ok_or_else(|| {
             CoreSdkError::localized(
                 ErrorCode::ConfigurationError,
                 "no HTTP route for this extension context",
             )
-        })
+        })?;
+        http.ensure_current()?;
+        Ok(http)
     }
 
     /// The namespace this context was granted to.
@@ -724,13 +728,19 @@ impl ExtensionContext {
                 "extension events need a granted context",
             )
         })?;
-        if let Some(grant) = self.records.as_ref().map(|r| &r.grant)
-            && *grant.revoked.borrow()
-        {
-            return Err(CoreSdkError::localized(
-                ErrorCode::NotConnected,
-                "extension grant revoked",
-            ));
+        if let Some(source) = &self.records {
+            if source.session.is_ended() {
+                return Err(CoreSdkError::localized(
+                    ErrorCode::NotConnected,
+                    "extension account retired",
+                ));
+            }
+            if *source.grant.revoked.borrow() {
+                return Err(CoreSdkError::localized(
+                    ErrorCode::NotConnected,
+                    "extension grant revoked",
+                ));
+            }
         }
         let payload = serde_json::to_vec(payload).map_err(|e| {
             CoreSdkError::localized(ErrorCode::InvalidParameter, format!("event payload: {e}"))

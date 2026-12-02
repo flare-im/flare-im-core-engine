@@ -44,7 +44,7 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
 
     let conversation = apis
         .conversation_api
-        .get_one("unread_peer", &ConversationType::Single)
+        .get_or_create("unread_peer", &ConversationType::Single)
         .await?;
     apis.conversation_api
         .mark_read(&conversation.conversation_id, u64::MAX)

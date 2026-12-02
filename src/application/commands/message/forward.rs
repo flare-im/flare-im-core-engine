@@ -6,14 +6,16 @@
 //! fails gets none of its later records this round, so a retry with the answer's
 //! `deliveredKeys` keeps the order.
 
-use std::collections::HashSet;
+use super::{draft::Draft, operations::MessageCommands};
+use crate::application::queries::message::message_view::MessageQueries;
+use crate::error::{ErrorCode, Result};
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
 use crate::domain::message::{
-    ForwardMessagesRequest, ForwardMessagesResponse, ForwardRefusal, forward_refusal_scope,
-    plan_forward_units,
+    ForwardMessagesRequest, ForwardMessagesResponse, ForwardRefusal, ForwardUnit,
+    forward_refusal_scope, plan_forward_units,
 };
-use crate::error::Result;
 
 /// Runs the forward. `sources` are the picked messages in request order, `None` where this device
 /// has no such message; `build` is `create_forward(target, merge, title, sources)` and `send`
@@ -34,50 +36,28 @@ where
     let mut delivered: Vec<String> = request.delivered_keys.clone();
     let source_ids: Vec<String> = sources.iter().map(|(id, _)| id.clone()).collect();
     let units = plan_forward_units(&request.target_ids, &source_ids, request.merge);
-    let mut targets: Vec<String> = Vec::new();
-    for unit in &units {
-        if !targets.contains(&unit.target_id) {
-            targets.push(unit.target_id.clone());
-        }
-    }
-    let mut picked: Vec<&String> = Vec::new();
-    for id in units.iter().flat_map(|unit| &unit.source_ids) {
-        if !picked.contains(&id) {
-            picked.push(id);
-        }
-    }
-    let source_count = picked.len();
+    let mut seen_targets = HashSet::new();
+    let targets: Vec<String> = units
+        .iter()
+        .map(|unit| &unit.target_id)
+        .filter(|target| seen_targets.insert(*target))
+        .cloned()
+        .collect();
+    let selected_sources: HashSet<&str> = units
+        .iter()
+        .flat_map(|unit| unit.source_ids.iter().map(String::as_str))
+        .collect();
     let missing: Vec<String> = sources
         .iter()
-        .filter(|(id, message)| message.is_none() && source_ids_contains(&units, id))
+        .filter(|(id, message)| message.is_none() && selected_sources.contains(id.as_str()))
         .map(|(id, _)| id.clone())
         .collect();
-    let message_of = |id: &str| {
-        sources
-            .iter()
-            .find(|(source, _)| source == id)
-            .and_then(|(_, message)| message.clone())
-    };
-    let pending = |delivered: &[String]| -> Vec<String> {
-        targets
-            .iter()
-            .filter(|target| {
-                units
-                    .iter()
-                    .any(|unit| &unit.target_id == *target && !delivered.contains(&unit.key))
-            })
-            .cloned()
-            .collect()
-    };
     if !missing.is_empty() {
-        return ForwardMessagesResponse {
-            failed_target_ids: pending(&delivered),
-            refusal: Some(ForwardRefusal {
-                scope: forward_refusal_scope(&missing, source_count),
-                message_ids: missing,
-            }),
-            delivered_keys: delivered,
-        };
+        return refused_forward(&units, targets, delivered, missing, selected_sources.len());
+    }
+    let mut messages_by_id = HashMap::with_capacity(sources.len());
+    for (id, message) in &sources {
+        messages_by_id.entry(id.as_str()).or_insert(message);
     }
 
     let mut failed: HashSet<String> = HashSet::new();
@@ -98,36 +78,79 @@ where
         let messages = unit
             .source_ids
             .iter()
-            .filter_map(|id| message_of(id))
+            .filter_map(|id| messages_by_id.get(id.as_str())?.as_ref().cloned())
             .collect();
-        match build(unit.target_id.clone(), messages).await {
-            Ok(message) => built.push((index, message)),
-            Err(error) => match crate::refused_message_ids(&error) {
-                Some(ids) if error.code() == Some(crate::error::ErrorCode::InvalidParameter) => {
-                    refused_in.get_or_insert_with(|| unit.target_id.clone());
-                    for id in ids {
-                        if !refused.contains(&id) {
-                            refused.push(id);
-                        }
-                    }
+        let error = match build(unit.target_id.clone(), messages).await {
+            Ok(message) => {
+                built.push((index, message));
+                continue;
+            }
+            Err(error) => error,
+        };
+        if let Some(ids) = crate::refused_message_ids(&error)
+            && error.code() == Some(ErrorCode::InvalidParameter)
+        {
+            refused_in.get_or_insert_with(|| unit.target_id.clone());
+            for id in ids {
+                if !refused.contains(&id) {
+                    refused.push(id);
                 }
-                _ => {
-                    tracing::warn!(target = "flare_sdk.forward", target_id = %unit.target_id, %error, "forward build failed");
-                    failed.insert(unit.target_id.clone());
-                }
-            },
+            }
+        } else {
+            tracing::warn!(target = "flare_sdk.forward", target_id = %unit.target_id, %error, "forward build failed");
+            failed.insert(unit.target_id.clone());
         }
     }
     if refused_in.is_some() {
-        return ForwardMessagesResponse {
-            failed_target_ids: pending(&delivered),
-            refusal: Some(ForwardRefusal {
-                scope: forward_refusal_scope(&refused, source_count),
-                message_ids: refused,
-            }),
-            delivered_keys: delivered,
-        };
+        return refused_forward(&units, targets, delivered, refused, selected_sources.len());
     }
+    send_forward_units(&units, built, send, &mut failed, &mut delivered).await;
+    ForwardMessagesResponse {
+        failed_target_ids: targets
+            .into_iter()
+            .filter(|target| failed.contains(target))
+            .collect(),
+        delivered_keys: delivered,
+        refusal: None,
+    }
+}
+
+fn refused_forward(
+    units: &[ForwardUnit],
+    targets: Vec<String>,
+    delivered_keys: Vec<String>,
+    message_ids: Vec<String>,
+    selected_source_count: usize,
+) -> ForwardMessagesResponse {
+    let delivered: HashSet<&str> = delivered_keys.iter().map(String::as_str).collect();
+    let pending: HashSet<&str> = units
+        .iter()
+        .filter(|unit| !delivered.contains(unit.key.as_str()))
+        .map(|unit| unit.target_id.as_str())
+        .collect();
+    ForwardMessagesResponse {
+        failed_target_ids: targets
+            .into_iter()
+            .filter(|target| pending.contains(target.as_str()))
+            .collect(),
+        refusal: Some(ForwardRefusal {
+            scope: forward_refusal_scope(&message_ids, selected_source_count),
+            message_ids,
+        }),
+        delivered_keys,
+    }
+}
+
+async fn send_forward_units<M, S, SF>(
+    units: &[ForwardUnit],
+    built: Vec<(usize, M)>,
+    send: S,
+    failed: &mut HashSet<String>,
+    delivered: &mut Vec<String>,
+) where
+    S: Fn(M) -> SF,
+    SF: Future<Output = Result<()>>,
+{
     for (index, message) in built {
         let unit = &units[index];
         if failed.contains(&unit.target_id) {
@@ -141,22 +164,37 @@ where
             }
         }
     }
-    ForwardMessagesResponse {
-        failed_target_ids: targets
-            .into_iter()
-            .filter(|target| failed.contains(target))
-            .collect(),
-        delivered_keys: delivered,
-        refusal: None,
-    }
-}
-
-fn source_ids_contains(units: &[crate::domain::message::ForwardUnit], id: &str) -> bool {
-    units
-        .iter()
-        .any(|unit| unit.source_ids.iter().any(|source| source == id))
 }
 
 #[cfg(test)]
 #[path = "../../../../tests/unit/application/commands/message/forward/tests.rs"]
 mod tests;
+
+impl MessageCommands {
+    /// `message.forward`: sends the picked messages to each target, merged into one record per
+    /// target or one record per message, and answers what did not go
+    /// ([`crate::domain::message::ForwardMessagesResponse`]). Nothing is sent when Core refuses
+    /// any source; a retry passes the answer's `deliveredKeys` back and skips what went.
+    pub(crate) async fn forward(
+        &self,
+        request: crate::domain::message::ForwardMessagesRequest,
+        builder: &Draft,
+        queries: &MessageQueries,
+    ) -> Result<crate::domain::message::ForwardMessagesResponse> {
+        let mut sources = Vec::with_capacity(request.source_message_ids.len());
+        for id in &request.source_message_ids {
+            sources.push((id.clone(), queries.get(id).await?.value));
+        }
+        let (merge, title) = (request.merge, request.forward_title.as_str());
+        let answer = run_forward(
+            &request,
+            sources,
+            |target, sources| async move {
+                builder.create_forward(&target, merge, title, sources).await
+            },
+            |message| async move { self.send(message).await.map(|_| ()) },
+        )
+        .await;
+        Ok(answer)
+    }
+}

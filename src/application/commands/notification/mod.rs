@@ -1,21 +1,8 @@
-//! IM 下行 Notification 基础设施：Handler 注册 + Push/Sync 统一投递，以及链路在线时的提示决策
-//! （NotifyCenter）。
+//! Notification handler registration and inbound projection.
 
-mod alert;
-mod center;
+pub(crate) mod alert;
 mod inbound;
-mod local_time;
 mod registry;
 
-#[cfg(test)]
-pub(crate) use crate::application::commands::notification::alert::ledger::conversation_collapse_id;
-pub(crate) use crate::application::commands::notification::alert::ledger::{
-    AlertLedger, AlertSkip,
-};
-pub(crate) use crate::application::commands::notification::alert::store::AlertStore;
-pub(crate) use center::{
-    AlertReach, AlertSurface, NotificationHost, NotifyCenter, NotifyCenterParts,
-    USER_SETTINGS_CHANGED_TYPE,
-};
 pub use inbound::{NotificationInboundPipeline, partition_notification_durability};
 pub use registry::NotificationHandlerRegistry;

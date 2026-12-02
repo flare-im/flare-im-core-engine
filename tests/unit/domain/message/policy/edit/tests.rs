@@ -21,13 +21,14 @@ fn text_content(text: &str) -> MessageContent {
     }
 }
 fn stored(content: MessageContent) -> IMMessage {
-    let mut message = IMMessage::new(Message {
+    let mut message = IMMessage::try_from(Message {
         server_id: "s1".into(),
         conversation_id: "conv-1".into(),
         conversation_seq: 1,
         content: Some(content.clone()),
         ..Default::default()
-    });
+    })
+    .unwrap();
     message.encoded_content = content.encode_to_vec();
     message
 }

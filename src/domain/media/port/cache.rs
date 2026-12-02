@@ -18,6 +18,9 @@ pub trait MediaCacheStore: Send + Sync {
     /// 返回仍存在于磁盘上的缓存；文件缺失时清理脏行并返回 `None`。
     async fn get_cached(&self, file_id: &str) -> Result<Option<MediaCacheEntryVo>>;
 
+    /// Returns an existing cache file for display without updating the cache or its files.
+    async fn cached_file_path(&self, file_id: &str) -> Result<Option<String>>;
+
     /// 将字节写入缓存目录并 upsert 对照表。
     async fn put_bytes(
         &self,

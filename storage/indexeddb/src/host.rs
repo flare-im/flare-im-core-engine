@@ -1,7 +1,10 @@
 //! JS IndexedDB host bridge for WASM production storage.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use flare_im_core_engine::model::Conversation;
 use flare_im_core_engine::model::IMMessage;
@@ -15,13 +18,152 @@ use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::JsFuture;
 
 thread_local! {
-    static STORAGE_HOST: RefCell<Option<Rc<StorageHost>>> = const { RefCell::new(None) };
+    // Only the JS functions live on the browser thread. Stores carry the runtime's own key.
+    static CALLBACKS: RefCell<HashMap<u64, Rc<StorageCallbacks>>> = RefCell::new(HashMap::new());
+}
+
+pub(crate) struct StorageHost {
+    id: u64,
+    closed: AtomicBool,
+    revision: AtomicU64,
+}
+
+impl Default for StorageHost {
+    fn default() -> Self {
+        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+        Self {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            closed: AtomicBool::new(false),
+            revision: AtomicU64::new(0),
+        }
+    }
+}
+
+impl StorageHost {
+    pub(crate) fn set(&self, host: &JsValue) -> Result<()> {
+        let callbacks = Rc::new(StorageCallbacks::from_js(host)?);
+        self.ensure_open()?;
+        CALLBACKS.with(|slots| slots.borrow_mut().insert(self.id, callbacks));
+        self.revision.fetch_add(1, Ordering::AcqRel);
+        Ok(())
+    }
+
+    pub(crate) fn clear(&self) {
+        CALLBACKS.with(|slots| slots.borrow_mut().remove(&self.id));
+        self.revision.fetch_add(1, Ordering::AcqRel);
+    }
+
+    pub(crate) fn close(&self) {
+        self.closed.store(true, Ordering::Release);
+        self.clear();
+    }
+
+    pub(crate) fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn ensure_open(&self) -> Result<()> {
+        if self.is_closed() {
+            return Err(CoreSdkError::localized(
+                ErrorCode::NotConnected,
+                "storage host closed",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn configured(&self) -> bool {
+        CALLBACKS.with(|slots| slots.borrow().contains_key(&self.id))
+    }
+
+    fn callbacks(&self) -> Result<Rc<StorageCallbacks>> {
+        self.ensure_open()?;
+        CALLBACKS
+            .with(|slots| slots.borrow().get(&self.id).cloned())
+            .ok_or_else(|| {
+                CoreSdkError::localized(ErrorCode::NotConnected, "storage host unavailable")
+            })
+    }
+}
+
+impl Drop for StorageHost {
+    fn drop(&mut self) {
+        let _ = CALLBACKS.try_with(|slots| slots.borrow_mut().remove(&self.id));
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct StorageAccount {
+    pub(crate) host: Arc<StorageHost>,
+    pub(crate) scope: String,
+    retired: Arc<AtomicBool>,
+    host_revision: u64,
+}
+
+impl StorageAccount {
+    pub(crate) fn new(host: Arc<StorageHost>, scope: String) -> Self {
+        let host_revision = host.revision.load(Ordering::Acquire);
+        Self {
+            host,
+            scope,
+            retired: Arc::new(AtomicBool::new(false)),
+            host_revision,
+        }
+    }
+
+    pub(crate) fn retire(&self) {
+        self.retired.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn ensure_open(&self) -> Result<()> {
+        if self.retired.load(Ordering::Acquire)
+            || self.host.revision.load(Ordering::Acquire) != self.host_revision
+        {
+            return Err(CoreSdkError::localized(
+                ErrorCode::NotConnected,
+                "storage account retired",
+            ));
+        }
+        self.host.ensure_open()
+    }
+
+    fn callbacks(&self) -> Result<Rc<StorageCallbacks>> {
+        self.ensure_open()?;
+        self.host.callbacks()
+    }
+
+    pub(crate) async fn acquire_writer(&self) -> Result<Option<Function>> {
+        if !self.host.configured() {
+            return Ok(None);
+        }
+        let callbacks = self.callbacks()?;
+        let Some(acquire) = callbacks.acquire_account_writer.as_ref() else {
+            return Ok(None);
+        };
+        let payload = to_host_value(
+            &serde_json::json!({ "userId": self.scope }),
+            "storage writer",
+        )?;
+        let lease = call_host(acquire, &payload).await?;
+        if lease.is_null() {
+            return Err(CoreSdkError::localized(
+                ErrorCode::LocalStoreInUse,
+                "sdk.storage.account_in_use",
+            ));
+        }
+        lease.dyn_into::<Function>().map(Some).map_err(|_| {
+            CoreSdkError::localized(
+                ErrorCode::ConfigurationError,
+                "storage host did not return a writer release function",
+            )
+        })
+    }
 }
 
 /// The JS storage host's methods, read by name and bound to the host object when it
 /// is installed, so a host never depends on the order of its callbacks.
-#[derive(Clone)]
-struct StorageHost {
+struct StorageCallbacks {
+    acquire_account_writer: Option<Function>,
     load_snapshot: Function,
     read_messages: Option<Function>,
     commit_projection: Option<Function>,
@@ -87,7 +229,11 @@ pub(crate) enum MessageRead {
         #[serde(skip_serializing_if = "Option::is_none")]
         oldest_seq: Option<f64>,
     },
-    All,
+    Search {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        after_key: Option<String>,
+        limit: u16,
+    },
 }
 
 #[derive(Serialize)]
@@ -127,29 +273,24 @@ struct DeleteIdArgs<'a> {
     id: &'a str,
 }
 
-async fn call_host_void(function: &Function, payload: &JsValue) -> Result<()> {
+async fn call_host(function: &Function, payload: &JsValue) -> Result<JsValue> {
     let promise = function
         .call1(&JsValue::NULL, payload)
         .map_err(|e| CoreSdkError::system(format!("storage host call failed: {e:?}")))?;
     if promise.is_instance_of::<js_sys::Promise>() {
-        JsFuture::from(js_sys::Promise::from(promise))
+        return JsFuture::from(js_sys::Promise::from(promise))
             .await
-            .map_err(|e| CoreSdkError::system(format!("storage host promise failed: {e:?}")))?;
+            .map_err(|e| CoreSdkError::system(format!("storage host promise failed: {e:?}")));
     }
-    Ok(())
+    Ok(promise)
+}
+
+pub(crate) async fn call_host_void(function: &Function, payload: &JsValue) -> Result<()> {
+    call_host(function, payload).await.map(|_| ())
 }
 
 async fn call_host_string(function: &Function, payload: &JsValue) -> Result<String> {
-    let promise = function
-        .call1(&JsValue::NULL, payload)
-        .map_err(|e| CoreSdkError::system(format!("storage host call failed: {e:?}")))?;
-    let value = if promise.is_instance_of::<js_sys::Promise>() {
-        JsFuture::from(js_sys::Promise::from(promise))
-            .await
-            .map_err(|e| CoreSdkError::system(format!("storage host promise failed: {e:?}")))?
-    } else {
-        promise
-    };
+    let value = call_host(function, payload).await?;
     if value.is_null() || value.is_undefined() {
         return Ok(String::new());
     }
@@ -164,9 +305,10 @@ fn to_host_value<T: Serialize>(payload: &T, operation: &str) -> Result<JsValue> 
         .map_err(|e| CoreSdkError::system(format!("encode {operation} payload failed: {e}")))
 }
 
-impl StorageHost {
+impl StorageCallbacks {
     fn from_js(host: &JsValue) -> Result<Self> {
         Ok(Self {
+            acquire_account_writer: optional_host_method(host, "acquireAccountWriter"),
             load_snapshot: host_method(host, "loadSnapshot")?,
             read_messages: optional_host_method(host, "readMessages"),
             commit_projection: optional_host_method(host, "commitProjection"),
@@ -200,46 +342,16 @@ fn optional_host_method(host: &JsValue, name: &str) -> Option<Function> {
         .map(|method| method.bind0(host))
 }
 
-/// Installs the JS storage host: one object with the methods `loadSnapshot`,
-/// `saveMessage`, `saveConversation`, `saveCursor`, `savePendingSend`,
-/// `deleteMessage`, `deleteConversation` and `deletePendingSend`. A host missing
-/// any of them is refused and the installed one stays. The optional
-/// `saveMessages` method resolves after committing a batch of message rows.
-/// When `readMessages` is provided, `loadSnapshot` receives `metadataOnly: true`
-/// and the host reads message windows or IDs separately on demand.
-pub fn set_storage_host(host: &JsValue) -> Result<()> {
-    let host = StorageHost::from_js(host)?;
-    STORAGE_HOST.with(|slot| {
-        *slot.borrow_mut() = Some(Rc::new(host));
-    });
-    Ok(())
+pub(crate) fn loads_messages_on_demand(account: &StorageAccount) -> bool {
+    account
+        .callbacks()
+        .is_ok_and(|host| host.read_messages.is_some())
 }
 
-pub fn clear_storage_host() {
-    STORAGE_HOST.with(|slot| {
-        *slot.borrow_mut() = None;
-    });
-}
-
-pub fn storage_host_configured() -> bool {
-    STORAGE_HOST.with(|slot| slot.borrow().is_some())
-}
-
-pub(crate) fn loads_messages_on_demand() -> bool {
-    STORAGE_HOST.with(|slot| {
-        slot.borrow()
-            .as_ref()
-            .is_some_and(|host| host.read_messages.is_some())
-    })
-}
-
-pub async fn load_snapshot(user_id: &str) -> Result<SnapshotPayload> {
-    let host = STORAGE_HOST.with(|slot| slot.borrow().clone());
-    let Some(host) = host else {
-        return Ok(SnapshotPayload::default());
-    };
+pub(crate) async fn load_snapshot(account: &StorageAccount) -> Result<SnapshotPayload> {
+    let host = account.callbacks()?;
     let payload = to_host_value(
-        &serde_json::json!({ "userId": user_id, "metadataOnly": host.read_messages.is_some() }),
+        &serde_json::json!({ "userId": account.scope, "metadataOnly": host.read_messages.is_some() }),
         "storage load",
     )?;
     let raw = call_host_string(&host.load_snapshot, &payload).await?;
@@ -250,27 +362,40 @@ pub async fn load_snapshot(user_id: &str) -> Result<SnapshotPayload> {
         .map_err(|e| CoreSdkError::system(format!("decode storage snapshot failed: {e}")))
 }
 
-pub(crate) async fn read_messages(user_id: &str, query: MessageRead) -> Result<Vec<IMMessage>> {
-    let host = STORAGE_HOST.with(|slot| slot.borrow().clone());
-    let Some(read) = host.as_ref().and_then(|host| host.read_messages.as_ref()) else {
-        return Ok(Vec::new());
-    };
-    let payload = to_host_value(&ReadMessagesArgs { user_id, query }, "read messages")?;
-    let raw = call_host_string(read, &payload).await?;
+pub(crate) async fn read_messages(
+    account: &StorageAccount,
+    query: MessageRead,
+) -> Result<Vec<IMMessage>> {
+    let raw = read_message_rows(account, query).await?;
     let rows: Vec<StoredMessage> = flare_im_core_engine::json::from_str(&raw)
         .map_err(|e| CoreSdkError::system(format!("decode stored message rows failed: {e}")))?;
     rows.into_iter().map(TryInto::try_into).collect()
 }
 
-pub async fn persist_message(user_id: &str, message: &IMMessage) -> Result<()> {
-    let host = STORAGE_HOST.with(|slot| slot.borrow().clone());
-    let Some(host) = host else {
-        return Ok(());
+pub(crate) async fn read_message_rows(
+    account: &StorageAccount,
+    query: MessageRead,
+) -> Result<String> {
+    let host = account.callbacks()?;
+    let Some(read) = host.read_messages.as_ref() else {
+        return Ok("[]".to_owned());
     };
+    let payload = to_host_value(
+        &ReadMessagesArgs {
+            user_id: &account.scope,
+            query,
+        },
+        "read messages",
+    )?;
+    call_host_string(read, &payload).await
+}
+
+pub(crate) async fn persist_message(account: &StorageAccount, message: &IMMessage) -> Result<()> {
+    let host = account.callbacks()?;
     let stored = StoredMessage::from(message.clone());
     let payload = to_host_value(
         &PersistMessageArgs {
-            user_id,
+            user_id: &account.scope,
             message: &stored,
         },
         "persist message",
@@ -288,21 +413,15 @@ struct OutgoingArgs<'a> {
 }
 
 pub(crate) async fn commit_outgoing(
-    user_id: &str,
+    account: &StorageAccount,
     message: IMMessage,
     conversation: Conversation,
     entry: Option<PendingSendVo>,
 ) -> Result<()> {
-    let host = STORAGE_HOST
-        .with(|slot| slot.borrow().clone())
-        .ok_or_else(|| {
-            flare_im_core_engine::CoreSdkError::system(
-                "storage host removed during outgoing commit",
-            )
-        })?;
+    let host = account.callbacks()?;
     let payload = to_host_value(
         &OutgoingArgs {
-            user_id,
+            user_id: &account.scope,
             message: message.into(),
             conversation,
             entry: entry.map(Into::into),
@@ -313,14 +432,11 @@ pub(crate) async fn commit_outgoing(
 }
 
 pub(crate) async fn persist_messages(
-    user_id: &str,
+    account: &StorageAccount,
     messages: Vec<IMMessage>,
     previews: Vec<Conversation>,
 ) -> Result<Option<Vec<Conversation>>> {
-    let host = STORAGE_HOST.with(|slot| slot.borrow().clone());
-    let Some(host) = host else {
-        return Ok(None);
-    };
+    let host = account.callbacks()?;
     if let Some(save_messages) = &host.save_messages {
         let redacted: Vec<_> = messages
             .iter()
@@ -343,7 +459,7 @@ pub(crate) async fn persist_messages(
         let stored: Vec<_> = messages.into_iter().map(StoredMessage::from).collect();
         let payload = to_host_value(
             &PersistMessagesArgs {
-                user_id,
+                user_id: &account.scope,
                 messages: &stored,
                 previews,
                 redacted_ids: redacted,
@@ -359,7 +475,7 @@ pub(crate) async fn persist_messages(
             .map_err(|e| CoreSdkError::system(format!("decode staged conversations: {e}")));
     }
     for message in &messages {
-        persist_message(user_id, message).await?;
+        persist_message(account, message).await?;
     }
     Ok(None)
 }
@@ -371,7 +487,7 @@ pub(crate) struct ProjectionResult {
 }
 
 pub(crate) async fn commit_projection(
-    user_id: &str,
+    account: &StorageAccount,
     expected: &Conversation,
     conversation: &Conversation,
 ) -> Result<Option<ProjectionResult>> {
@@ -382,13 +498,13 @@ pub(crate) async fn commit_projection(
         expected: &'a Conversation,
         conversation: &'a Conversation,
     }
-    let host = STORAGE_HOST.with(|slot| slot.borrow().clone());
-    let Some(method) = host.as_ref().and_then(|h| h.commit_projection.as_ref()) else {
+    let host = account.callbacks()?;
+    let Some(method) = host.commit_projection.as_ref() else {
         return Ok(None);
     };
     let request = to_host_value(
         &Request {
-            user_id,
+            user_id: &account.scope,
             expected,
             conversation,
         },
@@ -400,14 +516,14 @@ pub(crate) async fn commit_projection(
         .map_err(|e| CoreSdkError::system(format!("invalid projection reply: {e}")))
 }
 
-pub async fn persist_conversation(user_id: &str, conversation: &Conversation) -> Result<()> {
-    let host = STORAGE_HOST.with(|slot| slot.borrow().clone());
-    let Some(host) = host else {
-        return Ok(());
-    };
+pub(crate) async fn persist_conversation(
+    account: &StorageAccount,
+    conversation: &Conversation,
+) -> Result<()> {
+    let host = account.callbacks()?;
     let payload = to_host_value(
         &PersistConversationArgs {
-            user_id,
+            user_id: &account.scope,
             conversation,
         },
         "persist conversation",
@@ -415,14 +531,11 @@ pub async fn persist_conversation(user_id: &str, conversation: &Conversation) ->
     call_host_void(&host.save_conversation, &payload).await
 }
 
-pub async fn persist_cursor(user_id: &str, key: &str, value: &str) -> Result<()> {
-    let host = STORAGE_HOST.with(|slot| slot.borrow().clone());
-    let Some(host) = host else {
-        return Ok(());
-    };
+pub(crate) async fn persist_cursor(account: &StorageAccount, key: &str, value: &str) -> Result<()> {
+    let host = account.callbacks()?;
     let payload = to_host_value(
         &PersistCursorArgs {
-            user_id,
+            user_id: &account.scope,
             key,
             value,
         },
@@ -431,15 +544,15 @@ pub async fn persist_cursor(user_id: &str, key: &str, value: &str) -> Result<()>
     call_host_void(&host.save_cursor, &payload).await
 }
 
-pub async fn persist_pending_send(user_id: &str, entry: &PendingSendVo) -> Result<()> {
-    let host = STORAGE_HOST.with(|slot| slot.borrow().clone());
-    let Some(host) = host else {
-        return Ok(());
-    };
+pub(crate) async fn persist_pending_send(
+    account: &StorageAccount,
+    entry: &PendingSendVo,
+) -> Result<()> {
+    let host = account.callbacks()?;
     let stored = StoredPendingSend::from(entry.clone());
     let payload = to_host_value(
         &PersistPendingSendArgs {
-            user_id,
+            user_id: &account.scope,
             entry: &stored,
         },
         "persist pending send",
@@ -447,14 +560,11 @@ pub async fn persist_pending_send(user_id: &str, entry: &PendingSendVo) -> Resul
     call_host_void(&host.save_pending_send, &payload).await
 }
 
-pub async fn delete_message(user_id: &str, message_id: &str) -> Result<()> {
-    let host = STORAGE_HOST.with(|slot| slot.borrow().clone());
-    let Some(host) = host else {
-        return Ok(());
-    };
+pub(crate) async fn delete_message(account: &StorageAccount, message_id: &str) -> Result<()> {
+    let host = account.callbacks()?;
     let payload = to_host_value(
         &DeleteIdArgs {
-            user_id,
+            user_id: &account.scope,
             id: message_id,
         },
         "delete message",
@@ -462,14 +572,14 @@ pub async fn delete_message(user_id: &str, message_id: &str) -> Result<()> {
     call_host_void(&host.delete_message, &payload).await
 }
 
-pub async fn delete_conversation(user_id: &str, conversation_id: &str) -> Result<()> {
-    let host = STORAGE_HOST.with(|slot| slot.borrow().clone());
-    let Some(host) = host else {
-        return Ok(());
-    };
+pub(crate) async fn delete_conversation(
+    account: &StorageAccount,
+    conversation_id: &str,
+) -> Result<()> {
+    let host = account.callbacks()?;
     let payload = to_host_value(
         &DeleteIdArgs {
-            user_id,
+            user_id: &account.scope,
             id: conversation_id,
         },
         "delete conversation",
@@ -477,14 +587,14 @@ pub async fn delete_conversation(user_id: &str, conversation_id: &str) -> Result
     call_host_void(&host.delete_conversation, &payload).await
 }
 
-pub async fn delete_pending_send(user_id: &str, client_msg_id: &str) -> Result<()> {
-    let host = STORAGE_HOST.with(|slot| slot.borrow().clone());
-    let Some(host) = host else {
-        return Ok(());
-    };
+pub(crate) async fn delete_pending_send(
+    account: &StorageAccount,
+    client_msg_id: &str,
+) -> Result<()> {
+    let host = account.callbacks()?;
     let payload = to_host_value(
         &DeleteIdArgs {
-            user_id,
+            user_id: &account.scope,
             id: client_msg_id,
         },
         "delete pending send",

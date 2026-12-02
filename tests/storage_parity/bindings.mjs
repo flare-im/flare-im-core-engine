@@ -60,7 +60,9 @@ async function probe(client) {
     .replace('"sortTs":0', '"sortTs":' + BIG);
   seen.send = await settle(client, 'message.send', body);
   const stored = await settle(client, 'message.get_raw', {messageId: draft.clientMsgId});
-  seen.stored = stored.error ?? {sortTs: stored.ok.localState.sortTs, extensions: stored.ok.extensions};
+  seen.stored = stored.error ?? {
+    sortTs: stored.ok.message.localState.sortTs, extensions: stored.ok.message.extensions,
+  };
 
   if (viewId) {
     // view.updated is pushed asynchronously; the snapshot is the authoritative revision.

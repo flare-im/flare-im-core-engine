@@ -14,9 +14,10 @@ pub(crate) fn decode_single_conversation_items(
     let mut covered_item_seqs = Vec::new();
     let mut absent_item_seqs = Vec::new();
     let mut has_decoded_items = false;
+    let mut has_invalid_entries = false;
 
     for item in &response.entries {
-        match &item.item {
+        let (item_seq, message) = match &item.item {
             SyncPageItem::Absent => {
                 if item.conversation_seq > known_seq {
                     covered_item_seqs.push(item.conversation_seq);
@@ -24,41 +25,56 @@ pub(crate) fn decode_single_conversation_items(
                     absent_item_seqs.push(item.conversation_seq);
                     has_decoded_items = true;
                 }
+                continue;
             }
             SyncPageItem::Event(event) => {
                 if !is_valid_sync_event(event) {
+                    has_invalid_entries = true;
                     continue;
                 }
-                has_decoded_items = true;
                 let item_seq = sync_item_seq(item.conversation_seq, event.conversation_seq);
                 if let Some(DomainEventPayload::Message(message)) = &event.payload {
-                    if item_seq > known_seq {
-                        covered_item_seqs.push(item_seq);
-                        messages.push(crate::domain::IMMessage::new(message.clone()));
-                    }
+                    (item_seq, message)
                 } else {
+                    has_decoded_items = true;
                     events.push(event.clone());
                     event_item_seqs.push(if item_seq > known_seq { item_seq } else { 0 });
+                    continue;
                 }
             }
             SyncPageItem::Message(message) => {
                 if !is_valid_sync_message(message) {
+                    has_invalid_entries = true;
                     continue;
                 }
-                has_decoded_items = true;
-                let item_seq = sync_item_seq(item.conversation_seq, message.conversation_seq);
-                if item_seq > known_seq {
-                    covered_item_seqs.push(item_seq);
-                    messages.push(crate::domain::IMMessage::new(message.clone()));
-                }
+                (
+                    sync_item_seq(item.conversation_seq, message.conversation_seq),
+                    message,
+                )
             }
             SyncPageItem::Missing => {
+                has_invalid_entries = true;
                 tracing::warn!(
                     seq = item.conversation_seq,
                     "同步切片 item 缺少 payload，已拒绝猜测式解码"
                 );
+                continue;
+            }
+        };
+        if item_seq > known_seq {
+            match crate::domain::IMMessage::try_from(message.clone()) {
+                Ok(message) => {
+                    covered_item_seqs.push(item_seq);
+                    messages.push(message);
+                }
+                Err(error) => {
+                    has_invalid_entries = true;
+                    tracing::warn!(seq = item_seq, %error, "invalid message in sync page");
+                    continue;
+                }
             }
         }
+        has_decoded_items = true;
     }
 
     DecodedSingleConversationItems {
@@ -68,6 +84,7 @@ pub(crate) fn decode_single_conversation_items(
         covered_item_seqs,
         absent_item_seqs,
         has_decoded_items,
+        has_invalid_entries,
     }
 }
 

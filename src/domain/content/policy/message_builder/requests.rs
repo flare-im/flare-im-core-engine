@@ -1,17 +1,17 @@
-//! 构建请求：位置 / 卡片 / 贴纸 / 链接卡片 / 小程序 / 富文档 / 日程，以及字段校验。
+//! 构建请求：位置 / 卡片 / 贴纸 / 链接卡片 / 富文档，以及字段校验。
 
 use crate::domain::content::policy::url_safety::is_safe_remote_url;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use std::collections::HashMap;
 
-pub(super) fn validate_optional_remote_url(field: &'static str, value: Option<&str>) -> Result<()> {
+pub(crate) fn validate_optional_remote_url(field: &'static str, value: Option<&str>) -> Result<()> {
     let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
         return Ok(());
     };
     validate_required_remote_url(field, value)
 }
 
-pub(super) fn validate_required_remote_url(field: &'static str, value: &str) -> Result<()> {
+pub(crate) fn validate_required_remote_url(field: &'static str, value: &str) -> Result<()> {
     if is_safe_remote_url(value) {
         return Ok(());
     }
@@ -96,18 +96,6 @@ pub struct BuildLinkCardRequest {
 }
 
 #[derive(Clone, Debug)]
-pub struct BuildMiniProgramRequest {
-    pub conversation_id: String,
-    pub sender_id: String,
-    pub app_id: String,
-    pub channel_id: Option<String>,
-    pub title: Option<String>,
-    pub page_path: Option<String>,
-    pub thumbnail_url: Option<String>,
-    pub extra: Option<HashMap<String, String>>,
-}
-
-#[derive(Clone, Debug)]
 pub struct BuildRichDocRequest {
     pub conversation_id: String,
     pub sender_id: String,
@@ -121,16 +109,4 @@ pub struct BuildRichDocRequest {
     pub title: Option<String>,
     pub search_text: Option<String>,
     pub render_hints_json: Option<String>,
-}
-
-#[derive(Clone, Debug)]
-pub struct BuildScheduleRequest {
-    pub conversation_id: String,
-    pub sender_id: String,
-    pub schedule_id: String,
-    pub title: String,
-    pub channel_id: Option<String>,
-    pub start_time_ms: i64,
-    pub end_time_ms: i64,
-    pub participant_user_ids: Option<Vec<String>>,
 }

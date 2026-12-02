@@ -40,7 +40,7 @@ fn test_message() -> IMMessage {
         sender_id: "user-1".to_string(),
         ..Default::default()
     };
-    IMMessage::new(proto)
+    IMMessage::try_from(proto).unwrap()
 }
 
 #[tokio::test]

@@ -17,6 +17,8 @@
 
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "reachability_acceptance/history.rs"]
+mod history;
 mod link_lab;
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -29,10 +31,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use flare_im_core_engine::client::PushTokenInput;
 use flare_im_core_engine::client::SdkAuthConfig;
+use flare_im_core_engine::event::{SdkEventType, ViewEventType};
 use flare_im_core_engine::model::conversation::ConversationType;
 use flare_im_core_engine::model::notification::{
     MultiDeviceAlertPolicy, QuietHours, UpdateUserNotificationSettingsRequest,
 };
+use flare_im_core_engine::model::timeline::OpenTimelineViewRequest;
+use flare_im_core_engine::model::{MessageSearchQuery, TimelineApply, TimelineViewState};
 use flare_im_core_engine::prelude::*;
 use flare_im_core_engine::storage::in_memory_im_provider;
 use flare_proto::PushTaskEnvelope;
@@ -479,7 +484,7 @@ async fn single_chat(client: &IMClient, peer: &str) -> String {
     client
         .conversation()
         .expect("conversation api")
-        .get_one(peer, &ConversationType::Single)
+        .get_or_create(peer, &ConversationType::Single)
         .await
         .expect("single chat")
         .conversation_id
@@ -526,7 +531,11 @@ async fn wait_local(client: &IMClient, conversation: &str, seq: u64) {
     let api = client.message().expect("message api");
     let started = Instant::now();
     loop {
-        let messages = api.list(conversation, 0, 50).await.unwrap_or_default();
+        let messages = api
+            .list(conversation, 0, 50)
+            .await
+            .map(|read| read.value)
+            .unwrap_or_default();
         if messages.iter().any(|m| m.conversation_seq >= seq) {
             return;
         }
@@ -744,6 +753,24 @@ async fn direct_endpoint_refresh_preserves_session_and_message_order() {
     let before = send(&sender, &conversation, "before address refresh", &[]).await;
     let (_, before_seq) = persisted(&before).await;
     wait_local(&receiver, &conversation, before_seq).await;
+    let mut view_events = receiver
+        .subscribe_event_type(SdkEventType::View(ViewEventType::Updated))
+        .expect("subscribe to receiver view updates");
+    let opened = receiver
+        .view()
+        .expect("receiver view API")
+        .open_timeline(OpenTimelineViewRequest {
+            conversation_id: conversation.clone(),
+            message_limit: 50,
+            anchor: None,
+        })
+        .await
+        .expect("open receiver timeline");
+    let mut view = TimelineViewState::default();
+    view.open(&opened)
+        .expect("apply receiver timeline snapshot");
+    assert_eq!(view.rows.len(), 1);
+    assert_eq!(view.rows[0].conversation_seq, before_seq);
 
     let generation = sender.session_generation().await;
     let initial = sender.connection_status().await;
@@ -772,7 +799,8 @@ async fn direct_endpoint_refresh_preserves_session_and_message_order() {
         .expect("receiver message API")
         .list(&conversation, 0, 50)
         .await
-        .expect("receiver history");
+        .expect("receiver history")
+        .value;
     for seq in [before_seq, after_seq] {
         assert_eq!(
             messages
@@ -782,6 +810,27 @@ async fn direct_endpoint_refresh_preserves_session_and_message_order() {
             1
         );
     }
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !view
+            .rows
+            .iter()
+            .any(|row| row.conversation_seq == after_seq)
+        {
+            let SdkEvent::View(update) = view_events.recv().await.expect("receiver view update")
+            else {
+                panic!("view subscription emitted a different event type");
+            };
+            assert_ne!(view.receive(&update), Some(TimelineApply::SnapshotRequired));
+        }
+    })
+    .await
+    .expect("receiver timeline did not update");
+    let timeline_seqs = view
+        .rows
+        .iter()
+        .map(|row| row.conversation_seq)
+        .collect::<Vec<_>>();
+    assert_eq!(timeline_seqs, [before_seq, after_seq]);
 
     evidence(
         case,
@@ -789,6 +838,8 @@ async fn direct_endpoint_refresh_preserves_session_and_message_order() {
             "endpointRevision": update.revision,
             "sessionGeneration": generation,
             "receiverSeqs": [before_seq, after_seq],
+            "timelineRevision": view.revision,
+            "timelineSeqs": timeline_seqs,
         }),
     );
 }
@@ -1104,7 +1155,7 @@ async fn r09_quiet_hours_deliver_quietly_except_mentions() {
     let group = sender
         .conversation()
         .expect("conversation api")
-        .get_group_by_user_ids(&[a.clone(), b.clone(), c.clone()], Some("r09 group"))
+        .get_or_create_group_by_user_ids(&[a.clone(), b.clone(), c.clone()], Some("r09 group"))
         .await
         .expect("group")
         .conversation_id;
@@ -1168,7 +1219,7 @@ async fn r10_large_group_pushes_only_subscribers_and_mentions() {
     let group = sender
         .conversation()
         .expect("conversation api")
-        .get_group_by_user_ids(
+        .get_or_create_group_by_user_ids(
             &[a.clone(), b.clone(), c.clone(), d.clone()],
             Some("r10 group"),
         )
@@ -1303,59 +1354,13 @@ async fn r11_logged_out_or_kicked_device_gets_nothing() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs the live stack (scripts/live_stack.py)"]
 async fn r12_back_in_foreground_local_history_is_contiguous() {
-    init_tracing();
-    let case = "r12";
-    let (a, b) = (format!("r12a-{}", run_id()), format!("r12b-{}", run_id()));
-    let (_, app) = phone(case, &b).await;
-    let sender = online(case, &a, &format!("pc-{}", run_id()), SECONDARY).await;
-    let conversation = single_chat(&sender, &b).await;
-    send(&sender, &conversation, "r12 before", &[]).await;
-    app.switch.close().await;
-    let mut last = String::new();
-    for i in 0..40 {
-        last = send(&sender, &conversation, &format!("r12 while away {i}"), &[]).await;
-    }
-    let (_, last_seq) = persisted(&last).await;
-    app.switch.reopen();
-    app.client.reconnect_now().await.expect("reconnect");
-    wait_phase(
-        &app.client,
-        ConnectionPhase::Online,
-        Duration::from_secs(60),
-    )
-    .await;
+    history::verify_foreground_catch_up().await;
+}
 
-    let api = app.client.message().expect("message api");
-    let started = Instant::now();
-    let seqs = loop {
-        let messages = api
-            .list(&conversation, 0, 200)
-            .await
-            .expect("local messages");
-        let mut seqs: Vec<u64> = messages
-            .iter()
-            .map(|m| m.conversation_seq)
-            .filter(|s| *s > 0)
-            .collect();
-        seqs.sort_unstable();
-        seqs.dedup();
-        if seqs.last() == Some(&last_seq) || started.elapsed() > Duration::from_secs(30) {
-            break seqs;
-        }
-        tokio::time::sleep(Duration::from_millis(300)).await;
-    };
-    let gaps: Vec<(u64, u64)> = seqs
-        .windows(2)
-        .filter(|w| w[1] != w[0] + 1)
-        .map(|w| (w[0], w[1]))
-        .collect();
-
-    evidence(
-        case,
-        json!({ "localSeqs": seqs.len(), "lastSeq": last_seq, "gaps": gaps }),
-    );
-    assert_eq!(seqs.last(), Some(&last_seq), "not caught up");
-    assert!(gaps.is_empty(), "gaps in local history: {gaps:?}");
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs the live stack (scripts/live_stack.py)"]
+async fn r13_offline_anchor_is_resolved_in_the_original_view_after_reconnect() {
+    history::verify_offline_anchor_reconnect().await;
 }
 
 fn http_client() -> reqwest::Client {

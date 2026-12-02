@@ -1,3 +1,6 @@
+use std::collections::HashSet;
+
+use super::search::{MessageSearch, history_floors, search_history_floors};
 use super::*;
 use crate::extension::storage::cache::MessageCache;
 
@@ -32,16 +35,33 @@ impl MemoryMessageStore {
         }
     }
 
-    pub(super) fn update_message_content(message: &mut IMMessage, new_content: Vec<u8>) {
+    pub(super) fn update_message_content(
+        message: &mut IMMessage,
+        new_content: Vec<u8>,
+    ) -> Result<()> {
+        let new_content = if message
+            .retention_state
+            .as_ref()
+            .is_some_and(retention_hides_content)
+        {
+            Vec::new()
+        } else {
+            new_content
+        };
+        let decoded = decode_content_bytes(&new_content).ok();
+        message.content = decoded
+            .as_ref()
+            .map(decoded_content_to_elem)
+            .transpose()?
+            .flatten();
         message.encoded_content = new_content;
         message.is_edited = true;
-        let decoded = decode_content_bytes(&message.encoded_content).ok();
         message.text_preview = decoded
             .as_ref()
             .map(|content| content.text_preview())
             .unwrap_or_default();
-        message.content = decoded.as_ref().and_then(decoded_content_to_elem);
         enforce_retention_visibility(message);
+        Ok(())
     }
 
     pub(super) fn merged_outgoing(
@@ -292,91 +312,6 @@ impl MessageReader for MemoryMessageStore {
     }
 }
 
-impl MemoryMessageStore {
-    pub(super) async fn search_with_history_floors(
-        &self,
-        query: &crate::domain::MessageSearchQuery,
-        floors: &HashMap<String, u64>,
-    ) -> Result<Vec<IMMessage>> {
-        use crate::domain::message::policy::search_projection::{
-            elem_search_text, message_type_values_for_search, search_text_for_content_bytes,
-        };
-        let keyword = query.normalized_keyword();
-        let types = message_type_values_for_search(&query.kinds);
-        let time = |m: &IMMessage| {
-            if m.created_at > 0 {
-                m.created_at
-            } else if m.client_created_at > 0 {
-                m.client_created_at
-            } else {
-                m.local_state.sort_ts
-            }
-        };
-        let data = self.data.read().await;
-        let scope = query
-            .conversation_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|id| !id.is_empty());
-        let messages: Box<dyn Iterator<Item = &IMMessage> + Send> = match scope {
-            Some(id) => Box::new(data.conversation(id)),
-            None => Box::new(data.values()),
-        };
-        let mut results: Vec<_> = messages
-            .filter(|m| {
-                let floor = floors.get(&m.conversation_id).copied().unwrap_or(0);
-                if !crate::domain::message_visible_after_clear(m, floor) {
-                    return false;
-                }
-                if !query.include_recalled && m.is_recalled {
-                    return false;
-                }
-                if query
-                    .sender_id
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .is_some_and(|id| m.sender_id != id)
-                {
-                    return false;
-                }
-                if !types.is_empty() && !types.contains(&m.message_type) {
-                    return false;
-                }
-                if query.from_time.is_some_and(|t| time(m) < t)
-                    || query.to_time.is_some_and(|t| time(m) > t)
-                {
-                    return false;
-                }
-                keyword.as_ref().is_none_or(|kw| {
-                    m.content
-                        .as_ref()
-                        .and_then(elem_search_text)
-                        .or_else(|| search_text_for_content_bytes(&m.encoded_content))
-                        .or_else(|| m.text_for_storage())
-                        .is_some_and(|text| text.to_lowercase().contains(kw))
-                        || m.attributes
-                            .get("contentText")
-                            .is_some_and(|text| text.to_lowercase().contains(kw))
-                })
-            })
-            .collect();
-        let compare = |a: &&IMMessage, b: &&IMMessage| {
-            time(b)
-                .cmp(&time(a))
-                .then_with(|| b.conversation_seq.cmp(&a.conversation_seq))
-                .then_with(|| a.server_id.cmp(&b.server_id))
-        };
-        let limit = query.normalized_limit() as usize;
-        if results.len() > limit {
-            results.select_nth_unstable_by(limit, compare);
-            results.truncate(limit);
-        }
-        results.sort_by(compare);
-        Ok(results.into_iter().cloned().collect())
-    }
-}
-
 #[async_trait]
 impl MessageWriter for MemoryMessageStore {
     async fn save_batch(&self, messages: &[IMMessage]) -> Result<()> {
@@ -420,13 +355,13 @@ impl MessageWriter for MemoryMessageStore {
         MessageWriter::save_batch(self, std::slice::from_ref(message)).await
     }
 
-    async fn update_status(&self, message_id: &str, status: i32) -> Result<u64> {
+    async fn update_status(&self, message_id: &str, status: MessageStatus) -> Result<u64> {
         let mut data = self.data.write().await;
         let Some(message) = Self::get_mut_by_server_or_local_id(&mut data, message_id) else {
             return Ok(0);
         };
         message.status = status;
-        if status == MessageStatus::Recalled as i32 {
+        if status == MessageStatus::Recalled {
             message.is_recalled = true;
         }
         Ok(1)
@@ -500,7 +435,7 @@ impl MessageCache for MemoryMessageStore {
                     && message.conversation_seq <= read_seq
             })
             .filter_map(|message| {
-                if message.is_read && message.status != MessageStatus::Created as i32 {
+                if message.is_read && message.status != MessageStatus::Created {
                     return None;
                 }
                 let mut message = message.clone();
@@ -520,9 +455,18 @@ impl MessageCache for MemoryMessageStore {
             let key = Self::storage_key(&message);
             if data.get(&key).is_none() {
                 enforce_retention_visibility(&mut message);
-                data.insert(key, message);
+                data.insert(key.clone(), message);
+                data.record_persisted(&key);
             }
         }
+    }
+
+    async fn prune_persisted_messages(&self, confirmed_ids: &[String], limit: usize) {
+        let mut data = self.data.write().await;
+        for id in confirmed_ids {
+            data.record_persisted(id);
+        }
+        data.prune_persisted(limit);
     }
 
     async fn missing_message_ids(&self, ids: &[String]) -> Vec<String> {
@@ -539,22 +483,46 @@ impl MessageCache for MemoryMessageStore {
         query: &crate::domain::MessageSearchQuery,
         conversations: &dyn ConversationReader,
     ) -> Result<Vec<IMMessage>> {
-        let scope = query
-            .conversation_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|id| !id.is_empty());
-        let rows = match scope {
-            Some(id) => conversations.get_stored_many(&[id.to_owned()]).await?,
-            None => conversations.list().await?,
-        };
-        let floors = rows
+        self.search_with_history_floors(query, &search_history_floors(query, conversations).await?)
+            .await
+    }
+
+    async fn merge_search_page(
+        &self,
+        query: &crate::domain::MessageSearchQuery,
+        conversations: &dyn ConversationReader,
+        results: &mut Vec<IMMessage>,
+        mut rows: Vec<IMMessage>,
+    ) -> Result<()> {
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let ids: Vec<_> = rows
+            .iter()
+            .map(|row| row.conversation_id.as_str())
+            .collect::<HashSet<_>>()
             .into_iter()
-            .filter_map(|conversation| {
-                let floor = crate::domain::sync_visibility_floor(&conversation);
-                (floor > 0).then_some((conversation.conversation_id, floor))
-            })
+            .map(str::to_owned)
             .collect();
-        self.search_with_history_floors(query, &floors).await
+        let floors = history_floors(conversations.get_stored_many(&ids).await?);
+        let search = MessageSearch::new(query, &floors);
+        let data = self.data.read().await;
+        rows.retain_mut(|message| {
+            // Prefer the account's hot state, including edits/retention applied since storage.
+            let key = if message.server_id.is_empty() {
+                &message.client_msg_id
+            } else {
+                &message.server_id
+            };
+            if data.get(key).is_some() {
+                return false;
+            }
+            enforce_retention_visibility(message);
+            search.matches(message)
+        });
+        search.limit(&mut rows);
+        results.extend(rows);
+        search.limit(results);
+        Ok(())
     }
 }

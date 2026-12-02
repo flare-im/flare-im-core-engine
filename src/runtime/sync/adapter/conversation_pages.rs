@@ -124,26 +124,16 @@ impl SyncProtocolAdapter {
         let mut all = Vec::new();
         let mut first_page = true;
         loop {
-            let resp = self
-                .sync_request_use_case
-                .request_conversation_participants(ConversationParticipantsSync {
-                    conversation_id: conversation_id.to_string(),
-                    known_participant_version: known_version,
-                    cursor: cursor.clone(),
-                    limit: page_limit.max(1),
-                    include_removed: false,
-                })
+            let page = self
+                .sync_socket
+                .request_conversation_participants(
+                    conversation_id,
+                    known_version,
+                    cursor.clone(),
+                    page_limit.max(1),
+                )
                 .await?;
-            let Some(SyncResPayload::ConversationParticipants(page)) = resp.payload else {
-                return Err(CoreSdkError::general_error(
-                    "unexpected conversation participants response".to_string(),
-                ));
-            };
-            let participants = page
-                .participants
-                .into_iter()
-                .map(crate::domain::ConversationParticipant::from)
-                .collect::<Vec<_>>();
+            let participants = page.participants;
             if !participants.is_empty() || first_page {
                 store
                     .save_page(
@@ -192,16 +182,16 @@ impl SyncProtocolAdapter {
         let run = SyncRunContext::silent_gap_repair();
         self.transition_sync(&run, SyncTransition::SyncRequested);
         let page_limit = if limit > 0 { limit } else { DEFAULT_SYNC_LIMIT };
-        let resp = self
-            .sync_request_use_case
+        let reply = self
+            .sync_socket
             .request_backfill_page(conversation_id, before_seq, page_limit)
             .await?;
-        let Some(SyncResPayload::SingleConversation(sc)) = resp.payload else {
+        let Some(reply) = reply else {
             self.transition_sync(&run, SyncTransition::SyncDone);
             return Ok(false);
         };
-        let has_more = sc.has_more;
-        let page = SyncPage::from(&sc);
+        let page = reply.page;
+        let has_more = page.has_more;
         let user_id = self.current_user_id().await;
         let applied = self
             .sync_apply_use_case
@@ -217,11 +207,13 @@ impl SyncProtocolAdapter {
             self.transition_sync(&run, SyncTransition::DataReceived);
         }
         // 落库之后才写它证明的区间：还有更早则 [页内最小 seq, before - 1]，否则 [1, before - 1]。
-        self.sync_apply_use_case
-            .record_backfill_coverage(conversation_id, before_seq, &page)
-            .await;
+        if !applied.has_unapplied_entries {
+            self.sync_apply_use_case
+                .record_backfill_coverage(conversation_id, before_seq, &page)
+                .await;
+        }
         self.transition_sync(&run, SyncTransition::SyncDone);
-        Ok(has_more)
+        Ok(has_more || applied.has_unapplied_entries)
     }
 
     /// 取 `after_seq` 之后的一页：消息落库、写入它证明的区间，**不推进同步游标**。

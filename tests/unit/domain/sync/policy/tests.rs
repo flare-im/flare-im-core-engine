@@ -4,15 +4,15 @@ use crate::domain::sync::model::event::EventType;
 #[test]
 fn critical_event_query_plan_includes_retention_lifecycle_events() {
     let event_types = SyncPolicy::critical_event_query_plan().event_types;
-    assert!(event_types.contains(&(EventType::EventMessageRetentionScheduled as i32)));
-    assert!(event_types.contains(&(EventType::EventMessageRetentionExpired as i32)));
-    assert!(event_types.contains(&(EventType::EventMessageRetentionPurged as i32)));
+    assert!(event_types.contains(&EventType::EventMessageRetentionScheduled));
+    assert!(event_types.contains(&EventType::EventMessageRetentionExpired));
+    assert!(event_types.contains(&EventType::EventMessageRetentionPurged));
 }
 
 #[test]
 fn critical_event_query_plan_includes_plugin_shared_state() {
     let event_types = SyncPolicy::critical_event_query_plan().event_types;
-    assert!(event_types.contains(&(EventType::EventMessagePluginState as i32)));
+    assert!(event_types.contains(&EventType::EventMessagePluginState));
 }
 
 #[test]

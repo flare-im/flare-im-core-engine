@@ -13,8 +13,6 @@ const dir = path.dirname(fileURLToPath(import.meta.url));
 const workspace = path.resolve(dir, '../../..');
 const sdk = path.join(workspace, 'flare-im-core-sdk');
 export const webRequire = createRequire(path.join(workspace, 'flare-im-core-examples/apps/flare-core-web-app/package.json'));
-const {chromium} = webRequire('playwright');
-const {build} = webRequire('esbuild');
 export const sample = JSON.parse(await readFile(path.join(dir, 'send.json')));
 
 function nativeOutbox(dataRoot) {
@@ -38,10 +36,15 @@ function lineReply(line) {
   return value;
 }
 
+export function withNative(library, run) {
+  return withBindings(library, null, ({native}) => run(native));
+}
+
 export async function withBindings(libraryArg, pkgArg, run) {
-  if (!libraryArg || !pkgArg) throw Error('Expected the C shared library and release wasm-pack pkg directory');
+  if (!libraryArg || (!pkgArg && pkgArg !== null))
+    throw Error('Expected the C shared library and release wasm-pack pkg directory');
   const library = path.resolve(libraryArg);
-  const pkg = path.resolve(pkgArg);
+  const pkg = pkgArg === null ? null : path.resolve(pkgArg);
   const root = await mkdtemp(path.join(tmpdir(), 'flare-parity-'));
   const driver = process.env.ACK_NATIVE_DRIVER || path.join(root, 'native-driver');
   let server;
@@ -120,12 +123,15 @@ export async function withBindings(libraryArg, pkgArg, run) {
       },
     });
   }
-  async function web(name = 'browser') {
-    const context = await chromium.launchPersistentContext(path.join(root, name), {
+  async function web(name = 'browser', sharedContext) {
+    const {chromium} = webRequire('playwright');
+    const context = sharedContext ?? await chromium.launchPersistentContext(path.join(root, name), {
       headless: true, executablePath: process.env.CHROME_PATH || undefined,
     });
+    let page;
+    const close = () => sharedContext ? page?.close() : context.close();
     try {
-      const page = await context.newPage();
+      page = await context.newPage();
       const acks = [];
       const syncs = [];
       await page.exposeFunction('recordScope', scope => storageScopes.set(name, scope));
@@ -150,21 +156,24 @@ export async function withBindings(libraryArg, pkgArg, run) {
           if (channel === 'im://send_ack') window.recordAck(payload.ack);
           if (channel === 'im://sync_readiness') window.recordSync(payload);
         });
+        function invokeWithinDeadline(op, text) {
+          return new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(Error('WASM timeout during ' + op)), 45000);
+            runtime.invoke(op, text).then(resolve, reject).finally(() => clearTimeout(timer));
+          });
+        }
         // Raw JSON in, raw JSON out: u64 values beyond 2^53 reach the core unrounded,
         // and the reply text shows exactly what the binding produced.
         window.callSdkRaw = async (op, text) => {
           const big = (_, value) => typeof value === 'bigint' ? value.toString() : value;
           try {
-            return JSON.stringify(await runtime.invoke(op, text) ?? null, big);
+            return JSON.stringify(await invokeWithinDeadline(op, text) ?? null, big);
           } catch (error) {
             const {code, reason, retryable, message} = error ?? {};
             return JSON.stringify({__error: {code, reason, retryable, message}});
           }
         };
-        window.callSdk = (op, req) => new Promise((resolve, reject) => {
-          const timer = setTimeout(() => reject(Error('WASM timeout during ' + op)), 45000);
-          runtime.invoke(op, JSON.stringify(req)).then(resolve, reject).finally(() => clearTimeout(timer));
-        });
+        window.callSdk = (op, req) => invokeWithinDeadline(op, JSON.stringify(req));
         // A fresh browser can inspect the previously opened storage namespace before sdk.prepare.
         window.readStoredReceive = async (scope, user, cid) => {
           const request = indexedDB.open('flare-core-web-app');
@@ -200,7 +209,8 @@ export async function withBindings(libraryArg, pkgArg, run) {
         window.readOutbox = async () => JSON.parse(await load(account)).pendingSends
           .sort((a,b) => a.enqueued_at_ms - b.enqueued_at_ms).map(row => [row.client_msg_id, row.conversation_id]);
       });
-      return track({acks, syncs, outbox: () => page.evaluate(() => window.readOutbox()),
+      return track({acks, syncs, openTab: tabName => web(tabName, context),
+        outbox: () => page.evaluate(() => window.readOutbox()),
         raw: (op, text) => page.evaluate(([op, text]) => window.callSdkRaw(op, text), [op, text]),
         storedReceive: (user, cid) => page.evaluate(args => window.readStoredReceive(...args),
           [storageScopes.get(name), user, cid]),
@@ -250,8 +260,8 @@ export async function withBindings(libraryArg, pkgArg, run) {
           if (point !== 'outgoing') assert.equal(result, 'completed', 'peer submitted message');
           else assert.ok(result instanceof Error, 'WASM send was interrupted inside the active transaction');
         },
-        close: () => context.close()});
-    } catch (e) { await context.close(); throw e; }
+        close});
+    } catch (e) { await close(); throw e; }
   }
   // The Tauri command path without a window: bindings/tauri/examples/parity_driver.rs.
   let tauriDriver = process.env.TAURI_PARITY_DRIVER;
@@ -298,6 +308,8 @@ export async function withBindings(libraryArg, pkgArg, run) {
       execFileSync(process.env.CC || 'cc', [path.join(dir,'native.c'), '-I', path.join(sdk,'native/abi'),
         library, '-pthread', '-Wl,-rpath,' + path.dirname(library), '-o', driver]);
     }
+    if (pkg === null) return await run({native});
+    const {build} = webRequire('esbuild');
     const host = await build({entryPoints: [path.join(sdk,
       'packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.ts')], bundle:true, format:'esm', write:false});
     server = createServer(async (req,res) => {

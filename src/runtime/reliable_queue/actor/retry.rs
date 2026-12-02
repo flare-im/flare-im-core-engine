@@ -222,25 +222,7 @@ pub(super) async fn try_send_next(st: &mut QueueState) -> Result<()> {
         );
 
         let connected_user_id = st.current_user_id.read().await.clone();
-        let entry_ids = entries
-            .iter()
-            .map(|entry| entry.client_msg_id.clone())
-            .collect::<Vec<_>>();
-        let local_snapshots = match st.message_store.get_by_client_msg_ids(&entry_ids).await {
-            Ok(messages) => messages
-                .iter()
-                .map(|message| {
-                    (
-                        message.client_msg_id.clone(),
-                        DeliveryLocalSnapshot::from(message),
-                    )
-                })
-                .collect::<HashMap<_, _>>(),
-            Err(error) => {
-                warn!(%error, "batch load local messages for pending dispatch failed");
-                HashMap::new()
-            }
-        };
+        let local_snapshots = pending_delivery_snapshots(st.message_store.as_ref(), &entries).await;
 
         let mut made_progress = false;
         for entry in entries {
@@ -304,12 +286,37 @@ pub(super) async fn try_send_next(st: &mut QueueState) -> Result<()> {
     }
 }
 
+async fn pending_delivery_snapshots(
+    store: &dyn MessageStore,
+    entries: &[PendingSendVo],
+) -> HashMap<String, DeliveryLocalSnapshot> {
+    let entry_ids = entries
+        .iter()
+        .map(|entry| entry.client_msg_id.clone())
+        .collect::<Vec<_>>();
+    match store.get_by_client_msg_ids(&entry_ids).await {
+        Ok(messages) => messages
+            .iter()
+            .map(|message| {
+                (
+                    message.client_msg_id.clone(),
+                    DeliveryLocalSnapshot::from(message),
+                )
+            })
+            .collect::<HashMap<_, _>>(),
+        Err(error) => {
+            warn!(%error, "batch load local messages for pending dispatch failed");
+            HashMap::new()
+        }
+    }
+}
+
 pub(super) async fn do_send_one(sender: &PacketSender, entry: &PendingSendVo) -> Result<()> {
     let proto = entry.message.to_proto();
     sender.send_message(&proto, Duration::from_secs(15)).await
 }
 
-/// 服务端暂时性拒绝（见 [`crate::infrastructure::protocol::send_ack::is_retryable_ack_error`]）：消息保持发送中、
+/// 服务端暂时性拒绝（见 [`crate::infrastructure::protocol::wire::send_ack::is_retryable_ack_error`]）：消息保持发送中、
 /// 留在 pending 里，退避后用同一个 `client_msg_id` 重发。不发 SendAck/SendFailed 事件——
 /// 对应用来说这条消息还在发送中，没有失败。
 pub(super) fn schedule_retry_after_backoff(

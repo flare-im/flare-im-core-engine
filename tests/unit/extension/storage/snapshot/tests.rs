@@ -2,11 +2,11 @@ use super::*;
 
 #[test]
 fn storage_roundtrip_keeps_raw_content_and_retention_without_changing_app_json() {
-    let mut message = IMMessage::new(Default::default());
+    let mut message = IMMessage::default();
     message.server_id = "m".into();
     message.client_msg_id = "local".into();
     message.conversation_id = "c".into();
-    message.encoded_content = crate::domain::content::ContentBuilder::text("raw content")
+    message.encoded_content = crate::content::ContentBuilder::text("raw content")
         .build()
         .encode();
     message.retention_policy = Some(MessageRetentionPolicy::default());
@@ -43,4 +43,40 @@ fn storage_roundtrip_keeps_raw_content_and_retention_without_changing_app_json()
             .encoded_content,
         message.encoded_content
     );
+}
+
+#[test]
+fn older_app_card_snapshots_restore_the_complete_projection_from_wire() {
+    use crate::domain::{Elem, MessageType};
+    use flare_proto::common::{AppCardContent, MessageContent, message_content::Content};
+
+    let wire = MessageContent {
+        content: Some(Content::AppCard(AppCardContent {
+            card_type: "example.card".into(),
+            title: "Title".into(),
+            subtitle: "Subtitle".into(),
+            summary: "Summary".into(),
+            payload_schema: "example.card/1".into(),
+            payload: vec![0, 1, 255],
+            ..Default::default()
+        })),
+    };
+    let mut row = serde_json::to_value(StoredMessage::from(IMMessage {
+        message_type: MessageType::AppCard,
+        encoded_content: wire.encode_to_vec(),
+        ..Default::default()
+    }))
+    .unwrap();
+    row["content"] = serde_json::json!({
+        "contentType": "custom", "type": "example.card", "payload": [0, 1, 255],
+        "description": "Summary", "metadata": {}
+    });
+    let stored: StoredMessage = crate::json::from_value(row).unwrap();
+    let restored = IMMessage::try_from(stored).unwrap();
+    let Some(Elem::AppCard(card)) = restored.content else {
+        panic!("stored AppCard must recover its full envelope");
+    };
+    assert_eq!(card.subtitle, "Subtitle");
+    assert_eq!(card.payload_schema, "example.card/1");
+    assert_eq!(card.payload, [0, 1, 255]);
 }

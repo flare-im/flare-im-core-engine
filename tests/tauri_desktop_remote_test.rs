@@ -155,7 +155,11 @@ async fn desktop_stack_logs_in_and_receives_realtime_push() {
     let list_deadline = Instant::now() + Duration::from_secs(60);
     let mut summaries = Vec::new();
     while Instant::now() < list_deadline {
-        summaries = conversations.list().await.expect("会话列表必须能拉起来");
+        summaries = conversations
+            .list()
+            .await
+            .expect("会话列表必须能拉起来")
+            .value;
         if summaries.len() >= min_conversations {
             break;
         }

@@ -10,7 +10,7 @@
 //!
 //! 规则取自 iOS 那份（最完整、且已在真机上跑过）。
 
-use crate::domain::IMMessage;
+use crate::domain::{IMMessage, MessageStatus, MessageType};
 
 /// 判定所需的上下文——消息本身给不出的那些。
 #[derive(Debug, Clone, Default)]
@@ -30,8 +30,7 @@ pub struct MessageActionContext {
 }
 
 /// 一条消息此刻可用的动作。
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MessageActionAvailability {
     pub can_reply: bool,
     pub can_forward: bool,
@@ -47,27 +46,14 @@ pub struct MessageActionAvailability {
     pub can_resend: bool,
 }
 
-const STATUS_FAILED: i32 = 4;
-const STATUS_RECALLED: i32 = 5;
-const STATUS_DELETED: i32 = 6;
-
-const TYPE_TEXT: i32 = 1;
-const TYPE_RICH_TEXT: i32 = 15;
-const MEDIA_TYPES: [i32; 5] = [
-    2,  // IMAGE
-    3,  // VIDEO
-    4,  // AUDIO
-    5,  // FILE
-    16, // IMAGE_GROUP
-];
-
 /// 一条消息本身能不能被转发：撤回或删除的不能；插件卡片（`flare.plugin.message.v1`）默认绑定在所在会话里，
 /// 只有当前目录里它的 message-content 贡献声明了 `forwardable`（`plugin_forwardable`）才能。
 ///
 /// 菜单的「转发」（[`message_action_availability`] 的 `can_forward`，另看待发）与构建转发记录
 /// （`message_builder.create_forward` 拒收不能转发的源消息）读的是同一条规则。
 pub fn message_forwardable(message: &IMMessage, plugin_forwardable: bool) -> bool {
-    let active = message.status != STATUS_RECALLED && message.status != STATUS_DELETED;
+    let active =
+        message.status != MessageStatus::Recalled && message.status != MessageStatus::Deleted;
     active && (plugin_forwardable || message.plugin_message().is_none())
 }
 
@@ -76,15 +62,23 @@ pub fn message_action_availability(
     message: &IMMessage,
     ctx: &MessageActionContext,
 ) -> MessageActionAvailability {
-    let recalled = message.status == STATUS_RECALLED;
-    let deleted = message.status == STATUS_DELETED;
+    let recalled = message.status == MessageStatus::Recalled;
+    let deleted = message.status == MessageStatus::Deleted;
     // 「活着」= 既没撤回也没删除。撤回/删除是终态，绝大多数动作到此为止。
     let active = !recalled && !deleted;
 
-    let is_failed = ctx.is_failed || message.status == STATUS_FAILED;
+    let is_failed = ctx.is_failed || message.status == MessageStatus::Failed;
     let self_sent = !ctx.current_user_id.is_empty() && message.sender_id == ctx.current_user_id;
-    let editable_type = message.message_type == TYPE_TEXT || message.message_type == TYPE_RICH_TEXT;
-    let media_type = MEDIA_TYPES.contains(&message.message_type);
+    let editable_type =
+        message.message_type == MessageType::Text || message.message_type == MessageType::RichText;
+    let media_type = matches!(
+        message.message_type,
+        MessageType::Image
+            | MessageType::Video
+            | MessageType::Audio
+            | MessageType::File
+            | MessageType::ImageGroup
+    );
     let single = !ctx.multi_select_mode;
 
     MessageActionAvailability {
@@ -152,10 +146,10 @@ pub fn message_delivery_state(
     if !self_sent {
         return MessageDeliveryState::None;
     }
-    if message.status == STATUS_RECALLED || message.status == STATUS_DELETED {
+    if message.status == MessageStatus::Recalled || message.status == MessageStatus::Deleted {
         return MessageDeliveryState::None;
     }
-    if ctx.is_failed || message.status == STATUS_FAILED {
+    if ctx.is_failed || message.status == MessageStatus::Failed {
         return MessageDeliveryState::Failed;
     }
     if ctx.is_pending {

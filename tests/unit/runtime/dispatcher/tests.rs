@@ -1,6 +1,6 @@
 use super::{
-    Dispatcher, EventPayload, detect_outgoing_seq_regressions, first_gap_after,
-    first_internal_gap_after, first_internal_gap_after_from, is_waterline_ping, max_contiguous_seq,
+    Dispatcher, EventPayload, contiguous_message_seq, detect_outgoing_seq_regressions,
+    first_internal_gap_after_from, gap_after_contiguous, is_waterline_ping,
 };
 use super::{
     SEQ_REPAIR_IDLE_TTL_MS, SEQ_REPAIR_MAX_BACKOFF_MS, SEQ_REPAIR_MAX_TRACKED_CONVERSATIONS,
@@ -25,7 +25,7 @@ use crate::extension::metrics::MetricsRecorder;
 use crate::extension::storage::StoreProvider;
 use crate::infrastructure::persistence::memory_im::MemoryConversationStore;
 use crate::infrastructure::protocol::DownlinkPayload;
-use crate::infrastructure::protocol::PacketSender;
+use crate::infrastructure::transport::socket::PacketSender;
 use crate::runtime::session::CurrentUserIdStore;
 use crate::runtime::{ReliableSendQueue, ReliableSendQueueConfig};
 use async_trait::async_trait;
@@ -36,6 +36,7 @@ use flare_proto::common::{
 };
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::sync::{Mutex, Notify, RwLock};
 use tokio::time::{Duration, timeout};
 
@@ -271,6 +272,7 @@ impl PendingSendWriter for MemoryPendingSendStore {
 struct MemoryMessageStore {
     data: RwLock<HashMap<String, IMMessage>>,
     fail_saves: bool,
+    history_reads: AtomicUsize,
 }
 
 impl MemoryMessageStore {
@@ -278,6 +280,7 @@ impl MemoryMessageStore {
         Self {
             data: RwLock::new(HashMap::new()),
             fail_saves: false,
+            history_reads: AtomicUsize::new(0),
         }
     }
 
@@ -286,6 +289,7 @@ impl MemoryMessageStore {
         Self {
             data: RwLock::new(HashMap::new()),
             fail_saves: true,
+            history_reads: AtomicUsize::new(0),
         }
     }
 }
@@ -312,6 +316,7 @@ impl MessageReader for MemoryMessageStore {
         before_seq: u64,
         limit: u32,
     ) -> Result<Vec<IMMessage>> {
+        self.history_reads.fetch_add(1, Ordering::Relaxed);
         let bound = if before_seq == 0 {
             u64::MAX
         } else {
@@ -377,7 +382,11 @@ impl MessageWriter for MemoryMessageStore {
         self.save_batch(std::slice::from_ref(message)).await
     }
 
-    async fn update_status(&self, message_id: &str, status: i32) -> Result<u64> {
+    async fn update_status(
+        &self,
+        message_id: &str,
+        status: crate::domain::message::model::MessageStatus,
+    ) -> Result<u64> {
         if let Some(message) = self.data.write().await.get_mut(message_id) {
             message.status = status;
             return Ok(1);

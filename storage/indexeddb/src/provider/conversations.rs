@@ -9,53 +9,11 @@ impl ConversationReader for PersistingConversationStore {
 
     async fn get(&self, conversation_id: &str) -> Result<Option<Conversation>> {
         let _write = self.reserve_write().await?;
-        if loads_messages_on_demand() {
-            return self.inner.get(conversation_id).await;
-        }
-        if let Some(conversation) = self.inner.get(conversation_id).await? {
-            repair_single_chat_message_alias_for_conversation(
-                &self.user_id,
-                &self.messages,
-                &conversation,
-                &self.writes,
-                Some(_write.clone()),
-            )
-            .await?;
-            if let Some(hydrated) = hydrate_conversation_latest_from_messages(
-                &self.user_id,
-                &self.messages,
-                &self.inner,
-                &conversation,
-                Some(_write.clone()),
-            )
-            .await?
-            {
-                return Ok(Some(hydrated));
-            }
-        }
         self.inner.get(conversation_id).await
     }
 
     async fn list(&self) -> Result<Vec<Conversation>> {
         let _write = self.reserve_write().await?;
-        if loads_messages_on_demand() {
-            return self.inner.list().await;
-        }
-        repair_single_chat_message_aliases(
-            &self.user_id,
-            &self.messages,
-            &self.inner,
-            &self.writes,
-            Some(_write.clone()),
-        )
-        .await?;
-        hydrate_all_conversation_latest_from_messages(
-            &self.user_id,
-            &self.messages,
-            &self.inner,
-            Some(_write.clone()),
-        )
-        .await?;
         self.inner.list().await
     }
 
@@ -73,7 +31,7 @@ impl ConversationWriter for PersistingConversationStore {
     ) -> Result<bool> {
         let ownership = self.reserve_write().await?;
         let inner = self.inner.clone();
-        let user_id = self.user_id.clone();
+        let account = self.account.clone();
         let expected = expected.clone();
         let projected = projected.clone();
         await_storage_write(
@@ -87,7 +45,7 @@ impl ConversationWriter for PersistingConversationStore {
                 let mut next = current;
                 flare_im_core_engine::storage::copy_message_projection(&mut next, &projected);
                 if let Some(reply) =
-                    super::host::commit_projection(&user_id, &expected, &next).await?
+                    super::host::commit_projection(&account, &expected, &next).await?
                 {
                     inner
                         .install_persisted_conversation(
@@ -97,7 +55,7 @@ impl ConversationWriter for PersistingConversationStore {
                         .await?;
                     return Ok(reply.committed);
                 }
-                persist_conversation(&user_id, &next).await?;
+                persist_conversation(&account, &next).await?;
                 inner.commit_message_projection(&expected, &projected).await
             },
             Some(ownership),
@@ -106,26 +64,32 @@ impl ConversationWriter for PersistingConversationStore {
     }
 
     async fn save_batch(&self, conversations: &[Conversation]) -> Result<()> {
-        let _write = self.reserve_write().await?;
+        let ownership = self.reserve_write().await?;
+        if conversations
+            .iter()
+            .any(|conversation| conversation.conversation_id.trim().is_empty())
+        {
+            // The cache validates every member before applying the batch.
+            return self.inner.save_batch(conversations).await;
+        }
+        for conversation in conversations {
+            let previous = self.inner.get(&conversation.conversation_id).await?;
+            if previous.as_ref().and_then(message_alias) != message_alias(conversation) {
+                repair_message_alias(&self.account, &self.messages, conversation, &ownership)
+                    .await?;
+            }
+        }
         self.inner.save_batch(conversations).await?;
         for conversation in conversations {
-            let user_id = self.user_id.clone();
-            let conversation_id = conversation.conversation_id.clone();
-            if let Some(conversation) = self.inner.get(&conversation_id).await? {
-                persist_conversation_now(&user_id, conversation, Some(_write.clone())).await?;
+            if let Some(stored) = self.inner.get(&conversation.conversation_id).await? {
+                persist_conversation_now(&self.account, stored, Some(ownership.clone())).await?;
             }
         }
         Ok(())
     }
 
     async fn save_one(&self, conversation: &Conversation) -> Result<()> {
-        let _write = self.reserve_write().await?;
-        self.inner.save_one(conversation).await?;
-        let user_id = self.user_id.clone();
-        if let Some(conversation) = self.inner.get(&conversation.conversation_id).await? {
-            persist_conversation_now(&user_id, conversation, Some(_write.clone())).await?;
-        }
-        Ok(())
+        ConversationWriter::save_batch(self, std::slice::from_ref(conversation)).await
     }
 
     async fn update_unread(
@@ -139,7 +103,7 @@ impl ConversationWriter for PersistingConversationStore {
             .update_unread(conversation_id, unread_count, last_read_seq)
             .await?;
         if let Some(conversation) = self.inner.get(conversation_id).await? {
-            persist_conversation_now(&self.user_id, conversation, Some(_write.clone())).await?;
+            persist_conversation_now(&self.account, conversation, Some(_write.clone())).await?;
         }
         Ok(())
     }
@@ -148,7 +112,7 @@ impl ConversationWriter for PersistingConversationStore {
         let _write = self.reserve_write().await?;
         self.inner.set_pinned(conversation_id, pinned).await?;
         if let Some(conversation) = self.inner.get(conversation_id).await? {
-            persist_conversation_now(&self.user_id, conversation, Some(_write.clone())).await?;
+            persist_conversation_now(&self.account, conversation, Some(_write.clone())).await?;
         }
         Ok(())
     }
@@ -157,7 +121,7 @@ impl ConversationWriter for PersistingConversationStore {
         let _write = self.reserve_write().await?;
         self.inner.set_muted(conversation_id, muted).await?;
         if let Some(conversation) = self.inner.get(conversation_id).await? {
-            persist_conversation_now(&self.user_id, conversation, Some(_write.clone())).await?;
+            persist_conversation_now(&self.account, conversation, Some(_write.clone())).await?;
         }
         Ok(())
     }
@@ -166,7 +130,7 @@ impl ConversationWriter for PersistingConversationStore {
         let _write = self.reserve_write().await?;
         self.inner.set_notify_all(conversation_id, enabled).await?;
         if let Some(conversation) = self.inner.get(conversation_id).await? {
-            persist_conversation_now(&self.user_id, conversation, Some(_write.clone())).await?;
+            persist_conversation_now(&self.account, conversation, Some(_write.clone())).await?;
         }
         Ok(())
     }
@@ -175,7 +139,7 @@ impl ConversationWriter for PersistingConversationStore {
         let _write = self.reserve_write().await?;
         self.inner.set_archived(conversation_id, archived).await?;
         if let Some(conversation) = self.inner.get(conversation_id).await? {
-            persist_conversation_now(&self.user_id, conversation, Some(_write.clone())).await?;
+            persist_conversation_now(&self.account, conversation, Some(_write.clone())).await?;
         }
         Ok(())
     }
@@ -184,7 +148,7 @@ impl ConversationWriter for PersistingConversationStore {
         let _write = self.reserve_write().await?;
         let unread = self.inner.mark_unread(conversation_id).await?;
         if let Some(conversation) = self.inner.get(conversation_id).await? {
-            persist_conversation_now(&self.user_id, conversation, Some(_write.clone())).await?;
+            persist_conversation_now(&self.account, conversation, Some(_write.clone())).await?;
         }
         Ok(unread)
     }
@@ -193,7 +157,7 @@ impl ConversationWriter for PersistingConversationStore {
         let _write = self.reserve_write().await?;
         self.inner.update_draft(conversation_id, draft).await?;
         if let Some(conversation) = self.inner.get(conversation_id).await? {
-            persist_conversation_now(&self.user_id, conversation, Some(_write.clone())).await?;
+            persist_conversation_now(&self.account, conversation, Some(_write.clone())).await?;
         }
         Ok(())
     }
@@ -203,10 +167,10 @@ impl ConversationWriter for PersistingConversationStore {
         self.inner.delete(conversation_id).await?;
         // 宿主删会话时连同它的消息一起删；证明这段历史完整的区间不能留下。
         self.timeline_coverage.clear(conversation_id).await?;
-        let user_id = self.user_id.clone();
+        let account = self.account.clone();
         let conversation_id = conversation_id.to_string();
         await_storage_write(
-            async move { delete_conversation(&user_id, &conversation_id).await },
+            async move { delete_conversation(&account, &conversation_id).await },
             Some(_write.clone()),
         )
         .await?;
@@ -225,14 +189,14 @@ impl ConversationWriter for PersistingConversationStore {
             return Ok(());
         }
         self.inner.merge_conversation_identity(from, to).await?;
-        let user_id = self.user_id.clone();
+        let account = self.account.clone();
         let from = from.to_string();
         let merged = self.inner.get(to).await?;
         await_storage_write(
             async move {
-                delete_conversation(&user_id, &from).await?;
+                delete_conversation(&account, &from).await?;
                 if let Some(conversation) = merged {
-                    persist_conversation(&user_id, &conversation).await?;
+                    persist_conversation(&account, &conversation).await?;
                 }
                 Ok(())
             },
@@ -252,7 +216,7 @@ impl ConversationWriter for PersistingConversationStore {
             .clear_local_chat_history(conversation_id, cleared_through_seq)
             .await?;
         if let Some(conversation) = self.inner.get(conversation_id).await? {
-            persist_conversation_now(&self.user_id, conversation, Some(_write.clone())).await?;
+            persist_conversation_now(&self.account, conversation, Some(_write.clone())).await?;
         }
         Ok(())
     }
@@ -278,7 +242,7 @@ impl ConversationWriter for PersistingConversationStore {
             )
             .await?;
         if let Some(conversation) = self.inner.get(conversation_id).await? {
-            persist_conversation_now(&self.user_id, conversation, Some(_write.clone())).await?;
+            persist_conversation_now(&self.account, conversation, Some(_write.clone())).await?;
         }
         Ok(())
     }
@@ -293,7 +257,7 @@ impl ConversationWriter for PersistingConversationStore {
             .recompute_unread_for_user(conversation_id, current_user_id)
             .await?;
         if let Some(conversation) = self.inner.get(conversation_id).await? {
-            persist_conversation_now(&self.user_id, conversation, Some(_write.clone())).await?;
+            persist_conversation_now(&self.account, conversation, Some(_write.clone())).await?;
         }
         Ok(())
     }
@@ -324,7 +288,7 @@ impl ConversationWriter for PersistingConversationStore {
             .await?;
         for conversation_id in &affected {
             if let Some(conversation) = self.inner.get(conversation_id).await? {
-                persist_conversation_now(&self.user_id, conversation, Some(_write.clone())).await?;
+                persist_conversation_now(&self.account, conversation, Some(_write.clone())).await?;
             }
         }
         Ok(affected)

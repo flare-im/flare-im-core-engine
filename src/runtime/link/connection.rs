@@ -70,6 +70,8 @@ impl ConnectionRuntime {
             self.clone(),
             self.service_routes.clone(),
             transport,
+            #[cfg(not(target_arch = "wasm32"))]
+            &crate::runtime::executor::PlatformTasks,
         ))
     }
 

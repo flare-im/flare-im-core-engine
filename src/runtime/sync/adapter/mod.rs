@@ -6,15 +6,8 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use flare_proto::common::{
-    Ack, ConversationParticipantsSync, ConversationSyncSlice, ConversationUserSettingsSync,
-    EnsureConversationSync, GetSyncCursorSync, MultiDeviceCursor, QueryEventsSync, ReadAck,
-    SingleConversationSyncRes, SyncRes, UpdateSyncCursorSync, ack::Payload as AckPayload,
-    sync_res::Payload as SyncResPayload,
-};
 use tokio::sync::Mutex as AsyncMutex;
 
-use super::{SyncRequestUseCase, SyncResponseHandler};
 use crate::application::commands::EventDeduper;
 use crate::application::commands::notification::NotificationInboundPipeline;
 use crate::application::commands::sync::tasks::conversation_settings_sync::{
@@ -27,7 +20,8 @@ use crate::domain::notification::port::InboundDelivery;
 use crate::domain::sync::model::SyncRunContext;
 use crate::domain::sync::policy::watermark_provably_clean;
 use crate::domain::sync::port::SessionSyncRunner;
-use crate::domain::sync::{ConversationsPage, SnapshotRow, SyncPage};
+use crate::domain::sync::{ConversationsPage, SnapshotPage, SnapshotRequest, SyncPageReply};
+use crate::domain::timeline::model::TimelineSyncScope;
 use crate::domain::{
     CONVERSATION_CURSOR_KEY, CRITICAL_EVENT_CURSOR_KEY, DEFAULT_SYNC_LIMIT, ReadPosition,
     SyncPolicy,
@@ -39,18 +33,9 @@ use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::{EventBus, SdkEvent, SyncNotify};
 use crate::extension::metrics::{MetricLabel, MetricsRecorder};
 use crate::extension::storage::StoreProvider;
-use crate::infrastructure::protocol::PacketSender;
+use crate::infrastructure::protocol::wire::sync::{cursor_watermark_ms, remote_error_retryable};
+use crate::infrastructure::transport::socket::{PacketSender, SyncSocket};
 use crate::runtime::executor::now_millis;
-
-#[derive(Debug, Clone, Default)]
-struct QueryEventsReqV1 {
-    conversation_id: String,
-    after_seq: u64,
-    before_seq: u64,
-    limit: i32,
-    event_types: Vec<i32>,
-    include_deleted: bool,
-}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct MultiConversationCatchUpReport {
@@ -59,59 +44,6 @@ pub(crate) struct MultiConversationCatchUpReport {
     pub failed_conversations: usize,
     pub pages: usize,
     pub decoded_items: usize,
-}
-
-/// I2 gap-too-large：服务端明示增量不可回放（快照重拉/会话重同步）时，客户端必须放弃
-/// 增量回放切快照，否则要么欠拉（静默丢更新）要么无界重放。
-fn snapshot_cutover_required(
-    stale: Option<&flare_proto::common::SyncStaleContext>,
-    hints: Option<&flare_proto::common::SyncSessionHints>,
-) -> bool {
-    const REFETCH: i32 = flare_proto::common::SyncRecoveryHint::RefetchSnapshot as i32;
-    const RESYNC: i32 = flare_proto::common::SyncRecoveryHint::ResyncConversation as i32;
-    stale
-        .map(|context| {
-            context.recommended_action == REFETCH || context.recommended_action == RESYNC
-        })
-        .unwrap_or(false)
-        || hints
-            .map(|hints| hints.recovery_hint == REFETCH || hints.recovery_hint == RESYNC)
-            .unwrap_or(false)
-}
-
-/// 服务端快照/列表游标形如 `millis|conversation_id`（分页）或纯 `millis`（水位回显）。
-/// 客户端持久化的是 u64 毫秒水位——取 `|` 前的 ms 部分。
-/// 旧实现 `parse::<u64>()` 对 `ms|cid` 必然得 0 → 列表游标永不前进 → 每次热启/重连全量拉列表。
-fn snapshot_cursor_watermark_ms(cursor: &str) -> u64 {
-    let ms_part = cursor.split_once('|').map(|(ms, _)| ms).unwrap_or(cursor);
-    ms_part.trim().parse::<u64>().unwrap_or_default()
-}
-
-/// slice 按值转换（items 含整页消息 payload，move 而非 clone——批量 catch-up 热路径）。
-fn single_response_from_multi_slice(slice: ConversationSyncSlice) -> SingleConversationSyncRes {
-    SingleConversationSyncRes {
-        conversation_id: slice.conversation_id,
-        items: slice.items,
-        max_conversation_seq: slice.max_conversation_seq,
-        next_cursor: slice.next_cursor,
-        has_more: slice.has_more,
-        hints: None,
-        stale: None,
-    }
-}
-
-fn build_read_ack(device_id: &str, conversation_id: &str, read_seq: u64) -> Ack {
-    let ack_id = format!("read:{}:{}", conversation_id, read_seq);
-    Ack {
-        ack_id: Some(ack_id.clone()),
-        ack_at: Some(now_millis() as i64),
-        payload: Some(AckPayload::Read(ReadAck {
-            conversation_id: conversation_id.to_string(),
-            read_seq,
-            device_id: non_empty(device_id),
-            ack_id: Some(ack_id),
-        })),
-    }
 }
 
 fn non_empty(value: &str) -> Option<String> {
@@ -132,23 +64,15 @@ fn sync_request_can_retry(error: &CoreSdkError) -> bool {
         params: Some(params),
         ..
     } = error
-        && let Some(code) = params
+        && let Some(retryable) = params
             .get(PacketSender::SYNC_REMOTE_ERROR_CODE_PARAM)
             .and_then(|code| code.parse::<i32>().ok())
-            .and_then(|code| flare_proto::common::ErrorCode::try_from(code).ok())
+            .and_then(remote_error_retryable)
     {
         // Unlike the legacy GeneralError transport fallback, a numeric envelope is an
         // explicit server result. In particular ALREADY_EXISTS/CONFLICT/CANCELLED must
         // not be reissued merely because the SDK maps their display category to general.
-        return matches!(
-            code,
-            flare_proto::common::ErrorCode::ResourceExhausted
-                | flare_proto::common::ErrorCode::RateLimited
-                | flare_proto::common::ErrorCode::SlowDown
-                | flare_proto::common::ErrorCode::NeedsRetry
-                | flare_proto::common::ErrorCode::Timeout
-                | flare_proto::common::ErrorCode::Unavailable
-        );
+        return retryable;
     }
     error.is_retryable()
         || matches!(
@@ -176,10 +100,10 @@ fn sync_request_can_retry(error: &CoreSdkError) -> bool {
 async fn request_sync_page_with_retry<F, Fut>(
     conversation_id: &str,
     mut request: F,
-) -> Result<SyncRes>
+) -> Result<Option<SyncPageReply>>
 where
     F: FnMut() -> Fut,
-    Fut: Future<Output = Result<SyncRes>>,
+    Fut: Future<Output = Result<Option<SyncPageReply>>>,
 {
     const MAX_ATTEMPTS: u8 = 3;
     for attempt in 1..=MAX_ATTEMPTS {
@@ -204,13 +128,12 @@ where
 }
 
 pub struct SyncProtocolAdapter {
-    sender: Arc<PacketSender>,
     stores: StoreProvider,
     bus: EventBus,
     sync_state: Mutex<SyncState>,
     active_user_id: AsyncMutex<String>,
     sync_apply_use_case: SyncApplyUseCase,
-    sync_request_use_case: SyncRequestUseCase,
+    sync_socket: SyncSocket,
     /// 远端游标合并冲刷：热路径只进 map（按会话取 max 合并），后台去抖批量推送。
     remote_cursor_flush: Arc<RemoteCursorFlushState>,
     /// 冲刷 worker 只启动一次（builder 装载；未装载时热路径退化为内联推送，语义等价）。
@@ -247,21 +170,20 @@ impl SyncProtocolAdapter {
     ) -> Self {
         let sync_apply_use_case = SyncApplyUseCase::new(
             &crate::runtime::executor::PlatformClock,
-            crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+            crate::infrastructure::protocol::wire::sync::SYNC_RECORD_CODEC,
             stores.store_ports(),
             bus.clone(),
             event_deduper,
             notification_pipeline,
         );
-        let sync_request_use_case = SyncRequestUseCase::new(sender.clone(), device_id);
+        let sync_socket = SyncSocket::new(sender, device_id);
         Self {
-            sender,
             stores,
             bus,
             sync_state: Mutex::new(SyncState::Idle),
             active_user_id: AsyncMutex::new(String::new()),
             sync_apply_use_case,
-            sync_request_use_case,
+            sync_socket,
             remote_cursor_flush: Arc::new(RemoteCursorFlushState::default()),
             remote_cursor_worker: OnceLock::new(),
             self_weak: OnceLock::new(),
@@ -284,7 +206,7 @@ impl SyncProtocolAdapter {
         conversation_id: &str,
         last_seq: u64,
         proven_absent_seqs: &[u64],
-    ) -> Result<()> {
+    ) -> Result<u64> {
         self.sync_apply_use_case
             .save_cursor_with_remote(
                 user_id,
@@ -412,28 +334,33 @@ impl SyncProtocolAdapter {
     async fn resync_conversation_from_snapshot(&self, conversation_id: &str) -> Result<u64> {
         let user_id = self.current_user_id().await;
         let res = self
-            .sync_request_use_case
-            .request_sync_snapshot(flare_proto::common::SyncSnapshotSync {
-                conversation_ids: vec![conversation_id.to_string()],
-                messages_per_conversation: DEFAULT_SYNC_LIMIT,
-                include_deleted: false,
-                include_conversations: false,
-                snapshot_cursor: String::new(),
-                newest_first: false,
-                conversation_page_limit: 1,
+            .sync_socket
+            .request_sync_snapshot(SnapshotRequest::Conversation {
+                id: conversation_id.to_string(),
+                message_limit: DEFAULT_SYNC_LIMIT,
             })
             .await?;
         let mut cutover_seq = 0u64;
-        for row in res.conversations {
+        for entry in res.conversations {
+            let row = entry.row;
             if row.conversation_id != conversation_id {
                 continue;
             }
             let last_seq = self
                 .sync_apply_use_case
-                .apply_snapshot_row(&user_id, SnapshotRow::from(row))
+                .apply_snapshot_row(&user_id, row)
                 .await?;
             if last_seq > 0 && !user_id.is_empty() {
                 self.establish_snapshot_cursors(&user_id, conversation_id, last_seq)
+                    .await?;
+            }
+            if !user_id.is_empty() {
+                self.sync_apply_use_case
+                    .record_timeline_sync(
+                        &user_id,
+                        TimelineSyncScope::Conversation(conversation_id),
+                        last_seq,
+                    )
                     .await?;
             }
             cutover_seq = last_seq;
@@ -591,8 +518,7 @@ impl ConversationSettingsSync for SyncProtocolAdapter {
     fn ensure_conversation<'a>(
         &'a self,
         conversation_id: &'a str,
-        conversation_type: i32,
-        business_type: &'a str,
+        conversation_type: crate::domain::conversation::model::ConversationType,
         channel_id: &'a str,
         member_ids: Vec<String>,
     ) -> Pin<Box<dyn Future<Output = Result<bool>> + Send + 'a>> {
@@ -600,7 +526,6 @@ impl ConversationSettingsSync for SyncProtocolAdapter {
             self,
             conversation_id,
             conversation_type,
-            business_type,
             channel_id,
             member_ids,
         ))
@@ -627,26 +552,6 @@ impl ConversationSummarySync for SyncProtocolAdapter {
             self.sync_conversations_with_context(&user_id, run).await?;
             let conversations = self.stores.conversations.list().await?;
             self.sync_critical_events(&conversations).await
-        })
-    }
-}
-
-impl SyncResponseHandler for SyncProtocolAdapter {
-    fn handle_sync_response(
-        &self,
-        resp: SyncRes,
-    ) -> Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
-        Box::pin(async move {
-            if self
-                .sync_request_use_case
-                .handle_response(resp.clone())
-                .await
-            {
-                return;
-            }
-            if resp.payload.is_none() {
-                tracing::warn!("sync response has no payload, ignored");
-            }
         })
     }
 }

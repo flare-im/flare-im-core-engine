@@ -7,8 +7,9 @@ use std::collections::{BTreeSet, HashMap};
 
 use tracing::warn;
 
+use crate::domain::Conversation;
 use crate::domain::conversation::model::ConversationType;
-use crate::domain::{Conversation, ConversationParticipant};
+use crate::domain::conversation::model::ConversationView;
 use crate::domain::{
     ConversationReader, ConversationTitleInput, DisplayName, MemberKey, PersonNameCandidates,
     UserProfile, UserReader, member_nicknames_apply, resolve_conversation_title,
@@ -151,12 +152,12 @@ impl NameBook {
         )
     }
 
-    /// Projects `conversation`'s title, last sender and member names in place.
-    pub(crate) fn project_conversation(
+    /// Resolves the title using this account's names and conversation settings.
+    pub(crate) fn conversation_title(
         &self,
-        conversation: &mut Conversation,
+        conversation: &Conversation,
         current_user_id: &str,
-    ) {
+    ) -> DisplayName {
         let member_ids: Vec<&str> = conversation
             .member_preview
             .iter()
@@ -166,56 +167,55 @@ impl NameBook {
             conversation_id: &conversation.conversation_id,
             conversation_type: conversation.conversation_type,
             channel_id: &conversation.channel_id,
-            remark: conversation.remark.as_deref().unwrap_or_default(),
+            remark: conversation.account.remark.as_deref().unwrap_or_default(),
             display_name: &conversation.display_name,
             current_user_id,
             member_ids: &member_ids,
             members_count: conversation.members_count,
         };
-        let title = resolve_conversation_title(&input, |id| {
+        resolve_conversation_title(&input, |id| {
             self.candidates(
                 &conversation.conversation_id,
                 id,
                 row_nickname(conversation, id),
                 "",
             )
-        });
-        let last_sender = last_sender_id(conversation).map(|sender| {
+        })
+    }
+
+    /// Resolves the display fields for a conversation read.
+    pub(crate) fn project_conversation(
+        &self,
+        conversation: Conversation,
+        current_user_id: &str,
+    ) -> ConversationView {
+        let title = self.conversation_title(&conversation, current_user_id);
+        let last_sender = last_sender_id(&conversation).map(|sender| {
             self.person(
                 &conversation.conversation_id,
                 conversation.conversation_type,
                 sender,
-                row_nickname(conversation, sender),
+                row_nickname(&conversation, sender),
                 &conversation.last_sender_nickname,
             )
         });
-        conversation.title = title;
-        conversation.last_sender = last_sender;
-        let conversation_id = conversation.conversation_id.clone();
-        let conversation_type = conversation.conversation_type;
-        for member in conversation
+        let mut view = ConversationView::from_record(conversation);
+        view.title = title;
+        view.last_sender = last_sender;
+        for member in view
             .member_preview
             .iter_mut()
-            .chain(conversation.participants.iter_mut())
+            .chain(view.participants.iter_mut())
         {
-            member.name = self.member_name(&conversation_id, conversation_type, member);
+            member.name = self.person(
+                &view.conversation_id,
+                view.conversation_type,
+                &member.user_id,
+                &member.nickname,
+                "",
+            );
         }
-    }
-
-    /// What a member is called in the member list of `conversation_id`.
-    pub(crate) fn member_name(
-        &self,
-        conversation_id: &str,
-        conversation_type: ConversationType,
-        member: &ConversationParticipant,
-    ) -> DisplayName {
-        self.person(
-            conversation_id,
-            conversation_type,
-            &member.user_id,
-            &member.nickname,
-            "",
-        )
+        view
     }
 }
 

@@ -1,4 +1,4 @@
-//! 协议层（编解码 + 上行发送）
+//! 协议编解码与 wire 映射
 //!
 //! 与 **flare-proto** 对齐：message.proto Message/MessagePush、event.proto Event、ack.proto Ack、data.proto `DataPacket`。
 //! Pipeline：Decode → Dispatcher → EventBus。
@@ -14,15 +14,8 @@
 //! | 下行 | Message (1) / Data (4) | MessagePush / Event / EventEnvelope / `DataPacket`（`sync_response` / `user_custom`） | 同上 |
 //! | 下行 | Ack (3) | Ack(Send) | ack.proto |
 
-pub(crate) mod ack_ledger;
 pub mod codec;
-pub(crate) mod delivery_acks;
-pub(crate) mod send_ack;
 pub use crate::infrastructure::protocol::codec::downlink::DownlinkPayload;
 pub(crate) use codec::{MAX_DOWNLINK_PAYLOAD_BYTES, ProtobufCodec};
-pub(crate) use delivery_acks::DeliveryAcks;
-pub use packet_sender::PacketSender;
-
-mod packet_sender;
 
 pub(crate) mod wire;

@@ -8,7 +8,7 @@ use crate::error::ErrorCode;
 use flare_proto::common::{MessageRetentionPolicy, MessageRetentionState, MessageStatus};
 
 fn local_message(server_id: &str, client_msg_id: &str) -> IMMessage {
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = server_id.to_string();
     message.client_msg_id = client_msg_id.to_string();
     message.conversation_id = "conv-memory-dupe".to_string();
@@ -16,6 +16,40 @@ fn local_message(server_id: &str, client_msg_id: &str) -> IMMessage {
     message.local_state.sending = true;
     message.local_state.is_local = true;
     message
+}
+
+#[tokio::test]
+async fn failed_content_conversion_leaves_the_edit_watermark_available_for_retry() {
+    use flare_proto::common::{ForwardContent, MessageContent, message_content::Content};
+    use prost::Message as _;
+
+    let store = MemoryMessageStore::new();
+    let message = local_message("enum-edit", "pending-edit");
+    store.save_one(&message).await.unwrap();
+    let malformed = MessageContent {
+        content: Some(Content::Forward(ForwardContent {
+            mode: -1,
+            ..Default::default()
+        })),
+    }
+    .encode_to_vec();
+    let error = store
+        .apply_edit_event("enum-edit", malformed, Some(7))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("forward.mode"));
+    let stored = store.get("enum-edit").await.unwrap().unwrap();
+    assert!(!stored.is_edited);
+    assert!(!stored.attributes.contains_key("lastEditEventSeq"));
+
+    let valid = crate::content::ContentBuilder::text("valid edit")
+        .build()
+        .encode();
+    let outcome = store
+        .apply_edit_event("enum-edit", valid, Some(7))
+        .await
+        .unwrap();
+    assert_eq!(outcome, crate::domain::EditApplyResult::Applied);
 }
 
 #[tokio::test]
@@ -190,7 +224,7 @@ async fn search_filters_types_before_limit_and_honors_global_keyword() {
     .enumerate()
     {
         let mut m = local_message(&format!("m{index}"), &format!("c{index}"));
-        m.message_type = kind as i32;
+        m.message_type = kind;
         m.created_at = 1000 - index as u64;
         m.conversation_seq = 1000 - index as u64;
         m.content = Some(crate::domain::Elem::Text(
@@ -260,7 +294,7 @@ async fn save_batch_collapses_existing_client_msg_id() {
     let mut echoed = pending;
     echoed.server_id = "server-memory-1".to_string();
     echoed.conversation_seq = 10;
-    echoed.status = MessageStatus::Persisted as i32;
+    echoed.status = MessageStatus::Persisted;
     echoed.local_state.sending = false;
     echoed.local_state.is_local = false;
     store.save_batch(&[echoed]).await.unwrap();
@@ -320,7 +354,7 @@ async fn update_after_ack_collapses_existing_client_msg_id() {
     let mut acked = stale;
     acked.server_id = "server-memory-ack-1".to_string();
     acked.conversation_seq = 20;
-    acked.status = MessageStatus::Sent as i32;
+    acked.status = MessageStatus::Sent;
     store
         .update_after_ack("client-memory-ack-1", &acked)
         .await
@@ -344,15 +378,15 @@ async fn read_receipt_marks_outgoing_messages_read() {
     let mut first = local_message("server-memory-read-1", "client-memory-read-1");
     first.conversation_id = "conv-memory-read-receipt".to_string();
     first.conversation_seq = 1;
-    first.status = MessageStatus::Created as i32;
+    first.status = MessageStatus::Created;
     let mut second = local_message("server-memory-read-2", "client-memory-read-2");
     second.conversation_id = "conv-memory-read-receipt".to_string();
     second.conversation_seq = 2;
-    second.status = MessageStatus::Persisted as i32;
+    second.status = MessageStatus::Persisted;
     let mut unread_tail = local_message("server-memory-read-3", "client-memory-read-3");
     unread_tail.conversation_id = "conv-memory-read-receipt".to_string();
     unread_tail.conversation_seq = 3;
-    unread_tail.status = MessageStatus::Sent as i32;
+    unread_tail.status = MessageStatus::Sent;
 
     store
         .save_batch(&[first, second, unread_tail])
@@ -367,9 +401,9 @@ async fn read_receipt_marks_outgoing_messages_read() {
     let second = store.get("server-memory-read-2").await.unwrap().unwrap();
     let tail = store.get("server-memory-read-3").await.unwrap().unwrap();
     assert!(first.is_read);
-    assert_eq!(first.status, MessageStatus::Sent as i32);
+    assert_eq!(first.status, MessageStatus::Sent);
     assert!(second.is_read);
-    assert_eq!(second.status, MessageStatus::Persisted as i32);
+    assert_eq!(second.status, MessageStatus::Persisted);
     assert!(!tail.is_read);
 }
 
@@ -381,12 +415,12 @@ async fn reconcile_outgoing_read_by_peer_seq_never_downgrades_read() {
     let mut first = local_message("server-memory-peer-read-1", "client-memory-peer-read-1");
     first.conversation_id = "conv-memory-peer-read".to_string();
     first.conversation_seq = 1;
-    first.status = MessageStatus::Sent as i32;
+    first.status = MessageStatus::Sent;
     first.is_read = true;
     let mut tail = local_message("server-memory-peer-read-2", "client-memory-peer-read-2");
     tail.conversation_id = "conv-memory-peer-read".to_string();
     tail.conversation_seq = 2;
-    tail.status = MessageStatus::Sent as i32;
+    tail.status = MessageStatus::Sent;
     tail.is_read = true;
 
     store.save_batch(&[first, tail]).await.unwrap();

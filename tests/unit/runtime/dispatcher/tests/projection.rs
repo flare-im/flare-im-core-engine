@@ -13,14 +13,15 @@ async fn projection_receipts_compact_interleaved_operations_at_the_proven_cursor
                 .record("compact", seq - 1)
                 .await;
         }
-        let message = IMMessage::new(flare_proto::common::Message {
+        let message = IMMessage::try_from(flare_proto::common::Message {
             server_id: format!("m-{seq}"),
             client_msg_id: format!("c-{seq}"),
             conversation_id: "compact".into(),
             sender_id: "u2".into(),
             conversation_seq: seq,
             ..Default::default()
-        });
+        })
+        .unwrap();
         assert!(dispatcher.persist_durable_batch(&[message], "u1").await);
     }
     let conversation = stores.conversations.get("compact").await.unwrap().unwrap();
@@ -57,7 +58,7 @@ async fn snapshot_projection_failure_does_not_return_a_cutover_watermark() {
     let bus = EventBus::new();
     let sync_apply = SyncApplyUseCase::new(
         &crate::runtime::executor::PlatformClock,
-        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+        crate::infrastructure::protocol::wire::sync::SYNC_RECORD_CODEC,
         stores.store_ports(),
         bus.clone(),
         EventDeduper::new(Some(32)),
@@ -139,7 +140,7 @@ async fn failed_read_and_conversation_delete_events_remain_replayable() {
     stores.conversations = Arc::new(SqliteConversationRepo::new(pool.clone()));
     let dispatcher =
         waterline_dispatcher(stores.clone(), Arc::new(RecordingSessionSyncRunner::new()));
-    let message = IMMessage::new(flare_proto::common::Message {
+    let message = IMMessage::try_from(flare_proto::common::Message {
         server_id: "outgoing".into(),
         client_msg_id: "outgoing-client".into(),
         conversation_id: "event-retry".into(),
@@ -147,7 +148,8 @@ async fn failed_read_and_conversation_delete_events_remain_replayable() {
         conversation_seq: 1,
         status: flare_proto::common::MessageStatus::Persisted as i32,
         ..Default::default()
-    });
+    })
+    .unwrap();
     assert!(dispatcher.persist_durable_batch(&[message], "u1").await);
     let events = [
         (
@@ -233,7 +235,7 @@ async fn stored_message_with_failed_projection_blocks_both_cursors_until_replay(
     let sync = Arc::new(RecordingSessionSyncRunner::new());
     let dispatcher = waterline_dispatcher(stores.clone(), sync.clone());
     let message = |seq| {
-        IMMessage::new(flare_proto::common::Message {
+        IMMessage::try_from(flare_proto::common::Message {
             server_id: format!("server-{seq}"),
             client_msg_id: format!("client-{seq}"),
             conversation_id: "group-projection-gap".into(),
@@ -243,6 +245,7 @@ async fn stored_message_with_failed_projection_blocks_both_cursors_until_replay(
             conversation_seq: seq,
             ..Default::default()
         })
+        .unwrap()
     };
     let mut first = message(1);
     first.mention_users = vec!["u1".into()];
@@ -308,7 +311,7 @@ async fn stored_message_with_failed_projection_blocks_both_cursors_until_replay(
     let bus = EventBus::new();
     let sync_apply = SyncApplyUseCase::new(
         &crate::runtime::executor::PlatformClock,
-        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+        crate::infrastructure::protocol::wire::sync::SYNC_RECORD_CODEC,
         stores.store_ports(),
         bus.clone(),
         EventDeduper::new(Some(32)),
@@ -383,7 +386,6 @@ async fn persist_worker_counts_duplicate_queued_messages_and_mentions_once() {
         bus.clone(),
         None,
         None,
-        None,
         Some(stores.clone()),
         Arc::new(RwLock::new("u1".into())),
         EventDeduper::new(Some(32)),
@@ -391,7 +393,7 @@ async fn persist_worker_counts_duplicate_queued_messages_and_mentions_once() {
         MetricsRecorder::disabled(),
     ));
     dispatcher.start_persist_worker();
-    let mut message = IMMessage::new(flare_proto::common::Message {
+    let mut message = IMMessage::try_from(flare_proto::common::Message {
         server_id: "server-duplicate".into(),
         client_msg_id: "client-duplicate".into(),
         conversation_id: "group-duplicate".into(),
@@ -400,7 +402,8 @@ async fn persist_worker_counts_duplicate_queued_messages_and_mentions_once() {
         sender_id: "u2".into(),
         conversation_seq: 5,
         ..Default::default()
-    });
+    })
+    .unwrap();
     message.mention_users = vec!["u1".into()];
     // No await between enqueues: the current-thread worker must merge both jobs.
     for _ in 0..2 {
@@ -451,4 +454,112 @@ async fn persist_worker_counts_duplicate_queued_messages_and_mentions_once() {
         .unwrap()
         .unwrap();
     assert_eq!((replayed.unread_count, replayed.mention_count), (1, 1));
+}
+#[tokio::test]
+async fn failed_message_write_cannot_advance_a_cursor_using_the_read_floor() {
+    let mut stores = crate::infrastructure::persistence::in_memory_im_provider();
+    stores.messages = Arc::new(MemoryMessageStore::failing());
+    stores
+        .conversations
+        .save_one(&crate::domain::Conversation {
+            conversation_id: "read-floor".into(),
+            max_seq: 1,
+            last_read_seq: 1,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let sync = Arc::new(RecordingSessionSyncRunner::new());
+    let dispatcher = waterline_dispatcher(stores.clone(), sync.clone());
+    let message = repair_message("read-floor", "uncommitted".into(), 1);
+
+    assert!(!dispatcher.persist_durable_batch(&[message], "u1").await);
+    assert!(stores.messages.get("uncommitted").await.unwrap().is_none());
+    assert!(
+        stores
+            .cursors
+            .get_conversation_cursor("u1", "read-floor")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    timeout(Duration::from_secs(1), sync.notify.notified())
+        .await
+        .unwrap();
+    assert_eq!(sync.message_sync_calls().await, ["read-floor:0"]);
+}
+
+#[tokio::test]
+async fn repair_without_cursor_progress_keeps_the_conversation_backoff() {
+    let stores = crate::infrastructure::persistence::in_memory_im_provider();
+    let sync = Arc::new(RecordingSessionSyncRunner::new());
+    let dispatcher = waterline_dispatcher(stores, sync.clone());
+    let conversation_id = "unresolved";
+    let message = |seq| repair_message(conversation_id, format!("server-{seq}"), seq);
+
+    assert!(dispatcher.persist_durable_batch(&[message(3)], "u1").await);
+    timeout(Duration::from_secs(1), sync.notify.notified())
+        .await
+        .unwrap();
+    timeout(Duration::from_secs(1), async {
+        loop {
+            {
+                let mut states = dispatcher.seq_repair_state.lock().await;
+                let state = states
+                    .get_mut(conversation_id)
+                    .expect("the unresolved gap is tracked");
+                if !state.in_flight {
+                    state.next_attempt_at_ms = u64::MAX;
+                    break;
+                }
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+
+    assert!(dispatcher.persist_durable_batch(&[message(4)], "u1").await);
+    assert_eq!(sync.message_sync_calls().await, ["unresolved:0"]);
+    let states = dispatcher.seq_repair_state.lock().await;
+    let state = &states[conversation_id];
+    assert!(!state.in_flight);
+    assert_eq!(state.attempts, 1);
+}
+
+#[tokio::test]
+async fn consecutive_realtime_messages_advance_without_loading_history() {
+    let mut stores = crate::infrastructure::persistence::in_memory_im_provider();
+    let messages = Arc::new(MemoryMessageStore::new());
+    stores.messages = messages.clone();
+    let sync = Arc::new(RecordingSessionSyncRunner::new());
+    let dispatcher = waterline_dispatcher(stores.clone(), sync.clone());
+
+    for seq in 1..=16 {
+        let message = repair_message("consecutive", format!("server-{seq}"), seq);
+        assert!(dispatcher.persist_durable_batch(&[message], "u1").await);
+    }
+
+    let cursor = stores
+        .cursors
+        .get_conversation_cursor("u1", "consecutive")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(cursor.last_seq, 16);
+    assert_eq!(messages.history_reads.load(Ordering::Relaxed), 0);
+    assert!(sync.message_sync_calls().await.is_empty());
+}
+
+fn repair_message(conversation_id: &str, server_id: String, seq: u64) -> IMMessage {
+    IMMessage::try_from(flare_proto::common::Message {
+        conversation_id: conversation_id.into(),
+        channel_id: conversation_id.into(),
+        conversation_type: flare_proto::common::ConversationType::Group as i32,
+        server_id,
+        sender_id: "u2".into(),
+        conversation_seq: seq,
+        ..Default::default()
+    })
+    .unwrap()
 }

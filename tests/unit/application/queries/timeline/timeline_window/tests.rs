@@ -3,13 +3,14 @@ use flare_proto::common::Message as ProtoMessage;
 use super::*;
 
 fn row(key: &str, seq: u64) -> IMMessage {
-    IMMessage::new(ProtoMessage {
+    IMMessage::try_from(ProtoMessage {
         conversation_id: "c1".into(),
         client_msg_id: key.into(),
         server_id: format!("s-{key}"),
         conversation_seq: seq,
         ..Default::default()
     })
+    .unwrap()
 }
 
 fn window(rows: Vec<IMMessage>) -> TimelineWindow {
@@ -36,14 +37,15 @@ fn keys(rows: &[IMMessage]) -> Vec<String> {
 
 #[test]
 fn confirmed_row_keys_do_not_alias_and_ack_migrates_only_its_local_row() {
-    let mut first = IMMessage::new(ProtoMessage {
+    let mut first = IMMessage::try_from(ProtoMessage {
         server_id: "s1".into(),
         client_msg_id: "shared".into(),
         conversation_id: "c".into(),
         sender_id: "alice".into(),
         conversation_seq: 1,
         ..Default::default()
-    });
+    })
+    .unwrap();
     let mut second = first.clone();
     second.server_id = "s2".into();
     second.sender_id = "bob".into();
@@ -71,6 +73,75 @@ fn confirmed_row_keys_do_not_alias_and_ack_migrates_only_its_local_row() {
     assert_eq!(window.messages.len(), 2);
     assert_eq!(window.messages[0].server_id, "s2");
     assert_eq!(window.messages[1].server_id, "s3");
+}
+
+#[test]
+fn acknowledgement_reread_does_not_reintroduce_hidden_history() {
+    let mut pending = row("pending", 0);
+    pending.sender_id = "alice".into();
+    pending.local_state.is_local = true;
+    let pending_key = pending.row_key();
+    let mut confirmed = pending.clone();
+    confirmed.conversation_seq = 5;
+    confirmed.local_state.is_local = false;
+
+    let mut timeline = window(vec![pending]);
+    apply_reread_rows(
+        &mut timeline,
+        &HashSet::from([pending_key]),
+        &[confirmed],
+        5,
+    );
+
+    assert!(timeline.messages.is_empty());
+}
+
+#[test]
+fn live_confirmation_matches_a_pending_row_by_sender_and_client_id() {
+    let mut pending = row("shared", 0);
+    pending.sender_id = "alice".into();
+    pending.local_state.is_local = true;
+    let mut foreign = pending.clone();
+    foreign.server_id = "foreign".into();
+    foreign.sender_id = "bob".into();
+    foreign.conversation_seq = 1;
+    foreign.local_state.is_local = false;
+    let mut confirmed = pending.clone();
+    confirmed.conversation_seq = 2;
+    confirmed.local_state.is_local = false;
+
+    let mut timeline = window(Vec::new());
+    assert!(merge_live(&mut timeline, &[pending, foreign, confirmed]));
+    assert_eq!(
+        keys(&timeline.messages),
+        ["server:foreign", "server:s-shared"]
+    );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "run from the performance baseline gate"]
+fn benchmark_timeline_merge() {
+    use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, black_box};
+
+    let mut criterion = Criterion::default().without_plots();
+    let mut group = criterion.benchmark_group("timeline_merge");
+    for count in [100, 1_000] {
+        let existing = window((1..=count).map(|seq| row(&seq.to_string(), seq)).collect());
+        let incoming = (count + 1..=count * 2)
+            .map(|seq| row(&seq.to_string(), seq))
+            .collect::<Vec<_>>();
+        group.throughput(Throughput::Elements(count));
+        group.bench_function(BenchmarkId::new("append_batch", count), |bencher| {
+            bencher.iter_batched_ref(
+                || existing.clone(),
+                |timeline| black_box(merge_live(timeline, black_box(&incoming))),
+                BatchSize::LargeInput,
+            );
+        });
+    }
+    group.finish();
+    criterion.final_summary();
 }
 
 #[test]

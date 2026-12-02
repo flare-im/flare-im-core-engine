@@ -18,7 +18,7 @@ impl ConversationIdentityService {
         if conversation_id.is_empty() {
             return None;
         }
-        let conversation_type = ConversationType::from_proto_int(message.conversation_type);
+        let conversation_type = message.conversation_type;
         if matches!(conversation_type, ConversationType::Unspecified) {
             return None;
         }
@@ -136,7 +136,7 @@ impl ConversationIdentityService {
             }
             return false;
         }
-        let ch = conversation.channel_id.trim();
+        let ch = single_chat_channel_peer(&conversation.conversation_id, &conversation.channel_id);
         if !ch.is_empty() && ch != me {
             return false;
         }
@@ -172,9 +172,8 @@ impl ConversationIdentityService {
         }
         let peer = single_chat_peer_from_parts(
             me,
-            &conversation.channel_id,
+            single_chat_channel_peer(&conversation.conversation_id, &conversation.channel_id),
             conversation.last_sender_id.as_deref().unwrap_or_default(),
-            "",
         )
         .or_else(|| single_chat_peer_from_members(me, conversation))?;
         conversation.channel_id = peer.clone();
@@ -194,7 +193,7 @@ impl ConversationIdentityService {
         message: &mut IMMessage,
         current_user_id: &str,
     ) -> Option<ConversationIdRewrite> {
-        let conversation_type = ConversationType::from_proto_int(message.conversation_type);
+        let conversation_type = message.conversation_type;
         if !conversation_type.is_single_chat_conversation() {
             return None;
         }
@@ -212,7 +211,11 @@ impl ConversationIdentityService {
         if me.is_empty() {
             return None;
         }
-        let peer = single_chat_peer_from_parts(me, &message.channel_id, &message.sender_id, "")?;
+        let peer = single_chat_peer_from_parts(
+            me,
+            single_chat_channel_peer(&message.conversation_id, &message.channel_id),
+            &message.sender_id,
+        )?;
         message.channel_id = peer.clone();
         let canonical = conversation_id::generate_single_chat_conversation_id(me, &peer);
         let old = message.conversation_id.trim().to_string();
@@ -305,13 +308,24 @@ pub fn user_inbox_owner(conversation_id: &str) -> Option<&str> {
     conversation_id.trim().strip_prefix(USER_INBOX_PREFIX)
 }
 
+/// Local conversation shells can expose the CID as a temporary route. It is
+/// not a peer identity and must never be used to derive a new single-chat CID.
+fn single_chat_channel_peer<'a>(conversation_id: &str, channel_id: &'a str) -> &'a str {
+    let channel_id = channel_id.trim();
+    if channel_id == conversation_id.trim()
+        && conversation_id::is_single_chat_conversation(channel_id)
+    {
+        return "";
+    }
+    channel_id
+}
+
 fn single_chat_peer_from_parts(
     current_user_id: &str,
     channel_id: &str,
     sender_id: &str,
-    fallback: &str,
 ) -> Option<String> {
-    for candidate in [channel_id, sender_id, fallback] {
+    for candidate in [channel_id, sender_id] {
         let candidate = candidate.trim();
         if !candidate.is_empty() && candidate != current_user_id {
             return Some(candidate.to_string());

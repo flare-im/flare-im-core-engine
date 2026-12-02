@@ -46,7 +46,7 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
 
     let conversation = apis
         .conversation_api
-        .get_one("ops_peer", &ConversationType::Single)
+        .get_or_create("ops_peer", &ConversationType::Single)
         .await?;
     let message = apis
         .message_build_api

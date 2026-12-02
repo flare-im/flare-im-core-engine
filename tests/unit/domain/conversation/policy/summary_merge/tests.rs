@@ -75,7 +75,10 @@ fn the_merged_name_column_holds_neither_a_remark_nor_an_id() {
         conversation_id: "1A_cid".to_string(),
         conversation_type: crate::domain::conversation::model::ConversationType::Single,
         channel_id: "peer".to_string(),
-        remark: Some("好友备注".to_string()),
+        account: crate::domain::conversation::model::ConversationAccountState {
+            remark: Some("好友备注".to_string()),
+            ..Default::default()
+        },
         ..Default::default()
     };
     let incoming = Conversation {
@@ -86,7 +89,7 @@ fn the_merged_name_column_holds_neither_a_remark_nor_an_id() {
         ..Default::default()
     };
     let merged = merge_incoming_conversation_summary(Some(&local), &incoming);
-    assert_eq!(merged.remark.as_deref(), Some("好友备注"));
+    assert_eq!(merged.account.remark.as_deref(), Some("好友备注"));
     assert_eq!(
         merged.display_name, "",
         "neither the remark nor the peer id"

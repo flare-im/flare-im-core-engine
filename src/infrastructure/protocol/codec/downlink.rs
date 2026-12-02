@@ -1,11 +1,11 @@
 //! 下行载荷：与 flare-proto 对齐；DATA 经 `data.proto` `DataPacket.payload` oneof 解码。
 
+use crate::infrastructure::protocol::wire::realtime::RealtimeControl;
 use flare_proto::common::{
-    CapabilityPacket, CustomData, Event, EventEnvelope, MessagePush, RealtimeControlPacket,
-    SendAck, SyncRes, TenantNotice,
+    CapabilityPacket, CustomData, Event, EventEnvelope, MessagePush, SendAck, TenantNotice,
 };
 
-/// 服务端下行包载荷（与 proto 类型一一对应）
+/// 已分类的服务端下行载荷。
 #[derive(Clone)]
 #[allow(clippy::large_enum_variant)]
 pub enum DownlinkPayload {
@@ -22,9 +22,9 @@ pub enum DownlinkPayload {
     /// 能力包（data.proto CapabilityPacket），不占用 conversation_seq
     Capability(CapabilityPacket),
     /// 实时控制包（typing/presence/custom），不占用 conversation_seq
-    RealtimeControl(RealtimeControlPacket),
+    RealtimeControl(RealtimeControl),
     /// 租户配置变更通知（data.proto TenantNotice），不占用 conversation_seq
     TenantNotice(TenantNotice),
-    /// 单会话同步响应（sync.proto SyncRes）
-    SyncResp(SyncRes),
+    /// 未由等待中的同步请求消费的响应，仅用于统计和诊断。
+    SyncResp { has_payload: bool },
 }

@@ -4,7 +4,6 @@
 //! - **Domain Port**：`domain::repository` 定义 Message/Conversation/SyncCursor 统一端口，StoreProvider 直接持有。
 //! - **memory**：纯内存实现，用于 fallback（如未配置 SQLite 时的 user_profiles）。
 //! - **sqlite**（feature `storage-sqlite`）：SQLite 仓储实现，并实现 MessageStore/ConversationStore 适配。
-//! - **layered**：仅 PendingSend 的内存缓存 + 后端分层。
 
 pub mod empty_stores;
 pub mod memory;
@@ -15,9 +14,6 @@ pub mod plugin_bundle_storage_memory;
 pub mod plugin_consent_memory;
 pub mod timeline_coverage;
 
-/// 待发送队列：内存 + 后端分层（推荐与 sqlite 组合使用）
-pub mod layered;
-
 #[cfg(all(test, feature = "storage-sqlite", not(target_arch = "wasm32")))]
 pub(crate) use crate::sqlite_test_adapter::repos as sqlite;
 
@@ -25,7 +21,6 @@ mod memory_user_profiles;
 
 pub use crate::extension::storage::StoreProvider;
 pub use empty_stores::MemorySyncCursorStore;
-pub use layered::LayeredPendingSendStore;
 pub use memory::MemoryPendingSendStore;
 pub use memory_im::in_memory_im_provider;
 pub use memory_user_profiles::MemoryUserProfileStore;

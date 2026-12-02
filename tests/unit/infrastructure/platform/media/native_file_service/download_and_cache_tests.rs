@@ -4,7 +4,10 @@ use crate::infrastructure::persistence::sqlite::{
     SqliteMediaCacheRepo, SqliteUserFileDownloadRepo, init_schema,
 };
 use sqlx::SqlitePool;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[path = "download_concurrency_tests.rs"]
+mod download_concurrency_tests;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 const PNG: &[u8] = &[
@@ -14,10 +17,12 @@ const PNG: &[u8] = &[
 /// 假网关：`POST /api/v1/medias/file-url` 返回指向自己的 `/blob/<fileId>`；
 /// `GET /blob/ok-*` 返回 PNG 字节，`GET /blob/broken-*` 返回 500。记录 blob 被取的次数。
 /// 直传三步（initiate → `PUT /put/<fileId>` → complete）按单次 PUT 应答，fileId 为 `ok-up-<本地上传 id>`。
-async fn fake_gateway() -> (String, Arc<AtomicUsize>) {
+async fn fake_gateway() -> (String, Arc<AtomicUsize>, Arc<Mutex<Vec<Vec<u8>>>>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let hits = Arc::new(AtomicUsize::new(0));
+    let uploads = Arc::new(Mutex::new(Vec::new()));
+    let uploads_observer = uploads.clone();
     let (base_c, hits_c) = (base.clone(), hits.clone());
     tokio::spawn(async move {
         loop {
@@ -25,6 +30,7 @@ async fn fake_gateway() -> (String, Arc<AtomicUsize>) {
                 return;
             };
             let (base, hits) = (base_c.clone(), hits_c.clone());
+            let uploads = uploads_observer.clone();
             tokio::spawn(async move {
                 let mut reader = BufReader::new(socket);
                 let mut request_line = String::new();
@@ -50,6 +56,16 @@ async fn fake_gateway() -> (String, Arc<AtomicUsize>) {
                     .nth(1)
                     .unwrap_or("/")
                     .to_string();
+                if path.starts_with("/blob/stalled") {
+                    let socket = reader.get_mut();
+                    socket
+                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4096\r\nConnection: close\r\n\r\npartial")
+                        .await
+                        .unwrap();
+                    // Wait for Core to close the request when the download is cancelled.
+                    let _ = reader.read(&mut [0; 1]).await;
+                    return;
+                }
                 let (status, ctype, payload): (&str, &str, Vec<u8>) =
                     if path.starts_with("/api/v1/medias/file-url") {
                         let req: serde_json::Value = serde_json::from_slice(&body).unwrap();
@@ -86,6 +102,7 @@ async fn fake_gateway() -> (String, Arc<AtomicUsize>) {
                         });
                         ("200 OK", "application/json", json.to_string().into_bytes())
                     } else if path.starts_with("/put/") {
+                        uploads.lock().unwrap().push(body);
                         ("200 OK", "text/plain", Vec::new())
                     } else if path.starts_with("/api/v1/medias/uploads/complete") {
                         let req: serde_json::Value = serde_json::from_slice(&body).unwrap();
@@ -119,14 +136,16 @@ async fn fake_gateway() -> (String, Arc<AtomicUsize>) {
             });
         }
     });
-    (base, hits)
+    (base, hits, uploads)
 }
 
 struct Fixture {
     service: MediaService,
     cache_admin: Arc<SqliteMediaCacheRepo>,
+    downloads: Arc<SqliteUserFileDownloadRepo>,
     root: PathBuf,
     hits: Arc<AtomicUsize>,
+    uploads: Arc<Mutex<Vec<Vec<u8>>>>,
 }
 
 impl Drop for Fixture {
@@ -136,7 +155,7 @@ impl Drop for Fixture {
 }
 
 async fn fixture() -> Fixture {
-    let (base, hits) = fake_gateway().await;
+    let (base, hits, uploads) = fake_gateway().await;
     let root = std::env::temp_dir().join(format!("flare-media-{}", uuid::Uuid::new_v4().simple()));
     let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
     init_schema(&pool).await.unwrap();
@@ -148,19 +167,21 @@ async fn fixture() -> Fixture {
     let downloads =
         Arc::new(SqliteUserFileDownloadRepo::new(pool).with_fallback_root(root.join("downloads")));
     let service = MediaService::new(
-        crate::runtime::assembler::platform::start_media_cache_fill,
+        crate::runtime::executor::try_spawn_native_task,
         HttpClient::new(base),
         Arc::new(RwLock::new("u1".to_string())),
         None,
         Some(cache.clone() as Arc<dyn MediaCacheStore>),
         Some(cache.clone() as Arc<dyn MediaCacheAdmin>),
-        Some(downloads as Arc<dyn UserFileDownloadStore>),
+        Some(downloads.clone() as Arc<dyn UserFileDownloadStore>),
     );
     Fixture {
         service,
         cache_admin: cache,
+        downloads,
         root,
         hits,
+        uploads,
     }
 }
 
@@ -183,7 +204,7 @@ async fn message_media_preview_forwards_reference_without_attachment_disposition
     let f = fixture().await;
     let reference =
         crate::domain::media::port::MessageMediaReference::new("chat-1".into(), 7).unwrap();
-    let url = MediaServicePort::get_file_url_with_reference(
+    let url = MediaServiceAdapter::get_file_url_with_reference(
         &f.service,
         "ok-message-preview",
         600,
@@ -194,7 +215,7 @@ async fn message_media_preview_forwards_reference_without_attachment_disposition
     assert!(!url.url.is_empty());
     assert_eq!(f.hits.load(Ordering::SeqCst), 0);
     f.cache_admin.clear_media_cache().await.unwrap();
-    let resolved = MediaServicePort::resolve_media_access_opts_with_reference(
+    let resolved = MediaServiceAdapter::resolve_media_access_opts_with_reference(
         &f.service,
         "ok-message-preview",
         600,
@@ -238,6 +259,123 @@ async fn message_bound_download_forwards_the_exact_reference_and_rejects_partial
         1,
         "invalid hints must fail before HTTP/cache writes"
     );
+}
+
+#[tokio::test]
+async fn attachment_resolution_and_save_keep_the_message_reference() {
+    use crate::application::queries::MessageViewAssembler;
+    use crate::domain::media::model::save::SaveMessageMediaRequest;
+    use crate::domain::media::{MediaRef, ResolveAttachmentRequest};
+    use crate::domain::{IMMessage, MessageType};
+    use crate::runtime::media::operations;
+
+    let f = fixture().await;
+    let stores = crate::storage::in_memory_im_provider();
+    let mut image = IMMessage::default();
+    image.conversation_id = "chat-1".into();
+    image.client_msg_id = "local-image".into();
+    image.server_id = "server-image".into();
+    image.conversation_seq = 7;
+    image.message_type = MessageType::Image;
+    image.content = Some(
+        serde_json::from_value(serde_json::json!({
+            "contentType":"image","source":{"uuid":"","imageId":"ok-message-reference","url":"",
+            "mimeType":"image/png","size":16,"width":1,"height":1},
+            "thumbnail":null,"description":""
+        }))
+        .unwrap(),
+    );
+    stores.messages.save_batch(&[image]).await.unwrap();
+    let api = operations(Arc::new(f.service.clone()), Default::default()).with_messages(Arc::new(
+        MessageViewAssembler::new(stores.messages, stores.user_profiles_reader.unwrap()),
+    ));
+    let mut attachment = ResolveAttachmentRequest {
+        media: MediaRef {
+            file_id: "ok-message-preview".into(),
+            conversation_id: "chat-1".into(),
+            message_seq: 7,
+        },
+        expires_in: Some(600),
+    };
+    let url = api
+        .access
+        .resolve_attachment(attachment.clone())
+        .await
+        .unwrap();
+    assert!(url.url.ends_with("/blob/ok-message-preview"));
+    assert_eq!(f.hits.load(Ordering::SeqCst), 0);
+    attachment.media.message_seq = u64::MAX;
+    assert_eq!(
+        api.access
+            .resolve_attachment(attachment)
+            .await
+            .unwrap_err()
+            .code(),
+        Some(crate::ErrorCode::InvalidParameter)
+    );
+    let downloads = f.root.join("saved");
+    api.user_download_set_directory(Some(downloads.to_str().unwrap()))
+        .await
+        .unwrap();
+    let saved = api
+        .save_message_media(SaveMessageMediaRequest {
+            message_id: "server-image".into(),
+            image_index: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(saved.saved.len(), 1);
+    let item = &saved.saved[0];
+    assert_eq!(item.download_key, "ok-message-reference");
+    assert_eq!(item.directory, downloads.to_str().unwrap());
+    assert_eq!(tokio::fs::read(&item.path).await.unwrap(), PNG);
+    assert_eq!(
+        api.access
+            .user_download_get_saved_path(&item.download_key)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(item.path.as_str())
+    );
+    assert_eq!(f.hits.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn file_and_video_uploads_keep_the_bytes_and_report_native_recovery() {
+    use crate::infrastructure::persistence::sqlite::SqliteUploadManifestRepo;
+    use crate::runtime::media::operations;
+
+    let f = fixture().await;
+    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    init_schema(&pool).await.unwrap();
+    let mut service = f.service.clone();
+    service.upload_manifest_store = Some(Arc::new(SqliteUploadManifestRepo::new(pool)));
+    let api = operations(Arc::new(service), Default::default());
+    let file = f.root.join("report.txt");
+    let video = f.root.join("clip.mp4");
+    let video_bytes = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom";
+    tokio::fs::write(&file, b"fixture report").await.unwrap();
+    tokio::fs::write(&video, video_bytes).await.unwrap();
+    let uploaded_file = api.upload_file_from_path(&file, None).await.unwrap();
+    let uploaded_video = api
+        .upload_video_from_path_with_progress(&video, None, None)
+        .await
+        .unwrap();
+    assert_eq!(uploaded_file.file_name, "report.txt");
+    assert_eq!(uploaded_file.mime_type, "application/octet-stream");
+    assert_eq!(uploaded_video.file_name, "clip.mp4");
+    assert_eq!(uploaded_video.mime_type, "video/mp4");
+    assert_ne!(uploaded_file.file_id, uploaded_video.file_id);
+    assert_eq!(
+        *f.uploads.lock().unwrap(),
+        vec![b"fixture report".to_vec(), video_bytes.to_vec()]
+    );
+    for (source, resumable) in [("path", true), ("bytes", false)] {
+        let recovery = api.upload_recovery(source).await.unwrap();
+        assert_eq!(recovery.same_session, resumable);
+        assert_eq!(recovery.after_restart, resumable);
+        assert!(!recovery.requires_source_reselection);
+    }
 }
 
 fn leftovers(dir: &Path) -> Vec<String> {
@@ -294,7 +432,7 @@ async fn saves_into_chosen_directory_and_reuses_the_cache() {
 }
 
 #[tokio::test]
-async fn a_saved_file_deleted_by_the_user_is_forgotten() {
+async fn a_saved_file_deleted_by_the_user_is_hidden_until_replaced_by_a_download() {
     let f = fixture().await;
     let chosen = f.root.join("gone");
     f.service
@@ -321,6 +459,10 @@ async fn a_saved_file_deleted_by_the_user_is_forgotten() {
             .await
             .unwrap(),
         None
+    );
+    assert_eq!(
+        f.downloads.get_saved_path("ok-gone").await.unwrap(),
+        Some(saved.path)
     );
 
     // 再下载一次回到原名（旧文件已不在），记录指向新文件。
@@ -555,7 +697,7 @@ async fn a_sent_local_image_resolves_to_a_local_copy() {
 
     // message.send 上传本地来源走的入口。
     let uploaded =
-        <MediaService as MediaServicePort>::upload(&f.service, from_path(&src), None, None)
+        <MediaService as MediaServiceAdapter>::upload(&f.service, from_path(&src), None, None)
             .await
             .unwrap();
     assert!(
@@ -631,7 +773,7 @@ async fn an_uploaded_payload_resolves_to_a_local_copy() {
     let f = fixture().await;
     let mut bytes = PNG[..8].to_vec();
     bytes.extend_from_slice(b"pasted screenshot");
-    let uploaded = <MediaService as MediaServicePort>::upload(
+    let uploaded = <MediaService as MediaServiceAdapter>::upload(
         &f.service,
         from_payload("paste.png", &bytes),
         None,
@@ -657,6 +799,10 @@ struct FailingCache {
 
 #[async_trait]
 impl MediaCacheStore for FailingCache {
+    async fn cached_file_path(&self, _file_id: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+
     async fn get_cached(&self, _file_id: &str) -> Result<Option<MediaCacheEntryVo>> {
         Ok(None)
     }
@@ -693,10 +839,10 @@ impl MediaCacheStore for FailingCache {
 
 #[tokio::test]
 async fn a_cache_failure_never_fails_the_upload() {
-    let (base, _hits) = fake_gateway().await;
+    let (base, _hits, _) = fake_gateway().await;
     let cache = Arc::new(FailingCache::default());
     let service = MediaService::new(
-        crate::runtime::assembler::platform::start_media_cache_fill,
+        crate::runtime::executor::try_spawn_native_task,
         HttpClient::new(base),
         Arc::new(RwLock::new("u1".to_string())),
         None,
@@ -708,7 +854,7 @@ async fn a_cache_failure_never_fails_the_upload() {
     let (src, bytes) = picked_image(&dir, "IMG_0003.png");
 
     let uploaded =
-        <MediaService as MediaServicePort>::upload(&service, from_path(&src), None, None)
+        <MediaService as MediaServiceAdapter>::upload(&service, from_path(&src), None, None)
             .await
             .expect("缓存写不进去也不能让发送失败");
     assert!(
@@ -723,7 +869,7 @@ async fn a_cache_failure_never_fails_the_upload() {
     );
     assert_eq!(std::fs::read(&src).unwrap(), bytes);
 
-    <MediaService as MediaServicePort>::upload(
+    <MediaService as MediaServiceAdapter>::upload(
         &service,
         from_payload("paste.png", &bytes),
         None,

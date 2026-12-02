@@ -12,7 +12,7 @@ use crate::events::EventBus;
 use crate::infrastructure::persistence::memory_im::{MemoryConversationStore, MemoryMessageStore};
 
 fn single_message(server_id: &str, conversation_id: &str, peer: &str, seq: u64) -> IMMessage {
-    IMMessage::new(ProtoMessage {
+    IMMessage::try_from(ProtoMessage {
         server_id: server_id.to_string(),
         conversation_id: conversation_id.to_string(),
         client_msg_id: format!("client-{server_id}"),
@@ -23,17 +23,19 @@ fn single_message(server_id: &str, conversation_id: &str, peer: &str, seq: u64) 
         created_at: 1_000 + seq as i64,
         ..Default::default()
     })
+    .unwrap()
 }
 
 #[tokio::test]
 async fn terminal_snapshots_in_one_batch_reach_consumers_only_once() {
-    let mut original = IMMessage::new(ProtoMessage {
+    let mut original = IMMessage::try_from(ProtoMessage {
         server_id: "m".into(),
         conversation_id: "c".into(),
         conversation_type: ProtoConversationType::Group as i32,
         ..Default::default()
-    });
-    original.encoded_content = crate::domain::content::ContentBuilder::text("private")
+    })
+    .unwrap();
+    original.encoded_content = crate::content::ContentBuilder::text("private")
         .build()
         .encode();
     let mut purged = original.clone();
@@ -44,7 +46,7 @@ async fn terminal_snapshots_in_one_batch_reach_consumers_only_once() {
     });
     let messages = Arc::new(MemoryMessageStore::new());
     let converger = IncomingMessageConverger::new(
-        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+        crate::infrastructure::protocol::wire::send_ack::synthetic_ack_from_incoming,
         messages,
         Arc::new(MemoryConversationStore::new()),
         EventBus::new(),
@@ -77,7 +79,7 @@ async fn canonicalizes_single_chat_messages_and_migrates_existing_local_rows() {
     conversations.save_one(&old_conversation).await.unwrap();
 
     let converger = IncomingMessageConverger::new(
-        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+        crate::infrastructure::protocol::wire::send_ack::synthetic_ack_from_incoming,
         messages.clone(),
         conversations.clone(),
         EventBus::new(),
@@ -119,13 +121,13 @@ async fn an_unprojected_stored_message_refreshes_status_and_stays_replayable() {
     let conversations = Arc::new(MemoryConversationStore::new());
 
     let mut local = single_message("server-1", &conversation_id, peer, 7);
-    local.status = MessageStatus::Created as i32;
+    local.status = MessageStatus::Created;
     messages.save_one(&local).await.unwrap();
 
     let mut incoming = single_message("server-1", &conversation_id, peer, 7);
-    incoming.status = MessageStatus::Created as i32;
+    incoming.status = MessageStatus::Created;
     let converger = IncomingMessageConverger::new(
-        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+        crate::infrastructure::protocol::wire::send_ack::synthetic_ack_from_incoming,
         messages.clone(),
         conversations,
         EventBus::new(),
@@ -143,7 +145,7 @@ async fn an_unprojected_stored_message_refreshes_status_and_stays_replayable() {
         .await
         .unwrap();
     assert_eq!(stored.len(), 1);
-    assert_eq!(stored[0].status, MessageStatus::Sent as i32);
+    assert_eq!(stored[0].status, MessageStatus::Sent);
 }
 
 #[tokio::test]
@@ -154,7 +156,7 @@ async fn projected_duplicate_applies_redaction_without_receiving_or_unreading_ag
         conversations.clone(),
     ));
     let mut local = single_message("server", &conversation_id, "peer", 7);
-    local.encoded_content = crate::domain::content::ContentBuilder::text("private")
+    local.encoded_content = crate::content::ContentBuilder::text("private")
         .build()
         .encode();
     local.is_read = true;
@@ -174,7 +176,7 @@ async fn projected_duplicate_applies_redaction_without_receiving_or_unreading_ag
     let bus = EventBus::new();
     let mut events = bus.subscribe();
     let converger = IncomingMessageConverger::new(
-        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+        crate::infrastructure::protocol::wire::send_ack::synthetic_ack_from_incoming,
         messages.clone(),
         conversations.clone(),
         bus,

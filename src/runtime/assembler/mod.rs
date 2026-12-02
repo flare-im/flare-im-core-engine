@@ -11,10 +11,16 @@ use crate::application::commands::notification::{
 use crate::application::commands::sync::tasks::conversation_summary_sync::ConversationSummarySync;
 use crate::application::commands::{EventDeduper, MessageDeduper, PluginStateRefetch};
 use crate::application::commands::{MessageMutationUseCase, MessageSendUseCase, SendDurability};
+use crate::application::commands::{
+    conversation::operations::ConversationCommands, message::operations::MessageCommands,
+};
 use crate::application::queries::ConversationViewAssembler;
 use crate::application::queries::MessageViewAssembler;
+use crate::application::queries::{
+    TimelineReader, conversation::reads::ConversationQueries, message::message_view::MessageQueries,
+};
 use crate::domain::ReliableSendQueuePort;
-use crate::domain::media::port::MediaServicePort;
+use crate::domain::media::port::MediaServiceAdapter;
 use crate::domain::sync::port::SessionSyncRunner;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::EventBus;
@@ -25,6 +31,7 @@ use crate::extension::middleware::MiddlewareChain;
 use crate::extension::realtime::RealtimeHandlers;
 use crate::extension::storage::StoreProvider;
 use crate::infrastructure::platform::media::MediaService;
+use crate::infrastructure::transport::socket::SyncSocket;
 pub(crate) use crate::infrastructure::transport::{HttpClient, HttpRequestContext};
 use crate::runtime::assembler::device_config::SdkConfig;
 use crate::runtime::assembler::device_config::SocketTransport;
@@ -33,15 +40,13 @@ use crate::runtime::extension::host::AppIdentity;
 use crate::runtime::extension::host::capability::{CapabilityApi, TenantNotices};
 use crate::runtime::presence::handle::PresenceApi;
 use crate::runtime::session::CurrentUserIdStore;
-use crate::runtime::session::{
-    ConnectedApis, IMClientInner, conversation::ConversationApi, media::MediaApi,
-    message::MessageApi, message_build::MessageBuildApi,
-};
+use crate::runtime::session::{AccountSnapshot, IMClientInner, MessageDraft, account_operation};
+use crate::runtime::sync::SyncProtocolAdapter;
 use crate::runtime::sync::tasks::{
     ConversationSettingsSyncTask, ConversationsSyncTask, KeyEventsSyncTask, MessagesSyncTask,
     ReadStatesSyncTask,
 };
-use crate::runtime::sync::{SyncProtocolAdapter, SyncRequestUseCase, SyncResponseHandler};
+use crate::runtime::timeline::view::TimelineReads;
 use crate::runtime::timeline::view::handle::ViewApi;
 use crate::runtime::{SdkEngine, SdkEngineConfig};
 
@@ -188,7 +193,7 @@ fn validate_extensions(extensions: &ExtensionComponents) -> Result<()> {
 type EnginePorts = (
     StoreProvider,
     SocketTransport,
-    Option<Arc<dyn MediaServicePort>>,
+    Option<Arc<dyn MediaServiceAdapter>>,
 );
 
 fn resolve_engine_ports(options: &mut AssemblyOptions) -> Result<EnginePorts> {
@@ -280,7 +285,7 @@ struct EngineAssembly {
     sync_handler: Arc<SyncProtocolAdapter>,
     notification_registry: Arc<NotificationHandlerRegistry>,
     extension_runtime: Arc<ExtensionRuntime>,
-    media_service: Option<Arc<dyn MediaServicePort>>,
+    media_service: Option<Arc<dyn MediaServiceAdapter>>,
     metrics: MetricsRecorder,
 }
 
@@ -342,7 +347,6 @@ fn assemble_engine(options: &mut AssemblyOptions) -> Result<EngineAssembly> {
         transport,
         current_user_id: current_user_id.clone(),
         bus,
-        sync_response_handler: Some(sync_handler.clone() as Arc<dyn SyncResponseHandler>),
         session_sync: Some(sync_handler.clone() as Arc<dyn SessionSyncRunner>),
         conversation_summary_sync: Some(sync_handler.clone() as Arc<dyn ConversationSummarySync>),
         event_deduper,
@@ -419,12 +423,11 @@ fn assemble_session_apis(
     http_request_context: &Arc<HttpRequestContext>,
     plugin_host: &Arc<crate::runtime::extension::host::PluginHostSlot>,
     tenant_id: String,
-) -> Result<ConnectedApis> {
+) -> Result<AccountSnapshot> {
     let engine = &wired.engine;
     let current_user_id = wired.current_user_id.clone();
     let sender = engine.sender().clone();
     let store_ref = engine.stores();
-    let chain_ref = engine.middleware_chain();
     let profile_reader = store_ref.user_profiles_or_memory();
     let reliable_queue: Option<Arc<dyn ReliableSendQueuePort>> = engine
         .reliable_queue()
@@ -435,26 +438,7 @@ fn assemble_session_apis(
     let bus = engine.bus().clone();
     let core_http = account_http(&options.config, wired, http_request_context);
     let media_service = assemble_media(wired, &core_http, http_request_context);
-    let outbox = reliable_queue.zip(store_ref.outgoing.as_ref().map(|store| {
-        if store.survives_restart() {
-            SendDurability::Durable
-        } else {
-            SendDurability::Volatile
-        }
-    }));
-    let message_send_use_case = Arc::new(MessageSendUseCase::new(
-        &crate::runtime::executor::PlatformClock,
-            <crate::runtime::executor::PlatformClock as crate::domain::message::port::MessageIdentity>::next_client_id,
-        &crate::runtime::executor::PlatformTasks,
-        &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
-        store_ref.messages.clone(),
-        store_ref.conversations.clone(),
-        chain_ref,
-        current_user_id.clone(),
-        outbox,
-        media_service.clone(),
-        bus.clone(),
-    ));
+    let message_send_use_case = assemble_message_send(wired, reliable_queue, media_service.clone());
     let message_mutation_use_case = Arc::new(MessageMutationUseCase::new(
         &crate::runtime::executor::PlatformClock,
         sender,
@@ -464,7 +448,7 @@ fn assemble_session_apis(
         options.config.effective_device_id(),
         Some(bus.clone()),
     ));
-    let read_summaries = crate::application::commands::ReadSummaryService::new(
+    let read_summaries = crate::runtime::conversation::read_summaries::ReadSummaryService::new(
         &crate::runtime::executor::PlatformClock,
         &crate::runtime::executor::PlatformTasks,
         Arc::new(
@@ -480,9 +464,12 @@ fn assemble_session_apis(
             .with_read_summaries(read_summaries.clone())
             .with_member_names(store_ref.conversations.clone()),
     );
-    let media_api = Arc::new(
-        MediaApi::from_session_handler(media_service, current_user_id.clone())
-            .with_messages(message_view_assembler.clone()),
+    let media = Arc::new(
+        crate::runtime::media::operations(
+            media_service,
+            account_operation(current_user_id.clone(), "media", None),
+        )
+        .with_messages(message_view_assembler.clone()),
     );
     let capability_api = assemble_capability_api(
         &options.config,
@@ -490,7 +477,7 @@ fn assemble_session_apis(
         plugin_host,
         http_request_context,
         core_http.clone(),
-        &media_api,
+        &media,
         &tenant_id,
     );
     let presence_api = Arc::new(PresenceApi::new(
@@ -506,36 +493,81 @@ fn assemble_session_apis(
     )));
     let capability_registry =
         register_capability_plugins(options.extensions.capability_plugins.drain(..))?;
-    let message_build_api = Arc::new(
-        MessageBuildApi::new(
-            current_user_id.clone(),
+    let message_build = Arc::new(
+        MessageDraft::new(
+            account_operation(current_user_id.clone(), "message builder", None),
             store_ref.conversations.clone(),
             profile_reader.clone(),
+            crate::infrastructure::protocol::wire::content::build_draft::<
+                crate::runtime::executor::PlatformClock,
+            >,
         )
-        .with_plugin_cards(capability_api.clone()),
+        .with_forwardable_cards(capability_api.clone()),
     );
-    let (conversation_api, view_api) =
-        assemble_conversation_views(wired, profile_reader, message_view_assembler.clone());
-    Ok(ConnectedApis {
+    let (conversation_commands, conversation_queries, view_api) = assemble_conversation_views(
+        wired,
+        profile_reader,
+        message_view_assembler.clone(),
+        read_summaries.clone(),
+    );
+    let message = account_operation(current_user_id.clone(), "message", None);
+    Ok(AccountSnapshot {
         session_generation: 0,
-        current_user_id: current_user_id.clone(),
-        message_api: MessageApi::new(
+        current_user_id,
+        message_commands: MessageCommands::new(
             message_send_use_case,
             message_mutation_use_case,
-            message_view_assembler,
-            current_user_id,
+            message.clone(),
+            crate::infrastructure::protocol::wire::content::CONTENT_ENCODER,
         )
-        .with_plugin_cards(capability_api.clone())
-        .with_read_receipts(read_summaries)
-        .with_forward_builder(message_build_api.clone()),
-        media_api,
+        .with_read_receipts(read_summaries),
+        message_queries: MessageQueries::new(
+            message_view_assembler,
+            message,
+            store_ref.cursors.clone(),
+        )
+        .with_plugin_cards(capability_api.clone()),
+        media,
         capability_api,
         presence_api,
         capability_registry,
-        message_build_api,
-        conversation_api,
+        message_build,
+        conversation_commands,
+        conversation_queries,
         view_api,
     })
+}
+
+fn assemble_message_send(
+    wired: &EngineAssembly,
+    reliable_queue: Option<Arc<dyn ReliableSendQueuePort>>,
+    media_service: Arc<dyn MediaServiceAdapter>,
+) -> Arc<MessageSendUseCase> {
+    let store_ref = wired.engine.stores();
+    let chain_ref = wired.engine.middleware_chain();
+    let bus = wired.engine.bus();
+    let current_user_id = &wired.current_user_id;
+    let outbox = reliable_queue.zip(store_ref.outgoing.as_ref().map(|store| {
+        if store.survives_restart() {
+            SendDurability::Durable
+        } else {
+            SendDurability::Volatile
+        }
+    }));
+    Arc::new(MessageSendUseCase::new(
+        &crate::runtime::executor::PlatformClock,
+            <crate::runtime::executor::PlatformClock as crate::domain::message::port::MessageIdentity>::next_client_id,
+        Arc::new(crate::runtime::media::upload_progress::ProgressWorker(bus.clone())),
+        platform::prepare_local_media_preview,
+        crate::infrastructure::protocol::wire::outbound::validate_outbound_message,
+        store_ref.messages.clone(),
+        store_ref.conversations.clone(),
+        chain_ref,
+        current_user_id.clone(),
+        outbox,
+        media_service,
+        bus.clone(),
+    ))
 }
 
 fn account_http(
@@ -561,15 +593,15 @@ fn assemble_media(
     wired: &EngineAssembly,
     core_http: &HttpClient,
     http_request_context: &Arc<HttpRequestContext>,
-) -> Arc<dyn MediaServicePort> {
+) -> Arc<dyn MediaServiceAdapter> {
     let store_ref = wired.engine.stores();
     let media_http_client = core_http
         .for_media()
         .with_request_context(Arc::clone(http_request_context))
         .with_core_bearer();
-    let default_media_service: Arc<dyn MediaServicePort> = Arc::new(MediaService::new(
+    let default_media_service: Arc<dyn MediaServiceAdapter> = Arc::new(MediaService::new(
         #[cfg(not(target_arch = "wasm32"))]
-        crate::runtime::assembler::platform::start_media_cache_fill,
+        crate::runtime::executor::try_spawn_native_task,
         media_http_client,
         wired.current_user_id.clone(),
         store_ref.upload_manifest_store.clone(),
@@ -604,7 +636,8 @@ fn assemble_conversation_views(
     wired: &EngineAssembly,
     profile_reader: Arc<dyn crate::domain::UserReader>,
     message_view_assembler: Arc<MessageViewAssembler>,
-) -> (ConversationApi, Arc<ViewApi>) {
+    read_summaries: Arc<crate::runtime::conversation::read_summaries::ReadSummaryService>,
+) -> (ConversationCommands, ConversationQueries, Arc<ViewApi>) {
     let engine = &wired.engine;
     let store_ref = engine.stores();
     let current_user_id = &wired.current_user_id;
@@ -626,22 +659,29 @@ fn assemble_conversation_views(
             .with_current_user(current_user_id.clone()),
     );
 
-    let conversation_api = ConversationApi::new(
-        conversation_command_use_case,
-        conversation_view_assembler,
+    let timeline = Arc::new(TimelineReader::new(
+        conversation_view_assembler.clone(),
         message_view_assembler,
         store_ref.timeline_coverage.clone(),
+        store_ref.cursors.clone(),
+    ));
+    let session = account_operation(current_user_id.clone(), "conversation", None);
+    let commands = ConversationCommands::new(
+        conversation_command_use_case,
+        conversation_view_assembler.clone(),
         bus.clone(),
-        current_user_id.clone(),
+        session.clone(),
     );
-    let view_api = Arc::new(ViewApi::new(
-        conversation_api.clone(),
+    let queries = ConversationQueries::new(conversation_view_assembler, timeline.clone(), session);
+    let view_api = Arc::new(ViewApi::from_reads(
+        TimelineReads::new(timeline, queries.session_guard.clone())
+            .with_read_summaries(read_summaries),
         Some(wired.sync_handler.clone()),
         bus.clone(),
         engine.sync_manager().attention(),
     ));
 
-    (conversation_api, view_api)
+    (commands, queries, view_api)
 }
 
 fn assemble_capability_api(
@@ -650,13 +690,13 @@ fn assemble_capability_api(
     plugin_host: &Arc<crate::runtime::extension::host::PluginHostSlot>,
     http_request_context: &Arc<HttpRequestContext>,
     core_http: HttpClient,
-    media_api: &Arc<MediaApi>,
+    media: &Arc<crate::application::commands::media::operations::MediaOperations>,
     tenant_id: &str,
 ) -> Arc<CapabilityApi> {
     let current_user_id = &wired.current_user_id;
     let store_ref = wired.engine.stores();
     let bus = wired.engine.bus();
-    let plugin_state_lookup = Arc::new(SyncRequestUseCase::new(
+    let plugin_state_lookup = Arc::new(SyncSocket::new(
         wired.engine.sender().clone(),
         config.effective_device_id(),
     ));
@@ -679,7 +719,7 @@ fn assemble_capability_api(
         .with_plugin_command_store(store_ref.plugin_commands.clone())
         .with_plugin_consent_store(store_ref.plugin_consents.clone())
         .with_plugin_bundle_storage(store_ref.plugin_bundle_storage.clone())
-        .with_bundle_media(Arc::clone(media_api))
+        .with_bundle_media(Arc::clone(media))
         .with_bundle_people(
             store_ref.user_profiles_or_memory(),
             store_ref.conversation_participants.clone(),
@@ -702,3 +742,9 @@ pub(crate) fn connect_platform() -> String {
         .as_str()
         .to_owned()
 }
+
+// Published typed content construction is adapted to Engine commands at the API boundary.
+pub use crate::infrastructure::protocol::wire::content::builder::{BuiltContent, ContentBuilder};
+pub(crate) use crate::infrastructure::protocol::wire::content::{
+    MessageBuilderFor, MessageBuilderServiceFor, image_info_from_wire,
+};

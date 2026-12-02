@@ -235,13 +235,14 @@ fn a_network_change_retunes_the_live_link() {
 
 /// 落盘再读回来：学到的间隔、上限与学到上限的时刻都在。
 #[cfg(not(target_arch = "wasm32"))]
-#[test]
-fn the_table_survives_a_restart() {
+#[tokio::test]
+async fn the_table_survives_a_restart() {
     let root = std::env::temp_dir().join(format!("flare-hb-{}", uuid::Uuid::new_v4()));
     let learning = HeartbeatLearning::default();
     learning.persist_under(&root);
     learning.extend(net("c"), POLICY, 180, 1);
     learning.died_at(net("d"), POLICY, 300, 2);
+    learning.persist_pending().await;
     let reloaded = HeartbeatLearning::default();
     reloaded.persist_under(&root);
     assert_eq!(reloaded.interval_for(net("c"), POLICY, 3), 210);
@@ -261,6 +262,7 @@ fn the_table_survives_a_restart() {
         POLICY,
         "读回来的上限照样按学到的时刻作废"
     );
+    reloaded.persist_pending().await;
     let again = HeartbeatLearning::default();
     again.persist_under(&root);
     assert_eq!(

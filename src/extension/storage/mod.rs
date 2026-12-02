@@ -19,12 +19,26 @@ use std::sync::Arc;
 /// The opener completes backend recovery before returning. Reader methods are side-effect-free.
 #[async_trait::async_trait]
 pub trait AccountStoreOpener: std::any::Any + Send + Sync {
+    /// Open repositories whose resources are managed by the caller.
     async fn open(
         &self,
         data_root: &std::path::Path,
         tenant: &str,
         user: &str,
     ) -> Result<StoreProvider>;
+
+    /// Open an account for a session and hand any required shutdown to Core.
+    async fn open_managed(
+        &self,
+        data_root: &std::path::Path,
+        tenant: &str,
+        user: &str,
+    ) -> Result<OpenedAccountStore> {
+        Ok(OpenedAccountStore {
+            stores: self.open(data_root, tenant, user).await?,
+            resources: None,
+        })
+    }
 
     /// Optional host credential vault and its namespace/tenant, shared across reconnects.
     fn credential_store(
@@ -37,6 +51,18 @@ pub trait AccountStoreOpener: std::any::Any + Send + Sync {
     )> {
         None
     }
+}
+
+/// Stores opened for a session and any resources that must close with it.
+pub struct OpenedAccountStore {
+    pub stores: StoreProvider,
+    pub resources: Option<Box<dyn AccountStoreResources>>,
+}
+
+#[async_trait::async_trait]
+pub trait AccountStoreResources: Send + Sync {
+    /// Reject new storage work and wait for admitted operations to finish.
+    async fn close(&mut self);
 }
 
 pub enum LoginDbKind {

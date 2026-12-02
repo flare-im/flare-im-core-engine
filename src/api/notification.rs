@@ -8,6 +8,7 @@ use crate::domain::notification::model::push::{
 use crate::domain::notification::{
     BackgroundRefreshResult, UpdateUserNotificationSettingsRequest, UserNotificationSettings,
 };
+use crate::domain::timeline::model::ReadResult;
 use crate::error::Result;
 
 impl IMClient {
@@ -17,8 +18,10 @@ impl IMClient {
         self.runtime.update_notification_focus(conversation_id)
     }
 
-    /// 用户级通知设置（勿扰时段、预览、多端策略）。上线时读过、别的设备改了会再读；手上没有时去服务端读。
-    pub async fn notification_settings(&self) -> Result<UserNotificationSettings> {
+    /// 用户级通知设置（勿扰时段、预览、多端策略）。上线时读过、别的设备改了会再读；本地没有时返回待同步状态。
+    pub async fn notification_settings(
+        &self,
+    ) -> Result<ReadResult<Option<UserNotificationSettings>>> {
         self.runtime.read_notification_settings().await
     }
 
@@ -33,7 +36,7 @@ impl IMClient {
     /// 设置页「提醒」三组（勿扰、通知预览、多设备）显示的值；正在保存时答复保存中的值。
     pub async fn notification_alert_preferences(
         &self,
-    ) -> Result<crate::domain::notification::NotificationAlertPreferences> {
+    ) -> Result<ReadResult<Option<crate::domain::notification::NotificationAlertPreferences>>> {
         self.runtime.read_notification_alert_preferences().await
     }
 

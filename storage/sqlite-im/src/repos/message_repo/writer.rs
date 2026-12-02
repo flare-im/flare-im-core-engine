@@ -47,14 +47,13 @@ impl MessageWriter for SqliteMessageRepo {
         MessageWriter::save_batch(self, std::slice::from_ref(message)).await
     }
 
-    async fn update_status(&self, message_id: &str, status: i32) -> Result<u64> {
-        let recalled = MessageStatus::Recalled as i32;
-        let result = if status == recalled {
+    async fn update_status(&self, message_id: &str, status: MessageStatus) -> Result<u64> {
+        let result = if status == MessageStatus::Recalled {
             sqlx::query(&format!(
                 r#"UPDATE messages SET status = ?, is_recalled = 1
                    WHERE {MESSAGE_ID_MATCH}"#
             ))
-            .bind(status)
+            .bind(i32::from(status))
             .bind(message_id)
             .bind(message_id)
             .execute(&self.pool)
@@ -63,7 +62,7 @@ impl MessageWriter for SqliteMessageRepo {
             sqlx::query(&format!(
                 "UPDATE messages SET status = ? WHERE {MESSAGE_ID_MATCH}"
             ))
-            .bind(status)
+            .bind(i32::from(status))
             .bind(message_id)
             .bind(message_id)
             .execute(&self.pool)
@@ -446,7 +445,7 @@ mod tests {
         let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
         super::super::super::init_schema(&pool).await.unwrap();
         let repo = SqliteMessageRepo::new(pool.clone());
-        let mut message = IMMessage::new(Default::default());
+        let mut message = IMMessage::default();
         message.server_id = "purged".into();
         message.conversation_id = "c".into();
         message.encoded_content =

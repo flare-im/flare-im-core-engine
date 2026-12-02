@@ -25,7 +25,6 @@ fn handler(bus: &EventBus) -> SocketFixture {
         None,
         None,
         None,
-        None,
         Arc::new(RwLock::new("u1".to_string())),
         EventDeduper::new(Some(64)),
         NotificationInboundPipeline::new(

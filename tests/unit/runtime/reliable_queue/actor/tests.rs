@@ -11,7 +11,7 @@ use crate::infrastructure::persistence::sqlite::{
     SqliteConversationRepo, SqliteMessageRepo, SqlitePendingSendRepo,
     init_schema as sqlite_init_schema,
 };
-use crate::infrastructure::protocol::PacketSender;
+use crate::infrastructure::transport::socket::PacketSender;
 use crate::runtime::session::CurrentUserIdStore;
 use flare_proto::common::{
     ErrorCode as ProtoErrorCode, ErrorDetail, SendAccepted, SendAck, SendAckDurability, send_ack,
@@ -70,7 +70,7 @@ async fn enqueue_returns_after_optimistic_message_is_persisted() {
         metrics: MetricsRecorder::disabled(),
         start_paused: false,
     });
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.client_msg_id = "client-1".to_string();
     message.conversation_id = "conv-1".to_string();
     message.sender_id = "u1".to_string();
@@ -137,7 +137,7 @@ async fn ack_updates_conversation_last_message_projection_before_publish() {
         metrics: MetricsRecorder::disabled(),
         start_paused: false,
     });
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.client_msg_id = "client-ack".to_string();
     message.server_id = "client-ack".to_string();
     message.conversation_id = "conv-ack".to_string();
@@ -224,7 +224,7 @@ async fn broker_ack_keeps_pending_message_recoverable() {
         metrics: MetricsRecorder::disabled(),
         start_paused: false,
     });
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.client_msg_id = "client-broker".to_string();
     message.server_id = "client-broker".to_string();
     message.conversation_id = "conv-broker".to_string();
@@ -298,7 +298,7 @@ async fn broker_ack_releases_window_without_clearing_pending() {
     });
 
     for client_msg_id in ["client-broker-window-1", "client-broker-window-2"] {
-        let mut message = IMMessage::new(flare_proto::common::Message::default());
+        let mut message = IMMessage::default();
         message.client_msg_id = client_msg_id.to_string();
         message.server_id = client_msg_id.to_string();
         message.conversation_id = "conv-broker-window".to_string();
@@ -440,13 +440,13 @@ async fn orphan_later_persisted_ack_advances_local_canonical_seq() {
     let pending_store = Arc::new(SqlitePendingSendRepo::new(pool.clone()));
     let message_store = Arc::new(SqliteMessageRepo::new(pool.clone()));
 
-    let mut local = IMMessage::new(flare_proto::common::Message::default());
+    let mut local = IMMessage::default();
     local.server_id = "server-old".to_string();
     local.client_msg_id = "client-late-persisted".to_string();
     local.conversation_id = "conv-late-persisted".to_string();
     local.sender_id = "u1".to_string();
     local.conversation_seq = 10;
-    local.status = MessageStatus::Sent as i32;
+    local.status = MessageStatus::Sent;
     message_store.save_batch(&[local]).await.unwrap();
 
     let queue = ReliableSendQueue::new(ReliableSendQueueConfig {
@@ -526,7 +526,7 @@ async fn pipelined_queue_accepts_out_of_order_durable_acks() {
     // shrink the window, however the runtime schedules the actor and the failing send.
     let mut responses = Vec::new();
     for client_msg_id in ["client-pipe-1", "client-pipe-2"] {
-        let mut message = IMMessage::new(flare_proto::common::Message::default());
+        let mut message = IMMessage::default();
         message.client_msg_id = client_msg_id.to_string();
         message.server_id = client_msg_id.to_string();
         message.conversation_id = "conv-pipe".to_string();
@@ -624,7 +624,7 @@ async fn an_ack_for_a_message_waiting_to_be_resent_settles_it_at_once() {
         metrics: metrics.clone(),
         start_paused: false,
     });
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.client_msg_id = "client-late".to_string();
     message.server_id = "client-late".to_string();
     message.conversation_id = "conv-late".to_string();
@@ -704,7 +704,7 @@ async fn recover_pending_for_current_user_drops_cross_account_entries() {
     let pending_store = Arc::new(SqlitePendingSendRepo::new(pool.clone()));
     let message_store = Arc::new(SqliteMessageRepo::new(pool.clone()));
 
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "c1".to_string();
     message.client_msg_id = "c1".to_string();
     message.conversation_id = "conv-1".to_string();
@@ -775,7 +775,7 @@ async fn a_rejected_send_reports_the_server_reason_as_the_machine_reason() {
         metrics: MetricsRecorder::disabled(),
         start_paused: false,
     });
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.client_msg_id = "client-card".to_string();
     message.server_id = "client-card".to_string();
     message.conversation_id = "conv-card".to_string();
@@ -833,7 +833,7 @@ async fn recover_pending_for_current_user_publishes_orphan_failures() {
     let pending_store = Arc::new(SqlitePendingSendRepo::new(pool.clone()));
     let message_store = Arc::new(SqliteMessageRepo::new(pool.clone()));
 
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "orphan-1".to_string();
     message.client_msg_id = "orphan-1".to_string();
     message.conversation_id = "conv-1".to_string();
@@ -884,7 +884,7 @@ async fn the_enqueue_clock_is_strictly_increasing_and_survives_a_restart() {
     sqlite_init_schema(&pool).await.unwrap();
     let pending_store = Arc::new(SqlitePendingSendRepo::new(pool.clone()));
     let message = |client_msg_id: &str| {
-        let mut message = IMMessage::new(flare_proto::common::Message::default());
+        let mut message = IMMessage::default();
         message.client_msg_id = client_msg_id.to_string();
         message.conversation_id = "conv-1".to_string();
         message.sender_id = "u1".to_string();

@@ -319,8 +319,8 @@ impl ConversationWriter for MemoryConversationStore {
                     if target.avatar_url.trim().is_empty() {
                         target.avatar_url = source.avatar_url;
                     }
-                    if target.remark.is_none() {
-                        target.remark = source.remark;
+                    if target.account.remark.is_none() {
+                        target.account.remark = source.account.remark;
                     }
                     if target.draft.is_none() {
                         target.draft = source.draft;

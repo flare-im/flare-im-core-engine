@@ -20,7 +20,9 @@ use crate::domain::IMMessage;
 use crate::domain::ReliableSendQueuePort;
 use crate::domain::notification::port::InboundDelivery;
 use crate::domain::sync::{ConversationsPage, SnapshotRow, SyncPage};
-use crate::domain::timeline::{contiguous_page_range, cursor_advance_range, snapshot_rows_range};
+use crate::domain::timeline::{
+    contiguous_message_seq, contiguous_page_range, cursor_advance_range, snapshot_rows_range,
+};
 use crate::domain::transaction::StorePorts;
 use crate::domain::{
     ConversationIdRewrite, ConversationIdentityService, SeqRange, SyncCursorVo,
@@ -42,14 +44,15 @@ pub struct SyncApplyUseCase {
 impl SyncApplyUseCase {
     pub(crate) fn new(
         clock: &'static dyn crate::domain::link::port::Clock,
-        make_ack: fn(&IMMessage) -> crate::domain::message::model::SendAck,
+        codec: crate::domain::sync::port::SyncRecordCodec,
         stores: StorePorts,
         bus: EventBus,
         event_deduper: EventDeduper,
         notification_pipeline: NotificationInboundPipeline,
     ) -> Self {
-        let event_applier = SyncEventApplier::new(stores.clone(), bus.clone(), event_deduper);
-        let inbound = ApplyInbound::new(make_ack, &stores, &bus, None);
+        let event_applier =
+            SyncEventApplier::new(codec, stores.clone(), bus.clone(), event_deduper);
+        let inbound = ApplyInbound::new(codec.incoming_ack, &stores, &bus, None);
         Self {
             clock,
             stores,
@@ -108,6 +111,11 @@ impl SyncApplyUseCase {
     ) -> Result<AppliedSingleConversationPage> {
         let decoded = decode_single_conversation_items(response, known_seq);
 
+        // A later event can target a message delivered in this page. Materialize and
+        // publish the message batch before applying its mutations.
+        self.persist_converged_messages(user_id, decoded.messages, delivery)
+            .await?;
+
         // I1 顺序契约：游标只计入「落库有保证」的 seq——消息/skip/tombstone（save_batch 失败整页出错）
         // + 应用**成功**的事件。失败事件留在游标之外形成缺口，由既有 has_seq_gap 补拉重放；
         // 若在此处计入解码 seq，游标会越过失败事件造成永久丢失。
@@ -115,20 +123,19 @@ impl SyncApplyUseCase {
             .event_applier
             .apply_events(user_id, &decoded.events, ReplayMode::SingleConversation)
             .await;
-        let mut applied_item_seqs = decoded.covered_item_seqs.clone();
-        applied_item_seqs.extend(
-            decoded
-                .event_item_seqs
-                .iter()
-                .zip(&event_outcomes)
-                .filter(|(seq, applied)| **seq > 0 && **applied)
-                .map(|(seq, _)| *seq),
-        );
+        let has_unapplied_entries =
+            decoded.has_invalid_entries || event_outcomes.iter().any(|applied| !applied);
+        let mut absent_seqs = decoded.absent_item_seqs;
+        let mut applied_item_seqs = decoded.covered_item_seqs;
+        for (seq, applied) in decoded.event_item_seqs.into_iter().zip(event_outcomes) {
+            if seq > 0 && applied {
+                absent_seqs.push(seq);
+                applied_item_seqs.push(seq);
+            }
+        }
 
-        self.persist_converged_messages(user_id, decoded.messages, delivery)
-            .await?;
-
-        let safe_max_seq = max_contiguous_seq(known_seq, &applied_item_seqs);
+        applied_item_seqs.sort_unstable();
+        let safe_max_seq = contiguous_message_seq(known_seq, &applied_item_seqs);
         // 连续同步页证明 (known_seq, safe_max_seq]：其中每个 seq 都已落库成消息、应用成事件，
         // 或由 skip/tombstone 证明没有消息。
         self.record_coverage(
@@ -136,8 +143,19 @@ impl SyncApplyUseCase {
             contiguous_page_range(known_seq, safe_max_seq),
         )
         .await;
-        let (min_item_seq, max_item_seq) = seq_bounds(&applied_item_seqs);
+        let min_item_seq = applied_item_seqs
+            .iter()
+            .copied()
+            .find(|seq| *seq > 0)
+            .unwrap_or(0);
+        let max_item_seq = applied_item_seqs.last().copied().unwrap_or(0);
         let has_seq_gap = response.max_conversation_seq > safe_max_seq;
+        let tail_proves_watermark = has_seq_gap
+            && !has_unapplied_entries
+            && known_seq == 0
+            && min_item_seq > 0
+            && contiguous_message_seq(min_item_seq - 1, &applied_item_seqs)
+                >= response.max_conversation_seq;
         if has_seq_gap {
             tracing::warn!(
                 conversation_id = %conversation_id,
@@ -153,12 +171,14 @@ impl SyncApplyUseCase {
             has_decoded_items: decoded.has_decoded_items,
             max_seq: safe_max_seq,
             remote_max_seq: response.max_conversation_seq,
-            has_more: response.has_more || has_seq_gap,
+            has_more: response.has_more || has_seq_gap || has_unapplied_entries,
             next_cursor: response.next_cursor.clone(),
             has_seq_gap,
-            absent_seqs: decoded.absent_item_seqs,
+            absent_seqs,
             min_item_seq,
             max_item_seq,
+            tail_proves_watermark,
+            has_unapplied_entries,
         })
     }
 
@@ -170,7 +190,11 @@ impl SyncApplyUseCase {
         let proven =
             snapshot_rows_range(row.messages.iter().map(|message| message.conversation_seq));
         // 按值消费：快照行的消息 move 进收敛管线（冷启 bundle 每页 50×30 条，免整页深拷贝）。
-        let messages: Vec<IMMessage> = row.messages.into_iter().map(IMMessage::new).collect();
+        let messages = row
+            .messages
+            .into_iter()
+            .map(IMMessage::try_from)
+            .collect::<Result<Vec<_>>>()?;
         self.persist_converged_messages(user_id, messages, InboundDelivery::HistoryReplay)
             .await?;
         Self::apply_remote_read(
@@ -309,115 +333,19 @@ impl SyncApplyUseCase {
             conversations.push(conversation);
         }
 
-        if !conversations.is_empty() {
-            for conversation in &conversations {
-                if conversation.conversation_id.trim().is_empty() {
-                    continue;
-                }
-                let remote_target_seq = remote_conversation_target_seq(conversation);
-                if remote_target_seq == 0 {
-                    continue;
-                }
-                let local_message_seq = self
-                    .local_message_sync_start_seq(user_id, &conversation.conversation_id)
-                    .await?;
-                if remote_target_seq > local_message_seq {
-                    message_sync_conversation_ids.push(conversation.conversation_id.clone());
-                }
-            }
-            let mut before_save = std::collections::HashMap::new();
-            for conversation in &conversations {
-                if let Ok(Some(prev)) = self
-                    .stores
-                    .conversations
-                    .get(&conversation.conversation_id)
-                    .await
-                {
-                    before_save.insert(conversation.conversation_id.clone(), prev);
-                }
-            }
-            for conversation in &conversations {
-                let previous_unread = before_save
-                    .get(&conversation.conversation_id)
-                    .map(|c| c.unread_count)
-                    .unwrap_or_default();
-                if should_sync_messages_for_unread_delta(previous_unread, conversation.unread_count)
-                    && !message_sync_conversation_ids
-                        .iter()
-                        .any(|id| id == &conversation.conversation_id)
-                {
-                    message_sync_conversation_ids.push(conversation.conversation_id.clone());
-                }
-            }
-            // Core summaries may omit the business SDK's group profile. An
-            // unread/read synchronization must not erase its projected name.
-            for conversation in &mut conversations {
-                display::retain_projected_group_name(
-                    conversation,
-                    before_save.get(&conversation.conversation_id),
-                );
-            }
-            self.stores.conversations.save_batch(&conversations).await?;
-            for conversation in &conversations {
-                if before_save
-                    .get(&conversation.conversation_id)
-                    .is_some_and(|previous| {
-                        conversation.last_read_seq > previous.last_read_seq
-                            || crate::domain::pending_read_seq(previous)
-                                .is_some_and(|desired| desired <= conversation.last_read_seq)
-                    })
-                {
-                    Self::apply_remote_read(
-                        &self.stores,
-                        user_id,
-                        &conversation.conversation_id,
-                        conversation.last_read_seq,
-                        Some((conversation.max_seq, conversation.unread_count)),
-                    )
-                    .await?;
-                }
-                let previous_unread = before_save
-                    .get(&conversation.conversation_id)
-                    .map(|c| c.unread_count)
-                    .unwrap_or_default();
-                if let Ok(Some(updated)) = self
-                    .stores
-                    .conversations
-                    .get(&conversation.conversation_id)
-                    .await
-                    && updated.unread_count != previous_unread
-                {
-                    self.bus.emit(SdkEvent::Conversation(
-                        ConversationEvent::UnreadCountChanged {
-                            conversation_id: conversation.conversation_id.clone(),
-                            unread_count: updated.unread_count,
-                        },
-                    ));
-                }
-                if let Err(error) = self
-                    .stores
-                    .messages
-                    .reconcile_outgoing_read_by_peer_seq(
-                        &conversation.conversation_id,
-                        user_id,
-                        conversation.peer_read_seq,
-                    )
-                    .await
-                {
-                    tracing::warn!(
-                        conversation_id = %conversation.conversation_id,
-                        peer_read_seq = conversation.peer_read_seq,
-                        error = %error,
-                        "同步会话时修正对端已读位点失败"
-                    );
-                }
-            }
-        } else {
+        if conversations.is_empty() {
             tracing::debug!(
                 has_more = response.has_more,
                 server_cursor = %response.next_cursor,
                 "会话增量同步无变更"
             );
+        } else {
+            self.merge_conversation_summaries(
+                user_id,
+                &mut conversations,
+                &mut message_sync_conversation_ids,
+            )
+            .await?;
         }
 
         self.bus
@@ -430,6 +358,127 @@ impl SyncApplyUseCase {
             message_sync_conversation_ids,
             synced_conversation_ids: conversation_ids,
         })
+    }
+
+    async fn merge_conversation_summaries(
+        &self,
+        user_id: &str,
+        conversations: &mut [crate::domain::Conversation],
+        message_sync_conversation_ids: &mut Vec<String>,
+    ) -> Result<()> {
+        for conversation in conversations.iter() {
+            if conversation.conversation_id.trim().is_empty() {
+                continue;
+            }
+            let remote_target_seq = remote_conversation_target_seq(conversation);
+            if remote_target_seq == 0 {
+                continue;
+            }
+            let local_message_seq = self
+                .local_message_sync_start_seq(user_id, &conversation.conversation_id)
+                .await?;
+            if remote_target_seq > local_message_seq {
+                message_sync_conversation_ids.push(conversation.conversation_id.clone());
+            }
+        }
+        let mut before_save = std::collections::HashMap::new();
+        for conversation in conversations.iter() {
+            if let Ok(Some(prev)) = self
+                .stores
+                .conversations
+                .get(&conversation.conversation_id)
+                .await
+            {
+                before_save.insert(conversation.conversation_id.clone(), prev);
+            }
+        }
+        for conversation in conversations.iter() {
+            let previous_unread = before_save
+                .get(&conversation.conversation_id)
+                .map(|c| c.unread_count)
+                .unwrap_or_default();
+            if should_sync_messages_for_unread_delta(previous_unread, conversation.unread_count)
+                && !message_sync_conversation_ids
+                    .iter()
+                    .any(|id| id == &conversation.conversation_id)
+            {
+                message_sync_conversation_ids.push(conversation.conversation_id.clone());
+            }
+        }
+        // Core summaries may omit the business SDK's group profile. An
+        // unread/read synchronization must not erase its projected name.
+        for conversation in conversations.iter_mut() {
+            display::retain_projected_group_name(
+                conversation,
+                before_save.get(&conversation.conversation_id),
+            );
+        }
+        self.stores.conversations.save_batch(conversations).await?;
+        self.reconcile_conversation_summaries(user_id, conversations, &before_save)
+            .await
+    }
+
+    async fn reconcile_conversation_summaries(
+        &self,
+        user_id: &str,
+        conversations: &[crate::domain::Conversation],
+        before_save: &std::collections::HashMap<String, crate::domain::Conversation>,
+    ) -> Result<()> {
+        for conversation in conversations {
+            if before_save
+                .get(&conversation.conversation_id)
+                .is_some_and(|previous| {
+                    conversation.last_read_seq > previous.last_read_seq
+                        || crate::domain::pending_read_seq(previous)
+                            .is_some_and(|desired| desired <= conversation.last_read_seq)
+                })
+            {
+                Self::apply_remote_read(
+                    &self.stores,
+                    user_id,
+                    &conversation.conversation_id,
+                    conversation.last_read_seq,
+                    Some((conversation.max_seq, conversation.unread_count)),
+                )
+                .await?;
+            }
+            let previous_unread = before_save
+                .get(&conversation.conversation_id)
+                .map(|c| c.unread_count)
+                .unwrap_or_default();
+            if let Ok(Some(updated)) = self
+                .stores
+                .conversations
+                .get(&conversation.conversation_id)
+                .await
+                && updated.unread_count != previous_unread
+            {
+                self.bus.emit(SdkEvent::Conversation(
+                    ConversationEvent::UnreadCountChanged {
+                        conversation_id: conversation.conversation_id.clone(),
+                        unread_count: updated.unread_count,
+                    },
+                ));
+            }
+            if let Err(error) = self
+                .stores
+                .messages
+                .reconcile_outgoing_read_by_peer_seq(
+                    &conversation.conversation_id,
+                    user_id,
+                    conversation.peer_read_seq,
+                )
+                .await
+            {
+                tracing::warn!(
+                    conversation_id = %conversation.conversation_id,
+                    peer_read_seq = conversation.peer_read_seq,
+                    error = %error,
+                    "同步会话时修正对端已读位点失败"
+                );
+            }
+        }
+        Ok(())
     }
 
     async fn apply_conversation_identity_rewrite(
@@ -467,7 +516,7 @@ impl SyncApplyUseCase {
         last_seq: u64,
         proven_absent_seqs: &[u64],
         update_remote: F,
-    ) -> Result<()>
+    ) -> Result<u64>
     where
         F: FnOnce(String, String, u64) -> Fut,
         Fut: std::future::Future<Output = Result<()>>,
@@ -493,7 +542,7 @@ impl SyncApplyUseCase {
         let floor_seq = prior_cursor_seq.max(cleared_floor);
         if last_seq <= floor_seq {
             // 不倒退：目标位点已被旧游标/清空水位覆盖。
-            return Ok(());
+            return Ok(floor_seq);
         }
 
         let safe_last_seq = self
@@ -515,7 +564,7 @@ impl SyncApplyUseCase {
             );
         }
         if safe_last_seq <= floor_seq {
-            return Ok(());
+            return Ok(floor_seq);
         }
         self.persist_cursor_and_push_remote(user_id, conversation_id, safe_last_seq, update_remote)
             .await?;
@@ -525,7 +574,7 @@ impl SyncApplyUseCase {
             cursor_advance_range(floor_seq, safe_last_seq),
         )
         .await;
-        Ok(())
+        Ok(safe_last_seq)
     }
 
     /// 水位/检查点型游标保存（**不做连续性钳制**）：
@@ -553,13 +602,12 @@ impl SyncApplyUseCase {
             .await
     }
 
-    /// 批量水位保存（本地半段）：跳过 seq==0，一次批量写（SQLite=单事务）。
+    /// 批量水位保存（本地半段）：一次批量写（SQLite=单事务）。
     /// 远端推送由调用方按需处理（消息游标走去抖队列，关键位点无远端）。
     pub async fn save_watermarks(&self, user_id: &str, entries: &[(String, u64)]) -> Result<()> {
         let now = self.clock.now_ms();
         let cursors: Vec<SyncCursorVo> = entries
             .iter()
-            .filter(|(_, seq)| *seq > 0)
             .map(|(cursor_key, last_seq)| SyncCursorVo {
                 user_id: user_id.to_string(),
                 conversation_id: cursor_key.clone(),
@@ -573,6 +621,23 @@ impl SyncApplyUseCase {
         self.stores
             .cursors
             .save_conversation_cursors(&cursors)
+            .await
+    }
+
+    pub(crate) async fn record_timeline_sync(
+        &self,
+        user_id: &str,
+        scope: crate::domain::timeline::model::TimelineSyncScope<'_>,
+        version: u64,
+    ) -> Result<()> {
+        self.stores
+            .cursors
+            .save_conversation_cursor(&SyncCursorVo {
+                user_id: user_id.to_owned(),
+                conversation_id: scope.checkpoint_key(),
+                last_seq: version,
+                synced_at: self.clock.now_ms(),
+            })
             .await
     }
 
@@ -611,7 +676,7 @@ impl SyncApplyUseCase {
 
     /// 本地物化连续位点：从 `target_seq` 向下扫描到 `floor_seq`（floor 之下的连续性由
     /// 上一次保存/清空语义保证，无需重证）。返回从 floor 起算的最大连续位点。
-    /// `proven_absent_seqs`：服务端以 skip/tombstone 证明其上没有消息行的位点。
+    /// `proven_absent_seqs`：skip/tombstone 或已应用事件所占的非消息位点。
     /// 本地永远不会有对应消息，因此它们与真实消息一样能构成连续性 —— 不算进来，
     /// 游标会永远停在第一个这类 seq 前面。
     async fn local_materialized_contiguous_seq(
@@ -670,7 +735,8 @@ impl SyncApplyUseCase {
                 .filter(|seq| *seq > floor_seq && *seq <= target_seq),
         );
 
-        Ok(max_contiguous_seq(floor_seq, &seqs).min(target_seq))
+        seqs.sort_unstable();
+        Ok(contiguous_message_seq(floor_seq, &seqs).min(target_seq))
     }
 
     /// 写入一段已证实区间。失败只告警：宁可漏标，漏标的代价是多一次回填。
@@ -698,32 +764,6 @@ impl SyncApplyUseCase {
         )
         .await;
     }
-}
-
-/// 页内已落库 item 的最小、最大 seq；没有时为 (0, 0)。
-fn seq_bounds(seqs: &[u64]) -> (u64, u64) {
-    let positive = || seqs.iter().copied().filter(|seq| *seq > 0);
-    (positive().min().unwrap_or(0), positive().max().unwrap_or(0))
-}
-
-fn max_contiguous_seq(known_seq: u64, seqs: &[u64]) -> u64 {
-    let mut sorted = seqs
-        .iter()
-        .copied()
-        .filter(|seq| *seq > known_seq)
-        .collect::<Vec<_>>();
-    sorted.sort_unstable();
-    sorted.dedup();
-
-    let mut cursor = known_seq;
-    for seq in sorted {
-        if seq == cursor + 1 {
-            cursor = seq;
-        } else if seq > cursor + 1 {
-            break;
-        }
-    }
-    cursor
 }
 
 pub(crate) fn local_message_sync_start_seq(

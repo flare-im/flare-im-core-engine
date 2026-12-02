@@ -6,23 +6,8 @@ impl SyncProtocolAdapter {
         _user_id: &str,
         conversation_id: &str,
     ) -> Result<Option<u64>> {
-        let resp = self
-            .sync_request_use_case
-            .request_get_cursor(GetSyncCursorSync {
-                device_id: self.sync_request_use_case.device_id().to_string(),
-                conversation_id: conversation_id.to_string(),
-                ..Default::default()
-            })
-            .await?;
-        let Some(SyncResPayload::GetSyncCursor(res)) = resp.payload else {
-            return Ok(None);
-        };
-        // 编排器 GetSyncCursor 在缓存未命中时返回 cursor=None。若当成 0 再与本地取 max，
-        // 会误用本地 SQLite 里陈旧的毫秒游标做增量过滤，导致会话列表永远为空（conversation 侧 bootstrap 实际有数据）。
-        let Some(parsed) = res.cursor else {
-            return Ok(None);
-        };
-        Ok(Some(parsed.last_conversation_seq))
+        // A missing remote cursor triggers a full summary fetch; a zero cursor does not.
+        self.sync_socket.request_get_cursor(conversation_id).await
     }
 
     /// 推送远端游标。**不做读-比较-写**：服务端 `update_sync_cursor` 已单调合并
@@ -52,23 +37,13 @@ impl SyncProtocolAdapter {
         last_seq: u64,
         local_read_seq: u64,
     ) -> Result<()> {
-        let resp = self
-            .sync_request_use_case
-            .request_update_cursor(UpdateSyncCursorSync {
-                cursor: Some(MultiDeviceCursor {
-                    device_id: self.sync_request_use_case.device_id().to_string(),
-                    conversation_id: conversation_id.to_string(),
-                    last_conversation_seq: last_seq,
-                    last_sync_at: now_millis() as i64,
-                    last_read_seq: local_read_seq,
-                    last_message_seq: 0,
-                }),
-            })
-            .await?;
-        let Some(SyncResPayload::UpdateSyncCursor(res)) = resp.payload else {
-            return Ok(());
-        };
-        let _ = res.cursor;
-        Ok(())
+        self.sync_socket
+            .request_update_cursor(
+                conversation_id,
+                last_seq,
+                local_read_seq,
+                i64::try_from(now_millis()).unwrap_or(i64::MAX),
+            )
+            .await
     }
 }

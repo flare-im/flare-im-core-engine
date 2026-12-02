@@ -110,10 +110,12 @@ pub(super) async fn reconcile_in_flight_terminal_states(st: &mut QueueState) -> 
                 let _ = st.pending_writer.pop(&entry.client_msg_id).await?;
                 st.retry_count.remove(&entry.client_msg_id);
                 st.bus.publish(SdkEvent::Message(MessageEvent::SendAck {
-                    ack: Box::new(crate::infrastructure::protocol::send_ack::synthetic_ack(
-                        &entry.client_msg_id,
-                        &snapshot,
-                    )),
+                    ack: Box::new(
+                        crate::infrastructure::protocol::wire::send_ack::synthetic_ack(
+                            &entry.client_msg_id,
+                            &snapshot,
+                        ),
+                    ),
                 }));
                 progressed = true;
             }
@@ -177,10 +179,12 @@ pub(super) async fn reconcile_awaiting_durable_terminal_states(
                 let _ = st.pending_writer.pop(&entry.client_msg_id).await?;
                 st.retry_count.remove(&entry.client_msg_id);
                 st.bus.publish(SdkEvent::Message(MessageEvent::SendAck {
-                    ack: Box::new(crate::infrastructure::protocol::send_ack::synthetic_ack(
-                        &entry.client_msg_id,
-                        &snapshot,
-                    )),
+                    ack: Box::new(
+                        crate::infrastructure::protocol::wire::send_ack::synthetic_ack(
+                            &entry.client_msg_id,
+                            &snapshot,
+                        ),
+                    ),
                 }));
                 progressed = true;
             }
@@ -241,14 +245,16 @@ pub(super) async fn apply_ack_and_publish(
     entry: &PendingSendVo,
     ack: SendAck,
 ) -> AckApplyResult {
-    if crate::infrastructure::protocol::send_ack::durable_accepted_from_ack(&ack).is_some() {
+    if crate::infrastructure::protocol::wire::send_ack::durable_accepted_from_ack(&ack).is_some() {
         let latency_ms = now_millis().saturating_sub(entry.enqueued_at_ms);
         st.metrics
             .histogram("reliable_queue.send_ack_latency_ms", latency_ms as f64);
         log_send_latency(&ack.client_msg_id, latency_ms, "durable");
         note_send_success(st);
-        let msg =
-            crate::infrastructure::protocol::send_ack::mark_sent_from_ack(&entry.message, &ack);
+        let msg = crate::infrastructure::protocol::wire::send_ack::mark_sent_from_ack(
+            &entry.message,
+            &ack,
+        );
         let _ = persist_terminal(
             st,
             msg,
@@ -259,7 +265,7 @@ pub(super) async fn apply_ack_and_publish(
         .await;
         return AckApplyResult::Terminal;
     }
-    if crate::infrastructure::protocol::send_ack::accepted_from_ack(&ack).is_some() {
+    if crate::infrastructure::protocol::wire::send_ack::accepted_from_ack(&ack).is_some() {
         let latency_ms = now_millis().saturating_sub(entry.enqueued_at_ms);
         st.metrics.histogram(
             "reliable_queue.server_accepted_latency_ms",
@@ -272,7 +278,7 @@ pub(super) async fn apply_ack_and_publish(
         }));
         return AckApplyResult::AwaitDurable;
     }
-    if crate::infrastructure::protocol::send_ack::is_retryable_ack_error(&ack) {
+    if crate::infrastructure::protocol::wire::send_ack::is_retryable_ack_error(&ack) {
         let retries = st.retry_count.get(&ack.client_msg_id).copied().unwrap_or(0);
         if let RetryDecision::Retry { next_retry_count } =
             MessageDeliveryService::decide_retryable_ack_error(retries, st.max_retries)
@@ -282,9 +288,9 @@ pub(super) async fn apply_ack_and_publish(
         }
     }
     let failed_msg = MessageDeliveryService::mark_failed(&entry.message);
-    let reason = crate::infrastructure::protocol::send_ack::error_message_from_ack(&ack)
+    let reason = crate::infrastructure::protocol::wire::send_ack::error_message_from_ack(&ack)
         .unwrap_or_else(|| "send ack missing accepted result".to_string());
-    let error = crate::infrastructure::protocol::send_ack::send_failure_from_ack(&ack)
+    let error = crate::infrastructure::protocol::wire::send_ack::send_failure_from_ack(&ack)
         .unwrap_or_else(|| crate::domain::SendFailure::local_reason(&reason));
     let client_msg_id = ack.client_msg_id.clone();
     let events = vec![
@@ -302,7 +308,8 @@ pub(super) async fn apply_ack_and_publish(
 pub(super) fn ack_matches_conversation(ack: &SendAck, conversation: &str) -> bool {
     ack.conversation_id == conversation
         || (ack.conversation_id.is_empty()
-            && crate::infrastructure::protocol::send_ack::error_message_from_ack(ack).is_some())
+            && crate::infrastructure::protocol::wire::send_ack::error_message_from_ack(ack)
+                .is_some())
 }
 
 // A false result suppresses publication of a receipt for another conversation.
@@ -317,14 +324,15 @@ pub(super) async fn apply_orphan_durable_ack(st: &mut QueueState, ack: &SendAck)
     if !ack_matches_conversation(ack, &local.conversation_id) {
         return Ok(false);
     }
-    let Some(accepted) = crate::infrastructure::protocol::send_ack::durable_accepted_from_ack(ack)
+    let Some(accepted) =
+        crate::infrastructure::protocol::wire::send_ack::durable_accepted_from_ack(ack)
     else {
         return Ok(true);
     };
     if !orphan_durable_ack_should_update(&local, client_msg_id, accepted.conversation_seq) {
         return Ok(true);
     }
-    let msg = crate::infrastructure::protocol::send_ack::mark_sent_from_ack(&local, ack);
+    let msg = crate::infrastructure::protocol::wire::send_ack::mark_sent_from_ack(&local, ack);
     if let Err(error) = st.outgoing.complete_send(&msg).await {
         st.pending_commits.insert(
             client_msg_id.to_owned(),
@@ -349,7 +357,7 @@ pub(super) fn orphan_durable_ack_should_update(
     let pending_like = local.server_id == client_msg_id
         || local.local_state.is_local
         || local.local_state.sending
-        || local.status < MessageStatus::Sent as i32;
+        || local.status < MessageStatus::Sent;
     pending_like || local.conversation_seq == 0 || ack_seq > local.conversation_seq
 }
 

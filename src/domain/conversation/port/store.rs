@@ -89,7 +89,7 @@ pub trait ConversationReader: Send + Sync {
                     conversation.conversation_id.as_str(),
                     conversation.channel_id.as_str(),
                     conversation.display_name.as_str(),
-                    conversation.remark.as_deref().unwrap_or_default(),
+                    conversation.account.remark.as_deref().unwrap_or_default(),
                     conversation.description.as_deref().unwrap_or_default(),
                     conversation
                         .last_message_preview

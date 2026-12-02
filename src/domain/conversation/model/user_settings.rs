@@ -59,3 +59,26 @@ pub fn set_notify_all_in(ext: &mut std::collections::HashMap<String, String>, no
         if notify_all { "1" } else { "0" }.to_string(),
     );
 }
+
+/// 单次设置 patch（optional 表示是否修改该字段）
+#[derive(Debug, Clone, Default)]
+pub struct ConversationUserSettingsPatch {
+    pub is_pinned: Option<bool>,
+    pub is_muted: Option<bool>,
+    pub is_archived: Option<bool>,
+    pub draft: Option<String>,
+    pub clear_history_through_seq: Option<u64>,
+    /// 大群里显式开启「全部消息通知」。
+    pub notify_all: Option<bool>,
+}
+
+pub(crate) struct ConfirmedConversationSettings {
+    pub history_cleared_through_seq: Option<u64>,
+    pub is_pinned: bool,
+    pub is_muted: bool,
+    pub is_mention_only: bool,
+    pub is_archived: bool,
+    pub draft: String,
+    pub notify_all: bool,
+    pub settings_version: u64,
+}

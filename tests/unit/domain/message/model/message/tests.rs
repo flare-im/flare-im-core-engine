@@ -4,6 +4,67 @@ use flare_proto::common::Message as ProtoMessage;
 use std::collections::HashMap;
 
 #[test]
+fn message_enums_round_trip_through_existing_numeric_contracts() {
+    use crate::domain::conversation::model::ConversationType;
+    use crate::domain::message::model::{MessageSource, MessageType};
+
+    let wire = ProtoMessage {
+        conversation_type: 2,
+        source: 3,
+        message_type: 15,
+        status: 5,
+        ..Default::default()
+    };
+    let message = IMMessage::try_from(wire.clone()).unwrap();
+    assert_eq!(message.conversation_type, ConversationType::Group);
+    assert_eq!(message.source, MessageSource::Bot);
+    assert_eq!(message.message_type, MessageType::RichText);
+    assert_eq!(message.status(), MessageStatus::Recalled);
+    assert!(message.is_recalled);
+
+    let encoded = message.to_proto();
+    assert_eq!(encoded.conversation_type, wire.conversation_type);
+    assert_eq!(encoded.source, wire.source);
+    assert_eq!(encoded.message_type, wire.message_type);
+    assert_eq!(encoded.status, wire.status);
+
+    let json = serde_json::to_value(&message).unwrap();
+    assert_eq!(json["conversationType"], 2);
+    assert_eq!(json["source"], 3);
+    assert_eq!(json["messageType"], 15);
+    assert_eq!(json["status"], 5);
+    let decoded = IMMessage::from_json_value(json).unwrap();
+    assert_eq!(decoded.conversation_type, message.conversation_type);
+    assert_eq!(decoded.source, message.source);
+    assert_eq!(decoded.message_type, message.message_type);
+    assert_eq!(decoded.status, message.status);
+}
+
+#[test]
+fn unknown_message_enums_report_the_field_at_both_input_boundaries() {
+    type ProtoEnumField = fn(&mut ProtoMessage) -> &mut i32;
+    let cases: [(&str, ProtoEnumField); 4] = [
+        ("conversationType", |message| &mut message.conversation_type),
+        ("source", |message| &mut message.source),
+        ("messageType", |message| &mut message.message_type),
+        ("status", |message| &mut message.status),
+    ];
+    let valid_json = serde_json::to_value(IMMessage::default()).unwrap();
+    for (field, member) in cases {
+        let mut wire = ProtoMessage::default();
+        *member(&mut wire) = -1;
+        let error = IMMessage::try_from(wire).unwrap_err();
+        assert_eq!(error.code(), Some(crate::ErrorCode::InvalidParameter));
+        assert!(error.to_string().contains(field));
+
+        let mut json = valid_json.clone();
+        json[field] = serde_json::json!(-1);
+        let error = IMMessage::from_json_value(json).unwrap_err();
+        assert!(error.to_string().contains(field));
+    }
+}
+
+#[test]
 fn only_the_typed_server_edit_watermark_is_trusted() {
     let mut wire = ProtoMessage {
         last_edit_seq: 20,
@@ -11,7 +72,7 @@ fn only_the_typed_server_edit_watermark_is_trusted() {
     };
     wire.attributes
         .insert("lastEditEventSeq".into(), "999".into());
-    let message = IMMessage::new(wire);
+    let message = IMMessage::try_from(wire).unwrap();
     assert_eq!(message.attributes["lastEditEventSeq"], "20");
     let sent = message.to_proto();
     assert_eq!(sent.last_edit_seq, 0);
@@ -31,7 +92,7 @@ fn event_clocks_are_local_state_and_cannot_be_supplied_over_the_wire() {
         .attributes
         .insert("lastEditEventSeq".into(), "1000".into());
     proto.attributes.insert("markType".into(), "2".into());
-    let mut message = IMMessage::new(proto);
+    let mut message = IMMessage::try_from(proto).unwrap();
     assert!(!message.attributes.contains_key("lastMarkEventSeq"));
     assert!(!message.attributes.contains_key("lastReactionEventSeq:u:👍"));
     assert!(!message.attributes.contains_key("lastEditEventSeq"));
@@ -73,7 +134,7 @@ fn reaction_entry_parses_both_userids_and_user_ids() {
 
 #[test]
 fn reaction_change_keeps_projection_order_stable() {
-    let mut message = IMMessage::new(ProtoMessage::default());
+    let mut message = IMMessage::default();
     message.apply_reaction_change("u2", "👍", super::ReactionAction::Add as i32);
     message.apply_reaction_change("u1", "👍", super::ReactionAction::Add as i32);
     message.apply_reaction_change("u3", "🎉", super::ReactionAction::Add as i32);
@@ -96,7 +157,7 @@ fn reaction_change_keeps_projection_order_stable() {
 }
 
 fn message(client_msg_id: &str, server_id: &str, seq: u64, created_at: u64) -> IMMessage {
-    IMMessage::new(ProtoMessage {
+    IMMessage::try_from(ProtoMessage {
         server_id: server_id.to_string(),
         client_msg_id: client_msg_id.to_string(),
         conversation_id: "conv-1".to_string(),
@@ -105,6 +166,7 @@ fn message(client_msg_id: &str, server_id: &str, seq: u64, created_at: u64) -> I
         created_at: created_at as i64,
         ..Default::default()
     })
+    .unwrap()
 }
 
 #[test]
@@ -123,7 +185,7 @@ fn plugin_card_state_never_crosses_the_wire() {
         u64::MAX.to_string(),
     );
     attributes.insert("other".to_string(), "kept".to_string());
-    let inbound = IMMessage::new(ProtoMessage {
+    let inbound = IMMessage::try_from(ProtoMessage {
         server_id: "server-1".to_string(),
         attributes,
         content: Some(flare_proto::common::MessageContent {
@@ -137,7 +199,8 @@ fn plugin_card_state_never_crosses_the_wire() {
             )),
         }),
         ..Default::default()
-    });
+    })
+    .unwrap();
     assert!(inbound.plugin_message_state().is_none());
     assert_eq!(
         inbound.attributes.len(),
@@ -194,11 +257,12 @@ fn only_an_app_card_is_a_plugin_card_never_a_custom_of_the_same_type() {
             ..Default::default()
         })),
     };
-    let forged = IMMessage::new(ProtoMessage {
+    let forged = IMMessage::try_from(ProtoMessage {
         server_id: "server-2".to_string(),
         content: Some(forged_content()),
         ..Default::default()
-    });
+    })
+    .unwrap();
     assert!(forged.plugin_message().is_none());
     // Unknown content, not the Custom form renderers draw as a card.
     let Some(Elem::Placeholder(placeholder)) = forged.content.as_ref() else {
@@ -226,7 +290,7 @@ fn only_an_app_card_is_a_plugin_card_never_a_custom_of_the_same_type() {
         Some(Content::Custom(custom)) if custom.r#type == "flare.plugin.message.v1"
     ));
     // Inside a forward the same Custom is unknown content too.
-    let forward = IMMessage::new(ProtoMessage {
+    let forward = IMMessage::try_from(ProtoMessage {
         content: Some(MessageContent {
             content: Some(Content::Forward(ForwardContent {
                 items: vec![ForwardItem {
@@ -237,7 +301,8 @@ fn only_an_app_card_is_a_plugin_card_never_a_custom_of_the_same_type() {
             })),
         }),
         ..Default::default()
-    });
+    })
+    .unwrap();
     let Some(Elem::Forward(forward)) = forward.content.as_ref() else {
         panic!("{:?}", forward.content);
     };
@@ -246,7 +311,7 @@ fn only_an_app_card_is_a_plugin_card_never_a_custom_of_the_same_type() {
         Some(Elem::Placeholder(_))
     ));
     // The platform's APP_CARD with the same envelope is the card.
-    let card = IMMessage::new(ProtoMessage {
+    let card = IMMessage::try_from(ProtoMessage {
         server_id: "server-1".to_string(),
         content: Some(MessageContent {
             content: Some(Content::AppCard(AppCardContent {
@@ -257,7 +322,8 @@ fn only_an_app_card_is_a_plugin_card_never_a_custom_of_the_same_type() {
             })),
         }),
         ..Default::default()
-    });
+    })
+    .unwrap();
     assert!(matches!(
         card.content.as_ref(),
         Some(Elem::Custom(custom)) if custom.r#type == "flare.plugin.message.v1"
@@ -279,11 +345,12 @@ fn plugin_shared_state_comes_from_the_wire_and_never_goes_back() {
         super::PLUGIN_SHARED_STATE_VERSION_KEY.to_string(),
         "7".to_string(),
     );
-    let inbound = IMMessage::new(ProtoMessage {
+    let inbound = IMMessage::try_from(ProtoMessage {
         server_id: "server-1".to_string(),
         attributes,
         ..Default::default()
-    });
+    })
+    .unwrap();
     assert_eq!(inbound.plugin_shared_state_version(), 7);
     assert!(
         inbound.plugin_shared_state(None).is_none(),
@@ -394,7 +461,7 @@ fn latest_window_uses_local_sort_time_for_pending_messages() {
 fn failed_local_message_does_not_pin_after_newer_server_messages() {
     let newer_server = message("client-new", "server-new", 11, 12_000);
     let mut failed = message("client-failed", "client-failed", 0, 9_000);
-    failed.status = MessageStatus::Failed as i32;
+    failed.status = MessageStatus::Failed;
     failed.local_state = MessageLocalState {
         sending: false,
         failed: true,
@@ -484,11 +551,12 @@ fn serialized_message_always_carries_the_sender_name() {
         serde_json::json!({"kind": "unnamed", "entity": "person", "idTail": "er-1"})
     );
 
-    let named = IMMessage::new(ProtoMessage {
+    let named = IMMessage::try_from(ProtoMessage {
         sender_id: "user-1".to_string(),
         sender_name: "Alice".to_string(),
         ..Default::default()
-    });
+    })
+    .unwrap();
     let value = serde_json::to_value(&named).expect("serialize message");
     assert_eq!(
         value["sender"],
@@ -521,9 +589,9 @@ fn serialized_message_omits_absent_optional_fields() {
 #[test]
 fn serialized_message_uses_camel_case_and_preserves_opaque_map_keys() {
     let mut msg = message("client-1", "server-1", 7, 1_000);
-    msg.conversation_type = 1;
+    msg.conversation_type = crate::domain::conversation::model::ConversationType::Single;
     msg.channel_id = "channel-1".to_string();
-    msg.message_type = 1;
+    msg.message_type = super::MessageType::Text;
     msg.content = Some(Elem::Text(TextElem {
         text: "hello".to_string(),
         mentions: vec![],

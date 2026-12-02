@@ -6,11 +6,11 @@
 //! 到达顺序的契约向量在 core-sdk 的 `sdk-spec/golden/view/timeline-arrival.json`，
 //! 本实现和各平台实现都对着它测。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::domain::{
-    Conversation, IMMessage, TimelineViewPageResponse, TimelineViewSnapshot, ViewDelta,
-    ViewOpenResponse, ViewSnapshot, ViewUpdate, ViewUpdateKind,
+    ConversationView, IMMessage, TimelineFreshness, TimelineViewPageResponse, TimelineViewSnapshot,
+    ViewDelta, ViewOpenResponse, ViewSnapshot, ViewUpdate, ViewUpdateKind,
 };
 use crate::error::{CoreSdkError, ErrorCode, Result};
 
@@ -33,8 +33,9 @@ pub struct TimelineViewState {
     pub has_older: bool,
     pub has_newer: bool,
     pub attached_to_latest: bool,
-    pub conversation: Option<Conversation>,
+    pub conversation: Option<ConversationView>,
     pub anchor_key: Option<String>,
+    pub freshness: Option<TimelineFreshness>,
     opened: bool,
     /// 见过的最高版本（更新或翻页应答）；比 `revision` 新时要读快照。
     newest: u64,
@@ -67,6 +68,7 @@ impl TimelineViewState {
             attached_to_latest: snapshot.attached_to_latest,
             conversation: snapshot.conversation.clone(),
             anchor_key: snapshot.anchor_key.clone(),
+            freshness: snapshot.freshness,
             opened: true,
             newest: revision,
             early: Vec::new(),
@@ -138,7 +140,9 @@ impl TimelineViewState {
         match (&update.kind, &update.snapshot, &update.delta) {
             (ViewUpdateKind::Snapshot, Some(ViewSnapshot::Timeline(snapshot)), _) => {
                 let (view_id, newest) = (std::mem::take(&mut self.view_id), self.newest);
+                let freshness = self.freshness;
                 *self = Self::from_snapshot(view_id, update.revision, snapshot);
+                self.freshness = self.freshness.or(freshness);
                 self.newest = newest;
                 return TimelineApply::Applied;
             }
@@ -157,24 +161,40 @@ impl TimelineViewState {
                     conversation,
                 }),
             ) => {
-                self.rows.retain(|row| !remove.contains(&row.row_key()));
-                for fresh in upsert {
-                    let key = fresh.row_key();
-                    if let Some(row) = self.rows.iter_mut().find(|row| row.row_key() == key) {
-                        *row = fresh.clone();
-                    }
+                if !remove.is_empty() || !upsert.is_empty() {
+                    let removed = remove.iter().map(String::as_str).collect::<HashSet<_>>();
+                    let mut updates = upsert
+                        .iter()
+                        .map(|message| (message.row_key(), message))
+                        .collect::<HashMap<_, _>>();
+                    self.rows.retain_mut(|row| {
+                        let key = row.row_key();
+                        if removed.contains(key.as_str()) {
+                            return false;
+                        }
+                        if let Some(fresh) = updates.remove(&key) {
+                            *row = fresh.clone();
+                        }
+                        true
+                    });
                 }
-                let mut rows = prepend.clone();
-                rows.append(&mut self.rows);
-                rows.extend(append.iter().cloned());
+                if !prepend.is_empty() {
+                    let mut rows =
+                        Vec::with_capacity(prepend.len() + self.rows.len() + append.len());
+                    rows.extend(prepend.iter().cloned());
+                    rows.append(&mut self.rows);
+                    self.rows = rows;
+                }
+                self.rows.extend(append.iter().cloned());
                 if let Some(order) = reorder {
-                    let mut by_key = rows
-                        .into_iter()
+                    let mut by_key = self
+                        .rows
+                        .drain(..)
                         .map(|row| (row.row_key(), row))
                         .collect::<HashMap<_, _>>();
-                    rows = order.iter().filter_map(|key| by_key.remove(key)).collect();
+                    self.rows
+                        .extend(order.iter().filter_map(|key| by_key.remove(key)));
                 }
-                self.rows = rows;
                 self.has_older = *has_older;
                 self.has_newer = *has_newer;
                 self.attached_to_latest = *attached_to_latest;

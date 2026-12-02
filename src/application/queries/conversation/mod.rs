@@ -9,3 +9,5 @@ pub struct GetConversationsQuery;
 pub struct GetConversationQuery {
     pub conversation_id: String,
 }
+
+pub(crate) mod reads;

@@ -63,15 +63,6 @@ pub(super) fn image_group_progress(
     })
 }
 
-/// 进度落库的最小步长（百分点）。每次落库都整条重写消息再经总线推给界面，
-/// 而传输层按 64KB 块 / XHR 事件上报 —— 不节流，几 MB 的文件就是上百次整条重写。
-const UPLOAD_PROGRESS_PERSIST_STEP: u32 = 5;
-
-pub(super) fn progress_worth_persisting(last_persisted: u32, next: u32) -> bool {
-    next > last_persisted
-        && (next >= 99 || next >= last_persisted.saturating_add(UPLOAD_PROGRESS_PERSIST_STEP))
-}
-
 pub(super) fn upload_progress_percent(progress: &UploadProgress) -> u32 {
     if matches!(progress.phase, UploadPhase::Finished) {
         return 100;

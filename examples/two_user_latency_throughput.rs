@@ -207,7 +207,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
 
     let conversation = alice_apis
         .conversation_api
-        .get_one(&bob_user, &ConversationType::Single)
+        .get_or_create(&bob_user, &ConversationType::Single)
         .await?;
 
     let mut messages = Vec::with_capacity(total);
@@ -229,7 +229,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     last_error = Some(error.to_string());
                     alice_apis
                         .conversation_api
-                        .get_one(&bob_user, &ConversationType::Single)
+                        .get_or_create(&bob_user, &ConversationType::Single)
                         .await?;
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }

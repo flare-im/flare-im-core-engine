@@ -12,8 +12,8 @@ use flare_im_core_engine::model::message::ReactionEntry;
 use flare_im_core_engine::plugin::platform::state::SharedState;
 use flare_im_core_engine::plugin::platform::ui::PluginMessageState;
 use flare_im_core_engine::storage::cache::{
-    ConversationCache, MessageCache, OutgoingCache, OutgoingPersistence, in_memory_cache,
-    timeline_coverage_for,
+    ConversationCache, MessageCache, OutgoingCache, OutgoingPersistence, StorageCache,
+    in_memory_cache, timeline_coverage_for,
 };
 use flare_im_core_engine::storage::{
     ConversationReader, ConversationWriter, EditApplyResult, MemberKey, MessageReader,
@@ -24,14 +24,17 @@ use flare_im_core_engine::storage::{
 };
 use flare_im_core_engine::storage::{StoreProvider, SyncCursorStore, in_memory_im_provider};
 
+#[cfg(test)]
+use super::host::StorageHost;
 use super::host::{
-    self, MessageRead, delete_conversation, delete_message, delete_pending_send, load_snapshot,
-    loads_messages_on_demand, persist_conversation, persist_cursor, persist_message,
-    persist_messages, persist_pending_send, read_messages, storage_host_configured,
+    self, MessageRead, StorageAccount, delete_conversation, delete_message, delete_pending_send,
+    load_snapshot, loads_messages_on_demand, persist_conversation, persist_cursor, persist_message,
+    persist_messages, persist_pending_send, read_messages,
 };
 
 mod conversations;
 mod messages;
+mod search;
 
 fn spawn_persist<F>(future: F)
 where
@@ -42,7 +45,7 @@ where
 
 // A JS transaction may outlive its Rust awaiter. A new account snapshot
 // must wait for submitted writes, including those from a retired login.
-fn account_writes(scope: &str) -> Arc<tokio::sync::Semaphore> {
+pub(crate) fn account_writes(scope: &str) -> Arc<tokio::sync::Semaphore> {
     thread_local! {
         static WRITES: std::cell::RefCell<HashMap<String, std::sync::Weak<tokio::sync::Semaphore>>> =
             std::cell::RefCell::new(HashMap::new());
@@ -92,26 +95,40 @@ where
 }
 
 fn persist_conversation_now(
-    user_id: &str,
+    account: &StorageAccount,
     conversation: Conversation,
     ownership: Option<Arc<tokio::sync::OwnedSemaphorePermit>>,
 ) -> impl std::future::Future<Output = Result<()>> + Send {
-    let user_id = user_id.to_owned();
+    let account = account.to_owned();
     await_storage_write(
-        async move { persist_conversation(&user_id, &conversation).await },
+        async move { persist_conversation(&account, &conversation).await },
         ownership,
     )
 }
 
 struct PersistingMessageStore {
-    user_id: String,
+    account: StorageAccount,
     inner: Arc<dyn MessageCache>,
     conversations: Arc<dyn ConversationCache>,
     writes: Arc<tokio::sync::Semaphore>,
 }
 
+const PERSISTED_MESSAGE_CACHE_LIMIT: usize = 2_048;
+
+async fn prune_message_cache(
+    account: &StorageAccount,
+    messages: &dyn MessageCache,
+    confirmed_ids: &[String],
+) {
+    if loads_messages_on_demand(account) {
+        messages
+            .prune_persisted_messages(confirmed_ids, PERSISTED_MESSAGE_CACHE_LIMIT)
+            .await;
+    }
+}
+
 struct PersistingConversationStore {
-    user_id: String,
+    account: StorageAccount,
     inner: Arc<dyn ConversationCache>,
     messages: Arc<dyn MessageCache>,
     timeline_coverage: Arc<dyn TimelineCoverageStore>,
@@ -119,43 +136,48 @@ struct PersistingConversationStore {
 }
 
 struct PersistingSyncCursorStore {
-    user_id: String,
+    account: StorageAccount,
     inner: Arc<dyn SyncCursorStore>,
     writes: Arc<tokio::sync::Semaphore>,
 }
 
 struct PersistingPendingSendStore {
-    user_id: String,
+    account: StorageAccount,
     inner_reader: Arc<dyn PendingSendReader>,
     inner_writer: Arc<dyn PendingSendWriter>,
     writes: Arc<tokio::sync::Semaphore>,
 }
 
 async fn restore_message_rows(
-    user_id: &str,
+    account: &StorageAccount,
     store: &Arc<dyn MessageCache>,
     query: MessageRead,
 ) -> Result<()> {
-    if !loads_messages_on_demand() {
+    if !loads_messages_on_demand(account) {
         return Ok(());
     }
     // The caller holds the store permit while the WASM thread reads from the host.
-    let user_id = user_id.to_owned();
+    let account = account.to_owned();
     let rows =
-        await_storage_write(async move { read_messages(&user_id, query).await }, None).await?;
+        await_storage_write(async move { read_messages(&account, query).await }, None).await?;
     store.restore_missing_messages(rows).await;
     Ok(())
 }
 
 impl PersistingMessageStore {
+    async fn finish_read<T>(&self, result: Result<T>) -> Result<T> {
+        prune_message_cache(&self.account, self.inner.as_ref(), &[]).await;
+        result
+    }
+
     fn new(
-        user_id: String,
+        account: StorageAccount,
         inner: Arc<dyn MessageCache>,
         conversations: Arc<dyn ConversationCache>,
         writes: Arc<tokio::sync::Semaphore>,
     ) -> Self {
         Self {
-            user_id,
+            account,
             inner,
             conversations,
             writes,
@@ -177,18 +199,18 @@ impl PersistingMessageStore {
         if ids.is_empty() {
             return Ok(());
         }
-        restore_message_rows(&self.user_id, &self.inner, MessageRead::Ids { ids }).await
+        restore_message_rows(&self.account, &self.inner, MessageRead::Ids { ids }).await
     }
 
     async fn restore_id(&self, id: &str) -> Result<()> {
-        if !loads_messages_on_demand() || id.is_empty() {
+        if !loads_messages_on_demand(&self.account) || id.is_empty() {
             return Ok(());
         }
         self.restore_ids(vec![id.to_owned()]).await
     }
 
     async fn restore_mutation_target(&self, id: &str) -> Result<()> {
-        if loads_messages_on_demand()
+        if loads_messages_on_demand(&self.account)
             && !self
                 .inner
                 .get(id)
@@ -209,7 +231,7 @@ impl PersistingMessageStore {
         oldest_seq: Option<u64>,
     ) -> Result<()> {
         restore_message_rows(
-            &self.user_id,
+            &self.account,
             &self.inner,
             MessageRead::Timeline {
                 conversation_id: conversation_id.to_owned(),
@@ -229,15 +251,17 @@ impl PersistingMessageStore {
         message: &IMMessage,
         ownership: Arc<tokio::sync::OwnedSemaphorePermit>,
     ) -> Result<()> {
-        let user_id = self.user_id.clone();
+        let account = self.account.clone();
         let message = message.clone();
         let conversation = self.retention_preview(&message).await?;
+        let cache = self.inner.clone();
         await_storage_write(
             async move {
-                persist_message(&user_id, &message).await?;
+                persist_message(&account, &message).await?;
                 if let Some(conversation) = conversation {
-                    persist_conversation(&user_id, &conversation).await?;
+                    persist_conversation(&account, &conversation).await?;
                 }
+                prune_message_cache(&account, cache.as_ref(), &[message.server_id]).await;
                 Ok(())
             },
             Some(ownership),
@@ -274,6 +298,7 @@ impl PersistingMessageStore {
             self.persist_message_now(&message, ownership.clone())
                 .await?;
             self.inner.save_one(&message).await?;
+            prune_message_cache(&self.account, self.inner.as_ref(), &[message.server_id]).await;
         }
         Ok(())
     }
@@ -285,14 +310,14 @@ impl PersistingConversationStore {
     }
 
     fn new(
-        user_id: String,
+        account: StorageAccount,
         inner: Arc<dyn ConversationCache>,
         messages: Arc<dyn MessageCache>,
         timeline_coverage: Arc<dyn TimelineCoverageStore>,
         writes: Arc<tokio::sync::Semaphore>,
     ) -> Self {
         Self {
-            user_id,
+            account,
             inner,
             messages,
             timeline_coverage,
@@ -301,99 +326,64 @@ impl PersistingConversationStore {
     }
 }
 
-async fn repair_single_chat_message_aliases(
-    user_id: &str,
-    messages: &Arc<dyn MessageCache>,
-    conversations: &Arc<dyn ConversationCache>,
-    writes: &Arc<tokio::sync::Semaphore>,
-    ownership: Option<Arc<tokio::sync::OwnedSemaphorePermit>>,
-) -> Result<u64> {
-    let mut moved = 0;
-    for conversation in conversations.list().await? {
-        moved += repair_single_chat_message_alias_for_conversation(
-            user_id,
-            messages,
-            &conversation,
-            writes,
-            ownership.clone(),
-        )
-        .await?;
-    }
-    Ok(moved)
-}
+const MESSAGE_ALIAS_MIGRATION: &str = "__storage_message_aliases__";
 
-async fn repair_single_chat_message_alias_for_conversation(
-    user_id: &str,
-    messages: &Arc<dyn MessageCache>,
-    conversation: &Conversation,
-    writes: &Arc<tokio::sync::Semaphore>,
-    ownership: Option<Arc<tokio::sync::OwnedSemaphorePermit>>,
-) -> Result<u64> {
-    if !conversation.conversation_type.is_single_chat_conversation() {
-        return Ok(0);
-    }
+fn message_alias(conversation: &Conversation) -> Option<(&str, &str)> {
     let to = conversation.conversation_id.trim();
     let from = conversation.channel_id.trim();
-    if from.is_empty() || to.is_empty() || from == to {
-        return Ok(0);
-    }
-    if !loads_messages_on_demand() && messages.get_by_conversation(from, 0, 1).await?.is_empty() {
-        return Ok(0);
-    }
-    let ownership = match ownership {
-        Some(ownership) => ownership,
-        None => reserve_write(writes).await?,
+    (conversation.conversation_type.is_single_chat_conversation()
+        && !from.is_empty()
+        && !to.is_empty()
+        && from != to)
+        .then_some((from, to))
+}
+
+/// Re-key historical rows before exposing readers or installing a new identity mapping.
+async fn repair_message_alias(
+    account: &StorageAccount,
+    messages: &Arc<dyn MessageCache>,
+    conversation: &Conversation,
+    ownership: &Arc<tokio::sync::OwnedSemaphorePermit>,
+) -> Result<()> {
+    let Some((from, to)) = message_alias(conversation) else {
+        return Ok(());
     };
-    if loads_messages_on_demand() {
-        restore_message_rows(
-            user_id,
-            messages,
-            MessageRead::Timeline {
-                conversation_id: from.to_owned(),
-                before_seq: None,
-                after_seq: None,
-                limit: Some(1),
-                oldest_seq: None,
-            },
-        )
-        .await?;
-        if messages.get_by_conversation(from, 0, 1).await?.is_empty() {
-            return Ok(0);
-        }
-        restore_message_rows(
-            user_id,
-            messages,
-            MessageRead::Timeline {
-                conversation_id: from.to_owned(),
-                before_seq: None,
-                after_seq: None,
-                limit: None,
-                oldest_seq: None,
-            },
-        )
-        .await?;
+    let query = |limit| MessageRead::Timeline {
+        conversation_id: from.to_owned(),
+        before_seq: None,
+        after_seq: None,
+        limit,
+        oldest_seq: None,
+    };
+    restore_message_rows(account, messages, query(Some(1))).await?;
+    if messages.get_by_conversation(from, 0, 1).await?.is_empty() {
+        return Ok(());
     }
-    let mut moved_messages = messages.get_by_conversation(from, 0, u32::MAX).await?;
-    let moved = moved_messages.len() as u64;
-    let (user_id, from, to, messages) = (
-        user_id.to_owned(),
+    restore_message_rows(account, messages, query(None)).await?;
+    let mut moved = messages.get_by_conversation(from, 0, u32::MAX).await?;
+    for message in &mut moved {
+        message.conversation_id = to.to_owned();
+    }
+    let (account, from, to, messages) = (
+        account.clone(),
         from.to_owned(),
         to.to_owned(),
         messages.clone(),
     );
     await_storage_write(
         async move {
-            for message in &mut moved_messages {
-                message.conversation_id = to.clone();
-                persist_message(&user_id, message).await?;
-            }
+            let ids: Vec<_> = moved
+                .iter()
+                .map(|message| message.server_id.clone())
+                .collect();
+            persist_messages(&account, moved, Vec::new()).await?;
             messages.rewrite_conversation_id(&from, &to).await?;
+            prune_message_cache(&account, messages.as_ref(), &ids).await;
             Ok(())
         },
-        Some(ownership),
+        Some(ownership.clone()),
     )
-    .await?;
-    Ok(moved)
+    .await
 }
 
 fn latest_message_id(message: &IMMessage) -> String {
@@ -487,10 +477,7 @@ fn batch_previews(rows: &[IMMessage]) -> Vec<Conversation> {
         .filter_map(|message| {
             let shell = Conversation {
                 conversation_id: message.conversation_id.clone(),
-                conversation_type:
-                    flare_im_core_engine::model::conversation::ConversationType::from_proto_int(
-                        message.conversation_type,
-                    ),
+                conversation_type: message.conversation_type,
                 business_type: flare_im_core_engine::storage::projected_business_type(message)
                     .into(),
                 channel_id: message.channel_id.clone(),
@@ -503,7 +490,7 @@ fn batch_previews(rows: &[IMMessage]) -> Vec<Conversation> {
 }
 
 async fn hydrate_conversation_latest_from_messages(
-    user_id: &str,
+    account: &StorageAccount,
     messages: &Arc<dyn MessageCache>,
     conversations: &Arc<dyn ConversationCache>,
     conversation: &Conversation,
@@ -524,12 +511,12 @@ async fn hydrate_conversation_latest_from_messages(
     let Some(hydrated) = conversations.get(conversation_id).await? else {
         return Ok(None);
     };
-    persist_conversation_now(user_id, hydrated.clone(), ownership).await?;
+    persist_conversation_now(account, hydrated.clone(), ownership).await?;
     Ok(Some(hydrated))
 }
 
 async fn hydrate_all_conversation_latest_from_messages(
-    user_id: &str,
+    account: &StorageAccount,
     messages: &Arc<dyn MessageCache>,
     conversations: &Arc<dyn ConversationCache>,
     ownership: Option<Arc<tokio::sync::OwnedSemaphorePermit>>,
@@ -537,7 +524,7 @@ async fn hydrate_all_conversation_latest_from_messages(
     let list = conversations.list().await?;
     for conversation in list {
         let _ = hydrate_conversation_latest_from_messages(
-            user_id,
+            account,
             messages,
             conversations,
             &conversation,
@@ -550,16 +537,16 @@ async fn hydrate_all_conversation_latest_from_messages(
 
 #[cfg(test)]
 impl PersistingSyncCursorStore {
-    fn new(user_id: String, inner: Arc<dyn SyncCursorStore>) -> Self {
+    fn new(account: StorageAccount, inner: Arc<dyn SyncCursorStore>) -> Self {
         Self {
-            user_id,
+            account,
             inner,
             writes: Arc::new(tokio::sync::Semaphore::new(1)),
         }
     }
 }
 
-struct IndexedDbOutgoingPersistence(String);
+struct IndexedDbOutgoingPersistence(StorageAccount);
 
 #[async_trait(?Send)]
 impl OutgoingPersistence for IndexedDbOutgoingPersistence {
@@ -574,7 +561,7 @@ impl OutgoingPersistence for IndexedDbOutgoingPersistence {
 }
 
 struct PersistingOutgoingStore {
-    user_id: String,
+    account: StorageAccount,
     messages: Arc<dyn MessageCache>,
     memory: Arc<dyn OutgoingCache>,
     writes: Arc<tokio::sync::Semaphore>,
@@ -583,7 +570,7 @@ struct PersistingOutgoingStore {
 impl PersistingOutgoingStore {
     async fn commit(&self, message: IMMessage, entry: Option<PendingSendVo>) -> Result<bool> {
         let permit = reserve_write(&self.writes).await?;
-        let user = self.user_id.clone();
+        let user = self.account.clone();
         let memory = self.memory.clone();
         let messages = self.messages.clone();
         await_storage_write(
@@ -596,10 +583,14 @@ impl PersistingOutgoingStore {
                     },
                 )
                 .await?;
-                let persistence = IndexedDbOutgoingPersistence(user);
-                memory
+                let persistence = IndexedDbOutgoingPersistence(user.clone());
+                let committed = memory
                     .commit_through(&message, entry.as_ref(), &persistence)
-                    .await
+                    .await?;
+                let ids = [message.server_id];
+                prune_message_cache(&user, messages.as_ref(), if committed { &ids } else { &[] })
+                    .await;
+                Ok(committed)
             },
             Some(permit),
         )
@@ -644,15 +635,15 @@ impl SyncCursorReader for PersistingSyncCursorStore {
 impl SyncCursorWriter for PersistingSyncCursorStore {
     async fn save_raw(&self, key: &str, cursor: &str) -> Result<()> {
         let ownership = reserve_write(&self.writes).await?;
-        let (user_id, key, cursor, inner) = (
-            self.user_id.clone(),
+        let (account, key, cursor, inner) = (
+            self.account.clone(),
             key.to_owned(),
             cursor.to_owned(),
             self.inner.clone(),
         );
         await_storage_write(
             async move {
-                persist_cursor(&user_id, &key, &cursor).await?;
+                persist_cursor(&account, &key, &cursor).await?;
                 inner.save_raw(&key, &cursor).await
             },
             Some(ownership),
@@ -665,12 +656,20 @@ impl SyncCursorWriter for PersistingSyncCursorStore {
         cursor: &flare_im_core_engine::storage::SyncCursorVo,
     ) -> Result<()> {
         let ownership = reserve_write(&self.writes).await?;
-        let (user_id, cursor, inner) = (self.user_id.clone(), cursor.clone(), self.inner.clone());
+        let (account, mut cursor, inner) =
+            (self.account.clone(), cursor.clone(), self.inner.clone());
         await_storage_write(
             async move {
+                if let Some(previous) = inner
+                    .get_conversation_cursor(&cursor.user_id, &cursor.conversation_id)
+                    .await?
+                {
+                    cursor.last_seq = cursor.last_seq.max(previous.last_seq);
+                    cursor.synced_at = cursor.synced_at.max(previous.synced_at);
+                }
                 let key = format!("{}:{}", cursor.user_id, cursor.conversation_id);
                 let value = format!("{}:{}", cursor.last_seq, cursor.synced_at);
-                persist_cursor(&user_id, &key, &value).await?;
+                persist_cursor(&account, &key, &value).await?;
                 inner.save_conversation_cursor(&cursor).await
             },
             Some(ownership),
@@ -708,10 +707,10 @@ impl PendingSendReader for PersistingPendingSendStore {
 impl PendingSendWriter for PersistingPendingSendStore {
     async fn push(&self, entry: PendingSendVo) -> Result<()> {
         let ownership = reserve_write(&self.writes).await?;
-        let (user_id, inner) = (self.user_id.clone(), self.inner_writer.clone());
+        let (account, inner) = (self.account.clone(), self.inner_writer.clone());
         await_storage_write(
             async move {
-                persist_pending_send(&user_id, &entry).await?;
+                persist_pending_send(&account, &entry).await?;
                 inner.push(entry).await
             },
             Some(ownership),
@@ -721,14 +720,14 @@ impl PendingSendWriter for PersistingPendingSendStore {
 
     async fn pop(&self, client_msg_id: &str) -> Result<Option<PendingSendVo>> {
         let ownership = reserve_write(&self.writes).await?;
-        let (user_id, id, inner) = (
-            self.user_id.clone(),
+        let (account, id, inner) = (
+            self.account.clone(),
             client_msg_id.to_owned(),
             self.inner_writer.clone(),
         );
         await_storage_write(
             async move {
-                delete_pending_send(&user_id, &id).await?;
+                delete_pending_send(&account, &id).await?;
                 inner.pop(&id).await
             },
             Some(ownership),
@@ -737,15 +736,30 @@ impl PendingSendWriter for PersistingPendingSendStore {
     }
 }
 
-pub async fn build_web_store_provider(
+#[cfg(test)]
+async fn build_web_store_provider(
+    host: Arc<StorageHost>,
     namespace: &str,
     tenant_id: &str,
     user_id: &str,
 ) -> Result<StoreProvider> {
-    let account_user_id = user_id.trim().to_owned();
     let scope = flare_im_core_engine::storage::local_storage_scope(namespace, tenant_id, user_id);
-    let user_id = scope.as_str();
-    if !storage_host_configured() {
+    let writes = account_writes(&scope);
+    build_account_store(
+        StorageAccount::new(host, scope),
+        user_id.trim().into(),
+        writes,
+    )
+    .await
+}
+
+pub(crate) async fn build_account_store(
+    account: StorageAccount,
+    account_user_id: String,
+    writes: Arc<tokio::sync::Semaphore>,
+) -> Result<StoreProvider> {
+    account.ensure_open()?;
+    if !account.host.configured() {
         let mut store = in_memory_im_provider();
         store.plugin_commands = Some(Arc::new(
             super::plugin_command::IndexedDbPluginCommandStore {
@@ -766,94 +780,27 @@ pub async fn build_web_store_provider(
     }
 
     let cache = in_memory_cache();
+    let opening = reserve_write(&writes).await?;
+    restore_account_cache(&account, &cache, &opening).await?;
     let conversations = cache.conversations;
     let messages = cache.messages;
-    // Message bodies and conversation previews must finish writing in the same order.
-    let writes = account_writes(user_id);
-    let opening = reserve_write(&writes).await?;
     let cursors = cache.cursors;
-
-    {
-        let snapshot = load_snapshot(user_id).await?;
-        if !snapshot.messages.is_empty() {
-            let restored: Vec<IMMessage> = snapshot
-                .messages
-                .into_iter()
-                .map(TryInto::try_into)
-                .collect::<Result<_>>()?;
-            MessageWriter::save_batch(messages.as_ref(), &restored).await?;
-        }
-        if !snapshot.conversations.is_empty() {
-            // Stores written before names were projected may hold an id as the name; the
-            // memory store clears it on save, and the cleared rows are written back once.
-            let id_named: Vec<String> = snapshot
-                .conversations
-                .iter()
-                .filter(|conversation| stored_name_is_an_id(conversation))
-                .map(|conversation| conversation.conversation_id.clone())
-                .collect();
-            conversations
-                .restore_local_snapshot(&snapshot.conversations)
-                .await?;
-            if !snapshot.preview_repairs.is_empty() {
-                let repaired = snapshot
-                    .preview_repairs
-                    .into_iter()
-                    .map(TryInto::try_into)
-                    .collect::<Result<Vec<IMMessage>>>()?;
-                if let Some(staged) =
-                    persist_messages(user_id, vec![], batch_previews(&repaired)).await?
-                {
-                    conversations.install_staged_previews(staged).await;
-                }
-            }
-            for conversation_id in id_named {
-                if let Some(conversation) = conversations.get(&conversation_id).await? {
-                    persist_conversation_now(user_id, conversation, Some(opening.clone())).await?;
-                }
-            }
-        }
-        for (key, value) in snapshot.cursors {
-            SyncCursorWriter::save_raw(cursors.as_ref(), &key, &value).await?;
-        }
-        for entry in snapshot.pending_sends {
-            cache.pending_writer.push(entry.try_into()?).await?;
-        }
-    }
-    if !loads_messages_on_demand() {
-        repair_single_chat_message_aliases(
-            user_id,
-            &messages,
-            &conversations,
-            &writes,
-            Some(opening.clone()),
-        )
-        .await?;
-        hydrate_all_conversation_latest_from_messages(
-            user_id,
-            &messages,
-            &conversations,
-            Some(opening.clone()),
-        )
-        .await?;
-    }
-
     drop(opening);
-    let user_id = user_id.to_string();
+    account.ensure_open()?;
     let outgoing = Arc::new(PersistingOutgoingStore {
-        user_id: user_id.clone(),
+        account: account.clone(),
         messages: messages.clone(),
         writes: writes.clone(),
         memory: cache.outgoing,
     });
     let pending = Arc::new(PersistingPendingSendStore {
-        user_id: user_id.clone(),
+        account: account.clone(),
         inner_reader: cache.pending_reader,
         inner_writer: cache.pending_writer,
         writes: writes.clone(),
     });
     let cursors = Arc::new(PersistingSyncCursorStore {
-        user_id: user_id.clone(),
+        account: account.clone(),
         inner: cursors,
         writes: writes.clone(),
     });
@@ -878,13 +825,13 @@ pub async fn build_web_store_provider(
             },
         )),
         messages: Arc::new(PersistingMessageStore::new(
-            user_id.clone(),
+            account.clone(),
             messages.clone(),
             conversations.clone(),
             writes.clone(),
         )),
         conversations: Arc::new(PersistingConversationStore::new(
-            user_id,
+            account,
             conversations,
             messages,
             timeline_coverage.clone(),
@@ -907,6 +854,102 @@ pub async fn build_web_store_provider(
             crate::extension_records::IndexedDbExtensionRecords,
         )),
     })
+}
+
+async fn restore_account_cache(
+    account: &StorageAccount,
+    cache: &StorageCache,
+    opening: &Arc<tokio::sync::OwnedSemaphorePermit>,
+) -> Result<()> {
+    let messages = &cache.messages;
+    let conversations = &cache.conversations;
+    let cursors = &cache.cursors;
+    {
+        let snapshot = load_snapshot(account).await?;
+        if !snapshot.messages.is_empty() {
+            let restored: Vec<IMMessage> = snapshot
+                .messages
+                .into_iter()
+                .map(TryInto::try_into)
+                .collect::<Result<_>>()?;
+            MessageWriter::save_batch(messages.as_ref(), &restored).await?;
+            if loads_messages_on_demand(account) {
+                let ids: Vec<_> = restored
+                    .into_iter()
+                    .map(|message| message.server_id)
+                    .collect();
+                prune_message_cache(account, messages.as_ref(), &ids).await;
+            }
+        }
+        if !snapshot.conversations.is_empty() {
+            // Stores written before names were projected may hold an id as the name; the
+            // memory store clears it on save, and the cleared rows are written back once.
+            let id_named: Vec<String> = snapshot
+                .conversations
+                .iter()
+                .filter(|conversation| stored_name_is_an_id(conversation))
+                .map(|conversation| conversation.conversation_id.clone())
+                .collect();
+            conversations
+                .restore_local_snapshot(&snapshot.conversations)
+                .await?;
+            if !snapshot.preview_repairs.is_empty() {
+                let repaired = snapshot
+                    .preview_repairs
+                    .into_iter()
+                    .map(TryInto::try_into)
+                    .collect::<Result<Vec<IMMessage>>>()?;
+                if let Some(staged) =
+                    persist_messages(account, vec![], batch_previews(&repaired)).await?
+                {
+                    conversations.install_staged_previews(staged).await;
+                }
+            }
+            for conversation_id in id_named {
+                if let Some(conversation) = conversations.get(&conversation_id).await? {
+                    persist_conversation_now(account, conversation, Some(opening.clone())).await?;
+                }
+            }
+        }
+        for (key, value) in snapshot.cursors {
+            SyncCursorWriter::save_raw(cursors.as_ref(), &key, &value).await?;
+        }
+        for entry in snapshot.pending_sends {
+            cache.pending_writer.push(entry.try_into()?).await?;
+        }
+    }
+    if SyncCursorReader::get_raw(cursors.as_ref(), MESSAGE_ALIAS_MIGRATION)
+        .await?
+        .is_none()
+    {
+        let summaries = conversations.list().await?;
+        let mut aliases = summaries
+            .iter()
+            .filter(|conversation| message_alias(conversation).is_some())
+            .peekable();
+        if aliases.peek().is_some() {
+            for conversation in aliases {
+                repair_message_alias(account, messages, conversation, opening).await?;
+            }
+            let account = account.clone();
+            await_storage_write(
+                async move { persist_cursor(&account, MESSAGE_ALIAS_MIGRATION, "1").await },
+                Some(opening.clone()),
+            )
+            .await?;
+        }
+    }
+    if !loads_messages_on_demand(account) {
+        hydrate_all_conversation_latest_from_messages(
+            account,
+            messages,
+            conversations,
+            Some(opening.clone()),
+        )
+        .await?;
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]

@@ -248,7 +248,7 @@ impl ChatSide {
         let conversation = self
             .apis
             .conversation_api
-            .get_one(&self.peer_id, &ConversationType::Single)
+            .get_or_create(&self.peer_id, &ConversationType::Single)
             .await?;
         let message = self
             .apis

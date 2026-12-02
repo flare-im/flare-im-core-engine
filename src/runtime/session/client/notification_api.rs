@@ -11,6 +11,7 @@ use super::ClientRuntime;
 use crate::domain::notification::{
     BackgroundRefreshResult, UpdateUserNotificationSettingsRequest, UserNotificationSettings,
 };
+use crate::domain::timeline::model::ReadResult;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 
 impl ClientRuntime {
@@ -27,8 +28,10 @@ impl ClientRuntime {
         }
     }
 
-    /// 用户级通知设置（勿扰时段、预览、多端策略）。上线时读过、别的设备改了会再读；手上没有时去服务端读。
-    pub(crate) async fn read_notification_settings(&self) -> Result<UserNotificationSettings> {
+    /// 用户级通知设置（勿扰时段、预览、多端策略）。上线时读过、别的设备改了会再读；本地没有时返回待同步状态。
+    pub(crate) async fn read_notification_settings(
+        &self,
+    ) -> Result<ReadResult<Option<UserNotificationSettings>>> {
         let center = self
             .with_engine_async(|engine| engine.notify_center().clone())
             .await?;
@@ -49,7 +52,7 @@ impl ClientRuntime {
     /// 设置页「提醒」三组（勿扰、通知预览、多设备）显示的值；正在保存时答复保存中的值。
     pub(crate) async fn read_notification_alert_preferences(
         &self,
-    ) -> Result<crate::domain::notification::NotificationAlertPreferences> {
+    ) -> Result<ReadResult<Option<crate::domain::notification::NotificationAlertPreferences>>> {
         let center = self
             .with_engine_async(|engine| engine.notify_center().clone())
             .await?;

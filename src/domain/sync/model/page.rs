@@ -47,6 +47,47 @@ pub struct SyncPage {
     pub has_more: bool,
 }
 
+impl SyncPage {
+    pub(crate) fn into_message_at_seq(self, seq: u64) -> Option<Message> {
+        self.entries.into_iter().find_map(|entry| {
+            let message = match entry.item {
+                SyncPageItem::Message(message) => message,
+                SyncPageItem::Event(Event {
+                    payload: Some(flare_proto::common::event::Payload::Message(message)),
+                    ..
+                }) => message,
+                _ => return None,
+            };
+            (message.conversation_seq == seq || entry.conversation_seq == seq).then_some(message)
+        })
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct SyncPageReply {
+    pub page: SyncPage,
+    pub snapshot_required: bool,
+}
+
+pub(crate) struct MultiSyncPage {
+    pub slices: Vec<SyncPage>,
+    pub has_more: bool,
+}
+
+pub(crate) struct CriticalEventsPage {
+    pub events: Vec<Event>,
+    pub max_conversation_seq: u64,
+    pub has_more: bool,
+    pub snapshot_required: bool,
+}
+
+pub(crate) struct ParticipantsPage {
+    pub participants: Vec<crate::domain::ConversationParticipant>,
+    pub participant_version: u64,
+    pub next_cursor: String,
+    pub has_more: bool,
+}
+
 /// 会话列表的一页同步结果。
 #[derive(Clone, Debug, Default)]
 pub struct ConversationsPage {
@@ -63,4 +104,28 @@ pub struct SnapshotRow {
     pub last_conversation_seq: u64,
     pub last_read_seq: u64,
     pub unread_count: u32,
+}
+
+pub(crate) enum SnapshotRequest {
+    Home {
+        cursor: String,
+        page_limit: i32,
+        message_limit: i32,
+    },
+    Conversation {
+        id: String,
+        message_limit: i32,
+    },
+}
+
+pub(crate) struct SnapshotPage {
+    pub conversations: Vec<SnapshotEntry>,
+    pub next_cursor: String,
+    pub has_more: bool,
+}
+
+pub(crate) struct SnapshotEntry {
+    pub row: SnapshotRow,
+    pub summary: Option<Conversation>,
+    pub last_message_at_ms: u64,
 }

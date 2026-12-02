@@ -9,7 +9,8 @@ impl MediaProbe for PlatformMediaProbe {
         #[cfg(not(target_arch = "wasm32"))]
         {
             std::fs::metadata(_path)
-                .map(|meta| meta.len() as i64)
+                .ok()
+                .and_then(|meta| i64::try_from(meta.len()).ok())
                 .unwrap_or(0)
         }
         #[cfg(target_arch = "wasm32")]

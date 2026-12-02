@@ -1,26 +1,19 @@
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct MediaAccessUrl {
     pub url: String,
     pub cdn_url: Option<String>,
 }
 
 /// 媒体访问结果。优先返回本地缓存路径，缓存未命中时返回短时远程地址。
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct MediaResolvedAccess {
     /// `"local"` 或 `"remote"`
     pub source: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_path: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote: Option<MediaAccessUrl>,
 }
 
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaDestinationKind {
     InlineDisplay,
     SaveToDevice,
@@ -28,13 +21,9 @@ pub enum MediaDestinationKind {
     Bytes,
 }
 
-#[derive(
-    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MediaDestinationDescriptor {
     pub kind: MediaDestinationKind,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
 }
 
@@ -68,10 +57,7 @@ impl MediaDestinationDescriptor {
     }
 }
 
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RenderableMediaKind {
     LocalPath,
     RemoteUrl,
@@ -79,17 +65,13 @@ pub enum RenderableMediaKind {
     Bytes,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct RenderableMedia {
     pub file_id: String,
     pub destination: MediaDestinationDescriptor,
     pub kind: RenderableMediaKind,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub render_url: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_path: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote: Option<MediaAccessUrl>,
 }
 
@@ -128,8 +110,7 @@ fn preferred_media_access_url(access: &MediaAccessUrl) -> String {
         .to_string()
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct UploadedMedia {
     pub file_id: String,
     pub file_name: String,
@@ -140,10 +121,7 @@ pub struct UploadedMedia {
 }
 
 /// Resume guarantees for an upload when the caller supplies the same source again.
-#[derive(
-    Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct MediaUploadRecovery {
     /// Retrying with the same `transfer_id` in this process sends only missing parts.
     pub same_session: bool,
@@ -155,10 +133,7 @@ pub struct MediaUploadRecovery {
 }
 
 /// A stored attachment can be resolved with just its file ID and message coordinates.
-#[derive(
-    Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MediaRef {
     pub file_id: String,
     pub conversation_id: String,
@@ -167,28 +142,14 @@ pub struct MediaRef {
 }
 
 /// Resolve an attachment to a short-lived access URL. `expires_in` defaults to one hour.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug)]
 pub struct ResolveAttachmentRequest {
-    #[serde(flatten)]
     pub media: MediaRef,
-    #[serde(default)]
     pub expires_in: Option<i32>,
 }
 
 /// Explicit publication intent. Only validated avatar images become public.
-#[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Default,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum UploadPurpose {
     #[default]
     General,
@@ -212,11 +173,9 @@ impl std::str::FromStr for UploadPurpose {
         }
     }
 }
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub struct UploadOptions {
     /// Optional host-assigned handle for cancelling an active upload on this login.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub transfer_id: Option<String>,
     pub chunk_size: usize,
     pub purpose: UploadPurpose,

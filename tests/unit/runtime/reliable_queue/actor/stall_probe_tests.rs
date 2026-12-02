@@ -9,7 +9,7 @@ use crate::domain::PendingSendVo;
 use crate::events::EventBus;
 use crate::extension::metrics::MetricsRecorder;
 use crate::infrastructure::persistence::in_memory_im_provider;
-use crate::infrastructure::protocol::PacketSender;
+use crate::infrastructure::transport::socket::PacketSender;
 use crate::runtime::executor::now_millis;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -69,7 +69,7 @@ fn queue_state(probe: Arc<CountingProbe>) -> QueueState {
 }
 
 fn pending_entry(client_msg_id: &str, enqueued_at_ms: u64) -> PendingSendVo {
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.client_msg_id = client_msg_id.to_string();
     message.conversation_id = "conv-writer".to_string();
     message.sender_id = "u1".to_string();
@@ -190,7 +190,7 @@ fn the_writer_full_warning_is_rate_limited() {
 
 fn in_flight(st: &mut QueueState, client_msg_id: &str, sent_ago_ms: u64, send_failed: bool) {
     let now = now_millis();
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.client_msg_id = client_msg_id.to_string();
     message.conversation_id = "conv-stall".to_string();
     st.in_flight.insert(

@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn attach_local_media_preview(probe: &dyn MediaProbe, message: &mut IMMessage) {
+pub(crate) fn attach_local_media_preview(probe: &dyn MediaProbe, message: &mut IMMessage) {
     let Some(ref mut content) = message.content else {
         return;
     };

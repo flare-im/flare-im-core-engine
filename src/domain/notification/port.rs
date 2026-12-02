@@ -13,6 +13,14 @@ use async_trait::async_trait;
 use crate::domain::IMMessage;
 use crate::domain::content::model::message_elem::{Elem, NotificationElem};
 
+/// Session-owned notification presentation for messages arriving on the live link.
+#[async_trait]
+pub(crate) trait LiveNotificationSink: Send + Sync {
+    fn on_user_settings_changed(&self, changed: crate::domain::notification::UserSettingsChange);
+    fn live_candidates(&self, messages: &[IMMessage], user_id: &str) -> Vec<IMMessage>;
+    async fn present_live(&self, messages: Vec<IMMessage>, user_id: &str);
+}
+
 /// Delivery intent is explicit: batching alone cannot distinguish live catch-up from history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InboundDelivery {

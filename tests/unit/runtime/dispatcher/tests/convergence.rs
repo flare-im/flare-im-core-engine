@@ -33,7 +33,6 @@ async fn realtime_and_sync_replay_share_event_deduper() {
         bus.clone(),
         None,
         None,
-        None,
         Some(stores.clone()),
         current_user_id,
         deduper.clone(),
@@ -42,7 +41,7 @@ async fn realtime_and_sync_replay_share_event_deduper() {
     );
     let sync_apply = SyncApplyUseCase::new(
         &crate::runtime::executor::PlatformClock,
-        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+        crate::infrastructure::protocol::wire::sync::SYNC_RECORD_CODEC,
         stores.store_ports(),
         bus.clone(),
         deduper,
@@ -120,7 +119,6 @@ async fn realtime_and_sync_message_replay_share_message_deduper() {
         bus.clone(),
         None,
         None,
-        None,
         Some(stores.clone()),
         current_user_id,
         deduper.clone(),
@@ -129,7 +127,7 @@ async fn realtime_and_sync_message_replay_share_message_deduper() {
     );
     let sync_apply = SyncApplyUseCase::new(
         &crate::runtime::executor::PlatformClock,
-        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+        crate::infrastructure::protocol::wire::sync::SYNC_RECORD_CODEC,
         stores.store_ports(),
         bus.clone(),
         deduper,
@@ -239,7 +237,7 @@ async fn sync_page_cursor_stops_before_failed_event_seq() {
         test_notification_pipeline_with_deduper(bus.clone(), message_deduper.clone());
     let sync_apply = SyncApplyUseCase::new(
         &crate::runtime::executor::PlatformClock,
-        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+        crate::infrastructure::protocol::wire::sync::SYNC_RECORD_CODEC,
         stores.store_ports(),
         bus.clone(),
         deduper,
@@ -358,7 +356,7 @@ async fn clamped_cursor_save_proves_only_window_above_prior_cursor() {
     );
     let sync_apply = SyncApplyUseCase::new(
         &crate::runtime::executor::PlatformClock,
-        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+        crate::infrastructure::protocol::wire::sync::SYNC_RECORD_CODEC,
         stores.store_ports(),
         bus.clone(),
         deduper,
@@ -376,14 +374,15 @@ async fn clamped_cursor_save_proves_only_window_above_prior_cursor() {
         .await
         .unwrap();
     for seq in 6..=8u64 {
-        let mut message = IMMessage::new(flare_proto::common::Message {
+        let mut message = IMMessage::try_from(flare_proto::common::Message {
             server_id: format!("m-{seq}"),
             client_msg_id: format!("c-{seq}"),
             conversation_id: "conv-w".to_string(),
             sender_id: "u2".to_string(),
             conversation_seq: seq,
             ..Default::default()
-        });
+        })
+        .unwrap();
         message.conversation_seq = seq;
         message_store
             .save_batch(std::slice::from_ref(&message))
@@ -451,7 +450,7 @@ async fn cursor_advances_past_seqs_the_server_proved_have_no_message() {
     );
     let sync_apply = SyncApplyUseCase::new(
         &crate::runtime::executor::PlatformClock,
-        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+        crate::infrastructure::protocol::wire::sync::SYNC_RECORD_CODEC,
         stores.store_ports(),
         bus.clone(),
         deduper,
@@ -468,14 +467,15 @@ async fn cursor_advances_past_seqs_the_server_proved_have_no_message() {
         .await
         .unwrap();
     // 真实现场：seq 13..=21 全被非消息事件吃掉，只有 22 是消息。
-    let mut message = IMMessage::new(flare_proto::common::Message {
+    let mut message = IMMessage::try_from(flare_proto::common::Message {
         server_id: "m-22".to_string(),
         client_msg_id: "c-22".to_string(),
         conversation_id: "conv-gap".to_string(),
         sender_id: "u2".to_string(),
         conversation_seq: 22,
         ..Default::default()
-    });
+    })
+    .unwrap();
     message.conversation_seq = 22;
     message_store
         .save_batch(std::slice::from_ref(&message))
@@ -539,7 +539,7 @@ async fn cursor_still_stops_at_messages_that_failed_to_persist() {
         test_notification_pipeline_with_deduper(bus.clone(), message_deduper.clone());
     let sync_apply = SyncApplyUseCase::new(
         &crate::runtime::executor::PlatformClock,
-        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+        crate::infrastructure::protocol::wire::sync::SYNC_RECORD_CODEC,
         stores.store_ports(),
         bus.clone(),
         deduper,
@@ -555,14 +555,15 @@ async fn cursor_still_stops_at_messages_that_failed_to_persist() {
         })
         .await
         .unwrap();
-    let mut message = IMMessage::new(flare_proto::common::Message {
+    let mut message = IMMessage::try_from(flare_proto::common::Message {
         server_id: "m-15".to_string(),
         client_msg_id: "c-15".to_string(),
         conversation_id: "conv-hole".to_string(),
         sender_id: "u2".to_string(),
         conversation_seq: 15,
         ..Default::default()
-    });
+    })
+    .unwrap();
     message.conversation_seq = 15;
     message_store.save_batch(&[message]).await.unwrap();
 
@@ -617,7 +618,7 @@ async fn watermark_cursor_save_persists_pseudo_keys_that_clamped_save_skips() {
         test_notification_pipeline_with_deduper(bus.clone(), message_deduper.clone());
     let sync_apply = SyncApplyUseCase::new(
         &crate::runtime::executor::PlatformClock,
-        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+        crate::infrastructure::protocol::wire::sync::SYNC_RECORD_CODEC,
         stores.store_ports(),
         bus.clone(),
         deduper,
@@ -686,7 +687,7 @@ async fn snapshot_row_apply_persists_messages_and_returns_cutover_seq() {
         test_notification_pipeline_with_deduper(bus.clone(), message_deduper.clone());
     let sync_apply = SyncApplyUseCase::new(
         &crate::runtime::executor::PlatformClock,
-        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+        crate::infrastructure::protocol::wire::sync::SYNC_RECORD_CODEC,
         stores.store_ports(),
         bus.clone(),
         deduper,

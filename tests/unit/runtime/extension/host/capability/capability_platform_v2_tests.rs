@@ -260,7 +260,7 @@ fn poll() -> Value {
     })
 }
 fn card(server_id: &str) -> crate::domain::IMMessage {
-    let mut card = crate::domain::IMMessage::new(flare_proto::common::Message::default());
+    let mut card = crate::domain::IMMessage::default();
     card.server_id = server_id.into();
     card.client_msg_id = format!("client-{server_id}");
     card.conversation_id = "group-1".into();

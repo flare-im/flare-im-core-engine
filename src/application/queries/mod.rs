@@ -13,3 +13,5 @@ pub(crate) use crate::application::queries::timeline::timeline_reader::TimelineR
 
 pub use conversation::{GetConversationQuery, GetConversationsQuery};
 pub use message::{GetMessagesQuery, SearchMessagesQuery};
+
+pub(crate) mod media;

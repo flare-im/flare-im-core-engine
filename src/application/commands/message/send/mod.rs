@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::domain::content::model::message_elem::{
     AudioInfoElem, Elem, ImageInfoElem, VideoInfoElem,
@@ -7,12 +6,11 @@ use crate::domain::content::model::message_elem::{
 use crate::domain::link::port::{Clock, timeout as with_timeout};
 use crate::domain::media::port::MediaProbe;
 use crate::domain::media::port::{
-    MediaMetadata, MediaServicePort, MediaSourceDescriptor, MediaSourceKind, ProcessedMedia,
-    UploadProgressSink,
+    MediaMetadata, MediaServiceAdapter, MediaSourceDescriptor, MediaSourceKind, ProcessedMedia,
+    UploadProgressCommit, UploadProgressSink, UploadProgressWorker,
 };
 use crate::domain::message::model::{IMMessage, MessageLocalState, MessageStatus, SendAck};
 use crate::domain::session::port::CurrentUser;
-use crate::domain::session::port::TaskSpawner;
 use crate::domain::{
     ConversationIdentityService, ConversationStore, MessageActor, MessageDraftService, MessageStore,
 };
@@ -29,6 +27,9 @@ pub(crate) enum SendMedia {
     Ready,
     UploadIfNeeded(Option<UploadProgressCallback>),
 }
+
+type PrepareLocalMediaPreview =
+    fn(IMMessage) -> futures::future::BoxFuture<'static, Result<IMMessage>>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SendDurability {
@@ -57,18 +58,21 @@ impl From<SendReceipt> for SendAck {
 pub struct MessageSendUseCase {
     clock: &'static dyn Clock,
     new_client_id: fn() -> String,
-    tasks: &'static dyn TaskSpawner,
-    media_probe: &'static dyn MediaProbe,
+    progress_worker: Arc<dyn UploadProgressWorker>,
+    prepare_media_preview: PrepareLocalMediaPreview,
     store: Arc<dyn MessageStore>,
     conversation_store: Arc<dyn ConversationStore>,
     chain: Arc<MiddlewareChain>,
     current_user_id: Arc<dyn CurrentUser>,
     outbox: Option<(Arc<dyn ReliableSendQueuePort>, SendDurability)>,
-    media_service: Arc<dyn MediaServicePort>,
+    media_service: Arc<dyn MediaServiceAdapter>,
     bus: EventBus,
     draft_service: MessageDraftService,
+    validate_content: fn(&IMMessage) -> Result<()>,
 }
 
+mod command;
+pub(crate) use command::SendMessageCommand;
 mod confirmation;
 mod prepare;
 mod upload;
@@ -78,21 +82,22 @@ impl MessageSendUseCase {
     pub(crate) fn new(
         clock: &'static dyn Clock,
         new_client_id: fn() -> String,
-        tasks: &'static dyn TaskSpawner,
-        media_probe: &'static dyn MediaProbe,
+        progress_worker: Arc<dyn UploadProgressWorker>,
+        prepare_media_preview: PrepareLocalMediaPreview,
+        validate_content: fn(&IMMessage) -> Result<()>,
         store: Arc<dyn MessageStore>,
         conversation_store: Arc<dyn ConversationStore>,
         chain: Arc<MiddlewareChain>,
         current_user_id: Arc<dyn CurrentUser>,
         outbox: Option<(Arc<dyn ReliableSendQueuePort>, SendDurability)>,
-        media_service: Arc<dyn MediaServicePort>,
+        media_service: Arc<dyn MediaServiceAdapter>,
         bus: EventBus,
     ) -> Self {
         Self {
             clock,
             new_client_id,
-            tasks,
-            media_probe,
+            progress_worker,
+            prepare_media_preview,
             store,
             conversation_store,
             chain,
@@ -100,7 +105,8 @@ impl MessageSendUseCase {
             outbox,
             media_service,
             bus,
-            draft_service: MessageDraftService::default(),
+            draft_service: MessageDraftService,
+            validate_content,
         }
     }
 
@@ -116,16 +122,16 @@ impl MessageSendUseCase {
         MessageActor::require(self.current_user_id().await?)
     }
 
-    pub(crate) async fn submit(&self, message: IMMessage, media: SendMedia) -> Result<SendReceipt> {
+    pub(crate) async fn submit(
+        &self,
+        command: SendMessageCommand,
+        media: SendMedia,
+    ) -> Result<SendReceipt> {
         let (queue, durability) = self.outbox.as_ref().ok_or_else(|| {
             CoreSdkError::localized(ErrorCode::ConfigurationError, "missing account outbox")
         })?;
-        let mut message = self.prepare_outbound_identity(message).await?;
-        if message.local_state.is_local && message.server_id == message.client_msg_id {
-            message.server_id.clear();
-        }
+        let message = self.prepare_outbound_identity(command.into()).await?;
         if let SendMedia::UploadIfNeeded(on_progress) = media {
-            message.status = MessageStatus::Created as i32;
             if requires_media_upload(message.content.as_ref()) {
                 return self
                     .upload_and_enqueue(message, on_progress, queue.as_ref(), *durability)
@@ -142,7 +148,7 @@ impl MessageSendUseCase {
         durability: SendDurability,
     ) -> Result<SendReceipt> {
         message.materialize_encoded_content_from_elem();
-        self.draft_service.validate_outbound_message(&message)?;
+        (self.validate_content)(&message)?;
         let ctx = MessageMiddlewareContext::new(MessageOperation::ReliableQueueEnqueue);
         let key = message.message_key().ok_or_else(|| {
             CoreSdkError::localized(
@@ -189,14 +195,15 @@ impl MessageSendUseCase {
 
 mod local_projection;
 use local_projection::{
-    image_group_progress, persist_local_message_update, progress_worth_persisting,
-    update_local_conversation_projection, upload_progress_percent,
+    image_group_progress, persist_local_message_update, update_local_conversation_projection,
+    upload_progress_percent,
 };
 mod local_media;
+pub(crate) use local_media::attach_local_media_preview;
 use local_media::{
-    attach_audio_preview, attach_image_preview, attach_local_media_preview, attach_video_preview,
-    extract_media_source, file_url_to_path_string, fill_local_duration, fill_local_facts,
-    local_container_duration_ms, local_preview_locator, mime_type_for_name,
+    attach_audio_preview, attach_image_preview, attach_video_preview, extract_media_source,
+    file_url_to_path_string, fill_local_duration, fill_local_facts, local_container_duration_ms,
+    local_preview_locator, mime_type_for_name,
 };
 mod media_upload;
 use media_upload::{

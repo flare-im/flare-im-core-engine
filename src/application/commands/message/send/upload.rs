@@ -28,8 +28,22 @@ impl MessageSendUseCase {
         queue: &dyn ReliableSendQueuePort,
         durability: SendDurability,
     ) -> Result<SendReceipt> {
-        let sort_ts = message.timeline_sort_ts();
-        message.status = MessageStatus::Created as i32;
+        let key = message.message_key().ok_or_else(|| {
+            CoreSdkError::localized(
+                ErrorCode::InvalidParameter,
+                "incomplete outgoing message key",
+            )
+        })?;
+        let sort_ts = self
+            .store
+            .get_by_message_key(&key)
+            .await?
+            .filter(|stored| stored.local_state.is_local && stored.conversation_seq == 0)
+            .map_or_else(
+                || message.timeline_sort_ts(),
+                |stored| stored.timeline_sort_ts(),
+            );
+        message.status = MessageStatus::Created;
         message.local_state = MessageLocalState {
             sending: true,
             failed: false,
@@ -38,29 +52,39 @@ impl MessageSendUseCase {
             upload_progress: 0,
             sort_ts,
         };
-        attach_local_media_preview(self.media_probe, &mut message);
+        let mut message = (self.prepare_media_preview)(message).await?;
         message.materialize_encoded_content_from_elem();
         self.ensure_optimistic_conversation(&message).await?;
         persist_local_message_update(&self.store, &self.conversation_store, &self.bus, &message)
             .await?;
 
-        let key = message.message_key().ok_or_else(|| {
-            CoreSdkError::localized(
-                ErrorCode::InvalidParameter,
-                "incomplete outgoing message key",
-            )
-        })?;
-        let uploading = Arc::new(tokio::sync::Mutex::new(true));
-        let progress = self.upload_progress_callback(key.clone(), on_progress, uploading.clone());
+        let work = self
+            .progress_worker
+            .start(self.upload_progress_commit(key.clone()));
+        let report = work.report.clone();
+        let lifetime = self.bus.lifetime().clone();
+        let progress = Arc::new(move |progress: UploadProgress| {
+            if lifetime.retired() {
+                return;
+            }
+            if let Some(callback) = &on_progress {
+                callback(progress.clone());
+            }
+            let percent = upload_progress_percent(&progress);
+            report(if matches!(progress.phase, UploadPhase::Finished) {
+                percent
+            } else {
+                percent.min(99)
+            });
+        });
         let result = self
             .normalize_message_media_with_progress(message.clone(), Some(progress))
             .await;
-        // Drain an in-flight progress write before publishing the result. A later retry resets the
-        // same row to zero, so no task from this attempt may update it after this point.
-        *uploading.lock().await = false;
+        // No progress write can race the terminal row or the next upload attempt.
+        work.finish.await;
         let normalized = match result {
             Ok(mut normalized) => {
-                normalized.status = MessageStatus::Created as i32;
+                normalized.status = MessageStatus::Created;
                 normalized.local_state = MessageLocalState {
                     sending: true,
                     failed: false,
@@ -82,32 +106,12 @@ impl MessageSendUseCase {
                 normalized
             }
             Err(error) => {
-                let mut failed = self
+                let failed = self
                     .store
                     .get_by_message_key(&key)
                     .await?
                     .unwrap_or(message);
-                failed.status = MessageStatus::Failed as i32;
-                failed.local_state = MessageLocalState {
-                    sending: false,
-                    failed: true,
-                    is_local: true,
-                    uploading: false,
-                    upload_progress: failed.local_state.upload_progress,
-                    sort_ts,
-                };
-                persist_local_message_update(
-                    &self.store,
-                    &self.conversation_store,
-                    &self.bus,
-                    &failed,
-                )
-                .await?;
-                self.bus.emit(SdkEvent::Message(MessageEvent::SendFailed {
-                    client_msg_id: key.client_msg_id,
-                    reason: error.to_string(),
-                    error: crate::domain::SendFailure::from_error(&error),
-                }));
+                self.publish_upload_failure(failed, sort_ts, &error).await?;
                 return Err(error);
             }
         };
@@ -115,103 +119,61 @@ impl MessageSendUseCase {
         match self.enqueue(normalized.clone(), queue, durability).await {
             Ok(ack) => Ok(ack),
             Err(error) => {
-                let mut failed = normalized;
-                failed.status = MessageStatus::Failed as i32;
-                failed.local_state = MessageLocalState {
-                    sending: false,
-                    failed: true,
-                    is_local: true,
-                    uploading: false,
-                    upload_progress: 100,
-                    sort_ts,
-                };
-                persist_local_message_update(
-                    &self.store,
-                    &self.conversation_store,
-                    &self.bus,
-                    &failed,
-                )
-                .await?;
-                self.bus.emit(SdkEvent::Message(MessageEvent::SendFailed {
-                    client_msg_id: failed.client_msg_id.clone(),
-                    reason: error.to_string(),
-                    error: crate::domain::SendFailure::from_error(&error),
-                }));
+                self.publish_upload_failure(normalized, sort_ts, &error)
+                    .await?;
                 Err(error)
             }
         }
     }
 
-    pub(super) fn upload_progress_callback(
+    async fn publish_upload_failure(
         &self,
-        key: MessageKey,
-        external: Option<UploadProgressCallback>,
-        uploading: Arc<tokio::sync::Mutex<bool>>,
-    ) -> UploadProgressCallback {
+        mut failed: IMMessage,
+        sort_ts: u64,
+        error: &CoreSdkError,
+    ) -> Result<()> {
+        failed.status = MessageStatus::Failed;
+        failed.local_state = MessageLocalState {
+            sending: false,
+            failed: true,
+            is_local: true,
+            uploading: false,
+            upload_progress: failed.local_state.upload_progress,
+            sort_ts,
+        };
+        persist_local_message_update(&self.store, &self.conversation_store, &self.bus, &failed)
+            .await?;
+        self.bus.emit(SdkEvent::Message(MessageEvent::SendFailed {
+            client_msg_id: failed.client_msg_id,
+            reason: error.to_string(),
+            error: crate::domain::SendFailure::from_error(error),
+        }));
+        Ok(())
+    }
+
+    fn upload_progress_commit(&self, key: MessageKey) -> UploadProgressCommit {
         let store = self.store.clone();
-        let conversation_store = self.conversation_store.clone();
+        let conversations = self.conversation_store.clone();
         let bus = self.bus.clone();
-        let last_persisted = Arc::new(AtomicU32::new(0));
-        let tasks = self.tasks;
-        Arc::new(move |progress: UploadProgress| {
-            if bus.lifetime().retired() {
-                return;
-            }
-            if let Some(callback) = external.as_ref() {
-                callback(progress.clone());
-            }
-            let next_progress = if matches!(progress.phase, UploadPhase::Finished) {
-                100
-            } else {
-                upload_progress_percent(&progress).min(99)
-            };
-            if !progress_worth_persisting(last_persisted.load(Ordering::Relaxed), next_progress) {
-                return;
-            }
-            last_persisted.store(next_progress, Ordering::Relaxed);
+        Arc::new(move |percent| {
             let key = key.clone();
             let store = store.clone();
-            let conversation_store = conversation_store.clone();
+            let conversations = conversations.clone();
             let bus = bus.clone();
-            let uploading = uploading.clone();
-            tasks.detach(Box::pin(async move {
-                bus.lifetime()
-                    .until_retired(async {
-                        let active = uploading.lock().await;
-                        if !*active {
-                            return;
-                        }
-                        let Ok(Some(mut current)) = store.get_by_message_key(&key).await else {
-                            return;
-                        };
-                        if current.local_state.failed
-                            || current.status == MessageStatus::Failed as i32
-                        {
-                            return;
-                        }
-                        if !current.local_state.uploading
-                            && current.local_state.upload_progress >= 100
-                        {
-                            return;
-                        }
-                        if next_progress < current.local_state.upload_progress {
-                            return;
-                        }
-                        current.local_state.sending = true;
-                        current.local_state.failed = false;
-                        current.local_state.is_local = true;
-                        current.local_state.uploading = true;
-                        current.local_state.upload_progress = next_progress;
-                        let _ = persist_local_message_update(
-                            &store,
-                            &conversation_store,
-                            &bus,
-                            &current,
-                        )
-                        .await;
-                    })
-                    .await;
-            }));
+            Box::pin(async move {
+                let Some(mut current) = store.get_by_message_key(&key).await? else {
+                    return Ok(());
+                };
+                if !current.local_state.uploading
+                    || current.local_state.failed
+                    || current.status == MessageStatus::Failed
+                    || percent <= current.local_state.upload_progress
+                {
+                    return Ok(());
+                }
+                current.local_state.upload_progress = percent;
+                persist_local_message_update(&store, &conversations, &bus, &current).await
+            })
         })
     }
 
@@ -314,19 +276,9 @@ impl MessageSendUseCase {
                     }
                 }
                 Elem::ImageGroup(group) => {
-                    let count = group.images.len();
-                    for (index, image) in group.images.iter_mut().enumerate() {
-                        if let Some(source) = image_info_media_source(image) {
-                            let progress = on_progress
-                                .clone()
-                                .map(|callback| image_group_progress(callback, index, count));
-                            let uploaded = self.upload_media_source(source, progress).await?;
-                            if let Some(desc) = uploaded_media_to_image_descriptor(&uploaded) {
-                                *image = desc;
-                                touched = true;
-                            }
-                        }
-                    }
+                    touched = self
+                        .upload_image_group(&mut group.images, on_progress.clone())
+                        .await?;
                 }
                 _ => {}
             }
@@ -335,6 +287,28 @@ impl MessageSendUseCase {
             message.encoded_content.clear();
         }
         Ok(message)
+    }
+
+    async fn upload_image_group(
+        &self,
+        images: &mut [ImageInfoElem],
+        on_progress: Option<UploadProgressCallback>,
+    ) -> Result<bool> {
+        let mut touched = false;
+        let count = images.len();
+        for (index, image) in images.iter_mut().enumerate() {
+            if let Some(source) = image_info_media_source(image) {
+                let progress = on_progress
+                    .clone()
+                    .map(|callback| image_group_progress(callback, index, count));
+                let uploaded = self.upload_media_source(source, progress).await?;
+                if let Some(desc) = uploaded_media_to_image_descriptor(&uploaded) {
+                    *image = desc;
+                    touched = true;
+                }
+            }
+        }
+        Ok(touched)
     }
 
     pub(super) async fn upload_media_source(

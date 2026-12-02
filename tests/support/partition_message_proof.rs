@@ -148,7 +148,7 @@ pub async fn run_partition_message_proof() -> i32 {
     else {
         return 70;
     };
-    let Some(sender) = client.proof_packet_sender().await else {
+    let Some(sender) = client.runtime.proof_packet_sender().await else {
         return 70;
     };
     match bounded(

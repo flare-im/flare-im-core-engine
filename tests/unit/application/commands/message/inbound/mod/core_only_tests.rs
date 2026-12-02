@@ -18,7 +18,7 @@ fn inbound(
     seq: u64,
     content: Content,
 ) -> IMMessage {
-    IMMessage::new(ProtoMessage {
+    IMMessage::try_from(ProtoMessage {
         conversation_id: cid.into(),
         conversation_type: kind as i32,
         server_id: format!("{cid}-s{seq}"),
@@ -30,6 +30,7 @@ fn inbound(
         }),
         ..Default::default()
     })
+    .unwrap()
 }
 
 fn text(value: &str) -> Content {
@@ -41,7 +42,7 @@ fn text(value: &str) -> Content {
 
 async fn apply(stores: &StoreProvider, messages: Vec<IMMessage>) {
     let inbound = ApplyInbound::new(
-        crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+        crate::infrastructure::protocol::wire::send_ack::synthetic_ack_from_incoming,
         &stores.store_ports(),
         &EventBus::new(),
         None,

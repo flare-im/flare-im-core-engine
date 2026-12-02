@@ -2,23 +2,19 @@
 
 pub(crate) mod model;
 pub(crate) mod policy;
+pub(crate) mod port;
 
+pub use crate::domain::content::model::draft::DEFAULT_STICKER_DISPLAY_SIDE;
 pub use crate::domain::content::model::mention::{
-    MentionCandidate, ParsedMentions, mentions_from_content, parse_mentions,
+    MentionCandidate, ParsedMentions, parse_mentions,
 };
-pub(crate) use crate::domain::content::model::mention::{TextMention, resolve_mentions};
-pub use crate::domain::content::model::message_elem::{
-    Elem, MessagePreviewElem, decoded_content_to_elem,
+pub(crate) use crate::domain::content::model::mention::{
+    TextMention, TextMentionPlan, resolve_mentions,
 };
-pub use crate::domain::content::policy::builder::{
-    BuiltContent, ContentBuilder, DEFAULT_STICKER_DISPLAY_SIDE,
-};
-pub use crate::domain::content::policy::decoder::{
-    DecodedContent, decode_content, decode_content_bytes,
-};
+pub use crate::domain::content::model::message_elem::{Elem, MessagePreviewElem};
 pub use crate::domain::content::policy::message_builder::{
-    BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildMiniProgramRequest,
-    BuildRichDocRequest, BuildScheduleRequest, BuildStickerRequest,
+    BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildRichDocRequest,
+    BuildStickerRequest,
 };
 pub use crate::domain::content::policy::preview_storage::PreviewStoragePayload;
 pub use crate::domain::content::policy::rich_doc_v2::{

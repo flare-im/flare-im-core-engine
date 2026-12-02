@@ -30,7 +30,9 @@ use flare_im_transport::protocol::{
 use flare_im_transport::server::{
     AuthResult, Authenticator, FlareServer, FlareServerBuilder, ServerEventHandler,
 };
-use flare_proto::common::{Ack, Message, SendAccepted, SendAckDurability, ack, send_ack};
+use flare_proto::common::{
+    Ack, Event, Message, ReadAck, SendAccepted, SendAckDurability, ack, send_ack,
+};
 use prost::Message as _;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -45,6 +47,8 @@ pub struct Ledger {
     pub first_arrivals: Vec<String>,
     pub seq_of: HashMap<String, u64>,
     pub received_total: usize,
+    pub message_events: Vec<Event>,
+    pub read_acks: Vec<ReadAck>,
     next_seq: u64,
 }
 
@@ -71,6 +75,33 @@ pub struct Ingest {
 
 #[async_trait]
 impl ServerEventHandler for Ingest {
+    async fn handle_event(
+        &self,
+        command: &PayloadCommand,
+        _connection_id: &str,
+    ) -> flare_im_transport::error::Result<Option<Frame>> {
+        if let Ok(event) = Event::decode(command.payload.as_slice())
+            && event.conversation_id == CONVERSATION_ID
+        {
+            self.ledger.lock().unwrap().message_events.push(event);
+        }
+        Ok(None)
+    }
+
+    async fn handle_ack(
+        &self,
+        command: &PayloadCommand,
+        _connection_id: &str,
+    ) -> flare_im_transport::error::Result<Option<Frame>> {
+        if let Ok(ack) = Ack::decode(command.payload.as_slice())
+            && let Some(ack::Payload::Read(read)) = ack.payload
+            && read.conversation_id == CONVERSATION_ID
+        {
+            self.ledger.lock().unwrap().read_acks.push(read);
+        }
+        Ok(None)
+    }
+
     async fn handle_message(
         &self,
         command: &PayloadCommand,
@@ -115,6 +146,7 @@ impl ServerEventHandler for Ingest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GateMode {
     Admit,
+    RequireToken(&'static str),
     /// 暂时放不了行（`SERVICE_UNAVAILABLE`）。
     Retryable,
     /// 租户不可用（终止）。
@@ -152,7 +184,7 @@ impl Default for Gate {
 impl Authenticator for Gate {
     async fn authenticate(
         &self,
-        _token: &str,
+        token: &str,
         connection_id: &str,
         device_info: Option<&DeviceDescriptor>,
         metadata: Option<&HashMap<String, Vec<u8>>>,
@@ -174,7 +206,10 @@ impl Authenticator for Gate {
             GateMode::TenantUnavailable => {
                 Ok(AuthResult::failure("TENANT_UNAVAILABLE".to_string()))
             }
-            GateMode::Admit => {
+            GateMode::RequireToken(required) if token != required => {
+                Ok(AuthResult::failure("TOKEN_INVALID".to_string()))
+            }
+            GateMode::Admit | GateMode::RequireToken(_) => {
                 self.admitted.fetch_add(1, Ordering::SeqCst);
                 self.connections
                     .lock()
@@ -547,6 +582,15 @@ pub async fn lab_client(
     root: &Path,
     tweak: impl FnOnce(&mut SdkConfig),
 ) -> IMClient {
+    lab_client_with_stores(endpoints, root, tweak, in_memory_im_provider()).await
+}
+
+pub async fn lab_client_with_stores(
+    endpoints: CoreEndpoints,
+    root: &Path,
+    tweak: impl FnOnce(&mut SdkConfig),
+    stores: flare_im_core_engine::storage::StoreProvider,
+) -> IMClient {
     let mut config = SdkConfig::with_endpoints(endpoints.clone());
     config.ack_timeout_secs = Some(60);
     tweak(&mut config);
@@ -568,7 +612,7 @@ pub async fn lab_client(
         .await
         .expect("init SDK config");
     client
-        .prepare(USER_ID, LoginDbKind::provided(in_memory_im_provider()))
+        .prepare(USER_ID, LoginDbKind::provided(stores))
         .await
         .expect("prepare test session");
     client

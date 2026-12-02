@@ -4,8 +4,10 @@ pub(crate) mod inbound;
 mod mutation;
 mod send;
 
-pub(crate) use draft_routing::{ForwardableCards, MessageDraftRouting};
-pub(crate) use forward::run_forward;
 pub use mutation::MessageMutationUseCase;
 pub use send::MessageSendUseCase;
-pub(crate) use send::{SendDurability, SendMedia};
+pub(crate) use send::{SendDurability, SendMedia, attach_local_media_preview};
+
+pub(crate) mod draft;
+
+pub(crate) mod operations;

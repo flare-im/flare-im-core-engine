@@ -4,9 +4,9 @@
 use std::sync::Arc;
 
 use flare_proto::common::{
-    Message as ProtoMessage, SingleConversationSyncRes, SnapshotConversationRow, SyncRes,
-    SyncSliceItem, SyncTombstoneItem, sync_res::Payload as SyncResPayload,
-    sync_slice_item::Payload as ItemPayload,
+    Event, EventType, Message as ProtoMessage, MessageRecallEvent, SingleConversationSyncRes,
+    SnapshotConversationRow, SyncRes, SyncSliceItem, SyncTombstoneItem,
+    sync_res::Payload as SyncResPayload, sync_slice_item::Payload as ItemPayload,
 };
 use tokio::sync::Mutex;
 
@@ -18,6 +18,7 @@ use crate::application::commands::notification::{
 use crate::application::commands::{EventDeduper, MessageDeduper};
 use crate::domain::conversation::model::LocalConversationVisibility;
 use crate::domain::sync::model::SyncRunContext;
+use crate::domain::timeline::model::TimelineSyncScope;
 use crate::domain::{Conversation, IMMessage};
 use crate::domain::{
     ConversationWriter, MessageWriter, SyncCursorReader, SyncCursorVo, SyncCursorWriter,
@@ -25,7 +26,7 @@ use crate::domain::{
 use crate::events::EventBus;
 use crate::extension::metrics::MetricsRecorder;
 use crate::infrastructure::persistence::{StoreProvider, in_memory_im_provider};
-use crate::infrastructure::protocol::PacketSender;
+use crate::infrastructure::transport::socket::PacketSender;
 
 const USER: &str = "u1";
 const CONVERSATION: &str = "c1";
@@ -71,6 +72,104 @@ fn message_item(seq: u64) -> SyncSliceItem {
     }
 }
 
+fn recall_item(target_seq: u64, event_seq: u64) -> SyncSliceItem {
+    SyncSliceItem {
+        conversation_seq: event_seq,
+        created_at: 0,
+        payload: Some(ItemPayload::Event(Event {
+            conversation_id: CONVERSATION.into(),
+            conversation_seq: event_seq,
+            event_id: format!("recall-{event_seq}"),
+            r#type: EventType::EventMessageRecall.into(),
+            payload: Some(flare_proto::common::event::Payload::Recall(
+                MessageRecallEvent {
+                    server_msg_id: format!("s{target_seq}"),
+                    ..Default::default()
+                },
+            )),
+            ..Default::default()
+        })),
+    }
+}
+
+#[tokio::test]
+async fn a_sync_page_applies_a_recall_to_its_same_page_message() {
+    let (adapter, stores) = new_adapter().await;
+    let page = page(
+        vec![message_item(1), message_item(2), recall_item(2, 3)],
+        3,
+        false,
+    );
+    adapter
+        .apply_single_page(
+            &SyncRunContext::silent_gap_repair(),
+            CONVERSATION,
+            response(page),
+            0,
+            "",
+        )
+        .await
+        .unwrap();
+
+    let recalled = stores.messages.get("s2").await.unwrap().unwrap();
+    assert_eq!(
+        recalled.status,
+        crate::domain::message::model::MessageStatus::Recalled
+    );
+    assert_eq!(cursor(&stores).await, 3);
+}
+
+#[tokio::test]
+async fn a_sparse_tail_cannot_cover_a_recall_until_the_target_arrives() {
+    let (adapter, stores) = new_adapter().await;
+    adapter
+        .apply_single_page(
+            &SyncRunContext::detached_page(),
+            CONVERSATION,
+            response(page(vec![message_item(12)], 12, false)),
+            11,
+            "",
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        stores
+            .conversations
+            .get_local_max_seq(CONVERSATION)
+            .await
+            .unwrap(),
+        12
+    );
+    let latest = page(vec![recall_item(2, 3), message_item(4)], 4, false);
+    let run = SyncRunContext::silent_gap_repair();
+    adapter
+        .apply_single_page(&run, CONVERSATION, response(latest.clone()), 0, "")
+        .await
+        .unwrap();
+    assert_eq!(cursor(&stores).await, 0);
+    assert_eq!(ranges(&stores).await, vec![(12, 12)]);
+
+    let complete = page(
+        vec![
+            message_item(1),
+            message_item(2),
+            recall_item(2, 3),
+            message_item(4),
+        ],
+        4,
+        false,
+    );
+    adapter
+        .apply_single_page(&run, CONVERSATION, response(complete), 0, "")
+        .await
+        .unwrap();
+    assert_eq!(cursor(&stores).await, 4);
+    assert_eq!(
+        stores.messages.get("s2").await.unwrap().unwrap().status,
+        crate::domain::message::model::MessageStatus::Recalled
+    );
+}
+
 fn tombstone_item(seq: u64) -> SyncSliceItem {
     SyncSliceItem {
         conversation_seq: seq,
@@ -94,10 +193,10 @@ fn page(items: Vec<SyncSliceItem>, max_seq: u64, has_more: bool) -> SingleConver
     }
 }
 
-fn response(page: SingleConversationSyncRes) -> SyncRes {
-    SyncRes {
+fn response(page: SingleConversationSyncRes) -> Option<crate::domain::sync::SyncPageReply> {
+    crate::infrastructure::protocol::wire::sync::single_page(SyncRes {
         payload: Some(SyncResPayload::SingleConversation(page)),
-    }
+    })
 }
 
 async fn ranges(stores: &StoreProvider) -> Vec<(u64, u64)> {
@@ -122,6 +221,95 @@ async fn cursor(stores: &StoreProvider) -> u64 {
         .unwrap_or(0)
 }
 
+#[tokio::test]
+async fn only_a_completed_authoritative_page_establishes_timeline_freshness() {
+    let (adapter, stores) = new_adapter().await;
+    let key = TimelineSyncScope::Conversation(CONVERSATION).checkpoint_key();
+    let checkpoint = || stores.cursors.get_conversation_cursor(USER, &key);
+    let run = SyncRunContext::silent_gap_repair();
+
+    assert!(checkpoint().await.unwrap().is_none());
+    adapter
+        .apply_single_page(
+            &run,
+            CONVERSATION,
+            response(page(vec![message_item(1)], 3, true)),
+            0,
+            "",
+        )
+        .await
+        .unwrap();
+    assert_eq!(cursor(&stores).await, 1);
+    assert!(checkpoint().await.unwrap().is_none());
+    adapter
+        .apply_single_page(
+            &SyncRunContext::detached_page(),
+            CONVERSATION,
+            response(page(vec![message_item(2), message_item(3)], 3, false)),
+            1,
+            "",
+        )
+        .await
+        .unwrap();
+    assert!(checkpoint().await.unwrap().is_none());
+    adapter
+        .apply_single_page(
+            &run,
+            CONVERSATION,
+            response(page(vec![message_item(3)], 3, false)),
+            1,
+            "",
+        )
+        .await
+        .unwrap();
+    assert!(checkpoint().await.unwrap().is_none());
+    adapter
+        .apply_single_page(
+            &run,
+            CONVERSATION,
+            response(page(vec![message_item(2), message_item(3)], 3, false)),
+            1,
+            "",
+        )
+        .await
+        .unwrap();
+    let checkpoint = checkpoint().await.unwrap().unwrap();
+    assert_eq!(checkpoint.last_seq, 3);
+    assert!(checkpoint.synced_at > 0);
+    assert!(
+        stores
+            .cursors
+            .get_conversation_cursor("u2", &key)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn a_terminal_empty_page_establishes_the_zero_checkpoint() {
+    let (adapter, stores) = new_adapter().await;
+    adapter
+        .apply_single_page(
+            &SyncRunContext::silent_gap_repair(),
+            CONVERSATION,
+            response(page(Vec::new(), 0, false)),
+            0,
+            "",
+        )
+        .await
+        .unwrap();
+    let key = TimelineSyncScope::Conversation(CONVERSATION).checkpoint_key();
+    let checkpoint = stores
+        .cursors
+        .get_conversation_cursor(USER, &key)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(checkpoint.last_seq, 0);
+    assert!(checkpoint.synced_at > 0);
+}
+
 async fn set_cursor(stores: &StoreProvider, last_seq: u64) {
     stores
         .cursors
@@ -138,7 +326,7 @@ async fn set_cursor(stores: &StoreProvider, last_seq: u64) {
 async fn local_rows(stores: &StoreProvider, seqs: impl IntoIterator<Item = u64>) {
     let rows = seqs
         .into_iter()
-        .map(|seq| IMMessage::new(message(seq)))
+        .map(|seq| IMMessage::try_from(message(seq)).unwrap())
         .collect::<Vec<_>>();
     stores.messages.save_batch(&rows).await.unwrap();
 }
@@ -152,10 +340,10 @@ async fn a_contiguous_page_from_zero_proves_from_one() {
         .chain([tombstone_item(6)])
         .collect();
     adapter
-        .apply_sync_res_single(
+        .apply_single_page(
             &SyncRunContext::silent_gap_repair(),
             CONVERSATION,
-            &response(page(items, 6, false)),
+            response(page(items, 6, false)),
             0,
             "",
         )
@@ -173,10 +361,10 @@ async fn a_page_proves_only_its_contiguous_part() {
     set_cursor(&stores, 10).await;
     let items = [11, 12, 14].into_iter().map(message_item).collect();
     adapter
-        .apply_sync_res_single(
+        .apply_single_page(
             &SyncRunContext::silent_gap_repair(),
             CONVERSATION,
-            &response(page(items, 14, false)),
+            response(page(items, 14, false)),
             10,
             "seq:10",
         )
@@ -198,7 +386,7 @@ async fn a_cursor_advance_proves_the_seqs_it_passes() {
     )
     .apply_messages(
         &(11..=15)
-            .map(|seq| IMMessage::new(message(seq)))
+            .map(|seq| IMMessage::try_from(message(seq)).unwrap())
             .collect::<Vec<_>>(),
         USER,
     )
@@ -218,10 +406,10 @@ async fn a_cold_start_tail_proves_from_its_oldest_row_not_from_one() {
     let (adapter, stores) = new_adapter().await;
     let items = (980..=1000).map(message_item).collect();
     adapter
-        .apply_sync_res_single(
+        .apply_single_page(
             &SyncRunContext::silent_gap_repair(),
             CONVERSATION,
-            &response(page(items, 1003, false)),
+            response(page(items, 1003, false)),
             0,
             "",
         )
@@ -346,10 +534,10 @@ async fn a_detached_page_writes_ranges_but_leaves_the_cursor() {
     let (adapter, stores) = new_adapter().await;
     set_cursor(&stores, 100).await;
     let (max_seq, has_more, _) = adapter
-        .apply_sync_res_single(
+        .apply_single_page(
             &SyncRunContext::detached_page(),
             CONVERSATION,
-            &response(page(items(), 500, true)),
+            response(page(items(), 500, true)),
             100,
             "",
         )
@@ -370,10 +558,10 @@ async fn a_detached_page_writes_ranges_but_leaves_the_cursor() {
     let (adapter, stores) = new_adapter().await;
     set_cursor(&stores, 100).await;
     adapter
-        .apply_sync_res_single(
+        .apply_single_page(
             &SyncRunContext::silent_gap_repair(),
             CONVERSATION,
-            &response(page(items(), 500, true)),
+            response(page(items(), 500, true)),
             100,
             "",
         )
@@ -392,10 +580,10 @@ async fn a_detached_page_below_the_cursor_is_read_from_its_own_anchor() {
     let (adapter, stores) = new_adapter().await;
     set_cursor(&stores, 5000).await;
     adapter
-        .apply_sync_res_single(
+        .apply_single_page(
             &SyncRunContext::detached_page(),
             CONVERSATION,
-            &response(page((201..=240).map(message_item).collect(), 5000, true)),
+            response(page((201..=240).map(message_item).collect(), 5000, true)),
             200,
             "",
         )
@@ -410,10 +598,10 @@ async fn a_detached_page_below_the_cursor_is_read_from_its_own_anchor() {
 async fn a_detached_tail_does_not_take_the_watermark_cursor() {
     let (adapter, stores) = new_adapter().await;
     adapter
-        .apply_sync_res_single(
+        .apply_single_page(
             &SyncRunContext::detached_page(),
             CONVERSATION,
-            &response(page((980..=1000).map(message_item).collect(), 1003, false)),
+            response(page((980..=1000).map(message_item).collect(), 1003, false)),
             0,
             "",
         )

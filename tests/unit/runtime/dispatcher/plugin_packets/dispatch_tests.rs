@@ -30,7 +30,6 @@ fn dispatcher(bus: &EventBus, notices: Arc<Notices>) -> Dispatcher {
         None,
         None,
         None,
-        None,
         Arc::new(RwLock::new("u1".to_string())),
         EventDeduper::new(Some(64)),
         NotificationInboundPipeline::new(
@@ -116,7 +115,7 @@ impl crate::extension::realtime::RealtimePacketHandler for Wakeups {
 /// not a plugin event, needs none of the plugin attributes, and others stay plugin events.
 #[tokio::test]
 async fn extension_namespaces_take_their_capability_packets() {
-    use crate::extension::realtime::RealtimeHandlers;
+    use crate::extension::realtime::{RealtimeHandlers, RealtimeRoute};
     use crate::extension::{ExtensionDescriptor, ExtensionRuntime};
 
     let bus = EventBus::new();
@@ -132,7 +131,11 @@ async fn extension_namespaces_take_their_capability_packets() {
         );
     let handlers = RealtimeHandlers::new(
         &crate::runtime::executor::PlatformTasks,
-        vec![("example".into(), Arc::new(Wakeups(tx)) as _)],
+        vec![RealtimeRoute {
+            namespace: "example".into(),
+            owner: "example".into(),
+            handler: Arc::new(Wakeups(tx)),
+        }],
         runtime,
     );
     let dispatcher = dispatcher(&bus, Arc::new(Notices::default()))

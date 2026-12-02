@@ -6,7 +6,7 @@ use tokio::sync::mpsc;
 use tokio::time::{Duration, timeout};
 
 fn plain_message(server_id: &str, seq: u64) -> IMMessage {
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = server_id.into();
     message.client_msg_id = format!("cli-{seq}");
     message.conversation_id = "c1".into();
@@ -24,7 +24,7 @@ fn test_pipeline(bus: EventBus) -> NotificationInboundPipeline {
 }
 
 fn notification_message(persistent: bool) -> IMMessage {
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "srv-1".into();
     message.client_msg_id = "cli-1".into();
     message.conversation_id = "c1".into();

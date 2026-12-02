@@ -8,6 +8,7 @@ use std::sync::Arc;
 use super::IMClient;
 use crate::error::Result;
 
+use super::{ConversationApi, MediaApi, MessageApi, MessageBuildApi};
 pub use crate::extension::storage::LoginDbKind;
 pub use crate::runtime::assembler::account_config::{
     SdkConfigOverlay, default_sdk_data_root, dev_data_dir_relative_to_cwd, merge_sdk_config,
@@ -21,13 +22,54 @@ pub use crate::runtime::extension::host::capability::{
     LocationPrompt, PaymentConfirmationError, PaymentConfirmationPrompt, PaymentSettled,
     PluginCapabilityHost, PluginFileUploadPage, PluginFileUploadRequest, manifest_major,
 };
+use crate::runtime::presence::handle::PresenceApi;
+use crate::runtime::session::AccountSnapshot;
 pub use crate::runtime::session::token_broker::HostTokenBroker;
-pub use crate::runtime::session::{ConnectedApis, RuntimeHealthSnapshot};
+use crate::runtime::timeline::view::handle::ViewApi;
+
+pub use crate::runtime::session::RuntimeHealthSnapshot;
+
+/// Capabilities of one prepared account, available before and between link connections.
+#[derive(Clone)]
+pub struct ConnectedApis {
+    session_generation: u64,
+    pub message_api: MessageApi,
+    pub conversation_api: ConversationApi,
+    pub media_api: Arc<MediaApi>,
+    pub capability_api: Arc<CapabilityApi>,
+    pub presence_api: Arc<PresenceApi>,
+    pub message_build_api: Arc<MessageBuildApi>,
+    pub view_api: Arc<ViewApi>,
+    pub capability_registry: Arc<SdkCapabilityRegistry>,
+}
+
+impl ConnectedApis {
+    /// Generation captured with the facades.
+    pub fn session_generation(&self) -> u64 {
+        self.session_generation
+    }
+
+    pub(crate) fn from_snapshot(snapshot: &AccountSnapshot) -> Self {
+        Self {
+            session_generation: snapshot.session_generation(),
+            message_api: MessageApi::from_snapshot(snapshot),
+            conversation_api: ConversationApi::from_snapshot(snapshot),
+            media_api: Arc::new(MediaApi(snapshot.media.clone())),
+            capability_api: snapshot.capability_api.clone(),
+            presence_api: snapshot.presence_api.clone(),
+            message_build_api: Arc::new(MessageBuildApi(snapshot.message_build.clone())),
+            view_api: snapshot.view_api.clone(),
+            capability_registry: snapshot.capability_registry.clone(),
+        }
+    }
+}
 
 impl IMClient {
     /// 登录成功后导出 Facade 快照，供 Tauri `SdkState` 缓存（避免每条 IPC 抢 `IMClient` 锁）。
     pub async fn connected_apis(&self) -> Result<ConnectedApis> {
-        self.runtime.read_active_apis().await
+        Ok(ConnectedApis::from_snapshot(
+            &self.runtime.read_active_apis().await?,
+        ))
     }
 
     /// 与 [`Self::state`] / 传输层 `Ready` 不同：未登录时引擎可能仍存在，此时本方法为 `false`。

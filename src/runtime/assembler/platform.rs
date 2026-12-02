@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use flare_access_contract::ParsedUrl;
 
-use crate::domain::media::port::{MediaProcessorPort, MediaServicePort, MediaUploaderPort};
+use crate::domain::IMMessage;
+use crate::domain::media::port::{MediaProcessor, MediaServiceAdapter, MediaUploader};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::infrastructure::platform::media::UploadOnlyMediaService;
 use crate::infrastructure::transport::HttpClient;
@@ -12,15 +13,33 @@ use crate::runtime::assembler::device_config::SdkConfig;
 
 #[derive(Clone)]
 pub(crate) enum MediaAdapter {
-    Service(Arc<dyn MediaServicePort>),
+    Service(Arc<dyn MediaServiceAdapter>),
     Upload {
-        uploader: Arc<dyn MediaUploaderPort>,
-        processor: Option<Arc<dyn MediaProcessorPort>>,
+        uploader: Arc<dyn MediaUploader>,
+        processor: Option<Arc<dyn MediaProcessor>>,
     },
 }
 
+pub(crate) fn prepare_local_media_preview(
+    mut message: IMMessage,
+) -> futures::future::BoxFuture<'static, Result<IMMessage>> {
+    Box::pin(async move {
+        let prepare = move || {
+            crate::application::commands::message::attach_local_media_preview(
+                &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
+                &mut message,
+            );
+            Ok(message)
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        return crate::runtime::executor::run_blocking(prepare).await;
+        #[cfg(target_arch = "wasm32")]
+        prepare()
+    })
+}
+
 impl MediaAdapter {
-    pub(super) fn into_service(self) -> Arc<dyn MediaServicePort> {
+    pub(super) fn into_service(self) -> Arc<dyn MediaServiceAdapter> {
         match self {
             Self::Service(service) => service,
             Self::Upload {
@@ -63,11 +82,4 @@ pub(crate) fn plugin_file_client(
         HttpClient::new(url.to_string())
     };
     Ok(http)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn start_media_cache_fill(
-    fill: crate::infrastructure::platform::media::MediaCacheFill,
-) -> Option<tokio::task::JoinHandle<()>> {
-    crate::runtime::executor::try_spawn_current_task(fill.run())
 }

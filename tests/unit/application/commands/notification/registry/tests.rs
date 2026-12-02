@@ -111,7 +111,7 @@ impl NotificationHandler for AlwaysHandler {
 }
 
 fn notification_message(notification_type: &str) -> IMMessage {
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "srv-1".into();
     message.content = Some(Elem::Notification(NotificationElem {
         title: String::new(),

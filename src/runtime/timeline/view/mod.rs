@@ -17,7 +17,7 @@ use tokio::sync::{RwLock, mpsc::error::TryRecvError};
 use crate::domain::people::event::NameChange;
 use crate::domain::sync::port::SessionSyncRunner;
 use crate::domain::{
-    BootstrapHomeTimelineRequest, CloseViewRequest, CloseViewResponse, Conversation,
+    BootstrapHomeTimelineRequest, CloseViewRequest, CloseViewResponse, ConversationView,
     HomeTimelineSnapshot, IMMessage, LoadNewerTimelineViewRequest, LoadOlderTimelineViewRequest,
     OpenConversationListViewRequest, OpenConversationTimelineRequest, OpenTimelineViewRequest,
     TimelineAnchor, TimelineViewPageResponse, TimelineViewRequest, ViewDelta, ViewDeltaKind,
@@ -31,9 +31,13 @@ use crate::runtime::executor::delay;
 use crate::runtime::executor::{spawn_background, spawn_background_task};
 use crate::runtime::sync::scheduler::AttentionRegistry;
 
+use crate::application::queries::timeline::timeline_projection::{
+    AnchorPullState, PendingTimelineAnchor, TimelineViewRegistration, commit_timeline,
+    replace_timeline,
+};
 use crate::application::queries::timeline::timeline_window::{
     CompareRows, MAX_TIMELINE_WINDOW_MESSAGES, TimelineChange, TimelineWindow, append_newer,
-    apply_reread_rows, json_changed, merge_live, prepend_older, timeline_change,
+    apply_reread_rows, json_changed, merge_live, timeline_change,
 };
 use crate::application::queries::timeline::view_refresh::{
     MessageRef, ViewRefreshPlan, ViewRefreshTarget, conversation_list_view_update, keyed_delta_ops,
@@ -109,15 +113,7 @@ impl Drop for ViewEngineInner {
 struct ViewRegistrations {
     timelines: HashMap<String, TimelineViewRegistration>,
     conversation_lists: HashMap<String, ConversationListViewRegistration>,
-}
-
-struct TimelineViewRegistration {
-    /// 页大小（打开时的 `messageLimit`，往旧往新翻页没给时也用它）。
-    page_size: u32,
-    order: u64,
-    revision: u64,
-    window: TimelineWindow,
-    cached_open: bool,
+    foreground_order: u64,
 }
 
 struct ConversationListViewRegistration {
@@ -130,14 +126,14 @@ struct ConversationListViewRegistration {
 impl ViewRegistrations {
     /// 同一会话打开两个视图时，后打开的替换先打开的。
     fn insert_timeline(&mut self, view_id: String, registration: TimelineViewRegistration) -> bool {
-        let conversation_id = registration.window.conversation_id.clone();
+        let conversation_id = &registration.window.conversation_id;
         if self.timelines.values().any(|view| {
-            view.window.conversation_id == conversation_id && view.order > registration.order
+            &view.window.conversation_id == conversation_id && view.order > registration.order
         }) {
             return false;
         }
         self.timelines
-            .retain(|_, view| view.window.conversation_id != conversation_id);
+            .retain(|_, view| &view.window.conversation_id != conversation_id);
         self.timelines.insert(view_id.clone(), registration);
         evict_oldest(&mut self.timelines, MAX_TIMELINE_VIEWS);
         self.timelines.contains_key(&view_id)
@@ -188,9 +184,6 @@ fn evict_oldest<T: OrderedViewRegistration>(views: &mut HashMap<String, T>, limi
 /// 再在缺口处把错误交给宿主（Kit 显示 `olderError` / `newerError` 与重试）。
 struct PageRead {
     messages: Vec<IMMessage>,
-    /// This page starts below an unfilled gap. Show it as a separate cached
-    /// window so paging forward can still fill the gap when the link returns.
-    detached: bool,
     /// 往旧：窗口之下还有没有；往新不用。
     has_older: bool,
     /// 往新：接上了最新（`messages` 之后再并入 `head` 里的头部未证实行与待发送行）。
@@ -203,7 +196,6 @@ impl PageRead {
     fn older(messages: Vec<IMMessage>, has_older: bool) -> Self {
         Self {
             messages,
-            detached: false,
             has_older,
             reached_latest: false,
             head: Vec::new(),
@@ -214,7 +206,6 @@ impl PageRead {
     fn newer(messages: Vec<IMMessage>) -> Self {
         Self {
             messages,
-            detached: false,
             has_older: true,
             reached_latest: false,
             head: Vec::new(),
@@ -228,6 +219,7 @@ impl PageRead {
     }
 }
 
+mod anchor;
 mod open;
 mod paging;
 mod registration;
@@ -337,7 +329,7 @@ fn visibility_floor(window: &TimelineWindow) -> u64 {
     window
         .conversation
         .as_ref()
-        .map(crate::domain::sync_visibility_floor)
+        .map(ConversationView::visibility_floor)
         .unwrap_or(0)
 }
 
@@ -350,16 +342,20 @@ fn visibility_floor(window: &TimelineWindow) -> u64 {
 ///   成员的名字仍是旧的，与新快照不一致。
 ///
 /// 第二条只决定打开中的视图重读哪些会话；身份缓存写入时发 `ConversationUpdated` 的范围不变。
-fn shows_renamed_people(change: &NameChange, conversation: &Conversation) -> bool {
+fn shows_renamed_people(change: &NameChange, conversation: &ConversationView) -> bool {
     change
         .people_in(conversation.conversation_id.trim())
         .any(|user_id| {
-            crate::domain::conversation_shows_person(conversation, user_id)
-                || conversation
-                    .member_preview
-                    .iter()
-                    .chain(conversation.participants.iter())
-                    .any(|member| member.user_id.trim() == user_id)
+            crate::domain::people::policy::display_name::conversation_route_shows_person(
+                conversation.conversation_type,
+                &conversation.channel_id,
+                conversation.last_sender_id.as_deref(),
+                user_id,
+            ) || conversation
+                .member_preview
+                .iter()
+                .chain(conversation.participants.iter())
+                .any(|member| member.user_id.trim() == user_id)
         })
 }
 
@@ -375,62 +371,6 @@ fn warn_refresh(view_id: &str, error: &CoreSdkError) {
         error = %error,
         "refresh timeline view failed"
     );
-}
-
-/// 换上新窗口；有变化时版本号加 1 并给出对应的更新。
-fn commit_timeline(
-    view_id: &str,
-    registration: &mut TimelineViewRegistration,
-    next: TimelineWindow,
-    compare: CompareRows<'_>,
-) -> Option<ViewUpdate> {
-    let change = timeline_change(&registration.window, &next, compare);
-    if next.attached_to_latest
-        || next.oldest_seq() != registration.window.oldest_seq()
-        || next.newest_seq() != registration.window.newest_seq()
-    {
-        registration.cached_open = false;
-    }
-    registration.window = next;
-    match change {
-        TimelineChange::None => None,
-        TimelineChange::Delta(delta) => {
-            registration.revision += 1;
-            Some(ViewUpdate {
-                view_id: view_id.to_string(),
-                revision: registration.revision,
-                kind: ViewUpdateKind::Delta,
-                snapshot: None,
-                delta: Some(*delta),
-            })
-        }
-        TimelineChange::Snapshot => {
-            registration.revision += 1;
-            Some(timeline_snapshot_update(view_id, registration))
-        }
-    }
-}
-
-/// 整体换成新窗口（回到最新、清空记录），版本号加 1，以快照推出。
-fn replace_timeline(
-    view_id: &str,
-    registration: &mut TimelineViewRegistration,
-    next: TimelineWindow,
-) -> ViewUpdate {
-    registration.window = next;
-    registration.cached_open = false;
-    registration.revision += 1;
-    timeline_snapshot_update(view_id, registration)
-}
-
-fn timeline_snapshot_update(view_id: &str, registration: &TimelineViewRegistration) -> ViewUpdate {
-    ViewUpdate {
-        view_id: view_id.to_string(),
-        revision: registration.revision,
-        kind: ViewUpdateKind::Snapshot,
-        snapshot: Some(ViewSnapshot::Timeline(registration.window.snapshot())),
-        delta: None,
-    }
 }
 
 #[cfg(test)]

@@ -1,7 +1,6 @@
 use super::runs::should_repair_operation_only_gap;
 use super::{
-    build_read_ack, is_cold_start_tail_snapshot, max_applied_event_prefix_seq,
-    request_sync_page_with_retry, single_response_from_multi_slice,
+    is_cold_start_tail_snapshot, max_applied_event_prefix_seq, request_sync_page_with_retry,
 };
 use crate::error::{CoreSdkError, ErrorCode};
 use flare_proto::common::ack::Payload as AckPayload;
@@ -125,13 +124,13 @@ async fn sync_page_temporary_failure_can_recover_within_the_same_request_budget(
         std::future::ready(if requests < 3 {
             Err(CoreSdkError::timeout("temporary timeout"))
         } else {
-            Ok(flare_proto::common::SyncRes::default())
+            Ok(None)
         })
     })
     .await
     .unwrap();
     assert_eq!(requests, 3);
-    assert!(response.payload.is_none());
+    assert!(response.is_none());
 }
 
 #[tokio::test]
@@ -154,7 +153,7 @@ async fn sync_page_denial_after_a_temporary_failure_stops_and_is_not_hidden() {
 
 #[tokio::test]
 async fn production_sync_parser_and_adapter_do_not_retry_numeric_auth_or_business_refusals() {
-    use crate::infrastructure::protocol::PacketSender;
+    use crate::infrastructure::transport::socket::PacketSender;
     use flare_proto::common::ErrorCode as ProtoErrorCode;
     for (code, expected) in [
         (
@@ -175,7 +174,10 @@ async fn production_sync_parser_and_adapter_do_not_retry_numeric_auth_or_busines
         let mut requests = 0;
         let error = request_sync_page_with_retry("5Agroup", || {
             requests += 1;
-            std::future::ready(PacketSender::decode_sync_response_frame(&frame))
+            std::future::ready(
+                PacketSender::decode_sync_response_frame(&frame)
+                    .map(crate::infrastructure::protocol::wire::sync::single_page),
+            )
         })
         .await
         .unwrap_err();
@@ -194,7 +196,7 @@ async fn production_sync_parser_and_adapter_do_not_retry_numeric_auth_or_busines
 
 #[tokio::test]
 async fn production_sync_parser_and_adapter_keep_numeric_timeout_as_timeout() {
-    use crate::infrastructure::protocol::PacketSender;
+    use crate::infrastructure::transport::socket::PacketSender;
     use flare_proto::common::ErrorCode as ProtoErrorCode;
     for (code, expected) in [
         (ProtoErrorCode::Timeout, ErrorCode::OperationTimeout),
@@ -204,7 +206,10 @@ async fn production_sync_parser_and_adapter_keep_numeric_timeout_as_timeout() {
         let mut requests = 0;
         let error = request_sync_page_with_retry("5Agroup", || {
             requests += 1;
-            std::future::ready(PacketSender::decode_sync_response_frame(&frame))
+            std::future::ready(
+                PacketSender::decode_sync_response_frame(&frame)
+                    .map(crate::infrastructure::protocol::wire::sync::single_page),
+            )
         })
         .await
         .unwrap_err();
@@ -265,7 +270,10 @@ fn ordinary_incremental_pages_are_not_mistaken_for_snapshots() {
 
 #[test]
 fn build_read_ack_uses_typed_payload() {
-    let ack = build_read_ack("device-1", "conv-1", 42);
+    let ack = crate::infrastructure::protocol::wire::sync_request::read_ack(
+        "device-1", "conv-1", 42, 1000,
+    );
+    assert_eq!(ack.ack_at, Some(1000));
 
     match ack.payload {
         Some(AckPayload::Read(read)) => {
@@ -287,14 +295,14 @@ fn operation_only_repair_runs_for_non_zero_cursor_without_progress() {
 
 #[test]
 fn snapshot_cursor_watermark_extracts_ms_from_paging_and_plain_forms() {
-    use super::snapshot_cursor_watermark_ms;
+    use crate::infrastructure::protocol::wire::sync::cursor_watermark_ms;
     // 分页游标 "ms|cid" → 取 ms（旧 parse::<u64> 得 0，列表游标从不前进）。
-    assert_eq!(snapshot_cursor_watermark_ms("2000|conv-9"), 2000);
+    assert_eq!(cursor_watermark_ms("2000|conv-9"), 2000);
     // 纯 ms 回显 → 原样。
-    assert_eq!(snapshot_cursor_watermark_ms("1735"), 1735);
+    assert_eq!(cursor_watermark_ms("1735"), 1735);
     // 空/非法 → 0（调用方跳过保存，不倒退游标）。
-    assert_eq!(snapshot_cursor_watermark_ms(""), 0);
-    assert_eq!(snapshot_cursor_watermark_ms("abc|c1"), 0);
+    assert_eq!(cursor_watermark_ms(""), 0);
+    assert_eq!(cursor_watermark_ms("abc|c1"), 0);
 }
 
 #[test]
@@ -311,7 +319,7 @@ fn critical_events_skip_requires_known_watermark_at_or_below_checkpoint() {
 
 #[test]
 fn snapshot_cutover_triggers_on_stale_or_hint_recovery() {
-    use super::snapshot_cutover_required;
+    use crate::infrastructure::protocol::wire::sync::snapshot_cutover_required;
     use flare_proto::common::{SyncRecoveryHint, SyncSessionHints, SyncStaleContext};
 
     assert!(!snapshot_cutover_required(None, None));
@@ -357,11 +365,11 @@ fn multi_conversation_slice_reuses_single_page_shape() {
         has_more: true,
     };
 
-    let single = single_response_from_multi_slice(slice);
+    let single = crate::domain::sync::SyncPage::from(slice);
 
     assert_eq!(single.conversation_id, "conv-1");
-    assert_eq!(single.items.len(), 1);
-    assert_eq!(single.items[0].conversation_seq, 7);
+    assert_eq!(single.entries.len(), 1);
+    assert_eq!(single.entries[0].conversation_seq, 7);
     assert_eq!(single.max_conversation_seq, 9);
     assert_eq!(single.next_cursor, "next");
     assert!(single.has_more);

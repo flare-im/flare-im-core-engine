@@ -1,18 +1,17 @@
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-
 mod conversation;
 pub(crate) mod id;
 pub(crate) mod identity;
 pub(crate) mod read_position;
 pub mod user_settings;
+mod view;
+
+pub use view::{ConversationParticipantView, ConversationView};
 
 pub use conversation::*;
 
 /// 会话行的未读状态：列表行的未读点、@ 标记与「需要处理」都读它，各端不再自己从
-/// 未读数、@ 数和 seq 推。读取会话时由核心投影（[`Conversation::unread_state`]），不落库。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+/// 未读数、@ 数和 seq 推。读取会话时由核心投影（[`ConversationView::unread_state`]），不落库。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ConversationUnreadState {
     pub unread_count: u32,
     pub mention_count: u32,

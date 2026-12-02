@@ -156,9 +156,9 @@ impl MessageWriter for MemoryMessageStore {
         MessageWriter::save_batch(self, std::slice::from_ref(message)).await
     }
 
-    async fn update_status(&self, message_id: &str, status: i32) -> Result<u64> {
+    async fn update_status(&self, message_id: &str, status: MessageStatus) -> Result<u64> {
         let mut data = self.data.write().await;
-        let recalled = MessageStatus::Recalled as i32;
+        let recalled = MessageStatus::Recalled;
         let apply = |msg: &mut IMMessage| {
             msg.status = status;
             if status == recalled {
@@ -188,7 +188,9 @@ impl MessageWriter for MemoryMessageStore {
                 .as_ref()
                 .map(|content| content.text_preview())
                 .unwrap_or_default();
-            msg.content = decoded.as_ref().and_then(decoded_content_to_elem);
+            msg.content = decoded
+                .as_ref()
+                .and_then(|content| decoded_content_to_elem(content).unwrap());
         };
         if let Some(msg) = data.get_mut(message_id) {
             apply(msg);
@@ -671,7 +673,7 @@ pub fn build_single_text(
         .single_chat()
         .build()
         .expect("build single text message");
-    flare_im_core_engine::model::IMMessage::new(msg)
+    flare_im_core_engine::model::IMMessage::try_from(msg).unwrap()
 }
 
 /// 生成 Core JWT token（使用 SDK 内置的 generate_core_token）

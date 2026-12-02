@@ -33,12 +33,14 @@ impl IndexedDbPluginCommandStore {
         if scope.user_id != self.user_id {
             return Err(invalid("invalid_scope"));
         }
-        let mut payload = json!({"operation":operation,"tenantId":scope.tenant_id,"userId":scope.user_id,"slot":scope.slot});
-        payload
-            .as_object_mut()
-            .unwrap()
-            .extend(extras.as_object().unwrap().clone());
-        let encoded = payload.to_string();
+        let serde_json::Value::Object(mut fields) = extras else {
+            return Err(invalid("invalid_command"));
+        };
+        fields.insert("operation".into(), json!(operation));
+        fields.insert("tenantId".into(), json!(scope.tenant_id));
+        fields.insert("userId".into(), json!(scope.user_id));
+        fields.insert("slot".into(), json!(scope.slot));
+        let encoded = Value::Object(fields).to_string();
         // JS futures are !Send. Own them on the local executor and await only
         // the Send result; no fire-and-forget persistence before submission.
         let (send, recv) = tokio::sync::oneshot::channel();
@@ -51,6 +53,7 @@ impl IndexedDbPluginCommandStore {
                     serde_json::from_slice::<Value>(text.as_bytes())
                         .map_err(|_| invalid("corrupt_journal"))
                 });
+            // The storage promise can finish after its caller cancels the wait.
             let _ = send.send(result);
         });
         let value = recv

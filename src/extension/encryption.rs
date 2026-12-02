@@ -517,7 +517,7 @@ impl ContentEncryptionInterceptor {
             ));
         }
 
-        let plaintext_message_type = message.message_type.to_string();
+        let plaintext_message_type = i32::from(message.message_type).to_string();
         let mut attributes = envelope_attributes(policy, self.codec.as_ref(), ctx);
         attributes.insert(
             E2EE_ATTR_PLAINTEXT_MESSAGE_TYPE.to_string(),
@@ -544,7 +544,7 @@ impl ContentEncryptionInterceptor {
                 attributes,
             })),
         };
-        message.message_type = MessageType::Placeholder as i32;
+        message.message_type = MessageType::Placeholder;
         message.content = None;
         message.encoded_content = encrypted_content.encode_to_vec();
         message.text_preview = E2EE_FALLBACK_TEXT.to_string();

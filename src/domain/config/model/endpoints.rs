@@ -2,26 +2,20 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
-
 use crate::error::{CoreSdkError, ErrorCode, Result};
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoreEndpoints {
     /// Core API base URL, including any deployment path prefix.
     pub base_url: String,
     /// Fully qualified WebSocket gateway URL.
     pub websocket_url: String,
     /// Optional native QUIC gateway; WebSocket remains available.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quic_url: Option<String>,
     /// Optional media API base. Defaults to the Core API base.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media_base_url: Option<String>,
     /// HTTP base per service namespace (route id). The namespace names a route only;
     /// its credential policy comes from the route registered for it.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub service_base_urls: BTreeMap<String, String>,
 }
 
@@ -111,8 +105,7 @@ pub(super) fn endpoint(field: &str, value: &str, schemes: &[&str]) -> Result<Str
 
 /// Result of accepting a new set of addresses. Link readiness is reported
 /// separately through normal connection status.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EndpointUpdate {
     /// Accepted endpoint generation for this initialized client.
     pub revision: u32,

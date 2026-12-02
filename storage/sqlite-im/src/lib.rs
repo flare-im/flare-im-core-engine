@@ -1,4 +1,5 @@
 //! SQLite implementation of the account-scoped IM stores.
+mod account_resources;
 pub mod extension_records;
 pub mod provider;
 pub mod repos;
@@ -12,7 +13,9 @@ mod secure_key_fixture {
 
 use flare_im_core_engine::Result;
 use flare_im_core_engine::client::LoginDbKind;
-use flare_im_core_engine::storage::{AccountStoreOpener, SecureKeyStore, StoreProvider};
+use flare_im_core_engine::storage::{
+    AccountStoreOpener, OpenedAccountStore, SecureKeyStore, StoreProvider,
+};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -69,6 +72,33 @@ impl AccountStoreOpener for SqliteAccountStore {
             }
             Some((keys, scope)) => {
                 provider::open_sqlite_store_for_user_with_secure_key_store(
+                    root,
+                    user,
+                    scope.namespace.as_deref().unwrap_or("flare-im-core-sdk"),
+                    scope.tenant.as_deref().unwrap_or(tenant),
+                    scope.key_name.as_deref(),
+                    keys.as_ref(),
+                )
+                .await
+            }
+        }
+    }
+
+    async fn open_managed(
+        &self,
+        root: &Path,
+        tenant: &str,
+        user: &str,
+    ) -> Result<OpenedAccountStore> {
+        match &self.encryption {
+            None => {
+                provider::open_account_store(root, "flare-im-core-sdk", tenant, user, async {
+                    Ok(Default::default())
+                })
+                .await
+            }
+            Some((keys, scope)) => {
+                provider::open_account_store_with_secure_key_store(
                     root,
                     user,
                     scope.namespace.as_deref().unwrap_or("flare-im-core-sdk"),

@@ -411,48 +411,7 @@ pub(crate) fn prepare_page_action(
     request: &PageActionRequest,
     native: &BTreeSet<NativeCapability>,
 ) -> Result<PreparedAction> {
-    let action_now_ms = now_ms();
-    let target = catalog
-        .action(
-            tenant,
-            &request.page.plugin_id,
-            &request.page.page,
-            &request.action_id,
-            request.platform,
-            native,
-            request.user_gesture,
-            action_now_ms,
-        )
-        .map_err(|error| {
-            use flare_im_plugin_protocol::ProtocolError::Denied;
-            let reason = match error {
-                Denied("UI action unavailable") if tenant != catalog.tenant_id => "tenant_mismatch",
-                Denied("UI action unavailable") if action_now_ms >= catalog.valid_until_ms => {
-                    "catalog_expired"
-                }
-                Denied("UI action unavailable") if !request.user_gesture => "gesture_required",
-                Denied("UI action unavailable") => "action_missing",
-                Denied("UI plugin unavailable") => "plugin_or_platform_unavailable",
-                Denied("UI contribution unavailable") => "contribution_unavailable",
-                Denied("UI operation unavailable") => "operation_unavailable",
-                Denied("UI page unavailable") => "target_page_unavailable",
-                Denied("native capability unavailable") => "native_capability_unavailable",
-                Denied("invalid UI document bounds") => "schema_document_bounds",
-                Denied("invalid UI presentation") => "schema_presentation",
-                Denied("invalid UI translation") => "schema_translation",
-                Denied("invalid UI field") => "schema_field",
-                Denied("invalid UI input") => "schema_input",
-                Denied("invalid UI input condition") => "schema_input_condition",
-                Denied("invalid UI action bindings") => "schema_action_bindings",
-                Denied("invalid UI action condition") => "schema_action_condition",
-                Denied("invalid UI action form") => "schema_action_form",
-                Denied("invalid UI action") => "schema_action",
-                Denied("invalid UI block") => "schema_block",
-                Denied("invalid UI action placement") => "schema_action_placement",
-                _ => "other_protocol_error",
-            };
-            admission_unavailable("action", reason)
-        })?;
+    let target = resolve_page_action_target(tenant, catalog, request, native)?;
     let context = flare_im_plugin_protocol::ui::UiRenderContext {
         tenant,
         platform: request.platform,
@@ -536,4 +495,54 @@ pub(crate) fn prepare_page_action(
         payload,
         entity: None,
     })
+}
+
+fn resolve_page_action_target(
+    tenant: &str,
+    catalog: &UiCatalog,
+    request: &PageActionRequest,
+    native: &BTreeSet<NativeCapability>,
+) -> Result<flare_im_plugin_protocol::ui::UiActionTarget> {
+    let action_now_ms = now_ms();
+    catalog
+        .action(
+            tenant,
+            &request.page.plugin_id,
+            &request.page.page,
+            &request.action_id,
+            request.platform,
+            native,
+            request.user_gesture,
+            action_now_ms,
+        )
+        .map_err(|error| {
+            use flare_im_plugin_protocol::ProtocolError::Denied;
+            let reason = match error {
+                Denied("UI action unavailable") if tenant != catalog.tenant_id => "tenant_mismatch",
+                Denied("UI action unavailable") if action_now_ms >= catalog.valid_until_ms => {
+                    "catalog_expired"
+                }
+                Denied("UI action unavailable") if !request.user_gesture => "gesture_required",
+                Denied("UI action unavailable") => "action_missing",
+                Denied("UI plugin unavailable") => "plugin_or_platform_unavailable",
+                Denied("UI contribution unavailable") => "contribution_unavailable",
+                Denied("UI operation unavailable") => "operation_unavailable",
+                Denied("UI page unavailable") => "target_page_unavailable",
+                Denied("native capability unavailable") => "native_capability_unavailable",
+                Denied("invalid UI document bounds") => "schema_document_bounds",
+                Denied("invalid UI presentation") => "schema_presentation",
+                Denied("invalid UI translation") => "schema_translation",
+                Denied("invalid UI field") => "schema_field",
+                Denied("invalid UI input") => "schema_input",
+                Denied("invalid UI input condition") => "schema_input_condition",
+                Denied("invalid UI action bindings") => "schema_action_bindings",
+                Denied("invalid UI action condition") => "schema_action_condition",
+                Denied("invalid UI action form") => "schema_action_form",
+                Denied("invalid UI action") => "schema_action",
+                Denied("invalid UI block") => "schema_block",
+                Denied("invalid UI action placement") => "schema_action_placement",
+                _ => "other_protocol_error",
+            };
+            admission_unavailable("action", reason)
+        })
 }

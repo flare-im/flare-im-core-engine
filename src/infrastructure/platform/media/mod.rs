@@ -2,15 +2,15 @@
 //!
 //! Native platforms upload filesystem paths through `NativeFileMediaService`.
 //! Web, React Native, and uni-app provide File/Blob/URI upload through their
-//! host adapter and should inject a `MediaUploaderPort`.
+//! host adapter and should inject a `MediaUploader`.
 
+#[cfg(any(target_arch = "wasm32", test))]
+mod browser_uploads;
 pub(crate) mod duration;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_download;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_file_service;
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) use native_file_service::MediaCacheFill;
 mod profile;
 mod upload_only;
 mod upload_shared;

@@ -2,6 +2,7 @@ use super::*;
 use crate::domain::message::model::{
     PLUGIN_SHARED_STATE_JSON_KEY, PLUGIN_SHARED_STATE_VERSION_KEY,
 };
+use crate::domain::message::port::RemoteMessage;
 use crate::domain::{MessageReader, MessageWriter};
 use crate::events::EventReceiver;
 use crate::infrastructure::persistence::memory_im::MemoryMessageStore;
@@ -35,11 +36,7 @@ impl FakeLookup {
     }
 }
 impl RemoteMessageLookup for FakeLookup {
-    fn message_at_seq<'a>(
-        &'a self,
-        _conversation_id: &'a str,
-        seq: u64,
-    ) -> BoxFuture<'a, Result<Option<IMMessage>>> {
+    fn message_at_seq<'a>(&'a self, _conversation_id: &'a str, seq: u64) -> RemoteMessage<'a> {
         Box::pin(async move {
             self.calls.fetch_add(1, Ordering::SeqCst);
             let now = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
@@ -58,7 +55,7 @@ impl RemoteMessageLookup for FakeLookup {
 }
 
 fn card(server_id: &str, seq: u64) -> IMMessage {
-    let mut card = IMMessage::new(flare_proto::common::Message::default());
+    let mut card = IMMessage::default();
     card.server_id = server_id.into();
     card.client_msg_id = format!("client-{server_id}");
     card.conversation_id = "group-1".into();

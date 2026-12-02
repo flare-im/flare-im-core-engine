@@ -18,6 +18,7 @@ src/
 │   ├── reliable_queue/        persisted outbox and confirmation
 │   ├── sync/                  scheduling and protocol coordination
 │   ├── timeline/view/         live window ownership
+│   ├── media/                 account-scoped active transfers
 │   ├── event_bus/             bounded event delivery
 │   ├── notification/          push lifecycle
 │   ├── extension/             host and plugin execution

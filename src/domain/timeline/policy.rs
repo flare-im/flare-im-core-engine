@@ -28,11 +28,6 @@ impl SeqRange {
     pub fn contains(&self, seq: u64) -> bool {
         self.from <= seq && seq <= self.to
     }
-
-    /// 重叠或首尾相接：并起来仍是一段。
-    fn touches(&self, other: &Self) -> bool {
-        self.from <= other.to.saturating_add(1) && other.from <= self.to.saturating_add(1)
-    }
 }
 
 /// 一个会话的全部已证实区间：按 `from` 升序、互不重叠、互不相邻。
@@ -48,11 +43,16 @@ impl TimelineCoverage {
 
     /// 任意顺序、可重叠的区间合并成规范形式（存储层读出的行不保证已合并）。
     pub fn from_ranges(ranges: impl IntoIterator<Item = SeqRange>) -> Self {
-        let mut coverage = Self::default();
-        for range in ranges {
-            coverage.insert(range);
-        }
-        coverage
+        let mut ranges: Vec<_> = ranges.into_iter().collect();
+        ranges.sort_unstable();
+        ranges.dedup_by(|next, current| {
+            if next.from > current.to.saturating_add(1) {
+                return false;
+            }
+            current.to = current.to.max(next.to);
+            true
+        });
+        Self { ranges }
     }
 
     pub fn ranges(&self) -> &[SeqRange] {
@@ -65,29 +65,26 @@ impl TimelineCoverage {
 
     /// 并入一段，与相邻、重叠的区间合并；返回区间是否因此变化。
     pub fn insert(&mut self, range: SeqRange) -> bool {
-        if self
+        let start = self
             .ranges
-            .iter()
-            .any(|existing| existing.from <= range.from && range.to <= existing.to)
-        {
+            .partition_point(|existing| existing.to.saturating_add(1) < range.from);
+        let end = start
+            + self.ranges[start..]
+                .partition_point(|existing| existing.from <= range.to.saturating_add(1));
+        if start == end {
+            self.ranges.insert(start, range);
+            return true;
+        }
+        let first = self.ranges[start];
+        let merged = SeqRange {
+            from: first.from.min(range.from),
+            to: self.ranges[end - 1].to.max(range.to),
+        };
+        if first == merged {
             return false;
         }
-        let mut merged = range;
-        self.ranges.retain(|existing| {
-            if existing.touches(&merged) {
-                merged = SeqRange {
-                    from: existing.from.min(merged.from),
-                    to: existing.to.max(merged.to),
-                };
-                false
-            } else {
-                true
-            }
-        });
-        let at = self
-            .ranges
-            .partition_point(|existing| existing.from < merged.from);
-        self.ranges.insert(at, merged);
+        self.ranges[start] = merged;
+        self.ranges.drain(start + 1..end);
         true
     }
 
@@ -131,6 +128,20 @@ impl TimelineCoverage {
     pub fn has_older(&self, oldest_seq: u64, local_rows_below: bool) -> bool {
         local_rows_below || !self.proven_from_start(oldest_seq.saturating_sub(1))
     }
+}
+
+/// Extend a proven cursor with committed sequences sorted in ascending order. Repeated sequences
+/// and zero do not advance the cursor.
+pub(crate) fn contiguous_message_seq(known_seq: u64, sorted_seqs: &[u64]) -> u64 {
+    let first_new = sorted_seqs.partition_point(|seq| *seq <= known_seq);
+    let mut contiguous = known_seq;
+    for &seq in &sorted_seqs[first_new..] {
+        if seq > contiguous.saturating_add(1) {
+            break;
+        }
+        contiguous = seq;
+    }
+    contiguous
 }
 
 /// 连续同步页：`after_seq` 之后逐个 seq 给出了消息、事件或 tombstone，连续到 `contiguous_to`。

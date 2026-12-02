@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use crate::application::queries::people::names::{NameBook, NameRequest};
 use crate::domain::conversation::ConversationUnreadState;
-use crate::domain::conversation::model::ConversationType;
+use crate::domain::conversation::model::{ConversationType, ConversationView};
 use crate::domain::session::port::CurrentUser;
 use crate::domain::{Conversation, ConversationListQuery, notify_all};
 use crate::domain::{ConversationReader, MessageReader, UserReader, real_name};
@@ -164,8 +164,10 @@ fn merge_conversation_group(group: Vec<Conversation>) -> Conversation {
         if merged.channel_id.trim().is_empty() && !conversation.channel_id.trim().is_empty() {
             merged.channel_id = conversation.channel_id.clone();
         }
-        if !nonempty(merged.remark.as_deref()) && nonempty(conversation.remark.as_deref()) {
-            merged.remark = conversation.remark.clone();
+        if !nonempty(merged.account.remark.as_deref())
+            && nonempty(conversation.account.remark.as_deref())
+        {
+            merged.account.remark = conversation.account.remark.clone();
         }
         if !nonempty(merged.description.as_deref()) && nonempty(conversation.description.as_deref())
         {
@@ -174,8 +176,10 @@ fn merge_conversation_group(group: Vec<Conversation>) -> Conversation {
         if !nonempty(merged.badge.as_deref()) && nonempty(conversation.badge.as_deref()) {
             merged.badge = conversation.badge.clone();
         }
-        if !nonempty(merged.role.as_deref()) && nonempty(conversation.role.as_deref()) {
-            merged.role = conversation.role.clone();
+        if !nonempty(merged.account.role.as_deref())
+            && nonempty(conversation.account.role.as_deref())
+        {
+            merged.account.role = conversation.account.role.clone();
         }
         if merged.member_preview.is_empty() && !conversation.member_preview.is_empty() {
             merged.member_preview = conversation.member_preview.clone();
@@ -279,7 +283,7 @@ impl ConversationViewAssembler {
             // The summary owns ordering and read watermarks; the materialized message owns edits and recall.
             // Project only the referenced message, without writing an older summary over concurrent arrivals.
             let preview = if message.is_recalled
-                || message.status == flare_proto::common::MessageStatus::Recalled as i32
+                || message.status == flare_proto::common::MessageStatus::Recalled
             {
                 Some(
                     serde_json::json!({"k":"im.preview.system","a":{"ek":"message.recalled"}})
@@ -309,7 +313,7 @@ impl ConversationViewAssembler {
         }
     }
 
-    pub async fn hydrate_conversation(&self, conversation: Conversation) -> Conversation {
+    pub async fn hydrate_conversation(&self, conversation: Conversation) -> ConversationView {
         self.hydrate_conversations(vec![conversation])
             .await
             .pop()
@@ -323,7 +327,7 @@ impl ConversationViewAssembler {
     pub async fn hydrate_conversations(
         &self,
         mut conversations: Vec<Conversation>,
-    ) -> Vec<Conversation> {
+    ) -> Vec<ConversationView> {
         for conversation in conversations.iter_mut() {
             conversation.normalize_channel_id_for_wire();
         }
@@ -336,16 +340,21 @@ impl ConversationViewAssembler {
         let book = request
             .load(self.profile_reader.as_ref(), Some(self.store.as_ref()))
             .await;
-        for conversation in conversations.iter_mut() {
-            book.project_conversation(conversation, &me);
-            project_legacy_last_sender(conversation, &book);
-            conversation.notify_all = notify_all(conversation);
-            conversation.unread_state = ConversationUnreadState::of(conversation);
-        }
         conversations
+            .into_iter()
+            .map(|mut conversation| {
+                project_legacy_last_sender(&mut conversation, &book);
+                let notify_all = notify_all(&conversation);
+                let unread_state = ConversationUnreadState::of(&conversation);
+                let mut view = book.project_conversation(conversation, &me);
+                view.notify_all = notify_all;
+                view.unread_state = unread_state;
+                view
+            })
+            .collect()
     }
 
-    pub async fn list(&self, include_archived: bool) -> Result<Vec<Conversation>> {
+    pub async fn list(&self, include_archived: bool) -> Result<Vec<ConversationView>> {
         self.list_by_query(&ConversationListQuery {
             include_archived,
             ..ConversationListQuery::default()
@@ -353,7 +362,10 @@ impl ConversationViewAssembler {
         .await
     }
 
-    pub async fn list_by_query(&self, query: &ConversationListQuery) -> Result<Vec<Conversation>> {
+    pub async fn list_by_query(
+        &self,
+        query: &ConversationListQuery,
+    ) -> Result<Vec<ConversationView>> {
         let summaries = self.list_summaries_by_query(query).await?;
         Ok(self.hydrate_conversations(summaries).await)
     }
@@ -398,7 +410,7 @@ impl ConversationViewAssembler {
         Ok(list)
     }
 
-    pub async fn get(&self, conversation_id: &str) -> Result<Option<Conversation>> {
+    pub async fn get(&self, conversation_id: &str) -> Result<Option<ConversationView>> {
         let conversation = self.store.get(conversation_id).await?;
         let Some(conversation) = conversation else {
             return Ok(None);
@@ -406,7 +418,7 @@ impl ConversationViewAssembler {
         Ok(Some(self.hydrate_conversation(conversation).await))
     }
 
-    pub async fn get_multiple(&self, conversation_ids: &[String]) -> Result<Vec<Conversation>> {
+    pub async fn get_multiple(&self, conversation_ids: &[String]) -> Result<Vec<ConversationView>> {
         let mut out = Vec::with_capacity(conversation_ids.len());
         for conversation_id in conversation_ids {
             if let Some(conversation) = self.store.get(conversation_id).await? {
@@ -421,7 +433,7 @@ impl ConversationViewAssembler {
         cursor: Option<&str>,
         limit: Option<u32>,
         include_archived: bool,
-    ) -> Result<Vec<Conversation>> {
+    ) -> Result<Vec<ConversationView>> {
         self.list_by_query(&ConversationListQuery {
             include_archived,
             cursor: cursor.map(str::to_string),

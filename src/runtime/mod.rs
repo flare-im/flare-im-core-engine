@@ -5,6 +5,7 @@
 //! the application layer never depends on runtime.
 
 pub(crate) mod assembler;
+pub(crate) mod conversation;
 mod dispatcher;
 mod engine;
 pub(crate) mod event_bus;
@@ -24,3 +25,5 @@ pub(crate) use dispatcher::{LinkInbound, TenantNoticePort};
 pub use engine::SdkEngine;
 pub(crate) use engine::SdkEngineConfig;
 pub(crate) use reliable_queue::{ReliableSendQueue, ReliableSendQueueConfig};
+
+pub(crate) mod media;

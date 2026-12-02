@@ -30,7 +30,8 @@ fn decode_entry(data: &[u8], enqueued_at_ms: u64) -> Result<PendingSendVo> {
             e.to_string(),
         )
     })?;
-    let message = flare_im_core_engine::model::IMMessage::from(proto);
+    let message = flare_im_core_engine::model::IMMessage::try_from(proto)
+        .map_err(|error| CoreSdkError::localized(ErrorCode::DatabaseError, error.to_string()))?;
     Ok(PendingSendVo {
         client_msg_id: message.client_msg_id.clone(),
         conversation_id: message.conversation_id.clone(),
@@ -179,7 +180,7 @@ mod tests {
     use sqlx::SqlitePool;
 
     fn pending(client_msg_id: &str, enqueued_at_ms: u64) -> PendingSendVo {
-        let mut message = IMMessage::new(flare_proto::common::Message::default());
+        let mut message = IMMessage::default();
         message.client_msg_id = client_msg_id.to_string();
         message.conversation_id = "conv".to_string();
         PendingSendVo {

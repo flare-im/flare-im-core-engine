@@ -1,24 +1,6 @@
 use super::*;
 
 impl Dispatcher {
-    pub(super) async fn should_apply_delete_for_current_user(
-        &self,
-        delete: &MessageDeleteEvent,
-    ) -> bool {
-        let scope = delete.scope.unwrap_or(1);
-        if scope != 1 {
-            return true;
-        }
-
-        let target_user_id = delete.target_user_id.as_deref().unwrap_or_default();
-        if target_user_id.is_empty() {
-            return true;
-        }
-
-        let current = self.current_user_id.read().await.clone();
-        !current.is_empty() && current == target_user_id
-    }
-
     pub(super) async fn maybe_trigger_waterline_pull(
         &self,
         source: &str,
@@ -90,11 +72,22 @@ impl Dispatcher {
         state.pending_target_seq = 0;
         drop(states);
 
+        self.spawn_waterline_pull(sync, source, kind, conversation_id, user_id, target_seq);
+    }
+
+    fn spawn_waterline_pull(
+        &self,
+        sync: Arc<dyn SessionSyncRunner>,
+        source: &str,
+        kind: &str,
+        conversation_id: &str,
+        user_id: String,
+        target_seq: u64,
+    ) {
         let states = self.waterline_pull_state.clone();
         let stores = self.stores.clone();
         let applied_event_seqs = self.applied_event_seqs.clone();
         let conversation_id = conversation_id.to_string();
-        let user_id = user_id.to_string();
         let source = source.to_string();
         let kind = kind.to_string();
         spawn_background(async move {

@@ -66,7 +66,7 @@ async fn memory_stores_follow_current_message_and_conversation_contracts() {
         common::build_single_text("conv_store", "user_a", "group_store", "stored text");
     message.server_id = "server_store".to_string();
     message.conversation_seq = 42;
-    message.status = MessageStatus::Persisted as i32;
+    message.status = MessageStatus::Persisted;
     stores
         .messages
         .save_one(&message)
@@ -83,10 +83,7 @@ async fn memory_stores_follow_current_message_and_conversation_contracts() {
     let preview: PreviewStoragePayload =
         serde_json::from_str(&by_client.text_preview).expect("preview payload");
     assert_eq!(preview.k, keys::USER_TEXT);
-    assert_eq!(
-        preview.a.get("t").and_then(|value| value.as_str()),
-        Some("stored text")
-    );
+    assert_eq!(preview.a.text.as_deref(), Some("stored text"));
     let Some(Elem::Text(text)) = by_client.content.as_ref() else {
         panic!("stored text message should decode to Elem::Text");
     };

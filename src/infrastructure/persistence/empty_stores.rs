@@ -64,7 +64,11 @@ impl MessageWriter for EmptyMessageStore {
         Ok(())
     }
 
-    async fn update_status(&self, _message_id: &str, _status: i32) -> Result<u64> {
+    async fn update_status(
+        &self,
+        _message_id: &str,
+        _status: crate::domain::message::model::MessageStatus,
+    ) -> Result<u64> {
         Ok(0)
     }
 
@@ -214,6 +218,11 @@ impl Default for MemorySyncCursorStore {
     }
 }
 
+fn cursor_version(value: &str) -> Option<(u64, u64)> {
+    let (last_seq, synced_at) = value.split_once(':')?;
+    Some((last_seq.parse().ok()?, synced_at.parse().ok()?))
+}
+
 #[async_trait]
 impl crate::domain::SyncCursorReader for MemorySyncCursorStore {
     async fn get_raw(&self, key: &str) -> Result<Option<String>> {
@@ -230,11 +239,7 @@ impl crate::domain::SyncCursorReader for MemorySyncCursorStore {
         let Some(cursor_str) = data.get(&key) else {
             return Ok(None);
         };
-        let Some((seq_str, synced_str)) = cursor_str.split_once(':') else {
-            return Ok(None);
-        };
-        let (Ok(last_seq), Ok(synced_at)) = (seq_str.parse::<u64>(), synced_str.parse::<u64>())
-        else {
+        let Some((last_seq, synced_at)) = cursor_version(cursor_str) else {
             return Ok(None);
         };
         Ok(Some(crate::domain::SyncCursorVo {
@@ -258,8 +263,19 @@ impl crate::domain::SyncCursorWriter for MemorySyncCursorStore {
 
     async fn save_conversation_cursor(&self, cursor: &crate::domain::SyncCursorVo) -> Result<()> {
         let key = format!("{}:{}", cursor.user_id, cursor.conversation_id);
-        let value = format!("{}:{}", cursor.last_seq, cursor.synced_at);
-        self.data.write().await.insert(key, value);
+        let mut data = self.data.write().await;
+        let (last_seq, synced_at) = data
+            .get(&key)
+            .and_then(|value| cursor_version(value))
+            .unwrap_or_default();
+        data.insert(
+            key,
+            format!(
+                "{}:{}",
+                last_seq.max(cursor.last_seq),
+                synced_at.max(cursor.synced_at)
+            ),
+        );
         Ok(())
     }
 }

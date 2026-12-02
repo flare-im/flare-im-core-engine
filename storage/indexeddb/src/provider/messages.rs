@@ -3,13 +3,13 @@ use super::*;
 #[async_trait]
 impl MessageReader for PersistingMessageStore {
     async fn get(&self, message_id: &str) -> Result<Option<IMMessage>> {
-        if loads_messages_on_demand() {
+        if loads_messages_on_demand(&self.account) {
             let _write = self.reserve_write().await?;
             if let Some(message) = self.inner.get(message_id).await? {
                 return Ok(Some(message));
             }
             self.restore_id(message_id).await?;
-            return self.inner.get(message_id).await;
+            return self.finish_read(self.inner.get(message_id).await).await;
         }
         self.inner.get(message_id).await
     }
@@ -20,30 +20,34 @@ impl MessageReader for PersistingMessageStore {
     ) -> Result<Option<IMMessage>> {
         let _write = self.reserve_write().await?;
         self.restore_id(&key.client_msg_id).await?;
-        self.inner.get_by_message_key(key).await
+        self.finish_read(self.inner.get_by_message_key(key).await)
+            .await
     }
 
     async fn get_by_client_msg_id(&self, client_msg_id: &str) -> Result<Option<IMMessage>> {
         let _write = self.reserve_write().await?;
         self.restore_id(client_msg_id).await?;
-        self.inner.get_by_client_msg_id(client_msg_id).await
+        self.finish_read(self.inner.get_by_client_msg_id(client_msg_id).await)
+            .await
     }
 
     async fn get_by_message_ids(&self, message_ids: &[String]) -> Result<Vec<IMMessage>> {
         let _write = self.reserve_write().await?;
-        if loads_messages_on_demand() {
+        if loads_messages_on_demand(&self.account) {
             self.restore_ids(self.inner.missing_message_ids(message_ids).await)
                 .await?;
         }
-        self.inner.get_by_message_ids(message_ids).await
+        self.finish_read(self.inner.get_by_message_ids(message_ids).await)
+            .await
     }
 
     async fn get_by_client_msg_ids(&self, client_msg_ids: &[String]) -> Result<Vec<IMMessage>> {
         let _write = self.reserve_write().await?;
-        if loads_messages_on_demand() {
+        if loads_messages_on_demand(&self.account) {
             self.restore_ids(client_msg_ids.to_vec()).await?;
         }
-        self.inner.get_by_client_msg_ids(client_msg_ids).await
+        self.finish_read(self.inner.get_by_client_msg_ids(client_msg_ids).await)
+            .await
     }
 
     async fn get_by_conversation(
@@ -56,22 +60,15 @@ impl MessageReader for PersistingMessageStore {
             return Ok(Vec::new());
         }
         let _write = self.reserve_write().await?;
-        if let Some(conversation) = self.conversations.get(conversation_id).await? {
-            repair_single_chat_message_alias_for_conversation(
-                &self.user_id,
-                &self.inner,
-                &conversation,
-                &self.writes,
-                Some(_write.clone()),
-            )
-            .await?;
-        }
         let before = (before_seq > 0 && before_seq < i64::MAX as u64).then_some(before_seq);
         self.restore_window(conversation_id, before, None, Some(limit), None)
             .await?;
-        self.inner
-            .get_by_conversation(conversation_id, before_seq, limit)
-            .await
+        self.finish_read(
+            self.inner
+                .get_by_conversation(conversation_id, before_seq, limit)
+                .await,
+        )
+        .await
     }
 
     async fn get_by_conversation_after(
@@ -84,21 +81,14 @@ impl MessageReader for PersistingMessageStore {
             return Ok(Vec::new());
         }
         let _write = self.reserve_write().await?;
-        if let Some(conversation) = self.conversations.get(conversation_id).await? {
-            repair_single_chat_message_alias_for_conversation(
-                &self.user_id,
-                &self.inner,
-                &conversation,
-                &self.writes,
-                Some(_write.clone()),
-            )
-            .await?;
-        }
         self.restore_window(conversation_id, None, Some(after_seq), Some(limit), None)
             .await?;
-        self.inner
-            .get_by_conversation_after(conversation_id, after_seq, limit)
-            .await
+        self.finish_read(
+            self.inner
+                .get_by_conversation_after(conversation_id, after_seq, limit)
+                .await,
+        )
+        .await
     }
 
     async fn get_latest_window_through(
@@ -107,15 +97,18 @@ impl MessageReader for PersistingMessageStore {
         oldest_seq: u64,
         limit: u32,
     ) -> Result<Vec<IMMessage>> {
-        if !loads_messages_on_demand() {
+        if !loads_messages_on_demand(&self.account) {
             return self.get_by_conversation(conversation_id, 0, limit).await;
         }
         let _write = self.reserve_write().await?;
         self.restore_window(conversation_id, None, None, Some(limit), Some(oldest_seq))
             .await?;
         let mut rows = self
-            .inner
-            .get_by_conversation(conversation_id, 0, limit)
+            .finish_read(
+                self.inner
+                    .get_by_conversation(conversation_id, 0, limit)
+                    .await,
+            )
             .await?;
         if let Some(below) = rows
             .iter()
@@ -138,21 +131,7 @@ impl MessageReader for PersistingMessageStore {
         &self,
         query: &flare_im_core_engine::model::MessageSearchQuery,
     ) -> Result<Vec<IMMessage>> {
-        let _write = self.reserve_write().await?;
-        if let Some(conversation_id) = query
-            .conversation_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|id| !id.is_empty())
-        {
-            self.restore_window(conversation_id, None, None, None, None)
-                .await?;
-        } else {
-            restore_message_rows(&self.user_id, &self.inner, MessageRead::All).await?;
-        }
-        self.inner
-            .search_visible(query, self.conversations.as_ref())
-            .await
+        self.search_stored_messages(query).await
     }
 
     async fn search(&self, keyword: &str, limit: u32) -> Result<Vec<IMMessage>> {
@@ -186,7 +165,7 @@ impl MessageWriter for PersistingMessageStore {
             return Ok(());
         }
         let ownership = self.reserve_write().await?;
-        if loads_messages_on_demand() {
+        if loads_messages_on_demand(&self.account) {
             self.restore_ids(
                 messages
                     .iter()
@@ -214,17 +193,23 @@ impl MessageWriter for PersistingMessageStore {
             rows.push(persisted);
         }
         let conversations = self.conversations.clone();
-        let user_id = self.user_id.clone();
+        let account = self.account.clone();
+        let cache = self.inner.clone();
         await_storage_write(
             async move {
+                let ids: Vec<_> = rows
+                    .iter()
+                    .map(|message| message.server_id.clone())
+                    .collect();
                 let staged = batch_previews(&rows);
-                if let Some(committed) = persist_messages(&user_id, rows, staged).await? {
+                if let Some(committed) = persist_messages(&account, rows, staged).await? {
                     conversations.install_staged_previews(committed).await;
                 } else {
                     for conversation in previews.into_values() {
-                        persist_conversation(&user_id, &conversation).await?;
+                        persist_conversation(&account, &conversation).await?;
                     }
                 }
+                prune_message_cache(&account, cache.as_ref(), &ids).await;
                 Ok(())
             },
             Some(ownership),
@@ -236,7 +221,11 @@ impl MessageWriter for PersistingMessageStore {
         MessageWriter::save_batch(self, std::slice::from_ref(message)).await
     }
 
-    async fn update_status(&self, message_id: &str, status: i32) -> Result<u64> {
+    async fn update_status(
+        &self,
+        message_id: &str,
+        status: flare_im_core_engine::model::MessageStatus,
+    ) -> Result<u64> {
         let ownership = self.reserve_write().await?;
         self.restore_mutation_target(message_id).await?;
         let affected = self.inner.update_status(message_id, status).await?;
@@ -268,12 +257,12 @@ impl MessageWriter for PersistingMessageStore {
         else {
             return Ok(());
         };
-        let user_id = self.user_id.clone();
+        let account = self.account.clone();
         let message_id = latest_message_id(&message);
         let inner = self.inner.clone();
         await_storage_write(
             async move {
-                delete_message(&user_id, &message_id).await?;
+                delete_message(&account, &message_id).await?;
                 inner.delete(&message_id).await
             },
             Some(ownership),
@@ -306,7 +295,7 @@ impl MessageWriter for PersistingMessageStore {
 
     async fn update_after_ack(&self, client_msg_id: &str, message: &IMMessage) -> Result<()> {
         let ownership = self.reserve_write().await?;
-        if loads_messages_on_demand() {
+        if loads_messages_on_demand(&self.account) {
             self.restore_ids(vec![client_msg_id.to_owned(), message.server_id.clone()])
                 .await?;
         }
@@ -521,11 +510,12 @@ impl MessageStore for PersistingMessageStore {
         message_server_ids: &[String],
     ) -> Result<HashMap<String, Vec<ReactionEntry>>> {
         let _write = self.reserve_write().await?;
-        if loads_messages_on_demand() {
+        if loads_messages_on_demand(&self.account) {
             self.restore_ids(self.inner.missing_message_ids(message_server_ids).await)
                 .await?;
         }
-        self.inner.list_reactions(message_server_ids).await
+        self.finish_read(self.inner.list_reactions(message_server_ids).await)
+            .await
     }
 
     async fn set_message_flag(

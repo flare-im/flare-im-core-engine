@@ -1,3 +1,5 @@
+pub(crate) mod event_application;
+
 pub(crate) mod incoming_message_converger;
 pub(crate) mod local_identity_repair;
 pub(crate) mod message_deduper;

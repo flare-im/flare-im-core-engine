@@ -158,11 +158,10 @@ impl ConversationCommandUseCase {
         Ok(uid)
     }
 
-    pub async fn get_one(
+    pub async fn get_or_create(
         &self,
         source_id: &str,
         conversation_type: &ConversationType,
-        save: bool,
     ) -> Result<Conversation> {
         let user_id = self.current_user_id().await?;
         let conversation_id = self.identity_service.resolve_conversation_id(
@@ -195,8 +194,7 @@ impl ConversationCommandUseCase {
                 match sync
                     .ensure_conversation(
                         &conversation.conversation_id,
-                        ConversationType::Single.to_proto_int(),
-                        ConversationType::Single.as_str(),
+                        ConversationType::Single,
                         &conversation.channel_id,
                         members,
                     )
@@ -220,7 +218,7 @@ impl ConversationCommandUseCase {
                 }
             }
         }
-        if save && needs_persist {
+        if needs_persist {
             self.store
                 .save_batch(std::slice::from_ref(&conversation))
                 .await?;
@@ -228,7 +226,7 @@ impl ConversationCommandUseCase {
         Ok(conversation)
     }
 
-    pub async fn get_group_by_user_ids(
+    pub async fn get_or_create_group_by_user_ids(
         &self,
         user_ids: &[String],
         display_name: Option<&str>,
@@ -288,7 +286,6 @@ impl ConversationCommandUseCase {
                 } else {
                     vec!["member".to_string()]
                 },
-                name: ConversationParticipant::nickname_name(user_id, ""),
                 ..Default::default()
             })
             .collect::<Vec<_>>();
@@ -305,12 +302,10 @@ impl ConversationCommandUseCase {
         // 显式建群：把整张成员表一次性交服务端建群，成功后消息**永不携带成员表**（超大群建群不再受 NATS
         // 单消息上限约束，且不把成员表落进消息行）。best-effort：失败则保留"首条消息携带成员表"的兜底建群。
         if let Some(sync) = &self.settings_sync {
-            let business_type = ConversationType::Group.as_str().to_string();
             match sync
                 .ensure_conversation(
                     &conversation.conversation_id,
-                    ConversationType::Group.to_proto_int(),
-                    &business_type,
+                    ConversationType::Group,
                     &conversation.channel_id,
                     members.clone(),
                 )

@@ -6,6 +6,7 @@ import {once} from 'node:events';
 import net from 'node:net';
 import {setTimeout as delay} from 'node:timers/promises';
 import {sample} from './clients.mjs';
+import {readConversation, readRawMessage} from './session.mjs';
 
 const api = new URL(process.env.LIVE_SMOKE_CORE_API);
 export const gateway = new URL(process.env.LIVE_SMOKE_WS_A);
@@ -76,8 +77,8 @@ export async function connect(client, userId, deviceId = userId + '-device') {
   await client.invoke('sdk.connect', {userId, token: data.token});
   await eventually('online ' + userId, () => status(client), s => s.phase === 'online');
 }
-export const getOne = (c, sourceId) => c.invoke('conversation.get_one', {sourceId, conversationType: 'single'});
-export const raw = (c, id) => c.invoke('message.get_raw', {messageId: id});
+export const getOne = (c, sourceId) => c.invoke('conversation.get_or_create', {sourceId, conversationType: 'single'});
+export const raw = (c, id) => readRawMessage(c.invoke, id);
 
 export function serverRows(cid) {
   const sql = `SELECT coalesce(json_agg(r ORDER BY seq), '[]') FROM
@@ -118,7 +119,7 @@ export async function durable(client, item, cid) {
 
 export async function snapshot(client, cid, user, peer, rows, expectedReadSeq = 1) {
   const {messages} = await client.invoke('message.list', {conversationId: cid, beforeSeq: 0, limit: 10});
-  const conversation = await client.invoke('conversation.get', {conversationId: cid});
+  const conversation = await readConversation(client.invoke, cid);
   const outbox = await client.outbox();
   const items = [online, missed, offline];
   assert.deepEqual(rows.map(r => r.id), items.map(m => m.clientMsgId));
@@ -205,7 +206,7 @@ export async function readReceivedState(device, cid, peer, rows, projected = 2) 
     assert.equal(m.localState.sending, false);
     details.push(m);
   }
-  const conversation = await device.invoke('conversation.get', {conversationId: cid});
+  const conversation = await readConversation(device.invoke, cid);
   assert.deepEqual([conversation.unreadCount, conversation.lastReadSeq, conversation.maxSeq,
     conversation.lastMessageId], [projected, 0, 2, rows[1].server_id]);
   assert.equal(conversation.lastMessageAt, details[1].createdAt);

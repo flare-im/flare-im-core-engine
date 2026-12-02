@@ -6,6 +6,17 @@ fn temp_dir() -> PathBuf {
     dir
 }
 
+async fn wait_for_receipt_save(receipts: &PushReceipts) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while receipts.pending_save.available_permits() == 0 {
+            tokio::task::yield_now().await;
+        }
+        let _files = receipts.files.lock().await;
+    })
+    .await
+    .unwrap();
+}
+
 fn payload(collapse: &str, seq: &str) -> BTreeMap<String, String> {
     [
         ("conversation_id", "c-1"),
@@ -44,8 +55,8 @@ async fn app_receipts_are_owned_and_deduplicated() {
 }
 
 /// 扩展日志：改名、读、删；坏行与认不得的通道跳过；与已有的去重。
-#[test]
-fn the_extension_log_is_ingested_once() {
+#[tokio::test]
+async fn the_extension_log_is_ingested_once() {
     let dir = temp_dir();
     std::fs::write(
                 dir.join(EXTENSION_LOG),
@@ -62,17 +73,17 @@ fn the_extension_log_is_ingested_once() {
             .unwrap();
     let receipts = PushReceipts::default();
     receipts.set_owner("alice", "0");
-    assert_eq!(receipts.ingest(&dir), 1);
+    assert_eq!(receipts.ingest(dir.clone()).await, 1);
     assert!(!dir.join(EXTENSION_LOG).exists());
     assert!(!dir.join(EXTENSION_LOG_READING).exists());
     assert_eq!(receipts.lock().queue[0].receipt.path, "extension");
-    assert_eq!(receipts.ingest(&dir), 0);
+    assert_eq!(receipts.ingest(dir.clone()).await, 0);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// 扩展日志里推送发给别的账号的行丢掉，没写账号的也丢掉；`default` 租户按默认租户算。
-#[test]
-fn extension_lines_of_another_account_are_dropped() {
+#[tokio::test]
+async fn extension_lines_of_another_account_are_dropped() {
     let dir = temp_dir();
     std::fs::write(
                 dir.join(EXTENSION_LOG),
@@ -94,7 +105,7 @@ fn extension_lines_of_another_account_are_dropped() {
             .unwrap();
     let receipts = PushReceipts::default();
     receipts.set_owner("alice", "0");
-    assert_eq!(receipts.ingest(&dir), 2);
+    assert_eq!(receipts.ingest(dir.clone()).await, 2);
     let state = receipts.lock();
     let seqs: Vec<u64> = state
         .queue
@@ -112,11 +123,11 @@ fn extension_lines_of_another_account_are_dropped() {
 }
 
 /// 队列最多 500 条，满了丢最旧的；落盘后换个实例读回来；换了账号丢掉别人的。
-#[test]
-fn the_queue_is_bounded_and_persisted() {
+#[tokio::test]
+async fn the_queue_is_bounded_and_persisted() {
     let root = temp_dir();
     let receipts = Arc::new(PushReceipts::default());
-    receipts.set_root(root.clone());
+    receipts.set_root(root.clone()).await;
     receipts.set_owner("alice", "0");
     {
         let mut state = receipts.lock();
@@ -136,13 +147,118 @@ fn the_queue_is_bounded_and_persisted() {
         assert_eq!(state.queue.len(), MAX_QUEUED);
         assert_eq!(state.queue[0].receipt.seq, 20, "最旧的先丢");
     }
-    receipts.save();
+    receipts.save(None).await;
     let reloaded = PushReceipts::default();
-    reloaded.set_root(root.clone());
+    reloaded.set_root(root.clone()).await;
     assert_eq!(reloaded.lock().queue.len(), MAX_QUEUED);
     reloaded.set_owner("bob", "0");
     assert!(reloaded.lock().queue.is_empty());
-    let _ = std::fs::remove_dir_all(&root);
+    wait_for_receipt_save(&reloaded).await;
+    assert!(load_queue(&root.join(QUEUE_FILE)).is_empty());
+    tokio::fs::remove_dir_all(root).await.unwrap();
+}
+
+#[tokio::test]
+async fn extension_log_survives_a_failed_queue_write_and_imports_without_duplicates() {
+    let root = temp_dir();
+    let receipts = PushReceipts::default();
+    receipts.set_root(root.clone()).await;
+    let log = root.join(EXTENSION_LOG);
+    let staged = root.join(EXTENSION_LOG_READING);
+    let queue = root.join(QUEUE_FILE);
+    let line = r#"{"u":"alice","n":"0","c":"c-1","s":1,"k":"c:1","p":"apns","t":1}"#;
+    tokio::fs::write(&log, line).await.unwrap();
+    assert_eq!(receipts.ingest(root.clone()).await, 0);
+    assert!(log.exists());
+
+    receipts.set_owner("alice", "0");
+    tokio::fs::create_dir(&queue).await.unwrap();
+    assert_eq!(receipts.ingest(root.clone()).await, 0);
+    assert!(staged.exists());
+    assert_eq!(receipts.lock().queue.len(), 1);
+
+    tokio::fs::remove_dir(&queue).await.unwrap();
+    assert_eq!(receipts.ingest(root.clone()).await, 0);
+    assert!(!staged.exists());
+    let reloaded = PushReceipts::default();
+    reloaded.set_root(root.clone()).await;
+    assert_eq!(reloaded.lock().queue.len(), 1);
+    tokio::fs::remove_dir_all(root).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_import_waiting_for_disk_leaves_the_log_for_the_new_account() {
+    let root = temp_dir();
+    let receipts = PushReceipts::default();
+    receipts.set_owner("alice", "0");
+    let log = root.join(EXTENSION_LOG);
+    let line = r#"{"u":"bob","n":"0","c":"c-1","s":1,"k":"c:1","p":"apns","t":1}"#;
+    tokio::fs::write(&log, line).await.unwrap();
+    let files = receipts.files.lock().await;
+    let import = receipts.ingest(root.clone());
+    tokio::pin!(import);
+    assert!(futures::poll!(import.as_mut()).is_pending());
+    receipts.set_owner("bob", "0");
+    drop(files);
+
+    assert_eq!(import.await, 0);
+    assert!(log.exists());
+    assert_eq!(receipts.ingest(root.clone()).await, 1);
+    assert_eq!(receipts.lock().queue[0].user_id, "bob");
+    tokio::fs::remove_dir_all(root).await.unwrap();
+}
+
+#[tokio::test]
+async fn burst_saves_coalesce_and_restore_the_newest_rows_within_the_byte_budget() {
+    let root = temp_dir();
+    let receipts = Arc::new(PushReceipts::default());
+    receipts.set_root(root.clone()).await;
+    receipts.set_owner("alice", "0");
+    let files = receipts.files.lock().await;
+    for seq in 0..MAX_QUEUED {
+        let mut push = payload(&"c".repeat(MAX_FIELD_LEN), &seq.to_string());
+        push.insert("conversation_id".into(), "x".repeat(MAX_FIELD_LEN));
+        push.insert("message_id".into(), "m".repeat(MAX_FIELD_LEN));
+        receipts.record_app("apns", &push);
+    }
+    assert_eq!(receipts.pending_save.available_permits(), 0);
+    drop(files);
+    wait_for_receipt_save(&receipts).await;
+
+    let reloaded = PushReceipts::default();
+    reloaded.set_root(root.clone()).await;
+    let state = reloaded.lock();
+    assert!(!state.queue.is_empty() && state.queue.len() < MAX_QUEUED);
+    assert_eq!(
+        state.queue.back().unwrap().receipt.seq + 1,
+        u64::try_from(MAX_QUEUED).unwrap()
+    );
+    assert_eq!(
+        state.queue.front().unwrap().receipt.seq + u64::try_from(state.queue.len()).unwrap(),
+        u64::try_from(MAX_QUEUED).unwrap()
+    );
+    drop(state);
+    tokio::fs::remove_dir_all(root).await.unwrap();
+}
+
+#[test]
+fn a_retired_report_cannot_remove_another_accounts_receipt() {
+    let context = Arc::new(crate::infrastructure::transport::http::HttpRequestContext::new());
+    let generation = Arc::new(AtomicU64::new(1));
+    let receipts = queued_for_flush("http://127.0.0.1:1", &context, &generation);
+    let (sender, receipt) = {
+        let state = receipts.lock();
+        (
+            state.sender.clone().unwrap(),
+            state.queue[0].receipt.clone(),
+        )
+    };
+    assert!(receipts.complete_report(&sender, std::slice::from_ref(&receipt), Sent::Accepted));
+    generation.store(2, Ordering::Release);
+    receipts.set_owner("bob", "0");
+    assert!(receipts.lock().push("bob", "0", receipt.clone()));
+    assert!(!receipts.complete_report(&sender, &[receipt], Sent::Accepted));
+    assert_eq!(receipts.lock().queue.len(), 1);
 }
 
 const ACCEPTED: &str = r#"{"code":0,"data":{"accepted":1}}"#;

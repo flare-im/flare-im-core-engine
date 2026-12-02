@@ -34,14 +34,13 @@ async fn send_ack_is_published_once_when_reliable_queue_enabled() {
         Some(reliable_queue.clone()),
         None,
         None,
-        None,
         current_user_id,
         EventDeduper::new(Some(64)),
         test_notification_pipeline(bus.clone()),
         MetricsRecorder::disabled(),
     );
 
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.client_msg_id = "client-1".to_string();
     message.conversation_id = "conv-1".to_string();
     message.sender_id = "u1".to_string();
@@ -137,7 +136,6 @@ async fn pending_send_requires_a_matching_receipt_or_storage_backed_sync() {
         bus.clone(),
         Some(reliable_queue.clone()),
         None,
-        None,
         Some(stores),
         current_user_id,
         EventDeduper::new(Some(64)),
@@ -145,7 +143,7 @@ async fn pending_send_requires_a_matching_receipt_or_storage_backed_sync() {
         MetricsRecorder::disabled(),
     );
 
-    let mut optimistic = IMMessage::new(flare_proto::common::Message::default());
+    let mut optimistic = IMMessage::default();
     optimistic.client_msg_id = "client-self-1".to_string();
     optimistic.conversation_id = "conv-1".to_string();
     optimistic.sender_id = "u1".to_string();
@@ -215,7 +213,7 @@ async fn pending_send_requires_a_matching_receipt_or_storage_backed_sync() {
         .unwrap()
         .prepare(
             "u1",
-            vec![IMMessage::new(proto_message)],
+            vec![IMMessage::try_from(proto_message).unwrap()],
             crate::application::InboundSource::SyncReplay,
         )
         .await
@@ -274,19 +272,18 @@ async fn out_of_order_ack_is_buffered_and_applied_once() {
         Some(reliable_queue.clone()),
         None,
         None,
-        None,
         current_user_id,
         EventDeduper::new(Some(64)),
         test_notification_pipeline(bus.clone()),
         MetricsRecorder::disabled(),
     );
 
-    let mut message1 = IMMessage::new(flare_proto::common::Message::default());
+    let mut message1 = IMMessage::default();
     message1.client_msg_id = "client-1".to_string();
     message1.conversation_id = "conv-1".to_string();
     message1.sender_id = "u1".to_string();
 
-    let mut message2 = IMMessage::new(flare_proto::common::Message::default());
+    let mut message2 = IMMessage::default();
     message2.client_msg_id = "client-2".to_string();
     message2.conversation_id = "conv-1".to_string();
     message2.sender_id = "u1".to_string();

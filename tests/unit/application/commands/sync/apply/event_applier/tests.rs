@@ -160,7 +160,12 @@ async fn an_in_flight_recall_stays_outside_the_sync_cursor_and_can_retry_after_f
         extension_records: None,
     };
     let deduper = EventDeduper::new(Some(32));
-    let applier = SyncEventApplier::new(stores.store_ports(), EventBus::new(), deduper.clone());
+    let applier = SyncEventApplier::new(
+        crate::infrastructure::protocol::wire::sync::SYNC_RECORD_CODEC,
+        stores.store_ports(),
+        EventBus::new(),
+        deduper.clone(),
+    );
     let event = flare_proto::common::Event {
         event_id: "recall-in-flight".into(),
         conversation_id: "conv-1".into(),
@@ -198,13 +203,14 @@ async fn an_in_flight_recall_stays_outside_the_sync_cursor_and_can_retry_after_f
             .await,
         [false]
     );
-    let message = crate::domain::IMMessage::new(flare_proto::common::Message {
+    let message = crate::domain::IMMessage::try_from(flare_proto::common::Message {
         server_id: "server-1".into(),
         client_msg_id: "client-1".into(),
         conversation_id: "conv-1".into(),
         conversation_seq: 1,
         ..Default::default()
-    });
+    })
+    .unwrap();
     message_repo.save_one(&message).await.unwrap();
     assert_eq!(
         applier
@@ -218,7 +224,7 @@ async fn an_in_flight_recall_stays_outside_the_sync_cursor_and_can_retry_after_f
     );
     assert_eq!(
         message_repo.get("server-1").await.unwrap().unwrap().status,
-        flare_proto::common::MessageStatus::Recalled as i32
+        flare_proto::common::MessageStatus::Recalled
     );
     assert_eq!(
         applier
@@ -235,6 +241,7 @@ async fn replay_read_receipt_marks_outgoing_messages_as_read() {
     let message_repo = Arc::new(SqliteMessageRepo::new(pool));
     let bus = EventBus::new();
     let applier = SyncEventApplier::new(
+        crate::infrastructure::protocol::wire::sync::SYNC_RECORD_CODEC,
         StoreProvider {
             plugin_commands: None,
             plugin_consents: None,
@@ -262,13 +269,13 @@ async fn replay_read_receipt_marks_outgoing_messages_as_read() {
         EventDeduper::new(Some(32)),
     );
 
-    let mut message = crate::domain::IMMessage::new(flare_proto::common::Message::default());
+    let mut message = crate::domain::IMMessage::default();
     message.server_id = "server-outgoing-1".to_string();
     message.client_msg_id = "client-outgoing-1".to_string();
     message.conversation_id = "conv-1".to_string();
     message.sender_id = "u1".to_string();
     message.conversation_seq = 5;
-    message.status = flare_proto::common::MessageStatus::Sent as i32;
+    message.status = flare_proto::common::MessageStatus::Sent;
     message_repo.save_batch(&[message]).await.unwrap();
 
     let event = flare_proto::common::Event {
@@ -293,10 +300,7 @@ async fn replay_read_receipt_marks_outgoing_messages_as_read() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(
-        updated.status,
-        flare_proto::common::MessageStatus::Sent as i32
-    );
+    assert_eq!(updated.status, flare_proto::common::MessageStatus::Sent);
     assert!(updated.is_read);
 }
 
@@ -311,6 +315,7 @@ async fn replay_edits_never_make_or_unmake_a_plugin_card() {
     sqlite_init_schema(&pool).await.unwrap();
     let message_repo = Arc::new(SqliteMessageRepo::new(pool));
     let applier = SyncEventApplier::new(
+        crate::infrastructure::protocol::wire::sync::SYNC_RECORD_CODEC,
         StoreProvider {
             plugin_commands: None,
             plugin_consents: None,
@@ -351,7 +356,7 @@ async fn replay_edits_never_make_or_unmake_a_plugin_card() {
             })),
         };
     let stored = |server_id: &str, seq: u64, content: &MessageContent| {
-        let mut message = crate::domain::IMMessage::new(flare_proto::common::Message {
+        let mut message = crate::domain::IMMessage::try_from(flare_proto::common::Message {
             server_id: server_id.into(),
             client_msg_id: format!("c-{server_id}"),
             conversation_id: "conv-1".into(),
@@ -359,7 +364,8 @@ async fn replay_edits_never_make_or_unmake_a_plugin_card() {
             conversation_seq: seq,
             content: Some(content.clone()),
             ..Default::default()
-        });
+        })
+        .unwrap();
         message.encoded_content = content.encode_to_vec();
         message
     };
@@ -417,6 +423,7 @@ async fn replay_plugin_state_waits_for_its_card_then_applies_newer_versions_only
     let bus = EventBus::new();
     let mut events = bus.subscribe();
     let applier = SyncEventApplier::new(
+        crate::infrastructure::protocol::wire::sync::SYNC_RECORD_CODEC,
         StoreProvider {
             plugin_commands: None,
             plugin_consents: None,
@@ -476,7 +483,7 @@ async fn replay_plugin_state_waits_for_its_card_then_applies_newer_versions_only
         "pluginId": "example.poll", "contributionId": "example.poll.card", "schemaVersion": 1,
         "summary": "Poll", "payload": {"pollId": "poll-1"}
     });
-    let mut card = crate::domain::IMMessage::new(flare_proto::common::Message::default());
+    let mut card = crate::domain::IMMessage::default();
     card.server_id = "server-card-1".to_string();
     card.client_msg_id = "client-card-1".to_string();
     card.conversation_id = "conv-1".to_string();

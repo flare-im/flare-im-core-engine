@@ -13,9 +13,6 @@
 //! conversations of their own call the same rules instead of writing another
 //! priority order.
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-
 use crate::domain::conversation::model::ConversationType;
 
 /// Most member names an unnamed group's title joins.
@@ -23,8 +20,7 @@ pub const MAX_TITLE_MEMBER_NAMES: usize = 3;
 
 /// Where a [`DisplayName::Named`] text came from. For tests and diagnostics only:
 /// hosts render every named value the same way.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum NameSource {
     /// The private label the current user gave the account.
     Alias,
@@ -41,8 +37,7 @@ pub enum NameSource {
 }
 
 /// What an unnamed value names; follows [`ConversationType`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum NameEntity {
     #[default]
     Person,
@@ -81,22 +76,11 @@ impl NameEntity {
 ///   `total` counts every member, the current user included.
 /// - `{"kind":"unnamed","entity":"person","idTail":"9876"}`: `idTail` is
 ///   [`id_tail`] of the id, empty when there is no id (and for unnamed groups).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DisplayName {
-    Named {
-        text: String,
-        source: NameSource,
-    },
-    Members {
-        names: Vec<String>,
-        total: u32,
-    },
-    #[serde(rename_all = "camelCase")]
-    Unnamed {
-        entity: NameEntity,
-        id_tail: String,
-    },
+    Named { text: String, source: NameSource },
+    Members { names: Vec<String>, total: u32 },
+    Unnamed { entity: NameEntity, id_tail: String },
 }
 
 impl Default for DisplayName {
@@ -319,16 +303,12 @@ pub fn conversation_shows_person(
     if user_id.is_empty() {
         return false;
     }
-    if conversation.conversation_type == ConversationType::Single
-        && conversation.channel_id.trim() == user_id
-    {
-        return true;
-    }
-    if conversation
-        .last_sender_id
-        .as_deref()
-        .is_some_and(|sender| sender.trim() == user_id)
-    {
+    if conversation_route_shows_person(
+        conversation.conversation_type,
+        &conversation.channel_id,
+        conversation.last_sender_id.as_deref(),
+        user_id,
+    ) {
         return true;
     }
     conversation.conversation_type == ConversationType::Group
@@ -337,6 +317,16 @@ pub fn conversation_shows_person(
             .member_preview
             .iter()
             .any(|member| member.user_id.trim() == user_id)
+}
+
+pub(crate) fn conversation_route_shows_person(
+    conversation_type: ConversationType,
+    channel_id: &str,
+    last_sender_id: Option<&str>,
+    user_id: &str,
+) -> bool {
+    (conversation_type == ConversationType::Single && channel_id.trim() == user_id)
+        || last_sender_id.is_some_and(|sender| sender.trim() == user_id)
 }
 
 /// Whether the conversation's name column holds one of its own ids instead of a name
@@ -356,14 +346,17 @@ pub fn group_is_titled_by_members(conversation: &crate::domain::Conversation) ->
         conversation.channel_id.as_str(),
         conversation.conversation_id.as_str(),
     ];
-    real_name(conversation.remark.as_deref().unwrap_or_default(), &own).is_none()
+    real_name(
+        conversation.account.remark.as_deref().unwrap_or_default(),
+        &own,
+    )
+    .is_none()
         && real_name(&conversation.display_name, &own).is_none()
 }
 
 /// The name an account has inside one conversation, as a business SDK tells the
 /// core (a group nickname). An empty `nickname` clears it.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ParticipantDisplaySnapshot {
     pub conversation_id: String,
     pub user_id: String,

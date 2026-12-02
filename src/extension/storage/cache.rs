@@ -15,6 +15,9 @@ use crate::error::Result;
 #[async_trait]
 pub trait MessageCache: MessageStore {
     async fn restore_missing_messages(&self, messages: Vec<IMMessage>);
+    /// Confirm rows only after the adapter has durably stored them, then evict older
+    /// reloadable rows. Call with no IDs to trim after a durable read.
+    async fn prune_persisted_messages(&self, confirmed_ids: &[String], limit: usize);
     async fn missing_message_ids(&self, ids: &[String]) -> Vec<String>;
     async fn outgoing_read_updates(
         &self,
@@ -27,6 +30,15 @@ pub trait MessageCache: MessageStore {
         query: &MessageSearchQuery,
         conversations: &dyn ConversationReader,
     ) -> Result<Vec<IMMessage>>;
+    /// Merge one disjoint page from the durable host, keeping the query's top results.
+    /// Hot cache rows take precedence and must already have been searched.
+    async fn merge_search_page(
+        &self,
+        query: &MessageSearchQuery,
+        conversations: &dyn ConversationReader,
+        results: &mut Vec<IMMessage>,
+        rows: Vec<IMMessage>,
+    ) -> Result<()>;
 }
 
 /// Apply a committed conversation snapshot to the hot cache.

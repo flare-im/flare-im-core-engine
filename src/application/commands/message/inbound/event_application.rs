@@ -1,0 +1,387 @@
+//! Apply the same message events from realtime delivery and synchronization replay.
+
+use flare_proto::common::{
+    Event, MessageDeleteEvent, MessageEditEvent, MessageRecallEvent, ReadReceiptEvent,
+    event::Payload,
+};
+
+use crate::domain::message::model::MessageStatus;
+use crate::domain::sync::port::SyncRecordCodec;
+use crate::domain::transaction::StorePorts;
+use crate::domain::{EditApplyResult, MessageStore, OperationApplyResult, SyncPolicy};
+use crate::error::Result;
+use crate::events::MessageEvent;
+
+// The applied event is moved directly to the bus without an extra allocation.
+#[allow(clippy::large_enum_variant)]
+pub(crate) enum MessageEventApplication {
+    Applied(MessageEvent),
+    Unchanged,
+    Observed,
+    Missing,
+    Invalid,
+    Other,
+}
+
+pub(crate) struct MessageEventApplier<'a> {
+    stores: Option<&'a StorePorts>,
+    user_id: &'a str,
+    conversation_id: &'a str,
+    sequence: Option<u64>,
+    codec: SyncRecordCodec,
+}
+
+impl<'a> MessageEventApplier<'a> {
+    pub(crate) fn new(
+        stores: Option<&'a StorePorts>,
+        user_id: &'a str,
+        conversation_id: &'a str,
+        event: &Event,
+        codec: SyncRecordCodec,
+    ) -> Self {
+        Self {
+            stores,
+            user_id,
+            conversation_id,
+            sequence: (event.conversation_seq > 0).then_some(event.conversation_seq),
+            codec,
+        }
+    }
+
+    pub(crate) async fn apply(&self, event: &Event) -> Result<MessageEventApplication> {
+        use MessageEventApplication::*;
+        let conversation_id = || self.conversation_id.to_owned();
+        let outcome = match event.payload.as_ref() {
+            Some(Payload::Recall(recall)) => return self.recall(recall).await,
+            Some(Payload::Edit(edit)) => return self.edit(edit).await,
+            Some(Payload::Delete(delete)) => return self.delete(delete).await,
+            Some(Payload::Read(read)) => return self.read(read).await,
+            Some(Payload::Reaction(reaction)) => {
+                let result = match self.messages() {
+                    Some(messages) => {
+                        messages
+                            .apply_reaction_event(
+                                self.conversation_id,
+                                &reaction.server_msg_id,
+                                &reaction.user_id,
+                                &reaction.emoji,
+                                reaction.action,
+                                self.sequence,
+                            )
+                            .await?
+                    }
+                    None => OperationApplyResult::Applied,
+                };
+                result.into_application(|| MessageEvent::ReactionChanged {
+                    conversation_id: conversation_id(),
+                    server_msg_id: reaction.server_msg_id.clone(),
+                    user_id: reaction.user_id.clone(),
+                    emoji: reaction.emoji.clone(),
+                    action: reaction.action,
+                })
+            }
+            Some(Payload::PluginState(state)) => {
+                use crate::application::commands::{
+                    PluginSharedStateOutcome, apply_plugin_shared_state,
+                };
+                let Some(messages) = self.messages() else {
+                    return Ok(Missing);
+                };
+                match apply_plugin_shared_state(messages, state).await? {
+                    PluginSharedStateOutcome::Applied {
+                        conversation_id: stored_id,
+                        message_id,
+                        version,
+                    } => Applied(MessageEvent::PluginStateChanged {
+                        conversation_id: if self.conversation_id.is_empty() {
+                            stored_id
+                        } else {
+                            conversation_id()
+                        },
+                        message_id,
+                        version,
+                    }),
+                    PluginSharedStateOutcome::Ignored | PluginSharedStateOutcome::Rejected => {
+                        Observed
+                    }
+                    PluginSharedStateOutcome::NotFound => Missing,
+                }
+            }
+            Some(Payload::Custom(custom)) => Applied(MessageEvent::Custom {
+                conversation_id: conversation_id(),
+                event: custom.clone(),
+            }),
+            Some(payload) => return self.apply_message_state(payload).await,
+            None => Other,
+        };
+        Ok(outcome)
+    }
+
+    fn messages(&self) -> Option<&dyn MessageStore> {
+        self.stores.map(|stores| stores.messages.as_ref())
+    }
+
+    async fn recall(&self, recall: &MessageRecallEvent) -> Result<MessageEventApplication> {
+        let mut conversation_id = self.conversation_id.to_owned();
+        if let Some(messages) = self.messages() {
+            if messages
+                .update_status(&recall.server_msg_id, MessageStatus::Recalled)
+                .await?
+                == 0
+            {
+                return Ok(MessageEventApplication::Missing);
+            }
+            if conversation_id.is_empty() {
+                match messages.get(&recall.server_msg_id).await {
+                    Ok(Some(message)) => conversation_id = message.conversation_id,
+                    Ok(None) => {}
+                    Err(error) => tracing::warn!(%error, "recall conversation lookup failed"),
+                }
+            }
+        }
+        Ok(MessageEventApplication::Applied(MessageEvent::Recalled {
+            conversation_id,
+            event: recall.clone(),
+        }))
+    }
+
+    async fn edit(&self, edit: &MessageEditEvent) -> Result<MessageEventApplication> {
+        use MessageEventApplication::*;
+        let Some(content) = edit.new_content.as_ref() else {
+            return Ok(Invalid);
+        };
+        if let Some(messages) = self.messages() {
+            if let Some(stored) = messages.get(&edit.server_msg_id).await?
+                && !crate::domain::inbound_edit_allowed(&stored, content)
+            {
+                return Ok(Unchanged);
+            }
+            match messages
+                .apply_edit_event(
+                    &edit.server_msg_id,
+                    (self.codec.message_content)(content),
+                    self.sequence,
+                )
+                .await?
+            {
+                EditApplyResult::IgnoredStale => return Ok(Unchanged),
+                EditApplyResult::NotFound => return Ok(Missing),
+                EditApplyResult::Applied => {}
+            }
+        }
+        Ok(Applied(MessageEvent::Edited {
+            conversation_id: self.conversation_id.to_owned(),
+            server_msg_id: edit.server_msg_id.clone(),
+        }))
+    }
+
+    async fn delete(&self, delete: &MessageDeleteEvent) -> Result<MessageEventApplication> {
+        if !SyncPolicy::evaluate_delete_visibility(
+            self.user_id,
+            delete.scope.unwrap_or(1),
+            delete.target_user_id.as_deref(),
+        )
+        .apply_to_current_user
+        {
+            return Ok(MessageEventApplication::Observed);
+        }
+        let result = match self.messages() {
+            Some(messages) => {
+                messages
+                    .apply_delete_event(&delete.server_msg_id, self.sequence)
+                    .await?
+            }
+            None => OperationApplyResult::Applied,
+        };
+        Ok(result.into_application(|| MessageEvent::Deleted {
+            conversation_id: self.conversation_id.to_owned(),
+            event: delete.clone(),
+        }))
+    }
+
+    async fn read(&self, read: &ReadReceiptEvent) -> Result<MessageEventApplication> {
+        if let Some(stores) = self.stores
+            && read.read_seq > 0
+            && !self.user_id.is_empty()
+            && !read.user_id.is_empty()
+        {
+            if read.user_id == self.user_id {
+                crate::application::commands::sync::SyncApplyUseCase::apply_remote_read(
+                    stores,
+                    self.user_id,
+                    self.conversation_id,
+                    read.read_seq,
+                    None,
+                )
+                .await?;
+            } else {
+                stores
+                    .messages
+                    .mark_outgoing_read_upto_seq(self.conversation_id, self.user_id, read.read_seq)
+                    .await?;
+            }
+        }
+        Ok(MessageEventApplication::Applied(
+            MessageEvent::ReadReceipt {
+                conversation_id: self.conversation_id.to_owned(),
+                event: read.clone(),
+            },
+        ))
+    }
+
+    async fn apply_message_state(&self, payload: &Payload) -> Result<MessageEventApplication> {
+        use MessageEventApplication::*;
+        let conversation_id = || self.conversation_id.to_owned();
+        let outcome = match payload {
+            Payload::RetentionScheduled(event) => {
+                let (Some(policy), Some(state)) = (&event.policy, &event.state) else {
+                    return Ok(Invalid);
+                };
+                let result = match self.messages() {
+                    Some(messages) => {
+                        messages
+                            .apply_retention_scheduled_event(
+                                &event.server_msg_id,
+                                policy,
+                                state,
+                                event.scheduled_at,
+                                self.sequence,
+                            )
+                            .await?
+                    }
+                    None => OperationApplyResult::Applied,
+                };
+                result.into_application(|| MessageEvent::RetentionScheduled {
+                    conversation_id: conversation_id(),
+                    event: event.clone(),
+                })
+            }
+            Payload::RetentionExpired(event) => {
+                let Some(state) = &event.state else {
+                    return Ok(Invalid);
+                };
+                let result = match self.messages() {
+                    Some(messages) => {
+                        messages
+                            .apply_retention_expired_event(
+                                &event.server_msg_id,
+                                state,
+                                event.expired_at,
+                                self.sequence,
+                            )
+                            .await?
+                    }
+                    None => OperationApplyResult::Applied,
+                };
+                result.into_application(|| MessageEvent::RetentionExpired {
+                    conversation_id: conversation_id(),
+                    event: event.clone(),
+                })
+            }
+            Payload::RetentionPurged(event) => {
+                let Some(state) = &event.state else {
+                    return Ok(Invalid);
+                };
+                let result = match self.messages() {
+                    Some(messages) => {
+                        messages
+                            .apply_retention_purged_event(
+                                &event.server_msg_id,
+                                state,
+                                event.purged_at,
+                                self.sequence,
+                            )
+                            .await?
+                    }
+                    None => OperationApplyResult::Applied,
+                };
+                result.into_application(|| MessageEvent::RetentionPurged {
+                    conversation_id: conversation_id(),
+                    event: event.clone(),
+                })
+            }
+            Payload::Pin(pin) => {
+                if !self.pin_visible(pin.scope, &pin.pinned_by) {
+                    return Ok(Observed);
+                }
+                self.set_pin(&pin.server_msg_id, true)
+                    .await?
+                    .into_application(|| MessageEvent::Pinned {
+                        conversation_id: conversation_id(),
+                        event: pin.clone(),
+                    })
+            }
+            Payload::Unpin(unpin) => {
+                if !self.pin_visible(unpin.scope, &unpin.unpinned_by) {
+                    return Ok(Observed);
+                }
+                self.set_pin(&unpin.server_msg_id, false)
+                    .await?
+                    .into_application(|| MessageEvent::Unpinned {
+                        conversation_id: conversation_id(),
+                        event: unpin.clone(),
+                    })
+            }
+            Payload::Mark(mark) => {
+                let color = (!mark.color.trim().is_empty()).then_some(mark.color.as_str());
+                self.set_mark(&mark.server_msg_id, mark.mark_type, color, true)
+                    .await?
+                    .into_application(|| MessageEvent::Marked {
+                        conversation_id: conversation_id(),
+                        event: mark.clone(),
+                    })
+            }
+            Payload::Unmark(unmark) => self
+                .set_mark(&unmark.server_msg_id, unmark.mark_type, None, false)
+                .await?
+                .into_application(|| MessageEvent::Unmarked {
+                    conversation_id: conversation_id(),
+                    event: unmark.clone(),
+                }),
+            _ => Other,
+        };
+        Ok(outcome)
+    }
+
+    fn pin_visible(&self, scope: i32, actor: &str) -> bool {
+        scope == 0 || (scope == 1 && !self.user_id.is_empty() && actor == self.user_id)
+    }
+
+    async fn set_pin(&self, id: &str, enabled: bool) -> Result<OperationApplyResult> {
+        match self.messages() {
+            Some(messages) => messages.apply_pin_event(id, enabled, self.sequence).await,
+            None => Ok(OperationApplyResult::Applied),
+        }
+    }
+
+    async fn set_mark(
+        &self,
+        id: &str,
+        kind: i32,
+        color: Option<&str>,
+        enabled: bool,
+    ) -> Result<OperationApplyResult> {
+        match self.messages() {
+            Some(messages) => {
+                messages
+                    .apply_mark_event(id, kind, color, enabled, self.sequence)
+                    .await
+            }
+            None => Ok(OperationApplyResult::Applied),
+        }
+    }
+}
+
+trait MessageOperationResult {
+    fn into_application(self, event: impl FnOnce() -> MessageEvent) -> MessageEventApplication;
+}
+
+impl MessageOperationResult for OperationApplyResult {
+    fn into_application(self, event: impl FnOnce() -> MessageEvent) -> MessageEventApplication {
+        match self {
+            Self::Applied => MessageEventApplication::Applied(event()),
+            Self::IgnoredStale => MessageEventApplication::Unchanged,
+            Self::NotFound => MessageEventApplication::Missing,
+        }
+    }
+}

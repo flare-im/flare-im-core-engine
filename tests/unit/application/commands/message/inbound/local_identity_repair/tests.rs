@@ -10,7 +10,7 @@ use crate::domain::{ConversationReader, ConversationWriter, MessageReader, Messa
 use crate::infrastructure::persistence::memory_im::{MemoryConversationStore, MemoryMessageStore};
 
 fn single_message(server_id: &str, conversation_id: &str, peer: &str, seq: u64) -> IMMessage {
-    IMMessage::new(ProtoMessage {
+    IMMessage::try_from(ProtoMessage {
         server_id: server_id.to_string(),
         conversation_id: conversation_id.to_string(),
         client_msg_id: format!("client-{server_id}"),
@@ -21,6 +21,7 @@ fn single_message(server_id: &str, conversation_id: &str, peer: &str, seq: u64) 
         created_at: 1_000 + seq as i64,
         ..Default::default()
     })
+    .unwrap()
 }
 
 #[tokio::test]

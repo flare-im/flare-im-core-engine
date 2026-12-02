@@ -1,25 +1,17 @@
-//! 能力扩展 gRPC API（`flare.capability.v1.CapabilityService`）。
-//!
-//! 直连 `flare-capability` 或与接入网关转发的同一 gRPC 服务；生产环境通常经网关暴露，URI 指向网关后端。
+//! Session-scoped capability calls and host integration.
 
 use std::sync::Arc;
 
-#[cfg(not(target_arch = "wasm32"))]
-use flare_grpc_proto::capability::DispatchCapabilityRequest;
-#[cfg(not(target_arch = "wasm32"))]
-use flare_grpc_proto::capability::capability_service_client::CapabilityServiceClient;
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
-#[cfg(not(target_arch = "wasm32"))]
-use tokio::sync::Mutex;
 use tokio::sync::RwLock;
-#[cfg(not(target_arch = "wasm32"))]
-use tonic::metadata::MetadataValue;
-#[cfg(not(target_arch = "wasm32"))]
-use tonic::transport::{Channel, Endpoint};
 
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::extension::capability::CapabilityDispatchResult;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::infrastructure::protocol::wire::capability::CapabilityCall;
+pub use crate::infrastructure::protocol::wire::capability::CapabilityDescriptorDto;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::infrastructure::transport::http::capability_grpc::CapabilityGrpc;
 use crate::infrastructure::transport::http::http_client::HttpRequestContext;
 use crate::infrastructure::transport::http::{HttpApiResponse, HttpClient, unwrap_api_response};
 use crate::runtime::session::guard::SessionGuard;
@@ -95,7 +87,7 @@ pub struct CapabilityApi {
     bundle_people: Option<crate::runtime::extension::bundle::BundlePeople>,
     /// Where `media.read` reads a plugin's private file: the same path hosts
     /// read image blocks' files with (`resolve_media_access`).
-    bundle_media: Option<Arc<crate::runtime::session::media::MediaApi>>,
+    bundle_media: Option<Arc<crate::application::commands::media::operations::MediaOperations>>,
     /// Local message store and bus for plugin card state (`messageId` requests).
     messages: Option<Arc<dyn crate::domain::MessageStore>>,
     bus: Option<crate::events::EventBus>,
@@ -117,14 +109,8 @@ pub struct CapabilityApi {
     http: Option<HttpClient>,
     pub(super) session_guard: SessionGuard,
     #[cfg(not(target_arch = "wasm32"))]
-    endpoint: String,
-    #[cfg(not(target_arch = "wasm32"))]
-    channel: Arc<Mutex<Option<Channel>>>,
-    #[cfg(not(target_arch = "wasm32"))]
-    current_user_id: Arc<RwLock<String>>,
+    grpc: Arc<CapabilityGrpc>,
     pub(super) default_tenant_id: String,
-    #[cfg(not(target_arch = "wasm32"))]
-    http_request_context: Arc<HttpRequestContext>,
 }
 
 mod catalog;
@@ -164,18 +150,15 @@ impl CapabilityApi {
             entry_availability: Arc::default(),
             server_clock: crate::runtime::link::server_clock::ServerClock::new(),
             http: None,
-            session_guard: SessionGuard::new(current_user_id.clone(), "capability"),
+            session_guard: SessionGuard::new(current_user_id, "capability"),
             #[cfg(not(target_arch = "wasm32"))]
-            endpoint: grpc_endpoint.into(),
-            #[cfg(not(target_arch = "wasm32"))]
-            channel: Arc::new(Mutex::new(None)),
-            #[cfg(not(target_arch = "wasm32"))]
-            current_user_id,
+            grpc: Arc::new(CapabilityGrpc::new(
+                grpc_endpoint.into(),
+                http_request_context,
+            )),
             default_tenant_id: crate::domain::config::model::defaults::normalize_tenant_id(
                 default_tenant_id.into(),
             ),
-            #[cfg(not(target_arch = "wasm32"))]
-            http_request_context,
         }
     }
     /// Shares the client's server clock estimate, so catalogs the server
@@ -267,7 +250,7 @@ impl CapabilityApi {
     /// Lets `media.read` read a plugin's private files through `media`.
     pub(crate) fn with_bundle_media(
         mut self,
-        media: Arc<crate::runtime::session::media::MediaApi>,
+        media: Arc<crate::application::commands::media::operations::MediaOperations>,
     ) -> Self {
         self.bundle_media = Some(media);
         self
@@ -375,54 +358,6 @@ impl CapabilityApi {
         Ok(result)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    async fn connect(&self) -> Result<Channel> {
-        let mut g = self.channel.lock().await;
-        if g.is_none() {
-            let ch = Endpoint::from_shared(self.endpoint.clone())
-                .map_err(|e| CoreSdkError::system(format!("capability endpoint: {e}")))?
-                .connect()
-                .await
-                .map_err(|e| CoreSdkError::system(format!("capability connect: {e}")))?;
-            *g = Some(ch);
-        }
-        g.as_ref()
-            .cloned()
-            .ok_or_else(|| CoreSdkError::system("capability channel unavailable"))
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    async fn enrich_metadata<T>(&self, req: &mut tonic::Request<T>, epoch: u64) -> Result<()> {
-        self.http_request_context.ensure_core_epoch(epoch).await?;
-        let user_id = self.current_user_id.read().await.clone();
-        if !user_id.trim().is_empty() {
-            let v = MetadataValue::try_from(user_id.trim())
-                .map_err(|e| CoreSdkError::system(format!("x-user-id metadata: {e}")))?;
-            req.metadata_mut().insert("x-user-id", v);
-        }
-        let tenant = crate::domain::config::model::defaults::normalize_tenant_id(
-            self.default_tenant_id.trim(),
-        );
-        if !tenant.is_empty() {
-            let v = MetadataValue::try_from(tenant.as_str())
-                .map_err(|e| CoreSdkError::system(format!("x-tenant-id metadata: {e}")))?;
-            req.metadata_mut().insert("x-tenant-id", v);
-        }
-        let trace = uuid::Uuid::new_v4().to_string();
-        if let Ok(v) = MetadataValue::try_from(trace.as_str()) {
-            req.metadata_mut().insert("x-trace-id", v);
-        }
-        for (k, v) in self.http_request_context.build_core_headers().await {
-            if k.eq_ignore_ascii_case("authorization")
-                && let Ok(mv) = MetadataValue::try_from(v.as_str())
-            {
-                req.metadata_mut().insert("authorization", mv);
-            }
-        }
-        self.http_request_context.ensure_core_epoch(epoch).await?;
-        Ok(())
-    }
-
     pub async fn dispatch(
         &self,
         capability_id: &str,
@@ -468,7 +403,7 @@ impl CapabilityApi {
                 )
                 .await;
         }
-        let epoch = self.http_request_context.core_epoch().await;
+        let epoch = self.grpc.epoch().await;
         let api = self.clone();
         let capability_id = capability_id.to_string();
         let conversation_id = conversation_id.map(str::to_string);
@@ -489,52 +424,28 @@ impl CapabilityApi {
                         "sdk.capability.identity_override_denied",
                     ));
                 }
-                let tenant = api.default_tenant_id.clone();
-                let payload_json = if payload.is_null() {
-                    String::new()
-                } else {
-                    serde_json::to_string(&payload).map_err(|e| {
-                        CoreSdkError::system(format!("capability payload json: {e}"))
-                    })?
-                };
-                let ch = api.connect().await?;
-                let mut client = CapabilityServiceClient::new(ch);
-                let mut req = tonic::Request::new(DispatchCapabilityRequest {
-                    capability_id,
-                    tenant_id: tenant,
-                    user_id: user,
-                    conversation_id: conversation_id.unwrap_or_default(),
-                    payload_json,
-                    request_id: uuid::Uuid::new_v4().to_string(),
-                    message_id: message_id.unwrap_or_default(),
-                });
-                api.enrich_metadata(&mut req, epoch).await?;
-                let resp = client
-                    .dispatch(req)
-                    .await
-                    .map_err(|s| CoreSdkError::system(format!("Dispatch: {}", s.message())))?;
-                api.http_request_context.ensure_core_epoch(epoch).await?;
-                let r = resp
-                    .into_inner()
-                    .result
-                    .ok_or_else(|| CoreSdkError::system("Dispatch: empty result"))?;
-                let data = if r.result_json.trim().is_empty() {
-                    Value::Null
-                } else {
-                    serde_json::from_slice(r.result_json.as_bytes()).unwrap_or(Value::Null)
-                };
-                let err = if r.error_message.is_empty() {
-                    None
-                } else {
-                    Some(r.error_message)
-                };
+                let reply = api
+                    .grpc
+                    .dispatch(
+                        epoch,
+                        CapabilityCall {
+                            capability_id,
+                            tenant_id: api.default_tenant_id.clone(),
+                            user_id: user,
+                            conversation_id: conversation_id.unwrap_or_default(),
+                            message_id: message_id.unwrap_or_default(),
+                            payload,
+                            request_id: uuid::Uuid::new_v4().to_string(),
+                        },
+                    )
+                    .await?;
                 Ok(CapabilityDispatchResult {
-                    request_id: r.request_id,
-                    success: r.success,
-                    plugin_id: r.plugin_id,
-                    capability_id: r.capability_id,
-                    data,
-                    error: err,
+                    request_id: reply.request_id,
+                    success: reply.success,
+                    plugin_id: reply.plugin_id,
+                    capability_id: reply.capability_id,
+                    data: reply.data,
+                    error: reply.error,
                 })
             })
             .await
@@ -589,20 +500,6 @@ fn card_view(
         serde_json::to_value(view).map_err(|_| CoreSdkError::system("plugin view encoding"))?,
         state,
     )
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CapabilityDescriptorDto {
-    pub capability_id: String,
-    pub plugin_id: String,
-    pub version: String,
-    pub scope: String,
-    pub visibility: String,
-    pub permissions: Vec<String>,
-    pub message_types: Vec<String>,
-    pub timeout_ms: u64,
-    pub description: String,
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

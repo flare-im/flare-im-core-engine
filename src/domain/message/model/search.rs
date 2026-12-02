@@ -1,12 +1,8 @@
-//! SDK 查询对象：客户端只传筛选条件，业务筛选语义集中在 core-sdk。
-
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+//! 本地消息搜索与会话列表的查询条件。
 
 use crate::domain::conversation::model::ConversationType;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MessageSearchKind {
     /// 消息记录页签：不额外限制消息类型。
     Message,
@@ -21,9 +17,7 @@ pub enum MessageSearchKind {
     File,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
-#[serde(default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug)]
 pub struct MessageSearchQuery {
     pub keyword: Option<String>,
     pub conversation_id: Option<String>,
@@ -75,6 +69,13 @@ impl MessageSearchQuery {
         self.limit.clamp(1, 200)
     }
 
+    pub fn normalized_conversation_id(&self) -> Option<&str> {
+        self.conversation_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+    }
+
     pub fn normalized_keyword(&self) -> Option<String> {
         self.keyword
             .as_deref()
@@ -84,9 +85,7 @@ impl MessageSearchQuery {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
-#[serde(default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, Default)]
 pub struct ConversationListQuery {
     pub keyword: Option<String>,
     pub include_archived: bool,

@@ -1,4 +1,5 @@
-use flare_proto::common::{DeviceAppState, Message, MessagePush};
+use crate::domain::link::model::DeviceLinkState;
+use flare_proto::common::{Message, MessagePush};
 use tokio::sync::RwLock;
 
 use super::*;
@@ -8,7 +9,8 @@ use crate::application::commands::notification::{
 use crate::application::commands::{EventDeduper, MessageDeduper};
 use crate::events::EventBus;
 use crate::extension::metrics::MetricsRecorder;
-use crate::infrastructure::protocol::{DownlinkPayload, PacketSender};
+use crate::infrastructure::protocol::DownlinkPayload;
+use crate::infrastructure::transport::socket::PacketSender;
 use crate::runtime::link::ReachProfile;
 
 /// 一个装了送达确认的分发器（没有连接：确认只攒着，发不出去）。
@@ -21,7 +23,6 @@ fn wired(platform: &str) -> (Dispatcher, Arc<DeviceReach>, Arc<DeliveryAcks>) {
     ));
     let dispatcher = Dispatcher::new(
         bus.clone(),
-        None,
         None,
         None,
         None,
@@ -97,9 +98,7 @@ async fn a_backgrounded_phone_does_not_confirm_without_a_presenter() {
 /// 展示方）不记，推送照常提示。
 #[tokio::test]
 async fn confirmed_deliveries_are_recorded_as_alerts() {
-    use crate::application::commands::notification::{
-        AlertLedger, AlertSkip, conversation_collapse_id,
-    };
+    use crate::runtime::notification::{AlertLedger, AlertSkip, conversation_collapse_id};
 
     let (dispatcher, reach, _acks) = wired("android");
     let ledger = Arc::new(AlertLedger::new());
@@ -125,7 +124,7 @@ async fn confirmed_deliveries_are_recorded_as_alerts() {
 async fn nothing_is_confirmed_after_the_parking_ack() {
     let (dispatcher, reach, acks) = wired("ios");
     reach.begin_parking();
-    reach.on_state_ack(DeviceAppState::Parking);
+    reach.on_state_ack(DeviceLinkState::Parking);
     dispatcher.dispatch(push(&[("c1", 9)])).await.unwrap();
     assert!(acks.pending_confirmations().is_empty());
 }

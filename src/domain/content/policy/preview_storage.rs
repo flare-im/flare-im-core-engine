@@ -8,7 +8,6 @@
 //!
 //! 历史数据若为**非 JSON 纯文本**，应用端应原样展示；新写入均为上述 JSON。
 
-use serde::{Deserialize, Serialize};
 use serde_json::Map;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -30,27 +29,75 @@ pub mod keys {
     pub const FORWARD_EMPTY: &str = "im.preview.forward_empty";
     pub const FORWARD_MANY: &str = "im.preview.forward_many";
     pub const THREAD: &str = "im.preview.thread";
-    pub const MINI_PROGRAM: &str = "im.preview.mini_program";
     pub const IMAGE_GROUP: &str = "im.preview.image_group";
     pub const SYSTEM: &str = "im.preview.system";
     pub const NOTIFICATION: &str = "im.preview.notification";
-    pub const VOTE: &str = "im.preview.vote";
-    pub const TASK: &str = "im.preview.task";
-    pub const SCHEDULE: &str = "im.preview.schedule";
-    pub const ANNOUNCEMENT: &str = "im.preview.announcement";
     pub const CUSTOM: &str = "im.preview.custom";
     pub const PLACEHOLDER: &str = "im.preview.placeholder";
     /// 解码失败或 `MessageContent` 无 oneof 时使用。
     pub const UNKNOWN: &str = "im.preview.unknown";
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct PreviewStoragePayload {
     pub k: String,
-    #[serde(default, skip_serializing_if = "Map::is_empty")]
-    pub a: Map<String, Value>,
+    pub a: PreviewArguments,
 }
+
+/// Arguments for the stored preview. Short field names are part of the persisted JSON.
+#[derive(Debug, Clone, Default)]
+pub struct PreviewArguments {
+    pub description: Option<String>,
+    pub emoji: Option<String>,
+    pub event_kind: Option<String>,
+    pub fallback: Option<String>,
+    pub first: Option<Box<PreviewStoragePayload>>,
+    pub i18n_key: Option<String>,
+    pub inner: Option<Box<PreviewStoragePayload>>,
+    pub body: Option<String>,
+    pub label: Option<String>,
+    pub motion: Option<bool>,
+    pub name_or_count: Option<PreviewNameOrCount>,
+    pub interpolation: Option<PreviewInterpolation>,
+    pub text: Option<String>,
+    pub title: Option<String>,
+}
+
+impl PreviewArguments {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.description.is_none()
+            && self.emoji.is_none()
+            && self.event_kind.is_none()
+            && self.fallback.is_none()
+            && self.first.is_none()
+            && self.i18n_key.is_none()
+            && self.inner.is_none()
+            && self.body.is_none()
+            && self.label.is_none()
+            && self.motion.is_none()
+            && self.name_or_count.is_none()
+            && self.interpolation.is_none()
+            && self.text.is_none()
+            && self.title.is_none()
+    }
+
+    pub(crate) fn file_name(&self) -> Option<&str> {
+        match self.name_or_count.as_ref()? {
+            PreviewNameOrCount::Name(name) => Some(name),
+            PreviewNameOrCount::Count(_) => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum PreviewNameOrCount {
+    Name(String),
+    Count(u64),
+}
+
+/// Interpolation values belong to the publisher's localization catalog.
+#[derive(Debug, Clone)]
+pub struct PreviewInterpolation(pub(crate) String);
 
 impl PreviewStoragePayload {
     /// 纯文本且 `t` 为空时，会话列表等场景视为「无摘要」。
@@ -59,50 +106,42 @@ impl PreviewStoragePayload {
             return false;
         }
         self.a
-            .get("t")
-            .and_then(|v| v.as_str())
-            .map(|s| s.trim().is_empty())
-            .unwrap_or(true)
+            .text
+            .as_deref()
+            .is_none_or(|text| text.trim().is_empty())
     }
 
     /// 这条摘要里不随读者语言变化的文字：正文、标题、说明、插件卡的「[插件名] 卡片摘要」（`d`）等，与会话
     /// 列表展示这条摘要时照原样画出的那段一致。只能用读者语言的类型词表达的摘要（无说明的图片、文件、位置、
     /// 名片、表情、贴纸、投票、多条转发，以及按 `ik` 翻译的系统/通知）为空串，由展示端按消息内容补上。
     pub fn verbatim_text(&self) -> String {
-        let arg = |key: &str| {
-            self.a
-                .get(key)
-                .and_then(Value::as_str)
+        let arg = |value: Option<&str>| {
+            value
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned)
         };
         let text = match self.k.as_str() {
-            keys::USER_TEXT
-            | keys::LINK
-            | keys::THREAD
-            | keys::MINI_PROGRAM
-            | keys::TASK
-            | keys::ANNOUNCEMENT
-            | keys::PLACEHOLDER => arg("t"),
-            keys::RICH_TEXT => match (arg("title"), arg("body")) {
+            keys::USER_TEXT | keys::LINK | keys::THREAD | keys::PLACEHOLDER => {
+                arg(self.a.text.as_deref())
+            }
+            keys::RICH_TEXT => match (arg(self.a.title.as_deref()), arg(self.a.body.as_deref())) {
                 (Some(title), Some(body)) => Some(format!("{title} {body}")),
                 (title, body) => title.or(body),
             },
-            keys::IMAGE | keys::VIDEO | keys::AUDIO | keys::CUSTOM => arg("d"),
+            keys::IMAGE | keys::VIDEO | keys::AUDIO | keys::CUSTOM => {
+                arg(self.a.description.as_deref())
+            }
             keys::QUOTE => self
                 .a
-                .get("inner")
-                .and_then(|inner| {
-                    crate::domain::content::policy::json::from_value::<PreviewStoragePayload>(
-                        inner.clone(),
-                    )
-                    .ok()
-                })
+                .inner
+                .as_ref()
                 .map(|inner| inner.verbatim_text())
                 .filter(|text| !text.is_empty()),
-            keys::SYSTEM | keys::NOTIFICATION if !self.a.contains_key("ik") => {
-                arg("t").or_else(|| arg("body")).or_else(|| arg("title"))
+            keys::SYSTEM | keys::NOTIFICATION if self.a.i18n_key.is_none() => {
+                arg(self.a.text.as_deref())
+                    .or_else(|| arg(self.a.body.as_deref()))
+                    .or_else(|| arg(self.a.title.as_deref()))
             }
             _ => None,
         };
@@ -116,14 +155,16 @@ pub fn decode_or_user_text(s: &str) -> PreviewStoragePayload {
     if t.is_empty() {
         return PreviewStoragePayload {
             k: keys::USER_TEXT.to_string(),
-            a: Map::new(),
+            a: PreviewArguments::default(),
         };
     }
     if let Ok(p) = crate::domain::content::policy::json::from_str::<PreviewStoragePayload>(t) {
         return p;
     }
-    let mut a = Map::new();
-    a.insert("t".into(), Value::String(s.to_string()));
+    let a = PreviewArguments {
+        text: Some(s.to_string()),
+        ..Default::default()
+    };
     PreviewStoragePayload {
         k: keys::USER_TEXT.to_string(),
         a,
@@ -134,7 +175,7 @@ pub fn decode_or_user_text(s: &str) -> PreviewStoragePayload {
 pub fn unknown_preview_json() -> String {
     serde_json::to_string(&PreviewStoragePayload {
         k: keys::UNKNOWN.to_string(),
-        a: Map::new(),
+        a: PreviewArguments::default(),
     })
     .unwrap_or_default()
 }
@@ -171,13 +212,15 @@ fn resolve_i18n_key(data: &HashMap<String, String>, fallback_key: &str) -> Optio
         })
 }
 
-fn attach_i18n_params(a: &mut Map<String, Value>, data: &HashMap<String, String>) {
-    if let Some(raw) = data.get("i18n_params")
-        && let Ok(params) = serde_json::from_slice::<Map<String, Value>>(raw.as_bytes())
-        && !params.is_empty()
-    {
-        a.insert("p".into(), Value::Object(params));
+fn i18n_params(data: &HashMap<String, String>) -> Option<PreviewInterpolation> {
+    let raw = data.get("i18n_params")?;
+    let object = serde_json::from_slice::<Map<String, Value>>(raw.as_bytes()).ok()?;
+    if object.is_empty() {
+        return None;
     }
+    serde_json::to_string(&object)
+        .ok()
+        .map(PreviewInterpolation)
 }
 
 fn localizable_preview(
@@ -188,30 +231,30 @@ fn localizable_preview(
     data: &HashMap<String, String>,
     include_event_kind: bool,
 ) -> PreviewStoragePayload {
-    let mut a = Map::new();
+    let mut a = PreviewArguments::default();
     if let Some(ik) = resolve_i18n_key(data, fallback_i18n_key) {
-        a.insert("ik".into(), Value::String(ik));
+        a.i18n_key = Some(ik);
         if include_event_kind {
             let ek = fallback_i18n_key.trim();
             if !ek.is_empty() {
-                a.insert("ek".into(), Value::String(ek.to_string()));
+                a.event_kind = Some(ek.to_string());
             }
         }
         if let Some(t) = title.filter(|s| !s.trim().is_empty()) {
-            a.insert("title".into(), Value::String(t.to_string()));
+            a.title = Some(t.to_string());
         }
-        attach_i18n_params(&mut a, data);
+        a.interpolation = i18n_params(data);
         if !body.trim().is_empty() {
-            a.insert("fb".into(), Value::String(body.to_string()));
+            a.fallback = Some(body.to_string());
         }
     } else if storage_key == keys::SYSTEM {
         if !body.trim().is_empty() {
-            a.insert("t".into(), Value::String(body.to_string()));
+            a.text = Some(body.to_string());
         }
     } else if !body.trim().is_empty() {
-        a.insert("body".into(), Value::String(body.to_string()));
+        a.body = Some(body.to_string());
     } else if let Some(t) = title.filter(|s| !s.trim().is_empty()) {
-        a.insert("title".into(), Value::String(t.to_string()));
+        a.title = Some(t.to_string());
     }
     PreviewStoragePayload {
         k: storage_key.to_string(),

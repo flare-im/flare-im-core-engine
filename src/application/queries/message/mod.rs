@@ -14,3 +14,5 @@ pub struct SearchMessagesQuery {
     pub keyword: String,
     pub limit: u32,
 }
+
+pub(crate) mod actions;

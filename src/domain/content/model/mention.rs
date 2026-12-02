@@ -65,6 +65,41 @@ pub(crate) struct TextMention {
     pub length: i32,
 }
 
+pub(crate) struct TextMentionPlan {
+    pub ranges: Vec<TextMention>,
+    pub all: bool,
+    pub users: Vec<String>,
+}
+
+impl TextMentionPlan {
+    pub(crate) fn new(text: &str, explicit_all: bool, mut ranges: Vec<TextMention>) -> Self {
+        let mut all = false;
+        let mut users = Vec::new();
+        for range in &ranges {
+            if let Some(user) = &range.user_id {
+                if !users.contains(user) {
+                    users.push(user.clone());
+                }
+            } else {
+                all = true;
+            }
+        }
+        if explicit_all && !all {
+            let length = i32::try_from(text.chars().count()).unwrap_or(i32::MAX);
+            ranges.push(TextMention {
+                user_id: None,
+                start: 0,
+                length: length.max(1),
+            });
+        }
+        Self {
+            ranges,
+            all: all || explicit_all,
+            users,
+        }
+    }
+}
+
 /// 从正文解析提及。匹配采用最长优先，范围与接收端的高亮位置一致。
 pub(crate) fn resolve_mentions(text: &str, candidates: &[MentionCandidate]) -> Vec<TextMention> {
     let chars: Vec<char> = text.chars().collect();
@@ -137,42 +172,6 @@ pub fn parse_mentions(text: &str, candidates: &[MentionCandidate]) -> ParsedMent
         }
     }
     result
-}
-
-/// 从**已解码的内容**还原提及状态。
-///
-/// wire 上提及走 `TextContent.mentions`，`Message.mention_all` / `mention_users`
-/// 是本地派生字段。发送侧写进 content，接收侧却从来没有读回来 ——
-/// 于是对端收到的消息 `mentionAll` 恒为 false：任何端都高亮不了收到的 @，
-/// 「只接收@我」也无从判断。跨端判据必须看**对端收到的那条**，
-/// 只断言本地构建结果会漏掉这一整段。
-pub fn mentions_from_content(content: &flare_proto::common::MessageContent) -> ParsedMentions {
-    use flare_proto::common::{MentionType, message_content::Content};
-    let Some(Content::Text(text)) = content.content.as_ref() else {
-        return ParsedMentions::default();
-    };
-    let mut parsed = ParsedMentions::default();
-    for mention in &text.mentions {
-        match MentionType::try_from(mention.r#type) {
-            Ok(MentionType::All) => parsed.mention_all = true,
-            Ok(MentionType::User) => {
-                let id = mention.user_id.trim();
-                if !id.is_empty() && !parsed.user_ids.iter().any(|x| x == id) {
-                    parsed.user_ids.push(id.to_string());
-                }
-            }
-            Ok(MentionType::Multi) => {
-                for id in &mention.user_ids {
-                    let id = id.trim();
-                    if !id.is_empty() && !parsed.user_ids.iter().any(|x| x == id) {
-                        parsed.user_ids.push(id.to_string());
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    parsed
 }
 
 #[cfg(test)]

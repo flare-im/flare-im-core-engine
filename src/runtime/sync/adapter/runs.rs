@@ -29,6 +29,58 @@ impl SyncProtocolAdapter {
                 "push local read states before summary sync failed"
             );
         }
+        let mut cursor = self.select_summary_cursor(user_id).await?;
+
+        // I6 冷启 bootstrap bundle：无列表游标（真冷启/游标丢失）时，一次 RPC/页 同时拿
+        // top-N 摘要 + 每会话首页消息（活跃度降序，首屏先到），替代 列表→逐会话消息 的串行瀑布。
+        if cursor.is_empty() {
+            return self.cold_start_bundle_sync(user_id, &run).await;
+        }
+
+        let mut total_synced = 0usize;
+        let mut watermark_ms = 0;
+        loop {
+            tracing::debug!(
+                cursor = %cursor,
+                "发送会话同步请求"
+            );
+            let resp = match self
+                .sync_socket
+                .request_conversations(cursor.clone(), 100)
+                .await
+            {
+                Ok(response) => response,
+                Err(error) => {
+                    tracing::error!(error = %error, "会话同步响应接收失败");
+                    self.transition_sync(&run, SyncTransition::SyncFailed);
+                    return Err(error);
+                }
+            };
+
+            tracing::debug!(
+                conversations_count = resp.conversations.len(),
+                has_more = resp.has_more,
+                "收到会话同步响应"
+            );
+
+            let applied = self
+                .sync_apply_use_case
+                .apply_conversations(user_id, &resp)
+                .await?;
+            total_synced += resp.conversations.len();
+            watermark_ms = watermark_ms.max(cursor_watermark_ms(&resp.next_cursor));
+            self.catch_up_summary_messages(&run, &applied.message_sync_conversation_ids)
+                .await?;
+            if !applied.has_more {
+                return self
+                    .finish_home_sync(user_id, &run, watermark_ms, total_synced)
+                    .await;
+            }
+            cursor = required_next_cursor(resp.next_cursor, &cursor)?;
+        }
+    }
+
+    async fn select_summary_cursor(&self, user_id: &str) -> Result<String> {
         let prior_cursor = self
             .stores
             .cursors
@@ -68,7 +120,7 @@ impl SyncProtocolAdapter {
                 "服务端未返回 __conversations__ 游标（常见于同步编排实例冷启动/缓存未命中）；放弃本地时间游标，全量拉会话列表"
             );
         }
-        let mut cursor = cursor_selection
+        let cursor = cursor_selection
             .selected_cursor_ms
             .map(|value| value.to_string())
             .unwrap_or_default();
@@ -81,77 +133,33 @@ impl SyncProtocolAdapter {
             "会话同步游标信息"
         );
 
-        // I6 冷启 bootstrap bundle：无列表游标（真冷启/游标丢失）时，一次 RPC/页 同时拿
-        // top-N 摘要 + 每会话首页消息（活跃度降序，首屏先到），替代 列表→逐会话消息 的串行瀑布。
-        if cursor.is_empty() {
-            return self.cold_start_bundle_sync(user_id, &run).await;
-        }
+        Ok(cursor)
+    }
 
-        let mut total_synced = 0usize;
-        loop {
-            tracing::debug!(
-                cursor = %cursor,
-                "发送会话同步请求"
-            );
-            let resp = match self
-                .sync_request_use_case
-                .request_conversations(cursor.clone(), 100)
-                .await
-            {
-                Ok(response) => response,
-                Err(error) => {
-                    tracing::error!(error = %error, "会话同步响应接收失败");
-                    self.transition_sync(&run, SyncTransition::SyncFailed);
-                    return Err(error);
-                }
-            };
-
-            tracing::debug!(
-                conversations_count = resp.conversations.len(),
-                has_more = resp.has_more,
-                "收到会话同步响应"
-            );
-
-            let applied = self
-                .sync_apply_use_case
-                .apply_conversations(user_id, &ConversationsPage::from(&resp))
+    async fn catch_up_summary_messages(
+        &self,
+        run: &SyncRunContext,
+        conversation_ids: &[String],
+    ) -> Result<()> {
+        if run.needs_startup_catch_up() {
+            self.sync_conversation_messages_bounded(conversation_ids, run.clone())
                 .await?;
-            total_synced += resp.conversations.len();
-            let server_cursor_ms = snapshot_cursor_watermark_ms(&resp.next_cursor);
-            if server_cursor_ms > 0 {
-                // 列表水位是伪 key（无本地消息行），必须走无钳制保存。
-                self.save_watermark_cursor(user_id, CONVERSATION_CURSOR_KEY, server_cursor_ms)
-                    .await?;
-            }
-            if run.needs_startup_catch_up() {
-                self.sync_conversation_messages_bounded(
-                    &applied.message_sync_conversation_ids,
-                    run.clone(),
-                )
-                .await?;
-            } else {
-                for conversation_id in &applied.message_sync_conversation_ids {
-                    if let Err(error) = self
-                        .sync_conversation_with_context(conversation_id, run.clone())
-                        .await
-                    {
-                        tracing::warn!(
-                            conversation_id = %conversation_id,
-                            error = %error,
-                            "会话摘要已更新，但补拉会话消息失败"
-                        );
-                        if run.visibility.is_user_visible() {
-                            return Err(error);
-                        }
+        } else {
+            for conversation_id in conversation_ids {
+                if let Err(error) = self
+                    .sync_conversation_with_context(conversation_id, run.clone())
+                    .await
+                {
+                    tracing::warn!(
+                        conversation_id = %conversation_id,
+                        error = %error,
+                        "会话摘要已更新，但补拉会话消息失败"
+                    );
+                    if run.visibility.is_user_visible() {
+                        return Err(error);
                     }
                 }
             }
-            if !applied.has_more {
-                self.transition_sync(&run, SyncTransition::SyncDone);
-                tracing::debug!(total_synced, "会话列表同步完成");
-                break;
-            }
-            cursor = resp.next_cursor;
         }
         Ok(())
     }
@@ -165,13 +173,15 @@ impl SyncProtocolAdapter {
         // 数据纪律不变：每页应用时建立自身消息/关键位点；列表水位只在全部页完成后保存
         //（中断 → 下次启动列表同步全量兜底，宁可多拉不丢）。
         let first = self.request_cold_bundle_page(String::new()).await?;
-        let next_cursor =
-            (first.has_more && !first.next_cursor.is_empty()).then(|| first.next_cursor.clone());
+        let next_cursor = first
+            .has_more
+            .then(|| required_next_cursor(first.next_cursor.clone(), ""))
+            .transpose()?;
         let (watermark_ms, total) = self.apply_cold_bundle_page(user_id, run, first).await?;
 
         let Some(cursor) = next_cursor else {
             return self
-                .finish_cold_bundle(user_id, run, watermark_ms, total)
+                .finish_home_sync(user_id, run, watermark_ms, total)
                 .await;
         };
 
@@ -203,7 +213,7 @@ impl SyncProtocolAdapter {
                 let (watermark_ms, total) = self
                     .drain_cold_bundle_pages(user_id, run, cursor, watermark_ms, total)
                     .await?;
-                self.finish_cold_bundle(user_id, run, watermark_ms, total)
+                self.finish_home_sync(user_id, run, watermark_ms, total)
                     .await
             }
         }
@@ -225,7 +235,7 @@ impl SyncProtocolAdapter {
         {
             Ok((watermark_ms, total)) => {
                 if let Err(error) = self
-                    .finish_cold_bundle(user_id, run, watermark_ms, total)
+                    .finish_home_sync(user_id, run, watermark_ms, total)
                     .await
                 {
                     tracing::warn!(error = %error, "冷启 bundle 收尾失败（下次启动全量兜底）");
@@ -248,19 +258,23 @@ impl SyncProtocolAdapter {
         mut watermark_ms: u64,
         mut total: usize,
     ) -> Result<(u64, usize)> {
-        let mut current = self.request_cold_bundle_page(first_cursor).await?;
+        let mut cursor = first_cursor;
+        let mut current = self.request_cold_bundle_page(cursor.clone()).await?;
         loop {
             if self.current_user_id().await != user_id {
                 tracing::info!("冷启 bundle 续拉中止：会话已切换");
-                return Ok((watermark_ms, total));
+                return Err(CoreSdkError::System("home sync session changed".into()));
             }
-            let next_cursor = (current.has_more && !current.next_cursor.is_empty())
-                .then(|| current.next_cursor.clone());
+            let next_cursor = current
+                .has_more
+                .then(|| required_next_cursor(current.next_cursor.clone(), &cursor))
+                .transpose()?;
             let (applied, fetched) = match next_cursor {
-                Some(cursor) => {
+                Some(next_cursor) => {
+                    cursor = next_cursor;
                     let (applied, fetched) = futures::join!(
                         self.apply_cold_bundle_page(user_id, run, current),
-                        self.request_cold_bundle_page(cursor),
+                        self.request_cold_bundle_page(cursor.clone()),
                     );
                     (applied, Some(fetched))
                 }
@@ -279,41 +293,36 @@ impl SyncProtocolAdapter {
         }
     }
 
-    async fn finish_cold_bundle(
+    async fn finish_home_sync(
         &self,
         user_id: &str,
         run: &SyncRunContext,
         watermark_ms: u64,
         total: usize,
     ) -> Result<()> {
+        if self.current_user_id().await != user_id || user_id.is_empty() {
+            return Err(CoreSdkError::System("home sync session changed".into()));
+        }
         if watermark_ms > 0 {
             self.save_watermark_cursor(user_id, CONVERSATION_CURSOR_KEY, watermark_ms)
                 .await?;
         }
+        self.sync_apply_use_case
+            .record_timeline_sync(user_id, TimelineSyncScope::Home, watermark_ms)
+            .await?;
         self.transition_sync(run, SyncTransition::SyncDone);
-        tracing::info!(
-            total,
-            watermark_ms,
-            "冷启 bundle 同步完成（摘要+首页消息一次到位）"
-        );
+        tracing::debug!(total, watermark_ms, "会话列表同步完成");
         Ok(())
     }
 
-    async fn request_cold_bundle_page(
-        &self,
-        snapshot_cursor: String,
-    ) -> Result<flare_proto::common::SyncSnapshotSyncRes> {
+    async fn request_cold_bundle_page(&self, snapshot_cursor: String) -> Result<SnapshotPage> {
         const COLD_BUNDLE_PAGE_CONVERSATIONS: i32 = 50;
         const COLD_BUNDLE_MESSAGES_PER_CONVERSATION: i32 = 30;
-        self.sync_request_use_case
-            .request_sync_snapshot(flare_proto::common::SyncSnapshotSync {
-                conversation_ids: Vec::new(),
-                messages_per_conversation: COLD_BUNDLE_MESSAGES_PER_CONVERSATION,
-                include_deleted: false,
-                include_conversations: true,
-                snapshot_cursor,
-                newest_first: true,
-                conversation_page_limit: COLD_BUNDLE_PAGE_CONVERSATIONS,
+        self.sync_socket
+            .request_sync_snapshot(SnapshotRequest::Home {
+                cursor: snapshot_cursor,
+                message_limit: COLD_BUNDLE_MESSAGES_PER_CONVERSATION,
+                page_limit: COLD_BUNDLE_PAGE_CONVERSATIONS,
             })
             .await
     }
@@ -324,7 +333,7 @@ impl SyncProtocolAdapter {
         &self,
         user_id: &str,
         run: &SyncRunContext,
-        res: flare_proto::common::SyncSnapshotSyncRes,
+        res: SnapshotPage,
     ) -> Result<(u64, usize)> {
         // WASM 上 yield_for_frame 是 setTimeout(0) 宏任务（嵌套 >5 层被钳到 ~4ms），
         // 逐行让帧一页 50 行最多白等 ~200ms；按块让帧兼顾流畅与冷启速度。
@@ -339,30 +348,33 @@ impl SyncProtocolAdapter {
             .filter_map(|row| row.summary.take())
             .collect();
         if !summaries.is_empty() {
-            let synthesized = flare_proto::common::ConversationsSyncRes {
+            let page = ConversationsPage {
                 conversations: summaries,
-                next_cursor: String::new(),
-                has_more: false,
-                hints: None,
+                ..ConversationsPage::default()
             };
             self.sync_apply_use_case
-                .apply_conversations(user_id, &ConversationsPage::from(&synthesized))
+                .apply_conversations(user_id, &page)
                 .await?;
         }
         let mut watermark_ms: u64 = 0;
         let mut total = 0usize;
         // 页内先落数据、页末一批建双位点（I1 仍守"先数据后游标"，只是更晚）：
         // 每行 2 次串行 upsert（消息游标+关键位点）→ 每页 1 个事务。
-        let mut cursor_entries: Vec<(String, u64)> = Vec::with_capacity(rows.len() * 2);
+        let mut cursor_entries: Vec<(String, u64)> = Vec::with_capacity(rows.len() * 3);
         let mut remote_pushes: Vec<(String, u64)> = Vec::with_capacity(rows.len());
-        for row in rows {
+        for entry in rows {
             total += 1;
-            watermark_ms = watermark_ms.max(row.last_message_at.max(0) as u64);
+            watermark_ms = watermark_ms.max(entry.last_message_at_ms);
+            let row = entry.row;
             let conversation_id = row.conversation_id.clone();
             let last_seq = self
                 .sync_apply_use_case
-                .apply_snapshot_row(user_id, SnapshotRow::from(row))
+                .apply_snapshot_row(user_id, row)
                 .await?;
+            cursor_entries.push((
+                TimelineSyncScope::Conversation(&conversation_id).checkpoint_key(),
+                last_seq,
+            ));
             if last_seq > 0 {
                 cursor_entries.push((conversation_id.clone(), last_seq));
                 cursor_entries.push((critical_event_cursor_key(&conversation_id), last_seq));
@@ -440,13 +452,8 @@ impl SyncProtocolAdapter {
             .iter()
             .map(|id| id.trim())
             .filter(|id| !id.is_empty())
-            .filter_map(|id| {
-                if seen.insert(id.to_string()) {
-                    Some(id.to_string())
-                } else {
-                    None
-                }
-            })
+            .filter(|id| seen.insert(*id))
+            .map(str::to_owned)
             .collect();
         if active.is_empty() {
             return Ok(MultiConversationCatchUpReport::default());
@@ -472,21 +479,9 @@ impl SyncProtocolAdapter {
                 limit_per_conversation = page_limit,
                 "请求批量会话消息同步页面"
             );
-            let active_positions = active
-                .iter()
-                .filter_map(|id| positions.get(id).map(|seq| (id.clone(), *seq)))
-                .collect::<HashMap<_, _>>();
-            let resp = self
-                .sync_request_use_case
-                .request_multi_conversation(active.clone(), active_positions, page_limit)
+            let multi = self
+                .request_multi_page(&run, &active, &positions, page_limit)
                 .await?;
-            let Some(SyncResPayload::MultiConversation(multi)) = resp.payload else {
-                self.transition_sync(&run, SyncTransition::SyncFailed);
-                return Err(CoreSdkError::general_error(
-                    "unexpected multi conversation sync response".to_string(),
-                ));
-            };
-
             let mut returned = HashSet::new();
             let mut next_active = Vec::new();
             let has_more_pages = multi.has_more;
@@ -498,16 +493,15 @@ impl SyncProtocolAdapter {
                 returned.insert(conversation_id.clone());
                 let requested_after_seq =
                     positions.get(&conversation_id).copied().unwrap_or_default();
-                let single = single_response_from_multi_slice(slice);
-                report.decoded_items = report.decoded_items.saturating_add(single.items.len());
-                let single_resp = SyncRes {
-                    payload: Some(SyncResPayload::SingleConversation(single)),
-                };
+                report.decoded_items = report.decoded_items.saturating_add(slice.entries.len());
                 match self
-                    .apply_sync_res_single(
+                    .apply_single_page(
                         &run,
                         &conversation_id,
-                        &single_resp,
+                        Some(SyncPageReply {
+                            page: slice,
+                            snapshot_required: false,
+                        }),
                         requested_after_seq,
                         // 批量切片走服务端 contiguous 构造（缺口补 tombstone），
                         // 不会是 tail 快照；空游标即可。
@@ -518,21 +512,21 @@ impl SyncProtocolAdapter {
                     Ok((next_seq, has_more, _next_cursor)) => {
                         applied_conversation_ids.insert(conversation_id.clone());
                         report.applied_conversations = applied_conversation_ids.len();
-                        if has_more {
-                            if next_seq > requested_after_seq {
-                                positions.insert(conversation_id.clone(), next_seq);
-                                next_active.push(conversation_id);
-                            } else {
-                                report.failed_conversations =
-                                    report.failed_conversations.saturating_add(1);
-                                tracing::warn!(
-                                    conversation_id = %conversation_id,
-                                    requested_after_seq,
-                                    next_seq,
-                                    "批量消息同步未推进，等待后续缺口修复"
-                                );
-                            }
+                        if !has_more {
+                            continue;
                         }
+                        if next_seq > requested_after_seq {
+                            positions.insert(conversation_id.clone(), next_seq);
+                            next_active.push(conversation_id);
+                            continue;
+                        }
+                        report.failed_conversations = report.failed_conversations.saturating_add(1);
+                        tracing::warn!(
+                            conversation_id = %conversation_id,
+                            requested_after_seq,
+                            next_seq,
+                            "批量消息同步未推进，等待后续缺口修复"
+                        );
                     }
                     Err(error) => {
                         report.failed_conversations = report.failed_conversations.saturating_add(1);
@@ -565,6 +559,40 @@ impl SyncProtocolAdapter {
 
         Ok(report)
     }
+
+    async fn request_multi_page(
+        &self,
+        run: &SyncRunContext,
+        active: &[String],
+        positions: &HashMap<String, u64>,
+        page_limit: i32,
+    ) -> Result<crate::domain::sync::MultiSyncPage> {
+        let active_positions = active
+            .iter()
+            .filter_map(|id| positions.get(id).map(|seq| (id.clone(), *seq)))
+            .collect::<HashMap<_, _>>();
+        let resp = self
+            .sync_socket
+            .request_multi_conversation(active.to_vec(), active_positions, page_limit)
+            .await?;
+        let Some(multi) = resp else {
+            self.transition_sync(run, SyncTransition::SyncFailed);
+            return Err(CoreSdkError::general_error(
+                "unexpected multi conversation sync response".to_string(),
+            ));
+        };
+
+        Ok(multi)
+    }
+}
+
+fn required_next_cursor(cursor: String, previous: &str) -> Result<String> {
+    if cursor.trim().is_empty() || cursor == previous {
+        return Err(CoreSdkError::System(
+            "home sync page did not advance its cursor".into(),
+        ));
+    }
+    Ok(cursor)
 }
 
 pub(super) fn should_repair_operation_only_gap(

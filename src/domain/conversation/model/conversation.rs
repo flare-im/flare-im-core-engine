@@ -3,11 +3,7 @@
 
 use std::collections::HashMap;
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-
 use crate::domain::content::model::message_elem::MessagePreviewElem;
-use crate::domain::people::policy::display_name::DisplayName;
 
 // ---------- 会话类型（严格对齐 `flare.common.v1.ConversationType`，并与 flare_core CID 前缀一致）----------
 
@@ -32,8 +28,7 @@ pub struct ConversationTypePolicy {
 
 pub const DEFAULT_READ_FANOUT_GROUP_MEMBER_THRESHOLD: u32 = 5_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConversationFanoutMode {
     FanOutOnWrite,
     FanOutOnRead,
@@ -135,8 +130,7 @@ pub const CONVERSATION_TYPE_POLICIES: &[ConversationTypePolicy] = &[
     },
 ];
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ConversationType {
     #[default]
     Unspecified,
@@ -323,26 +317,9 @@ impl ConversationType {
         }
     }
 
-    /// 与 [`flare_proto::common::ConversationType`] 数值一致（`Message.conversation_type`、Orchestrator 推送等）
-    pub fn to_proto_int(self) -> i32 {
+    /// Stable numeric kind in the committed message projection.
+    pub(crate) fn projection_code(self) -> i32 {
         self.policy().wire_value
-    }
-
-    /// 从消息 proto 的 `conversation_type` 整型解析；未知值映射为 [`Unspecified`]
-    pub fn from_proto_int(v: i32) -> Self {
-        use flare_proto::common::ConversationType as ProtoT;
-        match ProtoT::try_from(v) {
-            Ok(ProtoT::Unspecified) => ConversationType::Unspecified,
-            Ok(ProtoT::Single) => ConversationType::Single,
-            Ok(ProtoT::Group) => ConversationType::Group,
-            Ok(ProtoT::Ai) => ConversationType::Ai,
-            Ok(ProtoT::Customer) => ConversationType::Customer,
-            Ok(ProtoT::System) => ConversationType::System,
-            Ok(ProtoT::Temp) => ConversationType::Temp,
-            Ok(ProtoT::Channel) => ConversationType::Channel,
-            Ok(ProtoT::Broadcast) => ConversationType::Broadcast,
-            Err(_) => ConversationType::Unspecified,
-        }
     }
 }
 
@@ -360,18 +337,14 @@ impl From<&str> for ConversationType {
 
 // ---------- 本地状态（不序列化到 JSON/DB，仅内存）----------
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, Default)]
 pub struct ConversationLocalState {
     /// 草稿光标等 UI 状态可放此处
-    #[serde(default)]
     pub draft_cursor: Option<u32>,
 }
 
 /// SDK 本地会话参与者快照。单聊不依赖该结构；群聊/频道/客服等非单聊用它支撑群通话、成员面板和后续设置页。
-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
-#[serde(default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, Default)]
 pub struct ConversationParticipant {
     pub user_id: String,
     pub roles: Vec<String>,
@@ -380,31 +353,18 @@ pub struct ConversationParticipant {
     pub attributes: HashMap<String, String>,
     pub joined_at: u64,
     pub nickname: String,
-    /// 成员在这个会话里显示成什么（成员列表、@ 选择用）：别名、会话内昵称、资料名，
-    /// 都没有时为结构化的「无名」。读取时由核心投影，不落库；SDK 交出的成员都带它。
-    pub name: DisplayName,
 }
 
-impl ConversationParticipant {
-    /// 成员行自己能说明的名字：会话内昵称，没有就是结构化的「无名」。
-    /// 读取会话时的投影（别名、写入的会话内昵称、资料名）会覆盖它。
-    pub fn nickname_name(user_id: &str, nickname: &str) -> DisplayName {
-        crate::domain::resolve_person_name(
-            user_id,
-            &crate::domain::PersonNameCandidates {
-                member_nickname: nickname,
-                ..Default::default()
-            },
-            Some(ConversationType::Group),
-        )
-    }
+/// Local settings scoped to the active account's conversation cache.
+#[derive(Clone, Debug, Default)]
+pub struct ConversationAccountState {
+    pub remark: Option<String>,
+    pub role: Option<String>,
 }
 
 /// SDK 层会话类型：内部统一使用，从 proto ConversationSummary 获取后即转换为此类型。
 /// 与 message.rs 的 IMMessage 一致：扁平字段、serde camelCase。
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
-#[serde(default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug)]
 pub struct Conversation {
     // ===============================
     // Identity
@@ -421,35 +381,21 @@ pub struct Conversation {
     // ===============================
     /// 业务名（服务端或业务 SDK 给的会话名），可为空，永不为 id；列表标题读 `title`。
     pub display_name: String,
-    /// 列表与聊天头显示的会话标题：备注、单聊对端人名、业务名、无名群的成员名拼接，
-    /// 都没有时为结构化的「无名」。读取时由核心投影，不落库；SDK 交出的会话都带它。
-    pub title: DisplayName,
     pub avatar_url: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub remark: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: ConversationAccountState,
     pub description: Option<String>,
 
     // ===============================
     // Last Message
     // ===============================
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub last_message_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub last_sender_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub last_message_at: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub last_message_preview: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub last_message: Option<MessagePreviewElem>,
     /// 旧字段：最后一条消息发送者在身份缓存里的资料名（是真名字时），否则为本地已存的名字或空串，
     /// 永不为 id。列表读 `last_sender`。
     pub last_sender_nickname: String,
-    /// 最后一条消息的发送者名（人名解析链，群会话含会话内昵称）；没有最后一条消息时缺省。
-    /// 读取时由核心投影，不落库。
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_sender: Option<DisplayName>,
     /// 最后一条消息发送者头像 URL
     pub last_sender_avatar_url: String,
 
@@ -472,12 +418,7 @@ pub struct Conversation {
     pub is_pinned: bool,
     pub is_muted: bool,
     /// Notification preference. None means the sync source did not supply it.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub is_mention_only: Option<bool>,
-    /// In a large group, whether the current user turned on notifications for every message
-    /// (large groups otherwise alert only on mentions). False when never turned on.
-    // 读取时由核心从 `ext` 投影，不落库；核心内部读 `notify_all(conversation)`。
-    pub notify_all: bool,
     pub is_archived: bool,
 
     // ===============================
@@ -487,7 +428,6 @@ pub struct Conversation {
     pub updated_at: u64,
     pub created_at: u64,
     /// 更新时间戳（毫秒，用于排序/筛选）
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_at_ts: Option<u64>,
 
     // ===============================
@@ -503,23 +443,16 @@ pub struct Conversation {
     // ===============================
     // 草稿 / @ / 徽标 / 群角色
     // ===============================
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub draft: Option<String>,
     pub mention_count: u32,
     pub mention_me: bool,
-    /// 列表行的未读状态（[`super::ConversationUnreadState`]）。读取时由核心投影；存下的值不作数。
-    pub unread_state: super::ConversationUnreadState,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub badge: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub role: Option<String>,
     /// 已按需同步到本地的完整成员快照；会话摘要同步不会填充该字段。
     pub participants: Vec<ConversationParticipant>,
 
     // ===============================
     // Local State（SDK 内部，不序列化到 DB）
     // ===============================
-    #[serde(skip)]
     pub local_state: ConversationLocalState,
 }
 
@@ -532,9 +465,8 @@ impl Default for Conversation {
             channel_id: String::new(),
             members_count: 0,
             display_name: String::new(),
-            title: DisplayName::default(),
             avatar_url: String::new(),
-            remark: None,
+            account: ConversationAccountState::default(),
             description: None,
             last_message_id: None,
             last_sender_id: None,
@@ -542,7 +474,6 @@ impl Default for Conversation {
             last_message_preview: None,
             last_message: None,
             last_sender_nickname: String::new(),
-            last_sender: None,
             last_sender_avatar_url: String::new(),
             unread_count: 0,
             last_read_seq: 0,
@@ -552,7 +483,6 @@ impl Default for Conversation {
             is_pinned: false,
             is_muted: false,
             is_mention_only: None,
-            notify_all: false,
             is_archived: false,
             version: 0,
             updated_at: 0,
@@ -564,9 +494,7 @@ impl Default for Conversation {
             draft: None,
             mention_count: 0,
             mention_me: false,
-            unread_state: super::ConversationUnreadState::default(),
             badge: None,
-            role: None,
             participants: Vec::new(),
             local_state: ConversationLocalState::default(),
         }
@@ -666,7 +594,7 @@ impl Conversation {
     }
 
     pub fn role(&self) -> Option<&str> {
-        self.role.as_deref()
+        self.account.role.as_deref()
     }
 
     pub fn channel_id(&self) -> &str {

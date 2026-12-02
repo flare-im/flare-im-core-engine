@@ -1,7 +1,9 @@
 use super::*;
+use flare_im_core_engine::model::MessageStatus;
+use flare_im_core_engine::model::conversation::ConversationType;
 use wasm_bindgen_test::wasm_bindgen_test;
 
-fn install_regression_host() -> wasm_bindgen::JsValue {
+fn install_regression_host(storage: &StorageHost) -> wasm_bindgen::JsValue {
     let host = js_sys::eval(r#"
         globalThis.eventStorage = {messages: [], conversations: [], pendingSends: [], cursors: {}, fail: false, readFail: false, conversationFail: false, writes: 0};
         ({
@@ -27,18 +29,18 @@ fn install_regression_host() -> wasm_bindgen::JsValue {
             deleteConversation: () => Promise.resolve(), deletePendingSend: () => Promise.resolve()
         })
     "#).unwrap();
-    super::super::host::set_storage_host(&host).unwrap();
+    storage.set(&host).unwrap();
     host
 }
 
 fn regression_message(id: &str, seq: u64) -> IMMessage {
-    let mut message = IMMessage::new(Default::default());
+    let mut message = IMMessage::default();
     message.server_id = id.into();
     message.client_msg_id = format!("local-{id}");
     message.conversation_id = "c".into();
     message.sender_id = "u".into();
     message.conversation_seq = seq;
-    message.status = 2;
+    message.status = MessageStatus::Sent;
     message.encoded_content = flare_im_core_engine::content::ContentBuilder::text("original")
         .build()
         .encode();
@@ -46,8 +48,77 @@ fn regression_message(id: &str, seq: u64) -> IMMessage {
 }
 
 #[wasm_bindgen_test]
+async fn large_durable_pages_are_returned_in_full_and_evicted_rows_reload() {
+    let storage = Arc::new(StorageHost::default());
+    let host = install_regression_host(&storage);
+    js_sys::eval("eventStorage.messageReads = 0").unwrap();
+    let read = js_sys::eval(r#"((query) => {
+        eventStorage.messageReads++;
+        const messages = eventStorage.messages;
+        return JSON.stringify(query.kind === 'ids'
+            ? messages.filter(row => query.ids.includes(row.serverId) || query.ids.includes(row.clientMsgId))
+            : messages.filter(row => row.conversationId === query.conversationId));
+    })"#).unwrap();
+    let save = js_sys::eval(
+        r#"(({messages}) => {
+        eventStorage.messages.push(...messages);
+        return Promise.resolve();
+    })"#,
+    )
+    .unwrap();
+    js_sys::Reflect::set(&host, &"readMessages".into(), &read).unwrap();
+    js_sys::Reflect::set(&host, &"saveMessages".into(), &save).unwrap();
+    storage.set(&host).unwrap();
+
+    let store = build_web_store_provider(storage, "core", "a", "u")
+        .await
+        .unwrap();
+    let count = PERSISTED_MESSAGE_CACHE_LIMIT as u32 + 5;
+    let rows: Vec<_> = (1..=count)
+        .map(|seq| regression_message(&format!("s{seq}"), seq.into()))
+        .collect();
+    store.messages.save_batch(&rows).await.unwrap();
+    let reads = || {
+        js_sys::eval("eventStorage.messageReads")
+            .unwrap()
+            .as_f64()
+            .unwrap()
+    };
+    let before = reads();
+    assert_eq!(
+        store
+            .messages
+            .get("s1")
+            .await
+            .unwrap()
+            .unwrap()
+            .conversation_seq,
+        1
+    );
+    assert_eq!(reads(), before + 1.0);
+    assert_eq!(
+        store
+            .messages
+            .get("s1")
+            .await
+            .unwrap()
+            .unwrap()
+            .conversation_seq,
+        1
+    );
+    assert_eq!(reads(), before + 1.0);
+    let window = store
+        .messages
+        .get_by_conversation("c", 0, count)
+        .await
+        .unwrap();
+    assert_eq!(window.len(), count as usize);
+}
+
+#[wasm_bindgen_test]
 async fn message_batch_uses_one_host_write_and_restores_all_rows() {
-    let host = install_regression_host();
+    let storage = Arc::new(StorageHost::default());
+    let host = install_regression_host(&storage);
     let batch_write = js_sys::eval(
         r#"(({messages}) => {
             eventStorage.writes++;
@@ -57,9 +128,11 @@ async fn message_batch_uses_one_host_write_and_restores_all_rows() {
     )
     .unwrap();
     js_sys::Reflect::set(&host, &"saveMessages".into(), &batch_write).unwrap();
-    super::super::host::set_storage_host(&host).unwrap();
+    storage.set(&host).unwrap();
 
-    let store = build_web_store_provider("core", "a", "u").await.unwrap();
+    let store = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     store
         .messages
         .save_batch(&[
@@ -72,15 +145,20 @@ async fn message_batch_uses_one_host_write_and_restores_all_rows() {
         js_sys::eval("eventStorage.writes").unwrap().as_f64(),
         Some(1.0)
     );
-    let reopened = build_web_store_provider("core", "a", "u").await.unwrap();
+    let reopened = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     assert!(reopened.messages.get("first").await.unwrap().is_some());
     assert!(reopened.messages.get("second").await.unwrap().is_some());
 }
 
 #[wasm_bindgen_test]
 async fn lazy_boot_reads_only_metadata_and_fetches_windows_and_unloaded_edits() {
-    let host = install_regression_host();
-    let seeded = build_web_store_provider("core", "a", "u").await.unwrap();
+    let storage = Arc::new(StorageHost::default());
+    let host = install_regression_host(&storage);
+    let seeded = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     seeded
         .conversations
         .save_one(&Conversation::from_conversation_id("c".into()))
@@ -118,9 +196,11 @@ async fn lazy_boot_reads_only_metadata_and_fetches_windows_and_unloaded_edits() 
     configure
         .call1(&wasm_bindgen::JsValue::NULL, &host)
         .unwrap();
-    super::super::host::set_storage_host(&host).unwrap();
+    storage.set(&host).unwrap();
 
-    let store = build_web_store_provider("core", "a", "u").await.unwrap();
+    let store = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     assert_eq!(store.conversations.list().await.unwrap().len(), 1);
     assert_eq!(
         js_sys::eval("messageReads.length").unwrap().as_f64(),
@@ -168,9 +248,158 @@ async fn lazy_boot_reads_only_metadata_and_fetches_windows_and_unloaded_edits() 
 }
 
 #[wasm_bindgen_test]
+async fn scoped_search_pages_history_without_warming_the_timeline_cache() {
+    use flare_im_core_engine::model::MessageSearchQuery;
+    use flare_im_core_engine::storage::StoredMessage;
+
+    let storage = Arc::new(StorageHost::default());
+    let host = install_regression_host(&storage);
+    let mut conversation = Conversation::from_conversation_id("c".into());
+    conversation.visible_after_seq = 1;
+    let mut other = Conversation::from_conversation_id("other".into());
+    other.visible_after_seq = 2;
+    let mut rows = (1..=520)
+        .map(|seq| regression_message(&format!("row-{seq}"), seq))
+        .collect::<Vec<_>>();
+    // Creation time is independent of sequence. The best visible match is on the last page.
+    rows[0].created_at = 9_000;
+    rows[1].created_at = 8_000;
+    rows[519].created_at = 7_000;
+    let mut tied = regression_message("sequence-tie", 265);
+    tied.created_at = 7_500;
+    rows.push(tied);
+    let mut pending = regression_message("pending", 0);
+    pending.created_at = 7_250;
+    rows.push(pending);
+    let mut cleared = regression_message("cleared-other", 2);
+    cleared.conversation_id = "other".into();
+    cleared.created_at = 10_000;
+    rows.push(cleared);
+
+    let messages = rows
+        .into_iter()
+        .map(StoredMessage::from)
+        .collect::<Vec<_>>();
+    let seed = js_sys::Function::from(js_sys::eval(r#"((host, snapshot) => {
+        const { messages, conversations } = JSON.parse(snapshot);
+        globalThis.searchReads = [];
+        globalThis.invalidSearchTail = false;
+        globalThis.repeatedSearchCursor = false;
+        host.loadSnapshot = ({ metadataOnly }) => {
+            if (!metadataOnly) throw Error('search fixture must be read on demand');
+            return JSON.stringify({ conversations });
+        };
+        host.readMessages = (query) => {
+            searchReads.push(query);
+            if (query.kind === 'search') {
+                const rows = invalidSearchTail ? [...messages, null] : messages;
+                const offset = Number(query.afterKey ?? 0);
+                const end = offset + query.limit;
+                return JSON.stringify({
+                    messages: rows.slice(offset, end),
+                    nextCursor: repeatedSearchCursor && offset > 0 ? query.afterKey
+                        : end < rows.length ? String(end) : undefined,
+                });
+            }
+            if (query.kind === 'ids') return JSON.stringify(messages.filter(row => query.ids.includes(row.serverId)));
+            const confirmed = messages.filter(row => row.conversationId === query.conversationId
+                && row.conversationSeq > 0
+                && (query.beforeSeq === undefined || row.conversationSeq < query.beforeSeq));
+            confirmed.sort((left, right) => right.conversationSeq - left.conversationSeq);
+            const cutoff = confirmed[query.limit - 1]?.conversationSeq ?? 0;
+            const page = confirmed.filter(row => row.conversationSeq >= cutoff);
+            if (query.beforeSeq === undefined) page.push(...messages.filter(row => !row.conversationSeq));
+            return JSON.stringify(page);
+        };
+    })"#).unwrap());
+    let snapshot = serde_json::to_string(&serde_json::json!({
+        "messages": messages, "conversations": [conversation, other],
+    }))
+    .unwrap();
+    seed.call2(&wasm_bindgen::JsValue::NULL, &host, &snapshot.into())
+        .unwrap();
+    storage.set(&host).unwrap();
+    let store = build_web_store_provider(storage, "core", "a", "u")
+        .await
+        .unwrap();
+
+    let query = MessageSearchQuery::in_conversation("c", "original", 3);
+    let scoped = store.messages.search_by_query(&query).await.unwrap();
+    let ids = |rows: Vec<IMMessage>| {
+        rows.into_iter()
+            .map(|row| row.server_id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(scoped), ["row-2", "sequence-tie", "pending"]);
+    assert_eq!(
+        js_sys::eval(
+            "searchReads.map(r => [r.kind, r.beforeSeq ?? 0, r.limit].join(':')).join(',')"
+        )
+        .unwrap()
+        .as_string()
+        .unwrap(),
+        "timeline:0:256,timeline:265:256,timeline:9:256"
+    );
+    assert!(store.messages.get("row-2").await.unwrap().is_some());
+    assert_eq!(
+        js_sys::eval("searchReads.at(-1).kind")
+            .unwrap()
+            .as_string()
+            .as_deref(),
+        Some("ids")
+    );
+    let global = store
+        .messages
+        .search_by_query(&MessageSearchQuery::text("original", 3))
+        .await
+        .unwrap();
+    assert_eq!(ids(global), ["row-2", "sequence-tie", "pending"]);
+    assert_eq!(
+        js_sys::eval("searchReads.filter(r => r.kind === 'search').map(r => [r.afterKey ?? 0, r.limit].join(':')).join(',')")
+            .unwrap()
+            .as_string()
+            .as_deref(),
+        Some("0:256,256:256,512:256")
+    );
+    js_sys::eval("globalThis.invalidSearchTail = true").unwrap();
+    let error = store
+        .messages
+        .search_by_query(&MessageSearchQuery::text("original", 3))
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("decode stored message rows failed")
+    );
+    js_sys::eval("globalThis.invalidSearchTail = false; globalThis.repeatedSearchCursor = true")
+        .unwrap();
+    let error = store
+        .messages
+        .search_by_query(&MessageSearchQuery::text("original", 3))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.code(),
+        Some(flare_im_core_engine::ErrorCode::DatabaseError)
+    );
+    assert!(store.messages.get("sequence-tie").await.unwrap().is_some());
+    assert_eq!(
+        js_sys::eval("searchReads.at(-1).kind")
+            .unwrap()
+            .as_string()
+            .as_deref(),
+        Some("ids")
+    );
+}
+
+#[wasm_bindgen_test]
 async fn authoritative_reaction_removal_and_ambiguous_aliases_survive_restart() {
-    install_regression_host();
-    let store = build_web_store_provider("core", "a", "u").await.unwrap();
+    let storage = Arc::new(StorageHost::default());
+    install_regression_host(&storage);
+    let store = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     let original = regression_message("reaction", 1);
     store.messages.save_one(&original).await.unwrap();
     store
@@ -185,7 +414,7 @@ async fn authoritative_reaction_removal_and_ambiguous_aliases_survive_restart() 
     snapshot.reaction_states[0].event_seq = 20;
     store
         .messages
-        .save_one(&IMMessage::new(snapshot))
+        .save_one(&IMMessage::try_from(snapshot).unwrap())
         .await
         .unwrap();
     let mut other = regression_message("other", 2);
@@ -193,7 +422,9 @@ async fn authoritative_reaction_removal_and_ambiguous_aliases_survive_restart() 
     other.conversation_id = "other".into();
     store.messages.save_one(&other).await.unwrap();
     drop(store);
-    let store = build_web_store_provider("core", "a", "u").await.unwrap();
+    let store = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     let message = store.messages.get("reaction").await.unwrap().unwrap();
     assert!(message.reactions.is_empty());
     assert_eq!(message.attributes["lastReactionEventSeq:u:👍"], "20");
@@ -218,8 +449,11 @@ async fn authoritative_reaction_removal_and_ambiguous_aliases_survive_restart() 
 
 #[wasm_bindgen_test]
 async fn authoritative_snapshots_and_scoped_operations_survive_restart() {
-    install_regression_host();
-    let store = build_web_store_provider("core", "a", "u").await.unwrap();
+    let storage = Arc::new(StorageHost::default());
+    install_regression_host(&storage);
+    let store = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     let original = regression_message("edit", 1);
     store.messages.save_one(&original).await.unwrap();
     store
@@ -233,7 +467,7 @@ async fn authoritative_snapshots_and_scoped_operations_survive_restart() {
     newer.materialize_encoded_content_from_elem();
     let mut wire = newer.to_proto();
     wire.last_edit_seq = 20;
-    let latest = IMMessage::new(wire);
+    let latest = IMMessage::try_from(wire).unwrap();
     store.messages.save_one(&latest).await.unwrap();
     store.messages.save_one(&original).await.unwrap();
     assert_eq!(
@@ -261,19 +495,24 @@ async fn authoritative_snapshots_and_scoped_operations_survive_restart() {
     remote.conversation_id = "other".into();
     remote.sender_id = "other".into();
     store.messages.save_one(&remote).await.unwrap();
-    let reopened = build_web_store_provider("core", "a", "u").await.unwrap();
+    let reopened = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     assert!(reopened.messages.get("local").await.unwrap().is_some());
     let actual = reopened.messages.get("edit").await.unwrap().unwrap();
     assert_eq!(actual.encoded_content, latest.encoded_content);
     assert_eq!(actual.attributes["lastEditEventSeq"], "20");
     assert_eq!(actual.reactions[0].count, 1);
-    super::super::host::clear_storage_host();
+    storage.clear();
 }
 
 #[wasm_bindgen_test]
 async fn terminal_snapshots_clear_all_copies_and_retry_conversation_persistence() {
-    install_regression_host();
-    let store = build_web_store_provider("core", "a", "u").await.unwrap();
+    let storage = Arc::new(StorageHost::default());
+    install_regression_host(&storage);
+    let store = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     let mut original = regression_message("m", 1);
     original.content = Some(flare_im_core_engine::json::from_value(flare_im_core_engine::serde_json::json!({"contentType":"text","text":"private","mentions":[]})).unwrap());
     original
@@ -351,7 +590,9 @@ async fn terminal_snapshots_clear_all_copies_and_retry_conversation_persistence(
         .update_after_ack("local-m", &original)
         .await
         .unwrap();
-    let reopened = build_web_store_provider("core", "a", "u").await.unwrap();
+    let reopened = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     let actual = reopened.messages.get("m").await.unwrap().unwrap();
     assert_eq!(actual.retention_state, Some(purged));
     assert!(actual.encoded_content.is_empty());
@@ -373,7 +614,9 @@ async fn terminal_snapshots_clear_all_copies_and_retry_conversation_persistence(
     let mut stale = conversation.clone();
     stale.last_message_preview = Some("private".into());
     reopened.conversations.save_one(&stale).await.unwrap();
-    let reloaded = build_web_store_provider("core", "a", "u").await.unwrap();
+    let reloaded = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     assert!(
         reloaded
             .conversations
@@ -386,20 +629,25 @@ async fn terminal_snapshots_clear_all_copies_and_retry_conversation_persistence(
             .unwrap_or_default()
             .is_empty()
     );
-    super::super::host::clear_storage_host();
+    storage.clear();
 }
 
 #[wasm_bindgen_test]
 async fn scoped_message_partitions_keep_real_plugin_account_identity() {
+    let storage = Arc::new(StorageHost::default());
     use flare_im_core_engine::spi::{PluginCommandScope, PluginConsentScope};
     use flare_im_core_engine::storage::PluginBundleStorageScope;
     for configured in [false, true] {
-        super::super::host::clear_storage_host();
+        storage.clear();
         if configured {
-            install_regression_host();
+            install_regression_host(&storage);
         }
-        let a = build_web_store_provider("core", "a", "u").await.unwrap();
-        let b = build_web_store_provider("core", "b", "u").await.unwrap();
+        let a = build_web_store_provider(storage.clone(), "core", "a", "u")
+            .await
+            .unwrap();
+        let b = build_web_store_provider(storage.clone(), "core", "b", "u")
+            .await
+            .unwrap();
         assert!(
             a.plugin_commands
                 .as_ref()
@@ -464,35 +712,36 @@ async fn scoped_message_partitions_keep_real_plugin_account_identity() {
         );
         store_b.clear_user("b", "u").await.unwrap();
     }
-    super::super::host::clear_storage_host();
+    storage.clear();
 }
 
 #[wasm_bindgen_test]
-async fn alias_repair_waits_for_storage_and_can_retry_without_changing_hot_identity() {
-    install_regression_host();
-    let store = build_web_store_provider("core", "a", "u").await.unwrap();
+async fn identity_write_retries_alias_migration_without_making_reads_write() {
+    let storage = Arc::new(StorageHost::default());
+    install_regression_host(&storage);
+    let store = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     let mut message = regression_message("alias", 1);
     message.conversation_id = "peer".into();
     message.channel_id = "peer".into();
-    message.conversation_type = 1;
+    message.conversation_type = ConversationType::Single;
     store.messages.save_one(&message).await.unwrap();
-    store
-        .conversations
-        .save_one(&Conversation {
-            conversation_id: "canonical".into(),
-            channel_id: "peer".into(),
-            conversation_type: flare_im_core_engine::model::conversation::ConversationType::Single,
-            ..Default::default()
-        })
-        .await
-        .unwrap();
+    let canonical = Conversation {
+        conversation_id: "canonical".into(),
+        channel_id: "peer".into(),
+        conversation_type: flare_im_core_engine::model::conversation::ConversationType::Single,
+        ..Default::default()
+    };
     js_sys::eval("eventStorage.fail = true").unwrap();
+    assert!(store.conversations.save_one(&canonical).await.is_err());
     assert!(
         store
             .messages
             .get_by_conversation("canonical", 0, 10)
             .await
-            .is_err()
+            .unwrap()
+            .is_empty()
     );
     assert_eq!(
         store
@@ -505,6 +754,8 @@ async fn alias_repair_waits_for_storage_and_can_retry_without_changing_hot_ident
         "peer"
     );
     js_sys::eval("eventStorage.fail = false").unwrap();
+    store.conversations.save_one(&canonical).await.unwrap();
+    js_sys::eval("eventStorage.fail = true").unwrap();
     let repaired = store
         .messages
         .get_by_conversation("canonical", 0, 10)
@@ -513,13 +764,92 @@ async fn alias_repair_waits_for_storage_and_can_retry_without_changing_hot_ident
     assert_eq!(repaired.len(), 1);
     assert_eq!(repaired[0].conversation_id, "canonical");
     assert_eq!(repaired[0].encoded_content, message.encoded_content);
-    super::super::host::clear_storage_host();
+    storage.clear();
+}
+
+#[wasm_bindgen_test]
+async fn on_demand_account_open_migrates_legacy_rows_once() {
+    use flare_im_core_engine::model::conversation::ConversationType;
+    use flare_im_core_engine::storage::StoredMessage;
+
+    let storage = Arc::new(StorageHost::default());
+    let host = install_regression_host(&storage);
+    let mut legacy = regression_message("legacy", 4);
+    legacy.conversation_id = "peer".to_owned();
+    let canonical = Conversation {
+        conversation_id: "canonical".to_owned(),
+        channel_id: "peer".to_owned(),
+        conversation_type: ConversationType::Single,
+        ..Default::default()
+    };
+    let seed = js_sys::Function::from(js_sys::eval(r#"((host, snapshot) => {
+        Object.assign(eventStorage, JSON.parse(snapshot));
+        globalThis.migrationReads = [];
+        host.loadSnapshot = ({metadataOnly}) => {
+            if (!metadataOnly) throw Error('expected metadata-only startup');
+            return JSON.stringify({conversations: eventStorage.conversations, cursors: eventStorage.cursors});
+        };
+        host.readMessages = ({kind, conversationId, limit}) => {
+            if (kind !== 'timeline') throw Error('expected an indexed conversation lookup');
+            migrationReads.push(conversationId);
+            const rows = eventStorage.messages.filter(row => row.conversationId === conversationId);
+            return JSON.stringify(rows.slice(0, limit ?? rows.length));
+        };
+    })"#).unwrap());
+    let snapshot = serde_json::to_string(&serde_json::json!({
+        "messages": [StoredMessage::from(legacy)], "conversations": [canonical],
+    }))
+    .unwrap();
+    seed.call2(&wasm_bindgen::JsValue::NULL, &host, &snapshot.into())
+        .unwrap();
+    storage.set(&host).unwrap();
+
+    let first = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
+    assert_eq!(
+        js_sys::eval("migrationReads.join(',')")
+            .unwrap()
+            .as_string()
+            .as_deref(),
+        Some("peer,peer")
+    );
+    assert_eq!(
+        js_sys::eval("eventStorage.messages[0].conversationId")
+            .unwrap()
+            .as_string()
+            .as_deref(),
+        Some("canonical")
+    );
+    drop(first);
+    js_sys::eval("eventStorage.fail = true; migrationReads.length = 0").unwrap();
+    let reopened = build_web_store_provider(storage, "core", "a", "u")
+        .await
+        .unwrap();
+    assert_eq!(
+        js_sys::eval("migrationReads.length").unwrap().as_f64(),
+        Some(0.0)
+    );
+    let rows = reopened
+        .messages
+        .get_by_conversation("canonical", 0, 10)
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].server_id, "legacy");
+    assert_eq!(
+        js_sys::eval("eventStorage.writes").unwrap().as_f64(),
+        Some(1.0)
+    );
 }
 
 #[wasm_bindgen_test]
 async fn id_aliases_cannot_cross_messages_after_ack_delete_and_restart() {
-    install_regression_host();
-    let store = build_web_store_provider("core", "a", "u").await.unwrap();
+    let storage = Arc::new(StorageHost::default());
+    install_regression_host(&storage);
+    let store = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     let first = regression_message("11111111-1111-4111-8111-111111111111", 1);
     let mut other = regression_message("22222222-2222-4222-8222-222222222222", 1);
     other.client_msg_id = first.server_id.clone();
@@ -555,7 +885,9 @@ async fn id_aliases_cannot_cross_messages_after_ack_delete_and_restart() {
     js_sys::eval("eventStorage.fail = false").unwrap();
     store.messages.delete(&first.server_id).await.unwrap();
     store.messages.delete(&first.server_id).await.unwrap();
-    let reopened = build_web_store_provider("core", "a", "u").await.unwrap();
+    let reopened = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     let actual = reopened
         .messages
         .get(&other.server_id)
@@ -571,13 +903,16 @@ async fn id_aliases_cannot_cross_messages_after_ack_delete_and_restart() {
             .unwrap(),
         EditApplyResult::NotFound
     );
-    super::super::host::clear_storage_host();
+    storage.clear();
 }
 
 #[wasm_bindgen_test]
 async fn reaction_snapshots_and_cross_type_marks_keep_their_effects_after_restart() {
-    install_regression_host();
-    let store = build_web_store_provider("core", "a", "u").await.unwrap();
+    let storage = Arc::new(StorageHost::default());
+    install_regression_host(&storage);
+    let store = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     store
         .messages
         .save_one(&regression_message("ops", 1))
@@ -615,7 +950,9 @@ async fn reaction_snapshots_and_cross_type_marks_keep_their_effects_after_restar
         OperationApplyResult::IgnoredStale
     );
     store.messages.save_one(&old).await.unwrap();
-    let reopened = build_web_store_provider("core", "a", "u").await.unwrap();
+    let reopened = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     assert_eq!(
         reopened
             .messages
@@ -642,13 +979,16 @@ async fn reaction_snapshots_and_cross_type_marks_keep_their_effects_after_restar
         actual.attributes.get("markColor").map(String::as_str),
         Some("green")
     );
-    super::super::host::clear_storage_host();
+    storage.clear();
 }
 
 #[wasm_bindgen_test]
 async fn rejected_snapshot_is_an_error_and_retry_restores_pending() {
-    install_regression_host();
-    let stores = build_web_store_provider("core", "a", "u").await.unwrap();
+    let storage = Arc::new(StorageHost::default());
+    install_regression_host(&storage);
+    let stores = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     stores
         .pending_send_writer
         .as_ref()
@@ -662,9 +1002,15 @@ async fn rejected_snapshot_is_an_error_and_retry_restores_pending() {
         .await
         .unwrap();
     js_sys::eval("eventStorage.readFail = true").unwrap();
-    assert!(build_web_store_provider("core", "a", "u").await.is_err());
+    assert!(
+        build_web_store_provider(storage.clone(), "core", "a", "u")
+            .await
+            .is_err()
+    );
     js_sys::eval("eventStorage.readFail = false").unwrap();
-    let stores = build_web_store_provider("core", "a", "u").await.unwrap();
+    let stores = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     assert_eq!(
         stores
             .pending_send_reader
@@ -676,14 +1022,17 @@ async fn rejected_snapshot_is_an_error_and_retry_restores_pending() {
             .len(),
         1
     );
-    super::super::host::clear_storage_host();
+    storage.clear();
 }
 
 #[wasm_bindgen_test]
 async fn ordered_edits_marks_and_reactions_persist_after_failure_and_restart() {
+    let storage = Arc::new(StorageHost::default());
     use flare_im_core_engine::content::ContentBuilder;
-    install_regression_host();
-    let stores = build_web_store_provider("core", "a", "u").await.unwrap();
+    install_regression_host(&storage);
+    let stores = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     stores
         .messages
         .save_one(&regression_message("m", 1))
@@ -729,7 +1078,9 @@ async fn ordered_edits_marks_and_reactions_persist_after_failure_and_restart() {
             .unwrap(),
         OperationApplyResult::IgnoredStale
     );
-    let stores = build_web_store_provider("core", "a", "u").await.unwrap();
+    let stores = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     let m = stores.messages.get("m").await.unwrap().unwrap();
     assert_eq!(m.encoded_content, newer);
     assert_eq!(m.attributes.get("markType").map(String::as_str), Some("1"));
@@ -756,17 +1107,22 @@ async fn ordered_edits_marks_and_reactions_persist_after_failure_and_restart() {
         .apply_reaction_event("c", "m", "u", "👍", 1, Some(30))
         .await
         .unwrap();
-    let stores = build_web_store_provider("core", "a", "u").await.unwrap();
+    let stores = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     let m = stores.messages.get("m").await.unwrap().unwrap();
     assert!(!m.attributes.contains_key("markType"));
     assert_eq!(m.reactions.len(), 1);
-    super::super::host::clear_storage_host();
+    storage.clear();
 }
 
 #[wasm_bindgen_test]
 async fn receipts_write_only_changes_and_retry_without_losing_read_state() {
-    install_regression_host();
-    let stores = build_web_store_provider("core", "a", "u").await.unwrap();
+    let storage = Arc::new(StorageHost::default());
+    install_regression_host(&storage);
+    let stores = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     let messages = (1..=50)
         .map(|seq| regression_message(&format!("m{seq}"), seq))
         .collect::<Vec<_>>();
@@ -814,14 +1170,17 @@ async fn receipts_write_only_changes_and_retry_without_losing_read_state() {
         js_sys::eval("eventStorage.writes").unwrap().as_f64(),
         Some(2.0)
     );
-    let stores = build_web_store_provider("core", "a", "u").await.unwrap();
+    let stores = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     assert!(stores.messages.get("m2").await.unwrap().unwrap().is_read);
     assert!(!stores.messages.get("m3").await.unwrap().unwrap().is_read);
-    super::super::host::clear_storage_host();
+    storage.clear();
 }
 
 #[wasm_bindgen_test]
 async fn scoped_retention_and_pending_survive_restart_and_rejected_writes() {
+    let storage = Arc::new(StorageHost::default());
     let host = js_sys::eval(r#"
         globalThis.scopedStorage = { owners: {u: {messages: [], pendingSends: [{client_msg_id: 'legacy'}]}}, fail: false };
         ({
@@ -839,8 +1198,10 @@ async fn scoped_retention_and_pending_survive_restart_and_rejected_writes() {
             deleteMessage: () => Promise.resolve(), deleteConversation: () => Promise.resolve(), deletePendingSend: () => Promise.resolve()
         })
     "#).unwrap();
-    super::super::host::set_storage_host(&host).unwrap();
-    let a = build_web_store_provider("core", "a", "u").await.unwrap();
+    storage.set(&host).unwrap();
+    let a = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     assert!(
         a.pending_send_reader
             .as_ref()
@@ -850,7 +1211,7 @@ async fn scoped_retention_and_pending_survive_restart_and_rejected_writes() {
             .unwrap()
             .is_empty()
     );
-    let mut message = IMMessage::new(Default::default());
+    let mut message = IMMessage::default();
     message.server_id = "m".into();
     message.client_msg_id = "local".into();
     message.conversation_id = "c".into();
@@ -869,7 +1230,9 @@ async fn scoped_retention_and_pending_survive_restart_and_rejected_writes() {
         })
         .await
         .unwrap();
-    let b = build_web_store_provider("core", "b", "u").await.unwrap();
+    let b = build_web_store_provider(storage.clone(), "core", "b", "u")
+        .await
+        .unwrap();
     assert!(b.messages.get("m").await.unwrap().is_none());
     assert!(
         b.pending_send_reader
@@ -902,7 +1265,9 @@ async fn scoped_retention_and_pending_survive_restart_and_rejected_writes() {
         .apply_edit_event("m", regression_message("m", 1).encoded_content, Some(15))
         .await
         .unwrap();
-    let a = build_web_store_provider("core", "a", "u").await.unwrap();
+    let a = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     assert!(
         a.messages
             .get("m")
@@ -931,7 +1296,9 @@ async fn scoped_retention_and_pending_survive_restart_and_rejected_writes() {
             .unwrap(),
         OperationApplyResult::IgnoredStale
     );
-    let a = build_web_store_provider("core", "a", "u").await.unwrap();
+    let a = build_web_store_provider(storage.clone(), "core", "a", "u")
+        .await
+        .unwrap();
     assert_eq!(
         a.messages.get("m").await.unwrap().unwrap().retention_state,
         Some(state)
@@ -952,11 +1319,12 @@ async fn scoped_retention_and_pending_survive_restart_and_rejected_writes() {
             .as_f64(),
         Some(1.0)
     );
-    super::super::host::clear_storage_host();
+    storage.clear();
 }
 
 #[wasm_bindgen_test]
 async fn rejected_host_writes_retry_and_rehydrate_without_advancing_cursors() {
+    let storage = Arc::new(StorageHost::default());
     let host = js_sys::eval(r#"
         globalThis.storageTest = { fail: true, messages: [], pendingSends: [], cursors: {} };
         ({
@@ -983,27 +1351,28 @@ async fn rejected_host_writes_retry_and_rehydrate_without_advancing_cursors() {
             deletePendingSend: () => storageTest.fail ? Promise.reject('disk full') : Promise.resolve()
         })
     "#).unwrap();
-    super::super::host::set_storage_host(&host).unwrap();
+    storage.set(&host).unwrap();
     let cache = in_memory_cache();
     let inner = cache.messages;
-    let mut message = IMMessage::new(Default::default());
+    let mut message = IMMessage::default();
     message.server_id = "m".into();
     message.client_msg_id = "local".into();
     message.conversation_id = "c".into();
     inner.save_one(&message).await.unwrap();
+    let account = StorageAccount::new(storage.clone(), "u".into());
     let store = PersistingMessageStore::new(
-        "u".into(),
+        account.clone(),
         inner,
         cache.conversations,
         Arc::new(tokio::sync::Semaphore::new(1)),
     );
     let pending = PersistingPendingSendStore {
-        user_id: "u".into(),
+        account: account.clone(),
         inner_reader: cache.pending_reader,
         inner_writer: cache.pending_writer,
         writes: Arc::new(tokio::sync::Semaphore::new(1)),
     };
-    let cursors = PersistingSyncCursorStore::new("u".into(), cache.cursors);
+    let cursors = PersistingSyncCursorStore::new(account.clone(), cache.cursors);
     let entry = PendingSendVo {
         client_msg_id: "local".into(),
         conversation_id: "c".into(),
@@ -1041,7 +1410,7 @@ async fn rejected_host_writes_retry_and_rehydrate_without_advancing_cursors() {
     );
     pending.push(entry).await.unwrap();
     cursors.save_raw("event", "10").await.unwrap();
-    let snapshot = load_snapshot("u").await.unwrap();
+    let snapshot = load_snapshot(&account).await.unwrap();
     assert_eq!(snapshot.messages.len(), 1);
     assert_eq!(snapshot.pending_sends.len(), 1);
     assert_eq!(
@@ -1051,7 +1420,7 @@ async fn rejected_host_writes_retry_and_rehydrate_without_advancing_cursors() {
     js_sys::eval("storageTest.fail = true").unwrap();
     assert!(pending.pop("local").await.is_err());
     assert_eq!(pending.list().await.unwrap().len(), 1);
-    super::super::host::clear_storage_host();
+    storage.clear();
 }
 
 #[wasm_bindgen_test]

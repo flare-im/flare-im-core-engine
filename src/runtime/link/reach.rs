@@ -10,11 +10,10 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
-use flare_proto::common::{DeviceAppState, DeviceAttention, DeviceStateReport};
 use tokio::sync::Notify;
 
-use crate::application::commands::notification::{AlertReach, AlertSurface};
 use crate::domain::link::model::DeviceLinkState;
+use crate::runtime::notification::{AlertReach, AlertSurface};
 
 /// 应用进后台后链路怎么办。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,26 +53,6 @@ impl ReachProfile {
                 mobile: false,
             },
         }
-    }
-}
-
-/// `DEVICE_STATE` 的载荷。前台才算「在看」；空闲检测还没有，后台一律不报注意力。
-pub(crate) fn device_state_report(
-    state: DeviceLinkState,
-    badge: u32,
-    reported_at_ms: i64,
-) -> DeviceStateReport {
-    let (app_state, attention) = match state {
-        DeviceLinkState::Active => (DeviceAppState::Active, DeviceAttention::Attentive),
-        DeviceLinkState::Standby => (DeviceAppState::Standby, DeviceAttention::Unspecified),
-        DeviceLinkState::Deferred => (DeviceAppState::Deferred, DeviceAttention::Unspecified),
-        DeviceLinkState::Parking => (DeviceAppState::Parking, DeviceAttention::Unspecified),
-    };
-    DeviceStateReport {
-        state: app_state as i32,
-        attention: attention as i32,
-        badge,
-        reported_at: reported_at_ms,
     }
 }
 
@@ -173,8 +152,8 @@ impl DeviceReach {
     }
 
     /// 服务端应答了一次状态上报。只有等着的 `PARKING` 被应答才有意义。
-    pub fn on_state_ack(&self, state: DeviceAppState) {
-        if state != DeviceAppState::Parking {
+    pub fn on_state_ack(&self, state: DeviceLinkState) {
+        if state != DeviceLinkState::Parking {
             return;
         }
         if self
@@ -210,7 +189,7 @@ impl crate::domain::link::port::DeviceReachPort for DeviceReach {
     }
 
     fn acknowledge_parking(&self) {
-        self.on_state_ack(DeviceAppState::Parking);
+        self.on_state_ack(DeviceLinkState::Parking);
     }
 }
 

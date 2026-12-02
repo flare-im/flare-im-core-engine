@@ -247,12 +247,7 @@ impl MessageReader for SqliteMessageRepo {
         }
 
         let mut qb = QueryBuilder::<Sqlite>::new(sql);
-        if let Some(conversation_id) = query
-            .conversation_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
+        if let Some(conversation_id) = query.normalized_conversation_id() {
             qb.push(" AND conversation_id = ");
             qb.push_bind(conversation_id);
         }
@@ -301,12 +296,12 @@ impl MessageReader for SqliteMessageRepo {
             qb.push_bind(to_time.min(i64::MAX as u64) as i64);
         }
 
-        let message_types = message_type_values_for_search(&query.kinds);
+        let message_types = message_types_for_search(&query.kinds);
         if !message_types.is_empty() {
             qb.push(" AND message_type IN (");
             let mut separated = qb.separated(", ");
             for value in message_types {
-                separated.push_bind(value);
+                separated.push_bind(i32::from(value));
             }
             separated.push_unseparated(")");
         }

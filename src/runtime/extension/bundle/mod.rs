@@ -294,21 +294,7 @@ impl BundleBridge {
             return Err(bundle_error("unsupported"));
         }
         let request = OpenRequest::read(request).ok_or_else(invalid)?;
-        if !valid_id(&request.plugin_id)
-            || !valid_id(&request.contribution_id)
-            || request.locale.len() > 64
-            || request
-                .route
-                .as_deref()
-                .is_some_and(|r| !valid_bundle_route(r))
-            || request
-                .conversation
-                .as_ref()
-                .is_some_and(|c| !valid_id(&c.id) || c.kind.len() > 32)
-            || serde_json::to_vec(&request.arguments).map_or(true, |a| a.len() > 16 * 1024)
-        {
-            return Err(invalid());
-        }
+        Self::validate_open_request(&request)?;
         let viewer = self.session_guard.capture_user().await?.ok_or_else(|| {
             CoreSdkError::localized(ErrorCode::NotConnected, "sdk.capability.session_required")
         })?;
@@ -414,6 +400,25 @@ impl BundleBridge {
             answer["files"] = files;
         }
         Ok(answer)
+    }
+
+    fn validate_open_request(request: &OpenRequest) -> Result<()> {
+        if !valid_id(&request.plugin_id)
+            || !valid_id(&request.contribution_id)
+            || request.locale.len() > 64
+            || request
+                .route
+                .as_deref()
+                .is_some_and(|r| !valid_bundle_route(r))
+            || request
+                .conversation
+                .as_ref()
+                .is_some_and(|c| !valid_id(&c.id) || c.kind.len() > 32)
+            || serde_json::to_vec(&request.arguments).map_or(true, |a| a.len() > 16 * 1024)
+        {
+            return Err(invalid());
+        }
+        Ok(())
     }
 
     #[cfg(not(target_arch = "wasm32"))]

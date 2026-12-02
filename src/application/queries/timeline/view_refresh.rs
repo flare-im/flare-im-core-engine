@@ -2,13 +2,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use serde::Serialize;
 use serde_json::Value;
 
 use crate::application::queries::timeline::timeline_window::json_changed;
 use crate::domain::people::event::NameChange;
 use crate::domain::{
-    Conversation, HomeTimelineSnapshot, IMMessage, ViewDelta, ViewDeltaKind, ViewDeltaOp,
+    ConversationView, HomeTimelineSnapshot, IMMessage, ViewDelta, ViewDeltaKind, ViewDeltaOp,
     ViewSnapshot, ViewUpdate, ViewUpdateKind,
 };
 use crate::events::{ConversationEvent, MessageEvent, SdkEvent, SyncNotify};
@@ -291,9 +290,10 @@ pub(crate) fn conversation_list_view_update(
     old: &HomeTimelineSnapshot,
     new: &HomeTimelineSnapshot,
 ) -> Option<ViewUpdate> {
-    let Some(ops) = keyed_delta_ops(&old.conversations, &new.conversations, |conversation| {
+    let ops = keyed_delta_ops(&old.conversations, &new.conversations, |conversation| {
         conversation.conversation_id.trim().to_string()
-    }) else {
+    });
+    let Some(ops) = ops.filter(|_| old.freshness == new.freshness) else {
         return Some(ViewUpdate {
             view_id: view_id.to_string(),
             revision,
@@ -320,11 +320,11 @@ pub(crate) fn conversation_list_view_update(
     })
 }
 
-pub(crate) fn keyed_delta_ops<T, K>(old: &[T], new: &[T], key: K) -> Option<Vec<ViewDeltaOp>>
-where
-    T: Serialize,
-    K: Fn(&T) -> String,
-{
+pub(crate) fn keyed_delta_ops(
+    old: &[ConversationView],
+    new: &[ConversationView],
+    key: impl Fn(&ConversationView) -> String,
+) -> Option<Vec<ViewDeltaOp>> {
     let mut old_by_key: HashMap<String, (usize, Value)> = HashMap::with_capacity(old.len());
     for (index, item) in old.iter().enumerate() {
         let key = key(item);
@@ -350,7 +350,7 @@ where
                 key,
                 index: index as u32,
                 from_index: None,
-                item: Some(value),
+                item: Some(item.clone()),
             }),
             Some((old_index, old_value)) => {
                 if *old_index != index {
@@ -368,7 +368,7 @@ where
                         key,
                         index: index as u32,
                         from_index: None,
-                        item: Some(value),
+                        item: Some(item.clone()),
                     });
                 }
             }

@@ -1,8 +1,8 @@
 use super::*;
-use crate::application::commands::notification::conversation_collapse_id;
 use crate::domain::Conversation;
 use crate::domain::ConversationWriter;
 use crate::infrastructure::persistence::memory_im::MemoryConversationStore;
+use crate::runtime::notification::conversation_collapse_id;
 
 fn payload(entries: &[(&str, &str)]) -> BTreeMap<String, String> {
     entries

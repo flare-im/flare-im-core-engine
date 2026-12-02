@@ -5,10 +5,12 @@
 use std::sync::Arc;
 
 use crate::application::queries::{ConversationViewAssembler, MessageViewAssembler};
+use crate::domain::timeline::model::TimelineSyncScope;
 use crate::domain::{
-    BootstrapHomeTimelineRequest, Conversation, ConversationTimelineSnapshot, HomeTimelineSnapshot,
-    IMMessage, OpenConversationTimelineRequest, TimelineCoverage, TimelineCoverageStore,
-    TimelineSyncState, normalized_conversation_limit, normalized_message_limit,
+    BootstrapHomeTimelineRequest, ConversationTimelineSnapshot, ConversationView,
+    HomeTimelineSnapshot, IMMessage, MessageKey, OpenConversationTimelineRequest, SyncCursorReader,
+    TimelineCoverage, TimelineCoverageStore, TimelineFreshness, TimelineSyncState,
+    normalized_conversation_limit, normalized_message_limit,
 };
 use crate::error::Result;
 
@@ -16,6 +18,7 @@ pub(crate) struct TimelineReader {
     view_assembler: Arc<ConversationViewAssembler>,
     message_view_assembler: Arc<MessageViewAssembler>,
     timeline_coverage: Arc<dyn TimelineCoverageStore>,
+    cursors: Arc<dyn SyncCursorReader>,
 }
 
 impl TimelineReader {
@@ -23,15 +26,25 @@ impl TimelineReader {
         view_assembler: Arc<ConversationViewAssembler>,
         message_view_assembler: Arc<MessageViewAssembler>,
         timeline_coverage: Arc<dyn TimelineCoverageStore>,
+        cursors: Arc<dyn SyncCursorReader>,
     ) -> Self {
         Self {
             view_assembler,
             message_view_assembler,
             timeline_coverage,
+            cursors,
         }
     }
 
-    pub(crate) async fn get(&self, conversation_id: &str) -> Result<Option<Conversation>> {
+    pub(crate) async fn freshness(
+        &self,
+        user_id: Option<&str>,
+        scope: TimelineSyncScope<'_>,
+    ) -> Result<TimelineFreshness> {
+        super::freshness::read_checkpoint(self.cursors.as_ref(), user_id, scope).await
+    }
+
+    pub(crate) async fn get(&self, conversation_id: &str) -> Result<Option<ConversationView>> {
         self.view_assembler.get(conversation_id).await
     }
 
@@ -39,7 +52,7 @@ impl TimelineReader {
     pub(crate) async fn get_multiple(
         &self,
         conversation_ids: &[String],
-    ) -> Result<Vec<Conversation>> {
+    ) -> Result<Vec<ConversationView>> {
         self.view_assembler.get_multiple(conversation_ids).await
     }
 
@@ -49,7 +62,10 @@ impl TimelineReader {
     pub(crate) async fn bootstrap_home(
         &self,
         request: BootstrapHomeTimelineRequest,
+        user_id: Option<&str>,
     ) -> Result<HomeTimelineSnapshot> {
+        // Capture the checkpoint before reading rows, so it cannot describe a later projection.
+        let freshness = self.freshness(user_id, TimelineSyncScope::Home).await?;
         let mut conversations = self
             .view_assembler
             .list_summaries_by_query(&crate::domain::ConversationListQuery {
@@ -67,6 +83,7 @@ impl TimelineReader {
             conversations,
             total_unread,
             sync_state: TimelineSyncState::LocalReady,
+            freshness,
         })
     }
 
@@ -87,14 +104,24 @@ impl TimelineReader {
                 conversation: None,
                 messages: Vec::new(),
                 has_more: false,
+                freshness: TimelineFreshness::default(),
             });
         }
         // 多读一行：判断窗口之下本地还有没有行。
-        let rows = self
+        let mut rows = self
             .message_view_assembler
             .list(conversation_id, 0, limit as u32 + 1)
             .await?;
         let conversation = self.view_assembler.get(conversation_id).await?;
+        if self
+            .pending_summary_is_ahead(conversation.as_ref(), &rows)
+            .await?
+        {
+            rows = self
+                .message_view_assembler
+                .list(conversation_id, 0, limit as u32 + 1)
+                .await?;
+        }
         let coverage = self
             .coverage_with_floor(conversation_id, conversation.as_ref())
             .await?;
@@ -122,17 +149,48 @@ impl TimelineReader {
             conversation,
             messages,
             has_more,
+            freshness: TimelineFreshness::default(),
         })
+    }
+
+    async fn pending_summary_is_ahead(
+        &self,
+        conversation: Option<&ConversationView>,
+        rows: &[IMMessage],
+    ) -> Result<bool> {
+        let Some(conversation) = conversation else {
+            return Ok(false);
+        };
+        let (Some(id), Some(sender)) =
+            (&conversation.last_message_id, &conversation.last_sender_id)
+        else {
+            return Ok(false);
+        };
+        if rows.iter().any(|row| {
+            row.server_id == *id || (row.sender_id == *sender && row.client_msg_id == *id)
+        }) {
+            return Ok(false);
+        }
+        // The outbox commits the pending row and summary together, but the page was read first.
+        Ok(self
+            .message_view_assembler
+            .get_by_key(&MessageKey {
+                conversation_id: conversation.conversation_id.clone(),
+                sender_id: sender.clone(),
+                client_msg_id: id.clone(),
+            })
+            .await?
+            .is_some_and(|row| row.local_state.is_local && row.conversation_seq == 0))
     }
 
     /// 已证实区间，并入会话的可见下限：本地清空水位与服务端历史可见起点之下没有可见消息。
     async fn coverage_with_floor(
         &self,
         conversation_id: &str,
-        conversation: Option<&Conversation>,
+        conversation: Option<&ConversationView>,
     ) -> Result<TimelineCoverage> {
         let floor = conversation
-            .map(crate::domain::sync_visibility_floor)
+            .map(ConversationView::visibility_floor)
             .unwrap_or(0);
         Ok(self
             .timeline_coverage
@@ -145,7 +203,7 @@ impl TimelineReader {
     pub(crate) async fn timeline_paging_state(
         &self,
         conversation_id: &str,
-    ) -> Result<(Option<Conversation>, TimelineCoverage)> {
+    ) -> Result<(Option<ConversationView>, TimelineCoverage)> {
         let conversation = self.view_assembler.get(conversation_id).await?;
         let coverage = self
             .coverage_with_floor(conversation_id, conversation.as_ref())
@@ -200,11 +258,20 @@ impl TimelineReader {
     ) -> Result<ConversationTimelineSnapshot> {
         let conversation_id = conversation_id.trim();
         let limit = limit.max(1);
-        let rows = self
+        let mut rows = self
             .message_view_assembler
             .latest_window_through(conversation_id, oldest_seq, limit.saturating_add(1) as u32)
             .await?;
         let conversation = self.view_assembler.get(conversation_id).await?;
+        if self
+            .pending_summary_is_ahead(conversation.as_ref(), &rows)
+            .await?
+        {
+            rows = self
+                .message_view_assembler
+                .latest_window_through(conversation_id, oldest_seq, limit.saturating_add(1) as u32)
+                .await?;
+        }
         let coverage = self
             .coverage_with_floor(conversation_id, conversation.as_ref())
             .await?;
@@ -224,6 +291,7 @@ impl TimelineReader {
             conversation,
             messages,
             has_more,
+            freshness: TimelineFreshness::default(),
         })
     }
 
@@ -288,7 +356,7 @@ pub(crate) fn window_has_older(
     messages: &[IMMessage],
     rows_below: bool,
     coverage: &TimelineCoverage,
-    conversation: Option<&Conversation>,
+    conversation: Option<&ConversationView>,
 ) -> bool {
     match messages
         .iter()

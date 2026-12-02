@@ -13,8 +13,8 @@ use flare_proto::common::Event;
 use flare_proto::common::event::Payload as EventPayload;
 
 use super::Dispatcher;
-use crate::infrastructure::protocol::DeliveryAcks;
 use crate::runtime::link::DeviceReach;
+use crate::runtime::notification::delivery_acks::DeliveryAcks;
 
 /// 分发器的送达确认出口。
 pub(super) struct DeliveryConfirmation {

@@ -1,17 +1,13 @@
 //! 设置页上的「提醒」三组（勿扰、通知预览、多设备）：存着的用户级通知设置与页面显示的值互转，
 //! 以及从存着的设置到页面新值要发的那次部分更新。各端不再各写一份映射与比对。
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-
 use crate::domain::notification::{
     MultiDeviceAlertPolicy, NotificationPreview, QuietHours, UpdateUserNotificationSettingsRequest,
     UserNotificationSettings,
 };
 
 /// 勿扰一组显示的值：关着时也带着时间，再打开时从这份时间开始。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AlertQuietHours {
     pub enabled: bool,
     pub start_minute: u32,
@@ -34,8 +30,7 @@ impl Default for AlertQuietHours {
 }
 
 /// 设置页「提醒」三组显示的值。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NotificationAlertPreferences {
     pub quiet_hours: AlertQuietHours,
     pub preview: NotificationPreview,
@@ -43,8 +38,7 @@ pub struct NotificationAlertPreferences {
 }
 
 /// `notification.change_alert_preferences` 的答复：这次改动落定后页面该显示的值。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NotificationAlertSaveResult {
     /// 保存后存着的值；保存失败时是重新读到的服务端的值。
     pub value: NotificationAlertPreferences,

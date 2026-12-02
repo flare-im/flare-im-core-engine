@@ -5,10 +5,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use flare_proto::common::MessageDeleteEvent;
-use flare_proto::common::MessageStatus;
+use crate::infrastructure::protocol::wire::sync::SYNC_RECORD_CODEC;
 use flare_proto::common::event::Payload as EventPayload;
-use prost::Message;
 use tokio::sync::{Mutex as AsyncMutex, RwLock, mpsc};
 use tracing::warn;
 
@@ -16,13 +14,12 @@ use self::applied_events::AppliedEventSeqs;
 use self::delivery::{DeliveryConfirmation, arrived_message};
 use self::typing_presence::TypingPresence;
 use crate::application::commands::message::inbound::{ApplyInbound, InboundBatch};
-use crate::application::commands::notification::{
-    AlertLedger, NotificationInboundPipeline, USER_SETTINGS_CHANGED_TYPE,
-};
+use crate::application::commands::notification::NotificationInboundPipeline;
 use crate::application::commands::{EventClaim, EventDeduper, EventReservation, MessageDeduper};
 use crate::domain::IMMessage;
 use crate::domain::ReliableSendQueuePort;
 use crate::domain::sync::port::SessionSyncRunner;
+use crate::domain::timeline::contiguous_message_seq;
 use crate::domain::transaction::StorePorts;
 use crate::domain::{DEFAULT_SYNC_LIMIT, SyncCursorVo, local_cleared_through_seq};
 use crate::events::{
@@ -30,14 +27,15 @@ use crate::events::{
 };
 use crate::extension::metrics::{MetricLabel, MetricsRecorder};
 use crate::extension::storage::StoreProvider;
-use crate::infrastructure::protocol::{DeliveryAcks, DownlinkPayload};
+use crate::infrastructure::protocol::DownlinkPayload;
 use crate::runtime::ReliableSendQueue;
 use crate::runtime::executor::delay;
 use crate::runtime::executor::now_millis;
 use crate::runtime::executor::spawn_background;
 use crate::runtime::link::DeviceReach;
 use crate::runtime::link::server_clock::ServerClock;
-use crate::runtime::sync::SyncResponseHandler;
+use crate::runtime::notification::AlertLedger;
+use crate::runtime::notification::delivery_acks::DeliveryAcks;
 use flare_proto::common::TypingAggregatePacket;
 
 const SEQ_REPAIR_BASE_BACKOFF_MS: u64 = 1_000;
@@ -91,7 +89,6 @@ const PERSIST_WORKER_BATCH_MAX_MESSAGES: usize = 128;
 pub struct Dispatcher {
     bus: EventBus,
     reliable_queue: Option<Arc<ReliableSendQueue>>,
-    sync_response_handler: Option<Arc<dyn SyncResponseHandler>>,
     session_sync: Option<Arc<dyn SessionSyncRunner>>,
     /// 用于推送消息落库，使双端/查库与事件一致
     stores: Option<StorePorts>,
@@ -129,7 +126,6 @@ impl Dispatcher {
     pub(crate) fn new(
         bus: EventBus,
         reliable_queue: Option<Arc<ReliableSendQueue>>,
-        sync_response_handler: Option<Arc<dyn SyncResponseHandler>>,
         session_sync: Option<Arc<dyn SessionSyncRunner>>,
         stores: Option<StoreProvider>,
         current_user_id: Arc<RwLock<String>>,
@@ -143,7 +139,7 @@ impl Dispatcher {
         let stores = stores.as_ref().map(StoreProvider::store_ports);
         let inbound = stores.as_ref().map(|stores| {
             ApplyInbound::new(
-                crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+                crate::infrastructure::protocol::wire::send_ack::synthetic_ack_from_incoming,
                 stores,
                 &bus,
                 reliable_queue_port,
@@ -152,7 +148,6 @@ impl Dispatcher {
         Self {
             bus,
             reliable_queue,
-            sync_response_handler,
             session_sync,
             stores,
             current_user_id,
@@ -372,35 +367,10 @@ impl Dispatcher {
     }
 }
 
-fn operation_seq(event: &flare_proto::common::Event) -> Option<u64> {
-    (event.conversation_seq > 0).then_some(event.conversation_seq)
-}
-
-fn max_contiguous_seq(known_seq: u64, seqs: &[u64]) -> u64 {
-    let mut sorted = seqs
-        .iter()
-        .copied()
-        .filter(|seq| *seq > known_seq)
-        .collect::<Vec<_>>();
-    sorted.sort_unstable();
-    sorted.dedup();
-
-    let mut cursor = known_seq;
-    for seq in sorted {
-        if seq == cursor + 1 {
-            cursor = seq;
-            continue;
-        }
-        if seq > cursor + 1 {
-            break;
-        }
-    }
-    cursor
-}
-
-fn first_gap_after(known_seq: u64, seqs: &[u64]) -> Option<u64> {
-    let contiguous = max_contiguous_seq(known_seq, seqs);
-    let has_later = seqs.iter().any(|seq| *seq > contiguous + 1);
+fn gap_after_contiguous(contiguous: u64, sorted_seqs: &[u64]) -> Option<u64> {
+    let has_later = sorted_seqs
+        .last()
+        .is_some_and(|seq| *seq > contiguous.saturating_add(1));
     has_later.then_some(contiguous)
 }
 
@@ -416,8 +386,8 @@ fn first_gap_after(known_seq: u64, seqs: &[u64]) -> Option<u64> {
 ///
 /// 判据：`sender_id == current_user_id`（本端发出）且 `conversation_seq > 0`
 /// 且 `conversation_seq <= observed_high_water`（已观测高水位，通常取会话同步游标 seq）。
-fn detect_outgoing_seq_regressions(
-    incoming: &[IMMessage],
+fn detect_outgoing_seq_regressions<'a>(
+    incoming: impl IntoIterator<Item = &'a IMMessage>,
     current_user_id: &str,
     observed_high_water: u64,
 ) -> Vec<u64> {
@@ -425,7 +395,7 @@ fn detect_outgoing_seq_regressions(
         return Vec::new();
     }
     let mut regressed = incoming
-        .iter()
+        .into_iter()
         .filter(|message| {
             message.sender_id == current_user_id
                 && message.conversation_seq > 0
@@ -438,64 +408,33 @@ fn detect_outgoing_seq_regressions(
     regressed
 }
 
-fn first_internal_gap_after(seqs: &[u64]) -> Option<u64> {
-    let mut sorted = seqs
-        .iter()
-        .copied()
-        .filter(|seq| *seq > 0)
-        .collect::<Vec<_>>();
-    sorted.sort_unstable();
-    sorted.dedup();
-    for pair in sorted.windows(2) {
-        if pair[1] > pair[0] + 1 {
-            return Some(pair[0]);
-        }
-    }
-    None
+fn first_internal_gap_after_from(base_seq: u64, sorted_seqs: &[u64]) -> Option<u64> {
+    let start = sorted_seqs.partition_point(|seq| *seq < base_seq.max(1));
+    sorted_seqs[start..]
+        .windows(2)
+        .find(|pair| pair[1] > pair[0].saturating_add(1))
+        .map(|pair| pair[0])
 }
 
-fn first_internal_gap_after_from(base_seq: u64, seqs: &[u64]) -> Option<u64> {
-    let mut sorted = seqs
-        .iter()
-        .copied()
-        .filter(|seq| *seq >= base_seq)
-        .collect::<Vec<_>>();
-    sorted.sort_unstable();
-    sorted.dedup();
-    first_internal_gap_after(&sorted)
-}
-
-fn seq_repair_gap_after(cursor_seq: u64, local_before_seq: u64, seqs: &[u64]) -> Option<u64> {
-    let prefix_gap = first_gap_after(cursor_seq, seqs);
-
-    // 「最近缺口」的下界必须抬到游标：游标只会越过**已经证明连续**的位点
-    // （见 `save_cursor_with_remote` 的钳制，以及服务端用 tombstone 证明为空的 seq），
-    // 所以它之下没有需要重新发现的洞。
-    //
-    // 原来这里从 `local_before_seq`（本地最后一条**消息行**）起算，而操作事件
-    // （已读回执等）与消息共享会话 seq 分配器 —— 它们占掉的 seq 在消息行里天然是洞，
-    // 于是每条实时消息都被判成缺口，触发一次补拉。现场实测：游标 137、
-    // 本地消息 135、新消息 138，136/137 是已读回执，却报出 first_gap_after=135。
-    // 代价是每条消息每个在线端多一次读 RPC，在线人数越多放大越狠。
+fn seq_repair_gap_after(
+    cursor_seq: u64,
+    local_before_seq: u64,
+    contiguous_seq: u64,
+    sorted_seqs: &[u64],
+) -> Option<u64> {
+    // 游标之下已证实连续，包括无消息行的操作事件和墓碑。
+    let prefix_gap = gap_after_contiguous(contiguous_seq, sorted_seqs);
     let recent_floor = cursor_seq.max(local_before_seq);
-    let recent_internal_gap = first_internal_gap_after_from(recent_floor, seqs);
-    let recent_tail_gap = if recent_floor > 0 {
-        first_gap_after(recent_floor, seqs)
+    let recent_internal_gap = first_internal_gap_after_from(recent_floor, sorted_seqs);
+    let recent_tail_gap = if recent_floor > cursor_seq {
+        gap_after_contiguous(
+            contiguous_message_seq(recent_floor, sorted_seqs),
+            sorted_seqs,
+        )
     } else {
         None
     };
-    let recent_gap = match (recent_internal_gap, recent_tail_gap) {
-        (Some(internal), Some(tail)) => Some(internal.max(tail)),
-        (Some(internal), None) => Some(internal),
-        (None, Some(tail)) => Some(tail),
-        (None, None) => None,
-    };
-    match (prefix_gap, recent_gap) {
-        (Some(prefix), Some(recent)) if recent > prefix => Some(recent),
-        (Some(prefix), _) => Some(prefix),
-        (None, Some(recent)) => Some(recent),
-        (None, None) => None,
-    }
+    prefix_gap.max(recent_internal_gap).max(recent_tail_gap)
 }
 
 fn seq_repair_backoff_ms(attempt: u32) -> u64 {
@@ -616,7 +555,8 @@ async fn local_waterline_reached_with_stores(
             .seqs_in_range(conversation_id, cursor_seq, target_seq)
             .await,
     );
-    max_contiguous_seq(cursor_seq, &window) >= target_seq
+    window.sort_unstable();
+    contiguous_message_seq(cursor_seq, &window) >= target_seq
 }
 
 fn is_waterline_ping(kind: &str, attributes: &HashMap<String, String>) -> bool {

@@ -49,13 +49,22 @@ fn conversation_serializes_absent_optional_fields_as_missing() {
 /// `lastSender` only when there is a latest message.
 #[test]
 fn conversation_wire_always_carries_the_title_and_member_names() {
-    use super::ConversationParticipant;
+    use crate::domain::{ConversationParticipantView, ConversationView};
 
-    let mut conversation = Conversation::from_conversation_id("1ATESTCIDVALUE001".to_string());
-    conversation.member_preview = vec![ConversationParticipant {
+    let mut conversation = ConversationView::from_record(Conversation::from_conversation_id(
+        "1ATESTCIDVALUE001".to_string(),
+    ));
+    conversation.member_preview = vec![ConversationParticipantView {
         user_id: "u_ann".to_string(),
         nickname: "Ann".to_string(),
-        name: ConversationParticipant::nickname_name("u_ann", "Ann"),
+        name: crate::domain::resolve_person_name(
+            "u_ann",
+            &crate::domain::PersonNameCandidates {
+                member_nickname: "Ann",
+                ..Default::default()
+            },
+            Some(super::ConversationType::Group),
+        ),
         ..Default::default()
     }];
     let value = serde_json::to_value(&conversation).expect("serialize conversation");

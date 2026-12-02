@@ -45,7 +45,7 @@ pub use serde;
 pub use serde_json;
 
 pub mod event {
-    pub use crate::application::queries::presence::PresenceDisplay;
+    pub use crate::application::queries::presence::{PresenceDisplay, PresenceFreshness};
     pub use crate::domain::{MessageSendFailureKind, SEND_FAILURE_KIND_PARAM, SendFailure};
     pub use crate::events::*;
 }
@@ -77,27 +77,69 @@ pub mod client {
 
 /// Message content construction, decoding, preview, and rich document support.
 pub mod content {
-    pub use crate::domain::content::model::{mention, message_elem};
-    pub use crate::domain::content::policy::{
-        builder as content_builder, decoder, preview_storage, rich_doc_v2, url_safety,
-    };
+    pub mod mention {
+        pub use crate::domain::content::model::mention::*;
+
+        pub fn mentions_from_content(
+            content: &flare_proto::common::MessageContent,
+        ) -> ParsedMentions {
+            crate::infrastructure::protocol::wire::content::mentions_from_content(content)
+        }
+    }
+    pub use mention::mentions_from_content;
+
+    pub mod message_elem {
+        pub use crate::domain::content::model::message_elem::*;
+
+        pub fn decoded_content_to_elem(
+            decoded: &super::DecodedContent,
+        ) -> crate::error::Result<Option<Elem>> {
+            crate::infrastructure::protocol::wire::content::decoded_content_to_elem(decoded)
+        }
+
+        pub fn elem_to_message_content(elem: &Elem) -> flare_proto::common::MessageContent {
+            crate::infrastructure::protocol::wire::content::elem_to_message_content(elem)
+        }
+
+        pub fn proto_image_content_is_motion(image: &flare_proto::common::ImageContent) -> bool {
+            crate::infrastructure::protocol::wire::content::proto_image_content_is_motion(image)
+        }
+    }
+
+    pub mod decoder {
+        pub use crate::domain::content::model::decoded::DecodedContent;
+
+        pub fn decode_content(message: &crate::model::Message) -> crate::Result<DecodedContent> {
+            crate::infrastructure::protocol::wire::content::decode_content(message)
+        }
+
+        pub fn decode_content_bytes(bytes: &[u8]) -> crate::Result<DecodedContent> {
+            crate::infrastructure::protocol::wire::content::decode_content_bytes(bytes)
+        }
+    }
+    pub mod content_builder {
+        pub use crate::api::content::{BuiltContent, ContentBuilder};
+        pub use crate::domain::content::DEFAULT_STICKER_DISPLAY_SIDE;
+    }
+    pub use crate::domain::content::policy::{preview_storage, rich_doc_v2, url_safety};
     pub use crate::domain::content::*;
+    pub use content_builder::{BuiltContent, ContentBuilder};
+    pub use decoder::{DecodedContent, decode_content, decode_content_bytes};
+    pub use message_elem::decoded_content_to_elem;
 
     /// Builds drafts with the platform clock and client id generator.
-    pub type MessageBuilder = crate::domain::content::policy::message_builder::MessageBuilderFor<
+    pub type MessageBuilder =
+        crate::runtime::assembler::MessageBuilderFor<crate::runtime::executor::PlatformClock>;
+
+    pub type MessageBuilderService = crate::runtime::assembler::MessageBuilderServiceFor<
         crate::runtime::executor::PlatformClock,
     >;
-
-    pub type MessageBuilderService =
-        crate::domain::content::policy::message_builder::MessageBuilderServiceFor<
-            crate::runtime::executor::PlatformClock,
-        >;
 
     pub mod message_builder {
         pub use super::{MessageBuilder, MessageBuilderService};
         pub use crate::domain::content::policy::message_builder::{
-            BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildMiniProgramRequest,
-            BuildRichDocRequest, BuildScheduleRequest, BuildStickerRequest, validate_coordinate,
+            BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildRichDocRequest,
+            BuildStickerRequest, validate_coordinate,
         };
     }
 
@@ -110,10 +152,11 @@ pub mod content {
 
 /// Protocol models aligned with `flare_proto`; content construction lives in [`content`].
 pub mod model {
-    pub use crate::content::MessageBuilder;
+    pub use crate::content::{BuiltContent, ContentBuilder, MessageBuilder};
     pub use crate::domain::conversation::model::user_settings as conversation_user_settings;
     pub use crate::domain::message::model::{receipt, search};
     pub use crate::domain::sync::model::event;
+    pub use crate::domain::timeline::model::ReadResult;
     pub use crate::domain::{media, notification};
     pub mod references {
         pub use crate::domain::message::model::references::*;
@@ -137,6 +180,9 @@ pub mod model {
     pub use crate::application::queries::timeline::timeline_view_state::{
         TimelineApply, TimelineViewState,
     };
+    pub use crate::content::{
+        DecodedContent, decode_content, decode_content_bytes, decoded_content_to_elem,
+    };
     pub use crate::domain::conversation::{
         USER_INBOX_PREFIX, is_user_inbox, user_inbox_id, user_inbox_owner,
     };
@@ -144,10 +190,10 @@ pub mod model {
         ForwardMessagesRequest, ForwardMessagesResponse, ForwardRefusal, ForwardRefusalScope,
     };
     pub use crate::domain::{
-        BootstrapHomeTimelineRequest, BuiltContent, CloseViewRequest, CloseViewResponse,
-        ConfirmationRequest, ContentBuilder, Conversation, ConversationHistoryBackfillResponse,
-        ConversationListQuery, ConversationParticipant, ConversationTimelineSnapshot,
-        ConversationType, ConversationVersion, DEFAULT_STICKER_DISPLAY_SIDE, DecodedContent,
+        BootstrapHomeTimelineRequest, CloseViewRequest, CloseViewResponse, ConfirmationRequest,
+        Conversation, ConversationHistoryBackfillResponse, ConversationListQuery,
+        ConversationParticipant, ConversationParticipantView, ConversationTimelineSnapshot,
+        ConversationType, ConversationVersion, ConversationView, DEFAULT_STICKER_DISPLAY_SIDE,
         DeleteScope, DeleteType, EXT_NOTIFY_ALL, EXT_SETTINGS_DIRTY, EXT_USER_SETTINGS_VERSION,
         Elem, Event, EventType, HomeTimelineSnapshot, IMMessage, LoadNewerTimelineViewRequest,
         LoadOlderTimelineViewRequest, MarkType, MediaAccessUrl, MediaCacheEntryVo,
@@ -159,15 +205,15 @@ pub mod model {
         PreviewStoragePayload, ReactionAction, RenderableMedia, RenderableMediaKind,
         RichDocDerived, RichDocV2Error, SendAck, SendConfirmation, StartupHomeSyncRequest,
         StartupHomeSyncResponse, SyncConversationSummariesRequest,
-        SyncConversationSummariesResponse, TimelineAnchor, TimelineSyncState,
+        SyncConversationSummariesResponse, TimelineAnchor, TimelineFreshness, TimelineSyncState,
         TimelineViewPageResponse, TimelineViewRequest, TimelineViewSnapshot, UploadOptions,
         UploadPurpose, UploadedMedia, UserRef, ViewDelta, ViewDeltaKind, ViewDeltaOp,
         ViewOpenResponse, ViewSnapshot, ViewUpdate, ViewUpdateKind, apply_remote_settings_version,
-        decode_content, decode_content_bytes, decoded_content_to_elem, derive_from_json_str,
-        derive_from_value, is_settings_dirty, mark_settings_dirty, normalize_from_doc_json,
-        normalize_from_html, normalize_from_markdown, normalized_conversation_limit,
-        normalized_message_limit, notify_all, set_notify_all, set_notify_all_in, total_unread,
-        unread_counted_in_total, user_settings_version, validate_doc_json,
+        derive_from_json_str, derive_from_value, is_settings_dirty, mark_settings_dirty,
+        normalize_from_doc_json, normalize_from_html, normalize_from_markdown,
+        normalized_conversation_limit, normalized_message_limit, notify_all, set_notify_all,
+        set_notify_all_in, total_unread, unread_counted_in_total, user_settings_version,
+        validate_doc_json,
     };
     pub use crate::domain::{
         MediaSaveKind, MediaSavePlanItem, MediaSavePlanResponse, MediaSavedKeyRequest,
@@ -209,7 +255,7 @@ pub mod spi {
     pub use crate::domain::conversation::model::{
         LocalConversationClearResult, LocalConversationVisibility,
     };
-    pub use crate::domain::media::port::{MediaProcessorPort, MediaUploaderPort};
+    pub use crate::domain::media::port::{MediaProcessor, MediaUploader};
     pub use crate::domain::notification::port::{
         InboundDelivery, InboundNotificationView, NotificationDispatchReport,
         NotificationHandleResult, NotificationHandler, NotificationPreviewProvider,
@@ -257,6 +303,18 @@ pub mod spi {
         SdkExtension, generate_group_conversation_id, generate_single_chat_conversation_id,
         merge_or_create_conversation, repair_single_chat_channel,
     };
+    /// Detaches a background future on the native SDK runtime.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn spawn_background(task: impl std::future::Future<Output = ()> + Send + 'static) {
+        crate::runtime::executor::spawn_background(task);
+    }
+
+    /// Detaches a browser-local background future.
+    #[cfg(target_arch = "wasm32")]
+    pub fn spawn_background(task: impl std::future::Future<Output = ()> + 'static) {
+        crate::runtime::executor::spawn_background(task);
+    }
+
     /// Cross-platform async delay (JS timers on wasm, tokio on native) for
     /// bounded backoff in extensions.
     pub async fn delay(duration: std::time::Duration) {
@@ -293,7 +351,7 @@ pub mod plugin {
 /// module is for SDK storage adapters such as SQLite or IndexedDB.
 pub mod storage {
     pub use crate::domain::message::policy::search_projection::{
-        elem_search_text, message_type_values_for_search, search_text_for_content_bytes,
+        elem_search_text, message_types_for_search,
     };
     pub use crate::domain::transaction::{
         LOCAL_DATABASE_KEY_BYTES, SecureKeyDescriptor, SecureKeyStore, SecureSecret,
@@ -314,7 +372,9 @@ pub mod storage {
         MAX_TERMINAL_ERROR_CODES, bundle_storage_error, bundle_storage_quota_exceeded,
         command_error, consent_error, is_bundle_storage_quota_error, valid_consent_key, valid_key,
     };
-    pub use crate::extension::storage::AccountStoreOpener;
+    pub use crate::extension::storage::{
+        AccountStoreOpener, AccountStoreResources, OpenedAccountStore,
+    };
     pub use flare_im_transport::wall_clock_ms as now_millis;
 
     pub use crate::api::storage::in_memory_im_provider;
@@ -344,6 +404,9 @@ pub mod storage {
         PluginConsent, PluginConsentScope, PluginConsentStore,
     };
     pub use crate::extension::storage::StoreProvider;
+    pub fn search_text_for_content_bytes(bytes: &[u8]) -> Option<String> {
+        crate::infrastructure::protocol::wire::content::search_text_for_content_bytes(bytes)
+    }
 
     /// Cache contracts used by persistent storage adapters.
     pub mod cache {
@@ -400,7 +463,7 @@ pub mod prelude {
     };
     pub use crate::domain::media::port::{
         MediaByteStream, MediaDeliverMeta, MediaDeliveryResult, MediaHost, MediaHttp,
-        MediaHttpRequest, MediaHttpResponse, MediaMetadata, MediaProfile, MediaServicePort,
+        MediaHttpRequest, MediaHttpResponse, MediaMetadata, MediaProfile, MediaServiceAdapter,
         MediaSink, MediaSinkCapabilities, MediaSourceDescriptor, MediaSourceKind,
         MediaSourceReader, MediaTranscoder, TranscodedMedia,
     };

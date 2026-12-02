@@ -2,6 +2,10 @@
 
 use std::sync::Arc;
 
+use crate::domain::config::port::ServiceHttp;
+use crate::infrastructure::transport::http::{
+    HttpClient, HttpRequestContext, router::CoreHttpService,
+};
 use crate::runtime::link::ProtocolMode;
 
 use crate::domain::config::{CoreEndpoints, EndpointUpdate};
@@ -10,6 +14,43 @@ use crate::events::ConnectionStatus;
 use crate::runtime::link::ConnectionRuntime;
 
 use super::ClientRuntime;
+
+/// Owned inputs captured together before building the HTTP transport.
+pub(super) struct ServiceHttpSnapshot {
+    connection: Arc<ConnectionRuntime>,
+    context: Arc<HttpRequestContext>,
+    #[cfg(not(target_arch = "wasm32"))]
+    config: crate::runtime::assembler::device_config::SdkConfig,
+}
+
+impl ServiceHttpSnapshot {
+    pub(super) fn capture(state: &super::IMClientInner) -> Result<Self> {
+        Ok(Self {
+            connection: state
+                .connection
+                .clone()
+                .ok_or_else(ClientRuntime::uninitialised_connection)?,
+            context: state
+                .http_request_context
+                .clone()
+                .ok_or_else(ClientRuntime::uninitialised_connection)?,
+            #[cfg(not(target_arch = "wasm32"))]
+            config: crate::runtime::assembler::account_config::merge_sdk_config_onto(
+                state.configured_config.clone().unwrap_or_default(),
+                state.sdk_config.as_ref(),
+            ),
+        })
+    }
+
+    pub(super) fn into_http(self) -> ServiceHttp {
+        let router = self.connection.http_router(CoreHttpService::CoreApi);
+        #[cfg(not(target_arch = "wasm32"))]
+        let transport = HttpClient::routed(router, self.context, self.config.core_tls_config());
+        #[cfg(target_arch = "wasm32")]
+        let transport = HttpClient::routed(router, self.context);
+        self.connection.service_http(&transport)
+    }
+}
 
 impl ClientRuntime {
     /// Replace the complete host-selected address group for this Core deployment.
@@ -182,41 +223,20 @@ impl ClientRuntime {
     }
 
     /// Generic HTTP over namespace service routes (host handle: may register routes and interceptors).
-    pub async fn service_http(&self) -> Result<crate::domain::config::port::ServiceHttp> {
-        let state = self.device.inner.read().await;
-        Self::service_http_for(&state)
-    }
-
-    pub(crate) fn service_http_snapshot(&self) -> Result<crate::domain::config::port::ServiceHttp> {
-        let state = self.read_inner()?;
-        Self::service_http_for(&state)
-    }
-
-    fn service_http_for(
-        state: &super::IMClientInner,
-    ) -> Result<crate::domain::config::port::ServiceHttp> {
-        use crate::infrastructure::transport::http::{HttpClient, router::CoreHttpService};
-
-        let connection = state
-            .connection
-            .as_ref()
-            .ok_or_else(Self::uninitialised_connection)?;
-        let context = state
-            .http_request_context
-            .clone()
-            .ok_or_else(Self::uninitialised_connection)?;
-        let router = connection.http_router(CoreHttpService::CoreApi);
-        #[cfg(not(target_arch = "wasm32"))]
-        let transport = {
-            let config = crate::runtime::assembler::account_config::merge_sdk_config_onto(
-                state.configured_config.clone().unwrap_or_default(),
-                state.sdk_config.as_ref(),
-            );
-            HttpClient::routed(router, context, config.core_tls_config())
+    pub async fn service_http(&self) -> Result<ServiceHttp> {
+        let snapshot = {
+            let state = self.device.inner.read().await;
+            ServiceHttpSnapshot::capture(&state)?
         };
-        #[cfg(target_arch = "wasm32")]
-        let transport = HttpClient::routed(router, context);
-        Ok(connection.service_http(&transport))
+        Ok(snapshot.into_http())
+    }
+
+    pub(crate) fn service_http_snapshot(&self) -> Result<ServiceHttp> {
+        let snapshot = {
+            let state = self.read_inner()?;
+            ServiceHttpSnapshot::capture(&state)?
+        };
+        Ok(snapshot.into_http())
     }
 
     fn uninitialised_connection() -> CoreSdkError {

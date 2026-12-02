@@ -315,10 +315,11 @@ const MEDIA_READ_EXPIRES_SECS: i32 = 300;
 /// browser).
 #[cfg(not(target_arch = "wasm32"))]
 async fn read_media_bytes(
-    media: &crate::runtime::session::media::MediaApi,
+    media: &crate::application::commands::media::operations::MediaOperations,
     file_id: &str,
 ) -> Result<MediaBytes> {
     let access = media
+        .access
         .resolve_media_access_opts(file_id, MEDIA_READ_EXPIRES_SECS, false)
         .await?;
     let (path, stored_type) = match access.local_path.filter(|p| !p.is_empty()) {
@@ -346,10 +347,11 @@ async fn read_media_bytes(
 
 #[cfg(target_arch = "wasm32")]
 async fn read_media_bytes(
-    media: &crate::runtime::session::media::MediaApi,
+    media: &crate::application::commands::media::operations::MediaOperations,
     file_id: &str,
 ) -> Result<MediaBytes> {
     let access = media
+        .access
         .resolve_media_access_opts(file_id, MEDIA_READ_EXPIRES_SECS, false)
         .await?;
     let url = access

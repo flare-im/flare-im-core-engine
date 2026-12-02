@@ -6,12 +6,15 @@ pub(crate) struct AppliedSingleConversationPage {
     pub has_more: bool,
     pub next_cursor: String,
     pub has_seq_gap: bool,
-    /// 服务端以 skip/tombstone 证明「此 seq 没有消息」的位点：本地不会有对应消息行，
-    /// 存游标时必须当作已物化，否则游标永远越不过去。
+    /// 已证实的非消息位点，包括 skip/tombstone 和已应用事件。
+    /// These positions do not require a message row when verifying the cursor.
     pub absent_seqs: Vec<u64>,
     /// 页内已落库 item 的最小、最大 seq（没有时为 0）：冷启动尾页按它们写区间。
     pub min_item_seq: u64,
     pub max_item_seq: u64,
+    pub tail_proves_watermark: bool,
+    /// This page cannot certify a tail or backfill range across an unresolved entry.
+    pub has_unapplied_entries: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -38,4 +41,5 @@ pub(crate) struct DecodedSingleConversationItems {
     /// `covered_item_seqs` 的子集：skip/tombstone —— 服务端证明其上没有消息行。
     pub absent_item_seqs: Vec<u64>,
     pub has_decoded_items: bool,
+    pub has_invalid_entries: bool,
 }

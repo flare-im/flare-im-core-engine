@@ -68,7 +68,7 @@ pub(super) fn proto(seq: u64) -> ProtoMessage {
 }
 
 pub(super) fn row(seq: u64) -> IMMessage {
-    IMMessage::new(proto(seq))
+    IMMessage::try_from(proto(seq)).unwrap()
 }
 
 pub(super) fn expand(ranges: &[[u64; 2]]) -> Vec<u64> {
@@ -226,7 +226,7 @@ impl SessionSyncRunner for ScriptedServer {
                     .iter()
                     .filter_map(|item| match &item.payload {
                         Some(ItemPayload::Message(message)) => {
-                            Some(IMMessage::new(message.clone()))
+                            Some(IMMessage::try_from(message.clone()).unwrap())
                         }
                         _ => None,
                     })
@@ -432,7 +432,11 @@ impl MessageWriter for CountingMessageStore {
         self.inner.save_one(message).await
     }
 
-    async fn update_status(&self, message_id: &str, status: i32) -> Result<u64> {
+    async fn update_status(
+        &self,
+        message_id: &str,
+        status: crate::domain::message::model::MessageStatus,
+    ) -> Result<u64> {
         self.inner.update_status(message_id, status).await
     }
 
@@ -554,12 +558,13 @@ impl Harness {
                         .with_member_names(stores.conversations.clone()),
                 ),
                 stores.timeline_coverage.clone(),
+                stores.cursors.clone(),
             )),
-            SessionGuard::new(user, "conversation"),
+            crate::runtime::session::account_operation(user, "conversation", None),
         );
         let sync_apply = SyncApplyUseCase::new(
             &crate::runtime::executor::PlatformClock,
-            crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+            crate::infrastructure::protocol::wire::sync::SYNC_RECORD_CODEC,
             stores.store_ports(),
             bus.clone(),
             EventDeduper::new(Some(64)),
@@ -823,12 +828,13 @@ impl Harness {
 
     /// 本机发出一条消息：发送队列先落库乐观行，再推 `ReceivedBatch`。
     pub async fn send(&self, client_msg_id: &str) {
-        let mut message = IMMessage::new(ProtoMessage {
+        let mut message = IMMessage::try_from(ProtoMessage {
             conversation_id: CONVERSATION.into(),
             client_msg_id: client_msg_id.into(),
             sender_id: "me".into(),
             ..Default::default()
-        });
+        })
+        .unwrap();
         message.local_state.is_local = true;
         message.local_state.sending = true;
         message.local_state.sort_ts = 1;
@@ -845,7 +851,7 @@ impl Harness {
 
     /// 发送确认：同一行拿到服务端 id 与 seq，再推 `SendAck`。
     pub async fn ack(&self, client_msg_id: &str, seq: u64) {
-        let acked = IMMessage::new(ProtoMessage {
+        let acked = IMMessage::try_from(ProtoMessage {
             conversation_id: CONVERSATION.into(),
             client_msg_id: client_msg_id.into(),
             server_id: format!("s{seq}"),
@@ -853,7 +859,8 @@ impl Harness {
             conversation_seq: seq,
             created_at: seq as i64,
             ..Default::default()
-        });
+        })
+        .unwrap();
         self.stores
             .messages
             .update_after_ack(client_msg_id, &acked)

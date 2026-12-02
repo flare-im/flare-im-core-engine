@@ -58,23 +58,23 @@ pub(super) fn uploaded_media_to_image_descriptor(
     }
     let mime_lower = uploaded.mime_type.to_lowercase();
     let (format, animated) = if mime_lower.contains("gif") {
-        (ImageFormat::Gif as i32, true)
+        (ImageFormat::Gif, true)
     } else if mime_lower.contains("png") && mime_lower.contains("apng") {
-        (ImageFormat::Apng as i32, true)
+        (ImageFormat::Apng, true)
     } else if mime_lower.contains("png") {
-        (ImageFormat::Png as i32, false)
+        (ImageFormat::Png, false)
     } else if mime_lower.contains("jpeg") || mime_lower.contains("jpg") {
-        (ImageFormat::Jpeg as i32, false)
+        (ImageFormat::Jpeg, false)
     } else if mime_lower.contains("webp") {
-        (ImageFormat::Webp as i32, false)
+        (ImageFormat::Webp, false)
     } else if mime_lower.contains("bmp") {
-        (ImageFormat::Bmp as i32, false)
+        (ImageFormat::Bmp, false)
     } else if mime_lower.contains("heic") || mime_lower.contains("heif") {
-        (ImageFormat::Heic as i32, false)
+        (ImageFormat::Heic, false)
     } else if mime_lower.contains("svg") {
-        (ImageFormat::Svg as i32, false)
+        (ImageFormat::Svg, false)
     } else {
-        (ImageFormat::Unspecified as i32, false)
+        (ImageFormat::Unspecified, false)
     };
     Some(ImageInfoElem {
         uuid: uploaded.file_id.clone(),

@@ -4,6 +4,7 @@ use crate::error::Result;
 use crate::extension::{AccountRecords, ExtensionContext, ExtensionRuntime, LifecycleScope};
 
 use super::ClientRuntime;
+use super::link_api::ServiceHttpSnapshot;
 
 impl ClientRuntime {
     /// Installs `extension` on a client made with [`ClientRuntime::new`] (the path the C, Tauri and
@@ -228,7 +229,7 @@ impl ClientRuntime {
     /// 按扩展 namespace 授权的上下文：停用后写入被拒，停用会等已放行的写入完成。
     /// The context carries [`ExtensionContext::http`] bound to the `namespace` route.
     pub async fn extension_context_for(&self, namespace: &str) -> Result<ExtensionContext> {
-        let context = {
+        let (context, http) = {
             let g = self.device.inner.read().await;
             let runtime = g
                 .extension_runtime
@@ -236,13 +237,14 @@ impl ClientRuntime {
                 .filter(|_| g.current_user_id.is_some())
                 .ok_or_else(Self::not_connected)?;
             let scope = self.lifecycle_scope(&g).ok_or_else(Self::not_connected)?;
-            runtime
+            let context = runtime
                 .granted_context(namespace, &scope)?
-                .with_app_foreground(self.app_foreground())
+                .with_app_foreground(self.app_foreground());
+            (context, ServiceHttpSnapshot::capture(&g).ok())
         };
-        Ok(match self.service_http().await {
-            Ok(http) => context.with_http(http.bound_to(namespace)),
-            Err(_) => context,
+        Ok(match http {
+            Some(http) => context.with_http(http.into_http()),
+            None => context,
         })
     }
 }

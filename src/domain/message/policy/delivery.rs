@@ -1,5 +1,4 @@
 use crate::domain::message::model::{IMMessage, MessageLocalState, MessageStatus};
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use crate::error::{CoreSdkError, ErrorCode};
@@ -30,10 +29,7 @@ pub const SEND_FAILURE_OPERATION: &str = "message.send";
 /// - `unknown`: the server may or may not have it (timeouts, uncertain network); confirm
 ///   through sync before sending again.
 /// - `rejected`: refused, by the server or by a local check.
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum MessageSendFailureKind {
     NotConnected,
     Rejected,
@@ -121,19 +117,15 @@ pub fn classified_send_error(error: CoreSdkError) -> CoreSdkError {
 ///   example a PreSend rejection `EXAMPLE_POLICY_REJECTED`); empty for local failures.
 /// - `message`: for people, never to be parsed.
 /// - `details`: `remoteCode` (the server's numeric code) when the server rejected.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SendFailure {
     pub code: String,
-    #[serde(default)]
     pub machine_reason: String,
     pub message: String,
     pub operation: String,
     pub retryable: bool,
-    #[serde(default)]
     pub details: BTreeMap<String, String>,
     /// [`MessageSendFailureKind`] of `code`.
-    #[serde(default)]
     pub kind: MessageSendFailureKind,
 }
 
@@ -182,7 +174,7 @@ impl SendFailure {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeliveryLocalSnapshot {
-    pub status: i32,
+    pub status: MessageStatus,
     pub server_id: String,
     pub seq: u64,
     pub conversation_id: String,
@@ -233,9 +225,9 @@ impl MessageDeliveryService {
     pub fn normalize_incoming_server_state(message: &mut IMMessage) {
         let has_server_identity =
             !message.server_id.trim().is_empty() && message.conversation_seq > 0;
-        let is_pending_wire_status = message.status <= MessageStatus::Created as i32;
+        let is_pending_wire_status = message.status <= MessageStatus::Created;
         if has_server_identity && is_pending_wire_status {
-            message.status = MessageStatus::Sent as i32;
+            message.status = MessageStatus::Sent;
         }
     }
 
@@ -248,7 +240,7 @@ impl MessageDeliveryService {
             upload_progress: 0,
             sort_ts: message.local_state.sort_ts,
         };
-        message.status = MessageStatus::Sent as i32;
+        message.status = MessageStatus::Sent;
         message.is_read = false;
     }
 
@@ -269,10 +261,10 @@ impl MessageDeliveryService {
         }
 
         if let Some(local) = local {
-            let already_final_success = local.status >= MessageStatus::Sent as i32
+            let already_final_success = local.status >= MessageStatus::Sent
                 && !local.server_id.trim().is_empty()
                 && local.server_id != client_msg_id;
-            let already_failed = local.status == MessageStatus::Failed as i32;
+            let already_failed = local.status == MessageStatus::Failed;
             if already_final_success || already_failed {
                 return PendingDispatchDecision::DropAsTerminal;
             }
@@ -337,13 +329,13 @@ impl MessageDeliveryService {
             return InFlightReconcileDecision::KeepWaiting;
         };
 
-        if local.status == MessageStatus::Failed as i32 {
+        if local.status == MessageStatus::Failed {
             return InFlightReconcileDecision::MarkFailed {
                 reason: REASON_RECONCILED_FAILED,
             };
         }
 
-        let local_sent_like = local.status >= MessageStatus::Sent as i32
+        let local_sent_like = local.status >= MessageStatus::Sent
             && !local.server_id.trim().is_empty()
             && local.server_id != client_msg_id;
         if local_sent_like {
@@ -384,7 +376,7 @@ impl MessageDeliveryService {
         let local_pending_like = local.server_id == local.client_msg_id
             || local.local_state.is_local
             || local.local_state.sending
-            || local.status < MessageStatus::Sent as i32;
+            || local.status < MessageStatus::Sent;
         if local_pending_like {
             IncomingMessageConvergenceDecision::MergePendingAndAck
         } else {
@@ -403,7 +395,7 @@ impl MessageDeliveryService {
             upload_progress: 0,
             sort_ts: failed_message.local_state.sort_ts,
         };
-        failed_message.status = MessageStatus::Failed as i32;
+        failed_message.status = MessageStatus::Failed;
         failed_message
     }
 

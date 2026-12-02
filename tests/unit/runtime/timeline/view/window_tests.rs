@@ -655,6 +655,7 @@ fn host_from_json(value: &Value) -> TimelineViewState {
         "",
         value["revision"].as_u64().unwrap(),
         &TimelineViewSnapshot {
+            freshness: None,
             conversation: None,
             messages: serde_json::from_value(value["rows"].clone()).unwrap(),
             has_older: value["hasOlder"].as_bool().unwrap(),
@@ -676,10 +677,11 @@ fn the_page_response_only_names_the_revision() {
         serde_json::to_value(response).unwrap(),
         json!({ "viewId": "timeline:1", "loadedCount": 3, "revision": 9 })
     );
-    let message = IMMessage::new(ProtoMessage {
+    let message = IMMessage::try_from(ProtoMessage {
         client_msg_id: "cm-1".into(),
         server_id: "s-1".into(),
         ..Default::default()
-    });
+    })
+    .unwrap();
     assert_eq!(message.row_key(), "server:s-1");
 }

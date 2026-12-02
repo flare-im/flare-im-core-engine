@@ -12,12 +12,15 @@ fn extension_follows_the_media_type() {
 }
 
 #[test]
-fn temp_sibling_is_hidden_next_to_target() {
-    let dest = Path::new("/tmp/flare/report.pdf");
-    assert_eq!(
-        temp_sibling(dest),
-        PathBuf::from("/tmp/flare/.report.pdf.flaredownload")
-    );
+fn download_staging_path_is_unique_and_hidden_inside_the_target_directory() {
+    let directory = Path::new("/tmp/flare");
+    let first = download_temp_path(directory);
+    let second = download_temp_path(directory);
+    assert_eq!(first.parent(), Some(directory));
+    assert_ne!(first, second);
+    let name = first.file_name().unwrap().to_str().unwrap();
+    assert!(name.starts_with('.'));
+    assert!(name.ends_with(".flaredownload"));
 }
 
 #[test]
@@ -54,9 +57,10 @@ async fn copy_failure_leaves_no_partial_file() {
     assert!(copy_file_to(&src, &dest, 1024, None, None).await.is_err());
     assert!(!dest.exists());
     // 取消同理。
-    let flag = AtomicBool::new(false);
+    let cancellation = CancellationToken::new();
+    cancellation.cancel();
     assert!(
-        copy_file_to(&src, &dest, u64::MAX, Some(&flag), None)
+        copy_file_to(&src, &dest, u64::MAX, Some(&cancellation), None)
             .await
             .is_err()
     );

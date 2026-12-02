@@ -75,6 +75,7 @@ fn timeline_view_snapshot_carries_the_window_state() {
         has_older: false,
         has_newer: true,
         attached_to_latest: false,
+        freshness: None,
         anchor_key: Some("cm-7".to_string()),
     });
     let value = serde_json::to_value(snapshot).expect("snapshot serializes");
@@ -97,6 +98,7 @@ fn timeline_snapshot_omits_absent_conversation() {
         conversation: None,
         messages: Vec::new(),
         has_more: false,
+        freshness: Default::default(),
     };
 
     let value = serde_json::to_value(snapshot).expect("timeline snapshot serializes");
@@ -104,4 +106,15 @@ fn timeline_snapshot_omits_absent_conversation() {
     assert!(value.get("conversation").is_none());
     assert_eq!(value["messages"], json!([]));
     assert_eq!(value["hasMore"], json!(false));
+    assert_eq!(
+        value["freshness"],
+        json!({
+            "localVersion": null, "lastSyncedAt": null, "firstSyncComplete": false
+        })
+    );
+    let previous: ConversationTimelineSnapshot = serde_json::from_value(json!({
+        "messages": [], "hasMore": false
+    }))
+    .expect("existing snapshots default freshness");
+    assert_eq!(previous.freshness, TimelineFreshness::default());
 }

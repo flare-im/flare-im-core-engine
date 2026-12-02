@@ -264,7 +264,11 @@ impl MessageWriter for NoopMessageStore {
         Ok(())
     }
 
-    async fn update_status(&self, _message_id: &str, _status: i32) -> Result<u64> {
+    async fn update_status(
+        &self,
+        _message_id: &str,
+        _status: crate::domain::message::model::MessageStatus,
+    ) -> Result<u64> {
         Ok(0)
     }
 
@@ -355,7 +359,7 @@ fn conversation_summary(max_seq: u64, last_read_seq: u64, unread_count: u32) -> 
 }
 
 fn text_message(server_id: &str, conversation_seq: u64, text: &str) -> IMMessage {
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = server_id.to_string();
     message.client_msg_id = format!("client-{server_id}");
     message.conversation_id = "conv-1".to_string();
@@ -397,7 +401,7 @@ async fn remote_message_updates_unread_once_and_publishes_change() {
     let mut receiver = bus.subscribe_raw();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus.clone());
 
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "server-1".to_string();
     message.conversation_id = "conv-1".to_string();
     message.sender_id = "u2".to_string();
@@ -433,7 +437,7 @@ async fn remote_mention_updates_conversation_projection() {
     let bus = EventBus::new();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
 
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "server-mention".to_string();
     message.conversation_id = "conv-1".to_string();
     message.sender_id = "u2".to_string();
@@ -479,7 +483,7 @@ async fn self_message_does_not_increment_unread() {
     let mut receiver = bus.subscribe_raw();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
 
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "server-2".to_string();
     message.conversation_id = "conv-1".to_string();
     message.sender_id = "u1".to_string();
@@ -499,13 +503,13 @@ async fn higher_seq_wins_for_last_message_projection() {
     let bus = EventBus::new();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
 
-    let mut older = IMMessage::new(flare_proto::common::Message::default());
+    let mut older = IMMessage::default();
     older.server_id = "server-old".to_string();
     older.conversation_id = "conv-1".to_string();
     older.sender_id = "u2".to_string();
     older.conversation_seq = 2;
 
-    let mut newer = IMMessage::new(flare_proto::common::Message::default());
+    let mut newer = IMMessage::default();
     newer.server_id = "server-new".to_string();
     newer.conversation_id = "conv-1".to_string();
     newer.sender_id = "u2".to_string();
@@ -607,11 +611,10 @@ async fn incoming_single_message_repairs_existing_wrong_channel_id() {
         .await
         .unwrap();
 
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "server-peer".to_string();
     message.conversation_id = "1A-single".to_string();
-    message.conversation_type =
-        crate::domain::conversation::model::ConversationType::Single.to_proto_int();
+    message.conversation_type = crate::domain::conversation::model::ConversationType::Single;
     message.sender_id = "peer".to_string();
     message.conversation_seq = 1;
     message.created_at = 12_345;
@@ -637,10 +640,10 @@ async fn first_message_shell_conversations_store_no_name() {
     let (conversations, stores) = stores();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), EventBus::new());
     let message = |conversation_id: &str, kind: ConversationType, channel: &str| {
-        let mut message = IMMessage::new(flare_proto::common::Message::default());
+        let mut message = IMMessage::default();
         message.server_id = format!("server-{conversation_id}");
         message.conversation_id = conversation_id.to_string();
-        message.conversation_type = kind.to_proto_int();
+        message.conversation_type = kind;
         message.channel_id = channel.to_string();
         message.sender_id = "peer".to_string();
         message.sender_name = "Peer at send time".to_string();
@@ -673,7 +676,7 @@ async fn realtime_message_recovers_unread_when_summary_advanced_with_zero_unread
 
     let bus = EventBus::new();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "server-5".to_string();
     message.conversation_id = "conv-1".to_string();
     message.sender_id = "u2".to_string();
@@ -694,7 +697,7 @@ async fn realtime_message_recovers_unread_when_read_seq_was_polluted_to_tail() {
 
     let bus = EventBus::new();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "server-5".to_string();
     message.conversation_id = "conv-1".to_string();
     message.sender_id = "u2".to_string();
@@ -715,13 +718,13 @@ async fn realtime_messages_keep_incrementing_after_read_seq_tail_repair() {
 
     let bus = EventBus::new();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
-    let mut first = IMMessage::new(flare_proto::common::Message::default());
+    let mut first = IMMessage::default();
     first.server_id = "server-5".to_string();
     first.conversation_id = "conv-1".to_string();
     first.sender_id = "u2".to_string();
     first.conversation_seq = 5;
 
-    let mut second = IMMessage::new(flare_proto::common::Message::default());
+    let mut second = IMMessage::default();
     second.server_id = "server-6".to_string();
     second.conversation_id = "conv-1".to_string();
     second.sender_id = "u2".to_string();
@@ -744,7 +747,7 @@ async fn realtime_message_does_not_double_count_when_summary_already_has_unread(
 
     let bus = EventBus::new();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "server-5".to_string();
     message.conversation_id = "conv-1".to_string();
     message.sender_id = "u2".to_string();
@@ -767,7 +770,7 @@ async fn realtime_messages_increment_after_summary_advanced_beyond_unread_window
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
     let mut messages = Vec::new();
     for seq in 6..=8 {
-        let mut message = IMMessage::new(flare_proto::common::Message::default());
+        let mut message = IMMessage::default();
         message.server_id = format!("server-{seq}");
         message.conversation_id = "conv-1".to_string();
         message.sender_id = "u2".to_string();
@@ -792,7 +795,7 @@ async fn sync_replay_heals_under_counted_summary_with_fresh_messages() {
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
     let mut messages = Vec::new();
     for seq in 6..=8 {
-        let mut message = IMMessage::new(flare_proto::common::Message::default());
+        let mut message = IMMessage::default();
         message.server_id = format!("server-{seq}");
         message.conversation_id = "conv-1".to_string();
         message.sender_id = "u2".to_string();
@@ -818,7 +821,7 @@ async fn sync_replay_preserves_server_summary_unread_inside_known_tail() {
 
     let bus = EventBus::new();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = "server-8".to_string();
     message.conversation_id = "conv-1".to_string();
     message.sender_id = "u2".to_string();
@@ -840,13 +843,13 @@ async fn older_message_arriving_later_does_not_roll_back_last_message() {
     let bus = EventBus::new();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
 
-    let mut newer = IMMessage::new(flare_proto::common::Message::default());
+    let mut newer = IMMessage::default();
     newer.server_id = "server-new".to_string();
     newer.conversation_id = "conv-1".to_string();
     newer.sender_id = "u2".to_string();
     newer.conversation_seq = 9;
 
-    let mut older = IMMessage::new(flare_proto::common::Message::default());
+    let mut older = IMMessage::default();
     older.server_id = "server-old".to_string();
     older.conversation_id = "conv-1".to_string();
     older.sender_id = "u2".to_string();
@@ -881,7 +884,7 @@ async fn failed_projection_is_replayed_after_message_storage_and_survives_a_new_
         let bus = EventBus::new();
         SyncApplyUseCase::new(
             &crate::runtime::executor::PlatformClock,
-            crate::infrastructure::protocol::send_ack::synthetic_ack_from_incoming,
+            crate::infrastructure::protocol::wire::sync::SYNC_RECORD_CODEC,
             stores.store_ports(),
             bus.clone(),
             EventDeduper::new(Some(32)),

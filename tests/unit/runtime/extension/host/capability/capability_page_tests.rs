@@ -219,6 +219,145 @@ impl Fixture {
     }
 }
 
+#[tokio::test]
+async fn scan_handler_listing_only_exposes_the_approved_platform_and_query() {
+    let f = Fixture::new().await;
+    {
+        let mut catalog = f.catalog.lock().unwrap();
+        let plugin = &mut catalog["plugins"][0];
+        plugin["queryOperations"] = json!(["example.poll.demo"]);
+        plugin["extensions"]["platforms"] = json!(["ios"]);
+        plugin["extensions"]["contributions"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({
+                "kind": "scan-handler", "id": "example.poll.scan", "schemaVersion": 1,
+                "requiredPermissions": [],
+                "schema": {"title": "Poll", "translations": {"zh-CN": {"title": "投票"}}},
+                "scan": {"routeKey": "poll", "resolve": "example.poll.demo",
+                    "pages": ["example.poll.demo"], "sources": ["camera"]}
+            }));
+    }
+    let api = f
+        .api
+        .clone()
+        .with_plugin_host_profile(json!({
+            "platform": "ios",
+            "kitVocabulary": flare_im_plugin_protocol::ui::engine_vocabulary(),
+        }))
+        .unwrap();
+    let ios = json!({"platform": "ios", "locale": "zh-CN"});
+    assert_eq!(
+        api.plugin_scan_handlers(ios.clone()).await.unwrap(),
+        json!({"handlers": [{
+            "pluginId": "example.poll", "providerName": "投票", "routeKey": "poll",
+            "resolve": "example.poll.demo", "pages": ["example.poll.demo"], "sources": ["camera"]
+        }]})
+    );
+    assert_eq!(
+        api.plugin_scan_handlers(json!({"platform": "android"}))
+            .await
+            .unwrap(),
+        json!({"handlers": []})
+    );
+    f.catalog.lock().unwrap()["plugins"][0]["queryOperations"] = json!([]);
+    assert_eq!(
+        api.plugin_scan_handlers(ios).await.unwrap(),
+        json!({"handlers": []})
+    );
+    assert_eq!(f.calls_to(CATALOG).len(), 3);
+}
+
+#[tokio::test]
+async fn host_profile_and_pending_request_use_the_same_slot() {
+    use crate::events::{EventBus, PluginEvent, SdkEvent};
+    use crate::runtime::extension::host::EventCapabilityHost;
+    use std::time::Duration;
+
+    let mut f = Fixture::new().await;
+    let client = crate::IMClient::new();
+    f.api.plugin_host = client.runtime.plugin_host_slot().await;
+    let profile = json!({
+        "platform": "flutter",
+        "kitVocabulary": flare_im_plugin_protocol::ui::engine_vocabulary(),
+        "nativeAllowlist": ["documentCapture", "unknownForThisEngine"]
+    });
+    client.set_plugin_host_profile(profile).await.unwrap();
+    assert_eq!(
+        client
+            .set_plugin_host_profile(json!({"platform": "ios"}))
+            .await
+            .unwrap_err()
+            .code(),
+        Some(ErrorCode::InvalidParameter)
+    );
+
+    let bus = EventBus::new();
+    let mut events = bus.subscribe();
+    let host = EventCapabilityHost {
+        requests: Arc::clone(&f.api.plugin_host.capability_host.requests),
+        bus,
+    };
+    let waiting = tokio::spawn(async move { host.scan_code("test.unlisted").await });
+    let SdkEvent::Plugin(PluginEvent::CapabilityRequest {
+        request_id,
+        method,
+        request: payload,
+    }) = tokio::time::timeout(Duration::from_secs(2), events.recv())
+        .await
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("expected a plugin capability request")
+    };
+    let request = json!({"pluginId": "test.unlisted"});
+    assert_eq!(method, "scanCode");
+    assert_eq!(payload, request);
+    assert_eq!(
+        f.api
+            .plugin_capability_requests(json!({"locale": "en-US"}))
+            .await
+            .unwrap(),
+        json!({"requests": [{
+            "requestId": request_id, "method": "scanCode",
+            "request": request, "pluginName": "test.unlisted"
+        }]})
+    );
+    let calls = f.calls_to(CATALOG);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["payload"]["descriptor"]["platform"], "flutter");
+    assert_eq!(
+        calls[0]["payload"]["descriptor"]["native"],
+        json!(["documentCapture"])
+    );
+
+    let completion = json!({"requestId": request_id, "result": {"text": "fixture scan"}});
+    client
+        .complete_plugin_capability_request(completion.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(2), waiting)
+            .await
+            .unwrap()
+            .unwrap(),
+        CapabilityHostAnswer::Done("fixture scan".into())
+    );
+    assert_eq!(
+        client
+            .complete_plugin_capability_request(completion)
+            .await
+            .unwrap_err()
+            .code(),
+        Some(ErrorCode::InvalidParameter)
+    );
+    assert_eq!(
+        f.api.plugin_capability_requests(json!({})).await.unwrap(),
+        json!({"requests": []})
+    );
+    assert_eq!(f.calls_to(CATALOG).len(), 1);
+}
+
 fn ledger(ids: &[&str], next: Option<&str>) -> Value {
     let lines: Vec<Value> = ids
         .iter()
@@ -365,6 +504,105 @@ async fn file_upload_ready_retry_keeps_command_and_skips_expired_grant_and_compl
     }
     assert!(f.uploads.lock().unwrap().is_empty());
     assert!(f.calls_to("example.poll.material_complete").is_empty());
+}
+
+#[tokio::test]
+async fn file_session_owns_the_pick_and_sends_each_file_once() {
+    let f = Fixture::new().await;
+    declare_upload(&f);
+    f.answer("example.poll.material_prepare", vec![prepared_upload(true)]);
+    let view = f
+        .api
+        .plugin_page(json!({
+            "pluginId":"example.poll","page":"example.poll.upload","platform":"web","locale":"en-US"
+        }))
+        .await
+        .unwrap();
+    assert_eq!(
+        view["data"]["_session"],
+        json!({"tenantId":"201","userId":"u1"})
+    );
+    let page = json!({
+        "page":{"pluginId":"example.poll","page":"example.poll.upload"},
+        "platform":"web","locale":"en-US","data":view["data"]
+    });
+    let first = f.api.plugin_file_session_open(page.clone()).await.unwrap();
+    let second = f.api.plugin_file_session_open(page).await.unwrap();
+    let session = first["sessionId"].as_str().unwrap();
+    let other = second["sessionId"].as_str().unwrap();
+    assert_ne!(session, other);
+
+    let chosen = f
+        .api
+        .plugin_file_action(json!({
+            "sessionId":session, "action":{
+                "action":"choose","inputId":"receipt","scope":"upload-page","generation":1,
+                "formValues":{"method":"qr"},"file":{"accept":["image/png"],"maxBytes":4}
+            }
+        }))
+        .await
+        .unwrap();
+    assert_eq!(chosen["state"]["phase"], "selected");
+    assert_eq!(chosen["state"]["generation"], 1);
+    assert_eq!(chosen["pick"]["accept"], json!(["image/png"]));
+    let selected = f
+        .api
+        .plugin_file_picked(json!({
+            "sessionId":session,"inputId":"receipt",
+            "file":{"fileName":"receipt.png","contentType":"image/png","bytes":[137,80,78,71]}
+        }))
+        .await
+        .unwrap();
+    assert_eq!(selected["state"]["phase"], "uploading");
+    assert_eq!(selected["state"]["fileName"], "receipt.png");
+    assert!(f.calls_to("example.poll.material_prepare").is_empty());
+    assert_eq!(
+        f.api
+            .plugin_file_send(json!({"sessionId":other,"inputId":"receipt"}))
+            .await
+            .unwrap(),
+        json!({"state":null})
+    );
+    let send = json!({"sessionId":session,"inputId":"receipt"});
+    let uploaded = f.api.plugin_file_send(send.clone()).await.unwrap();
+    assert_eq!(uploaded["state"]["phase"], "uploaded", "{uploaded}");
+    assert_eq!(
+        uploaded["state"]["value"],
+        json!({"fileId":"file:receipt-one"})
+    );
+    assert_eq!(
+        f.api.plugin_file_send(send.clone()).await.unwrap(),
+        uploaded
+    );
+    let prepare = f.calls_to("example.poll.material_prepare");
+    assert_eq!(prepare.len(), 1);
+    assert_eq!(prepare[0]["payload"]["fileName"], "receipt.png");
+    assert_eq!(prepare[0]["payload"]["sizeBytes"], 4);
+    assert_eq!(
+        prepare[0]["payload"]["sha256"],
+        prepared_upload(true)["sha256"]
+    );
+
+    let close = json!({"sessionId":session});
+    assert_eq!(
+        f.api
+            .plugin_file_session_close(close.clone())
+            .await
+            .unwrap(),
+        json!({"closed":true})
+    );
+    assert_eq!(
+        f.api.plugin_file_session_close(close).await.unwrap(),
+        json!({"closed":false})
+    );
+    assert!(f.api.plugin_file_send(send).await.is_err());
+    assert_eq!(
+        f.api
+            .plugin_file_session_close(json!({"sessionId":other}))
+            .await
+            .unwrap(),
+        json!({"closed":true})
+    );
 }
 
 #[tokio::test]

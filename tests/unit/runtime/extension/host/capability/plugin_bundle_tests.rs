@@ -6,7 +6,7 @@ use super::page_tests::Fixture;
 use super::*;
 use flare_im_plugin_protocol::bundle::{BundleManifest, WebBundleDecl, sha256_hex, write_archive};
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -17,6 +17,7 @@ use crate::extension::capability::bundle::provider::{
 struct FixtureDelivery {
     root: PathBuf,
     archives: Mutex<BTreeMap<String, Vec<u8>>>,
+    prefetched: Mutex<BTreeSet<String>>,
 }
 
 impl FixtureDelivery {
@@ -51,9 +52,12 @@ impl BundleDelivery for FixtureDelivery {
 
     async fn prefetch(
         &self,
-        _decl: &WebBundleDecl,
+        decl: &WebBundleDecl,
     ) -> std::result::Result<bool, BundleDeliveryError> {
-        Ok(false)
+        if !self.archives.lock().unwrap().contains_key(&decl.sha256) {
+            return Err(BundleDeliveryError::Unavailable);
+        }
+        Ok(self.prefetched.lock().unwrap().insert(decl.sha256.clone()))
     }
 
     fn mark_referenced(&self, _digests: &std::collections::BTreeSet<String>) {}
@@ -67,6 +71,7 @@ fn install_fixture_delivery(
     let delivery = Arc::new(FixtureDelivery {
         root: root.into(),
         archives: Mutex::default(),
+        prefetched: Mutex::default(),
     });
     delivery.add(bytes);
     assert!(api.plugin_host.bundles.install_delivery(delivery.clone()));
@@ -249,6 +254,164 @@ async fn opening_serves_the_delivered_files_with_the_policy_and_the_grant() {
         json!(["plugin.query", "plugin.command", "storage"])
     );
     let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn bundle_open_request_remembers_only_catalog_refusals() {
+    let (f, _) = fixture(&archive(16)).await;
+    let place = json!({
+        "presentation":"detail", "pluginId":PLUGIN, "contributionId":"example.poll.board",
+        "conversationId":"conversation-1", "conversationType":"group", "locale":"en",
+        "messageId":"message-1", "payload":{"value":7}
+    });
+    let expected = json!({"request":{
+        "presentation":"detail", "pluginId":PLUGIN, "contributionId":"example.poll.board",
+        "conversation":{"id":"conversation-1", "type":"group"}, "locale":"en",
+        "arguments":{"messageId":"message-1","value":7}
+    }});
+    assert_eq!(
+        f.api
+            .plugin_bundle_open_request(place.clone())
+            .await
+            .unwrap(),
+        expected
+    );
+    let fallback =
+        |reason| json!({"pluginId":PLUGIN,"contributionId":"example.poll.board","reason":reason});
+    assert_eq!(
+        f.api
+            .plugin_bundle_fell_back(fallback("unavailable"))
+            .await
+            .unwrap(),
+        json!({"declarative":false})
+    );
+    assert_eq!(
+        f.api
+            .plugin_bundle_open_request(place.clone())
+            .await
+            .unwrap(),
+        expected
+    );
+    assert_eq!(
+        f.api
+            .plugin_bundle_fell_back(fallback("unsupported"))
+            .await
+            .unwrap(),
+        json!({"declarative":true})
+    );
+    assert_eq!(
+        f.api
+            .plugin_bundle_open_request(place.clone())
+            .await
+            .unwrap(),
+        json!({})
+    );
+    f.api.invalidate_plugin_catalog().await.unwrap();
+    assert_eq!(
+        f.api.plugin_bundle_open_request(place).await.unwrap(),
+        expected
+    );
+}
+
+#[tokio::test]
+async fn bundle_host_event_reaches_only_the_subscribed_session() {
+    let (f, _) = fixture(&archive(16)).await;
+    let session = greeted(&f).await;
+    let other = greeted(&f).await;
+    let subscribed = bridge(
+        &f,
+        &session,
+        request(
+            "sub",
+            "events.subscribe",
+            json!({"topics":["visibility.changed"]}),
+        ),
+        false,
+    )
+    .await;
+    assert!(answer(&subscribed).get("error").is_none());
+    let event = json!({"event":"visibility.changed","payload":{"visible":false}});
+    let delivered = f.api.plugin_bundle_host_event(event.clone()).await.unwrap();
+    let deliveries = delivered["deliveries"].as_array().unwrap();
+    assert_eq!(deliveries.len(), 1);
+    assert_eq!(deliveries[0]["sessionId"], session);
+    assert_eq!(
+        answer(&deliveries[0]),
+        json!({
+            "bridge":1, "type":"event", "event":"visibility.changed", "payload":{"visible":false}
+        })
+    );
+    let mut targeted = event;
+    targeted["sessionId"] = json!(other);
+    assert_eq!(
+        f.api.plugin_bundle_host_event(targeted).await.unwrap(),
+        json!({"deliveries":[]})
+    );
+    assert!(
+        f.api
+            .plugin_bundle_host_event(json!({"event":"catalog.changed","payload":{}}))
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn bundle_prefetch_only_fetches_entry_bundles_and_cancels_when_metered() {
+    let bytes = archive(16);
+    let (f, _, delivery) = fixture_with_delivery(&bytes, entry(&bytes)).await;
+    f.catalog.lock().unwrap()["plugins"][0]["extensions"]["contributions"]
+        .as_array_mut().unwrap().push(json!({
+            "kind":"account-entry","id":"example.poll.entry","schemaVersion":1,
+            "requiredPermissions":[],"schema":{"title":"Board","fields":[],
+            "actions":[{"id":"open","label":"Open","target":{"kind":"page","page":"example.poll.board"}}]}
+        }));
+    assert_eq!(
+        f.api
+            .plugin_bundle_prefetch(json!({"wifi":true,"idle":false}))
+            .await
+            .unwrap(),
+        json!({"fetched":0})
+    );
+    assert!(delivery.prefetched.lock().unwrap().is_empty());
+    assert_eq!(
+        f.api
+            .plugin_bundle_prefetch(json!({"wifi":true,"idle":true}))
+            .await
+            .unwrap(),
+        json!({"fetched":1})
+    );
+    assert_eq!(
+        *delivery.prefetched.lock().unwrap(),
+        BTreeSet::from([sha256_hex(&bytes)])
+    );
+    assert_eq!(
+        f.api
+            .plugin_bundle_prefetch(json!({"wifi":true,"idle":true}))
+            .await
+            .unwrap(),
+        json!({"fetched":0})
+    );
+
+    delivery.prefetched.lock().unwrap().clear();
+    tokio::time::pause();
+    let (idle, metered) = tokio::join!(biased;
+        f.api.plugin_bundle_prefetch_when_idle(json!({"unmetered":true})),
+        f.api.plugin_bundle_prefetch_when_idle(json!({"unmetered":false})),
+    );
+    assert_eq!(metered.unwrap(), json!({"fetched":0}));
+    assert_eq!(idle.unwrap(), json!({"fetched":0,"superseded":true}));
+    assert!(delivery.prefetched.lock().unwrap().is_empty());
+    assert_eq!(
+        f.api
+            .plugin_bundle_prefetch_when_idle(json!({"unmetered":true}))
+            .await
+            .unwrap(),
+        json!({"fetched":1})
+    );
+    assert_eq!(
+        *delivery.prefetched.lock().unwrap(),
+        BTreeSet::from([sha256_hex(&bytes)])
+    );
 }
 
 #[tokio::test]

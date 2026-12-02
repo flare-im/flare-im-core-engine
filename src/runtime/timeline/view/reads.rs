@@ -2,29 +2,45 @@
 
 use std::sync::Arc;
 
+use crate::application::commands::session::SessionOperation;
 use crate::application::queries::TimelineReader;
+use crate::domain::timeline::model::TimelineSyncScope;
 use crate::domain::{
-    BootstrapHomeTimelineRequest, Conversation, ConversationTimelineSnapshot, HomeTimelineSnapshot,
-    IMMessage, OpenConversationTimelineRequest, TimelineCoverage,
+    BootstrapHomeTimelineRequest, ConversationTimelineSnapshot, ConversationView,
+    HomeTimelineSnapshot, IMMessage, OpenConversationTimelineRequest, TimelineCoverage,
+    TimelineFreshness,
 };
 use crate::error::Result;
-use crate::runtime::session::guard::SessionGuard;
+use crate::runtime::conversation::read_summaries::ReadSummaryService;
 
 #[derive(Clone)]
 pub(crate) struct TimelineReads {
     reader: Arc<TimelineReader>,
-    session_guard: SessionGuard,
+    session_guard: SessionOperation,
+    read_summaries: Option<Arc<ReadSummaryService>>,
 }
 
 impl TimelineReads {
-    pub(crate) fn new(reader: Arc<TimelineReader>, session_guard: SessionGuard) -> Self {
+    pub(crate) fn new(reader: Arc<TimelineReader>, session_guard: SessionOperation) -> Self {
         Self {
             reader,
             session_guard,
+            read_summaries: None,
         }
     }
 
-    pub(crate) async fn get(&self, conversation_id: &str) -> Result<Option<Conversation>> {
+    pub(crate) fn with_read_summaries(mut self, read_summaries: Arc<ReadSummaryService>) -> Self {
+        self.read_summaries = Some(read_summaries);
+        self
+    }
+
+    pub(super) async fn observe_visible_messages(&self, messages: &[IMMessage]) {
+        if let Some(service) = &self.read_summaries {
+            service.observe(messages.iter()).await;
+        }
+    }
+
+    pub(crate) async fn get(&self, conversation_id: &str) -> Result<Option<ConversationView>> {
         self.session_guard
             .run(self.reader.get(conversation_id))
             .await
@@ -33,7 +49,7 @@ impl TimelineReads {
     pub(crate) async fn get_multiple(
         &self,
         conversation_ids: &[String],
-    ) -> Result<Vec<Conversation>> {
+    ) -> Result<Vec<ConversationView>> {
         self.session_guard
             .run(self.reader.get_multiple(conversation_ids))
             .await
@@ -44,7 +60,27 @@ impl TimelineReads {
         request: BootstrapHomeTimelineRequest,
     ) -> Result<HomeTimelineSnapshot> {
         self.session_guard
-            .run(self.reader.bootstrap_home(request))
+            .run_with_user(|user_id| async move {
+                self.reader
+                    .bootstrap_home(request, user_id.as_deref())
+                    .await
+            })
+            .await
+    }
+
+    pub(crate) async fn freshness(&self, conversation_id: &str) -> Result<TimelineFreshness> {
+        if conversation_id.is_empty() {
+            return Ok(TimelineFreshness::default());
+        }
+        self.session_guard
+            .run_with_user(|user_id| async move {
+                self.reader
+                    .freshness(
+                        user_id.as_deref(),
+                        TimelineSyncScope::Conversation(conversation_id),
+                    )
+                    .await
+            })
             .await
     }
 
@@ -60,7 +96,7 @@ impl TimelineReads {
     pub(crate) async fn timeline_paging_state(
         &self,
         conversation_id: &str,
-    ) -> Result<(Option<Conversation>, TimelineCoverage)> {
+    ) -> Result<(Option<ConversationView>, TimelineCoverage)> {
         self.session_guard
             .run(self.reader.timeline_paging_state(conversation_id))
             .await

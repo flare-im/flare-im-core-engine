@@ -1,13 +1,16 @@
 //! Receive-side typing presence with TTL, shared by all platforms.
 //!
 //! Pure state + logic (time injected, like the send-side `typing_should_send`), so it is
-//! WASM-safe and unit-testable. The dispatcher feeds inbound per-user `Typing` and server
-//! `TypingAggregate` signals in, and reads back the current typing-user set per conversation;
+//! WASM-safe and unit-testable. The dispatcher feeds inbound per-user `Typing` signals in
+//! and reads back the current typing-user set per conversation;
 //! entries auto-expire after `ttl` with no refresh so a lost "stop" cannot leave the
 //! indicator stuck on. The dispatcher re-emits the aggregated set as `TypingAggregate`,
 //! which every platform already consumes via `onTypingAggregateChanged`.
 
 use std::collections::HashMap;
+
+const MAX_TYPING_CONVERSATIONS: usize = 512;
+const MAX_TYPING_USERS_PER_CONVERSATION: usize = 128;
 
 /// Per-conversation typing presence: conversation id -> (user id -> expiry epoch ms).
 #[derive(Default)]
@@ -32,40 +35,23 @@ impl TypingPresence {
         now_ms: u64,
         ttl_ms: u64,
     ) -> Option<Vec<String>> {
-        let before = self.snapshot(conversation_id, now_ms);
+        if !self.by_conversation.contains_key(conversation_id)
+            && (!typing || self.by_conversation.len() >= MAX_TYPING_CONVERSATIONS)
+        {
+            return None;
+        }
         let users = self
             .by_conversation
             .entry(conversation_id.to_string())
             .or_default();
-        if typing {
-            users.insert(user_id.to_string(), now_ms.saturating_add(ttl_ms));
-        } else {
+        // Previously published users may have expired before the sweep runs.
+        let mut before: Vec<_> = users.keys().cloned().collect();
+        before.sort_unstable();
+        users.retain(|_, expiry| *expiry > now_ms);
+        if !typing {
             users.remove(user_id);
-        }
-        self.finish(conversation_id, now_ms, before)
-    }
-
-    /// Apply a server aggregate: the given users are typing now (renewed to `now + ttl`),
-    /// anyone previously typing but absent from the list is dropped. Returns the live set
-    /// if it changed, else `None`.
-    pub fn apply_aggregate(
-        &mut self,
-        conversation_id: &str,
-        typing_user_ids: &[String],
-        now_ms: u64,
-        ttl_ms: u64,
-    ) -> Option<Vec<String>> {
-        let before = self.snapshot(conversation_id, now_ms);
-        let expiry = now_ms.saturating_add(ttl_ms);
-        let users: HashMap<String, u64> = typing_user_ids
-            .iter()
-            .map(|id| (id.clone(), expiry))
-            .collect();
-        if users.is_empty() {
-            self.by_conversation.remove(conversation_id);
-        } else {
-            self.by_conversation
-                .insert(conversation_id.to_string(), users);
+        } else if users.contains_key(user_id) || users.len() < MAX_TYPING_USERS_PER_CONVERSATION {
+            users.insert(user_id.to_string(), now_ms.saturating_add(ttl_ms));
         }
         self.finish(conversation_id, now_ms, before)
     }
@@ -86,12 +72,6 @@ impl TypingPresence {
             .collect();
         live.sort();
         live
-    }
-
-    /// Whether any conversation still has (possibly expired) entries — lets the caller stop
-    /// its sweep timer once everything is idle.
-    pub fn is_empty(&self) -> bool {
-        self.by_conversation.is_empty()
     }
 
     /// Drop expired entries across all conversations. Returns the conversations whose live

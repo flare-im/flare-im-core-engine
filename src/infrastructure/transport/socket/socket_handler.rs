@@ -67,6 +67,61 @@ impl SocketHandler {
             Err(error) => warn!(%error, "DEVICE_STATE_ACK payload did not decode; ignored"),
         }
     }
+
+    async fn on_ack_payload(&self, frame_id: &str, encoded: &[u8]) {
+        let pt = PayloadType::Ack as i32;
+        let payload = ensure_decompressed_payload(encoded);
+        if payload_exceeds_budget(&payload, frame_id, pt, "ack") {
+            return;
+        }
+        let Ok(ack) = Ack::decode(payload.as_slice()) else {
+            warn!(
+                frame_id = %frame_id,
+                payload_len = encoded.len(),
+                "payload decode as Ack failed, ignored"
+            );
+            return;
+        };
+        match ack.payload {
+            Some(AckPayload::Send(send_ack)) => {
+                let accepted = send_ack.result.as_ref().and_then(|result| match result {
+                    flare_proto::common::send_ack::Result::Accepted(accepted) => Some(accepted),
+                    _ => None,
+                });
+                let error = send_ack.result.as_ref().and_then(|result| match result {
+                    flare_proto::common::send_ack::Result::Error(error) => Some(error),
+                    _ => None,
+                });
+                debug!(
+                    frame_id = %frame_id,
+                    client_msg_id = %send_ack.client_msg_id,
+                    server_msg_id = %accepted.map(|a| a.server_msg_id.as_str()).unwrap_or_default(),
+                    conversation_seq = accepted.map(|a| a.conversation_seq).unwrap_or_default(),
+                    error_code = error.map(|e| e.code).unwrap_or_default(),
+                    error_message = %error.map(|e| e.message.as_str()).unwrap_or_default(),
+                    "received SendAck (PayloadCommand Ack), dispatching to bus"
+                );
+                let payload = DownlinkPayload::SendAck(send_ack.clone());
+                if let Err(error) = self.inbound.dispatch(payload, self.epoch).await {
+                    warn!(
+                        frame_id = %frame_id,
+                        client_msg_id = %send_ack.client_msg_id,
+                        error = %error,
+                        "dispatch SendAck to bus failed"
+                    );
+                }
+            }
+            Some(AckPayload::Event(event_ack)) => {
+                debug!(
+                    frame_id = %frame_id,
+                    event_id = %event_ack.event_id,
+                    attributes = ?event_ack.attributes,
+                    "received EventAck (PayloadCommand Ack)"
+                );
+            }
+            Some(_) | None => {}
+        }
+    }
 }
 
 #[async_trait]
@@ -116,62 +171,9 @@ impl MessageListener for SocketHandler {
         // 与 flare-signaling gateway 一致：Frame.command 为 Payload(PayloadCommand)，type 1=Message 2=Event 3=Ack 4=Data
         if let CommandType::Payload(payload_cmd) = cmd_type {
             let pt = payload_cmd.r#type;
-            // PayloadType::Ack (3)：网关对 MESSAGE 的回执，payload 为 flare_proto::common::Ack(SendAck)
             if pt == PayloadType::Ack as i32 {
-                let payload = ensure_decompressed_payload(&payload_cmd.payload);
-                if payload_exceeds_budget(&payload, frame.message_id.as_str(), pt, "ack") {
-                    return Ok(None);
-                }
-                if let Ok(ack) = Ack::decode(payload.as_slice()) {
-                    match ack.payload {
-                        Some(AckPayload::Send(send_ack)) => {
-                            let accepted =
-                                send_ack.result.as_ref().and_then(|result| match result {
-                                    flare_proto::common::send_ack::Result::Accepted(accepted) => {
-                                        Some(accepted)
-                                    }
-                                    _ => None,
-                                });
-                            let error = send_ack.result.as_ref().and_then(|result| match result {
-                                flare_proto::common::send_ack::Result::Error(error) => Some(error),
-                                _ => None,
-                            });
-                            debug!(
-                                frame_id = %frame.message_id,
-                                client_msg_id = %send_ack.client_msg_id,
-                                server_msg_id = %accepted.map(|a| a.server_msg_id.as_str()).unwrap_or_default(),
-                                conversation_seq = accepted.map(|a| a.conversation_seq).unwrap_or_default(),
-                                error_code = error.map(|e| e.code).unwrap_or_default(),
-                                error_message = %error.map(|e| e.message.as_str()).unwrap_or_default(),
-                                "received SendAck (PayloadCommand Ack), dispatching to bus"
-                            );
-                            let payload = DownlinkPayload::SendAck(send_ack.clone());
-                            if let Err(error) = self.inbound.dispatch(payload, self.epoch).await {
-                                warn!(
-                                    frame_id = %frame.message_id,
-                                    client_msg_id = %send_ack.client_msg_id,
-                                    error = %error,
-                                    "dispatch SendAck to bus failed"
-                                );
-                            }
-                        }
-                        Some(AckPayload::Event(event_ack)) => {
-                            debug!(
-                                frame_id = %frame.message_id,
-                                event_id = %event_ack.event_id,
-                                attributes = ?event_ack.attributes,
-                                "received EventAck (PayloadCommand Ack)"
-                            );
-                        }
-                        Some(_) | None => {}
-                    }
-                } else {
-                    warn!(
-                        frame_id = %frame.message_id,
-                        payload_len = payload_cmd.payload.len(),
-                        "payload decode as Ack failed, ignored"
-                    );
-                }
+                self.on_ack_payload(&frame.message_id, &payload_cmd.payload)
+                    .await;
                 return Ok(None);
             }
             // PayloadType::Message (1) / Data (4) / Event (2)：内层为 MessagePush / Event / EventEnvelope / DataPacket…（与网关下行约定一致）

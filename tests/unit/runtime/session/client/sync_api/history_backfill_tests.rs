@@ -20,13 +20,14 @@ async fn stores(max_seq: u64, visible_after_seq: u64, rows: &[u64]) -> StoreProv
     let rows = rows
         .iter()
         .map(|seq| {
-            IMMessage::new(ProtoMessage {
+            IMMessage::try_from(ProtoMessage {
                 conversation_id: "c1".into(),
                 server_id: format!("s{seq}"),
                 client_msg_id: format!("m{seq}"),
                 conversation_seq: *seq,
                 ..Default::default()
             })
+            .unwrap()
         })
         .collect::<Vec<_>>();
     if !rows.is_empty() {

@@ -1080,8 +1080,11 @@ fn platform_event_fanout_isolation_and_unknown_event_codes_are_structural() {
     let repo_root = manifest.parent().expect("flare-im root");
     let client_sdk = repo_root.join("flare-im-core-sdk");
 
+    let ts_event_generator = manifest.join("xtask/src/codegen/typescript_adapter/events/mod.rs");
     let sources = [
-        manifest.join("xtask/src/codegen/typescript_adapter.rs"),
+        ts_event_generator.clone(),
+        manifest.join("xtask/src/codegen/typescript_adapter/events/decoder.rs"),
+        manifest.join("xtask/templates/typescript-adapter/events/decoder.ts"),
         client_sdk
             .join("packages/flare-core-typescript-sdk/src/generated/adapter/module/DefaultEventsApi.ts"),
         client_sdk
@@ -1117,8 +1120,7 @@ fn platform_event_fanout_isolation_and_unknown_event_codes_are_structural() {
         }
     }
 
-    let ts_generator = fs::read_to_string(manifest.join("xtask/src/codegen/typescript_adapter.rs"))
-        .expect("read TypeScript generator");
+    let ts_generator = fs::read_to_string(ts_event_generator).expect("read TypeScript generator");
     assert!(
         ts_generator.contains("this.dispatchSafely"),
         "TypeScript event generator must isolate listener failures per subscriber"

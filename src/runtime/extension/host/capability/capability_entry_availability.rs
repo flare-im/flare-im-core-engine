@@ -26,12 +26,19 @@ use crate::runtime::extension::host::capability::CapabilityApi;
 pub(crate) const AVAILABILITY_TIME_LIMIT: Duration = Duration::from_millis(2000);
 /// How long one answer is reused.
 pub(crate) const AVAILABILITY_TTL_MS: i64 = 10_000;
+const MAX_AVAILABILITY_ANSWERS: usize = 512;
 
 #[derive(Clone)]
 struct Answer {
     data: Option<Value>,
     generation: u64,
     at_ms: i64,
+}
+
+impl Answer {
+    fn current(&self, generation: u64, now: i64) -> bool {
+        self.generation == generation && now.saturating_sub(self.at_ms) < AVAILABILITY_TTL_MS
+    }
 }
 
 /// Recent availability answers, keyed by (user, plugin, operation).
@@ -46,10 +53,12 @@ impl EntryAvailability {
         generation: u64,
         now: i64,
     ) -> Option<Option<Value>> {
-        let mut answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
-        // Answers of another catalog generation or past their lifetime go.
-        answers.retain(|_, a| a.generation == generation && now - a.at_ms < AVAILABILITY_TTL_MS);
-        answers.get(key).map(|a| a.data.clone())
+        self.answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(key)
+            .filter(|answer| answer.current(generation, now))
+            .map(|answer| answer.data.clone())
     }
     fn remember(
         &self,
@@ -58,17 +67,26 @@ impl EntryAvailability {
         generation: u64,
         now: i64,
     ) {
-        self.answers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(
-                key,
-                Answer {
-                    data,
-                    generation,
-                    at_ms: now,
-                },
-            );
+        let mut answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
+        if answers.len() == MAX_AVAILABILITY_ANSWERS && !answers.contains_key(&key) {
+            answers.retain(|_, answer| answer.current(generation, now));
+            if answers.len() == MAX_AVAILABILITY_ANSWERS
+                && let Some(oldest) = answers
+                    .iter()
+                    .min_by_key(|(_key, answer)| answer.at_ms)
+                    .map(|(key, _)| key.clone())
+            {
+                answers.remove(&oldest);
+            }
+        }
+        answers.insert(
+            key,
+            Answer {
+                data,
+                generation,
+                at_ms: now,
+            },
+        );
     }
 }
 
@@ -136,19 +154,22 @@ impl CapabilityApi {
             }
         }))
         .await;
-        for ((plugin, availability), admitted) in asks.into_iter().zip(answers) {
-            self.entry_availability.remember(
-                (user.clone(), plugin.clone(), availability.operation.clone()),
-                admitted.clone(),
-                generation,
-                now_ms(),
-            );
-            known.insert((plugin, availability.operation), admitted);
-        }
         // A session that changed meanwhile answers nothing for the old one.
         self.session_guard
             .ensure_unchanged(session.as_deref())
             .await?;
+        let catalog_current = self.catalog_flight.generation() == generation;
+        for ((plugin, availability), admitted) in asks.into_iter().zip(answers) {
+            if catalog_current {
+                self.entry_availability.remember(
+                    (user.clone(), plugin.clone(), availability.operation.clone()),
+                    admitted.clone(),
+                    generation,
+                    now_ms(),
+                );
+            }
+            known.insert((plugin, availability.operation), admitted);
+        }
         Ok(actions
             .into_iter()
             .filter(|action| {
@@ -162,3 +183,7 @@ impl CapabilityApi {
             .collect())
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../tests/unit/runtime/extension/host/capability/capability_entry_availability/tests.rs"]
+mod tests;

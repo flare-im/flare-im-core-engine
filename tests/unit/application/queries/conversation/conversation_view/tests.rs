@@ -8,6 +8,35 @@ use crate::infrastructure::persistence::memory_im::MemoryConversationStore;
 use super::*;
 
 #[tokio::test]
+async fn account_preferences_are_reprojected_without_retaining_display_results() {
+    let store = Arc::new(MemoryConversationStore::new());
+    let mut conversation: Conversation = serde_json::from_value(serde_json::json!({
+        "conversationId": "viewer-projection",
+        "conversationType": "group",
+        "displayName": "Group",
+        "remark": "My label",
+        "title": {"kind":"named", "text":"Old projection", "source":"snapshot"},
+        "notifyAll": true
+    }))
+    .unwrap();
+    crate::domain::set_notify_all(&mut conversation, true);
+    store.save_one(&conversation).await.unwrap();
+
+    let stored = store.get("viewer-projection").await.unwrap().unwrap();
+    let stored_json = serde_json::to_value(&stored).unwrap();
+    assert!(stored_json.get("title").is_none());
+    assert!(stored_json.get("lastSender").is_none());
+    assert!(stored_json.get("notifyAll").is_none());
+    assert_eq!(stored.account.remark.as_deref(), Some("My label"));
+
+    let assembler = ConversationViewAssembler::new(store, Arc::new(MemoryUserProfileStore::new()));
+    let view = assembler.list(false).await.unwrap().pop().unwrap();
+    assert_eq!(view.title.text(), Some("My label"));
+    assert!(view.last_sender.is_none());
+    assert!(view.notify_all);
+}
+
+#[tokio::test]
 async fn list_projects_latest_message_mutations_without_replacing_summary_watermarks() {
     use crate::domain::MessageWriter;
     use crate::infrastructure::persistence::memory_im::MemoryMessageStore;
@@ -25,7 +54,7 @@ async fn list_projects_latest_message_mutations_without_replacing_summary_waterm
         })
         .await
         .unwrap();
-    let mut message = crate::domain::IMMessage::new(Message {
+    let mut message = crate::domain::IMMessage::try_from(Message {
         server_id: "server-1".into(),
         client_msg_id: "client-1".into(),
         conversation_id: "chat-1".into(),
@@ -37,7 +66,8 @@ async fn list_projects_latest_message_mutations_without_replacing_summary_waterm
             })),
         }),
         ..Default::default()
-    });
+    })
+    .unwrap();
     messages.save_batch(&[message.clone()]).await.unwrap();
     let assembler = ConversationViewAssembler::new(
         conversations.clone(),
@@ -55,7 +85,7 @@ async fn list_projects_latest_message_mutations_without_replacing_summary_waterm
     assert_eq!(edited.max_seq, 99);
     assert_eq!(edited.unread_count, 3);
     message.is_recalled = true;
-    message.status = flare_proto::common::MessageStatus::Recalled as i32;
+    message.status = flare_proto::common::MessageStatus::Recalled;
     messages.save_batch(&[message]).await.unwrap();
     let recalled = assembler.list(false).await.unwrap().remove(0);
     let preview = recalled.last_message_preview.unwrap();
@@ -264,7 +294,7 @@ fn last_from(sender: &str, at: u64) -> Option<MessagePreviewElem> {
     Some(MessagePreviewElem {
         message_id: format!("m-{at}"),
         sender_id: sender.to_string(),
-        r#type: 1,
+        r#type: crate::domain::MessageType::Text,
         text: "hi".to_string(),
         time: at,
     })

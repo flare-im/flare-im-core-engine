@@ -8,6 +8,34 @@ fn markdown_normalization_omits_source_payload_by_default() {
 }
 
 #[test]
+fn markdown_preserves_inline_wire_tags_and_omits_empty_marks() {
+    let out = normalize_from_markdown(
+        "plain **bold** *italic* ~~strike~~\n`code` [**link**](https://example.test \"Title\")",
+    )
+    .expect("normalize inline markdown");
+    let doc: Value = serde_json::from_str(&out.doc_json).expect("parse generated RichDoc");
+
+    assert_eq!(
+        doc["children"][0]["children"],
+        serde_json::json!([
+            {"type":"text", "text":"plain "},
+            {"type":"text", "text":"bold", "marks":[{"type":"bold"}]},
+            {"type":"text", "text":" "},
+            {"type":"text", "text":"italic", "marks":[{"type":"italic"}]},
+            {"type":"text", "text":" "},
+            {"type":"text", "text":"strike", "marks":[{"type":"strike"}]},
+            {"type":"hard_break"},
+            {"type":"inline_code", "text":"code"},
+            {"type":"text", "text":" "},
+            {
+                "type":"link", "href":"https://example.test", "title":"Title",
+                "children":[{"type":"text", "text":"link", "marks":[{"type":"bold"}]}],
+            },
+        ]),
+    );
+}
+
+#[test]
 fn markdown_normalization_rejects_oversized_source() {
     let markdown = "a".repeat(256 * 1024 + 1);
 

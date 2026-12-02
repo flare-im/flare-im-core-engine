@@ -4,6 +4,17 @@ use crate::runtime::notification::push::lifecycle::hex_id;
 use crate::runtime::notification::push::lifecycle::{ErrorCode, Result, digest, failure};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use super::{HttpClient, PushLifecycle};
+
+pub(super) type JournalLease = Arc<tokio::sync::OwnedMutexGuard<()>>;
+
+pub(super) enum JournalChange {
+    Record(Intent),
+    Remove(String),
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Intent {
@@ -11,11 +22,12 @@ pub(super) struct Intent {
     pub endpoint: String,
     pub provider: String,
 }
+#[derive(Clone)]
 pub(super) struct Journal {
     root: PathBuf,
     pub entries: Vec<Intent>,
     #[cfg(not(target_arch = "wasm32"))]
-    _lease: std::fs::File,
+    _lease: Arc<std::fs::File>,
 }
 impl Journal {
     pub fn root(&self) -> &Path {
@@ -115,7 +127,7 @@ impl Journal {
             Ok(Self {
                 root,
                 entries,
-                _lease: lease,
+                _lease: Arc::new(lease),
             })
         }
         #[cfg(target_arch = "wasm32")]
@@ -132,9 +144,7 @@ impl Journal {
         }
         let mut next = self.entries.clone();
         next.push(intent);
-        self.save(&next)?;
-        self.entries = next;
-        Ok(())
+        self.save(next)
     }
     pub fn remove(&mut self, id: &str) -> Result<()> {
         let next = self
@@ -143,11 +153,9 @@ impl Journal {
             .filter(|v| digest(&v.revocation_token) != id)
             .cloned()
             .collect::<Vec<_>>();
-        self.save(&next)?;
-        self.entries = next;
-        Ok(())
+        self.save(next)
     }
-    fn save(&self, entries: &[Intent]) -> Result<()> {
+    fn save(&mut self, entries: Vec<Intent>) -> Result<()> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             use std::{fs::OpenOptions, io::Write};
@@ -163,20 +171,104 @@ impl Journal {
             }
             let result = (|| {
                 let mut file = options.open(&path)?;
-                file.write_all(&serde_json::to_vec(entries).map_err(std::io::Error::other)?)?;
+                file.write_all(&serde_json::to_vec(&entries).map_err(std::io::Error::other)?)?;
                 file.sync_all()?;
-                std::fs::rename(&path, self.root.join("push-revocations.json"))?;
-                std::fs::File::open(&self.root)?.sync_all()
+                std::fs::rename(&path, self.root.join("push-revocations.json"))
             })();
             if result.is_err() {
+                // Keep the original write error if temporary file cleanup also fails.
                 let _ = std::fs::remove_file(&path);
                 return Err(failure(ErrorCode::DatabaseError));
             }
         }
-        #[cfg(target_arch = "wasm32")]
-        {
-            let _ = entries;
-        }
+        // Rename makes this snapshot visible. Keep memory aligned even if syncing
+        // the directory fails and the caller must stop before sending a registration.
+        self.entries = entries;
+        #[cfg(not(target_arch = "wasm32"))]
+        std::fs::File::open(&self.root)
+            .and_then(|dir| dir.sync_all())
+            .map_err(|_| failure(ErrorCode::DatabaseError))?;
         Ok(())
+    }
+}
+
+impl PushLifecycle {
+    pub(super) async fn journal_lease(&self) -> JournalLease {
+        Arc::new(self.io.clone().lock_owned().await)
+    }
+
+    pub(super) async fn run_journal_io(
+        &self,
+        lease: &JournalLease,
+        operation: impl FnOnce(Self) -> Result<()> + Send + 'static,
+    ) -> Result<()> {
+        let lifecycle = self.clone();
+        let lease = lease.clone();
+        let operation = move || {
+            // A timed-out caller can leave while the blocking operation is running.
+            // Hold the lifecycle lease through the durable write and state publication.
+            let _lease = lease;
+            operation(lifecycle)
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        return crate::runtime::executor::run_blocking(operation).await;
+        #[cfg(target_arch = "wasm32")]
+        operation()
+    }
+
+    pub(super) fn open_journal(&self, root: PathBuf, transport: HttpClient) -> Result<()> {
+        let old = {
+            let mut state = self.lock();
+            state.session = None;
+            if state
+                .journal
+                .as_ref()
+                .is_some_and(|journal| !journal.entries.is_empty())
+            {
+                state.last_error = Some("storage".into());
+                return Err(failure(ErrorCode::DatabaseError));
+            }
+            state.transport = None;
+            state.journal.take()
+        };
+        // Release the old file lease before opening the destination journal.
+        drop(old);
+        let opened = Journal::open(root).inspect_err(|_| {
+            self.lock().last_error = Some("storage".into());
+        })?;
+        let mut state = self.lock();
+        state.journal = Some(opened);
+        state.transport = Some(transport);
+        state.attempts.clear();
+        Ok(())
+    }
+
+    pub(super) async fn persist_journal_change(
+        &self,
+        lease: &JournalLease,
+        change: JournalChange,
+    ) -> Result<()> {
+        self.run_journal_io(lease, move |lifecycle| {
+            lifecycle.apply_journal_change(change)
+        })
+        .await
+    }
+
+    pub(super) fn apply_journal_change(&self, change: JournalChange) -> Result<()> {
+        let mut journal = self
+            .lock()
+            .journal
+            .clone()
+            .ok_or_else(|| failure(ErrorCode::DatabaseError))?;
+        let (result, removed_id) = match change {
+            JournalChange::Record(intent) => (journal.add(intent), None),
+            JournalChange::Remove(id) => (journal.remove(&id), Some(id)),
+        };
+        let mut state = self.lock();
+        state.journal = Some(journal);
+        if let Some(id) = removed_id {
+            state.attempts.remove(&id);
+        }
+        result
     }
 }

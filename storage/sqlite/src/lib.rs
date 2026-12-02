@@ -8,7 +8,7 @@
 //!
 //! Core 表与仓储由调用方（如 flare-im-core-sdk）在拿到 pool 后自行 init 与构建。
 
-mod runtime;
+mod connection;
 mod schema_registry;
 
 use anyhow::Result as AnyhowResult;
@@ -24,8 +24,10 @@ use std::str::FromStr;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-pub use runtime::SqliteRuntime;
-pub use schema_registry::{SchemaInitializer, register_schema_init, register_schema_init_with};
+pub use connection::SqliteRuntime;
+pub use schema_registry::{
+    SchemaInitializer, register_schema_init, register_schema_init_with, run_registered_schema_inits,
+};
 
 type PoolRegistry = Mutex<HashMap<String, SqlitePool>>;
 

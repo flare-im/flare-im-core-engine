@@ -1,159 +1,68 @@
-//! 消息构建：`MessageBuilder` 组装发送用 `Message`，`MessageBuilderService` 在其上按消息类型
-//! 校验输入并产出 `IMMessage`。
+//! Input checks and request data for message drafting.
 
-use crate::domain::content::BuiltContent;
-use crate::domain::message::model::{ConversationType, Message};
-use crate::domain::message::port::MessageIdentity;
-use crate::error::Result;
-use flare_proto::common::{MessageSource, OfflinePushInfo};
+use crate::domain::content::model::message_elem::{Elem, elem_plain_text};
+use crate::domain::message::model::IMMessage;
+use crate::error::{CoreSdkError, ErrorCode, Result};
 
 mod requests;
-mod service;
-
-pub use crate::domain::content::policy::message_builder::requests::{
-    BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildMiniProgramRequest,
-    BuildRichDocRequest, BuildScheduleRequest, BuildStickerRequest, validate_coordinate,
-};
-pub use crate::domain::content::policy::message_builder::service::{
-    MessageBuilderServiceFor, forward_sender_name,
-};
-
-/// 消息构建器
-#[derive(Clone, Debug)]
-pub struct MessageBuilderFor<C: MessageIdentity> {
-    identity: std::marker::PhantomData<C>,
-    conversation_id: String,
-    sender_id: String,
-    sender_name: String,
-    sender_avatar: String,
-    content: Option<BuiltContent>,
-    conversation_type: i32,
-    channel_id: String,
-    thread_id: Option<String>,
-    offline_push_info: Option<OfflinePushInfo>,
-    extra: std::collections::HashMap<String, String>,
+pub use requests::*;
+pub fn forward_sender_name(source: &IMMessage) -> Option<String> {
+    let sender_id = source.sender_id.trim();
+    [
+        source.sender_display_name.as_str(),
+        source.sender_name.as_str(),
+    ]
+    .into_iter()
+    .map(str::trim)
+    .find(|name| !name.is_empty() && *name != sender_id)
+    .map(str::to_owned)
 }
 
-impl<C: MessageIdentity> MessageBuilderFor<C> {
-    pub fn new(conversation_id: impl Into<String>, sender_id: impl Into<String>) -> Self {
-        Self {
-            identity: std::marker::PhantomData,
-            conversation_id: conversation_id.into(),
-            sender_id: sender_id.into(),
-            sender_name: String::new(),
-            sender_avatar: String::new(),
-            content: None,
-            conversation_type: ConversationType::Unspecified as i32,
-            channel_id: String::new(),
-            thread_id: None,
-            offline_push_info: None,
-            extra: std::collections::HashMap::new(),
-        }
-    }
+pub(crate) struct ForwardDraftItem<'a> {
+    pub source_message_id: &'a str,
+    pub source: &'a IMMessage,
+    pub sender_name: Option<String>,
+    pub plain_text: String,
+    pub content: &'a Elem,
+}
 
-    /// 设置发送者昵称（展示用）
-    pub fn sender_name(mut self, name: impl Into<String>) -> Self {
-        self.sender_name = name.into();
-        self
+pub(crate) fn prepare_forward(
+    sources: &[IMMessage],
+    merge: bool,
+) -> Result<Vec<ForwardDraftItem<'_>>> {
+    if sources.is_empty() {
+        return Err(CoreSdkError::localized(
+            ErrorCode::InvalidParameter,
+            "sdk.message.forward.empty_sources",
+        ));
     }
-
-    /// 设置发送者头像 URL（展示用）
-    pub fn sender_avatar(mut self, url: impl Into<String>) -> Self {
-        self.sender_avatar = url.into();
-        self
+    if !merge && sources.len() != 1 {
+        return Err(CoreSdkError::localized(
+            ErrorCode::InvalidParameter,
+            "sdk.message.forward.single_requires_one",
+        ));
     }
-
-    pub fn content(mut self, content: BuiltContent) -> Self {
-        self.content = Some(content);
-        self
-    }
-
-    pub fn single_chat(mut self) -> Self {
-        self.conversation_type = ConversationType::Single as i32;
-        self
-    }
-
-    pub fn group_chat(mut self) -> Self {
-        self.conversation_type = ConversationType::Group as i32;
-        self
-    }
-
-    pub fn channel(mut self, channel_id: impl Into<String>) -> Self {
-        self.channel_id = channel_id.into();
-        self
-    }
-
-    pub fn thread(mut self, thread_id: impl Into<String>) -> Self {
-        let thread_id = thread_id.into();
-        self.thread_id = (!thread_id.trim().is_empty()).then_some(thread_id);
-        self
-    }
-
-    pub fn offline_push(mut self, title: impl Into<String>, body: impl Into<String>) -> Self {
-        self.offline_push_info = Some(OfflinePushInfo {
-            title: title.into(),
-            body: body.into(),
-            ..Default::default()
-        });
-        self
-    }
-
-    pub fn extra(mut self, key: &str, value: impl Into<String>) -> Self {
-        self.extra.insert(key.to_string(), value.into());
-        self
-    }
-
-    pub fn attributes(self, key: &str, value: impl Into<String>) -> Self {
-        self.extra(key, value)
-    }
-
-    /// 便捷：构建纯文本消息
-    pub fn text(
-        conversation_id: impl Into<String>,
-        sender_id: impl Into<String>,
-        text: impl AsRef<str>,
-    ) -> Result<Message> {
-        let content = crate::domain::content::ContentBuilder::text(text.as_ref()).build();
-        Self::new(conversation_id, sender_id)
-            .content(content)
-            .build()
-    }
-
-    pub fn build(self) -> Result<Message> {
-        let content = self.content.ok_or_else(|| {
-            crate::error::CoreSdkError::localized(
-                crate::error::ErrorCode::InvalidParameter,
-                "message content required",
-            )
-        })?;
-        let message_type = content.message_type as i32;
-        // 未下行前 `timestamp` 为空会导致 `IMMessage::timestamp/client_timestamp` 均为 0，
-        // 前端按时间排序时会把待发消息误排到更早的对方消息之前。
-        let created_at = C::now_ms() as i64;
-        Ok(Message {
-            last_edit_seq: 0,
-            reaction_states: Vec::new(),
-            server_id: String::new(),
-            conversation_id: self.conversation_id,
-            client_msg_id: C::next_client_id(),
-            sender_id: self.sender_id,
-            sender_name: self.sender_name,
-            sender_avatar: self.sender_avatar,
-            source: MessageSource::User as i32,
-            conversation_seq: 0,
-            created_at,
-            conversation_type: self.conversation_type,
-            message_type,
-            message_seq: None,
-            channel_id: self.channel_id,
-            content: Some(content.inner),
-            thread_id: self.thread_id,
-            status: 0,
-            retention_policy: None,
-            retention_state: None,
-            offline_push_info: self.offline_push_info,
-            attributes: self.extra,
-            extensions: std::collections::HashMap::new(),
+    sources
+        .iter()
+        .map(|source| {
+            let content = source.content.as_ref().ok_or_else(|| {
+                CoreSdkError::localized(
+                    ErrorCode::InvalidParameter,
+                    "sdk.message.forward.missing_content",
+                )
+            })?;
+            let source_message_id = if source.server_id.trim().is_empty() {
+                &source.client_msg_id
+            } else {
+                &source.server_id
+            };
+            Ok(ForwardDraftItem {
+                source_message_id,
+                source,
+                sender_name: forward_sender_name(source),
+                plain_text: elem_plain_text(content),
+                content,
+            })
         })
-    }
+        .collect()
 }

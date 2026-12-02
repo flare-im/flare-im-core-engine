@@ -68,13 +68,13 @@ fn local_send_failures_carry_a_local_code_and_no_machine_reason() {
 fn mark_failed_sets_failed_status_and_local_state() {
     // mark_failed 必须产出 proto MessageStatus::Failed(4) + local_state.failed,
     // 前端 messageStateToNumber 据此显示失败/重发指示(而非单勾已送达)。
-    let mut msg = IMMessage::new(flare_proto::common::Message::default());
+    let mut msg = IMMessage::default();
     msg.client_msg_id = "client-1".to_string();
-    msg.status = MessageStatus::Sent as i32;
+    msg.status = MessageStatus::Sent;
     msg.local_state.sending = true;
 
     let failed = MessageDeliveryService::mark_failed(&msg);
-    assert_eq!(failed.status, MessageStatus::Failed as i32);
+    assert_eq!(failed.status, MessageStatus::Failed);
     assert!(failed.local_state.failed);
     assert!(!failed.local_state.sending);
 }
@@ -92,7 +92,7 @@ fn pending_dispatch_drops_cross_account_entry() {
 #[test]
 fn pending_dispatch_drops_terminal_local_entry() {
     let local = DeliveryLocalSnapshot {
-        status: MessageStatus::Sent as i32,
+        status: MessageStatus::Sent,
         server_id: "s1".to_string(),
         seq: 1,
         conversation_id: "c1".to_string(),
@@ -118,7 +118,7 @@ fn timeout_decision_retries_before_max() {
 #[test]
 fn reconcile_in_flight_synthesizes_ack_for_sent_like_local() {
     let local = DeliveryLocalSnapshot {
-        status: MessageStatus::Sent as i32,
+        status: MessageStatus::Sent,
         server_id: "server-1".to_string(),
         seq: 9,
         conversation_id: "c1".to_string(),
@@ -137,7 +137,7 @@ fn reconcile_in_flight_synthesizes_ack_for_sent_like_local() {
 
 #[test]
 fn incoming_ack_requires_the_same_conversation_and_sender() {
-    let mut local = IMMessage::new(Default::default());
+    let mut local = IMMessage::default();
     local.server_id = "local".into();
     local.client_msg_id = "local".into();
     local.sender_id = "me".into();
@@ -179,7 +179,7 @@ fn incoming_ack_requires_the_same_conversation_and_sender() {
 
 #[test]
 fn incoming_duplicate_by_server_id_is_dropped() {
-    let mut incoming = IMMessage::new(flare_proto::common::Message::default());
+    let mut incoming = IMMessage::default();
     incoming.server_id = "server-1".to_string();
     incoming.sender_id = "u2".to_string();
 
@@ -195,48 +195,48 @@ fn incoming_duplicate_by_server_id_is_dropped() {
 
 #[test]
 fn incoming_server_backed_created_status_is_normalized_to_sent() {
-    let mut incoming = IMMessage::new(flare_proto::common::Message::default());
+    let mut incoming = IMMessage::default();
     incoming.server_id = "server-1".to_string();
     incoming.conversation_seq = 7;
-    incoming.status = MessageStatus::Created as i32;
+    incoming.status = MessageStatus::Created;
 
     MessageDeliveryService::normalize_incoming_server_state(&mut incoming);
 
-    assert_eq!(incoming.status, MessageStatus::Sent as i32);
+    assert_eq!(incoming.status, MessageStatus::Sent);
 
-    let mut local_only = IMMessage::new(flare_proto::common::Message::default());
-    local_only.status = MessageStatus::Created as i32;
+    let mut local_only = IMMessage::default();
+    local_only.status = MessageStatus::Created;
 
     MessageDeliveryService::normalize_incoming_server_state(&mut local_only);
 
-    assert_eq!(local_only.status, MessageStatus::Created as i32);
+    assert_eq!(local_only.status, MessageStatus::Created);
 }
 
 #[test]
 fn incoming_self_echo_is_send_ack_not_read_receipt() {
-    let mut local = IMMessage::new(flare_proto::common::Message::default());
+    let mut local = IMMessage::default();
     local.client_msg_id = "client-1".to_string();
     local.server_id = "client-1".to_string();
     local.sender_id = "u1".to_string();
-    local.status = MessageStatus::Created as i32;
+    local.status = MessageStatus::Created;
     local.is_read = false;
     local.local_state.sending = true;
     local.local_state.is_local = true;
     local.local_state.sort_ts = 42;
 
-    let mut incoming = IMMessage::new(flare_proto::common::Message::default());
+    let mut incoming = IMMessage::default();
     incoming.client_msg_id = "client-1".to_string();
     incoming.server_id = "server-1".to_string();
     incoming.sender_id = "u1".to_string();
     incoming.conversation_seq = 7;
-    incoming.status = MessageStatus::Persisted as i32;
+    incoming.status = MessageStatus::Persisted;
     incoming.is_read = true;
 
     let merged = MessageDeliveryService::merge_incoming_as_sent(Some(&local), &incoming);
 
     assert_eq!(merged.server_id, "server-1");
     assert_eq!(merged.conversation_seq, 7);
-    assert_eq!(merged.status, MessageStatus::Sent as i32);
+    assert_eq!(merged.status, MessageStatus::Sent);
     assert!(!merged.is_read);
     assert!(!merged.local_state.sending);
     assert!(!merged.local_state.is_local);
@@ -245,15 +245,15 @@ fn incoming_self_echo_is_send_ack_not_read_receipt() {
 
 #[test]
 fn send_ack_sanitizer_never_preserves_read_state() {
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
-    message.status = MessageStatus::Persisted as i32;
+    let mut message = IMMessage::default();
+    message.status = MessageStatus::Persisted;
     message.is_read = true;
     message.local_state.sending = true;
     message.local_state.is_local = true;
 
     let sanitized = MessageDeliveryService::sanitize_send_ack_message(&message);
 
-    assert_eq!(sanitized.status, MessageStatus::Sent as i32);
+    assert_eq!(sanitized.status, MessageStatus::Sent);
     assert!(!sanitized.is_read);
     assert!(!sanitized.local_state.sending);
     assert!(!sanitized.local_state.is_local);

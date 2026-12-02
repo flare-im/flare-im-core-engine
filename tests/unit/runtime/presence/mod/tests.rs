@@ -136,7 +136,6 @@ fn presence_api(base: &str, user_id: &str, device_id: &str) -> PresenceEngine {
         HttpClient::new(base),
         Arc::new(RwLock::new(user_id.to_string())),
         device_id,
-        "0",
         EventBus::new(),
     )
 }
@@ -148,6 +147,223 @@ const PRESENCE_WITH_CURRENT_DEVICE: &str = r#"{"code":0,"data":{
         "devices":[{"deviceId":"dev-a","platform":"pc","model":"m","osVersion":"1",
             "lastActiveTimeMs":1,"priority":1,"tokenVersion":1,"connectionQuality":null,
             "conversationId":"conn-a","gatewayId":"gw","serverId":"srv"}]}}"#;
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn reading_presence_returns_locally_then_revalidates_and_notifies() {
+    const PRESENCE_BATCH: &str = r#"{"code":0,"data":{"presences":{"alice":{
+        "userId":"alice","isOnline":true,"status":"online","lastSeenMs":1,
+        "devices":[{"deviceId":"dev-a","platform":"pc","model":"m","osVersion":"1",
+            "lastActiveTimeMs":1,"priority":1,"tokenVersion":1,"connectionQuality":null,
+            "conversationId":"conn-a","gatewayId":"gw","serverId":"srv"}]}}}}"#;
+    let (base, gateway) = gateway_stub(vec![(200, PRESENCE_BATCH)]).await;
+    let bus = EventBus::new();
+    let mut changes =
+        bus.subscribe_filter(SdkEventType::Message(MessageEventType::PresenceChanged));
+    let api = PresenceEngine::new(
+        HttpClient::new(&base),
+        Arc::new(RwLock::new("viewer".to_owned())),
+        "local-device",
+        bus,
+    );
+    let cold = api.get_user_presence(" alice ").await.unwrap();
+    assert_eq!(cold.user_id, "alice");
+    assert!(!cold.freshness.first_sync_complete);
+    assert!(matches!(
+        tokio::time::timeout(std::time::Duration::from_secs(2), changes.recv()).await,
+        Ok(Ok(SdkEvent::Message(MessageEvent::PresenceChanged {
+            origin: PresenceChangeOrigin::Snapshot {
+                online: true,
+                known: true
+            },
+            ..
+        })))
+    ));
+    let fetched = api.get_user_presence("alice").await.unwrap();
+    assert!(fetched.freshness.first_sync_complete);
+    assert!(fetched.freshness.local_version.is_some());
+    assert!(fetched.freshness.last_synced_at.is_some());
+    assert_eq!(fetched.user_id, "alice");
+    assert!(fetched.is_online);
+    assert_eq!(fetched.status, "online");
+    assert_eq!(fetched.devices[0].device_id, "dev-a");
+    let after = api.get_user_presence("alice").await.unwrap();
+    assert_eq!(
+        serde_json::to_value(after).unwrap(),
+        serde_json::to_value(fetched).unwrap()
+    );
+    assert_eq!(
+        api.get_user_presence(" ").await.unwrap_err().code(),
+        Some(ErrorCode::InvalidParameter)
+    );
+    assert_eq!(
+        tokio::time::timeout(std::time::Duration::from_secs(2), gateway)
+            .await
+            .unwrap()
+            .unwrap(),
+        vec![(
+            "POST /api/v1/presence/users/batch".into(),
+            r#"{"user_ids":["alice"]}"#.into()
+        )]
+    );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn presence_paths_encode_opaque_ids_as_one_segment() {
+    const DEVICES: &str = r#"{"code":0,"data":{"devices":[]}}"#;
+    const DEVICE: &str = r#"{"code":0,"data":{"deviceId":"device","platform":"pc","model":"m",
+        "osVersion":"1","lastActiveTimeMs":1,"priority":1,"tokenVersion":1,
+        "conversationId":"conn-a","gatewayId":"gw","serverId":"srv"}}"#;
+    const KICKED: &str = r#"{"code":0,"data":{"success":true}}"#;
+    let (base, gateway) = gateway_stub(vec![
+        (200, PRESENCE_WITH_CURRENT_DEVICE),
+        (200, DEVICES),
+        (200, DEVICE),
+        (200, KICKED),
+    ])
+    .await;
+    let api = presence_api(&base, "user/甲?%", "local-device");
+    api.logout_user_device_presence(" user/甲?% ")
+        .await
+        .unwrap();
+    assert!(api.list_current_user_devices().await.unwrap().is_empty());
+    assert_eq!(
+        api.get_device(" dev#?/%2F ").await.unwrap().device_id,
+        "device"
+    );
+    assert!(api.kick_device("dev#?/%2F", " remote ").await.unwrap());
+    assert_eq!(
+        api.get_device("..").await.unwrap_err().code(),
+        Some(ErrorCode::InvalidParameter)
+    );
+    assert_eq!(
+        api.get_user_presence(".").await.unwrap_err().code(),
+        Some(ErrorCode::InvalidParameter)
+    );
+
+    let seen = gateway.await.unwrap();
+    let paths: Vec<_> = seen.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "GET /api/v1/presence/users/user%2F%E7%94%B2%3F%25",
+            "GET /api/v1/presence/users/user%2F%E7%94%B2%3F%25/devices",
+            "GET /api/v1/presence/devices/dev%23%3F%2F%252F",
+            "POST /api/v1/presence/devices/dev%23%3F%2F%252F/kick",
+        ],
+    );
+    assert_eq!(seen[3].1, r#"{"reason":"remote"}"#);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn retired_presence_handle_rejects_device_operations_after_same_user_relogin() {
+    use crate::runtime::session::SessionEndSignal;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    let api = presence_api("http://127.0.0.1:1", "alice", "dev-a");
+    let signal = SessionEndSignal::new();
+    let generation = Arc::new(AtomicU64::new(1));
+    let old = api.clone().for_session(signal.watch(&generation, 1));
+    old.subscribe_user_presence(Vec::new()).await.unwrap();
+
+    generation.store(2, Ordering::Release);
+    signal.notify();
+    for err in [
+        old.list_current_user_devices().await.unwrap_err(),
+        old.get_device("dev-a").await.unwrap_err(),
+        old.kick_device("dev-a", "manual").await.unwrap_err(),
+        old.logout_current_device_presence().await.unwrap_err(),
+        old.subscribe_user_presence(Vec::new()).await.unwrap_err(),
+    ] {
+        assert_eq!(err.code(), Some(ErrorCode::NotConnected));
+    }
+    api.for_session(signal.watch(&generation, 2))
+        .subscribe_user_presence(Vec::new())
+        .await
+        .unwrap();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn subscription_delivers_snapshots_and_reuses_its_cursor() {
+    const INITIAL: &str = r#"{"code":0,"data":{"cursor":"initial","presences":{
+        "peer":{"userId":"peer","status":"online","isOnline":true,"lastSeenMs":1,"devices":[]}}}}"#;
+    const UPDATED: &str = r#"{"code":0,"data":{"cursor":"updated","presences":{
+        "peer":{"userId":"peer","status":"offline","isOnline":false,"lastSeenMs":2,"devices":[]}}}}"#;
+    let (base, gateway) = gateway_stub(vec![(200, INITIAL), (200, UPDATED)]).await;
+    let bus = EventBus::new();
+    let mut changes =
+        bus.subscribe_filter(SdkEventType::Message(MessageEventType::PresenceChanged));
+    let api = PresenceEngine::new(
+        HttpClient::new(&base),
+        Arc::new(RwLock::new("viewer".into())),
+        "local-device",
+        bus,
+    );
+
+    api.subscribe_user_presence(vec![" peer ".into(), "peer".into()])
+        .await
+        .unwrap();
+    for status in ["online", "offline"] {
+        let notification = tokio::time::timeout(std::time::Duration::from_secs(2), changes.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let SdkEvent::Message(MessageEvent::PresenceChanged { event, .. }) = notification else {
+            panic!("expected the presence snapshot event");
+        };
+        assert_eq!(event.user_id, "peer");
+        assert_eq!(event.status, status);
+    }
+
+    let peer = api.get_user_presence("peer").await.unwrap();
+    assert!(peer.freshness.first_sync_complete);
+    assert!(!peer.is_online);
+    let requests = gateway.await.unwrap();
+    assert_eq!(requests[0].0, "POST /api/v1/presence/users/watch");
+    assert_eq!(requests[1].0, requests[0].0);
+    assert_eq!(requests[0].1, r#"{"userIds":["peer"]}"#);
+    assert_eq!(requests[1].1, r#"{"userIds":["peer"],"cursor":"initial"}"#);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn retiring_a_session_cancels_its_idle_watch_request() {
+    use crate::runtime::session::SessionEndSignal;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Duration;
+    use tokio::io::AsyncReadExt;
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let signal = SessionEndSignal::new();
+    let generation = Arc::new(AtomicU64::new(1));
+    let api =
+        presence_api(&base, "viewer", "local-device").for_session(signal.watch(&generation, 1));
+    api.subscribe_user_presence(vec!["peer".into()])
+        .await
+        .unwrap();
+    let (mut request, _) = tokio::time::timeout(Duration::from_secs(2), listener.accept())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_ne!(
+        tokio::time::timeout(Duration::from_secs(2), request.read(&mut [0; 512]))
+            .await
+            .unwrap()
+            .unwrap(),
+        0
+    );
+    generation.store(2, Ordering::Release);
+    signal.notify();
+    tokio::time::timeout(Duration::from_secs(2), request.read_to_end(&mut Vec::new()))
+        .await
+        .expect("retirement must close the watch")
+        .unwrap();
+}
 
 /// 登出响应的契约：`flare-api-gateway` 的 `logout_presence` 返回
 /// `ApiResponse::success(LogoutPresenceHttpResponse { success })`，`ApiResponse` 省略空字段，

@@ -86,12 +86,13 @@ impl SyncProtocolAdapter {
         conversation_id: &str,
         read_seq: u64,
     ) -> Result<()> {
-        let ack = build_read_ack(
-            self.sync_request_use_case.device_id(),
-            conversation_id,
-            read_seq,
-        );
-        self.sender.send_ack(&ack).await
+        self.sync_socket
+            .send_read_ack(
+                conversation_id,
+                read_seq,
+                i64::try_from(now_millis()).unwrap_or(i64::MAX),
+            )
+            .await
     }
 
     /// 显式建群：把整张成员表一次性交服务端建群（之后消息不再携带成员表）。返回服务端是否建群成功；
@@ -99,8 +100,7 @@ impl SyncProtocolAdapter {
     pub async fn ensure_conversation(
         &self,
         conversation_id: &str,
-        conversation_type: i32,
-        business_type: &str,
+        conversation_type: crate::domain::conversation::model::ConversationType,
         channel_id: &str,
         member_ids: Vec<String>,
     ) -> Result<bool> {
@@ -111,23 +111,9 @@ impl SyncProtocolAdapter {
                 "conversation_id is required",
             ));
         }
-        let resp = self
-            .sync_request_use_case
-            .request_ensure_conversation(EnsureConversationSync {
-                conversation_id: conversation_id.to_string(),
-                conversation_type,
-                business_type: business_type.to_string(),
-                channel_id: channel_id.to_string(),
-                member_ids,
-            })
-            .await?;
-        match resp.payload {
-            Some(SyncResPayload::EnsureConversation(res)) => Ok(res.ok),
-            _ => Err(CoreSdkError::localized(
-                ErrorCode::GeneralError,
-                "unexpected ensure conversation sync response",
-            )),
-        }
+        self.sync_socket
+            .request_ensure_conversation(conversation_id, conversation_type, channel_id, member_ids)
+            .await
     }
 
     /// 上行同步当前用户的会话偏好（置顶/免打扰/归档/草稿/大群全部消息通知）。
@@ -144,34 +130,12 @@ impl SyncProtocolAdapter {
                 "conversation_id is required",
             ));
         }
-        let resp = self
-            .sync_request_use_case
-            .request_conversation_user_settings(ConversationUserSettingsSync {
-                conversation_id: conversation_id.to_string(),
-                is_pinned: patch.is_pinned,
-                is_muted: patch.is_muted,
-                is_archived: patch.is_archived,
-                draft: patch.draft,
-                base_settings_version,
-                clear_history_through_seq: patch.clear_history_through_seq,
-                notify_all: patch.notify_all,
-            })
+        let needs_cutoff = patch.clear_history_through_seq.is_some();
+        let settings = self
+            .sync_socket
+            .request_conversation_user_settings(conversation_id, base_settings_version, patch)
             .await?;
-        let Some(SyncResPayload::ConversationUserSettings(res)) = resp.payload else {
-            return Err(CoreSdkError::localized(
-                ErrorCode::GeneralError,
-                "unexpected conversation user settings sync response",
-            ));
-        };
-        let Some(settings) = res.settings else {
-            return Err(CoreSdkError::localized(
-                ErrorCode::GeneralError,
-                "conversation user settings sync response missing settings",
-            ));
-        };
-        if patch.clear_history_through_seq.is_some()
-            && settings.history_cleared_through_seq.is_none()
-        {
+        if needs_cutoff && settings.history_cleared_through_seq.is_none() {
             return Err(CoreSdkError::localized(
                 ErrorCode::GeneralError,
                 "server did not confirm the conversation history cutoff",

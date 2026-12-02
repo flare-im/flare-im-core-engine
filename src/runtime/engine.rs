@@ -7,9 +7,7 @@ use flare_im_transport::HeartbeatAppState;
 use flare_im_transport::client::link::{ConnectFailure, ConnectReport};
 use tokio::sync::watch;
 
-use crate::application::commands::notification::{
-    AlertLedger, NotificationHost, NotificationInboundPipeline, NotifyCenter, NotifyCenterParts,
-};
+use crate::application::commands::notification::NotificationInboundPipeline;
 use crate::application::commands::sync::tasks::conversation_summary_sync::ConversationSummarySync;
 use crate::application::commands::{EventDeduper, MessageDeduper};
 use crate::domain::SdkState;
@@ -23,8 +21,9 @@ use crate::events::{
 use crate::extension::metrics::MetricsRecorder;
 use crate::extension::middleware::MiddlewareChain;
 use crate::extension::storage::StoreProvider;
-use crate::infrastructure::protocol::{DeliveryAcks, PacketSender};
 use crate::infrastructure::transport::SocketHandler;
+use crate::infrastructure::transport::socket::PacketSender;
+use crate::infrastructure::transport::socket::SyncSocket;
 use crate::infrastructure::transport::socket::socket_client::connect_device_platform;
 use crate::runtime::LinkInbound;
 use crate::runtime::TenantNoticePort;
@@ -37,11 +36,14 @@ use crate::runtime::executor::{spawn_background, spawn_background_task};
 use crate::runtime::link::server_clock::ServerClock;
 use crate::runtime::link::{
     ConnectionRuntime, ConnectionStatus, DeviceReach, LinkDriver, LinkFuture, LinkHandle,
-    LinkSignals, LinkTokenSource, LinkUp, ReachProfile, boxed, device_state_report,
+    LinkSignals, LinkTokenSource, LinkUp, ReachProfile, boxed,
+};
+use crate::runtime::notification::delivery_acks::DeliveryAcks;
+use crate::runtime::notification::{
+    AlertLedger, NotificationHost, NotifyCenter, NotifyCenterParts,
 };
 use crate::runtime::session::CurrentUserIdStore;
 use crate::runtime::sync::manager::SyncManager;
-use crate::runtime::sync::{SyncRequestUseCase, SyncResponseHandler};
 use crate::runtime::{ReliableSendQueue, ReliableSendQueueConfig};
 
 /// 补同步就绪的等待上限：到点还没就绪也按上线处理（同步在后台继续），不让「正在同步」一直挂着。
@@ -62,6 +64,7 @@ const BADGE_READ_CAP: Duration = Duration::from_millis(300);
 
 pub struct SdkEngine {
     stores: StoreProvider,
+    pub(crate) account_storage: Option<Box<dyn crate::extension::storage::AccountStoreResources>>,
     bus: EventBus,
     sender: Arc<PacketSender>,
     transport: SocketTransport,
@@ -93,7 +96,6 @@ pub(crate) struct SdkEngineConfig {
     pub transport: SocketTransport,
     pub current_user_id: CurrentUserIdStore,
     pub bus: EventBus,
-    pub sync_response_handler: Option<Arc<dyn SyncResponseHandler>>,
     pub session_sync: Option<Arc<dyn SessionSyncRunner>>,
     pub conversation_summary_sync: Option<Arc<dyn ConversationSummarySync>>,
     pub event_deduper: EventDeduper,
@@ -115,24 +117,52 @@ pub(crate) struct SdkEngineConfig {
     pub realtime_handlers: Option<Arc<crate::extension::realtime::RealtimeHandlers>>,
 }
 
+fn build_reliable_queue(config: &SdkEngineConfig) -> Option<Arc<ReliableSendQueue>> {
+    config
+        .stores
+        .pending_sends()
+        .zip(config.stores.outgoing.clone())
+        .map(|((reader, writer), outgoing)| {
+            // 发出后迟迟没回执时验活当前连接；句柄与传输共享客户端槽位，换了连接探的是新连接。
+            Arc::new(ReliableSendQueue::with_link_probe(
+                ReliableSendQueueConfig {
+                    outgoing,
+                    pending_reader: reader,
+                    pending_writer: writer,
+                    sender: config.transport.sender().clone(),
+                    message_store: config.stores.messages.clone(),
+                    current_user_id: config.current_user_id.clone(),
+                    bus: config.bus.clone(),
+                    timeout_secs: config.ack_timeout_secs,
+                    max_retries: config.ack_max_retries,
+                    max_in_flight: config.ack_max_in_flight,
+                    metrics: config.metrics.clone(),
+                    // 链路上线之前不派发：没有连接时发出去只会白白耗掉重试次数。
+                    start_paused: true,
+                },
+                Arc::new(config.transport.link_probe()),
+            ))
+        })
+}
+
 impl SdkEngine {
     /// 创建引擎并启动链路状态机（空闲，等会话开始）。
     pub(crate) fn new(config: SdkEngineConfig) -> Self {
+        let reliable_queue = build_reliable_queue(&config);
         let SdkEngineConfig {
             stores,
             chain,
             transport,
             current_user_id,
             bus,
-            sync_response_handler,
             session_sync,
             conversation_summary_sync,
             event_deduper,
             message_deduper,
             notification_pipeline,
-            ack_timeout_secs,
-            ack_max_retries,
-            ack_max_in_flight,
+            ack_timeout_secs: _,
+            ack_max_retries: _,
+            ack_max_in_flight: _,
             metrics,
             connection,
             network_available,
@@ -142,29 +172,6 @@ impl SdkEngine {
         } = config;
         let _ = message_deduper;
         let sender = transport.sender().clone();
-        let reliable_queue = stores.pending_sends().zip(stores.outgoing.clone()).map(
-            |((reader, writer), outgoing)| {
-                // 发出后迟迟没回执时验活当前连接；句柄与传输共享客户端槽位，换了连接探的是新连接。
-                Arc::new(ReliableSendQueue::with_link_probe(
-                    ReliableSendQueueConfig {
-                        outgoing,
-                        pending_reader: reader,
-                        pending_writer: writer,
-                        sender: sender.clone(),
-                        message_store: stores.messages.clone(),
-                        current_user_id: current_user_id.clone(),
-                        bus: bus.clone(),
-                        timeout_secs: ack_timeout_secs,
-                        max_retries: ack_max_retries,
-                        max_in_flight: ack_max_in_flight,
-                        metrics: metrics.clone(),
-                        // 链路上线之前不派发：没有连接时发出去只会白白耗掉重试次数。
-                        start_paused: true,
-                    },
-                    Arc::new(transport.link_probe()),
-                ))
-            },
-        );
         let sync_manager = Arc::new(SyncManager::new());
         let tenant_notices = Arc::new(OnceLock::new());
         let server_clock = ServerClock::new();
@@ -182,12 +189,12 @@ impl SdkEngine {
             stores: stores.store_ports(),
             reach: reach.clone(),
             alerts: alerts.clone(),
-            settings_remote: Arc::new(SyncRequestUseCase::new(sender.clone(), device_id)),
+            settings_remote: Arc::new(SyncSocket::new(sender.clone(), device_id)),
             locale,
             previews: notification_pipeline.registry().clone(),
         });
         // 实时到达的消息经各条连接的分发器交给提示决策点；同步拉回的走另一条管道，不提示。
-        let notification_pipeline = notification_pipeline.with_notify_center(notify.clone());
+        let notification_pipeline = notification_pipeline.with_live_notifications(notify.clone());
         let delivery_acks = Arc::new(DeliveryAcks::new(
             &crate::runtime::executor::PlatformTasks,
             sender.clone(),
@@ -206,7 +213,6 @@ impl SdkEngine {
             sender: sender.clone(),
             current_user_id: current_user_id.clone(),
             sync_manager: sync_manager.clone(),
-            sync_response_handler,
             session_sync: session_sync.clone(),
             conversation_summary_sync: conversation_summary_sync.clone(),
             reliable_queue: reliable_queue.clone(),
@@ -234,6 +240,7 @@ impl SdkEngine {
         let _ = link_driver.signals.set(link.signals());
         Self {
             stores,
+            account_storage: None,
             bus,
             sender,
             transport,
@@ -344,6 +351,13 @@ impl SdkEngine {
         *self.current_user_id.write().await = String::new();
     }
 
+    pub(crate) async fn close_account_storage(&mut self) {
+        if let Some(storage) = self.account_storage.as_mut() {
+            storage.close().await;
+        }
+        self.account_storage = None;
+    }
+
     /// 当前连接状态（由链路状态机驱动）
     pub fn state(&self) -> SdkState {
         self.link.sdk_state()
@@ -423,6 +437,9 @@ impl SdkEngine {
 impl Drop for SdkEngine {
     fn drop(&mut self) {
         self.retire_local_session();
+        if let Some(mut storage) = self.account_storage.take() {
+            spawn_background(async move { storage.close().await });
+        }
     }
 }
 
@@ -434,7 +451,6 @@ pub(crate) struct EngineLinkDriver {
     sender: Arc<PacketSender>,
     current_user_id: CurrentUserIdStore,
     sync_manager: Arc<SyncManager>,
-    sync_response_handler: Option<Arc<dyn SyncResponseHandler>>,
     session_sync: Option<Arc<dyn SessionSyncRunner>>,
     conversation_summary_sync: Option<Arc<dyn ConversationSummarySync>>,
     reliable_queue: Option<Arc<ReliableSendQueue>>,
@@ -613,8 +629,14 @@ async fn run_state_reports(
         if state == DeviceLinkState::Parking && !reach.parking_pending() {
             continue;
         }
-        let report = device_state_report(state, badge, now_millis() as i64);
-        if let Err(error) = sender.send_device_state(&report).await {
+        if let Err(error) = sender
+            .send_device_state(
+                state,
+                badge,
+                i64::try_from(now_millis()).unwrap_or(i64::MAX),
+            )
+            .await
+        {
             // 没有连接时属正常：下一次建连会带上当时的状态。
             tracing::debug!(%error, ?state, "device state report was not sent");
         }
@@ -652,7 +674,6 @@ impl LinkDriver for EngineLinkDriver {
             Dispatcher::new(
                 self.bus.clone(),
                 self.reliable_queue.clone(),
-                self.sync_response_handler.clone(),
                 self.session_sync.clone(),
                 Some(self.stores.clone()),
                 self.current_user_id.clone(),

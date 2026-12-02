@@ -16,11 +16,11 @@ fn message(
     kind: ConversationType,
     sender: &str,
 ) -> IMMessage {
-    let mut message = IMMessage::new(flare_proto::common::Message::default());
+    let mut message = IMMessage::default();
     message.server_id = server_id.to_string();
     message.client_msg_id = server_id.to_string();
     message.conversation_id = conversation_id.to_string();
-    message.conversation_type = kind.to_proto_int();
+    message.conversation_type = kind;
     message.sender_id = sender.to_string();
     message.conversation_seq = server_id.trim_start_matches('s').parse().unwrap_or(1);
     message.created_at = 1_000;
@@ -138,4 +138,118 @@ async fn group_senders_are_named_by_alias_then_member_nickname_then_profile() {
         sender_of(&single, "s4"),
         DisplayName::named("Ben", NameSource::Profile)
     );
+}
+
+#[tokio::test]
+async fn ordinary_message_reads_use_the_session_conversation_checkpoint() {
+    use super::MessageQueries;
+    use crate::domain::timeline::model::TimelineSyncScope;
+    use crate::domain::{MessageSearchQuery, SyncCursorVo, SyncCursorWriter};
+
+    let (assembler, _) = assembler(
+        &[message("s5", "c1", ConversationType::Group, "sender")],
+        &[],
+    )
+    .await;
+    let cursors = Arc::new(crate::infrastructure::persistence::MemorySyncCursorStore::new());
+    cursors
+        .save_conversation_cursor(&SyncCursorVo {
+            user_id: "reader".into(),
+            conversation_id: TimelineSyncScope::Conversation("c1").checkpoint_key(),
+            last_seq: 5,
+            synced_at: 123,
+        })
+        .await
+        .unwrap();
+    let user = Arc::new(tokio::sync::RwLock::new("reader".into()));
+    let session = crate::runtime::session::account_operation(user.clone(), "message", None);
+    let queries = MessageQueries::new(Arc::new(assembler), session, cursors);
+
+    assert_eq!(
+        queries.get("s5").await.unwrap().freshness.local_version,
+        Some(5)
+    );
+    let empty = queries.list("c1", 1, 10).await.unwrap();
+    assert!(empty.value.is_empty());
+    assert_eq!(empty.freshness.last_synced_at, Some(123));
+    assert!(empty.freshness.first_sync_complete);
+    let query = MessageSearchQuery::in_conversation(" c1 ", "no match", 10);
+    let search = queries.search_by_query(&query).await.unwrap();
+    assert!(search.value.is_empty());
+    assert_eq!(search.freshness, empty.freshness);
+
+    let global = MessageSearchQuery::in_conversation(" ", "", 10);
+    let search = queries.search_by_query(&global).await.unwrap();
+    assert_eq!(search.value.len(), 1);
+    assert_eq!(search.freshness, Default::default());
+
+    *user.write().await = "another".into();
+    assert_eq!(
+        queries.list("c1", 1, 10).await.unwrap().freshness,
+        Default::default()
+    );
+    assert_eq!(
+        queries.search_by_query(&query).await.unwrap().freshness,
+        Default::default()
+    );
+}
+
+struct CursorAfterRecall {
+    messages: Arc<MemoryMessageStore>,
+}
+
+#[async_trait::async_trait]
+impl crate::domain::SyncCursorReader for CursorAfterRecall {
+    async fn get_conversation_cursor(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+    ) -> crate::Result<Option<crate::domain::SyncCursorVo>> {
+        let status = crate::domain::message::model::MessageStatus::Recalled;
+        self.messages.update_status("s5", status).await?;
+        Ok(Some(crate::domain::SyncCursorVo {
+            user_id: user_id.into(),
+            conversation_id: conversation_id.into(),
+            last_seq: 6,
+            synced_at: 123,
+        }))
+    }
+
+    async fn get_raw(&self, _: &str) -> crate::Result<Option<String>> {
+        Ok(None)
+    }
+}
+
+#[tokio::test]
+async fn message_id_reads_cannot_pair_a_pre_recall_row_with_the_recall_checkpoint() {
+    let messages = Arc::new(MemoryMessageStore::new());
+    let row = message("s5", "c1", ConversationType::Group, "sender");
+    let user = Arc::new(tokio::sync::RwLock::new("reader".into()));
+    let session = crate::runtime::session::account_operation(user, "message", None);
+    let view = Arc::new(MessageViewAssembler::new(
+        messages.clone(),
+        Arc::new(MemoryUserProfileStore::new()),
+    ));
+    let queries = super::MessageQueries::new(
+        view,
+        session,
+        Arc::new(CursorAfterRecall {
+            messages: messages.clone(),
+        }),
+    );
+
+    messages
+        .save_batch(std::slice::from_ref(&row))
+        .await
+        .unwrap();
+    let projected = queries.get("s5").await.unwrap();
+    let status = crate::domain::message::model::MessageStatus::Recalled;
+    assert_eq!(projected.freshness.local_version, Some(6));
+    assert_eq!(projected.value.unwrap().status, status);
+
+    messages.delete("s5").await.unwrap();
+    messages.save_batch(&[row]).await.unwrap();
+    let raw = queries.get_raw("s5").await.unwrap();
+    assert_eq!(raw.freshness.local_version, Some(6));
+    assert_eq!(raw.value.unwrap().status, status);
 }

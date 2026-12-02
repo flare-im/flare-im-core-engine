@@ -46,7 +46,7 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
 
     let conversation = apis
         .conversation_api
-        .get_one("message_peer", &ConversationType::Single)
+        .get_or_create("message_peer", &ConversationType::Single)
         .await?;
     let message = apis
         .message_build_api
@@ -65,7 +65,8 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let list = apis
         .message_api
         .list(&conversation.conversation_id, 0, 20)
-        .await?;
+        .await?
+        .value;
     println!("local messages: {}", list.len());
     Ok(())
 }

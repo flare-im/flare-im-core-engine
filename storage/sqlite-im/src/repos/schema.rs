@@ -350,6 +350,19 @@ async fn run_migrations(pool: &SqlitePool) -> Result<()> {
 /// 创建所有仓储所需表（messages / conversations / pending_sends / user_profiles / sync_cursors / sync_conversation_cursors / timeline_coverage）
 pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     super::plugin_command_repo::init_schema(pool).await?;
+    init_message_schema(pool).await?;
+    init_reaction_schema(pool).await?;
+    init_conversation_schema(pool).await?;
+    init_account_metadata_schema(pool).await?;
+    init_sync_schema(pool).await?;
+    init_media_schema(pool).await?;
+    init_download_schema(pool).await?;
+    run_migrations(pool).await?;
+
+    Ok(())
+}
+
+async fn init_message_schema(pool: &SqlitePool) -> Result<()> {
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS messages (
             server_id TEXT PRIMARY KEY,
@@ -421,7 +434,10 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     .execute(pool)
     .await
     .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    Ok(())
+}
 
+async fn init_reaction_schema(pool: &SqlitePool) -> Result<()> {
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS message_reactions (
             message_server_id TEXT NOT NULL,
@@ -471,7 +487,10 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     .execute(pool)
     .await
     .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    Ok(())
+}
 
+async fn init_conversation_schema(pool: &SqlitePool) -> Result<()> {
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS conversations (
             conversation_id TEXT PRIMARY KEY,
@@ -571,7 +590,10 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     .execute(pool)
     .await
     .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    Ok(())
+}
 
+async fn init_account_metadata_schema(pool: &SqlitePool) -> Result<()> {
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS pending_sends (
             client_msg_id TEXT PRIMARY KEY,
@@ -639,7 +661,10 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     .execute(pool)
     .await
     .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    Ok(())
+}
 
+async fn init_sync_schema(pool: &SqlitePool) -> Result<()> {
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS sync_cursors (
             key TEXT PRIMARY KEY,
@@ -676,7 +701,10 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     .execute(pool)
     .await
     .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    Ok(())
+}
 
+async fn init_media_schema(pool: &SqlitePool) -> Result<()> {
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS media_upload_manifest (
             local_upload_id TEXT PRIMARY KEY,
@@ -773,7 +801,10 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     .execute(pool)
     .await
     .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    Ok(())
+}
 
+async fn init_download_schema(pool: &SqlitePool) -> Result<()> {
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS user_file_download (
             download_key TEXT PRIMARY KEY,
@@ -811,9 +842,6 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
     .execute(pool)
     .await
     .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
-
-    run_migrations(pool).await?;
-
     Ok(())
 }
 

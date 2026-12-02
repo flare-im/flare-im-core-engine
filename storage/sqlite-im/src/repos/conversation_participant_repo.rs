@@ -112,7 +112,6 @@ impl ConversationParticipantStore for SqliteConversationParticipantRepo {
                 let user_id: String = row.try_get("user_id").map_err(sqlx_err)?;
                 let nickname: String = row.try_get("nickname").map_err(sqlx_err)?;
                 Ok(ConversationParticipant {
-                    name: ConversationParticipant::nickname_name(&user_id, &nickname),
                     user_id,
                     roles: parse_roles(&roles),
                     muted: muted != 0,

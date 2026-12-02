@@ -29,6 +29,197 @@ async fn one_access_point(case: &str) -> (AccessPoint, Arc<Mutex<Ledger>>, std::
     (a, ledger, data_root("link-lifecycle", case))
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn message_actions_send_the_canonical_identity_scope_and_read_watermark() {
+    use flare_im_core_engine::model::{
+        Conversation, ConversationType, IMMessage, MarkType, MessageStatus,
+    };
+    use flare_proto::common::{
+        EventType, MarkEvent, PinEvent, UnmarkEvent, UnpinEvent, event::Payload,
+    };
+
+    let (ap, ledger, root) = one_access_point("message-actions").await;
+    let stores = in_memory_im_provider();
+    let id = "client-incoming";
+    let server_id = String::from("server-incoming");
+    stores
+        .conversations
+        .save_one(&Conversation {
+            conversation_id: CONVERSATION_ID.into(),
+            max_seq: 7,
+            last_read_seq: 0,
+            unread_count: 7,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    stores
+        .messages
+        .save_batch(&[IMMessage::try_from(flare_proto::common::Message {
+            conversation_id: CONVERSATION_ID.into(),
+            conversation_type: ConversationType::Group as i32,
+            client_msg_id: id.into(),
+            server_id: server_id.clone(),
+            sender_id: "bob".into(),
+            conversation_seq: 7,
+            status: MessageStatus::Persisted as i32,
+            ..Default::default()
+        })
+        .unwrap()])
+        .await
+        .unwrap();
+    let client =
+        lab_client_with_stores(development_endpoints(ap.ws_url()), &root, |_| {}, stores).await;
+    connect(&client).await;
+    let api = client.connected_apis().await.unwrap().message_api;
+    assert_eq!(
+        api.mark("wrong-group", id, MarkType::Important)
+            .await
+            .unwrap_err()
+            .code(),
+        Some(flare_im_core_engine::ErrorCode::InvalidParameter)
+    );
+    api.mark(CONVERSATION_ID, id, MarkType::Important)
+        .await
+        .unwrap();
+    api.mark_with_color(CONVERSATION_ID, id, MarkType::Custom, "#112233")
+        .await
+        .unwrap();
+    api.mark_by_message_id(&server_id, MarkType::Todo, "#abcdef")
+        .await
+        .unwrap();
+    api.unmark(CONVERSATION_ID, id, MarkType::Important)
+        .await
+        .unwrap();
+    api.unmark_by_message_id(&server_id, MarkType::Custom)
+        .await
+        .unwrap();
+    api.pin(CONVERSATION_ID, id, 1).await.unwrap();
+    assert_eq!(
+        api.get(id).await.unwrap().value.unwrap().attributes["pinned"],
+        "true"
+    );
+    api.unpin(CONVERSATION_ID, id, 0).await.unwrap();
+    assert_eq!(
+        api.get(id).await.unwrap().value.unwrap().attributes["pinned"],
+        "false"
+    );
+    assert!(ledger.lock().unwrap().read_acks.is_empty());
+    api.mark_read_and_burn(&server_id).await.unwrap();
+
+    let mark = |mark_type: MarkType, color: &str| {
+        (
+            EventType::EventMark as i32,
+            Some(Payload::Mark(MarkEvent {
+                server_msg_id: server_id.clone(),
+                user_id: USER_ID.into(),
+                mark_type: mark_type as i32,
+                color: color.into(),
+            })),
+        )
+    };
+    let unmark = |mark_type: MarkType| {
+        (
+            EventType::EventUnmark as i32,
+            Some(Payload::Unmark(UnmarkEvent {
+                server_msg_id: server_id.clone(),
+                user_id: USER_ID.into(),
+                mark_type: mark_type as i32,
+            })),
+        )
+    };
+    wait_until(
+        "the message events and read ACK",
+        Duration::from_secs(5),
+        || async {
+            let ledger = ledger.lock().unwrap();
+            ledger.message_events.len() >= 7 && !ledger.read_acks.is_empty()
+        },
+    )
+    .await;
+    {
+        let ledger = ledger.lock().unwrap();
+        let events: Vec<_> = ledger
+            .message_events
+            .iter()
+            .map(|event| {
+                assert_eq!(event.conversation_id, CONVERSATION_ID);
+                (event.r#type, event.payload.clone())
+            })
+            .collect();
+        assert_eq!(
+            events,
+            [
+                mark(MarkType::Important, ""),
+                mark(MarkType::Custom, "#112233"),
+                mark(MarkType::Todo, "#abcdef"),
+                unmark(MarkType::Important),
+                unmark(MarkType::Custom),
+                (
+                    EventType::EventPin as i32,
+                    Some(Payload::Pin(PinEvent {
+                        server_msg_id: server_id.clone(),
+                        pinned_by: USER_ID.into(),
+                        scope: 1,
+                        ..Default::default()
+                    }))
+                ),
+                (
+                    EventType::EventUnpin as i32,
+                    Some(Payload::Unpin(UnpinEvent {
+                        server_msg_id: server_id,
+                        unpinned_by: USER_ID.into(),
+                        scope: 0,
+                    }))
+                ),
+            ]
+        );
+        assert_eq!(ledger.read_acks.len(), 1);
+        assert_eq!(ledger.read_acks[0].conversation_id, CONVERSATION_ID);
+        assert_eq!(ledger.read_acks[0].read_seq, 7);
+        assert_eq!(
+            ledger.read_acks[0].ack_id.as_deref(),
+            Some(format!("read:{CONVERSATION_ID}:7").as_str())
+        );
+        assert!(
+            ledger.read_acks[0]
+                .device_id
+                .as_deref()
+                .is_some_and(|id| !id.is_empty())
+        );
+    }
+    client.logout().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_nat_timeout_caps_and_then_restores_the_active_heartbeat() {
+    let (ap, _, root) = one_access_point("heartbeat-nat-timeout").await;
+    let client = lab_client(development_endpoints(ap.ws_url()), &root, |_| {}).await;
+    connect(&client).await;
+    let baseline = client
+        .heartbeat_effective_interval()
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(baseline > Duration::from_secs(28));
+    client
+        .set_heartbeat_nat_timeout(Some(Duration::from_secs(40)))
+        .await
+        .unwrap();
+    assert_eq!(
+        client.heartbeat_effective_interval().await.unwrap(),
+        Some(Duration::from_secs(28))
+    );
+    client.set_heartbeat_nat_timeout(None).await.unwrap();
+    assert_eq!(
+        client.heartbeat_effective_interval().await.unwrap(),
+        Some(baseline)
+    );
+    client.logout().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[cfg(feature = "lifecycle-sqlite")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn prepared_handle_confirms_the_same_sqlite_outbox_message_after_reconnect() {
@@ -72,6 +263,7 @@ async fn prepared_handle_confirms_the_same_sqlite_outbox_message_after_reconnect
         .get_by_key(request.key.clone())
         .await
         .unwrap()
+        .value
         .unwrap();
     assert!(local.local_state.sending);
     assert_eq!(ap.relay.accepted(), 0);
@@ -93,8 +285,9 @@ async fn prepared_handle_confirms_the_same_sqlite_outbox_message_after_reconnect
     )
     .await;
     assert!(pending.get(&id).await.unwrap().is_some());
-    ap.ingest.silent.store(false, Ordering::SeqCst);
+    let first_link_count = ap.relay.accepted();
     ap.relay.cut().await;
+    ap.ingest.silent.store(false, Ordering::SeqCst);
     assert_eq!(
         session
             .message_api
@@ -106,6 +299,7 @@ async fn prepared_handle_confirms_the_same_sqlite_outbox_message_after_reconnect
             conversation_seq: 1,
         }
     );
+    assert!(ap.relay.accepted() > first_link_count);
     assert_eq!(client.session_generation_snapshot(), generation);
     assert!(pending.get(&id).await.unwrap().is_none());
     let persisted = session
@@ -113,9 +307,18 @@ async fn prepared_handle_confirms_the_same_sqlite_outbox_message_after_reconnect
         .get_by_key(request.key.clone())
         .await
         .unwrap()
+        .value
         .unwrap();
     assert_eq!(persisted.conversation_seq, 1);
     assert!(!persisted.local_state.sending);
+    let history = session
+        .message_api
+        .list(CONVERSATION_ID, 0, 10)
+        .await
+        .unwrap()
+        .value;
+    assert_eq!(history.len(), 1, "retry must not create a second local row");
+    assert_eq!(history[0].client_msg_id, id);
     {
         let ledger = ledger.lock().unwrap();
         assert_eq!(ledger.first_arrivals, [id]);
@@ -221,6 +424,7 @@ async fn explicit_disconnect_keeps_local_session_and_confirmations_until_logout(
         .get_by_key(offline_request.key.clone())
         .await
         .unwrap()
+        .value
         .unwrap();
     assert!(cached.local_state.sending);
     assert!(
@@ -229,6 +433,7 @@ async fn explicit_disconnect_keeps_local_session_and_confirmations_until_logout(
             .get(CONVERSATION_ID)
             .await
             .unwrap()
+            .value
             .is_some()
     );
     assert!(pending.get(&in_flight).await.unwrap().is_some());
@@ -243,16 +448,23 @@ async fn explicit_disconnect_keeps_local_session_and_confirmations_until_logout(
         })
         .await
         .unwrap();
-    client.disconnect().await.unwrap();
-    assert_eq!(
-        client.connection_status().await.phase,
-        ConnectionPhase::Idle
-    );
+    // Flush the link commands with an acknowledged update of the unchanged endpoints.
+    client
+        .replace_endpoints(development_endpoints(ap.ws_url()))
+        .await
+        .unwrap();
+    let idle = client.connection_status().await;
+    assert_eq!(idle.phase, ConnectionPhase::Idle);
+    assert!(idle.next_retry_at.is_none());
     assert_eq!(ap.relay.accepted(), accepted);
     assert_eq!(ledger.lock().unwrap().received_total, 1);
 
     ap.ingest.silent.store(false, Ordering::SeqCst);
     client.connect(USER_ID, None).await.unwrap();
+    wait_phase(&client, ConnectionPhase::Online, Duration::from_secs(10)).await;
+    assert!(client.is_connected().await);
+    assert_eq!(ap.relay.accepted(), accepted + 1);
+    assert_eq!(client.access_token().await.as_deref(), Some("token"));
     assert_eq!(
         client.session_generation_snapshot(),
         session.session_generation()
@@ -336,6 +548,7 @@ async fn account_switch_cancels_old_confirmation_and_retires_the_old_event_bus()
             .get_by_key(request.key)
             .await
             .unwrap()
+            .value
             .is_none()
     );
     assert_eq!(
@@ -376,9 +589,29 @@ async fn an_outage_is_recovered_by_the_link_alone() {
     let (observed, _subscriptions) = Observed::record(&client);
     connect(&client).await;
     wait_connected(&client, Duration::from_secs(10)).await;
-    let generation = client.session_generation().await;
+    let session = client.connected_apis().await.unwrap();
 
     a.relay.cut().await;
+    wait_until(
+        "unexpected loss schedules a retry",
+        Duration::from_secs(5),
+        || async {
+            observed.statuses.lock().unwrap().iter().any(|(_, status)| {
+                matches!(
+                    status.phase,
+                    ConnectionPhase::Reconnecting | ConnectionPhase::Switching
+                ) && status.next_retry_at.is_some()
+            })
+        },
+    )
+    .await;
+    assert!(client.session_active_sync());
+    assert_eq!(client.current_user_id().await.as_deref(), Some(USER_ID));
+    assert_eq!(client.access_token().await.as_deref(), Some("token"));
+    assert_eq!(
+        session.message_api.current_user_id().await.unwrap(),
+        USER_ID
+    );
     let offline = send_text(&client, "sent while offline").await;
     wait_until(
         "accepted after the reconnect",
@@ -388,7 +621,12 @@ async fn an_outage_is_recovered_by_the_link_alone() {
     .await;
     assert_eq!(a.relay.accepted(), 2, "exactly one new connection");
     assert_eq!(ledger.lock().unwrap().first_arrivals, vec![offline]);
-    assert_eq!(client.session_generation().await, generation);
+    wait_phase(&client, ConnectionPhase::Online, Duration::from_secs(10)).await;
+    assert!(client.is_connected().await);
+    assert_eq!(
+        client.session_generation_snapshot(),
+        session.session_generation()
+    );
     assert!(observed.failed.lock().unwrap().is_empty());
     let phases = observed.phases();
     assert!(
@@ -461,6 +699,8 @@ async fn a_session_ending_kick_needs_the_user() {
     let client = lab_client(development_endpoints(a.ws_url()), &root, |_| {}).await;
     connect(&client).await;
     wait_connected(&client, Duration::from_secs(10)).await;
+    let old = client.connected_apis().await.unwrap();
+    *a.gate.mode.lock().unwrap() = GateMode::RequireToken("fresh-token");
     let kick = flare_im_transport::kick::device_conflict_kicked(&DevicePlatform::PC, "new-device");
     a.server
         .broadcast(&frame_with_system_command(kick, Reliability::AtLeastOnce))
@@ -473,10 +713,108 @@ async fn a_session_ending_kick_needs_the_user() {
     )
     .await;
     assert_eq!(status.reason.as_deref(), Some("kicked"));
+    assert!(status.next_retry_at.is_none());
+    assert!(!client.is_connected().await);
+    assert!(client.session_active_sync());
+    assert_eq!(old.message_api.current_user_id().await.unwrap(), USER_ID);
+    assert_eq!(
+        client.session_generation_snapshot(),
+        old.session_generation()
+    );
     let accepted = a.relay.accepted();
-    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    client.reconnect_now().await.unwrap();
+    client
+        .notify_network_change(NetworkChangeEvent {
+            available: true,
+            interface: Some("wifi".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    client
+        .replace_endpoints(development_endpoints(a.ws_url()))
+        .await
+        .unwrap();
+    let still_kicked = client.connection_status().await;
+    assert_eq!(still_kicked.phase, ConnectionPhase::ActionRequired);
+    assert_eq!(still_kicked.reason.as_deref(), Some("kicked"));
+    assert!(still_kicked.next_retry_at.is_none());
     assert_eq!(a.relay.accepted(), accepted, "no reconnect after a kick");
-    let _ = client.logout().await;
+
+    let rejected = client.connect(USER_ID, None).await.err().unwrap();
+    assert_eq!(rejected.code(), Some(ErrorCode::AuthenticationFailed));
+    assert!(!client.is_connected().await);
+    assert_eq!(a.gate.admitted.load(Ordering::SeqCst), 1);
+    let fresh = client
+        .login(
+            USER_ID,
+            Some("fresh-token"),
+            LoginDbKind::provided(in_memory_im_provider()),
+            |_, _| {},
+        )
+        .await
+        .unwrap();
+    wait_phase(&client, ConnectionPhase::Online, Duration::from_secs(10)).await;
+    assert!(client.is_connected().await);
+    assert_eq!(a.gate.admitted.load(Ordering::SeqCst), 2);
+    assert_eq!(client.access_token().await.as_deref(), Some("fresh-token"));
+    assert!(fresh.session_generation() > old.session_generation());
+    assert!(old.message_api.current_user_id().await.is_err());
+    client.logout().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn logout_requires_a_new_session_even_for_the_same_account() {
+    let (a, _, root) = one_access_point("logout").await;
+    let client = lab_client(development_endpoints(a.ws_url()), &root, |_| {}).await;
+    connect(&client).await;
+    wait_phase(&client, ConnectionPhase::Online, Duration::from_secs(10)).await;
+    let old = client.connected_apis().await.unwrap();
+    let bus = client.bus().await.unwrap();
+    let accepted = a.relay.accepted();
+
+    client.logout().await.unwrap();
+    let idle = client.connection_status().await;
+    assert_eq!(idle.phase, ConnectionPhase::Idle);
+    assert!(idle.next_retry_at.is_none());
+    assert!(!client.is_connected().await);
+    assert!(!client.session_active_sync());
+    assert!(client.current_user_id().await.is_none());
+    assert!(client.access_token().await.is_none());
+    assert!(client.session_generation_snapshot() > old.session_generation());
+    assert!(bus.subscribe_shared_raw().is_retired());
+    assert_eq!(
+        client.reconnect_now().await.unwrap_err().code(),
+        Some(ErrorCode::NotConnected)
+    );
+    assert_eq!(
+        client.connect(USER_ID, None).await.err().unwrap().code(),
+        Some(ErrorCode::NotConnected)
+    );
+    assert_eq!(a.relay.accepted(), accepted);
+
+    let fresh = client
+        .login(
+            USER_ID,
+            Some("fresh-token"),
+            LoginDbKind::provided(in_memory_im_provider()),
+            |_, _| {},
+        )
+        .await
+        .unwrap();
+    wait_phase(&client, ConnectionPhase::Online, Duration::from_secs(10)).await;
+    assert!(client.session_active_sync());
+    assert!(client.is_connected().await);
+    assert_eq!(client.access_token().await.as_deref(), Some("fresh-token"));
+    assert_eq!(a.relay.accepted(), accepted + 1);
+    assert_eq!(fresh.message_api.current_user_id().await.unwrap(), USER_ID);
+    assert_eq!(
+        old.message_api.current_user_id().await.unwrap_err().code(),
+        Some(ErrorCode::NotConnected)
+    );
+    client.logout().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// 平台报告网络变化：对还在的连接立即验活；半开的连接在验活窗口内被判死，从当前地址重连。

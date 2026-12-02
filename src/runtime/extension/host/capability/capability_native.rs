@@ -157,6 +157,96 @@ fn valid_id(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"_.:-".contains(&b))
 }
 
+fn validate_capability_request(
+    request: &CapabilityInvokeRequest,
+    bundle: bool,
+    bundle_session: Option<&str>,
+) -> Result<()> {
+    if !valid_id(&request.plugin_id)
+        || request.locale.len() > 64
+        || request.into.as_deref().is_some_and(|id| !valid_id(id))
+        || request.order_id.as_deref().is_some_and(|id| !valid_id(id))
+        || request
+            .command_id
+            .as_deref()
+            .is_some_and(|id| !valid_id(id))
+        || request
+            .conversation_id
+            .as_deref()
+            .is_some_and(|id| !valid_id(id))
+    {
+        return Err(invalid());
+    }
+    if !request.user_gesture {
+        return Err(unavailable());
+    }
+    // The shape of the request: an order id for a payment confirmation
+    // and nothing else; the declared target shape for everything else,
+    // except that a bundle's location fix writes into no page input.
+    let valid = match request.capability {
+        NativeCapability::PaymentConfirmation => {
+            request.params.is_none() && request.into.is_none() && request.order_id.is_some()
+        }
+        NativeCapability::LocationOnce if bundle => {
+            request.into.is_none() && matches!(request.params, Some(NativeParams::LocationOnce(_)))
+        }
+        NativeCapability::ScanCode => {
+            bundle_session.is_some()
+                && request.params.is_none()
+                && request.into.is_none()
+                && request.order_id.is_none()
+        }
+        capability => {
+            request.order_id.is_none()
+                && capability.accepts(request.params.as_ref(), request.into.as_deref())
+        }
+    };
+    if !valid {
+        return Err(invalid());
+    }
+    // A host-held media session is the second phase (rtcSession).
+    if request.capability == NativeCapability::RtcSession {
+        return Err(capability_unavailable());
+    }
+    Ok(())
+}
+
+async fn locate_for_capability(
+    host: &dyn PluginCapabilityHost,
+    plugin: &ClientPlugin,
+    request: &CapabilityInvokeRequest,
+    bundle: bool,
+    location_input: Option<String>,
+) -> Result<Value> {
+    let Some(NativeParams::LocationOnce(params)) = &request.params else {
+        return Err(invalid());
+    };
+    if !bundle && location_input.is_none() {
+        return Err(invalid());
+    }
+    let answer = host
+        .locate_once(LocationPrompt {
+            plugin_id: plugin.plugin_id.clone(),
+            precision: params.precision,
+        })
+        .await;
+    Ok(match answer {
+        CapabilityHostAnswer::Done(fix) => {
+            match (truncate_location(&fix, params.precision), location_input) {
+                (Some(location), Some(input)) => {
+                    json!({"kind": "input", "input": input, "value": location})
+                }
+                (Some(location), None) => {
+                    json!({"kind": "location", "location": location})
+                }
+                (None, _) => json!({"kind": "unavailable"}),
+            }
+        }
+        CapabilityHostAnswer::Cancelled => json!({"kind": "cancelled"}),
+        CapabilityHostAnswer::Unavailable => json!({"kind": "unavailable"}),
+    })
+}
+
 impl CapabilityApi {
     /// Record the payment order in a successful result `data` of `plugin_id`
     /// for `user` ([`PaymentConfirmationOrder::from_result`]), the only way an
@@ -268,53 +358,7 @@ impl CapabilityApi {
     ) -> Result<Value> {
         let request: CapabilityInvokeRequest =
             crate::domain::content::policy::json::from_value(request).map_err(|_| invalid())?;
-        if !valid_id(&request.plugin_id)
-            || request.locale.len() > 64
-            || request.into.as_deref().is_some_and(|id| !valid_id(id))
-            || request.order_id.as_deref().is_some_and(|id| !valid_id(id))
-            || request
-                .command_id
-                .as_deref()
-                .is_some_and(|id| !valid_id(id))
-            || request
-                .conversation_id
-                .as_deref()
-                .is_some_and(|id| !valid_id(id))
-        {
-            return Err(invalid());
-        }
-        if !request.user_gesture {
-            return Err(unavailable());
-        }
-        // The shape of the request: an order id for a payment confirmation
-        // and nothing else; the declared target shape for everything else,
-        // except that a bundle's location fix writes into no page input.
-        let valid = match request.capability {
-            NativeCapability::PaymentConfirmation => {
-                request.params.is_none() && request.into.is_none() && request.order_id.is_some()
-            }
-            NativeCapability::LocationOnce if bundle => {
-                request.into.is_none()
-                    && matches!(request.params, Some(NativeParams::LocationOnce(_)))
-            }
-            NativeCapability::ScanCode => {
-                bundle_session.is_some()
-                    && request.params.is_none()
-                    && request.into.is_none()
-                    && request.order_id.is_none()
-            }
-            capability => {
-                request.order_id.is_none()
-                    && capability.accepts(request.params.as_ref(), request.into.as_deref())
-            }
-        };
-        if !valid {
-            return Err(invalid());
-        }
-        // A host-held media session is the second phase (rtcSession).
-        if request.capability == NativeCapability::RtcSession {
-            return Err(capability_unavailable());
-        }
+        validate_capability_request(&request, bundle, bundle_session)?;
         self.session_guard
             .run_with_user(|user| async move {
                 let user = user.ok_or_else(session_required)?;
@@ -338,84 +382,9 @@ impl CapabilityApi {
                     return Err(capability_unavailable());
                 }
                 // Everything that needs no viewer is checked before asking.
-                let order = match &request.order_id {
-                    Some(order_id) => {
-                        // Only an order this viewer received from this
-                        // plugin through Core, and only behind a transient
-                        // operation of the same plugin.
-                        let (order, page) = self
-                            .plugin_host
-                            .capability_host
-                            .orders
-                            .get(&HeldPaymentKey::new(
-                                &self.default_tenant_id,
-                                &user,
-                                &plugin.plugin_id,
-                                order_id,
-                            ))
-                            .ok_or_else(unavailable)?;
-                        if !crate::domain::config::model::defaults::is_under_namespace(
-                            &order.operation,
-                            &plugin.plugin_id,
-                        ) || !plugin.operations.contains(&order.operation)
-                            || !plugin.transient_operations.contains(&order.operation)
-                            || plugin.query_operations.contains(&order.operation)
-                        {
-                            return Err(unavailable());
-                        }
-                        if !order.is_open(self.server_clock.now_ms()) {
-                            return Err(order_expired());
-                        }
-                        // The credential goes to the deployment's payment
-                        // provider; without one nothing is confirmed.
-                        let provider = catalog
-                            .payment_provider
-                            .as_ref()
-                            .filter(|provider| {
-                                catalog.plugins.iter().any(|p| {
-                                    p.plugin_id == provider.plugin_id
-                                        && p.transient_operations.contains(&provider.operation)
-                                        && crate::domain::config::model::defaults::is_under_namespace(
-                                            &provider.operation,
-                                            &p.plugin_id,
-                                        )
-                                })
-                            })
-                            .cloned()
-                            .ok_or_else(capability_unavailable)?;
-                        Some((order, page, provider))
-                    }
-                    None => None,
-                };
-                let (mut upload, location_input) = match request.into.as_deref() {
-                    Some(into) if request.capability == NativeCapability::LocationOnce => {
-                        let (_, input) =
-                            self.resolve_into_input(&catalog, plugin, &request, &user, into)?;
-                        (None, Some(input.id))
-                    }
-                    Some(into) => (
-                        Some(self.upload_target(&catalog, plugin, &request, &user, into)?),
-                        None,
-                    ),
-                    None => (None, None),
-                };
-                if let Some(target) = upload.as_mut() {
-                    match request.capability {
-                        NativeCapability::Camera if bundle => {
-                            target.accept.retain(|mime| mime == "image/jpeg")
-                        }
-                        NativeCapability::SelectImage if bundle => {
-                            target.accept.retain(|mime| mime.starts_with("image/"))
-                        }
-                        NativeCapability::Microphone => {
-                            target.accept.retain(|mime| mime.starts_with("audio/"))
-                        }
-                        _ => {}
-                    }
-                    if target.accept.is_empty() {
-                        return Err(capability_unavailable());
-                    }
-                }
+                let order = self.resolve_payment_order(&catalog, plugin, &request, &user)?;
+                let (upload, location_input) =
+                    self.resolve_capability_target(&catalog, plugin, &request, &user, bundle)?;
                 self.require_bundle_device_session(bundle_session)?;
                 let host = self.capability_host().ok_or_else(capability_unavailable)?;
                 // Allowlist 3: the viewer.
@@ -461,76 +430,26 @@ impl CapabilityApi {
                         .await
                     }
                     NativeCapability::LocationOnce => {
-                        let Some(NativeParams::LocationOnce(params)) = &request.params else {
-                            return Err(invalid());
-                        };
-                        if !bundle && location_input.is_none() {
-                            return Err(invalid());
-                        }
-                        let answer = host
-                            .locate_once(LocationPrompt {
-                                plugin_id: plugin.plugin_id.clone(),
-                                precision: params.precision,
-                            })
-                            .await;
-                        Ok(match answer {
-                            CapabilityHostAnswer::Done(fix) => {
-                                match (truncate_location(&fix, params.precision), location_input) {
-                                    (Some(location), Some(input)) => {
-                                        json!({"kind": "input", "input": input, "value": location})
-                                    }
-                                    (Some(location), None) => {
-                                        json!({"kind": "location", "location": location})
-                                    }
-                                    (None, _) => json!({"kind": "unavailable"}),
-                                }
-                            }
-                            CapabilityHostAnswer::Cancelled => json!({"kind": "cancelled"}),
-                            CapabilityHostAnswer::Unavailable => json!({"kind": "unavailable"}),
-                        })
+                        locate_for_capability(
+                            host.as_ref(),
+                            plugin,
+                            &request,
+                            bundle,
+                            location_input,
+                        )
+                        .await
                     }
                     capability => match upload {
                         Some(target) => {
-                            let answer = match (capability, &request.params) {
-                                (
-                                    NativeCapability::DocumentCapture,
-                                    Some(NativeParams::DocumentCapture(params)),
-                                ) => {
-                                    host.capture_document(DocumentCapturePrompt {
-                                        plugin_id: plugin.plugin_id.clone(),
-                                        side: params.side,
-                                        accept: target.accept.clone(),
-                                        max_bytes: target.max_bytes,
-                                    })
-                                    .await
-                                }
-                                (
-                                    NativeCapability::SelectImage
-                                    | NativeCapability::Camera
-                                    | NativeCapability::Microphone
-                                    | NativeCapability::SelectFile,
-                                    _,
-                                ) => {
-                                    host.pick_file(FilePickPrompt {
-                                        plugin_id: plugin.plugin_id.clone(),
-                                        capability,
-                                        accept: target.accept.clone(),
-                                        max_bytes: target.max_bytes,
-                                    })
-                                    .await
-                                }
-                                _ => return Err(invalid()),
-                            };
-                            match answer {
-                                CapabilityHostAnswer::Done(file) => {
-                                    self.require_bundle_device_session(bundle_session)?;
-                                    self.upload_into(&request, &target, capability, file).await
-                                }
-                                CapabilityHostAnswer::Cancelled => Ok(json!({"kind": "cancelled"})),
-                                CapabilityHostAnswer::Unavailable => {
-                                    Ok(json!({"kind": "unavailable"}))
-                                }
-                            }
+                            self.capture_for_upload(
+                                host.as_ref(),
+                                plugin,
+                                &request,
+                                bundle_session,
+                                capability,
+                                &target,
+                            )
+                            .await
                         }
                         // clipboardWrite or a pick without into:
                         // the host goes on with it.
@@ -539,6 +458,156 @@ impl CapabilityApi {
                 }
             })
             .await
+    }
+
+    fn resolve_payment_order(
+        &self,
+        catalog: &flare_im_plugin_protocol::ui::UiCatalog,
+        plugin: &ClientPlugin,
+        request: &CapabilityInvokeRequest,
+        user: &str,
+    ) -> Result<
+        Option<(
+            PaymentConfirmationOrder,
+            Option<String>,
+            flare_im_plugin_protocol::ui::UiPaymentProvider,
+        )>,
+    > {
+        let order = match &request.order_id {
+            Some(order_id) => {
+                // Only an order this viewer received from this
+                // plugin through Core, and only behind a transient
+                // operation of the same plugin.
+                let (order, page) = self
+                    .plugin_host
+                    .capability_host
+                    .orders
+                    .get(&HeldPaymentKey::new(
+                        &self.default_tenant_id,
+                        user,
+                        &plugin.plugin_id,
+                        order_id,
+                    ))
+                    .ok_or_else(unavailable)?;
+                if !crate::domain::config::model::defaults::is_under_namespace(
+                    &order.operation,
+                    &plugin.plugin_id,
+                ) || !plugin.operations.contains(&order.operation)
+                    || !plugin.transient_operations.contains(&order.operation)
+                    || plugin.query_operations.contains(&order.operation)
+                {
+                    return Err(unavailable());
+                }
+                if !order.is_open(self.server_clock.now_ms()) {
+                    return Err(order_expired());
+                }
+                // The credential goes to the deployment's payment
+                // provider; without one nothing is confirmed.
+                let provider = catalog
+                    .payment_provider
+                    .as_ref()
+                    .filter(|provider| {
+                        catalog.plugins.iter().any(|p| {
+                            p.plugin_id == provider.plugin_id
+                                && p.transient_operations.contains(&provider.operation)
+                                && crate::domain::config::model::defaults::is_under_namespace(
+                                    &provider.operation,
+                                    &p.plugin_id,
+                                )
+                        })
+                    })
+                    .cloned()
+                    .ok_or_else(capability_unavailable)?;
+                Some((order, page, provider))
+            }
+            None => None,
+        };
+        Ok(order)
+    }
+
+    fn resolve_capability_target(
+        &self,
+        catalog: &flare_im_plugin_protocol::ui::UiCatalog,
+        plugin: &ClientPlugin,
+        request: &CapabilityInvokeRequest,
+        user: &str,
+        bundle: bool,
+    ) -> Result<(Option<UploadTarget>, Option<String>)> {
+        let (mut upload, location_input) = match request.into.as_deref() {
+            Some(into) if request.capability == NativeCapability::LocationOnce => {
+                let (_, input) = self.resolve_into_input(catalog, plugin, request, user, into)?;
+                (None, Some(input.id))
+            }
+            Some(into) => (
+                Some(self.upload_target(catalog, plugin, request, user, into)?),
+                None,
+            ),
+            None => (None, None),
+        };
+        if let Some(target) = upload.as_mut() {
+            match request.capability {
+                NativeCapability::Camera if bundle => {
+                    target.accept.retain(|mime| mime == "image/jpeg")
+                }
+                NativeCapability::SelectImage if bundle => {
+                    target.accept.retain(|mime| mime.starts_with("image/"))
+                }
+                NativeCapability::Microphone => {
+                    target.accept.retain(|mime| mime.starts_with("audio/"))
+                }
+                _ => {}
+            }
+            if target.accept.is_empty() {
+                return Err(capability_unavailable());
+            }
+        }
+        Ok((upload, location_input))
+    }
+
+    async fn capture_for_upload(
+        &self,
+        host: &dyn PluginCapabilityHost,
+        plugin: &ClientPlugin,
+        request: &CapabilityInvokeRequest,
+        bundle_session: Option<&str>,
+        capability: NativeCapability,
+        target: &UploadTarget,
+    ) -> Result<Value> {
+        let answer = match (capability, &request.params) {
+            (NativeCapability::DocumentCapture, Some(NativeParams::DocumentCapture(params))) => {
+                host.capture_document(DocumentCapturePrompt {
+                    plugin_id: plugin.plugin_id.clone(),
+                    side: params.side,
+                    accept: target.accept.clone(),
+                    max_bytes: target.max_bytes,
+                })
+                .await
+            }
+            (
+                NativeCapability::SelectImage
+                | NativeCapability::Camera
+                | NativeCapability::Microphone
+                | NativeCapability::SelectFile,
+                _,
+            ) => {
+                host.pick_file(FilePickPrompt {
+                    plugin_id: plugin.plugin_id.clone(),
+                    capability,
+                    accept: target.accept.clone(),
+                    max_bytes: target.max_bytes,
+                })
+                .await
+            }
+            _ => return Err(invalid()),
+        };
+        match answer {
+            CapabilityHostAnswer::Done(file) => {
+                self.require_bundle_device_session(bundle_session)?;
+                self.upload_into(request, target, capability, file).await
+            }
+            CapabilityHostAnswer::Cancelled => Ok(json!({"kind": "cancelled"})),
+            CapabilityHostAnswer::Unavailable => Ok(json!({"kind": "unavailable"})),
+        }
     }
 
     fn require_bundle_device_session(&self, session_id: Option<&str>) -> Result<()> {
@@ -749,7 +818,6 @@ impl ConfirmationExchange for HostConfirmation<'_> {
         let provider = self.call.provider;
         let request = self.call.request;
         let user = self.call.user;
-        let bundle = self.call.bundle;
         // The page that asked for the payment words its refusals.
         let asking = page.as_deref().and_then(|page| {
             plugin.extensions.contributions.iter().find(|c| {
@@ -851,6 +919,20 @@ impl ConfirmationExchange for HostConfirmation<'_> {
                 }
             }
         };
+        self.settle_confirmation(ticket, worded).await
+    }
+}
+
+impl HostConfirmation<'_> {
+    async fn settle_confirmation(
+        &self,
+        ticket: String,
+        worded: impl FnOnce(Value) -> Value,
+    ) -> Result<ConfirmationStep> {
+        let plugin = self.plugin;
+        let order = &self.call.order;
+        let conversation = self.call.request.conversation_id.as_deref();
+        let tenant = Some(self.api.default_tenant_id.as_str());
         let response = match self
             .api
             .dispatch_with(
@@ -858,7 +940,7 @@ impl ConfirmationExchange for HostConfirmation<'_> {
                 json!({"orderId": order.order_id, "ticket": ticket}),
                 conversation,
                 tenant,
-                Some(user),
+                Some(self.call.user),
                 None,
             )
             .await
@@ -872,12 +954,12 @@ impl ConfirmationExchange for HostConfirmation<'_> {
         if response.success {
             let key = HeldPaymentKey::new(
                 &self.api.default_tenant_id,
-                user,
+                self.call.user,
                 &plugin.plugin_id,
                 &order.order_id,
             );
             self.api.plugin_host.capability_host.orders.paid(&key);
-            if !bundle
+            if !self.call.bundle
                 && let Some((origin, continuation)) = self
                     .api
                     .plugin_host
@@ -895,7 +977,7 @@ impl ConfirmationExchange for HostConfirmation<'_> {
                     .continue_page_action(
                         &current,
                         &origin,
-                        Some(user),
+                        Some(self.call.user),
                         response,
                         Some(continuation),
                     )
@@ -905,7 +987,7 @@ impl ConfirmationExchange for HostConfirmation<'_> {
         }
         Ok(ConfirmationStep::Finished(worded(
             self.api
-                .operation_outcome(Some(user), &plugin.plugin_id, None, &response),
+                .operation_outcome(Some(self.call.user), &plugin.plugin_id, None, &response),
         )))
     }
 }

@@ -31,7 +31,6 @@ async fn a_realtime_push_writes_no_range() {
         bus.clone(),
         None,
         None,
-        None,
         Some(stores.clone()),
         Arc::new(RwLock::new("me".to_string())),
         EventDeduper::new(Some(64)),
@@ -129,7 +128,7 @@ async fn load_older_reads_adjacent_cached_rows_without_coverage_or_network() {
 }
 
 #[tokio::test]
-async fn disconnected_paging_shows_a_detached_cached_segment_and_keeps_the_gap() {
+async fn disconnected_paging_keeps_the_current_window_and_returns_the_gap_error() {
     let h = Harness::new(Setup {
         page_size: 4,
         max_seq: 20,
@@ -148,18 +147,16 @@ async fn disconnected_paging_shows_a_detached_cached_segment_and_keeps_the_gap()
             ErrorCode::NotConnected,
             "fixture is offline",
         )));
-    assert_eq!(h.load_older().await.unwrap(), 4);
-    assert_eq!(h.window().await, (seqs(5, 8), true));
+    let error = h.load_older().await.expect_err("the gap needs a retry");
+    assert_eq!(error.code(), Some(ErrorCode::NotConnected));
+    assert_eq!(h.window().await, (seqs(17, 20), true));
     let cached = h.state().await;
-    assert!(cached.has_newer);
-    assert!(!cached.attached_to_latest);
+    assert!(!cached.has_newer);
+    assert!(cached.attached_to_latest);
     assert_eq!(h.server.take_requests(), vec![Req::Before(17, 4)]);
     assert_eq!(h.coverage().await, vec![[1, 8], [17, 20]]);
-    assert_eq!(h.load_older().await.unwrap(), 1);
-    assert_eq!(h.window().await, (seqs(4, 8), false));
-    assert_eq!(h.load_newer().await.unwrap(), 4);
-    assert_eq!(h.window().await, (seqs(4, 12), false));
-    assert_eq!(h.server.take_requests(), vec![Req::After(8, 4)]);
+    assert_eq!(h.load_older().await.unwrap(), 4);
+    assert_eq!(h.window().await, (seqs(13, 20), true));
 }
 
 /// 读到区间边界：以边界为锚回填缺的行数，再在扩展后的区间内读满。
@@ -311,6 +308,7 @@ async fn an_empty_window_backfills_above_the_newest_known_seq() {
     })
     .await;
     h.open().await;
+    wait_for_open_revalidation(&h).await;
     assert_eq!(h.server.take_requests(), vec![Req::Before(51, 40)]);
     assert_eq!(h.window().await, (seqs(11, 50), true));
 }
@@ -495,19 +493,29 @@ fn vectors() -> Vectors {
     serde_json::from_str(&text).unwrap_or_else(|error| panic!("decode {}: {error}", path.display()))
 }
 
+async fn wait_for_open_revalidation(h: &Harness) {
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        loop {
+            let anchor_pending = h
+                .view
+                .with_timeline(&h.view_id(), |view| view.pending_anchor.is_some())
+                .await
+                .unwrap_or(false);
+            if !anchor_pending && !h.view.inner.foreground_pull.lock().contains(CONVERSATION) {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("open revalidation settles");
+    h.settle().await;
+}
+
 async fn run_step(h: &Harness, step: &Step, at: &str) -> Result<()> {
     match step.action.as_str() {
         "open" => return h.try_open().await,
-        "settleForeground" => {
-            tokio::time::timeout(std::time::Duration::from_secs(2), async {
-                while h.view.inner.foreground_pull.lock().contains(CONVERSATION) {
-                    tokio::task::yield_now().await;
-                }
-            })
-            .await
-            .expect("the foreground pull settles");
-            h.settle().await;
-        }
+        "settleForeground" => wait_for_open_revalidation(h).await,
         "openAround" => return h.open_around(step.message_id.as_deref(), step.seq).await,
         "loadOlder" => return h.load_older().await.map(|_| ()),
         "loadNewer" => return h.load_newer().await.map(|_| ()),
@@ -574,6 +582,19 @@ async fn run_cases(section: &str, cases: Vec<Case>) {
                 step.action
             );
             let outcome = run_step(&h, step, &at).await;
+            let opened_with_revalidation = matches!(step.action.as_str(), "open" | "openAround")
+                && step
+                    .expect
+                    .as_ref()
+                    .and_then(|expected| expected.requests.as_ref())
+                    .is_some_and(|requests| !requests.is_empty());
+            if opened_with_revalidation {
+                assert!(
+                    outcome.is_ok(),
+                    "{at}: open returns the local snapshot: {outcome:?}"
+                );
+                wait_for_open_revalidation(&h).await;
+            }
             let requests = h.server.take_requests();
             let updates = h.take_updates();
             assert_eq!(
@@ -585,7 +606,17 @@ async fn run_cases(section: &str, cases: Vec<Case>) {
                 assert!(outcome.is_ok(), "{at}: {outcome:?}");
                 continue;
             };
-            assert_eq!(outcome.is_err(), expect.error, "{at}: {outcome:?}");
+            if opened_with_revalidation && expect.error {
+                // The published SDK vector expects an open error. The Engine serves the local
+                // window now, while preserving the same failed request and coverage below.
+                assert_eq!(
+                    h.window().await,
+                    (Vec::new(), true),
+                    "{at}: incomplete local window"
+                );
+            } else {
+                assert_eq!(outcome.is_err(), expect.error, "{at}: {outcome:?}");
+            }
             if let (Some(reason), Err(error)) = (&expect.error_reason, &outcome) {
                 assert_eq!(error.reason(), reason.as_str(), "{at}: error reason");
             }

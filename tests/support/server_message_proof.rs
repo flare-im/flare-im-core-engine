@@ -781,15 +781,13 @@ mod tests {
             let mut server = response();
             if let Some(sync_slice_item::Payload::Message(message)) =
                 &mut page(&mut server).items[0].payload
-            {
-                if let Some(flare_proto::common::message_content::Content::Custom(content)) =
+                && let Some(flare_proto::common::message_content::Content::Custom(content)) =
                     message
                         .content
                         .as_mut()
                         .and_then(|body| body.content.as_mut())
-                {
-                    content.payload = payload.to_vec();
-                }
+            {
+                content.payload = payload.to_vec();
             }
             assert_eq!(match_server_response(&expected(), &server), State::Mismatch);
         }

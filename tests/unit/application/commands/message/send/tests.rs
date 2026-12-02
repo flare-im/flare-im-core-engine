@@ -8,11 +8,12 @@ use flare_proto::common::ImageInfo;
 use std::sync::Arc;
 use tokio::sync::{Mutex, RwLock, oneshot, watch};
 
+use crate::content::ContentBuilder;
 use crate::content::MessageBuilder;
 use crate::domain::ReliableSendQueuePort;
-use crate::domain::content::{ContentBuilder, Elem};
+use crate::domain::content::Elem;
 use crate::domain::media::port::{
-    MediaServicePort, MediaSourceKind, ProcessedMedia, UploadProgressSink,
+    MediaServiceAdapter, MediaSourceKind, ProcessedMedia, UploadProgressSink,
 };
 use crate::domain::message::model::{IMMessage, MessageStatus, SendAck};
 use crate::domain::session::port::CurrentUser;
@@ -50,18 +51,20 @@ impl TestHarness {
         let queue = Arc::new(CapturingReliableQueue::default());
         let media = Arc::new(ControlledMediaService::new(media_result));
         let current_user_id: Arc<dyn CurrentUser> = Arc::new(RwLock::new("hugo".to_string()));
+        let bus = EventBus::new();
         let usecase = MessageSendUseCase::new(
             &crate::runtime::executor::PlatformClock,
             <crate::runtime::executor::PlatformClock as crate::domain::message::port::MessageIdentity>::next_client_id,
-            &crate::runtime::executor::PlatformTasks,
-            &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
+            Arc::new(crate::runtime::media::upload_progress::ProgressWorker(bus.clone())),
+            crate::runtime::assembler::platform::prepare_local_media_preview,
+        crate::infrastructure::protocol::wire::outbound::validate_outbound_message,
             messages.clone(),
             conversations.clone(),
             Arc::new(MiddlewareChain::new()),
             current_user_id,
             Some((queue.clone(), SendDurability::Volatile)),
             media.clone(),
-            EventBus::new(),
+            bus,
         );
         Self {
             usecase,
@@ -81,7 +84,7 @@ async fn submission_without_an_outbox_fails_before_materializing_a_message() {
     let client_msg_id = message.client_msg_id.clone();
     let error = harness
         .usecase
-        .submit(message, SendMedia::UploadIfNeeded(None))
+        .submit(message.into(), SendMedia::UploadIfNeeded(None))
         .await
         .unwrap_err();
     assert_eq!(error.code(), Some(ErrorCode::ConfigurationError));
@@ -94,6 +97,33 @@ async fn submission_without_an_outbox_fails_before_materializing_a_message() {
             .is_none()
     );
     assert!(harness.queue.enqueued().await.is_empty());
+}
+
+#[tokio::test]
+async fn submission_discards_server_and_projection_state_from_the_input() {
+    let harness = TestHarness::new(MediaResult::Failed);
+    let mut input = local_file_message("/tmp/draft");
+    input.server_id = "server-owned".into();
+    input.conversation_seq = 90;
+    input.status = MessageStatus::Recalled;
+    input.is_recalled = true;
+    input.is_read = true;
+    input.version = 80;
+    input.local_state.failed = true;
+
+    harness
+        .usecase
+        .submit(input.into(), SendMedia::Ready)
+        .await
+        .unwrap();
+    let [message]: [IMMessage; 1] = harness.queue.enqueued().await.try_into().unwrap();
+    assert!(message.server_id.is_empty());
+    assert_eq!(message.conversation_seq, 0);
+    assert_eq!(message.status, MessageStatus::Created);
+    assert!(!message.is_recalled);
+    assert!(!message.is_read);
+    assert_eq!(message.version, 0);
+    assert!(!message.local_state.failed);
 }
 
 #[derive(Clone)]
@@ -139,7 +169,7 @@ impl ControlledMediaService {
 }
 
 #[async_trait]
-impl MediaServicePort for ControlledMediaService {
+impl MediaServiceAdapter for ControlledMediaService {
     async fn upload(
         &self,
         media: ProcessedMedia,
@@ -256,8 +286,8 @@ impl ReliableSendQueuePort for CapturingReliableQueue {
     }
 }
 
-fn bare_message(content: crate::domain::content::policy::builder::BuiltContent) -> IMMessage {
-    IMMessage::new(
+fn bare_message(content: crate::content::BuiltContent) -> IMMessage {
+    IMMessage::try_from(
         MessageBuilder::new("conv-media", "hugo")
             .single_chat()
             .channel("peer-1")
@@ -265,6 +295,7 @@ fn bare_message(content: crate::domain::content::policy::builder::BuiltContent) 
             .build()
             .expect("message"),
     )
+    .unwrap()
 }
 
 fn file_of(message: &IMMessage) -> &crate::domain::content::model::message_elem::FileElem {
@@ -305,32 +336,6 @@ fn image_group_progress_advances_across_images() {
         seen.lock().unwrap().clone(),
         vec![(25, false), (50, false), (75, false), (100, true)]
     );
-}
-
-#[test]
-fn progress_is_persisted_in_five_point_steps_and_never_backwards() {
-    use super::progress_worth_persisting;
-    // 逐块上报 0..=99：只有跨过 5 个百分点才落库
-    let mut last = 0;
-    let mut written = Vec::new();
-    for next in 0..=99 {
-        if progress_worth_persisting(last, next) {
-            written.push(next);
-            last = next;
-        }
-    }
-    assert_eq!(
-        written,
-        vec![
-            5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 99
-        ]
-    );
-    // 大跨步照写；完成必写；回退与重复不写
-    assert!(progress_worth_persisting(0, 50));
-    assert!(progress_worth_persisting(99, 100));
-    assert!(progress_worth_persisting(97, 99));
-    assert!(!progress_worth_persisting(50, 40));
-    assert!(!progress_worth_persisting(99, 99));
 }
 
 #[test]
@@ -483,7 +488,7 @@ async fn a_local_mp4_video_built_without_duration_goes_out_with_its_container_du
 
     let send_task = harness
         .usecase
-        .submit(message, SendMedia::UploadIfNeeded(None));
+        .submit(message.into(), SendMedia::UploadIfNeeded(None));
     tokio::pin!(send_task);
     tokio::select! {
         _ = harness.media.wait_until_upload_started() => {}
@@ -578,7 +583,7 @@ async fn a_local_wav_voice_built_without_duration_goes_out_with_its_duration() {
 
     let send_task = harness
         .usecase
-        .submit(message, SendMedia::UploadIfNeeded(None));
+        .submit(message.into(), SendMedia::UploadIfNeeded(None));
     tokio::pin!(send_task);
     tokio::select! {
         _ = harness.media.wait_until_upload_started() => {}
@@ -663,7 +668,7 @@ fn local_file_message(path: &str) -> IMMessage {
         )
         .build()
         .expect("message");
-    IMMessage::new(message)
+    IMMessage::try_from(message).unwrap()
 }
 
 fn local_image_group_message(paths: &[&str]) -> IMMessage {
@@ -690,7 +695,7 @@ fn local_image_group_message(paths: &[&str]) -> IMMessage {
         )
         .build()
         .expect("message");
-    IMMessage::new(message)
+    IMMessage::try_from(message).unwrap()
 }
 
 #[test]
@@ -775,7 +780,7 @@ fn uploaded_image_descriptor_keeps_stable_metadata() {
     assert_eq!(source.url, "");
     assert_eq!(source.mime_type, "image/png");
     assert_eq!(source.size, 123);
-    assert_eq!(source.format, ImageFormat::Png as i32);
+    assert_eq!(source.format, ImageFormat::Png);
     assert!(!source.animated);
 }
 
@@ -871,7 +876,7 @@ async fn upload_progress_is_written_back_to_the_stored_message() {
 
     let send_task = harness
         .usecase
-        .submit(message, SendMedia::UploadIfNeeded(Some(external)));
+        .submit(message.into(), SendMedia::UploadIfNeeded(Some(external)));
     tokio::pin!(send_task);
     tokio::select! {
         _ = harness.media.wait_until_upload_started() => {}
@@ -941,7 +946,7 @@ async fn send_with_media_persists_uploading_message_before_upload_finishes() {
 
     let send_task = harness
         .usecase
-        .submit(message, SendMedia::UploadIfNeeded(None));
+        .submit(message.into(), SendMedia::UploadIfNeeded(None));
     tokio::pin!(send_task);
     tokio::select! {
         _ = harness.media.wait_until_upload_started() => {}
@@ -955,7 +960,7 @@ async fn send_with_media_persists_uploading_message_before_upload_finishes() {
         .expect("store read")
         .expect("optimistic uploading message");
     assert_eq!(stored.client_msg_id, client_msg_id);
-    assert_eq!(stored.status, MessageStatus::Created as i32);
+    assert_eq!(stored.status, MessageStatus::Created);
     assert!(stored.local_state.is_local);
     assert!(stored.local_state.sending);
     assert!(stored.local_state.uploading);
@@ -1019,7 +1024,7 @@ async fn send_with_media_retries_the_same_message_after_upload_fails() {
 
     let send_task = harness
         .usecase
-        .submit(message, SendMedia::UploadIfNeeded(None));
+        .submit(message.into(), SendMedia::UploadIfNeeded(None));
     tokio::pin!(send_task);
     tokio::select! {
         _ = harness.media.wait_until_upload_started() => {}
@@ -1038,7 +1043,7 @@ async fn send_with_media_retries_the_same_message_after_upload_fails() {
         .expect("store read")
         .expect("failed optimistic message");
     assert_eq!(stored.client_msg_id, client_msg_id);
-    assert_eq!(stored.status, MessageStatus::Failed as i32);
+    assert_eq!(stored.status, MessageStatus::Failed);
     assert!(stored.local_state.failed);
     assert!(!stored.local_state.sending);
     assert!(!stored.local_state.uploading);
@@ -1059,7 +1064,7 @@ async fn send_with_media_retries_the_same_message_after_upload_fails() {
     });
     let ack = harness
         .usecase
-        .submit(stored, SendMedia::UploadIfNeeded(None))
+        .submit(stored.into(), SendMedia::UploadIfNeeded(None))
         .await
         .unwrap();
     assert_eq!(ack.key.client_msg_id, client_msg_id);
@@ -1108,7 +1113,7 @@ async fn failed_uploads_survive_sqlite_reopen_and_retry_the_original_row() {
     for message in [first.clone(), second] {
         let error = harness
             .usecase
-            .submit(message, SendMedia::UploadIfNeeded(None))
+            .submit(message.into(), SendMedia::UploadIfNeeded(None))
             .await
             .unwrap_err();
         assert!(error.to_string().contains("controlled upload failed"));
@@ -1166,7 +1171,7 @@ async fn failed_uploads_survive_sqlite_reopen_and_retry_the_original_row() {
     let progress = Arc::new(AtomicU32::new(0));
     let callback = progress.clone();
     let send = harness.usecase.submit(
-        recovered,
+        recovered.into(),
         SendMedia::UploadIfNeeded(Some(Arc::new(move |update| {
             callback.store(upload_progress_percent(&update), Ordering::Relaxed);
         }))),

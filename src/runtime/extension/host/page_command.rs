@@ -3,7 +3,9 @@ use crate::extension::capability::CapabilityDispatchResult;
 use crate::runtime::extension::host::capability::CapabilityApi;
 use crate::{
     CoreSdkError, ErrorCode, Result,
-    extension::capability::port::{PluginCommand, PluginCommandRecord, PluginCommandScope},
+    extension::capability::port::{
+        PluginCommand, PluginCommandRecord, PluginCommandScope, PluginCommandStore,
+    },
 };
 use flare_im_plugin_protocol::{
     command::{
@@ -272,30 +274,7 @@ impl CapabilityApi {
                     terminal_error_codes: policy.terminal_error_codes.clone(),
                     continuation,
                 };
-                command.validate()?;
-                if let Some(old) = pending
-                    && old.command != command
-                {
-                    if old.response.is_none() {
-                        return Err(CoreSdkError::localized(
-                            ErrorCode::InvalidParameter,
-                            "sdk.plugin.outcome_unknown",
-                        ));
-                    }
-                    if let Err(error) = store.acknowledge(&scope, &old.command.command_id).await {
-                        // Another submit may already have replaced this completed
-                        // predecessor with our identical command. Join that original;
-                        // never acknowledge or replace a different financial command.
-                        let joined = store
-                            .pending(&scope)
-                            .await?
-                            .is_some_and(|record| record.command == command);
-                        if !joined {
-                            return Err(error);
-                        }
-                    }
-                }
-                store.prepare(&scope, &command).await?;
+                prepare_page_command(store, &scope, &command, pending).await?;
                 command
             }
         };
@@ -308,57 +287,100 @@ impl CapabilityApi {
             crate::domain::content::policy::json::from_value(v)
                 .map_err(|_| CoreSdkError::system("invalid journal response"))?
         } else {
-            let response = match self
-                .dispatch_with(
-                    &command.capability_id,
-                    command.payload.clone(),
-                    command.conversation_id.as_deref(),
-                    Some(&scope.tenant_id),
-                    Some(&scope.user_id),
-                    command.message_id.as_deref(),
-                )
-                .await
-            {
-                Ok(r) => r,
-                Err(error) => {
-                    match crate::extension::capability::plugin_errors::plugin_rejection_code(&error)
-                    {
-                        Some(code) if command.terminal_error_codes.iter().any(|c| c == code) => {
-                            CapabilityDispatchResult {
-                                request_id: String::new(),
-                                success: false,
-                                plugin_id: plugin.into(),
-                                capability_id: command.capability_id.clone(),
-                                data: json!({"errorCode":code}),
-                                error: None,
-                            }
-                        }
-                        _ => {
-                            tracing::warn!(operation=%command.capability_id,code=?error.code(),"plugin page command remains pending");
-                            return Err(CoreSdkError::localized(
-                                ErrorCode::ServiceUnavailable,
-                                "sdk.plugin.outcome_unknown",
-                            ));
-                        }
-                    }
-                }
-            };
-            let raw = serde_json::to_value(&response)
-                .map_err(|_| CoreSdkError::system("page response encoding"))?;
-            if !command.accepts_response(&raw) {
-                return Err(CoreSdkError::localized(
-                    ErrorCode::ServiceUnavailable,
-                    "sdk.plugin.outcome_unknown",
-                ));
-            }
-            let saved = store.complete(&scope, &command, raw).await?;
-            crate::domain::content::policy::json::from_value(
-                saved
-                    .response
-                    .ok_or_else(|| CoreSdkError::system("page response missing"))?,
-            )
-            .map_err(|_| CoreSdkError::system("invalid journal response"))?
+            self.dispatch_page_command(store, &scope, &command, plugin)
+                .await?
         };
         Ok((response, command.continuation))
     }
+
+    async fn dispatch_page_command(
+        &self,
+        store: &dyn PluginCommandStore,
+        scope: &PluginCommandScope,
+        command: &PluginCommand,
+        plugin: &str,
+    ) -> Result<CapabilityDispatchResult> {
+        let response = match self
+            .dispatch_with(
+                &command.capability_id,
+                command.payload.clone(),
+                command.conversation_id.as_deref(),
+                Some(&scope.tenant_id),
+                Some(&scope.user_id),
+                command.message_id.as_deref(),
+            )
+            .await
+        {
+            Ok(r) => r,
+            Err(error) => {
+                match crate::extension::capability::plugin_errors::plugin_rejection_code(&error) {
+                    Some(code) if command.terminal_error_codes.iter().any(|c| c == code) => {
+                        CapabilityDispatchResult {
+                            request_id: String::new(),
+                            success: false,
+                            plugin_id: plugin.into(),
+                            capability_id: command.capability_id.clone(),
+                            data: json!({"errorCode":code}),
+                            error: None,
+                        }
+                    }
+                    _ => {
+                        tracing::warn!(operation=%command.capability_id,code=?error.code(),"plugin page command remains pending");
+                        return Err(CoreSdkError::localized(
+                            ErrorCode::ServiceUnavailable,
+                            "sdk.plugin.outcome_unknown",
+                        ));
+                    }
+                }
+            }
+        };
+        let raw = serde_json::to_value(&response)
+            .map_err(|_| CoreSdkError::system("page response encoding"))?;
+        if !command.accepts_response(&raw) {
+            return Err(CoreSdkError::localized(
+                ErrorCode::ServiceUnavailable,
+                "sdk.plugin.outcome_unknown",
+            ));
+        }
+        let saved = store.complete(scope, command, raw).await?;
+        crate::domain::content::policy::json::from_value(
+            saved
+                .response
+                .ok_or_else(|| CoreSdkError::system("page response missing"))?,
+        )
+        .map_err(|_| CoreSdkError::system("invalid journal response"))
+    }
+}
+
+async fn prepare_page_command(
+    store: &dyn PluginCommandStore,
+    scope: &PluginCommandScope,
+    command: &PluginCommand,
+    pending: Option<PluginCommandRecord>,
+) -> Result<()> {
+    command.validate()?;
+    if let Some(old) = pending
+        && old.command != *command
+    {
+        if old.response.is_none() {
+            return Err(CoreSdkError::localized(
+                ErrorCode::InvalidParameter,
+                "sdk.plugin.outcome_unknown",
+            ));
+        }
+        if let Err(error) = store.acknowledge(scope, &old.command.command_id).await {
+            // Another submit may already have replaced this completed
+            // predecessor with our identical command. Join that original;
+            // never acknowledge or replace a different financial command.
+            let joined = store
+                .pending(scope)
+                .await?
+                .is_some_and(|record| record.command == *command);
+            if !joined {
+                return Err(error);
+            }
+        }
+    }
+    store.prepare(scope, command).await?;
+    Ok(())
 }

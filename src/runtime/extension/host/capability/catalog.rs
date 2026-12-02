@@ -183,37 +183,9 @@ impl CapabilityApi {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn list_capabilities(&self) -> Result<Vec<CapabilityDescriptorDto>> {
-        let epoch = self.http_request_context.core_epoch().await;
-        let api = self.clone();
+        let epoch = self.grpc.epoch().await;
         self.session_guard
-            .run(async move {
-                let ch = api.connect().await?;
-                let mut client = CapabilityServiceClient::new(ch);
-                let mut req =
-                    tonic::Request::new(flare_grpc_proto::capability::ListCapabilitiesRequest {});
-                api.enrich_metadata(&mut req, epoch).await?;
-                let resp = client.list_capabilities(req).await.map_err(|s| {
-                    CoreSdkError::system(format!("ListCapabilities: {}", s.message()))
-                })?;
-                api.http_request_context.ensure_core_epoch(epoch).await?;
-                let out = resp
-                    .into_inner()
-                    .capabilities
-                    .into_iter()
-                    .map(|c| CapabilityDescriptorDto {
-                        capability_id: c.capability_id,
-                        plugin_id: c.plugin_id,
-                        version: c.version,
-                        scope: c.scope,
-                        visibility: c.visibility,
-                        permissions: c.permissions,
-                        message_types: c.message_types,
-                        timeout_ms: c.timeout_ms,
-                        description: c.description,
-                    })
-                    .collect();
-                Ok(out)
-            })
+            .run_with_user(|user| self.grpc.list(epoch, user, &self.default_tenant_id))
             .await
     }
 

@@ -85,7 +85,10 @@ pub fn merge_incoming_conversation_summary(
         );
         preserve_local_latest_message(local, incoming, &mut merged);
 
-        merged.remark = preserve_local_remark(merged.remark.as_deref(), local.remark.as_deref());
+        merged.account.remark = preserve_local_remark(
+            merged.account.remark.as_deref(),
+            local.account.remark.as_deref(),
+        );
         merged.channel_id = preserve_local_single_chat_channel(
             local.conversation_type,
             &merged.channel_id,

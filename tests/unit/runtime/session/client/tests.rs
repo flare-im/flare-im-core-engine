@@ -8,6 +8,9 @@ use crate::infrastructure::persistence::in_memory_empty_im_provider;
 use crate::infrastructure::transport::http::HttpRequestContext;
 use crate::infrastructure::transport::http::core_token::CoreTokenConfig;
 
+#[path = "host_configuration_tests.rs"]
+mod host_configuration_tests;
+
 #[tokio::test]
 async fn app_state_snapshot_updates_without_session() {
     let client = IMClient::new();
@@ -43,66 +46,6 @@ fn generate_core_token_requires_explicit_signing_config() {
         err.code(),
         Some(crate::error::ErrorCode::ConfigurationError)
     );
-}
-
-#[tokio::test]
-async fn uninit_clears_init_configuration() {
-    let client = IMClient::new();
-    let data_root =
-        std::env::temp_dir().join(format!("flare-im-uninit-test-{}", std::process::id()));
-    client
-        .init(
-            Some("dev".to_string()),
-            Some(SdkConfigOverlay {
-                data_url: Some(format!("file://{}", data_root.display())),
-                endpoints: Some(fixture_endpoints()),
-                ..SdkConfigOverlay::default()
-            }),
-        )
-        .await
-        .expect("init sdk");
-
-    assert!(client.data_root().await.is_some());
-    client.uninit().await.expect("uninit sdk");
-
-    let (environment, sdk_config) = client.config_snapshot().await;
-    assert!(environment.is_none());
-    assert!(sdk_config.is_none());
-    assert!(client.data_root().await.is_none());
-    assert!(!client.session_active_sync());
-    let _ = tokio::fs::remove_dir_all(data_root).await;
-}
-
-#[tokio::test]
-async fn fixed_endpoints_initialize_direct_connection() {
-    let client = IMClient::new();
-    let data_root =
-        std::env::temp_dir().join(format!("flare-im-fixed-test-{}", std::process::id()));
-    let endpoints = crate::domain::config::CoreEndpoints {
-        websocket_url: "wss://127.0.0.1:9/ws".into(),
-        base_url: "https://127.0.0.1:9".into(),
-        quic_url: None,
-        media_base_url: None,
-        service_base_urls: Default::default(),
-    };
-    client
-        .init(
-            None,
-            Some(SdkConfigOverlay {
-                data_url: Some(format!("file://{}", data_root.display())),
-                endpoints: Some(endpoints),
-                ..Default::default()
-            }),
-        )
-        .await
-        .expect("init fixed endpoints");
-
-    let status = client.connection_status().await;
-    assert_eq!(status.endpoint_revision, Some(1));
-    assert!(!status.development_mode);
-
-    client.uninit().await.expect("uninit sdk");
-    let _ = tokio::fs::remove_dir_all(data_root).await;
 }
 
 #[tokio::test]
@@ -628,9 +571,12 @@ async fn prepared_session_searches_offline_and_invalidates_old_user() {
     let alice_api = client.message().unwrap();
     assert!(
         alice_api
-            .search_in_conversation("c1", "hello", 10)
+            .search_by_query(crate::domain::MessageSearchQuery::in_conversation(
+                "c1", "hello", 10
+            ))
             .await
             .unwrap()
+            .value
             .is_empty()
     );
     // A failed connection must not revoke local API access.
@@ -645,12 +591,22 @@ async fn prepared_session_searches_offline_and_invalidates_old_user() {
         .unwrap();
     assert!(client.session_generation_snapshot() > alice_generation);
     assert_eq!(client.current_user_id().await.as_deref(), Some("bob"));
-    assert!(alice_api.search("hello", 10).await.is_err());
+    assert!(
+        alice_api
+            .search_by_query(crate::domain::MessageSearchQuery::text("hello", 10))
+            .await
+            .is_err()
+    );
     let bob_api = client.message().unwrap();
     client.logout().await.unwrap();
     assert!(!client.session_active_sync());
     assert!(client.message().is_err());
-    assert!(bob_api.search("hello", 10).await.is_err());
+    assert!(
+        bob_api
+            .search_by_query(crate::domain::MessageSearchQuery::text("hello", 10))
+            .await
+            .is_err()
+    );
 }
 
 /// 记下被调了几次的宿主续期回调。
@@ -938,7 +894,7 @@ async fn the_same_user_keeps_the_outbox_across_prepare() {
     client.runtime.device.inner.write().await.data_root = Some(data_root.clone());
     let stores = crate::infrastructure::persistence::memory_im::in_memory_im_provider();
     let (reader, writer) = stores.pending_sends().expect("pending store");
-    let mut message = crate::domain::IMMessage::new(flare_proto::common::Message::default());
+    let mut message = crate::domain::IMMessage::default();
     message.client_msg_id = "m-fresh".into();
     message.conversation_id = "c1".into();
     message.sender_id = "alice".into();
@@ -996,14 +952,14 @@ async fn the_same_user_keeps_the_outbox_across_prepare() {
 }
 
 /// 本进程本用例独占的空数据根。
-fn fresh_data_root(name: &str) -> std::path::PathBuf {
+pub(super) fn fresh_data_root(name: &str) -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("flare-im-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("create data root");
     root
 }
 
-fn fixture_endpoints() -> crate::domain::config::CoreEndpoints {
+pub(super) fn fixture_endpoints() -> crate::domain::config::CoreEndpoints {
     crate::domain::config::CoreEndpoints {
         websocket_url: "wss://127.0.0.1:9/ws".into(),
         base_url: "https://127.0.0.1:9".into(),

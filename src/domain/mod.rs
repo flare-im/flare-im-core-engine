@@ -92,14 +92,14 @@ pub use crate::domain::message::model::search::{
 pub use crate::domain::message::port::queue::ReliableSendQueuePort;
 pub use crate::domain::sync::model::event::{Event, EventType};
 pub use content::{
-    BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildMiniProgramRequest,
-    BuildRichDocRequest, BuildScheduleRequest, BuildStickerRequest, BuiltContent, ContentBuilder,
-    DEFAULT_STICKER_DISPLAY_SIDE, DecodedContent, Elem, MessagePreviewElem, NormalizeOutput,
-    PreviewStoragePayload, RichDocDerived, RichDocV2Error, decode_content, decode_content_bytes,
-    decoded_content_to_elem, derive_from_json_str, derive_from_value, normalize_from_doc_json,
-    normalize_from_html, normalize_from_markdown, validate_doc_json,
+    BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildRichDocRequest,
+    BuildStickerRequest, DEFAULT_STICKER_DISPLAY_SIDE, Elem, MessagePreviewElem, NormalizeOutput,
+    PreviewStoragePayload, RichDocDerived, RichDocV2Error, derive_from_json_str, derive_from_value,
+    normalize_from_doc_json, normalize_from_html, normalize_from_markdown, validate_doc_json,
 };
-pub use conversation::model::{Conversation, ConversationParticipant};
+pub use conversation::model::{
+    Conversation, ConversationParticipant, ConversationParticipantView, ConversationView,
+};
 pub use media::{
     MediaAccessUrl, MediaDestinationDescriptor, MediaDestinationKind, MediaResolvedAccess,
     RenderableMedia, RenderableMediaKind, UploadOptions, UploadPurpose, UploadedMedia,
@@ -121,10 +121,10 @@ pub use timeline::model::{
     BootstrapHomeTimelineRequest, CloseViewRequest, CloseViewResponse,
     ConversationTimelineSnapshot, HomeTimelineSnapshot, LoadNewerTimelineViewRequest,
     LoadOlderTimelineViewRequest, OpenConversationListViewRequest, OpenConversationTimelineRequest,
-    OpenTimelineViewRequest, TimelineAnchor, TimelineSyncState, TimelineViewPageResponse,
-    TimelineViewRequest, TimelineViewSnapshot, ViewDelta, ViewDeltaKind, ViewDeltaOp,
-    ViewOpenResponse, ViewSnapshot, ViewUpdate, ViewUpdateKind, normalized_conversation_limit,
-    normalized_message_limit,
+    OpenTimelineViewRequest, TimelineAnchor, TimelineFreshness, TimelineSyncState,
+    TimelineViewPageResponse, TimelineViewRequest, TimelineViewSnapshot, ViewDelta, ViewDeltaKind,
+    ViewDeltaOp, ViewOpenResponse, ViewSnapshot, ViewUpdate, ViewUpdateKind,
+    normalized_conversation_limit, normalized_message_limit,
 };
 
 pub(crate) mod people;

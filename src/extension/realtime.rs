@@ -36,18 +36,32 @@ pub trait RealtimePacketHandler: Send + Sync {
     async fn on_packet(&self, packet: &ExtensionRealtimePacket);
 }
 
+/// A subscription and the installed extension that owns it.
+#[derive(Clone)]
+pub(crate) struct RealtimeRoute {
+    pub(crate) namespace: String,
+    pub(crate) owner: String,
+    pub(crate) handler: Arc<dyn RealtimePacketHandler>,
+}
+
+impl RealtimeRoute {
+    fn matches(&self, capability_id: &str) -> bool {
+        capability_id == self.namespace || is_under_namespace(capability_id, &self.namespace)
+    }
+}
+
 /// The handlers every connection's dispatcher routes capability packets to.
 #[derive(Clone, Default)]
 pub(crate) struct RealtimeHandlers {
     tasks: Option<&'static dyn TaskSpawner>,
-    routes: Vec<(String, Arc<dyn RealtimePacketHandler>)>,
+    routes: Vec<RealtimeRoute>,
     runtime: Option<Arc<ExtensionRuntime>>,
 }
 
 impl RealtimeHandlers {
     pub(crate) fn new(
         tasks: &'static dyn TaskSpawner,
-        routes: Vec<(String, Arc<dyn RealtimePacketHandler>)>,
+        routes: Vec<RealtimeRoute>,
         runtime: Arc<ExtensionRuntime>,
     ) -> Self {
         Self {
@@ -64,9 +78,7 @@ impl RealtimeHandlers {
     /// Whether some handler subscribed to `capability_id`'s namespace; such a packet is the
     /// extension's and never reaches the plugin realtime path.
     pub(crate) fn claims(&self, capability_id: &str) -> bool {
-        self.routes
-            .iter()
-            .any(|(ns, _)| capability_id == ns || is_under_namespace(capability_id, ns))
+        self.routes.iter().any(|route| route.matches(capability_id))
     }
 
     /// Hands `packet` to every handler of its namespace whose extension is enabled, unless it
@@ -86,19 +98,18 @@ impl RealtimeHandlers {
             return 0;
         }
         let mut delivered = 0;
-        for (namespace, handler) in &self.routes {
-            let id = packet.capability_id.as_str();
-            if id != namespace && !is_under_namespace(id, namespace) {
+        for route in &self.routes {
+            if !route.matches(&packet.capability_id) {
                 continue;
             }
             // A disabled extension is not called; its packets are dropped like any wake-up.
             if let Some(runtime) = &self.runtime
-                && runtime.projection_grant(namespace).is_err()
+                && runtime.projection_grant(&route.owner).is_err()
             {
                 continue;
             }
             let packet = ExtensionRealtimePacket {
-                namespace: namespace.clone(),
+                namespace: route.namespace.clone(),
                 capability_id: packet.capability_id.clone(),
                 packet_type: packet.packet_type.clone(),
                 version: packet.version.clone(),
@@ -106,7 +117,7 @@ impl RealtimeHandlers {
                 attributes: packet.attributes.clone(),
                 correlation_id: packet.correlation_id.clone(),
             };
-            let handler = handler.clone();
+            let handler = route.handler.clone();
             // Off the socket read loop: a slow handler must not stall the downlink.
             tasks.detach(Box::pin(async move {
                 handler.on_packet(&packet).await;

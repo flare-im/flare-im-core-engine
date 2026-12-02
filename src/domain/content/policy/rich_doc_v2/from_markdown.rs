@@ -138,23 +138,7 @@ where
                 }
                 Some(Event::Start(Tag::Item)) => {
                     self.events.next();
-                    let mut item_children = Vec::new();
-                    loop {
-                        match self.events.peek() {
-                            Some(Event::End(TagEnd::Item)) => {
-                                self.events.next();
-                                break;
-                            }
-                            None => {
-                                return Err(RichDocV2Error::Markdown("unclosed list item".into()));
-                            }
-                            _ => {
-                                if let Some(b) = self.next_block()? {
-                                    item_children.push(b);
-                                }
-                            }
-                        }
-                    }
+                    let item_children = self.parse_list_item()?;
                     items.push(json!({
                         "type": "list_item",
                         "children": item_children,
@@ -164,6 +148,27 @@ where
             }
         }
         Ok(items)
+    }
+
+    fn parse_list_item(&mut self) -> Result<Vec<Value>, RichDocV2Error> {
+        let mut item_children = Vec::new();
+        loop {
+            match self.events.peek() {
+                Some(Event::End(TagEnd::Item)) => {
+                    self.events.next();
+                    break;
+                }
+                None => {
+                    return Err(RichDocV2Error::Markdown("unclosed list item".into()));
+                }
+                _ => {
+                    if let Some(b) = self.next_block()? {
+                        item_children.push(b);
+                    }
+                }
+            }
+        }
+        Ok(item_children)
     }
 
     fn parse_blocks_until(&mut self, end: TagEnd) -> Result<Vec<Value>, RichDocV2Error> {
@@ -209,7 +214,7 @@ where
         Ok((lang, body))
     }
 
-    fn parse_inlines_until(&mut self, end: TagEnd) -> Result<Vec<Value>, RichDocV2Error> {
+    fn parse_inlines_until(&mut self, end: TagEnd) -> Result<Vec<InlineNode>, RichDocV2Error> {
         let mut b = InlineBuf::default();
         loop {
             match self.events.next() {
@@ -220,24 +225,19 @@ where
                 Some(Event::Text(t)) => b.push_text(&t),
                 Some(Event::Code(t)) => {
                     b.flush_text();
-                    b.out.push(json!({
-                        "type": "inline_code",
-                        "text": t.to_string(),
-                    }));
+                    b.out.push(InlineNode::InlineCode {
+                        text: t.to_string(),
+                    });
                 }
-                Some(Event::SoftBreak) => {
+                Some(Event::SoftBreak | Event::HardBreak) => {
                     b.flush_text();
-                    b.out.push(json!({"type": "hard_break"}));
+                    b.out.push(InlineNode::HardBreak);
                 }
-                Some(Event::HardBreak) => {
-                    b.flush_text();
-                    b.out.push(json!({"type": "hard_break"}));
-                }
-                Some(Event::Start(Tag::Strong)) => b.push_mark("bold"),
+                Some(Event::Start(Tag::Strong)) => b.push_mark(InlineMark::Bold),
                 Some(Event::End(TagEnd::Strong)) => b.pop_mark(),
-                Some(Event::Start(Tag::Emphasis)) => b.push_mark("italic"),
+                Some(Event::Start(Tag::Emphasis)) => b.push_mark(InlineMark::Italic),
                 Some(Event::End(TagEnd::Emphasis)) => b.pop_mark(),
-                Some(Event::Start(Tag::Strikethrough)) => b.push_mark("strike"),
+                Some(Event::Start(Tag::Strikethrough)) => b.push_mark(InlineMark::Strike),
                 Some(Event::End(TagEnd::Strikethrough)) => b.pop_mark(),
                 Some(Event::Start(Tag::Link {
                     dest_url,
@@ -249,12 +249,11 @@ where
                     let href = dest_url.to_string();
                     let title = title.to_string();
                     let inner = self.parse_inlines_until(TagEnd::Link)?;
-                    b.out.push(json!({
-                        "type": "link",
-                        "href": href,
-                        "title": title,
-                        "children": inner,
-                    }));
+                    b.out.push(InlineNode::Link {
+                        href,
+                        title,
+                        children: inner,
+                    });
                 }
                 Some(Event::Start(Tag::Link { .. })) => {
                     b.flush_text();
@@ -327,15 +326,38 @@ fn heading_level_num(l: pulldown_cmark::HeadingLevel) -> u8 {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum InlineMark {
+    Bold,
+    Italic,
+    Strike,
+}
+
+pub(crate) enum InlineNode {
+    Text {
+        text: String,
+        marks: Vec<InlineMark>,
+    },
+    InlineCode {
+        text: String,
+    },
+    HardBreak,
+    Link {
+        href: String,
+        title: String,
+        children: Vec<InlineNode>,
+    },
+}
+
 #[derive(Default)]
 struct InlineBuf {
     text: String,
-    marks: Vec<&'static str>,
-    out: Vec<Value>,
+    marks: Vec<InlineMark>,
+    out: Vec<InlineNode>,
 }
 
 impl InlineBuf {
-    fn push_mark(&mut self, m: &'static str) {
+    fn push_mark(&mut self, m: InlineMark) {
         self.flush_text();
         self.marks.push(m);
     }
@@ -353,20 +375,9 @@ impl InlineBuf {
         if self.text.is_empty() {
             return;
         }
-        let marks: Vec<Value> = self.marks.iter().map(|m| json!({ "type": m })).collect();
-        let node = if marks.is_empty() {
-            json!({
-                "type": "text",
-                "text": self.text,
-            })
-        } else {
-            json!({
-                "type": "text",
-                "text": self.text,
-                "marks": marks,
-            })
-        };
-        self.out.push(node);
-        self.text.clear();
+        self.out.push(InlineNode::Text {
+            text: std::mem::take(&mut self.text),
+            marks: self.marks.clone(),
+        });
     }
 }

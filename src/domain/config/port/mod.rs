@@ -7,6 +7,7 @@ use async_trait::async_trait;
 
 use crate::domain::FileDownloadProgressCallback;
 use crate::domain::config::{RouteCredential, ServiceRoute};
+use crate::domain::session::port::SessionScope;
 use crate::error::Result;
 
 mod credentials;
@@ -184,7 +185,9 @@ pub type SentBytesCallback = Arc<dyn Fn(u64) + Send + Sync>;
 
 #[async_trait]
 pub(crate) trait ServiceHttpPort: Send + Sync {
-    fn bound_to(&self, namespace: &str) -> Arc<dyn ServiceHttpPort>;
+    fn bound_to(&self, namespace: &str, session: Arc<dyn SessionScope>)
+    -> Arc<dyn ServiceHttpPort>;
+    fn ensure_current(&self) -> Result<()>;
     fn namespace(&self) -> Option<&str>;
     fn route_base(&self, id: &str) -> Result<String>;
     fn register_route(
@@ -216,8 +219,12 @@ impl ServiceHttp {
         Self(Arc::new(port))
     }
 
-    pub(crate) fn bound_to(&self, namespace: &str) -> Self {
-        Self(self.0.bound_to(namespace))
+    pub(crate) fn bound_to(&self, namespace: &str, session: Arc<dyn SessionScope>) -> Self {
+        Self(self.0.bound_to(namespace, session))
+    }
+
+    pub(crate) fn ensure_current(&self) -> Result<()> {
+        self.0.ensure_current()
     }
 
     /// The route namespace for an extension handle, or `None` for the host.

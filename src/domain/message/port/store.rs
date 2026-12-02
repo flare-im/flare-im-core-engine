@@ -8,8 +8,9 @@ use flare_im_plugin_protocol::state::{SharedState, SharedStateOrder};
 use flare_im_plugin_protocol::ui::PluginMessageState;
 
 use crate::domain::message::model::{
-    PLUGIN_SHARED_ENTITY_KEY, PLUGIN_SHARED_STATE_JSON_KEY, PLUGIN_SHARED_STATE_VERSION_KEY,
-    PLUGIN_STATE_BASED_ON_KEY, PLUGIN_STATE_JSON_KEY, PLUGIN_STATE_VERSION_KEY, ReactionEntry,
+    MessageStatus, PLUGIN_SHARED_ENTITY_KEY, PLUGIN_SHARED_STATE_JSON_KEY,
+    PLUGIN_SHARED_STATE_VERSION_KEY, PLUGIN_STATE_BASED_ON_KEY, PLUGIN_STATE_JSON_KEY,
+    PLUGIN_STATE_VERSION_KEY, ReactionEntry,
 };
 use crate::domain::{IMMessage, MessageSearchQuery};
 use crate::error::{CoreSdkError, ErrorCode, Result};
@@ -74,7 +75,6 @@ pub(crate) fn mark_outgoing_message_read(
     sender_user_id: &str,
     read_seq: u64,
 ) -> bool {
-    use flare_proto::common::MessageStatus;
     if message.conversation_id != conversation_id.trim()
         || message.sender_id != sender_user_id.trim()
         || conversation_id.trim().is_empty()
@@ -85,12 +85,12 @@ pub(crate) fn mark_outgoing_message_read(
             MessageStatus::try_from(message.status).ok(),
             Some(MessageStatus::Created | MessageStatus::Sent | MessageStatus::Persisted)
         )
-        || (message.is_read && message.status != MessageStatus::Created as i32)
+        || (message.is_read && message.status != MessageStatus::Created)
     {
         return false;
     }
-    if message.status == MessageStatus::Created as i32 {
-        message.status = MessageStatus::Sent as i32;
+    if message.status == MessageStatus::Created {
+        message.status = MessageStatus::Sent;
     }
     message.is_read = true;
     true
@@ -698,7 +698,7 @@ pub trait MessageWriter: Send + Sync {
     async fn save_batch(&self, messages: &[IMMessage]) -> Result<()>;
     async fn save_one(&self, message: &IMMessage) -> Result<()>;
     /// 更新消息状态；返回受影响行数（`0` 表示本地尚无该消息，调用方可据此保留事件重放）。
-    async fn update_status(&self, message_id: &str, status: i32) -> Result<u64>;
+    async fn update_status(&self, message_id: &str, status: MessageStatus) -> Result<u64>;
     /// 更新消息正文；`Ok(true)` 表示至少更新了一行（`server_id` 或 `client_msg_id` 命中）。
     async fn update_content(&self, message_id: &str, new_content: Vec<u8>) -> Result<bool>;
     async fn delete(&self, message_id: &str) -> Result<()>;

@@ -871,7 +871,7 @@ async fn plugin_command_query_observation_is_persisted_without_second_mutation()
 }
 
 fn plugin_card(server_id: &str, client_msg_id: &str, envelope: Value) -> crate::domain::IMMessage {
-    let mut card = crate::domain::IMMessage::new(flare_proto::common::Message::default());
+    let mut card = crate::domain::IMMessage::default();
     card.server_id = server_id.into();
     card.client_msg_id = client_msg_id.into();
     card.conversation_id = "conversation-1".into();

@@ -133,7 +133,7 @@ fn sync_notification_keeps_its_internal_route_and_wire_recipient() {
     use flare_proto::common::{Message, MessageContent, NotificationContent};
 
     for route in ["inbox:me-1", "inbox:other-user", "inbox:", " inbox:me-1 "] {
-        let mut message = IMMessage::new(Message {
+        let mut message = IMMessage::try_from(Message {
             server_id: "notification-1".into(),
             conversation_id: route.into(),
             conversation_type: ConversationType::Single.to_proto_int(),
@@ -147,7 +147,8 @@ fn sync_notification_keeps_its_internal_route_and_wire_recipient() {
                 })),
             }),
             ..Default::default()
-        });
+        })
+        .unwrap();
         let wire_content = message.encoded_content.clone();
 
         assert!(
@@ -196,15 +197,60 @@ fn sync_conversation_never_repairs_a_peer_or_requests_a_merge() {
 }
 
 #[test]
+fn single_chat_route_placeholders_do_not_rewrite_the_conversation() {
+    let current_user_id = "user-1";
+    let peer = "user-2";
+    let cid = conversation_id::generate_single_chat_conversation_id(current_user_id, peer);
+    let mut conversation = Conversation::from_conversation_id(cid.clone());
+    conversation.conversation_type = ConversationType::Single;
+    assert!(conversation.normalize_channel_id_for_wire());
+    conversation.last_sender_id = Some(current_user_id.into());
+    assert!(
+        ConversationIdentityService::canonicalize_single_chat_conversation(
+            &mut conversation,
+            current_user_id,
+        )
+        .is_none()
+    );
+    assert_eq!(conversation.conversation_id, cid);
+
+    let mut message = IMMessage::try_from(flare_proto::common::Message {
+        conversation_id: cid.clone(),
+        conversation_type: ConversationType::Single.to_proto_int(),
+        sender_id: current_user_id.into(),
+        channel_id: cid.clone(),
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(
+        ConversationIdentityService::canonicalize_single_chat_message(
+            &mut message,
+            current_user_id,
+        )
+        .is_none()
+    );
+    assert_eq!(message.conversation_id, cid);
+
+    conversation.last_sender_id = Some(peer.into());
+    assert!(ConversationIdentityService::repair_single_chat_channel(
+        &mut conversation,
+        current_user_id,
+        None,
+    ));
+    assert_eq!(conversation.channel_id, peer);
+}
+
+#[test]
 fn ordinary_single_message_still_canonicalizes_and_nearby_prefix_is_not_reserved() {
     for old_id in ["server-single-id", "sync-me-1", "synch:me-1"] {
-        let mut message = IMMessage::new(flare_proto::common::Message {
+        let mut message = IMMessage::try_from(flare_proto::common::Message {
             conversation_id: old_id.into(),
             conversation_type: ConversationType::Single.to_proto_int(),
             sender_id: "peer-9".into(),
             channel_id: "peer-9".into(),
             ..Default::default()
-        });
+        })
+        .unwrap();
         let rewrite =
             ConversationIdentityService::canonicalize_single_chat_message(&mut message, "me-1")
                 .expect("ordinary single-chat IDs must retain identity repair");
@@ -223,13 +269,14 @@ fn ordinary_group_and_system_messages_keep_existing_identity_semantics() {
         (group_id, ConversationType::Single),
         (system_id, ConversationType::System),
     ] {
-        let mut message = IMMessage::new(flare_proto::common::Message {
+        let mut message = IMMessage::try_from(flare_proto::common::Message {
             conversation_id: id.clone(),
             conversation_type: message_type.to_proto_int(),
             sender_id: "peer-9".into(),
             channel_id: "original-route-channel".into(),
             ..Default::default()
-        });
+        })
+        .unwrap();
         assert!(
             ConversationIdentityService::canonicalize_single_chat_message(&mut message, "me-1",)
                 .is_none()

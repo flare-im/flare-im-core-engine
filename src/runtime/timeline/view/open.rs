@@ -20,18 +20,17 @@ impl ViewEngine {
         let page_size = normalized_message_limit(request.message_limit);
         // Invocation order, not network completion order, decides which same-conversation view wins.
         let (view_id, order) = self.next_view_id("timeline");
-        if !conversation_id.is_empty() {
-            self.inner.attention.open_timeline(&conversation_id);
-        }
+        let freshness = self.inner.timeline.freshness(&conversation_id).await?;
+        let anchor = request.anchor.filter(anchor_is_set);
         let mut cached_open = false;
-        let window = match request.anchor.filter(anchor_is_set) {
+        let (window, pending_seq) = match &anchor {
             Some(anchor) => {
-                self.window_around(&conversation_id, page_size, &anchor)
+                self.window_around(&conversation_id, page_size, anchor)
                     .await?
             }
             None => {
                 let local = self.latest_window(&conversation_id, page_size).await?;
-                if local.oldest_seq().is_none() && local.has_older {
+                let window = if local.oldest_seq().is_none() && local.has_older {
                     if let Some(mut cached) = self
                         .cached_history_window(&conversation_id, page_size)
                         .await?
@@ -39,14 +38,13 @@ impl ViewEngine {
                         cached_open = true;
                         cached.messages.extend(local.messages);
                         cached
-                    } else if local.messages.is_empty() {
-                        self.complete_latest_window(local, page_size).await?
                     } else {
                         local
                     }
                 } else {
                     local
-                }
+                };
+                (window, None)
             }
         };
         let repair_first = cached_open
@@ -54,21 +52,42 @@ impl ViewEngine {
                 && window.anchor_key.is_none()
                 && window.oldest_seq().is_none()
                 && window.has_older);
-        let snapshot = window.snapshot();
-        let registered = self.inner.views.write().await.insert_timeline(
-            view_id.clone(),
-            TimelineViewRegistration {
-                page_size,
-                order,
-                revision: 1,
-                window,
-                cached_open,
-            },
-        );
+        let snapshot = window.snapshot(freshness);
+        let pending_anchor = anchor.zip(pending_seq).map(|(mut anchor, seq)| {
+            // The target can disappear from local storage before a retry.
+            anchor.seq = Some(seq);
+            PendingTimelineAnchor {
+                anchor,
+                seq,
+                state: AnchorPullState::Waiting,
+            }
+        });
+        let registered = self
+            .register_timeline(
+                view_id.clone(),
+                TimelineViewRegistration {
+                    page_size,
+                    order,
+                    revision: 1,
+                    freshness,
+                    window,
+                    cached_open,
+                    pending_anchor,
+                },
+            )
+            .await;
         // Register before starting the foreground pull: its events must have a view to refresh.
         // A known local window still returns without waiting for this background freshness read.
         if registered && !conversation_id.is_empty() {
-            self.spawn_foreground_pull(&conversation_id, repair_first);
+            self.inner
+                .timeline
+                .observe_visible_messages(&snapshot.messages)
+                .await;
+            if pending_seq.is_some() {
+                self.start_anchor_pull(&view_id, false).await;
+            } else {
+                self.spawn_foreground_pull(&conversation_id, repair_first);
+            }
         }
         Ok(ViewOpenResponse {
             view_id,
@@ -98,7 +117,7 @@ impl ViewEngine {
             .map_or(last_seq, |range| range.from);
         let row_count = messages.len();
         let visible_from = conversation.as_ref().map_or(start, |row| {
-            start.max(crate::domain::sync_visibility_floor(row).saturating_add(1))
+            start.max(row.visibility_floor().saturating_add(1))
         });
         messages.retain(|row| row.conversation_seq >= visible_from);
         let Some(oldest) = messages.last().map(|message| message.conversation_seq) else {
@@ -121,8 +140,7 @@ impl ViewEngine {
     /// sync cannot repair this first screen. Read one bounded historical page before declaring the
     /// conversation empty; pending rows alone are not a materialized history window either.
     ///
-    /// Existing local history remains local-first. Unknown history uses the same page/fetch budget
-    /// and visibility/coverage rules as load-older, without advancing the synchronization cursor.
+    /// Used by background repair and explicit jump-to-latest. The initial open reads only local data.
     pub(super) async fn open_latest_window(
         &self,
         conversation_id: &str,
@@ -132,7 +150,7 @@ impl ViewEngine {
         self.complete_latest_window(window, page_size).await
     }
 
-    pub(super) async fn complete_latest_window(
+    async fn complete_latest_window(
         &self,
         window: TimelineWindow,
         page_size: u32,
@@ -181,34 +199,25 @@ impl ViewEngine {
         let inner = Arc::downgrade(&self.inner);
         let session_guard = self.session_guard.clone();
         spawn_background(async move {
-            if repair_first && let Some(inner) = inner.upgrade() {
-                // Local outbox rows already paint. Fill the missing history off the open path.
-                let api = Self {
-                    inner,
-                    session_guard: session_guard.clone(),
-                };
-                api.repair_empty_foreground_windows(&conversation_id).await;
-            }
-            if let Err(error) = session_sync.request_message_sync(&conversation_id).await {
-                tracing::debug!(
-                    conversation_id = %conversation_id,
-                    error = %error,
-                    "前台定向补拉失败（best-effort，等常规收敛补齐）"
-                );
-            }
-            if let Some(inner) = inner.upgrade() {
-                // A local write/event may have completed after the initial snapshot was read
-                // but before the view was registered. A completed pull (including a no-op)
-                // closes that opening race without relying on another message arriving.
-                let api = Self {
-                    inner: inner.clone(),
-                    session_guard,
-                };
-                if !repair_first {
+            let _ = session_guard.run(async {
+                if repair_first && let Some(inner) = inner.upgrade() {
+                    let api = Self { inner, session_guard: session_guard.clone() };
                     api.repair_empty_foreground_windows(&conversation_id).await;
                 }
-                api.reread_windows(&ViewRefreshTarget::conversation(&conversation_id))
-                    .await;
+                if let Err(error) = session_sync.request_message_sync(&conversation_id).await {
+                    tracing::debug!(conversation_id = %conversation_id, %error, "foreground message sync failed");
+                }
+                if let Some(inner) = inner.upgrade() {
+                    let api = Self { inner, session_guard: session_guard.clone() };
+                    if !repair_first {
+                        api.repair_empty_foreground_windows(&conversation_id).await;
+                    }
+                    // Catch local changes between the snapshot read and view registration.
+                    api.reread_windows(&ViewRefreshTarget::conversation(&conversation_id)).await;
+                }
+                Ok(())
+            }).await;
+            if let Some(inner) = inner.upgrade() {
                 inner.foreground_pull.finish(&conversation_id);
             }
         });
@@ -284,20 +293,13 @@ impl ViewEngine {
         })
     }
 
-    /// 围绕目标消息的窗口。
-    ///
-    /// - 目标 seq：`messageId` 在本地找得到用本地的 seq，否则用调用方给的 `seq`；两者都没有时
-    ///   `sdk.view.anchor_not_found`。目标是待发送行时它就在最新窗口里。
-    /// - 本地 `[S - 半页, S + 半页]` 已被区间覆盖：直接读本地，不请求。
-    /// - 否则并发发两个请求：以 `before = S + 1` 回填半页（证明 `[m, S]`），以 `after = S` 取
-    ///   半页向新的同步页（证明 `[S + 1, M]`，不推进同步游标）。
-    /// - 窗口新的一端接上最高已证实 seq 时接在最新，否则 `hasNewer`。
+    /// Read the available local anchor window and return the seq to backfill if coverage is incomplete.
     pub(super) async fn window_around(
         &self,
         conversation_id: &str,
         page_size: u32,
         anchor: &TimelineAnchor,
-    ) -> Result<TimelineWindow> {
+    ) -> Result<(TimelineWindow, Option<u64>)> {
         let api = &self.inner.timeline;
         let found = match anchor
             .message_id
@@ -321,7 +323,7 @@ impl ViewEngine {
                     .iter()
                     .any(|message| message.row_key() == key)
                     .then_some(key);
-                return Ok(window);
+                return Ok((window, None));
             }
             None => match anchor.seq.filter(|seq| *seq > 0) {
                 Some(seq) => seq,
@@ -335,34 +337,16 @@ impl ViewEngine {
         };
 
         let half = (page_size as u64 / 2).max(1);
-        let (_, coverage) = api.timeline_paging_state(conversation_id).await?;
+        let (conversation, coverage) = api.timeline_paging_state(conversation_id).await?;
+        let highest = coverage.highest_proven_seq().max(
+            conversation
+                .as_ref()
+                .map_or(0, |conversation| conversation.max_seq),
+        );
         let covered = coverage.range_containing(target_seq).is_some_and(|range| {
             range.from <= target_seq.saturating_sub(half).max(1)
-                && (range.to >= target_seq.saturating_add(half)
-                    || range.to >= coverage.highest_proven_seq())
+                && (range.to >= target_seq.saturating_add(half) || range.to >= highest)
         });
-        if !covered {
-            let Some(sync) = self.inner.session_sync.as_ref() else {
-                return Err(CoreSdkError::localized(
-                    ErrorCode::NotConnected,
-                    "未配置同步",
-                ));
-            };
-            let limit = i32::try_from(half).unwrap_or(i32::MAX);
-            let (older, newer) = futures::future::join(
-                sync.request_message_backfill_before_seq(
-                    conversation_id,
-                    target_seq.saturating_add(1),
-                    limit,
-                ),
-                sync.request_message_page_after_seq_detached(conversation_id, target_seq, limit),
-            )
-            .await;
-            older?;
-            newer?;
-        }
-
-        let (conversation, coverage) = api.timeline_paging_state(conversation_id).await?;
         let half = half as usize;
         let (older, rows_below) = match coverage.range_containing(target_seq) {
             Some(range) => {
@@ -387,17 +371,17 @@ impl ViewEngine {
                 (rows, true)
             }
         };
-        let highest = coverage.highest_proven_seq();
-        let (newer, rows_above, reaches_top) = match coverage.range_containing(target_seq + 1) {
-            Some(range) => {
-                let (rows, more) = api
-                    .timeline_rows_after(conversation_id, target_seq, range.to, half)
-                    .await?;
-                (rows, more, range.to >= highest)
-            }
-            None => (Vec::new(), false, target_seq >= highest),
-        };
-        let attached = !rows_above && reaches_top;
+        let (newer, rows_above, reaches_top) =
+            match coverage.range_containing(target_seq.saturating_add(1)) {
+                Some(range) => {
+                    let (rows, more) = api
+                        .timeline_rows_after(conversation_id, target_seq, range.to, half)
+                        .await?;
+                    (rows, more, range.to >= highest)
+                }
+                None => (Vec::new(), false, target_seq >= highest),
+            };
+        let attached = covered && !rows_above && reaches_top;
         let mut messages = older;
         messages.reverse();
         messages.extend(newer);
@@ -426,7 +410,7 @@ impl ViewEngine {
             })
             .map(IMMessage::row_key);
         window.trim_older_end(MAX_TIMELINE_WINDOW_MESSAGES);
-        Ok(window)
+        Ok((window, (!covered).then_some(target_seq)))
     }
 
     /// 接上最新时窗口新的一端还要并入的行：`top` 之上的头部未证实行与待发送行。

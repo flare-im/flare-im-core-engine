@@ -17,6 +17,8 @@
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use flare_access_contract::network::NetPrint;
@@ -143,6 +145,8 @@ pub(crate) struct HeartbeatLearning {
     /// 原生端落盘的位置；没有数据根（测试、浏览器）时只在内存里。
     #[cfg(not(target_arch = "wasm32"))]
     file: Mutex<Option<std::path::PathBuf>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    dirty: AtomicBool,
 }
 
 impl HeartbeatLearning {
@@ -197,7 +201,7 @@ impl HeartbeatLearning {
             (interval, expired)
         };
         if expired {
-            self.save();
+            self.note_change();
         }
         interval
     }
@@ -242,7 +246,7 @@ impl HeartbeatLearning {
             }
         };
         if changed {
-            self.save();
+            self.note_change();
         }
         next
     }
@@ -280,38 +284,46 @@ impl HeartbeatLearning {
             );
             ceiling
         };
-        self.save();
+        self.note_change();
         ceiling
     }
 
-    /// 整张表写回数据根。表很小（几 KiB），只在拉长或死掉时写，就地写完，免得两次写乱序。
-    fn save(&self) {
+    fn note_change(&self) {
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            let Some(path) = self
-                .file
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .clone()
-            else {
-                return;
-            };
-            let file = LearningFile {
-                v: LEARNING_VERSION,
-                nets: self
-                    .table()
-                    .iter()
-                    .map(|(net, learned)| (net.to_hex(), *learned))
-                    .collect(),
-            };
-            let Ok(bytes) = serde_json::to_vec(&file) else {
-                return;
-            };
-            if let Err(error) =
-                crate::infrastructure::platform::files::atomic_file::write_atomic(&path, &bytes)
-            {
-                tracing::debug!(%error, "saving the heartbeat learning table failed");
-            }
+        self.dirty.store(true, Ordering::Relaxed);
+    }
+
+    /// The link supervisor awaits each write before processing the next event.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) async fn persist_pending(&self) {
+        if !self.dirty.swap(false, Ordering::Relaxed) {
+            return;
+        }
+        let Some(path) = self
+            .file
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+        else {
+            return;
+        };
+        let file = LearningFile {
+            v: LEARNING_VERSION,
+            nets: self
+                .table()
+                .iter()
+                .map(|(net, learned)| (net.to_hex(), *learned))
+                .collect(),
+        };
+        let result = crate::runtime::executor::run_blocking(move || {
+            let bytes = serde_json::to_vec(&file)
+                .map_err(|error| crate::error::CoreSdkError::system(error.to_string()))?;
+            crate::infrastructure::platform::files::atomic_file::write_atomic(&path, &bytes)
+                .map_err(|error| crate::error::CoreSdkError::system(error.to_string()))
+        })
+        .await;
+        if let Err(error) = result {
+            tracing::debug!(%error, "saving the heartbeat learning table failed");
         }
     }
 }

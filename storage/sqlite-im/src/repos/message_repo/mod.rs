@@ -1,6 +1,6 @@
 //! SQLite 消息仓储：与 [schema] 中 messages 表结构一致，按列读写；row 直接映射为 IMMessage（不经 ProtoMessage）。
 use flare_im_core_engine::storage::{
-    elem_search_text, message_type_values_for_search, search_text_for_content_bytes,
+    elem_search_text, message_types_for_search, search_text_for_content_bytes,
 };
 
 use std::collections::{HashMap, HashSet};
@@ -14,7 +14,6 @@ use tracing::debug;
 
 use super::search::{SqliteKeywordSearch, sqlite_keyword_search};
 use flare_im_core_engine::content::message_elem::{TextElem, elem_preview_storage_payload};
-use flare_im_core_engine::model::conversation::ConversationType;
 use flare_im_core_engine::model::message::{
     MessageLocalState, ReactionEntry, has_reaction_snapshot_in_attributes,
     parse_reactions_from_attributes,
@@ -464,18 +463,18 @@ async fn insert_message_rows_tx(
             .push_bind(&m.conversation_id)
             .push_bind(&m.client_msg_id)
             .push_bind(&m.sender_id)
-            .push_bind(m.source)
+            .push_bind(i32::from(m.source))
             .push_bind(m.conversation_seq as i64)
             .push_bind(m.created_at as i64)
             .push_bind(m.client_created_at as i64)
-            .push_bind(m.conversation_type)
-            .push_bind(m.message_type)
+            .push_bind(m.conversation_type.to_proto_int())
+            .push_bind(i32::from(m.message_type))
             .push_bind(&m.channel_id)
             .push_bind(&m.sender_name)
             .push_bind(&m.sender_avatar)
             .push_bind(&m.sender_display_name)
             .push_bind(&m.encoded_content)
-            .push_bind(m.status)
+            .push_bind(i32::from(m.status))
             .push_bind(encode_optional_proto(&m.retention_policy))
             .push_bind(encode_optional_proto(&m.retention_state))
             .push_bind(if m.is_read { 1i32 } else { 0 })
@@ -568,22 +567,20 @@ fn search_effective_time_sql(prefix: &str) -> String {
     )
 }
 
-/// 从 `MessageContent` 字节解码为 `messages.text` 的标准 preview 载荷。
-fn text_for_sqlite_from_content_bytes(bytes: &[u8]) -> Option<String> {
-    preview_for_content_bytes(bytes)
-}
-
 fn preview_for_content_bytes(bytes: &[u8]) -> Option<String> {
     decode_content_bytes(bytes)
         .ok()
-        .and_then(|decoded| decoded_content_to_elem(&decoded))
-        .and_then(|elem| {
-            let payload = elem_preview_storage_payload(&elem);
-            if payload.is_empty_for_last_preview() {
-                return None;
-            }
-            serde_json::to_string(&payload).ok()
-        })
+        .and_then(|decoded| decoded_content_to_elem(&decoded).ok().flatten())
+        .as_ref()
+        .and_then(preview_for_content_element)
+}
+
+fn preview_for_content_element(elem: &Elem) -> Option<String> {
+    let payload = elem_preview_storage_payload(elem);
+    if payload.is_empty_for_last_preview() {
+        return None;
+    }
+    serde_json::to_string(&payload).ok()
 }
 
 fn parse_extensions(s: Option<&str>) -> HashMap<String, Vec<u8>> {
@@ -648,12 +645,12 @@ impl SqliteMessageRepo {
         let conversation_id: String = row.try_get("conversation_id").map_err(sqlx_err)?;
         let client_msg_id: String = row.try_get("client_msg_id").map_err(sqlx_err)?;
         let sender_id: String = row.try_get("sender_id").map_err(sqlx_err)?;
-        let source: i32 = row.try_get("source").map_err(sqlx_err)?;
+        let source = read_message_enum(row, "source")?;
         let conversation_seq: i64 = row.try_get("conversation_seq").map_err(sqlx_err)?;
         let created_at: i64 = row.try_get("created_at").map_err(sqlx_err)?;
         let client_created_at: i64 = row.try_get("client_created_at").map_err(sqlx_err)?;
-        let conversation_type: i32 = row.try_get("conversation_type").map_err(sqlx_err)?;
-        let message_type: i32 = row.try_get("message_type").map_err(sqlx_err)?;
+        let conversation_type = read_message_enum(row, "conversation_type")?;
+        let message_type = read_message_enum(row, "message_type")?;
         let channel_id: String = row
             .try_get::<Option<String>, _>("channel_id")
             .map_err(sqlx_err)?
@@ -662,7 +659,7 @@ impl SqliteMessageRepo {
         let sender_avatar: String = row.try_get("sender_avatar").map_err(sqlx_err)?;
         let sender_display_name: String = row.try_get("sender_display_name").map_err(sqlx_err)?;
         let encoded_content: Vec<u8> = row.try_get("encoded_content").map_err(sqlx_err)?;
-        let status: i32 = row.try_get("status").map_err(sqlx_err)?;
+        let status = read_message_enum(row, "status")?;
         let retention_policy_bytes: Vec<u8> = row.try_get("retention_policy").map_err(sqlx_err)?;
         let retention_state_bytes: Vec<u8> = row.try_get("retention_state").map_err(sqlx_err)?;
         let is_read: i32 = row.try_get("is_read").map_err(sqlx_err)?;
@@ -683,20 +680,17 @@ impl SqliteMessageRepo {
         let extensions_json: Option<String> = row.try_get("extensions").map_err(sqlx_err)?;
         let version: i64 = row.try_get("version").map_err(sqlx_err)?;
         let updated_at: i64 = row.try_get("updated_at").map_err(sqlx_err)?;
-        let sending: i32 = row.try_get("sending").map_err(sqlx_err)?;
-        let failed: i32 = row.try_get("failed").map_err(sqlx_err)?;
-        let is_local: i32 = row.try_get("is_local").map_err(sqlx_err)?;
-        let sort_ts: i64 = row.try_get("sort_ts").map_err(sqlx_err)?;
-        let uploading: i32 = row.try_get("uploading").map_err(sqlx_err)?;
-        let upload_progress: i64 = row.try_get("upload_progress").map_err(sqlx_err)?;
+        let local_state = load_message_local_state(row)?;
         let text_col: Option<String> = row.try_get("text").map_err(sqlx_err)?;
 
         let mut attributes = parse_extra(extra_json.as_deref());
         let mut content = decode_content_bytes(&encoded_content)
             .ok()
-            .and_then(|decoded| decoded_content_to_elem(&decoded));
+            .map(|decoded| decoded_content_to_elem(&decoded))
+            .transpose()?
+            .flatten();
         if content.is_none()
-            && message_type == MessageType::Text as i32
+            && message_type == MessageType::Text
             && let Some(ref t) = text_col
         {
             let trimmed = t.trim();
@@ -713,7 +707,7 @@ impl SqliteMessageRepo {
 
         let mut ts_u = created_at.max(0) as u64;
         let mut cts_u = client_created_at.max(0) as u64;
-        let sort_u = sort_ts.max(0) as u64;
+        let sort_u = local_state.sort_ts;
         // 待发/旧数据可能未写 `created_at`，但 `sort_ts` 已在落库时规范化（见 `effective_sort_ts_for_persist`），
         // 读出时回填给前端时间排序，避免 0 被当成「最早」。
         if ts_u == 0 && cts_u == 0 && sort_u > 0 {
@@ -759,18 +753,38 @@ impl SqliteMessageRepo {
             extensions: parse_extensions(extensions_json.as_deref()),
             version: version.max(0) as u64,
             updated_at: updated_at.max(0) as u64,
-            local_state: MessageLocalState {
-                sending: sending != 0,
-                failed: failed != 0,
-                is_local: is_local != 0,
-                uploading: uploading != 0,
-                upload_progress: upload_progress.clamp(0, 100) as u32,
-                sort_ts: sort_ts.max(0) as u64,
-            },
+            local_state,
         };
         message.sender = message.snapshot_sender();
         Ok(message)
     }
+}
+
+fn read_message_enum<T: TryFrom<i32>>(row: &sqlx::sqlite::SqliteRow, field: &str) -> Result<T> {
+    let value = row.try_get::<i32, _>(field).map_err(sqlx_err)?;
+    T::try_from(value).map_err(|_| {
+        CoreSdkError::localized(
+            ErrorCode::DatabaseError,
+            format!("unknown message {field} value {value}"),
+        )
+    })
+}
+
+fn load_message_local_state(row: &sqlx::sqlite::SqliteRow) -> Result<MessageLocalState> {
+    let sending: i32 = row.try_get("sending").map_err(sqlx_err)?;
+    let failed: i32 = row.try_get("failed").map_err(sqlx_err)?;
+    let is_local: i32 = row.try_get("is_local").map_err(sqlx_err)?;
+    let sort_ts: i64 = row.try_get("sort_ts").map_err(sqlx_err)?;
+    let uploading: i32 = row.try_get("uploading").map_err(sqlx_err)?;
+    let upload_progress: i64 = row.try_get("upload_progress").map_err(sqlx_err)?;
+    Ok(MessageLocalState {
+        sending: sending != 0,
+        failed: failed != 0,
+        is_local: is_local != 0,
+        uploading: uploading != 0,
+        upload_progress: upload_progress.clamp(0, 100) as u32,
+        sort_ts: sort_ts.max(0) as u64,
+    })
 }
 
 fn extensions_to_json(ext: &HashMap<String, Vec<u8>>) -> String {
@@ -797,7 +811,7 @@ async fn upsert_conversation_snapshot_tx(
         return Ok(());
     }
 
-    let conv_type = ConversationType::from_proto_int(message.conversation_type);
+    let conv_type = message.conversation_type;
     let conversation_type = conv_type.to_proto_int();
     // 消息里只有 id（对端、群、会话），不是名字；名字列交给业务快照与会话摘要。
     let display_name = "";
@@ -824,117 +838,27 @@ async fn upsert_conversation_snapshot_tx(
     };
 
     // Parameter 14 resolves the visible local alias even when max_seq came from a newer remote summary.
-    sqlx::query(
-        r#"INSERT INTO conversations (
-               conversation_id, conversation_type, business_type, channel_id, members_count,
-               display_name, avatar_url, remark, description,
-               last_message_id, last_sender_id, last_message_at, last_message_preview,
-               last_sender_nickname, last_sender_avatar_url,
-               unread_count, last_read_seq, max_seq,
-               is_pinned, is_muted, is_archived,
-               version, updated_at, created_at, updated_at_ts,
-               ext, draft, mention_count, mention_me, badge, role
-           ) VALUES (
-               ?, ?, ?, ?, 0,
-               ?, '', NULL, NULL,
-               ?, ?, ?, ?,
-               '', '',
-               0, 0, ?,
-               0, 0, 0,
-               0, ?, ?, ?,
-               '', NULL, 0, 0, NULL, NULL
-           )
-           ON CONFLICT(conversation_id) DO UPDATE SET
-               conversation_type = CASE
-                   WHEN conversations.conversation_type = 0 AND excluded.conversation_type != 0 THEN excluded.conversation_type
-                   ELSE conversations.conversation_type
-               END,
-               business_type = CASE
-                   WHEN conversations.business_type = '' THEN excluded.business_type
-                   ELSE conversations.business_type
-               END,
-               channel_id = CASE
-                   WHEN conversations.channel_id = '' THEN excluded.channel_id
-                   ELSE conversations.channel_id
-               END,
-               display_name = CASE
-                   WHEN conversations.display_name = '' THEN excluded.display_name
-                   ELSE conversations.display_name
-               END,
-               avatar_url = CASE
-                   WHEN conversations.avatar_url = '' THEN excluded.avatar_url
-               ELSE conversations.avatar_url
-               END,
-               last_message_id = CASE
-                   WHEN
-                       (conversations.last_message_id = ?14 AND conversations.last_sender_id = excluded.last_sender_id)
-                    OR (COALESCE(excluded.max_seq, 0) > COALESCE(conversations.max_seq, 0))
-                    OR (COALESCE(excluded.max_seq, 0) > 0
-                        AND COALESCE(excluded.max_seq, 0) = COALESCE(conversations.max_seq, 0)
-                        AND COALESCE(excluded.last_message_at, 0) >= COALESCE(conversations.last_message_at, 0))
-                    OR (COALESCE(excluded.max_seq, 0) = 0
-                        AND COALESCE(excluded.last_message_at, 0) >= COALESCE(conversations.last_message_at, 0))
-                   THEN excluded.last_message_id
-                   ELSE conversations.last_message_id
-               END,
-               last_sender_id = CASE
-                   WHEN
-                       (conversations.last_message_id = ?14 AND conversations.last_sender_id = excluded.last_sender_id)
-                    OR (COALESCE(excluded.max_seq, 0) > COALESCE(conversations.max_seq, 0))
-                    OR (COALESCE(excluded.max_seq, 0) > 0
-                        AND COALESCE(excluded.max_seq, 0) = COALESCE(conversations.max_seq, 0)
-                        AND COALESCE(excluded.last_message_at, 0) >= COALESCE(conversations.last_message_at, 0))
-                    OR (COALESCE(excluded.max_seq, 0) = 0
-                        AND COALESCE(excluded.last_message_at, 0) >= COALESCE(conversations.last_message_at, 0))
-                   THEN excluded.last_sender_id
-                   ELSE conversations.last_sender_id
-               END,
-               last_message_at = CASE
-                   WHEN
-                       (conversations.last_message_id = ?14 AND conversations.last_sender_id = excluded.last_sender_id)
-                    OR (COALESCE(excluded.max_seq, 0) > COALESCE(conversations.max_seq, 0))
-                    OR (COALESCE(excluded.max_seq, 0) > 0
-                        AND COALESCE(excluded.max_seq, 0) = COALESCE(conversations.max_seq, 0)
-                        AND COALESCE(excluded.last_message_at, 0) >= COALESCE(conversations.last_message_at, 0))
-                    OR (COALESCE(excluded.max_seq, 0) = 0
-                        AND COALESCE(excluded.last_message_at, 0) >= COALESCE(conversations.last_message_at, 0))
-                   THEN excluded.last_message_at
-                   ELSE conversations.last_message_at
-               END,
-               last_message_preview = CASE
-                   WHEN
-                       (conversations.last_message_id = ?14 AND conversations.last_sender_id = excluded.last_sender_id)
-                    OR (COALESCE(excluded.max_seq, 0) > COALESCE(conversations.max_seq, 0))
-                    OR (COALESCE(excluded.max_seq, 0) > 0
-                        AND COALESCE(excluded.max_seq, 0) = COALESCE(conversations.max_seq, 0)
-                        AND COALESCE(excluded.last_message_at, 0) >= COALESCE(conversations.last_message_at, 0))
-                    OR (COALESCE(excluded.max_seq, 0) = 0
-                        AND COALESCE(excluded.last_message_at, 0) >= COALESCE(conversations.last_message_at, 0))
-                   THEN excluded.last_message_preview
-                   ELSE conversations.last_message_preview
-               END,
-               max_seq = MAX(COALESCE(conversations.max_seq, 0), COALESCE(excluded.max_seq, 0)),
-               updated_at = MAX(COALESCE(conversations.updated_at, 0), COALESCE(excluded.updated_at, 0)),
-               updated_at_ts = MAX(COALESCE(conversations.updated_at_ts, 0), COALESCE(excluded.updated_at_ts, 0))
-        "#,
-    )
-    .bind(conversation_id)
-    .bind(conversation_type)
-    .bind(business_type)
-    .bind(&message.channel_id)
-    .bind(display_name)
-    .bind(last_message_id)
-    .bind(last_sender_id)
-    .bind(last_message_at)
-    .bind(&preview)
-    .bind(max_seq)
-    .bind(updated_at)
-    .bind(created_at)
-    .bind(updated_at)
-    .bind((message.conversation_seq > 0 && !message.client_msg_id.is_empty()).then_some(&message.client_msg_id))
-    .execute(&mut **tx)
-    .await
-    .map_err(sqlx_err)?;
+    sqlx::query(UPSERT_CONVERSATION_SNAPSHOT)
+        .bind(conversation_id)
+        .bind(conversation_type)
+        .bind(business_type)
+        .bind(&message.channel_id)
+        .bind(display_name)
+        .bind(last_message_id)
+        .bind(last_sender_id)
+        .bind(last_message_at)
+        .bind(&preview)
+        .bind(max_seq)
+        .bind(updated_at)
+        .bind(created_at)
+        .bind(updated_at)
+        .bind(
+            (message.conversation_seq > 0 && !message.client_msg_id.is_empty())
+                .then_some(&message.client_msg_id),
+        )
+        .execute(&mut **tx)
+        .await
+        .map_err(sqlx_err)?;
     Ok(())
 }
 
@@ -1238,3 +1162,96 @@ mod reader;
 #[cfg(test)]
 mod tests;
 mod writer;
+
+const UPSERT_CONVERSATION_SNAPSHOT: &str = r#"INSERT INTO conversations (
+               conversation_id, conversation_type, business_type, channel_id, members_count,
+               display_name, avatar_url, remark, description,
+               last_message_id, last_sender_id, last_message_at, last_message_preview,
+               last_sender_nickname, last_sender_avatar_url,
+               unread_count, last_read_seq, max_seq,
+               is_pinned, is_muted, is_archived,
+               version, updated_at, created_at, updated_at_ts,
+               ext, draft, mention_count, mention_me, badge, role
+           ) VALUES (
+               ?, ?, ?, ?, 0,
+               ?, '', NULL, NULL,
+               ?, ?, ?, ?,
+               '', '',
+               0, 0, ?,
+               0, 0, 0,
+               0, ?, ?, ?,
+               '', NULL, 0, 0, NULL, NULL
+           )
+           ON CONFLICT(conversation_id) DO UPDATE SET
+               conversation_type = CASE
+                   WHEN conversations.conversation_type = 0 AND excluded.conversation_type != 0 THEN excluded.conversation_type
+                   ELSE conversations.conversation_type
+               END,
+               business_type = CASE
+                   WHEN conversations.business_type = '' THEN excluded.business_type
+                   ELSE conversations.business_type
+               END,
+               channel_id = CASE
+                   WHEN conversations.channel_id = '' THEN excluded.channel_id
+                   ELSE conversations.channel_id
+               END,
+               display_name = CASE
+                   WHEN conversations.display_name = '' THEN excluded.display_name
+                   ELSE conversations.display_name
+               END,
+               avatar_url = CASE
+                   WHEN conversations.avatar_url = '' THEN excluded.avatar_url
+               ELSE conversations.avatar_url
+               END,
+               last_message_id = CASE
+                   WHEN
+                       (conversations.last_message_id = ?14 AND conversations.last_sender_id = excluded.last_sender_id)
+                    OR (COALESCE(excluded.max_seq, 0) > COALESCE(conversations.max_seq, 0))
+                    OR (COALESCE(excluded.max_seq, 0) > 0
+                        AND COALESCE(excluded.max_seq, 0) = COALESCE(conversations.max_seq, 0)
+                        AND COALESCE(excluded.last_message_at, 0) >= COALESCE(conversations.last_message_at, 0))
+                    OR (COALESCE(excluded.max_seq, 0) = 0
+                        AND COALESCE(excluded.last_message_at, 0) >= COALESCE(conversations.last_message_at, 0))
+                   THEN excluded.last_message_id
+                   ELSE conversations.last_message_id
+               END,
+               last_sender_id = CASE
+                   WHEN
+                       (conversations.last_message_id = ?14 AND conversations.last_sender_id = excluded.last_sender_id)
+                    OR (COALESCE(excluded.max_seq, 0) > COALESCE(conversations.max_seq, 0))
+                    OR (COALESCE(excluded.max_seq, 0) > 0
+                        AND COALESCE(excluded.max_seq, 0) = COALESCE(conversations.max_seq, 0)
+                        AND COALESCE(excluded.last_message_at, 0) >= COALESCE(conversations.last_message_at, 0))
+                    OR (COALESCE(excluded.max_seq, 0) = 0
+                        AND COALESCE(excluded.last_message_at, 0) >= COALESCE(conversations.last_message_at, 0))
+                   THEN excluded.last_sender_id
+                   ELSE conversations.last_sender_id
+               END,
+               last_message_at = CASE
+                   WHEN
+                       (conversations.last_message_id = ?14 AND conversations.last_sender_id = excluded.last_sender_id)
+                    OR (COALESCE(excluded.max_seq, 0) > COALESCE(conversations.max_seq, 0))
+                    OR (COALESCE(excluded.max_seq, 0) > 0
+                        AND COALESCE(excluded.max_seq, 0) = COALESCE(conversations.max_seq, 0)
+                        AND COALESCE(excluded.last_message_at, 0) >= COALESCE(conversations.last_message_at, 0))
+                    OR (COALESCE(excluded.max_seq, 0) = 0
+                        AND COALESCE(excluded.last_message_at, 0) >= COALESCE(conversations.last_message_at, 0))
+                   THEN excluded.last_message_at
+                   ELSE conversations.last_message_at
+               END,
+               last_message_preview = CASE
+                   WHEN
+                       (conversations.last_message_id = ?14 AND conversations.last_sender_id = excluded.last_sender_id)
+                    OR (COALESCE(excluded.max_seq, 0) > COALESCE(conversations.max_seq, 0))
+                    OR (COALESCE(excluded.max_seq, 0) > 0
+                        AND COALESCE(excluded.max_seq, 0) = COALESCE(conversations.max_seq, 0)
+                        AND COALESCE(excluded.last_message_at, 0) >= COALESCE(conversations.last_message_at, 0))
+                    OR (COALESCE(excluded.max_seq, 0) = 0
+                        AND COALESCE(excluded.last_message_at, 0) >= COALESCE(conversations.last_message_at, 0))
+                   THEN excluded.last_message_preview
+                   ELSE conversations.last_message_preview
+               END,
+               max_seq = MAX(COALESCE(conversations.max_seq, 0), COALESCE(excluded.max_seq, 0)),
+               updated_at = MAX(COALESCE(conversations.updated_at, 0), COALESCE(excluded.updated_at, 0)),
+               updated_at_ts = MAX(COALESCE(conversations.updated_at_ts, 0), COALESCE(excluded.updated_at_ts, 0))
+        "#;

@@ -7,7 +7,7 @@ use crate::domain::notification::port::{NotificationHandler, NotificationPreview
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::extension::capability::SdkCapabilityPlugin;
 use crate::extension::middleware::{EventInterceptor, MessageInterceptor};
-use crate::extension::realtime::RealtimePacketHandler;
+use crate::extension::realtime::RealtimeRoute;
 use crate::extension::sync::SyncTask;
 use crate::extension::{
     ContentCodec, ConversationProjectionSource, ExtensionDescriptor, ExtensionLifecycle,
@@ -30,7 +30,7 @@ pub(crate) struct ExtensionComponents {
     pub(crate) content_codecs: Vec<Arc<dyn ContentCodec>>,
     pub(crate) extension_migrations: Vec<Arc<dyn ExtensionMigration>>,
     pub(crate) notification_previews: Vec<Arc<dyn NotificationPreviewProvider>>,
-    pub(crate) realtime_handlers: Vec<(String, Arc<dyn RealtimePacketHandler>)>,
+    pub(crate) realtime_handlers: Vec<RealtimeRoute>,
 }
 
 impl ExtensionComponents {
@@ -104,6 +104,15 @@ impl ExtensionComponents {
                 "SDK extension installation failed"
             );
         })?;
+        let routes = registry
+            .realtime_handlers
+            .into_iter()
+            .map(|(namespace, handler)| RealtimeRoute {
+                namespace,
+                owner: descriptor.namespace.clone(),
+                handler,
+            });
+        self.realtime_handlers.extend(routes);
         self.extension_descriptors.push(descriptor);
         self.sync_tasks.extend(registry.sync_tasks);
         self.message_interceptors
@@ -120,7 +129,6 @@ impl ExtensionComponents {
         self.extension_migrations.extend(registry.migrations);
         self.notification_previews
             .extend(registry.notification_previews);
-        self.realtime_handlers.extend(registry.realtime_handlers);
         Ok(())
     }
 }

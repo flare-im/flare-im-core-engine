@@ -440,8 +440,8 @@ impl HttpClient {
         T: serde::de::DeserializeOwned,
     {
         use crate::infrastructure::transport::http::router::{
-            HttpFailure, HttpRetry, classify_status, has_idempotency_key, method_safety,
-            network_uncertain, retry_decision,
+            HttpFailure, HttpRetry, has_idempotency_key, method_safety, network_uncertain,
+            retry_decision,
         };
         let core_epoch = self.core_request_epoch().await;
         self.validate_credential_headers(headers)?;
@@ -497,44 +497,9 @@ impl HttpClient {
                         renewed = true;
                         continue;
                     }
-                    let machine_reason = error
-                        .as_localized()
-                        .and_then(|error| error.params)
-                        .and_then(|params| params.get("machineReason").cloned());
-                    match classify_status(status, retry_after.as_deref(), machine_reason.as_deref())
-                    {
-                        Some(failure @ HttpFailure::Overloaded { retry_after_ms }) => (
-                            failure,
-                            crate::infrastructure::transport::http::router::overloaded_error(
-                                error,
-                                retry_after_ms,
-                            ),
-                        ),
-                        Some(failure) => (failure, error),
-                        None => {
-                            return Err(error);
-                        }
-                    }
+                    classify_rejected_response(status, retry_after.as_deref(), error)?
                 }
-                Ok(Err(error)) => {
-                    // 证书或钉扎不符同样发生在连接阶段，单独认出来，健康簿记作 TLS 失败。
-                    let failure = if crate::infrastructure::transport::http::router::is_tls_failure(
-                        &error,
-                    ) {
-                        HttpFailure::Tls
-                    } else if error.is_connect()
-                        && crate::infrastructure::transport::http::router::is_local_network_failure(
-                            &error,
-                        )
-                    {
-                        HttpFailure::NoNetworkRoute
-                    } else if error.is_connect() {
-                        HttpFailure::ConnectPhase
-                    } else {
-                        HttpFailure::Uncertain
-                    };
-                    (failure, send_failure(error))
-                }
+                Ok(Err(error)) => classify_send_error(error),
             };
 
             if !self.retry_enabled || retried {
@@ -603,4 +568,51 @@ impl HttpClient {
         let first = client.execute(request).await;
         Ok(first)
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn classify_rejected_response(
+    status: u16,
+    retry_after: Option<&str>,
+    error: CoreSdkError,
+) -> Result<(
+    crate::infrastructure::transport::http::router::HttpFailure,
+    CoreSdkError,
+)> {
+    use crate::infrastructure::transport::http::router::{HttpFailure, classify_status};
+    let machine_reason = error
+        .as_localized()
+        .and_then(|error| error.params)
+        .and_then(|params| params.get("machineReason").cloned());
+    match classify_status(status, retry_after, machine_reason.as_deref()) {
+        Some(failure @ HttpFailure::Overloaded { retry_after_ms }) => Ok((
+            failure,
+            crate::infrastructure::transport::http::router::overloaded_error(error, retry_after_ms),
+        )),
+        Some(failure) => Ok((failure, error)),
+        None => Err(error),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn classify_send_error(
+    error: reqwest::Error,
+) -> (
+    crate::infrastructure::transport::http::router::HttpFailure,
+    CoreSdkError,
+) {
+    use crate::infrastructure::transport::http::router::HttpFailure;
+    // 证书或钉扎不符同样发生在连接阶段，单独认出来，健康簿记作 TLS 失败。
+    let failure = if crate::infrastructure::transport::http::router::is_tls_failure(&error) {
+        HttpFailure::Tls
+    } else if error.is_connect()
+        && crate::infrastructure::transport::http::router::is_local_network_failure(&error)
+    {
+        HttpFailure::NoNetworkRoute
+    } else if error.is_connect() {
+        HttpFailure::ConnectPhase
+    } else {
+        HttpFailure::Uncertain
+    };
+    (failure, send_failure(error))
 }
