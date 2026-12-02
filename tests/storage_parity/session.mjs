@@ -18,7 +18,7 @@ export async function readConversation(invoke, conversationId) {
 
 export async function initSession(invoke, sample, dataUrl, deviceId = 'phase12-device') {
   const sdkConfig = {
-    tenantId: sample.tenantId, deviceId,
+    appId: sample.appId, deviceId,
     endpoints: {baseUrl: 'http://127.0.0.1:9', websocketUrl: 'ws://127.0.0.1:9'},
   };
   if (dataUrl) sdkConfig.dataUrl = dataUrl;

@@ -154,7 +154,7 @@ async function measure(sides, round, concurrency) {
   for (const [index, side] of sides.entries()) {
     const actual = queryServer(side.cid, `SELECT coalesce(json_agg(r),'[]') FROM
       (SELECT client_msg_id AS id, sender_id, server_id, seq FROM messages
-       WHERE tenant_id=:'tenant' AND conversation_id=:'cid' AND client_msg_id=ANY(string_to_array(:'client_id',','))) r`,
+       WHERE app_id=:'app' AND conversation_id=:'cid' AND client_msg_id=ANY(string_to_array(:'client_id',','))) r`,
       perSide[index].map(r => r.id).join(','));
     const byId = new Map(actual.map(r => [r.id, r]));
     assert.equal(byId.size, actual.length);

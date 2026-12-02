@@ -72,7 +72,7 @@ async function verifyTimeout({native, web}, reopen) {
         assert.equal(s.client.acks.some(a => a.clientMsgId === id && a.stage === 'persisted'), false);
         assert.deepEqual(await s.client.outbox(), [[id, s.cid]]);
         // The writer commits its idempotency ledger with its message in the same transaction.
-        assert.equal(queryServer(s.cid, "SELECT count(*) FROM message_idempotency_ledger WHERE tenant_id=:'tenant' AND conversation_id=:'cid' AND client_msg_id=:'client_id'", id), 0);
+        assert.equal(queryServer(s.cid, "SELECT count(*) FROM message_idempotency_ledger WHERE app_id=:'app' AND conversation_id=:'cid' AND client_msg_id=:'client_id'", id), 0);
       }
       if (reopen) {
         // A live sync can settle a send before retransmission. Reopen from the actual

@@ -11,9 +11,9 @@ import {readConversation, readRawMessage} from './session.mjs';
 const api = new URL(process.env.LIVE_SMOKE_CORE_API);
 export const gateway = new URL(process.env.LIVE_SMOKE_WS_A);
 const db = new URL(process.env.LIVE_SMOKE_CORE_DB);
-export const tenantId = process.env.LIVE_SMOKE_TENANT;
+export const appId = process.env.LIVE_SMOKE_APP;
 for (const url of [api, gateway, db]) assert.equal(url.hostname, '127.0.0.1', 'isolated local stack');
-assert.ok(tenantId);
+assert.ok(appId);
 export const runId = randomUUID().slice(0, 8);
 export const projectionKey = '_local.messageProjectionRanges';
 assert.equal(sample.messages.length, 2, 'this scenario sends one sample online and one offline');
@@ -58,7 +58,7 @@ export async function relay() {
 }
 
 export async function prepare(client, userId, ws, deviceId = userId + '-device', ackTimeoutSecs) {
-  const sdkConfig = {tenantId, deviceId, ackTimeoutSecs,
+  const sdkConfig = {appId, deviceId, ackTimeoutSecs,
     endpoints: {baseUrl: api.origin, websocketUrl: ws}};
   if (client.dataUrl) sdkConfig.dataUrl = client.dataUrl;
   await client.invoke('sdk.init', {environment: 'development', sdkConfig});
@@ -68,7 +68,7 @@ export const status = c => c.invoke('connection.get_status', {});
 export async function connect(client, userId, deviceId = userId + '-device') {
   const response = await fetch(new URL('/api/v1/auth/tokens', api), {
     method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({tenantId, userId, deviceId}),
+    body: JSON.stringify({appId, userId, deviceId}),
     signal: AbortSignal.timeout(10000),
   });
   assert.ok(response.ok, 'token service HTTP ' + response.status);
@@ -86,18 +86,18 @@ export function serverRows(cid) {
               (extract(epoch FROM timestamp) * 1000)::bigint AS message_ms,
               extra->>'request_context' AS request_context, extra->>'conversation_id' AS routed_cid
          FROM messages
-       WHERE tenant_id = :'tenant' AND conversation_id = :'cid') r;`;
+       WHERE app_id = :'app' AND conversation_id = :'cid') r;`;
   return queryServer(cid, sql);
 }
 
 export function receiptEvents(cid) {
   return queryServer(cid, `SELECT coalesce(json_agg(r ORDER BY seq), '[]') FROM
     (SELECT seq, event_type, operator_id FROM events
-       WHERE tenant_id = :'tenant' AND conversation_id = :'cid') r;`);
+       WHERE app_id = :'app' AND conversation_id = :'cid') r;`);
 }
 
 export function queryServer(cid, sql, clientId = '') {
-  return JSON.parse(execFileSync('psql', ['-XqAtw', '-v', 'ON_ERROR_STOP=1', '-v', 'tenant=' + tenantId,
+  return JSON.parse(execFileSync('psql', ['-XqAtw', '-v', 'ON_ERROR_STOP=1', '-v', 'app=' + appId,
     '-v', 'cid=' + cid, '-v', 'client_id=' + clientId], {input: sql, encoding: 'utf8', timeout: 6000, env: {...process.env,
     PGHOST: db.hostname, PGPORT: db.port, PGUSER: decodeURIComponent(db.username),
     PGPASSWORD: decodeURIComponent(db.password), PGDATABASE: db.pathname.slice(1)}}));
@@ -134,7 +134,7 @@ export async function snapshot(client, cid, user, peer, rows, expectedReadSeq = 
     assert.equal(m.senderId, i === 1 ? peer : user);
     assert.equal(m.conversationSeq, row.seq);
     assert.equal(m.content.text, item.text);
-    assert.equal(m.attributes.tenant_id, tenantId);
+    assert.equal(m.attributes.app_id, appId);
     assert.equal(m.attributes.request_context, row.request_context);
     assert.equal(m.attributes.conversation_id, row.routed_cid);
     assert.equal(m.createdAt, row.message_ms);

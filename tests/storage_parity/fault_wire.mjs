@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {gunzipSync} from 'node:zlib';
 import {webRequire} from './clients.mjs';
-import {eventually, gateway, tenantId} from './live_stack.mjs';
+import {eventually, gateway, appId} from './live_stack.mjs';
 
 const {WebSocket, WebSocketServer} = webRequire('ws');
 const protobuf = webRequire('protobufjs');
@@ -169,7 +169,7 @@ if #rows > 256 then return redis.error_reply('push test window exceeded 256 entr
 for _, row in ipairs(rows) do
   local f = {}
   for i = 1, #row[2], 2 do f[row[2][i]] = row[2][i+1] end
-  if f.tenant_id == ARGV[2] and f.user_id == ARGV[3] and f.message_id == ARGV[4] then
+  if f.app_id == ARGV[2] and f.user_id == ARGV[3] and f.message_id == ARGV[4] then
     local hex = f.envelope:gsub('.', function(c) return string.format('%02x', string.byte(c)) end)
     table.insert(result, hex)
   end
@@ -181,10 +181,10 @@ export function pushWindow() {
   assert.ok(stream);
   const from = redis(['EVAL_RO', "local r = redis.call('XREVRANGE', KEYS[1], '+','-','COUNT',1); return r[1] and r[1][1] or '0-0'", '1', stream]);
   return (user, deviceId, cid, row) => {
-    const frames = redis(['EVAL_RO', readTasks, '1', stream, from, tenantId, user, row.server_id]);
+    const frames = redis(['EVAL_RO', readTasks, '1', stream, from, appId, user, row.server_id]);
     const tasks = frames.map(hex => envelope.decode(Buffer.from(hex, 'hex')));
     for (const task of tasks) {
-      assert.equal(task.tenantId, tenantId);
+      assert.equal(task.appId, appId);
       assert.equal(task.userId, user);
       assert.equal(task.deviceId, deviceId);
       assert.equal(task.conversationId, cid);
@@ -197,6 +197,6 @@ export function pushWindow() {
 }
 
 export function pushTrace(user, messageId) {
-  const key = 'push:trace:' + tenantId + ':' + user + ':' + messageId;
+  const key = 'push:trace:' + appId + ':' + user + ':' + messageId;
   return redis(['LRANGE', key, '0', '-1']).map(entry => JSON.parse(entry));
 }

@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import {withBindings} from './clients.mjs';
 
-const TENANT = 'parity23-tenant';
+const APP = 'parity23-app';
 const USER = 'parity23-user';
 const CID = 'group-parity23';
 // 2^53 - 1: the largest u64 the contract guarantees at JavaScript hosts (manifest rules).
@@ -34,7 +34,7 @@ async function probe(client) {
   const seen = {};
   seen.beforePrepare = await settle(client, 'message.get_raw', {messageId: 'parity23-none'});
   const sdkConfig = {
-    tenantId: TENANT, deviceId: 'parity23-device', dataUrl: client.dataUrl,
+    appId: APP, deviceId: 'parity23-device', dataUrl: client.dataUrl,
     endpoints: {baseUrl: 'http://127.0.0.1:9', websocketUrl: 'ws://127.0.0.1:9'},
   };
   if (!client.dataUrl) delete sdkConfig.dataUrl;

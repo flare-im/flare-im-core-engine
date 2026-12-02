@@ -280,7 +280,7 @@ class Secrets:
         self.verification = secret("im-verification-hmac", lambda: secrets.token_urlsafe(48))
         self.pepper = secret("api-key-pepper",
                              lambda: base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("="))
-        self.tenant = secret("tenant-id", lambda: "e2e-" + secrets.token_hex(10))
+        self.app = secret("app-id", lambda: "e2e-" + secrets.token_hex(10))
         # Push processes run only on a broker that admits authenticated clients
         # (`broker-isolated` provenance), so the stack's NATS requires a password.
         self.nats = secret("nats-password", lambda: secrets.token_hex(16))
@@ -439,14 +439,14 @@ def http(method, url, body=None, headers=None, timeout=10):
 def databases(state, keys):
     disk_guard("database creation")
     initialize_database(keys, "core", CORE, install_timescale=True)
-    psql(keys, f"""INSERT INTO tenants (tenant_id, name, status, config, quota, version)
-        VALUES ('{keys.tenant}', 'm1-live-smoke', 'active', '{{"fixture":"m1-live-smoke"}}', '{{}}', 1)
-        ON CONFLICT (tenant_id) DO NOTHING;""", DATABASES["core"])
+    psql(keys, f"""INSERT INTO apps (app_id, name, status, config, quota, version)
+        VALUES ('{keys.app}', 'm1-live-smoke', 'active', '{{"fixture":"m1-live-smoke"}}', '{{}}', 1)
+        ON CONFLICT (app_id) DO NOTHING;""", DATABASES["core"])
     if im_enabled():
         initialize_database(keys, "im", IM)
-        psql(keys, f"""INSERT INTO im_control.tenants (tenant_id, name, status, settings, quota, version)
-            VALUES ('{keys.tenant}', 'm1-live-smoke', 1, '{{"fixture":"m1-live-smoke"}}', '{{}}', 1)
-            ON CONFLICT (tenant_id) DO NOTHING;""", DATABASES["im"])
+        psql(keys, f"""INSERT INTO im_control.apps (app_id, name, status, settings, quota, version)
+            VALUES ('{keys.app}', 'm1-live-smoke', 1, '{{"fixture":"m1-live-smoke"}}', '{{}}', 1)
+            ON CONFLICT (app_id) DO NOTHING;""", DATABASES["im"])
 
 
 def initialize_database(keys, key, repository, *, install_timescale=False):
@@ -810,7 +810,7 @@ def command_env(_args):
         "LIVE_SMOKE_INGEST_METRICS": f"http://127.0.0.1:{PORTS[19180]}/metrics",
         "LIVE_SMOKE_CORE_API": f"http://127.0.0.1:{API}",
         "LIVE_SMOKE_IM_API": f"http://127.0.0.1:{IM_API}",
-        "LIVE_SMOKE_TENANT": keys.tenant,
+        "LIVE_SMOKE_APP": keys.app,
         "LIVE_SMOKE_CTL": f"python3 {Path(__file__).resolve()}",
         "LIVE_SMOKE_DIR": str(RUN),
         "LIVE_SMOKE_CORE_DB": keys.db_url("core"),
@@ -909,7 +909,7 @@ def command_prove_s5(_args):
         return status, payload, replayed, raw
 
     status, payload, _, _ = call("POST", "/auth/verification-codes",
-                                 {"tenant_id": keys.tenant, "login_type": 1, "login_key": login_key, "purpose": 1})
+                                 {"app_id": keys.app, "login_type": 1, "login_key": login_key, "purpose": 1})
     require(status == 200, f"verification code: {status} {payload}")
     code_file = path("logs", "verification_codes.log")
 
@@ -918,11 +918,11 @@ def command_prove_s5(_args):
             return None
         for line in reversed(code_file.read_text().splitlines()):
             parts = line.split("\t")
-            if len(parts) == 6 and parts[1] == keys.tenant and parts[3] == login_key:
+            if len(parts) == 6 and parts[1] == keys.app and parts[3] == login_key:
                 return parts[5]
         return None
     verification = wait_for(code, 20, "verification code")
-    register = {"tenant_id": keys.tenant, "login_type": 1, "login_key": login_key, "password": password,
+    register = {"app_id": keys.app, "login_type": 1, "login_key": login_key, "password": password,
                 "device_id": device, "platform": "web", "display_name": "M1 S5 HTTP",
                 "verification_code": verification}
     status, payload, _, _ = call("POST", "/auth/register", register)
@@ -930,7 +930,7 @@ def command_prove_s5(_args):
     data = payload["data"]
     tokens = data.get("tokens", data)
     token, user = tokens["access_token"], data.get("user_id") or tokens.get("user_id")
-    login = {k: register[k] for k in ("tenant_id", "login_type", "login_key", "password", "device_id", "platform")}
+    login = {k: register[k] for k in ("app_id", "login_type", "login_key", "password", "device_id", "platform")}
 
     # 1. Authentication route with a key: refused, nothing executed.
     status, payload, _, _ = call("POST", "/auth/login", login, key="m1-auth-" + run_id)
@@ -942,7 +942,7 @@ def command_prove_s5(_args):
 
     def profile_row():
         return psql(keys, f"SELECT nickname || '|' || profile_version || '|' || updated_at FROM im_user.user_profiles "
-                          f"WHERE tenant_id = '{keys.tenant}' AND user_id = '{user}'", DATABASES["im"])
+                          f"WHERE app_id = '{keys.app}' AND user_id = '{user}'", DATABASES["im"])
     before = profile_row()
     key = "m1-s5-" + run_id
     first = call("PUT", "/users/me/profile", {"nickname": "s5 first", "signature": "m1"}, token=token, key=key)
@@ -951,7 +951,7 @@ def command_prove_s5(_args):
     second = call("PUT", "/users/me/profile", {"signature": "m1", "nickname": "s5 first"}, token=token, key=key)
     after_second = profile_row()
     record = psql(keys, f"SELECT state || '|' || status || '|' || length(body) FROM gateway.client_idempotency "
-                        f"WHERE tenant_id = '{keys.tenant}' AND user_id = '{user}' AND idem_key = '{key}'",
+                        f"WHERE app_id = '{keys.app}' AND user_id = '{user}' AND idem_key = '{key}'",
                   DATABASES["im"])
     results["keyedWrite"] = {
         "first": {"status": first[0], "replayed": first[2]},
@@ -959,7 +959,7 @@ def command_prove_s5(_args):
         "profile": {"before": before, "afterFirst": after_first, "afterReplay": after_second},
         "record": record,
     }
-    results["userId"], results["tenant"] = user, keys.tenant
+    results["userId"], results["app"] = user, keys.app
     print("EVIDENCE " + json.dumps({"case": "S5-http", "result": results}, ensure_ascii=False))
     require(results["authWithKey"]["status"] == 400
             and results["authWithKey"]["reason"] == "IM_IDEMPOTENCY_NOT_SUPPORTED", "auth route with a key")

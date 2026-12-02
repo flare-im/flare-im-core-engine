@@ -29,7 +29,7 @@ try {
   const ids = ['b', 'a', 'é', '😀', 'Z'];
   const observed = await page.evaluate(async ids => {
     const {extensionRecords} = await import('/records.mjs');
-    const scope = {tenant: 't', user: 'u', namespace: 'example.ext', partition: 'room'};
+    const scope = {app: 't', user: 'u', namespace: 'example.ext', partition: 'room'};
     const other = {...scope, namespace: 'example.extended'};
     const call = async (s, request) => {
       try { return JSON.parse(await extensionRecords(JSON.stringify({...request, scope: s}))); }

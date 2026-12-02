@@ -1,5 +1,5 @@
 {
-  "tenantId": "phase12-tenant",
+  "appId": "phase12-app",
   "senderId": "phase12-sender",
   "conversationId": "group-phase12-parity",
   "messages": [
