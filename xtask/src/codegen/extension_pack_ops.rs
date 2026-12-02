@@ -178,7 +178,10 @@ pub(super) fn kotlin(op: &Op) -> Vec<String> {
                     kotlin_decode(ty, "value", 0, op.operation)
                 )
             } else {
-                format!("        return {}", kotlin_decode(ty, "value", 0, op.operation))
+                format!(
+                    "        return {}",
+                    kotlin_decode(ty, "value", 0, op.operation)
+                )
             },
             "    }".into(),
         ],
@@ -276,7 +279,7 @@ mod tests {
 
     fn parse(raw: &str) -> Result<(Ty, bool)> {
         let names = std::collections::BTreeSet::from(["Item".to_string()]);
-        super::super::parse_type(raw, &names, &Default::default())
+        super::super::spec::parse_type(raw, &names, &Default::default())
     }
 
     #[test]
@@ -319,7 +322,9 @@ mod tests {
         );
         assert!(dart.contains("{'itemId': itemId}"), "{dart}");
         assert!(
-            dart.contains("value == null ? null : Item.fromJson(_asMap(value, 'example.items.get'))"),
+            dart.contains(
+                "value == null ? null : Item.fromJson(_asMap(value, 'example.items.get'))"
+            ),
             "{dart}"
         );
         let kotlin = kotlin(&op(&params, &list)).join("\n");

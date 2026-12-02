@@ -18,6 +18,13 @@ use crate::{
     ts_api_module_key, ts_model_from_json_fn, upsert_text_file,
 };
 
+pub(crate) const APPLE_WIRE_CODEC: &str = concat!(
+    include_str!("../../templates/apple-adapter/codec/WireCodec.swift"),
+    include_str!("../../templates/apple-adapter/codec/WireRequests.swift"),
+    include_str!("../../templates/apple-adapter/codec/WireTimeline.swift"),
+    include_str!("../../templates/apple-adapter/codec/WirePlugins.swift"),
+);
+
 fn dart_native_key(operation: &str) -> String {
     camel_const(operation)
 }
@@ -245,35 +252,7 @@ pub(crate) fn emit_platform_adapter_files(root: &Path, check: bool) -> Result<()
 
 fn platform_adapter_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTarget> {
     let mut targets = Vec::new();
-    // Root runtime composition is source-owned too. Keeping it in templates
-    // prevents generated SessionApi growth from leaving native clients abstract.
-    for (path, body) in [
-        (
-            "packages/flare-core-flutter-sdk/lib/src/generated/adapter/default_flare_im_client.dart",
-            include_str!("../../templates/flutter-adapter/client.dart"),
-        ),
-        (
-            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/DefaultFlareImClient.kt",
-            include_str!("../../templates/android-adapter/client.kt"),
-        ),
-        (
-            "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Adapter/DefaultFlareImClient.swift",
-            include_str!("../../templates/apple-adapter/client.swift"),
-        ),
-        (
-            "packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/adapter/DefaultFlareImClient.ets",
-            include_str!("../../templates/harmony-arkts-adapter/client.ets"),
-        ),
-        (
-            "packages/flare-core-harmony-cangjie-sdk/src/generated/adapter/DefaultFlareImClient.cj",
-            include_str!("../../templates/harmony-cangjie-adapter/client.cj"),
-        ),
-    ] {
-        targets.push(GeneratedTextTarget {
-            path: root.join(path),
-            body: body.to_string(),
-        });
-    }
+    append_client_templates(root, &mut targets);
     targets.extend(platform_wire_codec_targets(root));
     if let Some(builder) = emit_dart_adapter_message_builder(spec) {
         targets.push(GeneratedTextTarget {
@@ -369,8 +348,64 @@ fn platform_adapter_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTarge
     targets
 }
 
+fn append_client_templates(root: &Path, targets: &mut Vec<GeneratedTextTarget>) {
+    // Root runtime composition is source-owned too. Keeping it in templates
+    // prevents generated SessionApi growth from leaving native clients abstract.
+    for (path, body) in [
+        (
+            "packages/flare-core-flutter-sdk/lib/src/generated/adapter/default_flare_im_client.dart",
+            include_str!("../../templates/flutter-adapter/client.dart"),
+        ),
+        (
+            "packages/flare-core-flutter-sdk/lib/src/generated/adapter/module/default_media_api.dart",
+            include_str!("../../templates/flutter-adapter/module/default_media_api.dart"),
+        ),
+        (
+            "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/DefaultFlareImClient.kt",
+            include_str!("../../templates/android-adapter/client.kt"),
+        ),
+        (
+            "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Adapter/DefaultFlareImClient.swift",
+            include_str!("../../templates/apple-adapter/client.swift"),
+        ),
+        (
+            "packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/adapter/DefaultFlareImClient.ets",
+            include_str!("../../templates/harmony-arkts-adapter/client.ets"),
+        ),
+        (
+            "packages/flare-core-harmony-cangjie-sdk/src/generated/adapter/DefaultFlareImClient.cj",
+            include_str!("../../templates/harmony-cangjie-adapter/client.cj"),
+        ),
+    ] {
+        targets.push(GeneratedTextTarget {
+            path: root.join(path),
+            body: body.to_string(),
+        });
+    }
+}
+
 fn platform_wire_codec_targets(root: &Path) -> Vec<GeneratedTextTarget> {
     vec![
+        GeneratedTextTarget {
+            path: root.join("packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/codec/CoreResponses.kt"),
+            body: include_str!("../../templates/android-adapter/codec/CoreResponses.kt").to_string(),
+        },
+        GeneratedTextTarget {
+            path: root.join("packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Adapter/Codec/CoreResponses.swift"),
+            body: include_str!("../../templates/apple-adapter/codec/CoreResponses.swift").to_string(),
+        },
+        GeneratedTextTarget {
+            path: root.join("packages/flare-core-flutter-sdk/lib/src/generated/adapter/codec/core_responses.dart"),
+            body: include_str!("../../templates/flutter-adapter/codec/core_responses.dart").to_string(),
+        },
+        GeneratedTextTarget {
+            path: root.join("packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/adapter/codec/CoreResponses.ets"),
+            body: include_str!("../../templates/harmony-arkts-adapter/codec/CoreResponses.ets").to_string(),
+        },
+        GeneratedTextTarget {
+            path: root.join("packages/flare-core-harmony-cangjie-sdk/src/generated/adapter/codec/CoreResponses.cj"),
+            body: include_str!("../../templates/harmony-cangjie-adapter/codec/CoreResponses.cj").to_string(),
+        },
         GeneratedTextTarget {
             path: root.join(
                 "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/codec/WireCodec.kt",
@@ -385,7 +420,7 @@ fn platform_wire_codec_targets(root: &Path) -> Vec<GeneratedTextTarget> {
             path: root.join(
                 "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Adapter/Codec/WireCodec.swift",
             ),
-            body: include_str!("../../templates/apple-adapter/codec/WireCodec.swift").to_string(),
+            body: APPLE_WIRE_CODEC.to_string(),
         },
         GeneratedTextTarget {
             path: root.join(
@@ -736,7 +771,7 @@ fn emit_kotlin_map_adapter(spec: &Value, module: &Value) -> String {
             )),
             "ConversationTotalUnreadResponse" => lines.extend([
                 format!("        val raw = invokeMap(bridge, NativeCallMap.{descriptor}{req})"),
-                "        return ConversationTotalUnreadResponse(totalUnread = intValue(raw[\"totalUnread\"]))".into(),
+                "        return ConversationTotalUnreadResponse(totalUnread = intValue(raw[\"totalUnread\"]), freshness = timelineFreshnessFromJson(raw[\"freshness\"]))".into(),
             ]),
             "Unit" => lines.push(format!(
                 "        invokeUnit(bridge, NativeCallMap.{descriptor}{req})"
@@ -815,7 +850,8 @@ fn emit_swift_map_adapter(spec: &Value, module: &Value) -> String {
             ]),
             "ConversationTotalUnreadResponse" => lines.extend([
                 format!("        let raw = try await invokeMap(bridge, descriptor: NativeCallMap.{descriptor}, request: {map_request})"),
-                "        return ConversationTotalUnreadResponse(totalUnread: try intValue(plainMap(raw)[\"totalUnread\"]))".into(),
+                "        let json = plainMap(raw)".into(),
+                "        return ConversationTotalUnreadResponse(totalUnread: try intValue(json[\"totalUnread\"]), freshness: try timelineFreshnessFromJson(json[\"freshness\"]))".into(),
             ]),
             "Void" => lines.push(format!(
                 "        try await invokeVoid(bridge, descriptor: NativeCallMap.{descriptor}, request: {})",
@@ -899,6 +935,68 @@ fn emit_arkts_map_adapter(spec: &Value, module: &Value) -> String {
         })
         .map(str::to_string)
         .collect::<BTreeSet<_>>();
+    let body = arkts_map_adapter_body(spec, module, &iface);
+
+    let mut lines = vec![
+        "// GENERATED. Do not edit by hand.".to_string(),
+        "import { NativeBridge, NativeCallMap } from '../../contract/BridgeContract';".to_string(),
+    ];
+    if body.contains("FlareSdkException(") {
+        lines.extend([
+            "import { SdkErrorCodes } from '../../contract/SdkContract';".to_string(),
+            "import { FlareSdkException } from '../../bridge/FlareSdkException';".to_string(),
+        ]);
+    }
+    lines.push(format!(
+        "import type {{ {iface} }} from '../../api/modules/{key}';"
+    ));
+    if body.contains("MessageSendCallback") {
+        lines.push("import type { MessageSendCallback } from '../../listener';".into());
+    }
+    if body.contains("MESSAGE_BUILD_CATALOG") {
+        lines
+            .push("import { MESSAGE_BUILD_CATALOG } from '../catalog/MessageBuildCatalog';".into());
+    }
+    if !model_types.is_empty() {
+        lines.push(format!(
+            "import type {{ {} }} from '../../model';",
+            model_types.into_iter().collect::<Vec<_>>().join(", ")
+        ));
+    }
+    let invoke_imports = [
+        "invokeBool",
+        "invokeConversation",
+        "invokeMap",
+        "invokeSendAck",
+        "invokeVoid",
+        "sdkErrorPayloadFromError",
+    ]
+    .into_iter()
+    .filter(|helper| body.contains(&format!("{helper}(")))
+    .collect::<Vec<_>>();
+    if !invoke_imports.is_empty() {
+        lines.push(format!(
+            "import {{ {} }} from '../codec/NativeInvoke';",
+            invoke_imports.join(", ")
+        ));
+    }
+    let wire_imports = Regex::new(r"\b([a-z][A-Za-z0-9]*(?:FromJson|ToMap))\(")
+        .expect("valid codec regex")
+        .captures_iter(&body)
+        .map(|captures| captures[1].to_string())
+        .collect::<BTreeSet<_>>();
+    if !wire_imports.is_empty() {
+        lines.push(format!(
+            "import {{ {} }} from '../codec/WireCodec';",
+            wire_imports.into_iter().collect::<Vec<_>>().join(", ")
+        ));
+    }
+    lines.push(String::new());
+    lines.push(body);
+    lines.join("\n")
+}
+
+fn arkts_map_adapter_body(spec: &Value, module: &Value, iface: &str) -> String {
     let mut body = vec![
         format!("export class Default{iface} implements {iface} {{"),
         "  constructor(private readonly bridge: NativeBridge) {}".to_string(),
@@ -970,65 +1068,7 @@ fn emit_arkts_map_adapter(spec: &Value, module: &Value) -> String {
         body.push("  }".to_string());
     }
     body.push("}".to_string());
-    let body = body.join("\n");
-
-    let mut lines = vec![
-        "// GENERATED. Do not edit by hand.".to_string(),
-        "import { NativeBridge, NativeCallMap } from '../../contract/BridgeContract';".to_string(),
-    ];
-    if body.contains("FlareSdkException(") {
-        lines.extend([
-            "import { SdkErrorCodes } from '../../contract/SdkContract';".to_string(),
-            "import { FlareSdkException } from '../../bridge/FlareSdkException';".to_string(),
-        ]);
-    }
-    lines.push(format!(
-        "import type {{ {iface} }} from '../../api/modules/{key}';"
-    ));
-    if body.contains("MessageSendCallback") {
-        lines.push("import type { MessageSendCallback } from '../../listener';".into());
-    }
-    if body.contains("MESSAGE_BUILD_CATALOG") {
-        lines
-            .push("import { MESSAGE_BUILD_CATALOG } from '../catalog/MessageBuildCatalog';".into());
-    }
-    if !model_types.is_empty() {
-        lines.push(format!(
-            "import type {{ {} }} from '../../model';",
-            model_types.into_iter().collect::<Vec<_>>().join(", ")
-        ));
-    }
-    let invoke_imports = [
-        "invokeBool",
-        "invokeConversation",
-        "invokeMap",
-        "invokeSendAck",
-        "invokeVoid",
-        "sdkErrorPayloadFromError",
-    ]
-    .into_iter()
-    .filter(|helper| body.contains(&format!("{helper}(")))
-    .collect::<Vec<_>>();
-    if !invoke_imports.is_empty() {
-        lines.push(format!(
-            "import {{ {} }} from '../codec/NativeInvoke';",
-            invoke_imports.join(", ")
-        ));
-    }
-    let wire_imports = Regex::new(r"\b([a-z][A-Za-z0-9]*(?:FromJson|ToMap))\(")
-        .expect("valid codec regex")
-        .captures_iter(&body)
-        .map(|captures| captures[1].to_string())
-        .collect::<BTreeSet<_>>();
-    if !wire_imports.is_empty() {
-        lines.push(format!(
-            "import {{ {} }} from '../codec/WireCodec';",
-            wire_imports.into_iter().collect::<Vec<_>>().join(", ")
-        ));
-    }
-    lines.push(String::new());
-    lines.push(body);
-    lines.join("\n")
+    body.join("\n")
 }
 
 fn emit_cangjie_map_adapter(spec: &Value, module: &Value) -> String {
@@ -1095,7 +1135,7 @@ fn emit_cangjie_map_adapter(spec: &Value, module: &Value) -> String {
             "ConversationTotalUnreadResponse" => lines.extend([
                 format!("        let raw = bridge.invoke(descriptor: NativeCallMap.{descriptor}, requestJson: {request})"),
                 "        let object = wireDecodeResponseObject(jsonObjectFromRaw(raw))".into(),
-                "        return ConversationTotalUnreadResponse(totalUnread: UInt64(jsonIntField(object, \"totalUnread\", 0)))".into(),
+                "        return ConversationTotalUnreadResponse(totalUnread: UInt64(jsonIntField(object, \"totalUnread\", 0)), freshness: timelineFreshnessFromObject(object))".into(),
             ]),
             // Models and `<Model>List` arrays decode from the raw response JSON alike.
             _ if decoder.is_some() => lines.extend([

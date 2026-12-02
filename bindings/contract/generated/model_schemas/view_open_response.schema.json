@@ -1,0 +1,2220 @@
+{
+  "$defs": {
+    "AppCardActionElem": {
+      "properties": {
+        "actionType": {
+          "type": "string"
+        },
+        "attributes": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "actionType",
+        "target",
+        "attributes"
+      ],
+      "type": "object"
+    },
+    "AppCardElem": {
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/AppCardActionElem"
+          },
+          "type": "array"
+        },
+        "appId": {
+          "type": "string"
+        },
+        "attributes": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "cardType": {
+          "type": "string"
+        },
+        "payload": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "payloadSchema": {
+          "type": "string"
+        },
+        "subtitle": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "thumbnailUrl": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "appId",
+        "cardType",
+        "title",
+        "subtitle",
+        "summary",
+        "thumbnailUrl",
+        "payloadSchema",
+        "payload",
+        "actions",
+        "attributes"
+      ],
+      "type": "object"
+    },
+    "AudioElem": {
+      "properties": {
+        "audioId": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AudioInfoElem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "audioId",
+        "description"
+      ],
+      "type": "object"
+    },
+    "AudioInfoElem": {
+      "properties": {
+        "durationMs": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "mimeType": {
+          "type": "string"
+        },
+        "size": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "url": {
+          "type": "string"
+        },
+        "uuid": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "uuid",
+        "url",
+        "mimeType",
+        "size",
+        "durationMs"
+      ],
+      "type": "object"
+    },
+    "CardElem": {
+      "description": "与 `CardContent` 一致；JSON camelCase（如 `cardType`）",
+      "properties": {
+        "avatar": {
+          "type": "string"
+        },
+        "cardType": {
+          "default": "",
+          "type": "string"
+        },
+        "extra": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "type": "object"
+        },
+        "id": {
+          "type": "string"
+        },
+        "subtitle": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "subtitle",
+        "avatar"
+      ],
+      "type": "object"
+    },
+    "Conversation": {
+      "description": "SDK 层会话类型：内部统一使用，从 proto ConversationSummary 获取后即转换为此类型。\n与 message.rs 的 IMMessage 一致：扁平字段、serde camelCase。",
+      "properties": {
+        "avatarUrl": {
+          "default": "",
+          "type": "string"
+        },
+        "badge": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "businessType": {
+          "default": "",
+          "type": "string"
+        },
+        "channelId": {
+          "default": "",
+          "description": "会话路由 ID：单聊为对方 user_id；群/频道为业务 channel（与 proto `channel_id` 一致）",
+          "type": "string"
+        },
+        "conversationId": {
+          "default": "",
+          "type": "string"
+        },
+        "conversationType": {
+          "$ref": "#/$defs/ConversationType",
+          "default": "unspecified"
+        },
+        "createdAt": {
+          "default": 0,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "displayName": {
+          "default": "",
+          "description": "业务名（服务端或业务 SDK 给的会话名），可为空，永不为 id；列表标题读 `title`。",
+          "type": "string"
+        },
+        "draft": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ext": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "扩展键值（与 proto ext 对应）",
+          "type": "object"
+        },
+        "isArchived": {
+          "default": false,
+          "type": "boolean"
+        },
+        "isMentionOnly": {
+          "description": "Notification preference. None means the sync source did not supply it.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "isMuted": {
+          "default": false,
+          "type": "boolean"
+        },
+        "isPinned": {
+          "default": false,
+          "type": "boolean"
+        },
+        "lastMessage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MessagePreviewElem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastMessageAt": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "lastMessageId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lastMessagePreview": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lastReadSeq": {
+          "default": 0,
+          "description": "已读序列号（与 read_seq 同义）",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lastSender": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DisplayName"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "最后一条消息的发送者名（人名解析链，群会话含会话内昵称）；没有最后一条消息时缺省。\n读取时由核心投影，不落库。"
+        },
+        "lastSenderAvatarUrl": {
+          "default": "",
+          "description": "最后一条消息发送者头像 URL",
+          "type": "string"
+        },
+        "lastSenderId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lastSenderNickname": {
+          "default": "",
+          "description": "旧字段：最后一条消息发送者在身份缓存里的资料名（是真名字时），否则为本地已存的名字或空串，\n永不为 id。列表读 `last_sender`。",
+          "type": "string"
+        },
+        "maxSeq": {
+          "default": 0,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memberPreview": {
+          "default": [],
+          "description": "摘要级成员预览，最多少量成员，不能作为完整成员列表使用。",
+          "items": {
+            "$ref": "#/$defs/ConversationParticipant"
+          },
+          "type": "array"
+        },
+        "membersCount": {
+          "default": 0,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mentionCount": {
+          "default": 0,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mentionMe": {
+          "default": false,
+          "type": "boolean"
+        },
+        "notifyAll": {
+          "default": false,
+          "description": "In a large group, whether the current user turned on notifications for every message\n(large groups otherwise alert only on mentions). False when never turned on.",
+          "type": "boolean"
+        },
+        "participantVersion": {
+          "default": 0,
+          "description": "服务端成员读模型版本。完整成员通过独立 participants 同步拉取。",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "participants": {
+          "default": [],
+          "description": "已按需同步到本地的完整成员快照；会话摘要同步不会填充该字段。",
+          "items": {
+            "$ref": "#/$defs/ConversationParticipant"
+          },
+          "type": "array"
+        },
+        "peerReadSeq": {
+          "default": 0,
+          "description": "对端（其他成员）最大已读序列号；用于发送方已读双勾在重连/重登后恢复。\n由服务端同步摘要 `ext.peer_read_seq` 下发并持久化。",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "remark": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "$ref": "#/$defs/DisplayName",
+          "default": {
+            "entity": "person",
+            "idTail": "",
+            "kind": "unnamed"
+          },
+          "description": "列表与聊天头显示的会话标题：备注、单聊对端人名、业务名、无名群的成员名拼接，\n都没有时为结构化的「无名」。读取时由核心投影，不落库；SDK 交出的会话都带它。"
+        },
+        "unreadCount": {
+          "default": 0,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unreadState": {
+          "$ref": "#/$defs/ConversationUnreadState",
+          "default": {
+            "hasUnread": false,
+            "lastReadSeq": 0,
+            "maxSeq": 0,
+            "mentionCount": 0,
+            "mentionMe": false,
+            "needsAttention": false,
+            "unreadCount": 0
+          },
+          "description": "列表行的未读状态（[`super::ConversationUnreadState`]）。读取时由核心投影；存下的值不作数。"
+        },
+        "updatedAt": {
+          "default": 0,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "updatedAtTs": {
+          "description": "更新时间戳（毫秒，用于排序/筛选）",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "version": {
+          "default": 0,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "visibleAfterSeq": {
+          "default": 0,
+          "description": "当前用户的历史可见边界；seq <= visible_after_seq 的消息不可见，不参与冷启动回灌。",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "ConversationParticipant": {
+      "description": "SDK 本地会话参与者快照。单聊不依赖该结构；群聊/频道/客服等非单聊用它支撑群通话、成员面板和后续设置页。",
+      "properties": {
+        "attributes": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "type": "object"
+        },
+        "joinedAt": {
+          "default": 0,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "muted": {
+          "default": false,
+          "type": "boolean"
+        },
+        "name": {
+          "$ref": "#/$defs/DisplayName",
+          "default": {
+            "entity": "person",
+            "idTail": "",
+            "kind": "unnamed"
+          },
+          "description": "成员在这个会话里显示成什么（成员列表、@ 选择用）：别名、会话内昵称、资料名，\n都没有时为结构化的「无名」。读取时由核心投影，不落库；SDK 交出的成员都带它。"
+        },
+        "nickname": {
+          "default": "",
+          "type": "string"
+        },
+        "pinned": {
+          "default": false,
+          "type": "boolean"
+        },
+        "roles": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "userId": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ConversationType": {
+      "enum": [
+        "unspecified",
+        "single",
+        "group",
+        "ai",
+        "system",
+        "customer",
+        "temp",
+        "channel",
+        "broadcast"
+      ],
+      "type": "string"
+    },
+    "ConversationUnreadState": {
+      "description": "会话行的未读状态：列表行的未读点、@ 标记与「需要处理」都读它，各端不再自己从\n未读数、@ 数和 seq 推。读取会话时由核心投影（[`Conversation::unread_state`]），不落库。",
+      "properties": {
+        "hasUnread": {
+          "type": "boolean"
+        },
+        "lastReadSeq": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxSeq": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mentionCount": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mentionMe": {
+          "description": "有人 @ 我：服务端的 `mention_me` 标记，或 @ 计数大于 0。",
+          "type": "boolean"
+        },
+        "needsAttention": {
+          "description": "还有未读且其中有人 @ 我。",
+          "type": "boolean"
+        },
+        "unreadCount": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "unreadCount",
+        "mentionCount",
+        "mentionMe",
+        "lastReadSeq",
+        "maxSeq",
+        "hasUnread",
+        "needsAttention"
+      ],
+      "type": "object"
+    },
+    "CustomElem": {
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "metadata": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "payload": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "description",
+        "metadata"
+      ],
+      "type": "object"
+    },
+    "DisplayName": {
+      "description": "The final name of a person or a conversation, ready for the kit to render.\n\nWire (camelCase JSON, tagged by `kind`):\n- `{\"kind\":\"named\",\"text\":\"Alice\",\"source\":\"alias\"}`\n- `{\"kind\":\"members\",\"names\":[\"Zhang San\",\"Li Si\"],\"total\":12}`: an unnamed\n  group titled by up to three of its named members (never the current user);\n  `total` counts every member, the current user included.\n- `{\"kind\":\"unnamed\",\"entity\":\"person\",\"idTail\":\"9876\"}`: `idTail` is\n  [`id_tail`] of the id, empty when there is no id (and for unnamed groups).",
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "named",
+              "type": "string"
+            },
+            "source": {
+              "$ref": "#/$defs/NameSource"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text",
+            "source"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "members",
+              "type": "string"
+            },
+            "names": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "total": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "names",
+            "total"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "entity": {
+              "$ref": "#/$defs/NameEntity"
+            },
+            "idTail": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "unnamed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "entity",
+            "idTail"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Elem": {
+      "description": "解码后的消息内容枚举；JSON 为 `#[serde(tag = \"contentType\", rename_all = \"snake_case\")]`。",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/TextElem",
+          "properties": {
+            "contentType": {
+              "const": "text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contentType"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/ImageElem",
+          "properties": {
+            "contentType": {
+              "const": "image",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contentType"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/VideoElem",
+          "properties": {
+            "contentType": {
+              "const": "video",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contentType"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/AudioElem",
+          "properties": {
+            "contentType": {
+              "const": "audio",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contentType"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/FileElem",
+          "properties": {
+            "contentType": {
+              "const": "file",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contentType"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/LocationElem",
+          "properties": {
+            "contentType": {
+              "const": "location",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contentType"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/CardElem",
+          "properties": {
+            "contentType": {
+              "const": "card",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contentType"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/StickerElem",
+          "properties": {
+            "contentType": {
+              "const": "sticker",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contentType"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/EmojiElem",
+          "properties": {
+            "contentType": {
+              "const": "emoji",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contentType"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/QuoteElem",
+          "properties": {
+            "contentType": {
+              "const": "quote",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contentType"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/LinkCardElem",
+          "properties": {
+            "contentType": {
+              "const": "link_card",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contentType"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/ForwardElem",
+          "properties": {
+            "contentType": {
+              "const": "forward",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contentType"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/ThreadElem",
+          "properties": {
+            "contentType": {
+              "const": "thread",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contentType"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/AppCardElem",
+          "properties": {
+            "contentType": {
+              "const": "app_card",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contentType"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/RichTextElem",
+          "properties": {
+            "contentType": {
+              "const": "rich_text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contentType"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/ImageGroupElem",
+          "properties": {
+            "contentType": {
+              "const": "image_group",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contentType"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/SystemElem",
+          "properties": {
+            "contentType": {
+              "const": "system",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contentType"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/NotificationElem",
+          "properties": {
+            "contentType": {
+              "const": "notification",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contentType"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/CustomElem",
+          "properties": {
+            "contentType": {
+              "const": "custom",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contentType"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/PlaceholderElem",
+          "properties": {
+            "contentType": {
+              "const": "placeholder",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contentType"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "EmojiElem": {
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "emoji": {
+          "type": "string"
+        },
+        "extra": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "emoji",
+        "description",
+        "extra"
+      ],
+      "type": "object"
+    },
+    "FileElem": {
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "fileId": {
+          "type": "string"
+        },
+        "fileName": {
+          "type": "string"
+        },
+        "fileSize": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "mimeType": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "fileId",
+        "fileName",
+        "mimeType",
+        "fileSize",
+        "url",
+        "description"
+      ],
+      "type": "object"
+    },
+    "ForwardElem": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ForwardItemElem"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "description": "`ForwardMode` 枚举值（与 proto 一致）",
+          "format": "int32",
+          "type": "integer"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "mode",
+        "items"
+      ],
+      "type": "object"
+    },
+    "ForwardItemElem": {
+      "properties": {
+        "content": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Elem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "messageType": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "plainText": {
+          "type": "string"
+        },
+        "sourceConversationId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sourceMessageId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sourceMessageTimeMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sourceSenderId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sourceSenderName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "messageType",
+        "plainText"
+      ],
+      "type": "object"
+    },
+    "HomeTimelineSnapshot": {
+      "properties": {
+        "conversations": {
+          "items": {
+            "$ref": "#/$defs/Conversation"
+          },
+          "type": "array"
+        },
+        "freshness": {
+          "$ref": "#/$defs/TimelineFreshness",
+          "default": {
+            "firstSyncComplete": false,
+            "lastSyncedAt": null,
+            "localVersion": null
+          },
+          "description": "Last completed synchronization checkpoint for the home timeline."
+        },
+        "syncState": {
+          "$ref": "#/$defs/TimelineSyncState"
+        },
+        "totalUnread": {
+          "description": "Unread total across all conversations, not only the returned ones\n(the rule of `conversation.total_unread`).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "conversations",
+        "totalUnread",
+        "syncState"
+      ],
+      "type": "object"
+    },
+    "IMMessage": {
+      "description": "SDK 层消息类型：与 message.proto 的 Message 属性一致，content 为解码后的 Elem；\n另保留 raw_content 与 proto 一致用于持久化/网络，并增加发送者展示字段。",
+      "properties": {
+        "attributes": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "channelId": {
+          "description": "会话频道 ID：单聊=对方 user_id，群聊=群 ID，频道/话题=对应 ID",
+          "type": "string"
+        },
+        "clientCreatedAt": {
+          "description": "客户端本地创建时间，Unix epoch millis。",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "clientMsgId": {
+          "description": "客户端生成ID（去重）",
+          "type": "string"
+        },
+        "content": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Elem"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "proto结构"
+        },
+        "conversationId": {
+          "description": "会话ID",
+          "type": "string"
+        },
+        "conversationSeq": {
+          "description": "会话内持久化 replay 序列号。",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "conversationType": {
+          "description": "会话类型",
+          "format": "int32",
+          "type": "integer"
+        },
+        "createdAt": {
+          "description": "消息创建时间，Unix epoch millis。",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "extensions": {
+          "additionalProperties": {
+            "items": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "default": {},
+          "description": "扩展数据；未提供时为空。",
+          "type": "object"
+        },
+        "isEdited": {
+          "type": "boolean"
+        },
+        "isRead": {
+          "type": "boolean"
+        },
+        "isRecalled": {
+          "type": "boolean"
+        },
+        "localState": {
+          "$ref": "#/$defs/MessageLocalState",
+          "default": {
+            "failed": false,
+            "isLocal": false,
+            "sending": false,
+            "sortTs": 0,
+            "uploadProgress": 0,
+            "uploading": false
+          }
+        },
+        "mentionAll": {
+          "type": "boolean"
+        },
+        "mentionUsers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "messageType": {
+          "description": "消息类型",
+          "format": "int32",
+          "type": "integer"
+        },
+        "quotePreview": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reactions": {
+          "default": [],
+          "description": "表情反应快照（由 ReactionEvent 驱动更新并持久化）",
+          "items": {
+            "$ref": "#/$defs/ReactionEntry"
+          },
+          "type": "array"
+        },
+        "replyTo": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sender": {
+          "$ref": "#/$defs/DisplayName",
+          "default": {
+            "entity": "person",
+            "idTail": "",
+            "kind": "unnamed"
+          },
+          "description": "发送者名：别名、群会话里的会话内昵称、资料名、发送时快照（`sender_name`），都没有时为\n结构化的「无名」。读取时由核心投影，不落库；SDK 交出的消息都带它。"
+        },
+        "senderAvatar": {
+          "type": "string"
+        },
+        "senderDisplayName": {
+          "description": "旧字段：身份缓存里发送者的资料名（是真名字时），否则为空，永不为 id。读发送者名用 `sender`。",
+          "type": "string"
+        },
+        "senderId": {
+          "description": "发送者",
+          "type": "string"
+        },
+        "senderName": {
+          "type": "string"
+        },
+        "serverId": {
+          "description": "服务端唯一ID",
+          "type": "string"
+        },
+        "source": {
+          "description": "消息来源",
+          "format": "int32",
+          "type": "integer"
+        },
+        "status": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "textPreview": {
+          "default": "",
+          "description": "列表、搜索、绑定层使用的纯文本预览。",
+          "type": "string"
+        },
+        "threadId": {
+          "description": "话题/线程根消息 ID；普通消息为空，话题回复使用该 typed field。",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "updatedAt": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "version": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "serverId",
+        "clientMsgId",
+        "conversationId",
+        "conversationType",
+        "channelId",
+        "senderId",
+        "source",
+        "conversationSeq",
+        "createdAt",
+        "clientCreatedAt",
+        "messageType",
+        "senderName",
+        "senderAvatar",
+        "senderDisplayName",
+        "status",
+        "isRead",
+        "isRecalled",
+        "isEdited",
+        "mentionUsers",
+        "mentionAll",
+        "attributes",
+        "version",
+        "updatedAt"
+      ],
+      "type": "object"
+    },
+    "ImageElem": {
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "durationMs": {
+          "description": "动图时长（毫秒），可选",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImageInfoElem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "thumbnail": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImageInfoElem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "description"
+      ],
+      "type": "object"
+    },
+    "ImageGroupElem": {
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "images": {
+          "items": {
+            "$ref": "#/$defs/ImageInfoElem"
+          },
+          "type": "array"
+        },
+        "metadata": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "images",
+        "description",
+        "metadata"
+      ],
+      "type": "object"
+    },
+    "ImageInfoElem": {
+      "properties": {
+        "animated": {
+          "default": false,
+          "type": "boolean"
+        },
+        "blurhash": {
+          "type": "string"
+        },
+        "format": {
+          "default": 0,
+          "description": "与 proto `ImageInfo.format` 一致（`ImageFormat` 枚举整型）",
+          "format": "int32",
+          "type": "integer"
+        },
+        "height": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "imageId": {
+          "default": "",
+          "description": "媒体存储侧稳定 id（与 proto `ImageInfo.image_id` 一致；展示时走 GetFileUrl）",
+          "type": "string"
+        },
+        "mimeType": {
+          "type": "string"
+        },
+        "size": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "url": {
+          "type": "string"
+        },
+        "uuid": {
+          "type": "string"
+        },
+        "width": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "uuid",
+        "url",
+        "mimeType",
+        "size",
+        "width",
+        "height"
+      ],
+      "type": "object"
+    },
+    "LinkCardElem": {
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "siteName": {
+          "type": "string"
+        },
+        "thumbnailUrl": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "title",
+        "description",
+        "thumbnailUrl",
+        "siteName"
+      ],
+      "type": "object"
+    },
+    "LocationElem": {
+      "description": "与 `LocationContent` / 业务 `LocationMessageContent` 对齐（JSON camelCase）",
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "latitude": {
+          "format": "double",
+          "type": "number"
+        },
+        "longitude": {
+          "format": "double",
+          "type": "number"
+        },
+        "snapshotLocalPath": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "snapshotUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "zoom": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "latitude",
+        "longitude",
+        "title",
+        "address"
+      ],
+      "type": "object"
+    },
+    "MentionElem": {
+      "properties": {
+        "length": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "roleId": {
+          "type": "string"
+        },
+        "start": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "type": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "userId": {
+          "type": "string"
+        },
+        "userIds": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "type",
+        "userId",
+        "userIds",
+        "roleId",
+        "start",
+        "length"
+      ],
+      "type": "object"
+    },
+    "MessageLocalState": {
+      "properties": {
+        "failed": {
+          "description": "是否失败",
+          "type": "boolean"
+        },
+        "isLocal": {
+          "description": "本地消息",
+          "type": "boolean"
+        },
+        "sending": {
+          "description": "是否发送中",
+          "type": "boolean"
+        },
+        "sortTs": {
+          "description": "本地列表排序时间（毫秒），**不是**服务端会话 `conversation_seq`。\n\n用途：待发/未 ACK 消息常保持 `conversation_seq == 0`，可用本字段稳定停留在本地时间线尾部。\n已分配 `conversation_seq` 的服务端消息必须回到 seq 优先排序，避免设备时钟偏移污染权威顺序。",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "uploadProgress": {
+          "default": 0,
+          "description": "本地媒体上传进度，范围 0..=100。",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "uploading": {
+          "default": false,
+          "description": "本地媒体上传中；仅用于 SDK 本地时间线展示，不写入服务端协议语义。",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sending",
+        "failed",
+        "isLocal",
+        "sortTs"
+      ],
+      "type": "object"
+    },
+    "MessagePreviewElem": {
+      "properties": {
+        "messageId": {
+          "type": "string"
+        },
+        "senderId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "time": {
+          "description": "毫秒时间戳",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "messageId",
+        "senderId",
+        "type",
+        "text",
+        "time"
+      ],
+      "type": "object"
+    },
+    "NameEntity": {
+      "description": "What an unnamed value names; follows [`ConversationType`].",
+      "enum": [
+        "person",
+        "group",
+        "system",
+        "ai",
+        "customer",
+        "channel",
+        "broadcast",
+        "temp"
+      ],
+      "type": "string"
+    },
+    "NameSource": {
+      "description": "Where a [`DisplayName::Named`] text came from. For tests and diagnostics only:\nhosts render every named value the same way.",
+      "oneOf": [
+        {
+          "const": "alias",
+          "description": "The private label the current user gave the account.",
+          "type": "string"
+        },
+        {
+          "const": "memberNickname",
+          "description": "The account's name inside this conversation.",
+          "type": "string"
+        },
+        {
+          "const": "profile",
+          "description": "The account's own name in the identity cache.",
+          "type": "string"
+        },
+        {
+          "const": "snapshot",
+          "description": "The sender name a message carried when it was sent.",
+          "type": "string"
+        },
+        {
+          "const": "remark",
+          "description": "The private label the current user gave the conversation.",
+          "type": "string"
+        },
+        {
+          "const": "name",
+          "description": "The conversation's business name.",
+          "type": "string"
+        }
+      ]
+    },
+    "NotificationElem": {
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "data": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "notificationType": {
+          "type": "string"
+        },
+        "notifyAll": {
+          "type": "boolean"
+        },
+        "persistent": {
+          "type": "boolean"
+        },
+        "playSound": {
+          "type": "boolean"
+        },
+        "showBadge": {
+          "type": "boolean"
+        },
+        "showInList": {
+          "type": "boolean"
+        },
+        "targetRoleId": {
+          "type": "string"
+        },
+        "targetUserIds": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "body",
+        "notificationType",
+        "data",
+        "targetUserIds",
+        "targetRoleId",
+        "notifyAll",
+        "persistent",
+        "showInList",
+        "showBadge",
+        "playSound"
+      ],
+      "type": "object"
+    },
+    "PlaceholderElem": {
+      "properties": {
+        "fallbackText": {
+          "type": "string"
+        },
+        "metadata": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "payload": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason",
+        "fallbackText",
+        "metadata"
+      ],
+      "type": "object"
+    },
+    "QuoteElem": {
+      "properties": {
+        "currentContent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Elem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quotedContent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Elem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quotedMessageId": {
+          "type": "string"
+        },
+        "quotedSenderId": {
+          "type": "string"
+        },
+        "quotedTextPreview": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "quotedMessageId",
+        "quotedSenderId",
+        "quotedTextPreview"
+      ],
+      "type": "object"
+    },
+    "ReactionEntry": {
+      "properties": {
+        "count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "emoji": {
+          "type": "string"
+        },
+        "userIds": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "emoji",
+        "count"
+      ],
+      "type": "object"
+    },
+    "RichTextElem": {
+      "description": "与 `RichTextContent` 一致：Rich Doc JSON 主存储 + 必填 `plain_text`",
+      "properties": {
+        "contentSchema": {
+          "type": "string"
+        },
+        "docJson": {
+          "type": "string"
+        },
+        "inputFormat": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "inputFormatVersion": {
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "plainText": {
+          "type": "string"
+        },
+        "renderHintsJson": {
+          "description": "SDK 派生渲染提示 JSON 字符串（可选）",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "searchText": {
+          "description": "SDK 派生检索串（可选；与 proto `search_text` 对齐）",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sourcePayload": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "type": "object"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "docJson",
+        "contentSchema",
+        "plainText"
+      ],
+      "type": "object"
+    },
+    "StickerElem": {
+      "properties": {
+        "extra": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "type": "object"
+        },
+        "format": {
+          "default": "",
+          "description": "如 webp、png（JSON 键 `format`）",
+          "type": "string"
+        },
+        "height": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "packageId": {
+          "default": "",
+          "type": "string"
+        },
+        "stickerId": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "width": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "stickerId",
+        "url",
+        "width",
+        "height"
+      ],
+      "type": "object"
+    },
+    "SystemElem": {
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "data": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "eventKind": {
+          "type": "string"
+        },
+        "payload": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "eventKind",
+        "body",
+        "data"
+      ],
+      "type": "object"
+    },
+    "TextElem": {
+      "properties": {
+        "mentions": {
+          "items": {
+            "$ref": "#/$defs/MentionElem"
+          },
+          "type": "array"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "mentions"
+      ],
+      "type": "object"
+    },
+    "ThreadElem": {
+      "properties": {
+        "metadata": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "rootContent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Elem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "threadId": {
+          "type": "string"
+        },
+        "threadTitle": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "threadId",
+        "threadTitle",
+        "metadata"
+      ],
+      "type": "object"
+    },
+    "TimelineFreshness": {
+      "description": "Last successfully materialized synchronization checkpoint for this read scope.",
+      "properties": {
+        "firstSyncComplete": {
+          "default": false,
+          "description": "Whether the local projection has finished an initial synchronization.",
+          "type": "boolean"
+        },
+        "lastSyncedAt": {
+          "default": null,
+          "description": "Time of the last completed synchronization, in Unix milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "localVersion": {
+          "default": null,
+          "description": "Local checkpoint version (summary watermark for home, sequence for a conversation).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "TimelineSyncState": {
+      "enum": [
+        "localReady",
+        "synced",
+        "partial"
+      ],
+      "type": "string"
+    },
+    "TimelineViewSnapshot": {
+      "description": "时间线视图的窗口：按时间线顺序排列的一段消息行，以及两个方向还有没有、是否接在最新。\n\n- `has_older`：窗口最旧一行之下还有可见消息，只由已证实连续区间回答；\n- `has_newer`：窗口之上还有消息，当且仅当没有接在最新；\n- `attached_to_latest`：窗口最新一行就是本地最新的已发送行，实时消息会追加进来；\n- `anchor_key`：围绕某条消息打开时目标行的行键（[`IMMessage::row_key`]），宿主据此滚到并高亮。",
+      "properties": {
+        "anchorKey": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "attachedToLatest": {
+          "type": "boolean"
+        },
+        "conversation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Conversation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "freshness": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimelineFreshness"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Synchronization checkpoint at this snapshot. The view revision orders updates separately."
+        },
+        "hasNewer": {
+          "type": "boolean"
+        },
+        "hasOlder": {
+          "type": "boolean"
+        },
+        "messages": {
+          "items": {
+            "$ref": "#/$defs/IMMessage"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "messages",
+        "hasOlder",
+        "hasNewer",
+        "attachedToLatest"
+      ],
+      "type": "object"
+    },
+    "VideoElem": {
+      "properties": {
+        "cover": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImageInfoElem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VideoInfoElem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "videoId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "videoId",
+        "description"
+      ],
+      "type": "object"
+    },
+    "VideoInfoElem": {
+      "properties": {
+        "durationMs": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "height": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "mimeType": {
+          "type": "string"
+        },
+        "size": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "url": {
+          "type": "string"
+        },
+        "uuid": {
+          "type": "string"
+        },
+        "width": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "uuid",
+        "url",
+        "mimeType",
+        "size",
+        "durationMs",
+        "width",
+        "height"
+      ],
+      "type": "object"
+    },
+    "ViewSnapshot": {
+      "oneOf": [
+        {
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/TimelineViewSnapshot"
+            },
+            "viewType": {
+              "const": "timeline",
+              "type": "string"
+            }
+          },
+          "required": [
+            "viewType",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/HomeTimelineSnapshot"
+            },
+            "viewType": {
+              "const": "conversationList",
+              "type": "string"
+            }
+          },
+          "required": [
+            "viewType",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "打开视图与 `view.timeline.snapshot` 的返回：视图 id、当前版本号与它对应的快照。",
+  "properties": {
+    "revision": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "snapshot": {
+      "$ref": "#/$defs/ViewSnapshot"
+    },
+    "viewId": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "viewId",
+    "revision",
+    "snapshot"
+  ],
+  "title": "ViewOpenResponse",
+  "type": "object",
+  "xFlareGeneratedBy": "flare-im-core-sdk-xtask",
+  "xFlareRustType": "ViewOpenResponse"
+}

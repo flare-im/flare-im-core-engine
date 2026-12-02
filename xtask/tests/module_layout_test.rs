@@ -197,8 +197,8 @@ fn xtask_keeps_contract_generators_in_codegen_modules() {
         "missing src/codegen/typescript_contract.rs"
     );
     assert!(
-        src.join("codegen").join("platform_contract.rs").is_file(),
-        "missing src/codegen/platform_contract.rs"
+        src.join("codegen/platform_contract/mod.rs").is_file(),
+        "missing src/codegen/platform_contract/mod.rs"
     );
     assert!(
         !main.contains("fn emit_typescript_contract_files("),
@@ -206,7 +206,7 @@ fn xtask_keeps_contract_generators_in_codegen_modules() {
     );
     assert!(
         !main.contains("fn emit_platform_contract_files("),
-        "platform contract generation belongs in codegen/platform_contract.rs"
+        "platform contract generation belongs in codegen/platform_contract"
     );
 }
 
@@ -237,8 +237,8 @@ fn xtask_keeps_adapter_generators_in_codegen_modules() {
     let main = fs::read_to_string(src.join("main.rs")).expect("failed to read xtask main.rs");
 
     assert!(
-        src.join("codegen").join("typescript_adapter.rs").is_file(),
-        "missing src/codegen/typescript_adapter.rs"
+        src.join("codegen/typescript_adapter/mod.rs").is_file(),
+        "missing src/codegen/typescript_adapter/mod.rs"
     );
     assert!(
         src.join("codegen").join("platform_adapter.rs").is_file(),
@@ -246,7 +246,7 @@ fn xtask_keeps_adapter_generators_in_codegen_modules() {
     );
     assert!(
         !main.contains("fn emit_typescript_adapter_files("),
-        "TypeScript adapter generation belongs in codegen/typescript_adapter.rs"
+        "TypeScript adapter generation belongs in codegen/typescript_adapter"
     );
     assert!(
         !main.contains("fn emit_platform_adapter_files("),

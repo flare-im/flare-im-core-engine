@@ -1,28 +1,91 @@
 {
   "$defs": {
-    "AnnouncementElem": {
+    "AppCardActionElem": {
       "properties": {
-        "body": {
+        "actionType": {
           "type": "string"
         },
-        "metadata": {
+        "attributes": {
           "additionalProperties": {
             "type": "string"
           },
           "type": "object"
         },
-        "pinned": {
-          "type": "boolean"
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "actionType",
+        "target",
+        "attributes"
+      ],
+      "type": "object"
+    },
+    "AppCardElem": {
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/AppCardActionElem"
+          },
+          "type": "array"
+        },
+        "appId": {
+          "type": "string"
+        },
+        "attributes": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "cardType": {
+          "type": "string"
+        },
+        "payload": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "payloadSchema": {
+          "type": "string"
+        },
+        "subtitle": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "thumbnailUrl": {
+          "type": "string"
         },
         "title": {
           "type": "string"
         }
       },
       "required": [
+        "appId",
+        "cardType",
         "title",
-        "body",
-        "pinned",
-        "metadata"
+        "subtitle",
+        "summary",
+        "thumbnailUrl",
+        "payloadSchema",
+        "payload",
+        "actions",
+        "attributes"
       ],
       "type": "object"
     },
@@ -772,10 +835,10 @@
           "type": "object"
         },
         {
-          "$ref": "#/$defs/MiniProgramElem",
+          "$ref": "#/$defs/AppCardElem",
           "properties": {
             "contentType": {
-              "const": "mini_program",
+              "const": "app_card",
               "type": "string"
             }
           },
@@ -828,58 +891,6 @@
           "properties": {
             "contentType": {
               "const": "notification",
-              "type": "string"
-            }
-          },
-          "required": [
-            "contentType"
-          ],
-          "type": "object"
-        },
-        {
-          "$ref": "#/$defs/VoteElem",
-          "properties": {
-            "contentType": {
-              "const": "vote",
-              "type": "string"
-            }
-          },
-          "required": [
-            "contentType"
-          ],
-          "type": "object"
-        },
-        {
-          "$ref": "#/$defs/TaskElem",
-          "properties": {
-            "contentType": {
-              "const": "task",
-              "type": "string"
-            }
-          },
-          "required": [
-            "contentType"
-          ],
-          "type": "object"
-        },
-        {
-          "$ref": "#/$defs/ScheduleElem",
-          "properties": {
-            "contentType": {
-              "const": "schedule",
-              "type": "string"
-            }
-          },
-          "required": [
-            "contentType"
-          ],
-          "type": "object"
-        },
-        {
-          "$ref": "#/$defs/AnnouncementElem",
-          "properties": {
-            "contentType": {
-              "const": "announcement",
               "type": "string"
             }
           },
@@ -1562,36 +1573,6 @@
       ],
       "type": "object"
     },
-    "MiniProgramElem": {
-      "properties": {
-        "appId": {
-          "type": "string"
-        },
-        "extra": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "type": "object"
-        },
-        "pagePath": {
-          "type": "string"
-        },
-        "thumbnailUrl": {
-          "type": "string"
-        },
-        "title": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "appId",
-        "title",
-        "pagePath",
-        "thumbnailUrl",
-        "extra"
-      ],
-      "type": "object"
-    },
     "NameEntity": {
       "description": "What an unnamed value names; follows [`ConversationType`].",
       "enum": [
@@ -1852,47 +1833,6 @@
       ],
       "type": "object"
     },
-    "ScheduleElem": {
-      "properties": {
-        "endTime": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "metadata": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "type": "object"
-        },
-        "participantUserIds": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "scheduleId": {
-          "type": "string"
-        },
-        "startTime": {
-          "description": "毫秒时间戳（与 proto `start_time_ms` / `end_time_ms` 一致）",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "title": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "scheduleId",
-        "title",
-        "startTime",
-        "endTime",
-        "metadata"
-      ],
-      "type": "object"
-    },
     "StickerElem": {
       "properties": {
         "extra": {
@@ -1965,38 +1905,6 @@
       ],
       "type": "object"
     },
-    "TaskElem": {
-      "properties": {
-        "metadata": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "type": "object"
-        },
-        "participantUserIds": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "status": {
-          "type": "string"
-        },
-        "taskId": {
-          "type": "string"
-        },
-        "title": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "taskId",
-        "title",
-        "status",
-        "metadata"
-      ],
-      "type": "object"
-    },
     "TextElem": {
       "properties": {
         "mentions": {
@@ -2045,6 +1953,37 @@
         "threadTitle",
         "metadata"
       ],
+      "type": "object"
+    },
+    "TimelineFreshness": {
+      "description": "Last successfully materialized synchronization checkpoint for this read scope.",
+      "properties": {
+        "firstSyncComplete": {
+          "default": false,
+          "description": "Whether the local projection has finished an initial synchronization.",
+          "type": "boolean"
+        },
+        "lastSyncedAt": {
+          "default": null,
+          "description": "Time of the last completed synchronization, in Unix milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "localVersion": {
+          "default": null,
+          "description": "Local checkpoint version (summary watermark for home, sequence for a conversation).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "VideoElem": {
@@ -2120,41 +2059,6 @@
         "height"
       ],
       "type": "object"
-    },
-    "VoteElem": {
-      "properties": {
-        "metadata": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "type": "object"
-        },
-        "options": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "participantUserIds": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "title": {
-          "type": "string"
-        },
-        "voteId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "voteId",
-        "title",
-        "options",
-        "metadata"
-      ],
-      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2168,6 +2072,15 @@
           "type": "null"
         }
       ]
+    },
+    "freshness": {
+      "$ref": "#/$defs/TimelineFreshness",
+      "default": {
+        "firstSyncComplete": false,
+        "lastSyncedAt": null,
+        "localVersion": null
+      },
+      "description": "Last completed synchronization checkpoint for the conversation."
     },
     "hasMore": {
       "type": "boolean"

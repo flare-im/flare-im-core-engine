@@ -125,7 +125,10 @@ pub fn require_instance(handle: FlareHandle) -> Result<Arc<SdkInstance>, i32> {
 #[inline]
 pub fn release_instance(handle: FlareHandle) {
     if let Some((_, instance)) = HANDLE_REGISTRY.remove(&handle) {
+        // Wake pending callers before waiting for host event callbacks to return.
         instance.invocations.cancel_pending();
+        crate::event::unsubscribe_events_for_handle(handle);
+        crate::token_refresh::forget_handle(handle);
         instance.client.extension_slots().clear();
         let client = instance.client.clone();
         instance.runtime.spawn(async move {

@@ -124,8 +124,8 @@ const CONTENTS: &[(&str, &str)] = &[
         r#"{"contentType":"thread","threadId":"t1","threadTitle":"T","rootContent":{"contentType":"quote","quotedMessageId":"m","quotedSenderId":"b","quotedTextPreview":"","quotedContent":{"contentType":"text","text":"x","mentions":[]},"currentContent":null},"metadata":{"a":"b"}}"#,
     ),
     (
-        "mini program",
-        r#"{"contentType":"mini_program","appId":"app","title":"t","pagePath":"/p","thumbnailUrl":"","extra":{}}"#,
+        "opaque application card",
+        r#"{"contentType":"app_card","appId":"app","cardType":"example.card","title":"t","subtitle":"","summary":"summary","thumbnailUrl":"","payloadSchema":"example.v1","payload":[0,255,128],"attributes":{},"actions":[]}"#,
     ),
     (
         "rich text, optional parts",
@@ -150,26 +150,6 @@ const CONTENTS: &[(&str, &str)] = &[
     (
         "notification",
         r#"{"contentType":"notification","title":"t","body":"b","notificationType":"n","data":{},"targetUserIds":["u"],"targetRoleId":"","notifyAll":false,"persistent":true,"showInList":true,"showBadge":false,"playSound":false}"#,
-    ),
-    (
-        "vote",
-        r#"{"contentType":"vote","voteId":"v","title":"t","options":["a","b"],"metadata":{},"participantUserIds":["u"]}"#,
-    ),
-    (
-        "task",
-        r#"{"contentType":"task","taskId":"t","title":"t","status":"open","metadata":{}}"#,
-    ),
-    (
-        "schedule",
-        r#"{"contentType":"schedule","scheduleId":"s","title":"t","startTime":1,"endTime":2,"metadata":{}}"#,
-    ),
-    (
-        "schedule, negative time",
-        r#"{"contentType":"schedule","scheduleId":"s","title":"t","startTime":-1,"endTime":2,"metadata":{}}"#,
-    ),
-    (
-        "announcement",
-        r#"{"contentType":"announcement","title":"t","body":"b","pinned":true,"metadata":{}}"#,
     ),
     (
         "custom, payload",
@@ -404,7 +384,7 @@ fn results() -> Value {
                         .content
                         .clone()
                         .map(|content| DecodedContent::Content(Box::new(content)))
-                        .and_then(|decoded| decoded_content_to_elem(&decoded));
+                        .and_then(|decoded| decoded_content_to_elem(&decoded).unwrap());
                     format!("{:?} {}", built.message_type, canonical(&back))
                 })),
             );

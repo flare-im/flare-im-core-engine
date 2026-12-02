@@ -12,7 +12,6 @@ import 'dart:math' as math;
 import '../../api/api.dart';
 import '../../listener/listener.dart';
 import '../../model/model.dart';
-import '../codec/wire_codec.dart';
 
 enum TimelineApply { applied, snapshotRequired, stale }
 
@@ -28,7 +27,11 @@ TimelineViewSnapshot _timelineSnapshotOf(String viewId, ViewSnapshot snapshot) {
   if (snapshot.viewType != 'timeline') {
     throw ArgumentError.value(snapshot.viewType, 'snapshot.viewType', 'view $viewId is not a timeline view');
   }
-  return timelineViewSnapshotFromJson(snapshot.data);
+  final data = snapshot.data;
+  if (data is! TimelineViewSnapshot) {
+    throw ArgumentError('view $viewId has invalid timeline snapshot data');
+  }
+  return data;
 }
 
 /// The host window. A new state has not seen the open answer yet: updates are kept until then.
@@ -49,6 +52,7 @@ final class TimelineViewState {
   bool attachedToLatest = false;
   Conversation? conversation;
   String? anchorKey;
+  TimelineFreshness? freshness;
   bool _opened = false;
   int _newest = 0;
   List<ViewUpdate> _early = [];
@@ -64,6 +68,7 @@ final class TimelineViewState {
     final kept = _early;
     _early = [];
     _newest = 0;
+    freshness = null;
     _take(response.viewId, response.revision, snapshot);
     for (final update in kept) {
       receive(update);
@@ -100,7 +105,7 @@ final class TimelineViewState {
     if (update.revision != revision + 1) return TimelineApply.snapshotRequired;
     final whole = update.snapshot;
     if (update.kind == 'snapshot' && whole != null && whole.viewType == 'timeline') {
-      _take(viewId, update.revision, timelineViewSnapshotFromJson(whole.data));
+      _take(viewId, update.revision, _timelineSnapshotOf(viewId, whole));
       return TimelineApply.applied;
     }
     final delta = update.delta;
@@ -141,6 +146,7 @@ final class TimelineViewState {
     attachedToLatest = snapshot.attachedToLatest;
     conversation = snapshot.conversation;
     anchorKey = snapshot.anchorKey;
+    freshness = snapshot.freshness ?? freshness;
     _opened = true;
     _newest = math.max(_newest, revision);
   }

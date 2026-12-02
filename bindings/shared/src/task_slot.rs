@@ -9,12 +9,24 @@ use std::sync::{Arc, Mutex};
 
 type CancelFn = Box<dyn FnOnce() + Send + 'static>;
 
+#[derive(Default)]
+struct TaskSlot {
+    cancel: Option<CancelFn>,
+    closed: bool,
+}
+
 #[derive(Clone, Default)]
 pub struct SessionTaskSlot {
-    cancel: Arc<Mutex<Option<CancelFn>>>,
+    task: Arc<Mutex<TaskSlot>>,
 }
 
 impl SessionTaskSlot {
+    fn task(&self) -> std::sync::MutexGuard<'_, TaskSlot> {
+        self.task
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     pub fn replace(&self, cancel: impl FnOnce() + Send + 'static) {
         self.replace_if(|| true, cancel);
     }
@@ -26,11 +38,11 @@ impl SessionTaskSlot {
         cancel: impl FnOnce() + Send + 'static,
     ) -> bool {
         let previous = {
-            let mut guard = self.cancel.lock().expect("session task slot poisoned");
-            if !is_current() {
+            let mut guard = self.task();
+            if guard.closed || !is_current() {
                 return false;
             }
-            guard.replace(Box::new(cancel))
+            guard.cancel.replace(Box::new(cancel))
         };
         if let Some(previous) = previous {
             previous();
@@ -40,8 +52,20 @@ impl SessionTaskSlot {
 
     pub fn clear(&self) {
         let cancel = {
-            let mut guard = self.cancel.lock().expect("session task slot poisoned");
-            guard.take()
+            let mut guard = self.task();
+            guard.cancel.take()
+        };
+        if let Some(cancel) = cancel {
+            cancel();
+        }
+    }
+
+    /// Cancel the current task and reject future registrations after the host exits.
+    pub fn close(&self) {
+        let cancel = {
+            let mut guard = self.task();
+            guard.closed = true;
+            guard.cancel.take()
         };
         if let Some(cancel) = cancel {
             cancel();

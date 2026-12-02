@@ -259,6 +259,9 @@ class DefaultEventsApi(
     override fun onNotificationBadge(listener: EventCallback<NotificationBadgeEvent>): EventSubscription =
         registerTyped(NotificationBadgeEvent::class.java, listener)
 
+    override fun onNotificationSettingsUpdated(listener: EventCallback<NotificationSettingsUpdatedEvent>): EventSubscription =
+        registerTyped(NotificationSettingsUpdatedEvent::class.java, listener)
+
     private fun register(handler: Any): EventSubscription {
         val subscriptionId = nextId++
         val subscription = DefaultEventSubscription(
@@ -363,6 +366,7 @@ class DefaultEventsApi(
             event is NotificationPresentation -> listener.onNotificationPresent(event)
             event is NotificationClearEvent -> listener.onNotificationClear(event)
             event is NotificationBadgeEvent -> listener.onNotificationBadge(event)
+            event is NotificationSettingsUpdatedEvent -> listener.onNotificationSettingsUpdated(event)
         }
     }
 }
@@ -491,6 +495,9 @@ private fun nativeEventFromCode(eventType: Int, payload: Map<String, Any?>): Any
         )
         EventCode.NOTIFICATION_BADGE -> NotificationBadgeEvent(
             count = java.lang.Math.toIntExact(requiredEventInt(payload["count"], "count")),
+        )
+        EventCode.NOTIFICATION_SETTINGS_UPDATED -> NotificationSettingsUpdatedEvent(
+            settingsVersion = requiredEventInt(payload["settingsVersion"], "settingsVersion"),
         )
         EventCode.VIEW_UPDATED -> viewUpdateFromJson(payload)
         EventCode.EXTENSION -> extensionEventFromPayload(payload) ?: unknownEventFromCode(eventType, payload)

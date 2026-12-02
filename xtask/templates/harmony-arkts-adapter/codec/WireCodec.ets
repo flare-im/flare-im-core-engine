@@ -1,7 +1,8 @@
 // GENERATED. Do not edit by hand.
+export * from './CoreResponses';
 import {
   MessageKey,
-  MessageByKeyResponse,
+  MessageLookupResponse,
   MediaUploadRecoveryRequest,
   MediaTransferRequest,
   MediaUploadRecovery,
@@ -19,6 +20,13 @@ import {
   CloseViewResponse,
   ConversationVersion,
   ConversationParticipant,
+  ConversationMemberRequest,
+  ConversationMemberResponse,
+  ConversationLookupResponse,
+  TimelineFreshness,
+  ConfirmationRequest,
+  SendConfirmation,
+  SendConfirmationState,
   Conversation,
   ConversationType,
   DisplayName,
@@ -147,7 +155,7 @@ export function updateConversationDraftRequestToMap(request: UpdateConversationD
 
 
 const CONVERSATION_TYPE_WIRE_VALUES: ConversationType[] = [ConversationType.Unspecified, ConversationType.Single, ConversationType.Group, ConversationType.Ai, ConversationType.System, ConversationType.Customer, ConversationType.Temp, ConversationType.Channel, ConversationType.Broadcast];
-const MESSAGE_CONTENT_TYPE_WIRE_VALUES: MessageContentType[] = [MessageContentType.Text, MessageContentType.Image, MessageContentType.Video, MessageContentType.Audio, MessageContentType.File, MessageContentType.Location, MessageContentType.Card, MessageContentType.Sticker, MessageContentType.Emoji, MessageContentType.Quote, MessageContentType.LinkCard, MessageContentType.Forward, MessageContentType.Thread, MessageContentType.MiniProgram, MessageContentType.RichText, MessageContentType.ImageGroup, MessageContentType.System, MessageContentType.Notification, MessageContentType.Vote, MessageContentType.Task, MessageContentType.Schedule, MessageContentType.Announcement, MessageContentType.Custom, MessageContentType.Placeholder];
+const MESSAGE_CONTENT_TYPE_WIRE_VALUES: MessageContentType[] = [MessageContentType.Text, MessageContentType.Image, MessageContentType.Video, MessageContentType.Audio, MessageContentType.File, MessageContentType.Location, MessageContentType.Card, MessageContentType.Sticker, MessageContentType.Emoji, MessageContentType.Quote, MessageContentType.LinkCard, MessageContentType.Forward, MessageContentType.Thread, MessageContentType.AppCard, MessageContentType.RichText, MessageContentType.ImageGroup, MessageContentType.System, MessageContentType.Notification, MessageContentType.Custom, MessageContentType.Placeholder];
 const MESSAGE_SEARCH_KIND_WIRE_ORDER: MessageSearchKind[] = [MessageSearchKind.Message, MessageSearchKind.Text, MessageSearchKind.Media, MessageSearchKind.Image, MessageSearchKind.Video, MessageSearchKind.Audio, MessageSearchKind.File];
 const SDK_EVENT_KIND_WIRE_ORDER: SdkEventKind[] = [SdkEventKind.Lifecycle, SdkEventKind.Connection, SdkEventKind.Message, SdkEventKind.Notification, SdkEventKind.Conversation, SdkEventKind.Sync, SdkEventKind.Extension, SdkEventKind.ExtensionEvent, SdkEventKind.Presence, SdkEventKind.Media, SdkEventKind.Plugin, SdkEventKind.View];
 const LIFECYCLE_EVENT_NAME_WIRE_ORDER: LifecycleEventName[] = [LifecycleEventName.Initializing, LifecycleEventName.Initialized, LifecycleEventName.InitFailed, LifecycleEventName.LoginSucceeded, LifecycleEventName.LoginFailed, LifecycleEventName.LoggedOut, LifecycleEventName.Disposed];
@@ -342,6 +350,7 @@ export function homeTimelineSnapshotToMap(request: HomeTimelineSnapshot): Record
   return {
   ...(request.conversations.length > 0 ? { conversations: request.conversations.map((item) => conversationToMap(item)) } : {}),
   totalUnread: request.totalUnread,
+  freshness: request.freshness,
   syncState: timelineSyncStateWireValue(request.syncState),
   };
 }
@@ -351,6 +360,7 @@ export function conversationTimelineSnapshotToMap(request: ConversationTimelineS
   ...(request.conversation !== undefined ? { conversation: conversationToMap(request.conversation) } : {}),
   ...(request.messages.length > 0 ? { messages: request.messages.map((item) => messageToMap(item)) } : {}),
   hasMore: request.hasMore,
+  freshness: request.freshness,
   };
 }
 
@@ -387,6 +397,8 @@ export function messageLocalStateToMap(request: MessageLocalState): Record<strin
   failed: request.failed,
   isLocal: request.isLocal,
   sortTs: request.sortTs,
+  uploadProgress: request.uploadProgress,
+  uploading: request.uploading,
   };
 }
 
@@ -699,15 +711,6 @@ export function buildCardMessageRequestToMap(request: BuildCardMessageRequest): 
   };
 }
 
-export function buildMiniProgramMessageRequestToMap(request: BuildMiniProgramMessageRequest): Record<string, Object> {
-  return {
-  conversationId: request.conversationId,
-  appId: request.appId,
-  ...(request.path !== undefined ? { path: request.path } : {}),
-  ...(request.title !== undefined ? { title: request.title } : {}),
-  };
-}
-
 export function buildRichDocMessageRequestToMap(request: BuildRichDocMessageRequest): Record<string, Object> {
   return {
   conversationId: request.conversationId,
@@ -756,34 +759,6 @@ export function buildSystemMessageRequestToMap(request: BuildSystemMessageReques
 }
 
 export function buildNotificationMessageRequestToMap(request: BuildNotificationMessageRequest): Record<string, Object> {
-  return {
-  conversationId: request.conversationId,
-  text: request.text,
-  };
-}
-
-export function buildVoteMessageRequestToMap(request: BuildVoteMessageRequest): Record<string, Object> {
-  return {
-  conversationId: request.conversationId,
-  data: request.data,
-  };
-}
-
-export function buildTaskMessageRequestToMap(request: BuildTaskMessageRequest): Record<string, Object> {
-  return {
-  conversationId: request.conversationId,
-  data: request.data,
-  };
-}
-
-export function buildScheduleMessageRequestToMap(request: BuildScheduleMessageRequest): Record<string, Object> {
-  return {
-  conversationId: request.conversationId,
-  data: request.data,
-  };
-}
-
-export function buildAnnouncementMessageRequestToMap(request: BuildAnnouncementMessageRequest): Record<string, Object> {
   return {
   conversationId: request.conversationId,
   text: request.text,
@@ -1160,6 +1135,8 @@ export function messageLocalStateFromJson(value: Object | undefined): MessageLoc
     isLocal: field(json, 'isLocal') === true,
     sending: field(json, 'sending') === true,
     sortTs: intValue(field(json, 'sortTs')),
+    uploadProgress: intValue(field(json, 'uploadProgress')),
+    uploading: field(json, 'uploading') === true,
   };
 }
 
@@ -1401,10 +1378,12 @@ export function listConversationsResponseFromJson(value: Object | undefined): Li
   const json = (value ?? {}) as Record<string, Object>;
   return {
     conversations: listOfMaps(field(json, 'conversations')).map((item) => conversationFromJson(item)),
+    freshness: timelineFreshnessFromJson(field(json, 'freshness')),
   };
 }
 
 export function conversationFromJson(json: Record<string, Object>): Conversation {
+  const unreadState = recordValue(field(json, 'unreadState'));
   const typeOrder = CONVERSATION_TYPE_WIRE_VALUES;
   const typeRaw = field(json, 'conversationType');
   const typeIndex = typeof typeRaw === 'string'
@@ -1423,6 +1402,8 @@ export function conversationFromJson(json: Record<string, Object>): Conversation
     ...(field(json, 'draft') !== undefined ? { draft: stringValue(field(json, 'draft')) } : {}),
     ext: stringRecord(field(json, 'ext')),
     isArchived: field(json, 'isArchived') === true,
+    ...(typeof field(json, 'isMentionOnly') === 'boolean'
+      ? { isMentionOnly: field(json, 'isMentionOnly') as boolean } : {}),
     isMuted: field(json, 'isMuted') === true,
     isPinned: field(json, 'isPinned') === true,
     ...(messagePreviewFromJson(field(json, 'lastMessage')) !== undefined ? { lastMessage: messagePreviewFromJson(field(json, 'lastMessage')) } : {}),
@@ -1439,6 +1420,7 @@ export function conversationFromJson(json: Record<string, Object>): Conversation
     membersCount: intValue(field(json, 'membersCount')),
     mentionCount: intValue(field(json, 'mentionCount')),
     mentionMe: field(json, 'mentionMe') === true,
+    notifyAll: field(json, 'notifyAll') === true,
     participantVersion: intValue(field(json, 'participantVersion')),
     participants: listOfMaps(field(json, 'participants')).map((item) => conversationParticipantFromJson(item)),
     peerReadSeq: intValue(field(json, 'peerReadSeq')),
@@ -1446,6 +1428,15 @@ export function conversationFromJson(json: Record<string, Object>): Conversation
     ...(field(json, 'role') !== undefined ? { role: stringValue(field(json, 'role')) } : {}),
     title: displayNameFromJson(field(json, 'title')),
     unreadCount: intValue(field(json, 'unreadCount')),
+    unreadState: {
+      unreadCount: intValue(field(unreadState, 'unreadCount')),
+      mentionCount: intValue(field(unreadState, 'mentionCount')),
+      mentionMe: field(unreadState, 'mentionMe') === true,
+      lastReadSeq: intValue(field(unreadState, 'lastReadSeq')),
+      maxSeq: intValue(field(unreadState, 'maxSeq')),
+      hasUnread: field(unreadState, 'hasUnread') === true,
+      needsAttention: field(unreadState, 'needsAttention') === true,
+    },
     updatedAt: intValue(field(json, 'updatedAt')),
     updatedAtTs: field(json, 'updatedAtTs') !== undefined ? intValue(field(json, 'updatedAtTs')) : undefined,
     version: intValue(field(json, 'version')),
@@ -1457,6 +1448,7 @@ export function listMessagesResponseFromJson(value: Object | undefined): ListMes
   const json = (value ?? {}) as Record<string, Object>;
   return {
     messages: listOfMaps(field(json, 'messages')).map((item) => messageFromJson(item)),
+    freshness: timelineFreshnessFromJson(field(json, 'freshness')),
   };
 }
 
@@ -1482,6 +1474,10 @@ export function timelineViewSnapshotFromJson(value: Object | undefined): Timelin
   const json = recordValue(value);
   const conversation = field(json, 'conversation');
   const anchorKey = field(json, 'anchorKey');
+  const freshnessValue = field(json, 'freshness');
+  const freshness = recordValue(freshnessValue);
+  const localVersion = field(freshness, 'localVersion');
+  const lastSyncedAt = field(freshness, 'lastSyncedAt');
   return {
     ...(conversation !== undefined ? { conversation: conversationFromJson(recordValue(conversation)) } : {}),
     messages: listOfMaps(field(json, 'messages')).map((item) => messageFromJson(item)),
@@ -1489,6 +1485,11 @@ export function timelineViewSnapshotFromJson(value: Object | undefined): Timelin
     hasNewer: field(json, 'hasNewer') === true,
     attachedToLatest: field(json, 'attachedToLatest') === true,
     ...(typeof anchorKey === 'string' && anchorKey.trim() !== '' ? { anchorKey } : {}),
+    ...(freshnessValue == null ? {} : { freshness: {
+      firstSyncComplete: field(freshness, 'firstSyncComplete') === true,
+      ...(typeof localVersion === 'number' ? { localVersion } : {}),
+      ...(typeof lastSyncedAt === 'number' ? { lastSyncedAt } : {}),
+    } }),
   };
 }
 
@@ -1596,9 +1597,74 @@ export function mediaTransferCancellationFromJson(value: Object | undefined): Me
   return {cancelled: field(json, 'cancelled') === true};
 }
 
-export function messageByKeyResponseFromJson(value: Object | undefined): MessageByKeyResponse {
-  const message = field(recordValue(value), 'message');
-  return message == null ? {} : {message: messageFromJson(message)};
+function timelineFreshnessFromJson(value: Object | undefined): TimelineFreshness {
+  const json = recordValue(value);
+  const version = field(json, 'localVersion');
+  const timestamp = field(json, 'lastSyncedAt');
+  return {
+    firstSyncComplete: field(json, 'firstSyncComplete') === true,
+    localVersion: version == null ? undefined : intValue(version),
+    lastSyncedAt: timestamp == null ? undefined : intValue(timestamp)
+  };
+}
+
+export function messageLookupResponseFromJson(value: Object | undefined): MessageLookupResponse {
+  const json = recordValue(value);
+  const message = field(json, 'message');
+  return {
+    message: message == null ? undefined : messageFromJson(message),
+    freshness: timelineFreshnessFromJson(field(json, 'freshness'))
+  };
+}
+
+export function conversationLookupResponseFromJson(value: Object | undefined): ConversationLookupResponse {
+  const json = recordValue(value);
+  const conversation = field(json, 'conversation');
+  return {
+    conversation: conversation == null ? undefined : conversationFromJson(recordValue(conversation)),
+    freshness: timelineFreshnessFromJson(field(json, 'freshness'))
+  };
+}
+
+export function conversationMemberRequestToMap(request: ConversationMemberRequest): Record<string, Object> {
+  return {conversationId: request.conversationId, user: {userId: request.user.userId}};
+}
+
+export function conversationMemberResponseFromJson(value: Object | undefined): ConversationMemberResponse {
+  const json = recordValue(value);
+  const member = field(json, 'member');
+  return {
+    member: member == null ? undefined : conversationParticipantFromJson(member),
+    freshness: timelineFreshnessFromJson(field(json, 'freshness'))
+  };
+}
+
+export function confirmationRequestToMap(request: ConfirmationRequest): Record<string, Object> {
+  return {conversationId: request.conversationId, senderId: request.senderId, clientMsgId: request.clientMsgId, timeoutMs: request.timeoutMs};
+}
+
+function confirmationField(json: Record<string, Object>, key: string): string {
+  const value = field(json, key);
+  if (typeof value !== 'string') {
+    throw new FlareSdkException('invalidParameter', 'SendConfirmation.' + key + ' must be a string', 'wire.decode');
+  }
+  return value;
+}
+
+export function sendConfirmationFromJson(value: Object | undefined): SendConfirmation {
+  const json = recordValue(value);
+  const state = confirmationField(json, 'state');
+  if (state === SendConfirmationState.Persisted) {
+    const seq = field(json, 'conversationSeq');
+    if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 0) {
+      throw new FlareSdkException('invalidParameter', 'SendConfirmation.conversationSeq must be a safe unsigned integer', 'wire.decode');
+    }
+    return {state: SendConfirmationState.Persisted, serverId: confirmationField(json, 'serverId'), conversationSeq: seq};
+  }
+  if (state === SendConfirmationState.Failed) {
+    return {state: SendConfirmationState.Failed, reason: confirmationField(json, 'reason')};
+  }
+  throw new FlareSdkException('invalidParameter', 'SendConfirmation.state is unknown', 'wire.decode');
 }
 
 // RUST-OWNED WIRE BOUNDARY: BEGIN

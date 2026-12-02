@@ -157,9 +157,9 @@ pub async fn dispatch_media(
         "cache_remote" => {
             let file_id_s = json_string(&params, "fileId")?;
             let expires_in_v = optional_i32(&params, "expiresIn")?.unwrap_or(3600);
-            json(api.cache_remote_media(&file_id_s, expires_in_v).await?)
+            json_media_cache_entry(api.cache_remote_media(&file_id_s, expires_in_v).await?)
         }
-        "cache_stats" => json(api.media_cache_stats().await?),
+        "cache_stats" => json_media_cache_stats(api.media_cache_stats().await?),
         "set_cache_max_bytes" => {
             let max_bytes_v = json_u64(&params, "maxBytes")?;
             api.set_media_cache_max_bytes(max_bytes_v).await?;

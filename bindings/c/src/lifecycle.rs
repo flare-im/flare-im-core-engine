@@ -72,11 +72,7 @@ pub extern "C" fn flare_sdk_create() -> FlareHandle {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn flare_sdk_release(handle: FlareHandle) {
-    abi::catch_ffi_void(|| {
-        crate::event::unsubscribe_events_for_handle(handle);
-        crate::token_refresh::forget_handle(handle);
-        release_instance(handle);
-    });
+    abi::catch_ffi_void(|| release_instance(handle));
 }
 
 /// FFI 全局硬重置：取消全部事件订阅并释放全部 SDK 句柄。

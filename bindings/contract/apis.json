@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "apiContractVersion": "flare-im-core-api/v3",
+  "apiContractVersion": "flare-im-core-api/v6",
   "rules": [
     "Canonical API ids are singular dot-separated operation ids matching the Rust binding runtime route.",
     "C direct functions are preferred for hot lifecycle, media, and simple message paths; conversation APIs use the canonical contract invoke boundary.",
@@ -12,7 +12,8 @@
     "sdk.connect reuses the prepared account session and its credential when omitted. The outbox resumes on an authenticated link.",
     "sdk.logout retires the account session and clears its credentials. sdk.session_active reports account availability, and sdk.is_connected reports an online link.",
     "Account operations queued by a binding apply only to the session generation captured at submission. Re-preparing the same user also retires that generation.",
-    "Message send operations use the same atomic outbox. A successful send result describes local acceptance; use message.await_confirmation for the committed server result."
+    "Message send operations use the same atomic outbox. A successful send result describes local acceptance; use message.await_confirmation for the committed server result.",
+    "Local conversation and message projections return a named value and its synchronization checkpoint. A missing row leaves the checkpoint available."
   ],
   "cAbi": {
     "asyncReturn": "i32 immediate_submit_code",
@@ -474,12 +475,6 @@
           "tauri": "sdk_message_build_json"
         },
         {
-          "id": "message_builder.create_mini_program",
-          "core": "MessageBuildApi::create_mini_program",
-          "c": "flare_message_build_json:create_mini_program",
-          "tauri": "sdk_message_build_json"
-        },
-        {
           "id": "message_builder.create_rich_doc",
           "core": "MessageBuildApi::create_rich_doc",
           "c": "flare_message_build_json:create_rich_doc",
@@ -495,30 +490,6 @@
           "id": "message_builder.create_notification",
           "core": "MessageBuildApi::create_notification",
           "c": "flare_message_build_json:create_notification",
-          "tauri": "sdk_message_build_json"
-        },
-        {
-          "id": "message_builder.create_vote",
-          "core": "MessageBuildApi::create_vote",
-          "c": "flare_message_build_json:create_vote",
-          "tauri": "sdk_message_build_json"
-        },
-        {
-          "id": "message_builder.create_task",
-          "core": "MessageBuildApi::create_task",
-          "c": "flare_message_build_json:create_task",
-          "tauri": "sdk_message_build_json"
-        },
-        {
-          "id": "message_builder.create_schedule",
-          "core": "MessageBuildApi::create_schedule",
-          "c": "flare_message_build_json:create_schedule",
-          "tauri": "sdk_message_build_json"
-        },
-        {
-          "id": "message_builder.create_announcement",
-          "core": "MessageBuildApi::create_announcement",
-          "c": "flare_message_build_json:create_announcement",
           "tauri": "sdk_message_build_json"
         },
         {
@@ -710,21 +681,9 @@
           "tauri": "sdk_list_messages"
         },
         {
-          "id": "message.search",
-          "core": "MessageApi::search",
-          "c": "flare_message_dispatch_json:search",
-          "tauri": "sdk_message_dispatch_json"
-        },
-        {
           "id": "message.search_by_query",
           "core": "MessageApi::search_by_query",
           "c": "flare_message_dispatch_json:search_by_query",
-          "tauri": "sdk_message_dispatch_json"
-        },
-        {
-          "id": "message.search_in_conversation",
-          "core": "MessageApi::search_in_conversation",
-          "c": "flare_message_dispatch_json:search_in_conversation",
           "tauri": "sdk_message_dispatch_json"
         },
         {
@@ -769,14 +728,14 @@
           "tauri": "sdk_invoke_json"
         },
         {
-          "id": "conversation.get_one",
-          "core": "ConversationApi::get_one",
+          "id": "conversation.get_or_create",
+          "core": "ConversationApi::get_or_create",
           "c": "flare_sdk_invoke_json",
           "tauri": "sdk_invoke_json"
         },
         {
-          "id": "conversation.get_group_by_user_ids",
-          "core": "ConversationApi::get_group_by_user_ids",
+          "id": "conversation.get_or_create_group_by_user_ids",
+          "core": "ConversationApi::get_or_create_group_by_user_ids",
           "c": "flare_sdk_invoke_json",
           "tauri": "sdk_invoke_json"
         },

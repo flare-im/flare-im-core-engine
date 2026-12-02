@@ -38,7 +38,7 @@ pub(crate) fn verify_observability_gate(root: &Path) -> Result<()> {
         "runtime health API",
         &[
             "pub async fn runtime_health_snapshot",
-            "self.collect_runtime_health().await",
+            "self.runtime.collect_runtime_health().await",
         ],
     );
     require_contains_all(
@@ -75,7 +75,7 @@ pub(crate) fn verify_observability_gate(root: &Path) -> Result<()> {
 
     require_contains_all(
         &mut errors,
-        &sdk_root.join("tests/runtime_observability.rs"),
+        &sdk_root.join("tests/unit/runtime/session/client/runtime_observability.rs"),
         "runtime observability regression test",
         &[
             "runtime_health_reports_event_bus_backpressure_metrics",

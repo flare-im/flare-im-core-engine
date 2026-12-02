@@ -29,17 +29,10 @@ enum FfiJson {
         return decoded.mapValues { AnySendable($0) }
     }
 
-    /// Like `asResponseMap`, but a bare JSON array answer stays an
-    /// array of plain JSON values instead of collapsing to an empty object.
+    /// Contract invocation returns plain JSON, including scalar and null values.
     static func asResponseValue(_ value: Any?) -> Any {
-        if let sendable = value as? AnySendable {
-            return asResponseValue(sendable.value)
-        }
-        if let list = value as? [Any] {
-            let plain = list.map { unwrapSendableValue($0) }
-            return FfiWireBoundary.decodeResponse(plain) as? [Any] ?? plain
-        }
-        return asResponseMap(value)
+        guard let value else { return NSNull() }
+        return FfiWireBoundary.decodeResponse(unwrapSendableValue(value)) ?? NSNull()
     }
 
     private static func unwrapSendableValue(_ value: Any) -> Any {

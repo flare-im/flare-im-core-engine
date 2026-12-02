@@ -310,6 +310,14 @@
       "tauri": "im://notification_badge"
     },
     {
+      "id": "notification.settings_updated",
+      "core": "SdkEvent::Notification(NotificationEvent::SettingsUpdated)",
+      "cCode": 3506,
+      "cCodeName": "FLARE_EVENT_NOTIFICATION_SETTINGS_UPDATED",
+      "cJson": { "type": "notification", "event": "settings_updated", "fields": ["settingsVersion"] },
+      "tauri": "im://notification_settings_updated"
+    },
+    {
       "id": "sync.started",
       "core": "SdkEvent::Sync(SyncNotify::Started)",
       "cCode": 4001,

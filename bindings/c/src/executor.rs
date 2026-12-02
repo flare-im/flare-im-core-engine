@@ -113,10 +113,12 @@ pub fn execute_async<T, F, G>(
     G: FnOnce(T) -> Result<String, i32> + Send + 'static,
 {
     ctx.enabled = Some(instance.callbacks_enabled.clone());
-    let mut invocation = instance.invocations.begin(operation);
+    let slots = instance.client.extension_slots();
+    let mut invocation = instance.invocations.begin(&slots, operation);
     let cancellable = invocation.is_cancellable();
-    let scoped = flare_im_core_engine_bindings_runtime::is_session_scoped_operation(operation)
-        || cancellable;
+    let scoped =
+        flare_im_core_engine_bindings_runtime::is_session_scoped_operation(&slots, operation)
+            || cancellable;
     let generation = instance.client.session_generation_snapshot();
     let runtime = instance.runtime.clone();
     runtime.spawn(async move {
@@ -257,7 +259,7 @@ mod tests {
         let ctx = CallbackContext::new((&mut *sender as *mut _) as *mut _, collect);
         execute_async(
             instance.clone(),
-            "message.search",
+            "message.search_by_query",
             ctx,
             std::future::pending::<Result<(), flare_im_core_engine::CoreSdkError>>(),
             |_| Ok("{}".into()),
@@ -282,7 +284,7 @@ mod tests {
         let ctx = CallbackContext::new((&mut *sender as *mut _) as *mut _, collect);
         execute_async(
             instance,
-            "message.search",
+            "message.search_by_query",
             ctx,
             std::future::pending::<Result<(), flare_im_core_engine::CoreSdkError>>(),
             |_| Ok("{}".into()),

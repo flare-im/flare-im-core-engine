@@ -20,7 +20,10 @@
               "str_ref"
             ]
           ],
-          "result": "json"
+          "result": "local_read",
+          "fields": {
+            "message": "message"
+          }
         },
         {
           "op": "get_by_key",
@@ -31,7 +34,7 @@
               "deserialize:flare_im_core_engine::model::MessageKey"
             ]
           ],
-          "result": "json_object",
+          "result": "local_read",
           "fields": {
             "message": "message"
           }
@@ -56,20 +59,9 @@
               "str_ref"
             ]
           ],
-          "result": "json"
-        },
-        {
-          "op": "search",
-          "method": "search_by_query",
-          "args": [
-            [
-              "@value",
-              "deserialize:MessageSearchQuery"
-            ]
-          ],
-          "result": "json_object",
+          "result": "local_read",
           "fields": {
-            "messages": "messages"
+            "message": "message"
           }
         },
         {
@@ -81,21 +73,7 @@
               "deserialize:MessageSearchQuery"
             ]
           ],
-          "result": "json_object",
-          "fields": {
-            "messages": "messages"
-          }
-        },
-        {
-          "op": "search_in_conversation",
-          "method": "search_by_query",
-          "args": [
-            [
-              "@value",
-              "deserialize:MessageSearchQuery"
-            ]
-          ],
-          "result": "json_object",
+          "result": "local_read",
           "fields": {
             "messages": "messages"
           }
@@ -121,7 +99,7 @@
               }
             ]
           ],
-          "result": "json_object",
+          "result": "local_read",
           "fields": {
             "messages": "messages"
           }
@@ -801,37 +779,6 @@
           "result": "json"
         },
         {
-          "op": "create_mini_program",
-          "method": "create_mini_program",
-          "args": [
-            [
-              "conversation_id",
-              "conversation_id"
-            ],
-            [
-              "app_id",
-              "str_ref"
-            ],
-            [
-              "title",
-              "optional_str_ref"
-            ],
-            [
-              "page_path",
-              "optional_str_ref"
-            ],
-            [
-              "thumbnail_url",
-              "optional_str_ref"
-            ],
-            [
-              "extra",
-              "optional_hashmap_string"
-            ]
-          ],
-          "result": "json"
-        },
-        {
           "op": "create_rich_doc",
           "method": "create_rich_doc",
           "args": [
@@ -864,110 +811,6 @@
         {
           "op": "create_notification",
           "method": "create_notification",
-          "args": [
-            [
-              "conversation_id",
-              "conversation_id"
-            ],
-            [
-              "title",
-              "str_ref"
-            ],
-            [
-              "body",
-              "str_ref"
-            ]
-          ],
-          "result": "json"
-        },
-        {
-          "op": "create_vote",
-          "method": "create_vote",
-          "args": [
-            [
-              "conversation_id",
-              "conversation_id"
-            ],
-            [
-              "vote_id",
-              "str_ref"
-            ],
-            [
-              "title",
-              "str_ref"
-            ],
-            [
-              "options",
-              "vec_string"
-            ],
-            [
-              "participant_user_ids",
-              "optional_vec_string"
-            ]
-          ],
-          "result": "json"
-        },
-        {
-          "op": "create_task",
-          "method": "create_task",
-          "args": [
-            [
-              "conversation_id",
-              "conversation_id"
-            ],
-            [
-              "task_id",
-              "str_ref"
-            ],
-            [
-              "title",
-              "str_ref"
-            ],
-            [
-              "status",
-              "optional_str_ref"
-            ],
-            [
-              "participant_user_ids",
-              "optional_vec_string"
-            ]
-          ],
-          "result": "json"
-        },
-        {
-          "op": "create_schedule",
-          "method": "create_schedule",
-          "args": [
-            [
-              "conversation_id",
-              "conversation_id"
-            ],
-            [
-              "schedule_id",
-              "str_ref"
-            ],
-            [
-              "title",
-              "str_ref"
-            ],
-            [
-              "start_time_ms",
-              "i64"
-            ],
-            [
-              "end_time_ms",
-              "i64"
-            ],
-            [
-              "participant_user_ids",
-              "optional_vec_string"
-            ]
-          ],
-          "result": "json"
-        },
-        {
-          "op": "create_announcement",
-          "method": "create_announcement",
           "args": [
             [
               "conversation_id",
@@ -1045,7 +888,7 @@
           "op": "list",
           "method": "list",
           "args": [],
-          "result": "json_object",
+          "result": "local_read",
           "fields": {
             "conversations": "conversations"
           }
@@ -1059,7 +902,7 @@
               "deserialize:ConversationListQuery"
             ]
           ],
-          "result": "json_object",
+          "result": "local_read",
           "fields": {
             "conversations": "conversations"
           }
@@ -1068,7 +911,7 @@
           "op": "list_including_archived",
           "method": "list_including_archived",
           "args": [],
-          "result": "json_object",
+          "result": "local_read",
           "fields": {
             "conversations": "conversations"
           }
@@ -1082,11 +925,14 @@
               "str_ref"
             ]
           ],
-          "result": "json"
+          "result": "local_read",
+          "fields": {
+            "conversation": "conversation"
+          }
         },
         {
-          "op": "get_one",
-          "method": "get_one",
+          "op": "get_or_create",
+          "method": "get_or_create",
           "args": [
             [
               "source_id",
@@ -1100,8 +946,8 @@
           "result": "json"
         },
         {
-          "op": "get_group_by_user_ids",
-          "method": "get_group_by_user_ids",
+          "op": "get_or_create_group_by_user_ids",
+          "method": "get_or_create_group_by_user_ids",
           "args": [
             [
               "user_ids",
@@ -1126,7 +972,7 @@
               "deserialize:flare_im_core_engine::model::MemberRef"
             ]
           ],
-          "result": "json_object",
+          "result": "local_read",
           "fields": {
             "member": "member"
           }
@@ -1143,7 +989,7 @@
               }
             ]
           ],
-          "result": "json_object",
+          "result": "local_read",
           "fields": {
             "conversations": "conversations"
           }
@@ -1161,7 +1007,7 @@
               "optional_u32"
             ]
           ],
-          "result": "json_object",
+          "result": "local_read",
           "fields": {
             "conversations": "conversations"
           }
@@ -1170,7 +1016,7 @@
           "op": "list_raw",
           "method": "list_raw",
           "args": [],
-          "result": "json_object",
+          "result": "local_read",
           "fields": {
             "conversations": "conversations"
           }
@@ -1179,7 +1025,7 @@
           "op": "total_unread",
           "method": "total_unread",
           "args": [],
-          "result": "json_object",
+          "result": "local_read",
           "fields": {
             "totalUnread": "total_unread"
           }
@@ -1437,13 +1283,13 @@
               3600
             ]
           ],
-          "result": "json"
+          "result": "media_cache_entry"
         },
         {
           "op": "cache_stats",
           "method": "media_cache_stats",
           "args": [],
-          "result": "json"
+          "result": "media_cache_stats"
         },
         {
           "op": "set_cache_max_bytes",

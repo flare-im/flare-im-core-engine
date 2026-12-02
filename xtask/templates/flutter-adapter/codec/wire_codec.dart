@@ -629,13 +629,18 @@ ListConversationsResponse listConversationsResponseFromJson(Object? value) {
       json['conversations'],
       'listConversations',
     ),
+    freshness: timelineFreshnessFromJson(json['freshness']),
   );
 }
 
 Conversation conversationFromJson(Map<dynamic, dynamic> rawJson) {
   final json = mapValue(rawJson);
+  final conversationId = requiredStringField(json, 'conversationId', 'Conversation');
+  if (conversationId.trim().isEmpty) {
+    throw ArgumentError.value(conversationId, 'conversationId', 'Must not be blank');
+  }
   final conversation = Conversation(
-    conversationId: requiredStringField(json, 'conversationId', 'Conversation'),
+    conversationId: conversationId,
     conversationType: conversationTypeFromValue(json['conversationType']),
     businessType: stringFieldOrEmpty(json, 'businessType'),
     channelId: requiredStringField(json, 'channelId', 'Conversation'),
@@ -760,6 +765,17 @@ ListMessagesResponse listMessagesResponseFromJson(Object? value) {
   );
   return ListMessagesResponse(
     messages: items.map(messageFromJson).toList(growable: false),
+    freshness: timelineFreshnessFromJson(json['freshness']),
+  );
+}
+
+TimelineFreshness timelineFreshnessFromJson(Object? value) {
+  final json = mapValue(value);
+  const context = 'TimelineFreshness';
+  return TimelineFreshness(
+    firstSyncComplete: boolValue(json['firstSyncComplete'] ?? false),
+    lastSyncedAt: _optionalUnsignedField(json, 'lastSyncedAt', context),
+    localVersion: _optionalUnsignedField(json, 'localVersion', context),
   );
 }
 
@@ -770,6 +786,7 @@ HomeTimelineSnapshot homeTimelineSnapshotFromJson(Object? value) {
     'bootstrapHomeTimeline',
   );
   return HomeTimelineSnapshot(
+    freshness: timelineFreshnessFromJson(json['freshness']),
     conversations: conversations,
     totalUnread: intValue(json['totalUnread']),
     syncState: timelineSyncStateFromValue(json['syncState']),
@@ -842,6 +859,7 @@ ConversationTimelineSnapshot conversationTimelineSnapshotFromJson(
   final json = value is Map ? value : const <String, Object?>{};
   final conversationRaw = json['conversation'];
   return ConversationTimelineSnapshot(
+    freshness: timelineFreshnessFromJson(json['freshness']),
     conversation: conversationRaw is Map
         ? conversationFromJson(conversationRaw)
         : null,
@@ -870,6 +888,7 @@ TimelineViewSnapshot timelineViewSnapshotFromJson(Object? value) {
   final conversationRaw = json['conversation'];
   final anchorKey = json['anchorKey'];
   return TimelineViewSnapshot(
+    freshness: json['freshness'] == null ? null : timelineFreshnessFromJson(json['freshness']),
     conversation: conversationRaw is Map
         ? conversationFromJson(conversationRaw)
         : null,
@@ -1506,6 +1525,8 @@ MessageLocalState? localStateFromJson(Object? value) {
     failed: boolValue(json['failed']),
     isLocal: boolValue(json['isLocal']),
     sortTs: intValue(json['sortTs']),
+    uploadProgress: intValue(json['uploadProgress']),
+    uploading: boolValue(json['uploading']),
   );
 }
 
@@ -1515,6 +1536,8 @@ Map<String, Object?> localStateToMap(MessageLocalState state) {
     'failed': state.failed,
     'isLocal': state.isLocal,
     'sortTs': state.sortTs,
+    'uploadProgress': state.uploadProgress,
+    'uploading': state.uploading,
   };
 }
 
@@ -1687,9 +1710,21 @@ MediaTransferCancellation mediaTransferCancellationFromJson(Object? value) {
   );
 }
 
-MessageByKeyResponse messageByKeyResponseFromJson(Object? value) {
-  final message = mapValue(value)['message'];
-  return MessageByKeyResponse(message: message == null ? null : messageFromJson(message));
+MessageLookupResponse messageLookupResponseFromJson(Object? value) {
+  final json = mapValue(value);
+  return MessageLookupResponse(
+    message: json['message'] == null ? null : messageFromJson(json['message']),
+    freshness: timelineFreshnessFromJson(json['freshness']),
+  );
+}
+
+ConversationLookupResponse conversationLookupResponseFromJson(Object? value) {
+  final json = mapValue(value);
+  final conversation = json['conversation'];
+  return ConversationLookupResponse(
+    conversation: conversation == null ? null : conversationFromJson(mapValue(conversation)),
+    freshness: timelineFreshnessFromJson(json['freshness']),
+  );
 }
 
 Map<String, Object?> forwardMessagesRequestToMap(ForwardMessagesRequest request) => {
@@ -1790,7 +1825,13 @@ UserPresence userPresenceFromJson(Object? value) {
   const context = 'UserPresence';
   final json = _requiredWireObject(value, context);
   final display = json['display'];
+  final freshness = mapValue(json['freshness']);
   return UserPresence(
+    freshness: PresenceFreshness(
+      localVersion: _optionalUnsignedField(freshness, 'localVersion', 'PresenceFreshness'),
+      lastSyncedAt: _optionalSignedField(freshness, 'lastSyncedAt', 'PresenceFreshness'),
+      firstSyncComplete: boolValue(freshness['firstSyncComplete'] ?? false),
+    ),
     userId: requiredStringField(json, 'userId', context),
     isOnline: _requiredBoolField(json, 'isOnline', context),
     status: requiredStringField(json, 'status', context),

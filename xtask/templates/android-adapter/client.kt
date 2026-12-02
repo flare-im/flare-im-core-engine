@@ -73,8 +73,8 @@ class DefaultFlareImClient(
     override val diagnostics: DiagnosticsApi = DefaultDiagnosticsApi(bridge)
     override val notification: NotificationApi = DefaultNotificationApi(bridge)
 
-    override suspend fun create(request: Map<String, Any?>): Map<String, Any?> {
-        return invokeMap(bridge, NativeCallMap.SDK_CREATE, request)
+    override suspend fun create(request: Map<String, Any?>): CreateClientResponse {
+        return createClientResponseFromJson(invokeMap(bridge, NativeCallMap.SDK_CREATE, request))
     }
     /**
      * `installPlatformLifecycle` (top level of the request, default true) is read here and never
@@ -197,8 +197,8 @@ class DefaultFlareImClient(
         uninstallPlatformLifecycle()
         invokeUnit(bridge, NativeCallMap.SDK_HARD_RESET)
     }
-    override suspend fun currentUserId(): Map<String, Any?> {
-        return invokeMap(bridge, NativeCallMap.SDK_CURRENT_USER_ID)
+    override suspend fun currentUserId(): CurrentUserIdResponse {
+        return currentUserIdResponseFromJson(invokeMap(bridge, NativeCallMap.SDK_CURRENT_USER_ID))
     }
     override suspend fun isConnected(): Boolean {
         return invokeBool(bridge, NativeCallMap.SDK_IS_CONNECTED)

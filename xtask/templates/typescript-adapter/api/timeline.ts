@@ -13,6 +13,7 @@ import type {
   Conversation,
   Message,
   OpenTimelineViewRequest,
+  TimelineFreshness,
   TimelineViewPageResponse,
   TimelineViewSnapshot,
   ViewOpenResponse,
@@ -47,6 +48,7 @@ export class TimelineViewState {
   attachedToLatest = false;
   conversation?: Conversation;
   anchorKey?: string;
+  freshness?: TimelineFreshness;
   private opened = false;
   private newest = 0;
   private early: ViewUpdate[] = [];
@@ -72,6 +74,7 @@ export class TimelineViewState {
     const early = this.early;
     this.early = [];
     this.newest = 0;
+    this.freshness = undefined;
     this.take(response.viewId, response.revision, snapshot);
     for (const update of early) this.receive(update);
   }
@@ -145,6 +148,7 @@ export class TimelineViewState {
     this.attachedToLatest = snapshot.attachedToLatest;
     this.conversation = snapshot.conversation;
     this.anchorKey = snapshot.anchorKey;
+    this.freshness = snapshot.freshness ?? this.freshness;
     this.opened = true;
     this.newest = Math.max(this.newest, revision);
   }

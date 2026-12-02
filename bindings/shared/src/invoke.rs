@@ -45,17 +45,17 @@ pub trait InvokeSession: Send + Sync {
 }
 
 /// Runs the operation `api_id`: Core operations by the contract, operations under a
-/// registered extension namespace by that extension ([`crate::register_extension_dispatcher`]).
+/// namespace registered on the session's slots by that extension.
 pub async fn invoke_api_id_json(
     session: &impl InvokeSession,
     api_id: &str,
     request_json: &str,
 ) -> Result<BindingResponse> {
     crate::dispatch_support::validate_json_request_size(api_id, request_json)?;
-    if let Some(dispatcher) = crate::extension_dispatcher_for(api_id) {
+    let extensions = session.extensions();
+    if let Some(dispatcher) = crate::extension_dispatcher_for(&extensions, api_id) {
         let client = session.client();
         let generation = client.session_generation_snapshot();
-        let extensions = session.extensions();
         let lifecycle = dispatcher.is_lifecycle(api_id);
         let dispatch = crate::extension::dispatch(
             dispatcher,
@@ -240,7 +240,7 @@ pub async fn invoke_normalized_json(
     // Keep the large Core dispatch future out of the inline session and timeout
     // futures. An extension call must also fit on the native worker stack.
     let dispatch = Box::pin(dispatch_normalized_json(session, route, request_json));
-    if is_session_scoped_operation(route) {
+    if is_session_scoped_operation(&session.extensions(), route) {
         let client = session.client();
         return client
             .in_session_generation(client.session_generation_snapshot(), dispatch)
@@ -251,7 +251,7 @@ pub async fn invoke_normalized_json(
 
 /// Operations that must run against the generation captured by the binding at submission.
 /// Login and logout own session transitions and are fenced by the lifecycle itself.
-pub fn is_session_scoped_operation(operation: &str) -> bool {
+pub fn is_session_scoped_operation(slots: &crate::ExtensionSlots, operation: &str) -> bool {
     let family = operation.split('.').next().unwrap_or_default();
     if matches!(
         family,
@@ -276,7 +276,7 @@ pub fn is_session_scoped_operation(operation: &str) -> bool {
     ) {
         return true;
     }
-    crate::extension_dispatcher_for(operation)
+    crate::extension_dispatcher_for(slots, operation)
         .is_some_and(|dispatcher| !dispatcher.is_lifecycle(operation))
 }
 
@@ -524,11 +524,12 @@ mod tests {
     /// namespaces are untouched.
     #[tokio::test]
     async fn registered_namespaces_route_to_their_extension() {
-        crate::register_extension_dispatcher("invoke-test", Arc::new(Echo)).unwrap();
         let session = SlotSession {
             client: IMClient::new(),
             slots: Default::default(),
         };
+        crate::register_extension_dispatcher(&session.slots, "invoke-test", Arc::new(Echo))
+            .unwrap();
         let reply = invoke_api_id_json(
             &session,
             "invoke-test.item.echo",
@@ -584,7 +585,6 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(status.payload["phase"], "idle");
-        crate::unregister_extension_dispatcher("invoke-test");
     }
 
     #[test]
@@ -605,7 +605,7 @@ mod tests {
     #[test]
     fn extracts_message_dispatch_operation_and_params() {
         let request = serde_json::json!({
-            "op": "search_in_conversation",
+            "op": "search_by_query",
             "params": {
                 "conversationId": "c1",
                 "keyword": "hello"
@@ -615,7 +615,7 @@ mod tests {
         let (operation, params) =
             message_dispatch_parts(request).expect("dispatch request should split");
 
-        assert_eq!(operation, "search_in_conversation");
+        assert_eq!(operation, "search_by_query");
         assert_eq!(params["conversationId"], "c1");
         assert_eq!(params["keyword"], "hello");
     }
@@ -921,7 +921,15 @@ mod tests {
             .await
             .unwrap();
         assert!(session.client.connected_apis().await.is_err());
-        assert!(active.message_api.search("hello", 10).await.is_err());
+        assert!(
+            active
+                .message_api
+                .search_by_query(flare_im_core_engine::model::MessageSearchQuery::text(
+                    "hello", 10
+                ))
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]
@@ -950,5 +958,64 @@ mod tests {
 
         assert_eq!(value["plainText"], "hello flare");
         assert_eq!(value["contentSchema"], "rich_doc");
+    }
+
+    #[tokio::test]
+    async fn markdown_and_document_ops_round_trip_without_a_session() {
+        let session = DirectOnlySession::new();
+        let markdown = binding_response_to_value(
+            invoke_api_id_json(
+                &session,
+                "rich_doc_v2.normalize_from_markdown",
+                r#"{"markdown":"**Indexed** text"}"#,
+            )
+            .await
+            .unwrap(),
+        );
+        assert_eq!(markdown["contentSchema"], "rich_doc");
+        assert_eq!(markdown["version"], 2);
+        assert_eq!(markdown["plainText"], "Indexed text");
+        assert_eq!(markdown["searchText"], "indexed text");
+        assert!(markdown["sourcePayload"].is_null());
+
+        let request = serde_json::json!({"docJson": markdown["docJson"]});
+        let normalized = binding_response_to_value(
+            invoke_api_id_json(
+                &session,
+                "rich_doc_v2.normalize_from_doc_json",
+                &request.to_string(),
+            )
+            .await
+            .unwrap(),
+        );
+        for field in [
+            "docJson",
+            "contentSchema",
+            "version",
+            "plainText",
+            "searchText",
+        ] {
+            assert_eq!(normalized[field], markdown[field], "{field}");
+        }
+    }
+
+    #[tokio::test]
+    async fn runtime_health_reports_idle_session_and_event_metrics() {
+        let session = DirectOnlySession::new();
+        let value = binding_response_to_value(
+            invoke_api_id_json(&session, "diagnostics.runtime_health", "{}")
+                .await
+                .unwrap(),
+        );
+        assert_eq!(value["state"], "disconnected");
+        assert_eq!(value["stateCode"], 0);
+        assert_eq!(
+            value["sessionGeneration"],
+            session.client.session_generation_snapshot()
+        );
+        assert_eq!(value["rawSubscriberDroppedTotal"], 0);
+        assert!(value["metricsEnabled"].is_boolean());
+        let metrics: Value = serde_json::from_str(value["metricsJson"].as_str().unwrap()).unwrap();
+        assert!(metrics.is_object());
     }
 }

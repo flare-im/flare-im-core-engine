@@ -65,8 +65,26 @@ pub(crate) fn verify_performance_gate(root: &Path) -> Result<()> {
             "memory_store_save_batch_100",
             "event_bus_publish_and_drain_1000",
             "event_json_serialization",
-            "protocol_codec",
             "criterion_group!",
+        ],
+    );
+    require_contains_all(
+        &mut errors,
+        &sdk_root.join("src/infrastructure/protocol/codec/mod.rs"),
+        "private codec benchmark registration",
+        &[
+            "tests/unit/infrastructure/protocol/codec/benchmark.rs",
+            "mod benchmark;",
+        ],
+    );
+    require_contains_all(
+        &mut errors,
+        &sdk_root.join("tests/unit/infrastructure/protocol/codec/benchmark.rs"),
+        "private codec benchmark",
+        &[
+            "benchmark_downlink_decoder",
+            "protocol_codec",
+            "decode_data_packet",
         ],
     );
 

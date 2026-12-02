@@ -4,7 +4,7 @@
 #![allow(dead_code)]
 
 pub const PLATFORM_BINDING: &str = "tauri";
-pub const BINDING_CONTRACT_VERSION: &str = "flare-im-core-ffi/v2";
+pub const BINDING_CONTRACT_VERSION: &str = "flare-im-core-ffi/v8";
 
 pub const TAURI_COMMANDS: &[&str] = &[
     "sdk_batch_get_user_presence",
@@ -74,6 +74,7 @@ pub const EVENT_CODES: &[(&str, i32)] = &[
     ("notification.present", 3503),
     ("notification.clear", 3504),
     ("notification.badge", 3505),
+    ("notification.settings_updated", 3506),
     ("sync.started", 4001),
     ("sync.finished", 4002),
     ("sync.failed", 4003),

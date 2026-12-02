@@ -32,6 +32,20 @@ pub use commands::*;
 pub use host_files::{StagedGeneratedFile, sdk_cleanup_generated_file, sdk_stage_generated_file};
 pub use model::SdkInitArgs;
 pub use state::SdkState;
+use tauri::Manager;
+
+/// Release the managed SDK state when Tauri exits the application.
+pub fn sdk_lifecycle<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("flare-sdk")
+        .on_event(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit)
+                && let Some(state) = app.try_state::<SdkState>()
+            {
+                state.release();
+            }
+        })
+        .build()
+}
 
 /// Generated IM commands plus handwritten platform file adaptation.
 pub fn im_invoke_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + 'static {

@@ -49,6 +49,7 @@ public struct TimelineViewState: Sendable {
     public private(set) var attachedToLatest = false
     public private(set) var conversation: Conversation?
     public private(set) var anchorKey: String?
+    public private(set) var freshness: TimelineFreshness?
     public private(set) var isOpen = false
     private var newest: UInt64 = 0
     private var early: [ViewUpdate] = []
@@ -68,6 +69,7 @@ public struct TimelineViewState: Sendable {
         let kept = early
         early = []
         newest = 0
+        freshness = nil
         take(response.viewId, response.revision, snapshot)
         for update in kept { _ = try receive(update) }
     }
@@ -139,6 +141,7 @@ public struct TimelineViewState: Sendable {
         attachedToLatest = snapshot.attachedToLatest
         conversation = snapshot.conversation
         anchorKey = snapshot.anchorKey
+        freshness = snapshot.freshness ?? freshness
         isOpen = true
         newest = max(newest, revision)
     }

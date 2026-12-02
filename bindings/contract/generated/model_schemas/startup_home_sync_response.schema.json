@@ -461,6 +461,15 @@
           },
           "type": "array"
         },
+        "freshness": {
+          "$ref": "#/$defs/TimelineFreshness",
+          "default": {
+            "firstSyncComplete": false,
+            "lastSyncedAt": null,
+            "localVersion": null
+          },
+          "description": "Last completed synchronization checkpoint for the home timeline."
+        },
         "syncState": {
           "$ref": "#/$defs/TimelineSyncState"
         },
@@ -558,6 +567,37 @@
         }
       ]
     },
+    "TimelineFreshness": {
+      "description": "Last successfully materialized synchronization checkpoint for this read scope.",
+      "properties": {
+        "firstSyncComplete": {
+          "default": false,
+          "description": "Whether the local projection has finished an initial synchronization.",
+          "type": "boolean"
+        },
+        "lastSyncedAt": {
+          "default": null,
+          "description": "Time of the last completed synchronization, in Unix milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "localVersion": {
+          "default": null,
+          "description": "Local checkpoint version (summary watermark for home, sequence for a conversation).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "TimelineSyncState": {
       "enum": [
         "localReady",
@@ -592,6 +632,11 @@
       "$ref": "#/$defs/HomeTimelineSnapshot",
       "default": {
         "conversations": [],
+        "freshness": {
+          "firstSyncComplete": false,
+          "lastSyncedAt": null,
+          "localVersion": null
+        },
         "syncState": "localReady",
         "totalUnread": 0
       }

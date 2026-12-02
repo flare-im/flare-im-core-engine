@@ -70,8 +70,13 @@ pub(crate) fn verify_e2ee_contract_gate(root: &Path) -> Result<()> {
         &[
             "const E2EE_PLACEHOLDER_REASON",
             "message_has_e2ee_placeholder",
-            "e2ee_message_ignores_plain_offline_push_info",
         ],
+    );
+    require_contains_all(
+        &mut errors,
+        &server_root.join("flare-push/worker/src/infrastructure/getui_push/tests.rs"),
+        "push E2EE privacy regression",
+        &["e2ee_message_ignores_plain_offline_push_info"],
     );
     // 这一条原先和上面挤在 getui_push.rs 里，只查 `ContentVisibility::Hidden`。
     // 可见性判定后来被抽到 push_display.rs，getui 那边就再也搜不到那个字符串，
@@ -135,7 +140,7 @@ pub(crate) fn verify_channel_capability_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &root.join("packages/flare-core-typescript-sdk/src/domain/conversation_type.ts"),
+        &root.join("packages/flare-core-typescript-sdk/src/generated/model/conversation_type.ts"),
         "TypeScript conversation enum",
         &["Channel = \"channel\"", "Broadcast = \"broadcast\""],
     );
@@ -184,7 +189,7 @@ pub(crate) fn verify_media_processing_gate(root: &Path) -> Result<()> {
         &root.join("docs/media-processing.md"),
         "media processing doc",
         &[
-            "MediaProcessorPort",
+            "MediaProcessor",
             "prepare_upload",
             "thumbnail",
             "transcode",
@@ -196,7 +201,7 @@ pub(crate) fn verify_media_processing_gate(root: &Path) -> Result<()> {
         &sdk_root.join("src/domain/media/port/service.rs"),
         "SDK media processing port",
         &[
-            "pub trait MediaProcessorPort",
+            "pub trait MediaProcessor",
             "async fn inspect",
             "async fn prepare_upload",
             "pub struct ProcessedMedia",
@@ -265,13 +270,21 @@ pub(crate) fn verify_media_processing_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &sdk_root.join("src/domain/content/model/message_elem/mod.rs"),
-        "SDK image info blurhash mapping",
-        &[
-            "pub blurhash: String",
-            "blurhash: i.blurhash.clone()",
-            "blurhash: e.blurhash.clone()",
-        ],
+        &sdk_root.join("src/domain/content/model/message_elem/media.rs"),
+        "SDK image info blurhash model",
+        &["pub blurhash: String"],
+    );
+    require_contains_all(
+        &mut errors,
+        &sdk_root.join("src/infrastructure/protocol/wire/content/decode.rs"),
+        "SDK image info blurhash decode",
+        &["blurhash: image.blurhash"],
+    );
+    require_contains_all(
+        &mut errors,
+        &sdk_root.join("src/infrastructure/protocol/wire/content/encode.rs"),
+        "SDK image info blurhash encode",
+        &["blurhash: info.blurhash"],
     );
 
     emit_errors("media processing gate", errors)

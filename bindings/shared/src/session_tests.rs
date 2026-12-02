@@ -3,9 +3,191 @@ use flare_im_core_engine::client::{LoginDbKind, SdkConfigOverlay};
 use flare_im_core_engine::storage::in_memory_im_provider;
 
 #[tokio::test]
-async fn all_search_dispatch_routes_preserve_query_filters() {
+async fn clearing_local_history_keeps_the_conversation_pending_and_other_history() {
+    use crate::invoke::{InvokeSession, invoke_api_id_json};
+    use flare_im_core_engine::model::{Conversation, ConversationParticipant, IMMessage};
+    use flare_im_core_engine::serde_json::json;
+    use flare_im_core_engine::spi::ConversationType;
+    use flare_im_core_engine::storage::local_cleared_through_seq;
+
+    struct Session(IMClient);
+    impl InvokeSession for Session {
+        fn client(&self) -> IMClient {
+            self.0.clone()
+        }
+    }
+
+    let session = Session(IMClient::new());
+    let root = std::env::temp_dir().join(format!("flare-binding-clear-{}", std::process::id()));
+    session
+        .0
+        .init(
+            None,
+            Some(SdkConfigOverlay {
+                data_url: Some(root.display().to_string()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+    let stores = in_memory_im_provider();
+    for (conversation_id, server_id) in [("selected", "old"), ("other", "untouched")] {
+        stores
+            .conversations
+            .save_batch(&[Conversation {
+                conversation_id: conversation_id.into(),
+                conversation_type: ConversationType::Group,
+                unread_count: 1,
+                max_seq: 7,
+                last_message_id: Some(server_id.into()),
+                last_message_preview: Some("history".into()),
+                participants: vec![ConversationParticipant {
+                    user_id: format!("peer-{server_id}"),
+                    nickname: "Local participant".into(),
+                    muted: true,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }])
+            .await
+            .unwrap();
+        let mut message = IMMessage::default();
+        message.conversation_id = conversation_id.into();
+        message.client_msg_id = format!("client-{server_id}");
+        message.server_id = server_id.into();
+        message.sender_id = "peer".into();
+        message.conversation_seq = 7;
+        stores.messages.save_batch(&[message]).await.unwrap();
+    }
+    let conversations = stores.conversations.clone();
+    session
+        .0
+        .prepare("local-user", LoginDbKind::provided(stores))
+        .await
+        .unwrap();
+    let invoke = |op, value: flare_im_core_engine::serde_json::Value| {
+        let session = &session;
+        async move {
+            let reply = invoke_api_id_json(session, op, &value.to_string())
+                .await
+                .unwrap();
+            crate::binding_response_to_value(reply)
+        }
+    };
+    let member = |conversation_id| {
+        invoke(
+            "conversation.member",
+            json!({"conversationId":conversation_id, "user":{"userId":"peer-old"}}),
+        )
+    };
+    let participant = member("selected").await;
+    assert_eq!(participant["member"]["userId"], "peer-old");
+    assert_eq!(participant["member"]["name"]["text"], "Local participant");
+    assert_eq!(participant["member"]["muted"], true);
+    let unknown = json!({"localVersion":null,"lastSyncedAt":null,"firstSyncComplete":false});
+    assert_eq!(participant["freshness"], unknown);
+    assert_eq!(
+        member("other").await,
+        json!({"member": null, "freshness": unknown})
+    );
+    let absent_conversation = invoke("conversation.get", json!({"conversationId":"missing"})).await;
+    assert_eq!(
+        absent_conversation,
+        json!({"conversation":null,"freshness":unknown})
+    );
+    let present_conversation =
+        invoke("conversation.get", json!({"conversationId":"selected"})).await;
+    assert_eq!(
+        present_conversation["conversation"]["conversationId"],
+        "selected"
+    );
+    assert_eq!(present_conversation["freshness"], unknown);
+
+    let mut draft = invoke(
+        "message.create_text",
+        json!({"conversationId": "selected", "text": "pending"}),
+    )
+    .await;
+    draft["clientMsgId"] = json!("pending-id");
+    invoke("message.send", draft).await;
+    let list = |id| {
+        invoke(
+            "message.list",
+            json!({"conversationId": id, "beforeSeq": 0}),
+        )
+    };
+    let before = list("selected").await;
+    assert_eq!(before["messages"].as_array().unwrap().len(), 2);
+    assert_eq!(before["freshness"]["firstSyncComplete"], false);
+    let empty = list("unknown").await;
+    assert_eq!(empty["messages"], json!([]));
+    assert_eq!(empty["freshness"]["localVersion"], json!(null));
+    assert_eq!(
+        invoke("message.get", json!({"messageId":"missing"})).await,
+        json!({"message":null,"freshness":unknown})
+    );
+    let present_message = invoke("message.get", json!({"messageId":"old"})).await;
+    assert_eq!(present_message["message"]["serverId"], "old");
+    assert_eq!(present_message["freshness"], unknown);
+    assert!(
+        before["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["serverId"] == "old")
+    );
+
+    assert!(
+        invoke(
+            "conversation.clear_local_chat_history",
+            json!({"conversationId": "selected"})
+        )
+        .await
+        .is_null()
+    );
+    let rows = list("selected").await;
+    assert_eq!(rows["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(rows["messages"][0]["clientMsgId"], "pending-id");
+    assert_eq!(list("other").await["messages"][0]["serverId"], "untouched");
+    let cleared = conversations.get("selected").await.unwrap().unwrap();
+    assert_eq!(cleared.unread_count, 0);
+    assert!(cleared.last_message_id.is_none());
+    assert_eq!(local_cleared_through_seq(&cleared.ext), 7);
+    assert_eq!(
+        conversations
+            .get("other")
+            .await
+            .unwrap()
+            .unwrap()
+            .unread_count,
+        1
+    );
+    let image = invoke(
+        "message_builder.create_image",
+        json!({"conversationId":"selected", "imageId":"existing-image"}),
+    )
+    .await;
+    let receipt = invoke("message.send_no_oss", image.clone()).await;
+    assert_eq!(receipt["clientMsgId"], image["clientMsgId"]);
+    assert_eq!(receipt["conversationId"], "selected");
+    let stored = invoke(
+        "message.get_raw",
+        json!({"messageId":receipt["clientMsgId"]}),
+    )
+    .await;
+    assert_eq!(
+        stored["message"]["content"]["source"]["imageId"],
+        "existing-image"
+    );
+    assert_eq!(stored["message"]["localState"]["sending"], true);
+    session.0.logout().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn search_dispatch_preserves_filters_and_optional_conversation_scope() {
     use flare_im_core_engine::model::{IMMessage, MessageType};
-    use flare_im_core_engine::serde_json::{self, json};
+    use flare_im_core_engine::serde_json::{self, Value, json};
     use flare_im_core_engine::storage::in_memory_im_provider;
     let client = IMClient::new();
     client
@@ -24,18 +206,19 @@ async fn all_search_dispatch_routes_preserve_query_filters() {
         ("text", MessageType::Text, 900, "u1", false),
         ("image", MessageType::Image, 800, "u1", false),
         ("file", MessageType::File, 700, "u1", false),
+        ("foreign", MessageType::File, 725, "u1", false),
         ("other-sender", MessageType::File, 600, "u2", false),
         ("recalled", MessageType::File, 650, "u1", true),
         ("too-old", MessageType::File, 100, "u1", false),
     ] {
-        let mut m = IMMessage::new(Default::default());
+        let mut m = IMMessage::default();
         m.server_id = id.into();
         m.client_msg_id = format!("client-{id}");
-        m.conversation_id = "c1".into();
+        m.conversation_id = if id == "foreign" { "c2" } else { "c1" }.into();
         m.sender_id = sender.into();
         m.created_at = time;
         m.conversation_seq = time;
-        m.message_type = kind as i32;
+        m.message_type = kind;
         m.is_recalled = recalled;
         m.content = Some(
             serde_json::from_value(if kind == MessageType::File {
@@ -54,24 +237,43 @@ async fn all_search_dispatch_routes_preserve_query_filters() {
         .await
         .unwrap();
     let api = client.message().unwrap();
-    let query = json!({"conversationId":"c1","keyword":"11","kinds":["file"],
-        "senderId":"u1","fromTime":500,"toTime":750,"includeRecalled":false,"limit":1});
-    for operation in ["search", "search_in_conversation", "search_by_query"] {
+    let mut query = json!({"conversationId":"c1","keyword":"11","kinds":["file"],
+        "senderId":"u1","fromTime":500,"toTime":750,"includeRecalled":false,"limit":10});
+    let unknown = json!({"localVersion":null,"lastSyncedAt":null,"firstSyncComplete":false});
+    for (scope, expected) in [
+        (json!("c1"), &["file"][..]),
+        (Value::Null, &["file", "foreign"][..]),
+    ] {
+        query["conversationId"] = scope;
         let response = crate::generated::dispatch::message::dispatch_message_json(
             &api,
-            operation,
+            "search_by_query",
             &query.to_string(),
         )
         .await
         .unwrap();
         let response = crate::binding_response_to_value(response);
-        assert_eq!(
-            response["messages"].as_array().unwrap().len(),
-            1,
-            "{operation}"
-        );
-        assert_eq!(response["messages"][0]["serverId"], "file", "{operation}");
+        let mut ids = response["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|message| message["serverId"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        ids.sort_unstable();
+        assert_eq!(ids, expected);
+        assert_eq!(response["freshness"], unknown);
     }
+    let empty = crate::generated::dispatch::message::dispatch_message_json(
+        &api,
+        "search_by_query",
+        r#"{"keyword":"absent"}"#,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        crate::binding_response_to_value(empty),
+        json!({"messages":[],"freshness":unknown})
+    );
     client.logout().await.unwrap();
 }
 
@@ -100,10 +302,32 @@ async fn retired_account_handle_cannot_read_the_replacement_account() {
         .unwrap();
     let bob = client.connected_apis().await.unwrap();
     assert_ne!(alice.session_generation(), bob.session_generation());
-    assert!(alice.message_api.search("hello", 10).await.is_err());
+    assert!(
+        alice
+            .message_api
+            .search_by_query(flare_im_core_engine::model::MessageSearchQuery::text(
+                "hello", 10
+            ))
+            .await
+            .is_err()
+    );
     let bob = bob.message_api;
-    assert!(bob.search("hello", 10).await.unwrap().is_empty());
+    assert!(
+        bob.search_by_query(flare_im_core_engine::model::MessageSearchQuery::text(
+            "hello", 10
+        ))
+        .await
+        .unwrap()
+        .value
+        .is_empty()
+    );
     client.logout().await.unwrap();
     assert!(client.connected_apis().await.is_err());
-    assert!(bob.search("hello", 10).await.is_err());
+    assert!(
+        bob.search_by_query(flare_im_core_engine::model::MessageSearchQuery::text(
+            "hello", 10
+        ))
+        .await
+        .is_err()
+    );
 }

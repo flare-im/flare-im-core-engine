@@ -373,7 +373,11 @@ fn verify_rust_owned_wire_codecs(root: &Path, errors: &mut Vec<String>) -> Resul
                     .with_context(|| format!("failed to read {}", product_path.display()));
             }
         };
-        let template = match fs::read_to_string(&template_path) {
+        let template = match if product_rel.ends_with("/WireCodec.swift") {
+            Ok(crate::codegen::APPLE_WIRE_CODEC.to_owned())
+        } else {
+            fs::read_to_string(&template_path)
+        } {
             Ok(template) => template,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 fail(

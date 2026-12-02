@@ -13,6 +13,7 @@ import {
   MessageReceivedEvent,
   MessageSendAckEvent,
   MessageSendFailedEvent,
+  NotificationSettingsUpdatedEvent,
   PluginCatalogChangedEvent,
   PluginRealtimeEvent,
   ProgressEvent,
@@ -28,6 +29,7 @@ import { connectionStatusFromJson } from '../codec/WireCodec';
 /** C ABI event codes (`FLARE_EVENT_*`) this module decodes from the native event stream. */
 export class NativeEventCode {
   static readonly connectionStatus: number = 1010;
+  static readonly notificationSettingsUpdated: number = 3506;
 }
 
 /** Which typed callback an event goes to; one per `on*` registration. */
@@ -40,6 +42,7 @@ export enum EventRoute {
   LoggedOut = 'loggedOut',
   Disposed = 'disposed',
   ConnectionStatusChanged = 'connectionStatusChanged',
+  NotificationSettingsUpdated = 'notificationSettingsUpdated',
   MessageReceived = 'messageReceived',
   MessageReceivedBatch = 'messageReceivedBatch',
   MessageSendAck = 'messageSendAck',
@@ -97,6 +100,12 @@ export function routeNativeEvent(eventType: number, eventJson: string): RoutedEv
     switch (eventType) {
       case NativeEventCode.connectionStatus:
         return new RoutedEvent(EventRoute.ConnectionStatusChanged, connectionStatusFromJson(payload));
+      case NativeEventCode.notificationSettingsUpdated: {
+        const version = (payload as Record<string, Object>)['settingsVersion'];
+        if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 0) return undefined;
+        const event: NotificationSettingsUpdatedEvent = { settingsVersion: version };
+        return new RoutedEvent(EventRoute.NotificationSettingsUpdated, event);
+      }
 
 
       default:
@@ -248,10 +257,8 @@ export class DefaultEventsApi implements EventsApi {
     return this.registerTyped(EventRoute.ConnectionStatusChanged, listener);
   }
 
-  /** `access://switched`. */
-  }
-
-  /** `access://changed`. */
+  onNotificationSettingsUpdated(listener: EventCallback<NotificationSettingsUpdatedEvent>): EventSubscription {
+    return this.registerTyped(EventRoute.NotificationSettingsUpdated, listener);
   }
 
   onMessageReceived(listener: EventCallback<MessageReceivedEvent>): EventSubscription {
@@ -433,7 +440,8 @@ export class DefaultEventsApi implements EventsApi {
       case EventRoute.ConnectionStatusChanged:
         listener.onConnectionStatusChanged?.(event as ConnectionStatus);
         break;
-        break;
+      case EventRoute.NotificationSettingsUpdated:
+        listener.onNotificationSettingsUpdated?.(event as NotificationSettingsUpdatedEvent);
         break;
       case EventRoute.MessageReceived:
         listener.onMessageReceived?.(event as MessageReceivedEvent);

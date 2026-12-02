@@ -32,9 +32,21 @@ pub(crate) fn verify_spec(root: &Path) -> Result<()> {
         .transpose()?
         .unwrap_or_else(|| json!({}));
 
+    let resolved = load_expanded_client_spec(root)?;
+    let known_types = known_model_types(&model_groups, &resolved);
+    verify_models(&model_groups, &known_types, &mut errors);
+    verify_methods(&modules, &known_types, &mut errors);
+    verify_listeners(&shared_events, &listeners, &known_types, &mut errors);
+
+    emit_errors("spec validation error", errors)?;
+    println!("sdk spec verified");
+    Ok(())
+}
+
+fn known_model_types(model_groups: &[Value], resolved: &Value) -> BTreeSet<String> {
     let mut model_names = BTreeSet::new();
     let mut enum_names = BTreeSet::new();
-    for group in &model_groups {
+    for group in model_groups {
         for model in arr(group.get("models").unwrap_or(&Value::Null)) {
             model_names.insert(str_field(model, "name").to_string());
         }
@@ -44,21 +56,24 @@ pub(crate) fn verify_spec(root: &Path) -> Result<()> {
     }
     // Core-owned schema models are not duplicated in the handwritten overlay.
     // Validate methods against the same resolved catalog used by every generator.
-    let resolved = load_expanded_client_spec(root)?;
     model_names.extend(
-        all_spec_models(&resolved)
+        all_spec_models(resolved)
             .into_iter()
             .map(|v| str_field(v, "name").to_owned()),
     );
     enum_names.extend(
-        all_spec_enums(&resolved)
+        all_spec_enums(resolved)
             .into_iter()
             .map(|v| str_field(v, "name").to_owned()),
     );
-    let known_model_types = model_names
-        .union(&enum_names)
-        .cloned()
-        .collect::<BTreeSet<_>>();
+    model_names.union(&enum_names).cloned().collect()
+}
+
+fn verify_models(
+    model_groups: &[Value],
+    known_model_types: &BTreeSet<String>,
+    errors: &mut Vec<String>,
+) {
     let scalar_types = [
         "String",
         "Boolean",
@@ -81,6 +96,75 @@ pub(crate) fn verify_spec(root: &Path) -> Result<()> {
     .into_iter()
     .map(str::to_string)
     .collect::<BTreeSet<_>>();
+    let mut seen_model_names = BTreeSet::new();
+    for group in model_groups {
+        let group_name = str_field(group, "group");
+        for enum_value in arr(group.get("enums").unwrap_or(&Value::Null)) {
+            let name = str_field(enum_value, "name");
+            if !seen_model_names.insert(name.to_string()) {
+                fail(errors, format!("duplicate model/enum name: {name}"));
+            }
+            let values = arr(enum_value.get("values").unwrap_or(&Value::Null))
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>();
+            let unique = values.iter().copied().collect::<BTreeSet<_>>();
+            if values.len() != unique.len() {
+                fail(errors, format!("duplicate enum value in {name}"));
+            }
+        }
+        for model in arr(group.get("models").unwrap_or(&Value::Null)) {
+            let name = str_field(model, "name");
+            if !seen_model_names.insert(name.to_string()) {
+                fail(errors, format!("duplicate model/enum name: {name}"));
+            }
+            let mut seen_fields = BTreeSet::new();
+            let mut seen_wire_fields = BTreeSet::new();
+            for field in arr(model.get("fields").unwrap_or(&Value::Null)) {
+                let field_name = str_field(field, "name");
+                let wire_name = str_field(field, "wireName");
+                let field_type = str_field(field, "type");
+                let inner_type = field_type.strip_suffix("List").unwrap_or(field_type);
+                if !seen_fields.insert(field_name.to_string()) {
+                    fail(errors, format!("duplicate field {name}.{field_name}"));
+                }
+                if !seen_wire_fields.insert(wire_name.to_string()) {
+                    fail(errors, format!("duplicate wire field {name}.{wire_name}"));
+                }
+                if wire_name != field_name {
+                    fail(
+                        errors,
+                        format!(
+                            "wireName must match field name for camelCase SDK JSON: {name}.{field_name} -> {wire_name}"
+                        ),
+                    );
+                }
+                if wire_name.contains('_') {
+                    fail(
+                        errors,
+                        format!(
+                            "wireName must be camelCase SDK JSON, not snake_case: {name}.{wire_name}"
+                        ),
+                    );
+                }
+                if !scalar_types.contains(inner_type) && !known_model_types.contains(inner_type) {
+                    fail(
+                        errors,
+                        format!(
+                            "unknown field type {group_name}.{name}.{field_name}: {field_type}"
+                        ),
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn verify_methods(
+    modules: &[Value],
+    known_model_types: &BTreeSet<String>,
+    errors: &mut Vec<String>,
+) {
     let builtin_method_types = [
         "Unit",
         "DisposeRequest",
@@ -115,97 +199,21 @@ pub(crate) fn verify_spec(root: &Path) -> Result<()> {
     .map(str::to_string)
     .collect::<BTreeSet<_>>();
 
-    let mut event_names_by_kind = BTreeMap::<String, BTreeSet<String>>::new();
-    for event in arr(shared_events.get("events").unwrap_or(&Value::Null)) {
-        let names = arr(event.get("names").unwrap_or(&Value::Null))
-            .iter()
-            .filter_map(Value::as_str)
-            .map(str::to_string)
-            .collect();
-        event_names_by_kind.insert(str_field(event, "type").to_string(), names);
-    }
-
-    let mut seen_model_names = BTreeSet::new();
-    for group in &model_groups {
-        let group_name = str_field(group, "group");
-        for enum_value in arr(group.get("enums").unwrap_or(&Value::Null)) {
-            let name = str_field(enum_value, "name");
-            if !seen_model_names.insert(name.to_string()) {
-                fail(&mut errors, format!("duplicate model/enum name: {name}"));
-            }
-            let values = arr(enum_value.get("values").unwrap_or(&Value::Null))
-                .iter()
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>();
-            let unique = values.iter().copied().collect::<BTreeSet<_>>();
-            if values.len() != unique.len() {
-                fail(&mut errors, format!("duplicate enum value in {name}"));
-            }
-        }
-        for model in arr(group.get("models").unwrap_or(&Value::Null)) {
-            let name = str_field(model, "name");
-            if !seen_model_names.insert(name.to_string()) {
-                fail(&mut errors, format!("duplicate model/enum name: {name}"));
-            }
-            let mut seen_fields = BTreeSet::new();
-            let mut seen_wire_fields = BTreeSet::new();
-            for field in arr(model.get("fields").unwrap_or(&Value::Null)) {
-                let field_name = str_field(field, "name");
-                let wire_name = str_field(field, "wireName");
-                let field_type = str_field(field, "type");
-                let inner_type = field_type.strip_suffix("List").unwrap_or(field_type);
-                if !seen_fields.insert(field_name.to_string()) {
-                    fail(&mut errors, format!("duplicate field {name}.{field_name}"));
-                }
-                if !seen_wire_fields.insert(wire_name.to_string()) {
-                    fail(
-                        &mut errors,
-                        format!("duplicate wire field {name}.{wire_name}"),
-                    );
-                }
-                if wire_name != field_name {
-                    fail(
-                        &mut errors,
-                        format!(
-                            "wireName must match field name for camelCase SDK JSON: {name}.{field_name} -> {wire_name}"
-                        ),
-                    );
-                }
-                if wire_name.contains('_') {
-                    fail(
-                        &mut errors,
-                        format!(
-                            "wireName must be camelCase SDK JSON, not snake_case: {name}.{wire_name}"
-                        ),
-                    );
-                }
-                if !scalar_types.contains(inner_type) && !known_model_types.contains(inner_type) {
-                    fail(
-                        &mut errors,
-                        format!(
-                            "unknown field type {group_name}.{name}.{field_name}: {field_type}"
-                        ),
-                    );
-                }
-            }
-        }
-    }
-
     let mut seen_operations = BTreeSet::new();
     let mut seen_methods = BTreeSet::new();
-    for module in &modules {
+    for module in modules {
         let module_key = str_field(module, "key");
         for method in arr(module.get("methods").unwrap_or(&Value::Null)) {
             let method_name = str_field(method, "name");
             let operation = str_field(method, "operation");
             if !seen_methods.insert(format!("{module_key}.{method_name}")) {
                 fail(
-                    &mut errors,
+                    errors,
                     format!("duplicate method {module_key}.{method_name}"),
                 );
             }
             if !seen_operations.insert(operation.to_string()) {
-                fail(&mut errors, format!("duplicate operation {operation}"));
+                fail(errors, format!("duplicate operation {operation}"));
             }
             for attr in ["request", "response"] {
                 let type_name = str_field(method, attr);
@@ -221,12 +229,29 @@ pub(crate) fn verify_spec(root: &Path) -> Result<()> {
                     && !type_name.ends_with("Response")
                 {
                     fail(
-                        &mut errors,
+                        errors,
                         format!("unknown {attr} type for {operation}: {type_name}"),
                     );
                 }
             }
         }
+    }
+}
+
+fn verify_listeners(
+    shared_events: &Value,
+    listeners: &Value,
+    known_model_types: &BTreeSet<String>,
+    errors: &mut Vec<String>,
+) {
+    let mut event_names_by_kind = BTreeMap::<String, BTreeSet<String>>::new();
+    for event in arr(shared_events.get("events").unwrap_or(&Value::Null)) {
+        let names = arr(event.get("names").unwrap_or(&Value::Null))
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect();
+        event_names_by_kind.insert(str_field(event, "type").to_string(), names);
     }
 
     let known_model_types_ref = known_model_types
@@ -240,28 +265,24 @@ pub(crate) fn verify_spec(root: &Path) -> Result<()> {
         let event_name = str_field(listener, "eventName");
         let payload = str_field(listener, "payload");
         if !seen_listeners.insert(name.to_string()) {
-            fail(&mut errors, format!("duplicate listener {name}"));
+            fail(errors, format!("duplicate listener {name}"));
         }
         match event_names_by_kind.get(kind) {
             None => fail(
-                &mut errors,
+                errors,
                 format!("listener {name} references unknown event kind {kind}"),
             ),
             Some(names) if !names.contains(event_name) => fail(
-                &mut errors,
+                errors,
                 format!("listener {name} references unknown event {kind}.{event_name}"),
             ),
             _ => {}
         }
         if !known_model_types_ref.contains(payload) {
             fail(
-                &mut errors,
+                errors,
                 format!("listener {name} references unknown payload {payload}"),
             );
         }
     }
-
-    emit_errors("spec validation error", errors)?;
-    println!("sdk spec verified");
-    Ok(())
 }

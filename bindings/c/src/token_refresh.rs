@@ -104,3 +104,55 @@ pub extern "C" fn flare_sdk_complete_connect_token_refresh(
         }
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn native_token_completion_is_handle_scoped_and_single_use() {
+        let owner = crate::lifecycle::flare_sdk_create();
+        let other = crate::lifecycle::flare_sdk_create();
+        assert_ne!(owner, 0);
+        assert_ne!(other, 0);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let broker = HostTokenBroker::new(move |id| {
+            let _ = tx.send(id);
+        });
+        TOKEN_BROKERS.insert(owner, broker.clone());
+        TOKEN_BROKERS.insert(other, HostTokenBroker::new(|_| {}));
+        let refresher = broker.refresher();
+        let waiting = tokio::spawn(async move { refresher.refresh_connect_token().await });
+        let request_id = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let token = c"fixture-token";
+        assert_eq!(
+            flare_sdk_complete_connect_token_refresh(other, request_id, token.as_ptr()),
+            FLARE_ERR_INVALID_PARAM
+        );
+        assert_eq!(
+            flare_sdk_complete_connect_token_refresh(owner, request_id, token.as_ptr()),
+            FLARE_OK
+        );
+        assert_eq!(
+            flare_sdk_complete_connect_token_refresh(owner, request_id, token.as_ptr()),
+            FLARE_ERR_INVALID_PARAM
+        );
+        assert_eq!(
+            tokio::time::timeout(std::time::Duration::from_secs(2), waiting)
+                .await
+                .unwrap()
+                .unwrap()
+                .as_deref(),
+            Some("fixture-token")
+        );
+        crate::lifecycle::flare_sdk_release(owner);
+        assert_eq!(
+            flare_sdk_complete_connect_token_refresh(owner, request_id, token.as_ptr()),
+            FLARE_ERR_INVALID_HANDLE
+        );
+        crate::lifecycle::flare_sdk_release(other);
+    }
+}

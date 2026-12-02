@@ -299,15 +299,11 @@ public func messageContentTypeWireValue(value: MessageContentType): String {
     if (value == MessageContentType.LinkCard) { return "link_card" }
     if (value == MessageContentType.Forward) { return "forward" }
     if (value == MessageContentType.Thread) { return "thread" }
-    if (value == MessageContentType.MiniProgram) { return "mini_program" }
+    if (value == MessageContentType.AppCard) { return "app_card" }
     if (value == MessageContentType.RichText) { return "rich_text" }
     if (value == MessageContentType.ImageGroup) { return "image_group" }
     if (value == MessageContentType.System) { return "system" }
     if (value == MessageContentType.Notification) { return "notification" }
-    if (value == MessageContentType.Vote) { return "vote" }
-    if (value == MessageContentType.Task) { return "task" }
-    if (value == MessageContentType.Schedule) { return "schedule" }
-    if (value == MessageContentType.Announcement) { return "announcement" }
     if (value == MessageContentType.Placeholder) { return "placeholder" }
     return "custom"
 }
@@ -326,15 +322,11 @@ public func messageContentTypeFromWireString(value: String): MessageContentType 
     if (value == "link_card") { return MessageContentType.LinkCard }
     if (value == "forward") { return MessageContentType.Forward }
     if (value == "thread") { return MessageContentType.Thread }
-    if (value == "mini_program") { return MessageContentType.MiniProgram }
+    if (value == "app_card") { return MessageContentType.AppCard }
     if (value == "rich_text") { return MessageContentType.RichText }
     if (value == "image_group") { return MessageContentType.ImageGroup }
     if (value == "system") { return MessageContentType.System }
     if (value == "notification") { return MessageContentType.Notification }
-    if (value == "vote") { return MessageContentType.Vote }
-    if (value == "task") { return MessageContentType.Task }
-    if (value == "schedule") { return MessageContentType.Schedule }
-    if (value == "announcement") { return MessageContentType.Announcement }
     if (value == "placeholder") { return MessageContentType.Placeholder }
     return MessageContentType.Custom
 }
@@ -368,14 +360,9 @@ public func messageBuildOpWireValue(value: MessageBuildOp): String {
     if (value == MessageBuildOp.CreateSticker) { return "create_sticker" }
     if (value == MessageBuildOp.CreateLinkCard) { return "create_link_card" }
     if (value == MessageBuildOp.CreateCard) { return "create_card" }
-    if (value == MessageBuildOp.CreateMiniProgram) { return "create_mini_program" }
     if (value == MessageBuildOp.CreateRichDoc) { return "create_rich_doc" }
     if (value == MessageBuildOp.CreateSystem) { return "create_system" }
     if (value == MessageBuildOp.CreateNotification) { return "create_notification" }
-    if (value == MessageBuildOp.CreateVote) { return "create_vote" }
-    if (value == MessageBuildOp.CreateTask) { return "create_task" }
-    if (value == MessageBuildOp.CreateSchedule) { return "create_schedule" }
-    if (value == MessageBuildOp.CreateAnnouncement) { return "create_announcement" }
     if (value == MessageBuildOp.CreateCustom) { return "create_custom" }
     if (value == MessageBuildOp.CreatePlaceholder) { return "create_placeholder" }
     if (value == MessageBuildOp.CreateWithContent) { return "create_with_content" }
@@ -396,14 +383,9 @@ public func messageBuildOpFromWireString(value: String): MessageBuildOp {
     if (value == "create_sticker") { return MessageBuildOp.CreateSticker }
     if (value == "create_link_card") { return MessageBuildOp.CreateLinkCard }
     if (value == "create_card") { return MessageBuildOp.CreateCard }
-    if (value == "create_mini_program") { return MessageBuildOp.CreateMiniProgram }
     if (value == "create_rich_doc") { return MessageBuildOp.CreateRichDoc }
     if (value == "create_system") { return MessageBuildOp.CreateSystem }
     if (value == "create_notification") { return MessageBuildOp.CreateNotification }
-    if (value == "create_vote") { return MessageBuildOp.CreateVote }
-    if (value == "create_task") { return MessageBuildOp.CreateTask }
-    if (value == "create_schedule") { return MessageBuildOp.CreateSchedule }
-    if (value == "create_announcement") { return MessageBuildOp.CreateAnnouncement }
     if (value == "create_custom") { return MessageBuildOp.CreateCustom }
     if (value == "create_placeholder") { return MessageBuildOp.CreatePlaceholder }
     if (value == "create_with_content") { return MessageBuildOp.CreateWithContent }
@@ -1215,10 +1197,20 @@ public func conversationToJson(request: Conversation): String {
 }
 
 public func conversationFromJson(raw: String): Conversation {
-    return conversationFromObject(wireDecodeResponseObject(jsonObjectFromRaw(raw)))
+    return conversationFromObject(jsonObjectFromRaw(raw))
 }
 
 public func conversationFromObject(object: CjJsonObject): Conversation {
+    let unread = jsonObjectFromRaw(jsonRawField(object, "unreadState", "null"))
+    let unreadState = ConversationUnreadState(
+        unreadCount: UInt32(jsonIntField(unread, "unreadCount", 0)),
+        mentionCount: UInt32(jsonIntField(unread, "mentionCount", 0)),
+        mentionMe: jsonBoolField(unread, "mentionMe", false),
+        lastReadSeq: UInt64(jsonIntField(unread, "lastReadSeq", 0)),
+        maxSeq: UInt64(jsonIntField(unread, "maxSeq", 0)),
+        hasUnread: jsonBoolField(unread, "hasUnread", false),
+        needsAttention: jsonBoolField(unread, "needsAttention", false)
+    )
     let conversationId = jsonStringField(object, "conversationId", "")
     let conversationType = jsonConversationTypeField(object, "conversationType", ConversationType.Unspecified)
     let businessType = jsonStringField(object, "businessType", "")
@@ -1247,6 +1239,11 @@ public func conversationFromObject(object: CjJsonObject): Conversation {
     let visibleAfterSeq = UInt64(jsonIntField(object, "visibleAfterSeq", 0))
     let isPinned = jsonBoolField(object, "isPinned", false)
     let isMuted = jsonBoolField(object, "isMuted", false)
+    let isMentionOnly: ?Bool = if (jsonRawField(object, "isMentionOnly", "null") == "null") {
+        None
+    } else {
+        jsonOptionalBoolField(object, "isMentionOnly")
+    }
     let isArchived = jsonBoolField(object, "isArchived", false)
     let version = UInt64(jsonIntField(object, "version", 0))
     let updatedAt = UInt64(jsonIntField(object, "updatedAt", 0))
@@ -1281,12 +1278,15 @@ public func conversationFromObject(object: CjJsonObject): Conversation {
         lastSender: lastSender,
         lastSenderAvatarUrl: lastSenderAvatarUrl,
         unreadCount: unreadCount,
+        unreadState: unreadState,
         lastReadSeq: lastReadSeq,
         peerReadSeq: peerReadSeq,
         maxSeq: maxSeq,
         visibleAfterSeq: visibleAfterSeq,
         isPinned: isPinned,
         isMuted: isMuted,
+        isMentionOnly: isMentionOnly,
+        notifyAll: jsonBoolField(object, "notifyAll", false),
         isArchived: isArchived,
         version: version,
         updatedAt: updatedAt,
@@ -1366,6 +1366,7 @@ public func conversationListQueryFromObject(object: CjJsonObject): ConversationL
 public func listConversationsResponseToJson(request: ListConversationsResponse): String {
     let json = CjJsonObject()
     jsonPutRaw(json, "conversations", request.conversations)
+    jsonPutRaw(json, "freshness", timelineFreshnessToJson(request.freshness))
     return json.toJsonString()
 }
 
@@ -1376,7 +1377,8 @@ public func listConversationsResponseFromJson(raw: String): ListConversationsRes
 public func listConversationsResponseFromObject(object: CjJsonObject): ListConversationsResponse {
     let conversations = jsonRawField(object, "conversations", "[]")
     return ListConversationsResponse(
-        conversations: conversations
+        conversations: conversations,
+        freshness: timelineFreshnessFromObject(object)
     )
 }
 
@@ -1417,9 +1419,33 @@ public func openConversationTimelineRequestFromObject(object: CjJsonObject): Ope
     )
 }
 
+func timelineFreshnessToJson(request: TimelineFreshness): String {
+    let json = CjJsonObject()
+    jsonPutBool(json, "firstSyncComplete", request.firstSyncComplete)
+    match (request.lastSyncedAt) {
+        case Some(value) => jsonPutInt(json, "lastSyncedAt", Int64(value))
+        case None => ()
+    }
+    match (request.localVersion) {
+        case Some(value) => jsonPutInt(json, "localVersion", Int64(value))
+        case None => ()
+    }
+    return json.toJsonString()
+}
+
+func timelineFreshnessFromObject(object: CjJsonObject): TimelineFreshness {
+    let freshness = jsonObjectFromRaw(jsonRawField(object, "freshness", "{}"))
+    return TimelineFreshness(
+        firstSyncComplete: jsonBoolField(freshness, "firstSyncComplete", false),
+        lastSyncedAt: jsonOptionalUInt64Field(freshness, "lastSyncedAt"),
+        localVersion: jsonOptionalUInt64Field(freshness, "localVersion")
+    )
+}
+
 public func homeTimelineSnapshotToJson(request: HomeTimelineSnapshot): String {
     let json = CjJsonObject()
     jsonPutRaw(json, "conversations", request.conversations)
+    jsonPutRaw(json, "freshness", timelineFreshnessToJson(request.freshness))
     jsonPutInt(json, "totalUnread", Int64(request.totalUnread))
     jsonPutString(json, "syncState", timelineSyncStateWireValue(request.syncState))
     return json.toJsonString()
@@ -1435,6 +1461,7 @@ public func homeTimelineSnapshotFromObject(object: CjJsonObject): HomeTimelineSn
     let syncState = jsonTimelineSyncStateField(object, "syncState", TimelineSyncState.LocalReady)
     return HomeTimelineSnapshot(
         conversations: conversations,
+        freshness: timelineFreshnessFromObject(object),
         totalUnread: totalUnread,
         syncState: syncState
     )
@@ -1447,6 +1474,7 @@ public func conversationTimelineSnapshotToJson(request: ConversationTimelineSnap
         case None => ()
     }
     jsonPutRaw(json, "messages", request.messages)
+    jsonPutRaw(json, "freshness", timelineFreshnessToJson(request.freshness))
     jsonPutBool(json, "hasMore", request.hasMore)
     return json.toJsonString()
 }
@@ -1464,6 +1492,7 @@ public func conversationTimelineSnapshotFromObject(object: CjJsonObject): Conver
     let hasMore = jsonBoolField(object, "hasMore", false)
     return ConversationTimelineSnapshot(
         conversation: conversation,
+        freshness: timelineFreshnessFromObject(object),
         messages: messages,
         hasMore: hasMore
     )
@@ -1552,6 +1581,8 @@ public func messageLocalStateToJson(request: MessageLocalState): String {
     jsonPutBool(json, "failed", request.failed)
     jsonPutBool(json, "isLocal", request.isLocal)
     jsonPutInt(json, "sortTs", Int64(request.sortTs))
+    jsonPutInt(json, "uploadProgress", Int64(request.uploadProgress))
+    jsonPutBool(json, "uploading", request.uploading)
     return json.toJsonString()
 }
 
@@ -1612,7 +1643,9 @@ public func messageLocalStateFromObject(object: CjJsonObject): MessageLocalState
         sending: sending,
         failed: failed,
         isLocal: isLocal,
-        sortTs: sortTs
+        sortTs: sortTs,
+        uploadProgress: UInt32(jsonIntField(object, "uploadProgress", 0)),
+        uploading: jsonBoolField(object, "uploading", false)
     )
 }
 
@@ -1888,6 +1921,7 @@ public func listMessagesRequestFromObject(object: CjJsonObject): ListMessagesReq
 public func listMessagesResponseToJson(request: ListMessagesResponse): String {
     let json = CjJsonObject()
     jsonPutRaw(json, "messages", request.messages)
+    jsonPutRaw(json, "freshness", timelineFreshnessToJson(request.freshness))
     return json.toJsonString()
 }
 
@@ -1898,7 +1932,8 @@ public func listMessagesResponseFromJson(raw: String): ListMessagesResponse {
 public func listMessagesResponseFromObject(object: CjJsonObject): ListMessagesResponse {
     let messages = jsonRawField(object, "messages", "[]")
     return ListMessagesResponse(
-        messages: messages
+        messages: messages,
+        freshness: timelineFreshnessFromObject(object)
     )
 }
 
@@ -2889,38 +2924,6 @@ public func buildCardMessageRequestFromObject(object: CjJsonObject): BuildCardMe
     )
 }
 
-public func buildMiniProgramMessageRequestToJson(request: BuildMiniProgramMessageRequest): String {
-    let json = CjJsonObject()
-    jsonPutString(json, "conversationId", request.conversationId)
-    jsonPutString(json, "appId", request.appId)
-    match (request.path) {
-        case Some(value) => jsonPutString(json, "path", value)
-        case None => ()
-    }
-    match (request.title) {
-        case Some(value) => jsonPutString(json, "title", value)
-        case None => ()
-    }
-    return json.toJsonString()
-}
-
-public func buildMiniProgramMessageRequestFromJson(raw: String): BuildMiniProgramMessageRequest {
-    return buildMiniProgramMessageRequestFromObject(wireDecodeResponseObject(jsonObjectFromRaw(raw)))
-}
-
-public func buildMiniProgramMessageRequestFromObject(object: CjJsonObject): BuildMiniProgramMessageRequest {
-    let conversationId = jsonStringField(object, "conversationId", "")
-    let appId = jsonStringField(object, "appId", "")
-    let path: ?String = jsonOptionalStringField(object, "path")
-    let title: ?String = jsonOptionalStringField(object, "title")
-    return BuildMiniProgramMessageRequest(
-        conversationId: conversationId,
-        appId: appId,
-        path: path,
-        title: title
-    )
-}
-
 public func buildRichDocMessageRequestToJson(request: BuildRichDocMessageRequest): String {
     let json = CjJsonObject()
     jsonPutString(json, "conversationId", request.conversationId)
@@ -3086,86 +3089,6 @@ public func buildNotificationMessageRequestFromObject(object: CjJsonObject): Bui
     let conversationId = jsonStringField(object, "conversationId", "")
     let text = jsonStringField(object, "text", "")
     return BuildNotificationMessageRequest(
-        conversationId: conversationId,
-        text: text
-    )
-}
-
-public func buildVoteMessageRequestToJson(request: BuildVoteMessageRequest): String {
-    let json = CjJsonObject()
-    jsonPutString(json, "conversationId", request.conversationId)
-    jsonPutRaw(json, "data", request.data)
-    return json.toJsonString()
-}
-
-public func buildVoteMessageRequestFromJson(raw: String): BuildVoteMessageRequest {
-    return buildVoteMessageRequestFromObject(wireDecodeResponseObject(jsonObjectFromRaw(raw)))
-}
-
-public func buildVoteMessageRequestFromObject(object: CjJsonObject): BuildVoteMessageRequest {
-    let conversationId = jsonStringField(object, "conversationId", "")
-    let data = jsonRawField(object, "data", "{}")
-    return BuildVoteMessageRequest(
-        conversationId: conversationId,
-        data: data
-    )
-}
-
-public func buildTaskMessageRequestToJson(request: BuildTaskMessageRequest): String {
-    let json = CjJsonObject()
-    jsonPutString(json, "conversationId", request.conversationId)
-    jsonPutRaw(json, "data", request.data)
-    return json.toJsonString()
-}
-
-public func buildTaskMessageRequestFromJson(raw: String): BuildTaskMessageRequest {
-    return buildTaskMessageRequestFromObject(wireDecodeResponseObject(jsonObjectFromRaw(raw)))
-}
-
-public func buildTaskMessageRequestFromObject(object: CjJsonObject): BuildTaskMessageRequest {
-    let conversationId = jsonStringField(object, "conversationId", "")
-    let data = jsonRawField(object, "data", "{}")
-    return BuildTaskMessageRequest(
-        conversationId: conversationId,
-        data: data
-    )
-}
-
-public func buildScheduleMessageRequestToJson(request: BuildScheduleMessageRequest): String {
-    let json = CjJsonObject()
-    jsonPutString(json, "conversationId", request.conversationId)
-    jsonPutRaw(json, "data", request.data)
-    return json.toJsonString()
-}
-
-public func buildScheduleMessageRequestFromJson(raw: String): BuildScheduleMessageRequest {
-    return buildScheduleMessageRequestFromObject(wireDecodeResponseObject(jsonObjectFromRaw(raw)))
-}
-
-public func buildScheduleMessageRequestFromObject(object: CjJsonObject): BuildScheduleMessageRequest {
-    let conversationId = jsonStringField(object, "conversationId", "")
-    let data = jsonRawField(object, "data", "{}")
-    return BuildScheduleMessageRequest(
-        conversationId: conversationId,
-        data: data
-    )
-}
-
-public func buildAnnouncementMessageRequestToJson(request: BuildAnnouncementMessageRequest): String {
-    let json = CjJsonObject()
-    jsonPutString(json, "conversationId", request.conversationId)
-    jsonPutString(json, "text", request.text)
-    return json.toJsonString()
-}
-
-public func buildAnnouncementMessageRequestFromJson(raw: String): BuildAnnouncementMessageRequest {
-    return buildAnnouncementMessageRequestFromObject(wireDecodeResponseObject(jsonObjectFromRaw(raw)))
-}
-
-public func buildAnnouncementMessageRequestFromObject(object: CjJsonObject): BuildAnnouncementMessageRequest {
-    let conversationId = jsonStringField(object, "conversationId", "")
-    let text = jsonStringField(object, "text", "")
-    return BuildAnnouncementMessageRequest(
         conversationId: conversationId,
         text: text
     )
@@ -3745,13 +3668,79 @@ public func mediaTransferCancellationFromJson(raw: String): MediaTransferCancell
     return MediaTransferCancellation(cancelled: jsonBoolField(object, "cancelled", false))
 }
 
-public func messageByKeyResponseFromJson(raw: String): MessageByKeyResponse {
+public func messageLookupResponseFromJson(raw: String): MessageLookupResponse {
     let object = wireDecodeResponseObject(jsonObjectFromRaw(raw))
     let message: ?Message = match (jsonOptionalRawField(object, "message")) {
         case Some(value) => if (value == "null") { None } else { Some(messageFromJson(value)) }
         case None => None
     }
-    return MessageByKeyResponse(message: message)
+    return MessageLookupResponse(message: message, freshness: timelineFreshnessFromObject(object))
+}
+
+public func conversationLookupResponseFromJson(raw: String): ConversationLookupResponse {
+    let object = wireDecodeResponseObject(jsonObjectFromRaw(raw))
+    let conversation: ?Conversation = match (jsonOptionalRawField(object, "conversation")) {
+        case Some(value) => if (value == "null") { None } else { Some(conversationFromObject(jsonObjectFromRaw(value))) }
+        case None => None
+    }
+    return ConversationLookupResponse(conversation: conversation, freshness: timelineFreshnessFromObject(object))
+}
+
+public func conversationMemberRequestToJson(request: ConversationMemberRequest): String {
+    let json = CjJsonObject()
+    let user = CjJsonObject()
+    jsonPutString(user, "userId", request.user.userId)
+    jsonPutString(json, "conversationId", request.conversationId)
+    json.put("user", user)
+    return json.toJsonString()
+}
+
+public func conversationMemberResponseFromJson(raw: String): ConversationMemberResponse {
+    let object = wireDecodeResponseObject(jsonObjectFromRaw(raw))
+    let member: ?ConversationParticipant = match (jsonOptionalRawField(object, "member")) {
+        case Some(value) => if (value == "null") { None } else { Some(conversationParticipantFromJson(value)) }
+        case None => None
+    }
+    return ConversationMemberResponse(member: member, freshness: timelineFreshnessFromObject(object))
+}
+
+public func confirmationRequestToJson(request: ConfirmationRequest): String {
+    let json = CjJsonObject()
+    jsonPutString(json, "conversationId", request.conversationId)
+    jsonPutString(json, "senderId", request.senderId)
+    jsonPutString(json, "clientMsgId", request.clientMsgId)
+    jsonPutInt(json, "timeoutMs", Int64(request.timeoutMs))
+    return json.toJsonString()
+}
+
+private func confirmationField(object: CjJsonObject, key: String): String {
+    match (jsonOptionalStringField(object, key)) {
+        case Some(value) => return value
+        case None => throw Exception("SendConfirmation.${key} must be a string")
+    }
+}
+
+public func sendConfirmationFromJson(raw: String): SendConfirmation {
+    let object = wireDecodeResponseObject(jsonObjectFromRaw(raw))
+    match (confirmationField(object, "state")) {
+        case "persisted" =>
+            let seq = match (jsonOptionalInt64Field(object, "conversationSeq")) {
+                case Some(value) => if (value >= 0) { UInt64(value) } else {
+                    throw Exception("SendConfirmation.conversationSeq must be unsigned")
+                }
+                case None => throw Exception("SendConfirmation.conversationSeq is required")
+            }
+            return SendConfirmation(
+                state: SendConfirmationState.Persisted,
+                serverId: Some(confirmationField(object, "serverId")),
+                conversationSeq: Some(seq)
+            )
+        case "failed" => return SendConfirmation(
+            state: SendConfirmationState.Failed,
+            reason: Some(confirmationField(object, "reason"))
+        )
+        case _ => throw Exception("SendConfirmation.state is unknown")
+    }
 }
 
 // RUST-OWNED WIRE BOUNDARY: BEGIN

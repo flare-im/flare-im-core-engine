@@ -403,6 +403,8 @@ fun messageLocalStateToMap(request: MessageLocalState): Map<String, Any?> = buil
     put("failed", request.failed)
     put("isLocal", request.isLocal)
     put("sortTs", request.sortTs)
+    put("uploadProgress", request.uploadProgress)
+    put("uploading", request.uploading)
 }
 
 fun messageContentToMap(request: MessageContent): Map<String, Any?> = buildMap {
@@ -654,15 +656,6 @@ fun buildCardMessageRequestToMap(request: BuildCardMessageRequest): Map<String, 
     request.attributes?.let { put("attributes", it) }
 }
 
-fun buildMiniProgramMessageRequestToMap(request: BuildMiniProgramMessageRequest): Map<String, Any?> = buildMap {
-    put("conversationId", request.conversationId)
-    put("appId", request.appId)
-    request.pagePath?.let { put("pagePath", it) }
-    request.title?.let { put("title", it) }
-    request.thumbnailUrl?.let { put("thumbnailUrl", it) }
-    request.extra?.let { put("extra", it) }
-}
-
 fun buildRichDocMessageRequestToMap(request: BuildRichDocMessageRequest): Map<String, Any?> = buildMap {
     put("conversationId", request.conversationId)
     put("docJson", request.docJson)
@@ -706,37 +699,6 @@ fun buildSystemMessageRequestToMap(request: BuildSystemMessageRequest): Map<Stri
 }
 
 fun buildNotificationMessageRequestToMap(request: BuildNotificationMessageRequest): Map<String, Any?> = buildMap {
-    put("conversationId", request.conversationId)
-    put("title", request.title)
-    put("body", request.body)
-}
-
-fun buildVoteMessageRequestToMap(request: BuildVoteMessageRequest): Map<String, Any?> = buildMap {
-    put("conversationId", request.conversationId)
-    put("voteId", request.voteId)
-    put("title", request.title)
-    if (request.options.isNotEmpty()) put("options", request.options)
-    if (request.participantUserIds.isNotEmpty()) put("participantUserIds", request.participantUserIds)
-}
-
-fun buildTaskMessageRequestToMap(request: BuildTaskMessageRequest): Map<String, Any?> = buildMap {
-    put("conversationId", request.conversationId)
-    put("taskId", request.taskId)
-    put("title", request.title)
-    request.status?.let { put("status", it) }
-    if (request.participantUserIds.isNotEmpty()) put("participantUserIds", request.participantUserIds)
-}
-
-fun buildScheduleMessageRequestToMap(request: BuildScheduleMessageRequest): Map<String, Any?> = buildMap {
-    put("conversationId", request.conversationId)
-    put("scheduleId", request.scheduleId)
-    put("title", request.title)
-    put("startTimeMs", request.startTimeMs)
-    put("endTimeMs", request.endTimeMs)
-    if (request.participantUserIds.isNotEmpty()) put("participantUserIds", request.participantUserIds)
-}
-
-fun buildAnnouncementMessageRequestToMap(request: BuildAnnouncementMessageRequest): Map<String, Any?> = buildMap {
     put("conversationId", request.conversationId)
     put("title", request.title)
     put("body", request.body)
@@ -1429,6 +1391,8 @@ fun messageLocalStateFromJson(value: Any?): MessageLocalState? {
         isLocal = requiredBooleanField(json, "isLocal", "MessageLocalState"),
         sending = requiredBooleanField(json, "sending", "MessageLocalState"),
         sortTs = intValue(field(json, "sortTs")),
+        uploadProgress = requiredLongField(json, "uploadProgress", "MessageLocalState").toInt(),
+        uploading = requiredBooleanField(json, "uploading", "MessageLocalState"),
     )
 }
 
@@ -1704,12 +1668,23 @@ fun listConversationsResponseFromJson(value: Any?): ListConversationsResponse {
             "conversations",
             "ListConversationsResponse",
         ).map(::conversationFromJson),
+        freshness = timelineFreshnessFromJson(field(json, "freshness")),
+    )
+}
+
+internal fun timelineFreshnessFromJson(value: Any?): TimelineFreshness {
+    val json = mapValue(value)
+    return TimelineFreshness(
+        firstSyncComplete = field(json, "firstSyncComplete") as? Boolean ?: false,
+        lastSyncedAt = optionalWireUnsigned(json, "lastSyncedAt", "TimelineFreshness"),
+        localVersion = optionalWireUnsigned(json, "localVersion", "TimelineFreshness"),
     )
 }
 
 fun homeTimelineSnapshotFromJson(value: Any?): HomeTimelineSnapshot {
     val json = mapValue(value)
     return HomeTimelineSnapshot(
+        freshness = timelineFreshnessFromJson(field(json, "freshness")),
         conversations = requiredListOfMaps(
             field(json, "conversations"),
             "conversations",
@@ -1724,6 +1699,7 @@ fun conversationTimelineSnapshotFromJson(value: Any?): ConversationTimelineSnaps
     val json = mapValue(value)
     val conversationRaw = field(json, "conversation")
     return ConversationTimelineSnapshot(
+        freshness = timelineFreshnessFromJson(field(json, "freshness")),
         conversation = if (conversationRaw is Map<*, *>) conversationFromJson(mapValue(conversationRaw)) else null,
         hasMore = requiredBooleanField(json, "hasMore", "ConversationTimelineSnapshot"),
         messages = requiredListOfMaps(
@@ -1808,6 +1784,7 @@ fun listMessagesResponseFromJson(value: Any?): ListMessagesResponse {
             "messages",
             "ListMessagesResponse",
         ).map(::messageFromJson),
+        freshness = timelineFreshnessFromJson(field(json, "freshness")),
     )
 }
 
@@ -1846,6 +1823,7 @@ fun timelineViewSnapshotFromJson(value: Any?): TimelineViewSnapshot {
     val json = mapValue(value)
     val anchorKey = field(json, "anchorKey") as? String
     return TimelineViewSnapshot(
+        freshness = field(json, "freshness")?.let(::timelineFreshnessFromJson),
         conversation = field(json, "conversation")?.let { conversationFromJson(mapValue(it)) },
         messages = requiredListOfMaps(field(json, "messages"), "messages", "TimelineViewSnapshot").map(::messageFromJson),
         hasOlder = requiredBooleanField(json, "hasOlder", "TimelineViewSnapshot"),
@@ -2014,7 +1992,64 @@ fun mediaTransferCancellationFromJson(value: Any?): MediaTransferCancellation {
     )
 }
 
-fun messageByKeyResponseFromJson(value: Any?) = MessageByKeyResponse(message = mapValue(value)["message"]?.let { messageFromJson(it) })
+fun messageLookupResponseFromJson(value: Any?): MessageLookupResponse {
+    val json = requiredWireObject(value, "MessageLookupResponse")
+    return MessageLookupResponse(
+        message = json["message"]?.let(::messageFromJson),
+        freshness = timelineFreshnessFromJson(json["freshness"]),
+    )
+}
+
+fun conversationLookupResponseFromJson(value: Any?): ConversationLookupResponse {
+    val json = requiredWireObject(value, "ConversationLookupResponse")
+    return ConversationLookupResponse(
+        conversation = json["conversation"]?.let { conversationFromJson(requiredWireObject(it, "ConversationLookupResponse.conversation")) },
+        freshness = timelineFreshnessFromJson(json["freshness"]),
+    )
+}
+
+fun conversationMemberRequestToMap(request: ConversationMemberRequest): Map<String, Any?> = mapOf(
+    "conversationId" to request.conversationId,
+    "user" to mapOf("userId" to request.user.userId),
+)
+
+fun conversationMemberResponseFromJson(value: Any?): ConversationMemberResponse {
+    val json = requiredWireObject(value, "ConversationMemberResponse")
+    return ConversationMemberResponse(
+        member = json["member"]?.let(::conversationParticipantFromJson),
+        freshness = timelineFreshnessFromJson(json["freshness"]),
+    )
+}
+
+fun confirmationRequestToMap(request: ConfirmationRequest): Map<String, Any?> = mapOf(
+    "conversationId" to request.conversationId,
+    "senderId" to request.senderId,
+    "clientMsgId" to request.clientMsgId,
+    "timeoutMs" to request.timeoutMs,
+)
+
+fun sendConfirmationFromJson(value: Any?): SendConfirmation {
+    val context = "SendConfirmation"
+    val json = requiredWireObject(value, context)
+    return when (requiredStringField(json, "state", context)) {
+        "persisted" -> {
+            val sequence = field(json, "conversationSeq")
+            if (sequence is Float || sequence is Double) {
+                throw FlareSdkException("invalidParameter", "$context.conversationSeq must be an exact integer", "wire.decode")
+            }
+            SendConfirmation(
+                state = SendConfirmationState.PERSISTED,
+                serverId = requiredStringField(json, "serverId", context),
+                conversationSeq = requiredLongField(json, "conversationSeq", context),
+            )
+        }
+        "failed" -> SendConfirmation(
+            state = SendConfirmationState.FAILED,
+            reason = requiredStringField(json, "reason", context),
+        )
+        else -> throw FlareSdkException("invalidParameter", "$context.state is unknown", "wire.decode")
+    }
+}
 
 fun forwardMessagesRequestToMap(request: ForwardMessagesRequest): Map<String, Any?> = buildMap {
     put("targetIds", request.targetIds)
@@ -2136,6 +2171,7 @@ fun devicePresenceFromJson(value: Any?): DevicePresence {
 fun userPresenceFromJson(value: Any?): UserPresence {
     val context = "UserPresence"
     val json = requiredWireObject(value, context)
+    val freshness = mapValue(json["freshness"])
     return UserPresence(
         userId = requiredStringField(json, "userId", context),
         isOnline = requiredBooleanField(json, "isOnline", context),
@@ -2143,6 +2179,11 @@ fun userPresenceFromJson(value: Any?): UserPresence {
         lastSeenMs = requiredSignedLongField(json, "lastSeenMs", context),
         devices = requiredListOfMaps(json["devices"], "devices", context).map(::devicePresenceFromJson),
         display = presenceDisplayValue(json, context),
+        freshness = PresenceFreshness(
+            localVersion = optionalWireUnsigned(freshness, "localVersion", "PresenceFreshness"),
+            lastSyncedAt = optionalWireSignedLong(freshness, "lastSyncedAt", "PresenceFreshness"),
+            firstSyncComplete = field(freshness, "firstSyncComplete") as? Boolean ?: false,
+        ),
     )
 }
 

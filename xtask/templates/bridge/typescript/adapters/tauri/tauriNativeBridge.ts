@@ -41,6 +41,7 @@ export class TauriNativeBridge implements NativeBridge {
   private unlisteners: UnlistenFn[] = [];
   private eventsStarted = false;
   private eventsStarting: Promise<void> | null = null;
+  private eventLifetime: AbortController | null = null;
   private contractVersionCheck: Promise<void> | null = null;
   private tokenRefresher: ConnectTokenRefresher | null = null;
   private tokenRefreshUnlisten: UnlistenFn | null = null;
@@ -100,9 +101,6 @@ export class TauriNativeBridge implements NativeBridge {
         apiId: operation,
         requestJson: JSON.stringify(wireEncodeRequest(request ?? {})),
       });
-      if (raw === null || raw === undefined) {
-        return undefined as T;
-      }
       return wireDecodeResponse(raw) as T;
     } catch (error) {
       const structured = FlareSdkException.fromBindingError(error, operation);
@@ -173,9 +171,14 @@ export class TauriNativeBridge implements NativeBridge {
       await this.eventsStarting;
       return;
     }
-    this.eventsStarting = this.startEventListeners();
+    const lifetime = new AbortController();
+    this.eventLifetime = lifetime;
+    this.eventsStarting = this.startEventListeners(lifetime.signal);
     try {
       await this.eventsStarting;
+    } catch (error) {
+      lifetime.abort();
+      throw error;
     } finally {
       this.eventsStarting = null;
     }
@@ -195,15 +198,17 @@ export class TauriNativeBridge implements NativeBridge {
     await this.contractVersionCheck;
   }
 
-  private async startEventListeners(): Promise<void> {
+  private async startEventListeners(signal: AbortSignal): Promise<void> {
     const registered: UnlistenFn[] = [];
     for (const channel of WEB_EVENT_CHANNELS) {
       try {
         const unlisten = await listen(channel, (event: { payload: unknown }) => {
+          if (signal.aborted) return;
           const mapped = mapImPayload(channel, event.payload);
           this.eventsApi?.emit(mapped);
         });
         registered.push(unlisten);
+        if (signal.aborted) break;
       } catch (error) {
         await Promise.allSettled(registered.map((fn) => fn()));
         throw error;
@@ -224,6 +229,8 @@ export class TauriNativeBridge implements NativeBridge {
   }
 
   private async stopEventListeners(): Promise<void> {
+    this.eventLifetime?.abort();
+    this.eventLifetime = null;
     if (this.eventsStarting) {
       await this.eventsStarting.catch(() => undefined);
     }

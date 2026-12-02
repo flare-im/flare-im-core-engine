@@ -1,15 +1,13 @@
 // GENERATED. Do not edit by hand.
-import type { FlareJsonObject } from '../../api/types';
-
-export type MediaAccessLike = FlareJsonObject & {
+export interface MediaAccessLike {
   url?: string;
   cdnUrl?: string;
-};
+}
 
-export type MediaResolvedAccessLike = FlareJsonObject & {
+export interface MediaResolvedAccessLike {
   localPath?: string;
   remote?: MediaAccessLike | null;
-};
+}
 
 /** Pick the core media URL first; cdnUrl may be an unsigned storage hint for private media. */
 export function pickMediaAccessUrl(access: MediaAccessLike | undefined | null): string {
@@ -22,7 +20,7 @@ export function pickMediaAccessUrl(access: MediaAccessLike | undefined | null): 
 export function readResolvedRemote(resolved: MediaResolvedAccessLike): MediaAccessLike | undefined {
   const remote = resolved.remote;
   if (remote && typeof remote === 'object') {
-    return remote as MediaAccessLike;
+    return remote;
   }
   return undefined;
 }

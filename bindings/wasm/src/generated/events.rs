@@ -37,6 +37,7 @@ pub const CONTRACT_EVENT_IDS: &[&str] = &[
     "notification.present",
     "notification.clear",
     "notification.badge",
+    "notification.settings_updated",
     "sync.started",
     "sync.finished",
     "sync.failed",
@@ -104,6 +105,10 @@ pub const WEB_EVENT_ROUTES: &[(&str, &str)] = &[
     ("notification.present", "im://notification_present"),
     ("notification.clear", "im://notification_clear"),
     ("notification.badge", "im://notification_badge"),
+    (
+        "notification.settings_updated",
+        "im://notification_settings_updated",
+    ),
     ("sync.started", "im://sync_started"),
     ("sync.finished", "im://sync_finished"),
     ("sync.failed", "im://sync_failed"),

@@ -16,9 +16,7 @@ pub const MESSAGE_DISPATCH_OPERATIONS: &[&str] = &[
     "get_by_key",
     "await_confirmation",
     "get_raw",
-    "search",
     "search_by_query",
-    "search_in_conversation",
     "list",
     "send",
     "send_no_oss",
@@ -58,13 +56,12 @@ pub async fn dispatch_message(
     match operation {
         "get" => {
             let message_id_s = json_string(&params, "messageId")?;
-            json(api.get(&message_id_s).await?)
+            json_local_read(api.get(&message_id_s).await?, "message")
         }
         "get_by_key" => {
             let bound_value: flare_im_core_engine::model::MessageKey =
                 from_value(params.clone(), "flare_im_core_engine::model::MessageKey")?;
-            let message = api.get_by_key(bound_value).await?;
-            json(serde_json::json!({ "message": message }))
+            json_local_read(api.get_by_key(bound_value).await?, "message")
         }
         "await_confirmation" => {
             let bound_value: flare_im_core_engine::model::ConfirmationRequest = from_value(
@@ -75,29 +72,20 @@ pub async fn dispatch_message(
         }
         "get_raw" => {
             let message_id_s = json_string(&params, "messageId")?;
-            json(api.get_raw(&message_id_s).await?)
-        }
-        "search" => {
-            let bound_value: MessageSearchQuery = from_value(params.clone(), "MessageSearchQuery")?;
-            let messages = api.search_by_query(bound_value).await?;
-            json(serde_json::json!({ "messages": messages }))
+            json_local_read(api.get_raw(&message_id_s).await?, "message")
         }
         "search_by_query" => {
             let bound_value: MessageSearchQuery = from_value(params.clone(), "MessageSearchQuery")?;
-            let messages = api.search_by_query(bound_value).await?;
-            json(serde_json::json!({ "messages": messages }))
-        }
-        "search_in_conversation" => {
-            let bound_value: MessageSearchQuery = from_value(params.clone(), "MessageSearchQuery")?;
-            let messages = api.search_by_query(bound_value).await?;
-            json(serde_json::json!({ "messages": messages }))
+            json_local_read(api.search_by_query(bound_value).await?, "messages")
         }
         "list" => {
             let conversation_id_s = json_string(&params, "conversationId")?;
             let before_seq_v = json_u64(&params, "beforeSeq")?;
             let limit_v = optional_i32(&params, "limit")?.unwrap_or(50).max(1) as u32;
-            let messages = api.list(&conversation_id_s, before_seq_v, limit_v).await?;
-            json(serde_json::json!({ "messages": messages }))
+            json_local_read(
+                api.list(&conversation_id_s, before_seq_v, limit_v).await?,
+                "messages",
+            )
         }
         "send" => {
             let expected_user_id_o = optional_string(&params, "expectedUserId");
@@ -279,8 +267,7 @@ pub async fn dispatch_message_json(
         "get_by_key" => {
             let bound_value: flare_im_core_engine::model::MessageKey =
                 from_json_str(params_json, "flare_im_core_engine::model::MessageKey")?;
-            let message = api.get_by_key(bound_value).await?;
-            json(serde_json::json!({ "message": message }))
+            json_local_read(api.get_by_key(bound_value).await?, "message")
         }
         "await_confirmation" => {
             let bound_value: flare_im_core_engine::model::ConfirmationRequest = from_json_str(
@@ -289,20 +276,9 @@ pub async fn dispatch_message_json(
             )?;
             json(api.await_confirmation(bound_value).await?)
         }
-        "search" => {
-            let bound_value: MessageSearchQuery = from_json_str(params_json, "MessageSearchQuery")?;
-            let messages = api.search_by_query(bound_value).await?;
-            json(serde_json::json!({ "messages": messages }))
-        }
         "search_by_query" => {
             let bound_value: MessageSearchQuery = from_json_str(params_json, "MessageSearchQuery")?;
-            let messages = api.search_by_query(bound_value).await?;
-            json(serde_json::json!({ "messages": messages }))
-        }
-        "search_in_conversation" => {
-            let bound_value: MessageSearchQuery = from_json_str(params_json, "MessageSearchQuery")?;
-            let messages = api.search_by_query(bound_value).await?;
-            json(serde_json::json!({ "messages": messages }))
+            json_local_read(api.search_by_query(bound_value).await?, "messages")
         }
         "send_no_oss" => json_send_ack(api.send_no_oss(message_from_json_str(params_json)?).await?),
         "edit_rich_doc_by_message_id" => {

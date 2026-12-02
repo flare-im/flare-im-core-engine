@@ -303,7 +303,7 @@ pub async fn dispatch_direct(
         "sdk.current_user_id" => {
             let client = session.client();
             let user_id = client.current_user_id().await;
-            dispatch_support::json(serde_json::json!({ "userId": user_id }))
+            dispatch_support::json(serde_json::json!({ "userId": user_id.unwrap_or_default() }))
         }
         "sdk.update_access_token" => {
             let client = session.client();
@@ -456,7 +456,7 @@ pub async fn dispatch_direct(
             let client = session.client();
             let data_root = client.data_root().await;
             dispatch_support::json(serde_json::json!({
-                "dataRoot": data_root.as_ref().map(|p| p.display().to_string())
+                "dataRoot": data_root.as_ref().map(|p| p.display().to_string()).unwrap_or_default()
             }))
         }
         "diagnostics.runtime_health" => {

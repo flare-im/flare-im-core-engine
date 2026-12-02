@@ -8,13 +8,17 @@ public final class FfiNativeBridge: NativeBridgeProtocol, @unchecked Sendable {
     private var handle: FlareHandle = 0
     private var released = false
     private var contractVersionChecked = false
+    private let handleFactory: (@Sendable () throws -> FlareHandle)?
     /// `sdk.init` 时补进配置的应用版本信息（宿主在请求里显式给的值优先）。
     private let appInfo: FlareAppInfo
 
     /// `appInfo` 默认从 `Bundle.main` 自动采集；扩展、测试等 bundle 不是宿主应用时可显式传入。
-    public init(libraryPath: String? = nil, appInfo: FlareAppInfo = .fromBundle()) throws {
+    /// `handleFactory` lets a native composition provide the handle. This bridge owns its release.
+    public init(libraryPath: String? = nil, appInfo: FlareAppInfo = .fromBundle(),
+                handleFactory: (@Sendable () throws -> FlareHandle)? = nil) throws {
         bindings = try FlareNativeBindings(libraryPath: libraryPath)
         self.appInfo = appInfo
+        self.handleFactory = handleFactory
     }
 
     public func invoke(_ descriptor: NativeCallDescriptor, request: AnySendable?) async throws -> AnySendable {
@@ -210,7 +214,7 @@ public final class FfiNativeBridge: NativeBridgeProtocol, @unchecked Sendable {
 
     private func createHandle() throws -> [String: AnySendable] {
         if handle == 0 || released {
-            handle = bindings.sdkCreate()
+            handle = try handleFactory?() ?? bindings.sdkCreate()
             released = false
         }
         if handle == 0 {

@@ -232,6 +232,9 @@ public final class DefaultEventsApi: EventsApiProtocol {
     public func onNotificationBadge(_ listener: @escaping EventCallback<NotificationBadgeEvent>) -> any EventSubscription {
         registerTyped(listener)
     }
+    public func onNotificationSettingsUpdated(_ listener: @escaping EventCallback<NotificationSettingsUpdatedEvent>) -> any EventSubscription {
+        registerTyped(listener)
+    }
 
     private func register(handler: Any) -> any EventSubscription {
         let id = nextId
@@ -411,6 +414,8 @@ private func nativeEventFromCode(eventType: Int, payload: Any?) throws -> Any {
         )
     case EventCode.notificationBadge:
         return NotificationBadgeEvent(count: UInt32(try requiredUInt64(json["count"]?.value, "count")))
+    case EventCode.notificationSettingsUpdated:
+        return NotificationSettingsUpdatedEvent(settingsVersion: try requiredUInt64(json["settingsVersion"]?.value, "settingsVersion"))
     case EventCode.viewUpdated:
         return try viewUpdateFromJson(json)
     case EventCode.extensionEvent:
@@ -740,4 +745,5 @@ private func dispatchToListener(_ listener: any FlareImEventListener, event: Any
     if let typed = event as? NotificationPresentation { listener.onNotificationPresent(typed); return }
     if let typed = event as? NotificationClearEvent { listener.onNotificationClear(typed); return }
     if let typed = event as? NotificationBadgeEvent { listener.onNotificationBadge(typed); return }
+    if let typed = event as? NotificationSettingsUpdatedEvent { listener.onNotificationSettingsUpdated(typed); return }
 }

@@ -33,6 +33,7 @@ pub fn error_code_to_c(code: flare_im_core_engine::ErrorCode) -> i32 {
         ErrorCode::GeneralError => FLARE_ERR_INTERNAL,
         ErrorCode::InternalError => FLARE_ERR_INTERNAL,
         ErrorCode::InvalidParameter => FLARE_ERR_INVALID_PARAM,
+        ErrorCode::LocalStoreInUse => FLARE_ERR_INTERNAL,
         ErrorCode::MessageNotFound => FLARE_ERR_INTERNAL,
         ErrorCode::NetworkConnectionLost => FLARE_ERR_NETWORK_ERROR,
         ErrorCode::NetworkError => FLARE_ERR_NETWORK_ERROR,

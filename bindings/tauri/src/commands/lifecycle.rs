@@ -185,8 +185,8 @@ pub async fn sdk_connect(
     Ok(())
 }
 
-/// EventBus → 契约事件名（`im://*`、`connection://status`、`access://*`），独立任务避免阻塞登录路径。
-fn spawn_event_bridge(app: tauri::AppHandle, rx: SharedEventReceiver, bridge: SessionTaskSlot) {
+/// Bridge the account event receiver to the app's live webviews.
+pub fn spawn_event_bridge(app: tauri::AppHandle, rx: SharedEventReceiver, bridge: SessionTaskSlot) {
     let (cancel_tx, cancel_rx) = oneshot::channel();
     if !bridge.replace_if(
         || !rx.is_retired(),
@@ -209,6 +209,7 @@ async fn forward_event_rx_to_webview(
     let mut missed_events = 0u64;
     loop {
         tokio::select! {
+            biased;
             _ = &mut cancel_rx => break,
             result = rx.recv() => {
                 let ev = match result {

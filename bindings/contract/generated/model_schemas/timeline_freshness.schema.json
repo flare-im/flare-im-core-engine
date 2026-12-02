@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Last successfully materialized synchronization checkpoint for this read scope.",
+  "properties": {
+    "firstSyncComplete": {
+      "default": false,
+      "description": "Whether the local projection has finished an initial synchronization.",
+      "type": "boolean"
+    },
+    "lastSyncedAt": {
+      "default": null,
+      "description": "Time of the last completed synchronization, in Unix milliseconds.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "localVersion": {
+      "default": null,
+      "description": "Local checkpoint version (summary watermark for home, sequence for a conversation).",
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "title": "TimelineFreshness",
+  "type": "object",
+  "xFlareGeneratedBy": "flare-im-core-sdk-xtask",
+  "xFlareRustType": "TimelineFreshness"
+}

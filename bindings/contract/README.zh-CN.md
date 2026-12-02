@@ -105,3 +105,19 @@ Rust DTO schema 通过 `cargo xtask schema` 生成，`cargo xtask schema-check` 
 - **Wasm（smoke）**：`flareInvoke(runtime, api_id, request_json)`
 
 契约 `api_id` 与 `apis.json` 中 `id` 字段一致（如 `message.list`、`conversation.list`、`sync.conversation`）。
+
+## 本地时间线读结果
+
+首页快照、会话时间线快照、会话列表视图和显式时间线视图读返回 `freshness`。它描述当前账号对应读范围最近一次成功落库的同步检查点。
+
+- `localVersion` 是本地确认的同步版本。首页使用摘要水位，会话使用消息序号。两个范围的版本不可相互比较。
+- `lastSyncedAt` 是最近一次成功完成同步的 Unix 毫秒时间。实时推送、未完成的分页和历史回填不会更新它。
+- `firstSyncComplete` 表示当前账号和读范围已有成功同步的记录。首次同步完成前两个可空字段为 `null`，该标志为 `false`。权威空结果同步成功时版本可以是 `0`。
+
+视图的 `revision` 用于按顺序应用视图事件。显式时间线快照始终返回 `freshness`。首次同步完成后，更新事件里的完整快照也携带检查点。同步检查点变化时会发布新版本，即使消息行没有变化。使用 `view.timeline.snapshot` 可以重新读取当前本地时间线同步检查点。
+
+`view.timeline.open` 立即返回本地最新或锚点窗口，本机没有相关记录时可返回空窗口。链接可用时后台按需补拉，并通过 `view.updated` 发布后续版本。若锚点稍后落库，更新快照会带上 `anchorKey`。只有消息 ID 且本地无法解析序号时，仍返回 `sdk.view.anchor_not_found`。
+
+普通读取也返回同一套检查点。消息 `list`、`get_by_key`、`get_raw`，以及会话列表、批量、分页和未读总数的 JSON 对象都有 `freshness`，空列表同样包含它。命中的 `message.get` 和 `conversation.get` 在记录对象上附带该字段，缺失记录延用已发布的 `null` 形状。Rust 的 `*_with_freshness` 查询返回 `ReadResult`，即使没有记录也可读取检查点。会话读取使用会话摘要同步水位，消息读取使用对应会话的消息水位。仅凭消息 ID 且本机查无记录时，新鲜度未知。
+
+消息搜索也在 `messages` 旁返回 `freshness`。`conversationId` 指定单个会话时使用该会话的同步检查点，即使搜索没有命中。跨会话搜索只读取本地索引，完整度未知。

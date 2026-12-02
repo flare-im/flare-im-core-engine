@@ -1,3 +1,4 @@
+import { createClientResponseFromJson, currentUserIdResponseFromJson } from './codec/CoreResponses';
 // GENERATED. Do not edit by hand.
 import { ConnectTokenRefresher, NativeBridge, NativeCallMap } from '../contract/BridgeContract';
 import { SdkErrorCodes } from '../contract/SdkContract';
@@ -37,6 +38,8 @@ import { DefaultMessageBuilderApi } from './module/DefaultMessageBuilderApi';
 import { PlatformLifecycle } from '../../lifecycle/PlatformLifecycle';
 
 import {
+  CurrentUserIdResponse,
+  CreateClientResponse,
   ClearPushTokenRequest,
   HandleRemoteMessageRequest,
   HeartbeatEffectiveIntervalResponse,
@@ -85,8 +88,8 @@ export class DefaultFlareImClient implements FlareImClient {
     this.notification = new DefaultNotificationApi(bridge);
   }
 
-  async create(request: Record<string, Object>): Promise<Record<string, Object>> {
-    return await invokeMap(this.bridge, NativeCallMap.sdkCreate, request);
+  async create(request: Record<string, Object>): Promise<CreateClientResponse> {
+    return createClientResponseFromJson(await invokeMap(this.bridge, NativeCallMap.sdkCreate, request));
   }
   async init(request: Record<string, Object>): Promise<void> {
     emitLifecycleEvent(this.events as DefaultEventsApi, LifecycleEventName.Initializing, "sdk.init");
@@ -215,8 +218,8 @@ export class DefaultFlareImClient implements FlareImClient {
     this.uninstallPlatformLifecycle();
     await invokeVoid(this.bridge, NativeCallMap.sdkHardReset);
   }
-  async currentUserId(): Promise<Record<string, Object>> {
-    return await invokeMap(this.bridge, NativeCallMap.sdkCurrentUserId);
+  async currentUserId(): Promise<CurrentUserIdResponse> {
+    return currentUserIdResponseFromJson(await invokeMap(this.bridge, NativeCallMap.sdkCurrentUserId));
   }
   async isConnected(): Promise<boolean> {
     return await invokeBool(this.bridge, NativeCallMap.sdkIsConnected);

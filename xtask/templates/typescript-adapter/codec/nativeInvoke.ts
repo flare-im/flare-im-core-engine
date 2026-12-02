@@ -18,7 +18,6 @@ import {
   homeTimelineSnapshotFromJson,
   listConversationsResponseFromJson,
   listMessagesResponseFromJson,
-  listOfMaps,
   messageFromJson,
   sendAckFromJson,
 } from './wireCodec';
@@ -150,12 +149,7 @@ export async function invokeConversation(
   descriptor: NativeCallDescriptor,
   request?: unknown,
 ): Promise<Conversation> {
-  const raw = await invokeMap(bridge, descriptor, request);
-  const conversations = listOfMaps(raw["conversations"]);
-  if (conversations.length > 0) {
-    return conversationFromJson(conversations[0]);
-  }
-  return conversationFromJson(raw);
+  return conversationFromJson(await invokeMap(bridge, descriptor, request));
 }
 
 export function sdkErrorPayloadFromError(error: unknown, operation: string): SdkErrorPayload {

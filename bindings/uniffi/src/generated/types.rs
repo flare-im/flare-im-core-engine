@@ -60,6 +60,7 @@ pub enum BindingEventId {
     NotificationPresent,
     NotificationClear,
     NotificationBadge,
+    NotificationSettingsUpdated,
     SyncStarted,
     SyncFinished,
     SyncFailed,

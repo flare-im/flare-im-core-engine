@@ -14,6 +14,7 @@ import com.flare.im.model.command.OpenTimelineViewRequest
 import com.flare.im.model.command.TimelineViewRequest
 import com.flare.im.model.entity.Conversation
 import com.flare.im.model.entity.Message
+import com.flare.im.model.entity.TimelineFreshness
 import com.flare.im.model.entity.TimelineViewSnapshot
 import com.flare.im.model.entity.ViewSnapshot
 import com.flare.im.model.entity.ViewUpdate
@@ -76,6 +77,8 @@ class TimelineViewState {
         private set
     var anchorKey: String? = null
         private set
+    var freshness: TimelineFreshness? = null
+        private set
     var isOpen: Boolean = false
         private set
     private var newest: Long = 0L
@@ -90,6 +93,7 @@ class TimelineViewState {
         val kept = early
         early = mutableListOf()
         newest = 0L
+        freshness = null
         take(response.viewId, response.revision, snapshot)
         kept.forEach { receive(it) }
     }
@@ -158,6 +162,7 @@ class TimelineViewState {
         attachedToLatest = snapshot.attachedToLatest
         conversation = snapshot.conversation
         anchorKey = snapshot.anchorKey
+        freshness = snapshot.freshness ?: freshness
         isOpen = true
         newest = maxOf(newest, revision)
     }

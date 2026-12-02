@@ -4,7 +4,7 @@
 #![allow(dead_code)]
 
 pub const PLATFORM_BINDING: &str = "wasm";
-pub const BINDING_CONTRACT_VERSION: &str = "flare-im-core-ffi/v2";
+pub const BINDING_CONTRACT_VERSION: &str = "flare-im-core-ffi/v8";
 
 pub const WASM_ACCEPTS_OPERATION_INVOKE: bool = true;
 pub const WASM_CANONICAL_OPERATIONS: &[&str] = &[
@@ -79,14 +79,9 @@ pub const WASM_CANONICAL_OPERATIONS: &[&str] = &[
     "message_builder.create_sticker",
     "message_builder.create_link_card",
     "message_builder.create_card",
-    "message_builder.create_mini_program",
     "message_builder.create_rich_doc",
     "message_builder.create_system",
     "message_builder.create_notification",
-    "message_builder.create_vote",
-    "message_builder.create_task",
-    "message_builder.create_schedule",
-    "message_builder.create_announcement",
     "message_builder.create_custom",
     "message_builder.create_placeholder",
     "message_builder.create_with_content",
@@ -116,17 +111,15 @@ pub const WASM_CANONICAL_OPERATIONS: &[&str] = &[
     "message.await_confirmation",
     "message.get_raw",
     "message.list",
-    "message.search",
     "message.search_by_query",
-    "message.search_in_conversation",
     "message.read_receipt_members",
     "message.forward",
     "conversation.list",
     "conversation.list_by_query",
     "conversation.list_including_archived",
     "conversation.get",
-    "conversation.get_one",
-    "conversation.get_group_by_user_ids",
+    "conversation.get_or_create",
+    "conversation.get_or_create_group_by_user_ids",
     "conversation.member",
     "conversation.get_multiple",
     "conversation.list_paginated",
@@ -246,6 +239,7 @@ pub const EVENT_CODES: &[(&str, i32)] = &[
     ("notification.present", 3503),
     ("notification.clear", 3504),
     ("notification.badge", 3505),
+    ("notification.settings_updated", 3506),
     ("sync.started", 4001),
     ("sync.finished", 4002),
     ("sync.failed", 4003),

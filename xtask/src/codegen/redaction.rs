@@ -79,9 +79,10 @@ mod tests {
             "    override fun toString(): String = \"Proof(proof=<redacted>, kid=${kid})\""
         );
         let swift = swift_extension("Proof", &fields).unwrap().join("\n");
-        assert!(swift.contains(
-            r#"Proof(proof: \("<redacted>"), kid: \(String(describing: self.kid)))"#
-        ));
+        assert!(
+            swift
+                .contains(r#"Proof(proof: \("<redacted>"), kid: \(String(describing: self.kid)))"#)
+        );
         assert!(!swift.contains("self.proof"));
         assert!(kotlin_to_string("Plain", &[("kid", false)]).is_none());
         assert!(swift_extension("Plain", &[("kid", false)]).is_none());

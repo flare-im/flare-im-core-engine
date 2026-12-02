@@ -12,6 +12,9 @@ import '../../flare_core_sdk.dart';
 import '../../lifecycle/platform_lifecycle.dart';
 import 'module/default_message_builder_api.dart';
 import 'codec/wire_codec.dart';
+import 'codec/core_responses.dart';
+
+part 'module/default_media_api.dart';
 
 /// Default high-level Flutter client implementation.
 final class DefaultFlareImClient implements FlareImClient {
@@ -71,11 +74,11 @@ final class DefaultFlareImClient implements FlareImClient {
   final NotificationApi notification;
 
   @override
-  Future<Map<String, Object?>> create(Map<String, Object?> request) {
-    return _bridge.invoke<Map<String, Object?>>(
+  Future<CreateClientResponse> create(Map<String, Object?> request) async {
+    return createClientResponseFromJson(await _bridge.invoke<Object?>(
       NativeCallMap.sdkCreate,
       request,
-    );
+    ));
   }
 
   /// Initializes the core with [request].
@@ -363,8 +366,8 @@ final class DefaultFlareImClient implements FlareImClient {
   }
 
   @override
-  Future<Map<String, Object?>> currentUserId() {
-    return _bridge.invoke<Map<String, Object?>>(NativeCallMap.sdkCurrentUserId);
+  Future<CurrentUserIdResponse> currentUserId() async {
+    return currentUserIdResponseFromJson(await _bridge.invoke<Map<String, Object?>>(NativeCallMap.sdkCurrentUserId));
   }
 
   @override
@@ -441,8 +444,8 @@ final class _DefaultNotificationApi implements NotificationApi {
   }
 
   @override
-  Future<UserNotificationSettings> getSettings() async {
-    return userNotificationSettingsFromJson(
+  Future<NotificationSettingsRead> getSettings() async {
+    return notificationSettingsReadFromJson(
       await _bridge.invoke<Object?>(NativeCallMap.notificationGetSettings),
     );
   }
@@ -460,8 +463,8 @@ final class _DefaultNotificationApi implements NotificationApi {
   }
 
   @override
-  Future<NotificationAlertPreferences> getAlertPreferences() async {
-    return notificationAlertPreferencesFromJson(
+  Future<NotificationAlertPreferencesRead> getAlertPreferences() async {
+    return notificationAlertPreferencesReadFromJson(
       await _bridge.invoke<Object?>(NativeCallMap.notificationAlertPreferences),
     );
   }
@@ -557,46 +560,50 @@ final class _DefaultConversationsApi implements ConversationsApi {
   }
 
   @override
-  Future<Map<String, Object?>> getConversationMember(Map<String, Object?> request) {
-    return _bridge.invoke<Map<String, Object?>>(NativeCallMap.conversationMember, request);
+  Future<ConversationMemberResponse> getConversationMember(
+    ConversationMemberRequest request,
+  ) async {
+    final response = await _bridge.invoke<Map<String, Object?>>(
+      NativeCallMap.conversationMember,
+      {
+        'conversationId': request.conversationId,
+        'user': {'userId': request.user.userId},
+      },
+    );
+    final member = response['member'];
+    return ConversationMemberResponse(
+      member: member == null ? null : conversationParticipantFromJson(member),
+      freshness: timelineFreshnessFromJson(response['freshness']),
+    );
   }
 
   @override
-  Future<Conversation> getConversation(Map<String, Object?> request) async {
+  Future<ConversationLookupResponse> getConversation(Map<String, Object?> request) async {
     final raw = await _bridge.invoke<Map<String, Object?>>(
       NativeCallMap.conversationGet,
       request,
     );
-    return _conversationFromResponse(
-      raw,
-      NativeCallMap.conversationGet.operation,
-    );
+    return conversationLookupResponseFromJson(raw);
   }
 
   @override
-  Future<Conversation> getOneConversation(Map<String, Object?> request) async {
+  Future<Conversation> getOrCreateConversation(Map<String, Object?> request) async {
     final raw = await _bridge.invoke<Map<String, Object?>>(
-      NativeCallMap.conversationGetOne,
+      NativeCallMap.conversationGetOrCreate,
       request,
     );
-    return _conversationFromResponse(
-      raw,
-      NativeCallMap.conversationGetOne.operation,
-    );
+    return conversationFromJson(raw);
   }
 
   @override
-  Future<Conversation> getGroupConversationByUserIds(
+  Future<Conversation> getOrCreateGroupConversationByUserIds(
     Map<String, Object?> request,
   ) async {
     final raw = await _bridge.invoke<Map<String, Object?>>(
-      NativeCallMap.conversationGetGroupByUserIds,
+      NativeCallMap.conversationGetOrCreateGroupByUserIds,
       request,
     );
-    return _conversationFromResponse(
-      raw,
-      NativeCallMap.conversationGetGroupByUserIds.operation,
-    );
+    return conversationFromJson(raw);
   }
 
   @override
@@ -633,44 +640,7 @@ final class _DefaultConversationsApi implements ConversationsApi {
     );
     return ConversationTotalUnreadResponse(
       totalUnread: intValue(raw['totalUnread']),
-    );
-  }
-
-  Conversation _conversationFromResponse(
-    Map<String, Object?> raw,
-    String operation,
-  ) {
-    final directId = raw['conversationId']?.toString().trim() ?? '';
-    if (directId.isNotEmpty) {
-      return conversationFromJson(raw);
-    }
-
-    final conversation = raw['conversation'];
-    if (conversation is Map<dynamic, dynamic>) {
-      return conversationFromJson(conversation);
-    }
-
-    final value = raw['value'];
-    if (value is Map<dynamic, dynamic>) {
-      return conversationFromJson(value);
-    }
-
-    final conversations = listOfMaps(raw['conversations']);
-    if (conversations.isNotEmpty) {
-      return conversationFromJson(conversations.first);
-    }
-
-    warnCodecOnce(
-      'conversation.invalid.single.$operation',
-      'Invalid Conversation response for $operation',
-      {
-        'keys': raw.keys.map((key) => key.toString()).toList(growable: false),
-        'conversationType': raw['conversationType'],
-      },
-    );
-    throw FormatException(
-      'Conversation response missing required `conversationId` for $operation',
-      raw.keys.map((key) => key.toString()).toList(growable: false),
+      freshness: timelineFreshnessFromJson(raw['freshness']),
     );
   }
 
@@ -932,35 +902,51 @@ final class _DefaultMessagesApi implements MessagesApi {
   }
 
   @override
-  Future<Message> getMessage(Map<String, Object?> request) async {
+  Future<MessageLookupResponse> getMessage(Map<String, Object?> request) async {
     final raw = await _dispatchMap(NativeCallMap.messageGet, request);
-    return messageFromJson(raw['message'] ?? raw);
+    return messageLookupResponseFromJson(raw);
   }
 
   @override
-  Future<MessageByKeyResponse> getMessageByKey(MessageKey request) async {
-    return messageByKeyResponseFromJson(await _dispatchMap(NativeCallMap.messageGetByKey, messageKeyToMap(request)));
+  Future<MessageLookupResponse> getMessageByKey(MessageKey request) async {
+    return messageLookupResponseFromJson(await _dispatchMap(NativeCallMap.messageGetByKey, messageKeyToMap(request)));
   }
 
   @override
-  Future<Map<String, Object?>> getRawMessage(Map<String, Object?> request) {
-    return _dispatchMap(NativeCallMap.messageGetRaw, request);
+  Future<MessageLookupResponse> getRawMessage(Map<String, Object?> request) async {
+    return messageLookupResponseFromJson(await _dispatchMap(NativeCallMap.messageGetRaw, request));
   }
 
   @override
-  Future<Map<String, Object?>> awaitMessageConfirmation(Map<String, Object?> request) {
-    return _dispatchMap(NativeCallMap.messageAwaitConfirmation, request);
-  }
-
-  @override
-  Future<ListMessagesResponse> searchMessages(
-    MessageSearchQuery request,
+  Future<SendConfirmation> awaitMessageConfirmation(
+    ConfirmationRequest request,
   ) async {
-    final raw = await _dispatchMap(
-      NativeCallMap.messageSearch,
-      messageSearchQueryToMap(request),
-    );
-    return listMessagesResponseFromJson(raw);
+    final response = await _dispatchMap(NativeCallMap.messageAwaitConfirmation, {
+      'conversationId': request.conversationId,
+      'senderId': request.senderId,
+      'clientMsgId': request.clientMsgId,
+      'timeoutMs': request.timeoutMs,
+    });
+    const context = 'SendConfirmation';
+    switch (requiredStringField(response, 'state', context)) {
+      case 'persisted':
+        final sequence = response['conversationSeq'];
+        if (sequence is! int || sequence < 0) {
+          throw ArgumentError('$context.conversationSeq must be an exact unsigned integer');
+        }
+        return SendConfirmation(
+          state: SendConfirmationState.persisted,
+          serverId: requiredStringField(response, 'serverId', context),
+          conversationSeq: sequence,
+        );
+      case 'failed':
+        return SendConfirmation(
+          state: SendConfirmationState.failed,
+          reason: requiredStringField(response, 'reason', context),
+        );
+      default:
+        throw ArgumentError('$context.state is unknown');
+    }
   }
 
   @override
@@ -975,13 +961,13 @@ final class _DefaultMessagesApi implements MessagesApi {
   }
 
   @override
-  Future<Map<String, Object?>> readReceiptMembers(
+  Future<ReadReceiptMembersPage> readReceiptMembers(
     MessageReadReceiptMembersRequest request,
-  ) {
-    return _dispatchMap(
+  ) async {
+    return readReceiptMembersPageFromJson(await _dispatchMap(
       NativeCallMap.messageReadReceiptMembers,
       messageReadReceiptMembersRequestToMap(request),
-    );
+    ));
   }
 
   @override
@@ -1004,17 +990,6 @@ final class _DefaultMessagesApi implements MessagesApi {
       messageActionAvailabilityRequestToMap(request),
     );
     return messageActionAvailabilityFromJson(raw);
-  }
-
-  @override
-  Future<ListMessagesResponse> searchMessagesInConversation(
-    MessageSearchQuery request,
-  ) async {
-    final raw = await _dispatchMap(
-      NativeCallMap.messageSearchInConversation,
-      messageSearchQueryToMap(request),
-    );
-    return listMessagesResponseFromJson(raw);
   }
 
   @override
@@ -1121,220 +1096,6 @@ final class _DefaultUserApi implements UserApi {
   @override
   Future<void> upsertUserProfiles(Map<String, Object?> request) {
     return _bridge.invoke<void>(NativeCallMap.userUpsertProfiles, request);
-  }
-}
-
-final class _DefaultMediaApi implements MediaApi {
-  const _DefaultMediaApi(this._bridge);
-
-  final NativeBridge _bridge;
-
-  @override
-  Future<MediaSavePlanResponse> savePlan(SaveMessageMediaRequest request) async {
-    return mediaSavePlanResponseFromJson(await _bridge.invoke<Map<String, Object?>>(NativeCallMap.mediaSavePlan, saveMessageMediaRequestToMap(request)));
-  }
-
-  @override
-  Future<SaveMessageMediaResponse> saveMessageMedia(SaveMessageMediaRequest request) async {
-    return saveMessageMediaResponseFromJson(await _bridge.invoke<Map<String, Object?>>(NativeCallMap.mediaSaveMessageMedia, saveMessageMediaRequestToMap(request)));
-  }
-
-  @override
-  Future<MediaSavedKeyResponse> savedKey(MediaSavedKeyRequest request) async {
-    return mediaSavedKeyResponseFromJson(await _bridge.invoke<Map<String, Object?>>(NativeCallMap.mediaSavedKey, mediaSavedKeyRequestToMap(request)));
-  }
-
-  @override
-  Future<MediaUploadRecovery> uploadRecovery(MediaUploadRecoveryRequest request) async {
-    return mediaUploadRecoveryFromJson(await _bridge.invoke<Map<String, Object?>>(NativeCallMap.mediaUploadRecovery, mediaUploadRecoveryRequestToMap(request)));
-  }
-
-  @override
-  Future<MediaTransferCancellation> cancelUpload(MediaTransferRequest request) async {
-    return mediaTransferCancellationFromJson(await _bridge.invoke<Map<String, Object?>>(NativeCallMap.mediaCancelUpload, mediaTransferRequestToMap(request)));
-  }
-
-  @override
-  Future<MediaTransferCancellation> cancelTransfer(MediaTransferRequest request) async {
-    return mediaTransferCancellationFromJson(await _bridge.invoke<Map<String, Object?>>(NativeCallMap.mediaCancelTransfer, mediaTransferRequestToMap(request)));
-  }
-
-  @override
-  Future<Map<String, Object?>> uploadFile(Map<String, Object?> request) {
-    return _bridge.invoke<Map<String, Object?>>(
-      NativeCallMap.mediaUploadFile,
-      request,
-    );
-  }
-
-  @override
-  Future<Map<String, Object?>> uploadImage(Map<String, Object?> request) {
-    return _bridge.invoke<Map<String, Object?>>(
-      NativeCallMap.mediaUploadImage,
-      request,
-    );
-  }
-
-  @override
-  Future<Map<String, Object?>> uploadVideo(Map<String, Object?> request) {
-    return _bridge.invoke<Map<String, Object?>>(
-      NativeCallMap.mediaUploadVideo,
-      request,
-    );
-  }
-
-  @override
-  Future<Map<String, Object?>> uploadBytes(Map<String, Object?> request) {
-    return _bridge.invoke<Map<String, Object?>>(
-      NativeCallMap.mediaUploadBytes,
-      request,
-    );
-  }
-
-  @override
-  Future<Map<String, Object?>> deleteFile(Map<String, Object?> request) {
-    return _bridge.invoke<Map<String, Object?>>(
-      NativeCallMap.mediaDeleteFile,
-      request,
-    );
-  }
-
-  @override
-  Future<Map<String, Object?>> resolveAttachment(Map<String, Object?> request) {
-    return _bridge.invoke<Map<String, Object?>>(NativeCallMap.mediaResolveAttachment, request);
-  }
-
-  @override
-  Future<Map<String, Object?>> getMediaUrl(Map<String, Object?> request) {
-    return _bridge.invoke<Map<String, Object?>>(
-      NativeCallMap.mediaGetUrl,
-      request,
-    );
-  }
-
-  @override
-  Future<Map<String, Object?>> getTempDownloadUrl(
-    Map<String, Object?> request,
-  ) {
-    return _bridge.invoke<Map<String, Object?>>(
-      NativeCallMap.mediaTempDownloadUrl,
-      request,
-    );
-  }
-
-  @override
-  Future<Map<String, Object?>> resolveMediaAccess(
-    Map<String, Object?> request,
-  ) {
-    return _bridge.invoke<Map<String, Object?>>(
-      NativeCallMap.mediaResolveAccess,
-      request,
-    );
-  }
-
-  @override
-  Future<Map<String, Object?>> cacheRemoteMedia(Map<String, Object?> request) {
-    return _bridge.invoke<Map<String, Object?>>(
-      NativeCallMap.mediaCacheRemote,
-      request,
-    );
-  }
-
-  @override
-  Future<Map<String, Object?>> getMediaCacheStats() {
-    return _bridge.invoke<Map<String, Object?>>(NativeCallMap.mediaCacheStats);
-  }
-
-  @override
-  Future<void> setMediaCacheMaxBytes(Map<String, Object?> request) {
-    return _bridge.invoke<void>(NativeCallMap.mediaSetCacheMaxBytes, request);
-  }
-
-  @override
-  Future<void> setMediaCacheRoot(Map<String, Object?> request) {
-    return _bridge.invoke<void>(NativeCallMap.mediaSetCacheRoot, request);
-  }
-
-  @override
-  Future<void> clearMediaCache() =>
-      _bridge.invoke<void>(NativeCallMap.mediaClearCache);
-
-  @override
-  Future<Map<String, Object?>> getUserDownloadSubfolder() {
-    return _bridge.invoke<Map<String, Object?>>(
-      NativeCallMap.mediaUserDownloadGetSubfolder,
-    );
-  }
-
-  @override
-  Future<void> setUserDownloadSubfolder(Map<String, Object?> request) {
-    return _bridge.invoke<void>(
-      NativeCallMap.mediaUserDownloadSetSubfolder,
-      request,
-    );
-  }
-
-  @override
-  Future<Map<String, Object?>> getUserDownloadSavedPath(
-    Map<String, Object?> request,
-  ) {
-    return _bridge.invoke<Map<String, Object?>>(
-      NativeCallMap.mediaUserDownloadGetSavedPath,
-      request,
-    );
-  }
-
-  @override
-  Future<void> deleteUserDownloadRecord(Map<String, Object?> request) {
-    return _bridge.invoke<void>(
-      NativeCallMap.mediaUserDownloadDeleteRecord,
-      request,
-    );
-  }
-
-  @override
-  Future<Map<String, Object?>> getUserDownloadDirectory() {
-    return _bridge.invoke<Map<String, Object?>>(
-      NativeCallMap.mediaUserDownloadGetDirectory,
-    );
-  }
-
-  @override
-  Future<Map<String, Object?>> setUserDownloadDirectory(
-    Map<String, Object?> request,
-  ) {
-    return _bridge.invoke<Map<String, Object?>>(
-      NativeCallMap.mediaUserDownloadSetDirectory,
-      request,
-    );
-  }
-
-  @override
-  Future<Map<String, Object?>> downloadToUserDirectory(
-    Map<String, Object?> request,
-  ) {
-    return _bridge.invoke<Map<String, Object?>>(
-      NativeCallMap.mediaDownloadToUserDirectory,
-      request,
-    );
-  }
-
-  @override
-  Future<bool> cancelUserFileDownload(Map<String, Object?> request) {
-    return _bridge.invoke<bool>(
-      NativeCallMap.mediaCancelUserFileDownload,
-      request,
-    );
-  }
-
-  @override
-  Future<Map<String, Object?>> downloadFileToDownloads(
-    Map<String, Object?> request,
-  ) {
-    return _bridge.invoke<Map<String, Object?>>(
-      NativeCallMap.mediaDownloadFileToDownloads,
-      request,
-    );
   }
 }
 
@@ -1815,24 +1576,24 @@ final class _DefaultDiagnosticsApi implements DiagnosticsApi {
   final NativeBridge _bridge;
 
   @override
-  Future<Map<String, Object?>> getSdkVersion() {
-    return _bridge.invoke<Map<String, Object?>>(
+  Future<SdkVersion> getSdkVersion() async {
+    return sdkVersionFromJson(await _bridge.invoke<Map<String, Object?>>(
       NativeCallMap.diagnosticsSdkVersion,
-    );
+    ));
   }
 
   @override
-  Future<Map<String, Object?>> getFfiContractVersion() {
-    return _bridge.invoke<Map<String, Object?>>(
+  Future<FfiContractVersion> getFfiContractVersion() async {
+    return ffiContractVersionFromJson(await _bridge.invoke<Map<String, Object?>>(
       NativeCallMap.diagnosticsFfiContractVersion,
-    );
+    ));
   }
 
   @override
-  Future<Map<String, Object?>> getDataRoot() {
-    return _bridge.invoke<Map<String, Object?>>(
+  Future<DataRootResponse> getDataRoot() async {
+    return dataRootResponseFromJson(await _bridge.invoke<Map<String, Object?>>(
       NativeCallMap.diagnosticsDataRoot,
-    );
+    ));
   }
 
   @override

@@ -11,17 +11,17 @@ pub(crate) fn verify_golden_contracts(root: &Path) -> Result<()> {
     let mut errors = Vec::new();
     let golden = spec_dir(root).join("golden");
 
-    let conversation_value = load_json(&golden.join("responses/conversation_get_one.json"))?;
+    let conversation_value = load_json(&golden.join("responses/conversation_get_or_create.json"))?;
     let conversation: Conversation = serde_json::from_value(conversation_value.clone())
-        .context("decode golden conversation_get_one.json as Rust Conversation")?;
+        .context("decode golden conversation_get_or_create.json as Rust Conversation")?;
     if conversation.conversation_id != "single-u2" {
         fail(
             &mut errors,
-            "conversation_get_one.json conversationId drifted",
+            "conversation_get_or_create.json conversationId drifted",
         );
     }
     let conversation_roundtrip = serde_json::to_value(&conversation)
-        .context("encode golden conversation_get_one.json from Rust Conversation")?;
+        .context("encode golden conversation_get_or_create.json from Rust Conversation")?;
     assert_json_field(
         &mut errors,
         &conversation_roundtrip,

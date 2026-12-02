@@ -223,7 +223,6 @@ fn emit_typescript_api_types(spec: &Value) -> String {
         "}".to_string(),
         "export type SdkInitRequest = SdkConfig | { environment?: string; sdkConfig?: SdkConfig; installPlatformLifecycle?: boolean };".to_string(),
         "export interface CreateClientRequest { config: SdkConfig; }".to_string(),
-        "export interface CreateClientResponse { handle: bigint | number; }".to_string(),
         "export interface LoginRequest { userId: string; token?: string; storeConfigJson?: string; }"
             .to_string(),
         "export interface MessageDispatchRequest { op: string; params: Record<string, unknown>; }"
@@ -233,6 +232,7 @@ fn emit_typescript_api_types(spec: &Value) -> String {
         String::new(),
         "export interface SdkResult<T> { value?: T; error?: FlareSdkError; }".to_string(),
     ];
+    lines.push("export type { CreateClientResponse, MediaUploadResponse, DeleteMediaFileResponse, MediaAccessUrl, MediaResolvedAccess, MediaCacheEntry, MediaCacheStats, UserDownloadSubfolderResponse, UserDownloadSavedPathResponse, UserDownloadDirectory, UserFileDownloadResult, SdkVersion, FfiContractVersion, DataRootResponse, CurrentUserIdResponse, ReadReceiptMembersPage } from '../model';".to_string());
     for name in typescript_api_alias_names(spec) {
         lines.push(format!("export type {name} = FlareJsonObject;"));
     }
@@ -425,7 +425,6 @@ fn is_static_typescript_api_type(name: &str) -> bool {
         "SdkConfig"
             | "SdkInitRequest"
             | "CreateClientRequest"
-            | "CreateClientResponse"
             | "LoginRequest"
             | "MessageDispatchRequest"
             | "Subscription"
@@ -619,7 +618,11 @@ fn emit_typescript_model_interface(model: &Value, spec: &Value) -> String {
             "  {}{}: {};",
             str_field(field, "name"),
             optional,
-            ts_model_type(str_field(field, "type"), spec)
+            if str_field(model, "name") == "CreateClientResponse" {
+                "bigint | number".to_string()
+            } else {
+                ts_model_type(str_field(field, "type"), spec)
+            }
         ));
     }
     lines.push("}".to_string());

@@ -23,8 +23,8 @@ pub fn binding_invalid_parameter(message: impl Into<String>) -> CoreSdkError {
 ///
 /// - `sendFailureKind`: on a failed send, what it means for the sender
 ///   (`notConnected`, `rejected`, `unknown`), as `message.send_failed` gives it.
-/// - `unavailableExtension`: with `OPERATION_NOT_SUPPORTED`, the extension namespace no pack in
-///   this build answers ([`crate::extension_unavailable`]): hide the feature, do not retry.
+/// - `unavailableExtension`: with `OPERATION_NOT_SUPPORTED`, the extension namespace absent
+///   from the caller's instance ([`crate::extension_unavailable`]): hide the feature, do not retry.
 ///
 /// `remoteCode` and `machineReason` only travel with a valid `httpStatus`:
 /// without the status they do not say who answered. `refusedMessageIds` and

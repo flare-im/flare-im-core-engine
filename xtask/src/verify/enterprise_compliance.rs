@@ -80,7 +80,7 @@ pub(crate) fn verify_enterprise_compliance_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &monorepo_root.join("flare-im-core-server/deploy/init.sql"),
+        &monorepo_root.join("flare-im-core-server/initial/schema.sql"),
         "capability audit schema",
         &[
             "CREATE TABLE capability_audit_log",

@@ -4,7 +4,7 @@
 #![allow(dead_code)]
 
 pub const PLATFORM_BINDING: &str = "c";
-pub const BINDING_CONTRACT_VERSION: &str = "flare-im-core-ffi/v2";
+pub const BINDING_CONTRACT_VERSION: &str = "flare-im-core-ffi/v8";
 
 pub const C_API_SYMBOLS: &[&str] = &[
     "flare_capability_dispatch_json",
@@ -200,9 +200,7 @@ pub const C_DISPATCH_OPS: &[(&str, &str)] = &[
     ("message.read_receipt_members", "read_receipt_members"),
     ("message.recall", "recall"),
     ("message.remove_reaction", "remove_reaction"),
-    ("message.search", "search"),
     ("message.search_by_query", "search_by_query"),
-    ("message.search_in_conversation", "search_in_conversation"),
     ("message.send", "send"),
     ("message.send_no_oss", "send_no_oss"),
     ("message.typing", "typing"),
@@ -210,7 +208,6 @@ pub const C_DISPATCH_OPS: &[(&str, &str)] = &[
     ("message.unmark_by_message_id", "unmark_by_message_id"),
     ("message.unpin", "unpin"),
     ("message.unpin_by_message_id", "unpin_by_message_id"),
-    ("message_builder.create_announcement", "create_announcement"),
     ("message_builder.create_audio", "create_audio"),
     ("message_builder.create_card", "create_card"),
     ("message_builder.create_custom", "create_custom"),
@@ -221,19 +218,15 @@ pub const C_DISPATCH_OPS: &[(&str, &str)] = &[
     ("message_builder.create_image_group", "create_image_group"),
     ("message_builder.create_link_card", "create_link_card"),
     ("message_builder.create_location", "create_location"),
-    ("message_builder.create_mini_program", "create_mini_program"),
     ("message_builder.create_notification", "create_notification"),
     ("message_builder.create_placeholder", "create_placeholder"),
     ("message_builder.create_quote", "create_quote"),
     ("message_builder.create_rich_doc", "create_rich_doc"),
-    ("message_builder.create_schedule", "create_schedule"),
     ("message_builder.create_sticker", "create_sticker"),
     ("message_builder.create_system", "create_system"),
-    ("message_builder.create_task", "create_task"),
     ("message_builder.create_text", "create_text"),
     ("message_builder.create_thread_reply", "create_thread_reply"),
     ("message_builder.create_video", "create_video"),
-    ("message_builder.create_vote", "create_vote"),
     ("message_builder.create_with_content", "create_with_content"),
     ("rich_doc_v2.normalize_from_doc_json", "create_rich_doc"),
     ("rich_doc_v2.normalize_from_html", "create_rich_doc"),
@@ -275,6 +268,7 @@ pub const EVENT_CODES: &[(&str, i32)] = &[
     ("notification.present", 3503),
     ("notification.clear", 3504),
     ("notification.badge", 3505),
+    ("notification.settings_updated", 3506),
     ("sync.started", 4001),
     ("sync.finished", 4002),
     ("sync.failed", 4003),

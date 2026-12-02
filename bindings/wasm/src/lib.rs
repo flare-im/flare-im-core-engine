@@ -11,7 +11,6 @@ use wasm_bindgen::prelude::*;
 pub mod generated;
 #[allow(dead_code)]
 mod runtime_port;
-mod tokio_runtime;
 
 #[cfg(feature = "local-smoke-runtime")]
 mod smoke;
@@ -32,10 +31,9 @@ pub use generated::client_config::{
 
 #[cfg(all(not(feature = "local-smoke-runtime"), target_arch = "wasm32"))]
 pub use production::{
-    FlareImWasmRuntime, build_web_store_provider, clear_storage_host, create_wasm_runtime,
-    flare_clear_encryption_key, flare_encryption_key_len, flare_has_encryption_key,
-    flare_now_rfc3339, flare_runtime_id, flare_set_encryption_key, flare_set_encryption_key_hex,
-    flare_wall_clock_ms, set_storage_host, storage_host_configured,
+    FlareImWasmRuntime, WasmSessionHost, create_wasm_runtime, flare_clear_encryption_key,
+    flare_encryption_key_len, flare_has_encryption_key, flare_now_rfc3339, flare_runtime_id,
+    flare_set_encryption_key, flare_set_encryption_key_hex, flare_wall_clock_ms,
 };
 
 #[cfg(feature = "local-smoke-runtime")]
@@ -48,7 +46,8 @@ pub use smoke::{FlareImWasmRuntime, create_wasm_runtime};
 pub fn wasm_start() {
     console_error_panic_hook::set_once();
     console_tracing::install();
-    tokio_runtime::ensure_initialized();
+    #[cfg(target_arch = "wasm32")]
+    flare_im_transport::client::wasm_tokio::ensure_initialized();
 }
 
 #[wasm_bindgen(js_name = flareBindingContractJson)]

@@ -176,10 +176,10 @@
       "value": "= text"
     },
     {
-      "built content": "ok AppCard {\"appId\":\"app\",\"contentType\":\"mini_program\",\"extra\":{},\"pagePath\":\"/p\",\"thumbnailUrl\":\"\",\"title\":\"t\"}",
-      "input": "{\"contentType\":\"mini_program\",\"appId\":\"app\",\"title\":\"t\",\"pagePath\":\"/p\",\"thumbnailUrl\":\"\",\"extra\":{}}",
-      "name": "mini program",
-      "text": "ok {\"appId\":\"app\",\"contentType\":\"mini_program\",\"extra\":{},\"pagePath\":\"/p\",\"thumbnailUrl\":\"\",\"title\":\"t\"}",
+      "built content": "ok AppCard {\"actions\":[],\"appId\":\"app\",\"attributes\":{},\"cardType\":\"example.card\",\"contentType\":\"app_card\",\"payload\":[0,255,128],\"payloadSchema\":\"example.v1\",\"subtitle\":\"\",\"summary\":\"summary\",\"thumbnailUrl\":\"\",\"title\":\"t\"}",
+      "input": "{\"contentType\":\"app_card\",\"appId\":\"app\",\"cardType\":\"example.card\",\"title\":\"t\",\"subtitle\":\"\",\"summary\":\"summary\",\"thumbnailUrl\":\"\",\"payloadSchema\":\"example.v1\",\"payload\":[0,255,128],\"attributes\":{},\"actions\":[]}",
+      "name": "opaque application card",
+      "text": "ok {\"actions\":[],\"appId\":\"app\",\"attributes\":{},\"cardType\":\"example.card\",\"contentType\":\"app_card\",\"payload\":[0,255,128],\"payloadSchema\":\"example.v1\",\"subtitle\":\"\",\"summary\":\"summary\",\"thumbnailUrl\":\"\",\"title\":\"t\"}",
       "value": "= text"
     },
     {
@@ -225,41 +225,6 @@
       "value": "= text"
     },
     {
-      "built content": "ok AppCard {\"contentType\":\"vote\",\"metadata\":{},\"options\":[\"a\",\"b\"],\"participantUserIds\":[\"u\"],\"title\":\"t\",\"voteId\":\"v\"}",
-      "input": "{\"contentType\":\"vote\",\"voteId\":\"v\",\"title\":\"t\",\"options\":[\"a\",\"b\"],\"metadata\":{},\"participantUserIds\":[\"u\"]}",
-      "name": "vote",
-      "text": "ok {\"contentType\":\"vote\",\"metadata\":{},\"options\":[\"a\",\"b\"],\"participantUserIds\":[\"u\"],\"title\":\"t\",\"voteId\":\"v\"}",
-      "value": "= text"
-    },
-    {
-      "built content": "ok AppCard {\"contentType\":\"task\",\"metadata\":{},\"status\":\"open\",\"taskId\":\"t\",\"title\":\"t\"}",
-      "input": "{\"contentType\":\"task\",\"taskId\":\"t\",\"title\":\"t\",\"status\":\"open\",\"metadata\":{}}",
-      "name": "task",
-      "text": "ok {\"contentType\":\"task\",\"metadata\":{},\"status\":\"open\",\"taskId\":\"t\",\"title\":\"t\"}",
-      "value": "= text"
-    },
-    {
-      "built content": "ok AppCard {\"contentType\":\"schedule\",\"endTime\":2,\"metadata\":{},\"scheduleId\":\"s\",\"startTime\":1,\"title\":\"t\"}",
-      "input": "{\"contentType\":\"schedule\",\"scheduleId\":\"s\",\"title\":\"t\",\"startTime\":1,\"endTime\":2,\"metadata\":{}}",
-      "name": "schedule",
-      "text": "ok {\"contentType\":\"schedule\",\"endTime\":2,\"metadata\":{},\"scheduleId\":\"s\",\"startTime\":1,\"title\":\"t\"}",
-      "value": "= text"
-    },
-    {
-      "built content": "err 错误 [INVALID_PARAMETER] invalid built content: invalid value: integer `-1`, expected u64",
-      "input": "{\"contentType\":\"schedule\",\"scheduleId\":\"s\",\"title\":\"t\",\"startTime\":-1,\"endTime\":2,\"metadata\":{}}",
-      "name": "schedule, negative time",
-      "text": "err Data: invalid value: integer `-1`, expected u64",
-      "value": "= text"
-    },
-    {
-      "built content": "ok AppCard {\"body\":\"b\",\"contentType\":\"announcement\",\"metadata\":{},\"pinned\":true,\"title\":\"t\"}",
-      "input": "{\"contentType\":\"announcement\",\"title\":\"t\",\"body\":\"b\",\"pinned\":true,\"metadata\":{}}",
-      "name": "announcement",
-      "text": "ok {\"body\":\"b\",\"contentType\":\"announcement\",\"metadata\":{},\"pinned\":true,\"title\":\"t\"}",
-      "value": "= text"
-    },
-    {
       "built content": "ok Custom {\"contentType\":\"custom\",\"description\":\"d\",\"metadata\":{\"k\":\"v\"},\"payload\":[7],\"type\":\"x.y\"}",
       "input": "{\"contentType\":\"custom\",\"type\":\"x.y\",\"payload\":[7],\"description\":\"d\",\"metadata\":{\"k\":\"v\"}}",
       "name": "custom, payload",
@@ -281,18 +246,18 @@
       "value": "err Data: missing field `contentType`"
     },
     {
-      "built content": "err 错误 [INVALID_PARAMETER] invalid built content: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `mini_program`, `rich_text`, `image_group`, `system`, `notification`, `vote`, `task`, `schedule`, `announcement`, `custom`, `placeholder`",
+      "built content": "err 错误 [INVALID_PARAMETER] invalid built content: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `app_card`, `rich_text`, `image_group`, `system`, `notification`, `custom`, `placeholder`",
       "input": "{\"contentType\":\"nope\",\"text\":\"hi\",\"mentions\":[]}",
       "name": "tag unknown",
-      "text": "err Data: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `mini_program`, `rich_text`, `image_group`, `system`, `notification`, `vote`, `task`, `schedule`, `announcement`, `custom`, `placeholder` at line 1 column 21",
-      "value": "err Data: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `mini_program`, `rich_text`, `image_group`, `system`, `notification`, `vote`, `task`, `schedule`, `announcement`, `custom`, `placeholder`"
+      "text": "err Data: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `app_card`, `rich_text`, `image_group`, `system`, `notification`, `custom`, `placeholder` at line 1 column 21",
+      "value": "err Data: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `app_card`, `rich_text`, `image_group`, `system`, `notification`, `custom`, `placeholder`"
     },
     {
-      "built content": "err 错误 [INVALID_PARAMETER] invalid built content: unknown variant `Text`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `mini_program`, `rich_text`, `image_group`, `system`, `notification`, `vote`, `task`, `schedule`, `announcement`, `custom`, `placeholder`",
+      "built content": "err 错误 [INVALID_PARAMETER] invalid built content: unknown variant `Text`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `app_card`, `rich_text`, `image_group`, `system`, `notification`, `custom`, `placeholder`",
       "input": "{\"contentType\":\"Text\",\"text\":\"hi\",\"mentions\":[]}",
       "name": "tag in another case",
-      "text": "err Data: unknown variant `Text`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `mini_program`, `rich_text`, `image_group`, `system`, `notification`, `vote`, `task`, `schedule`, `announcement`, `custom`, `placeholder` at line 1 column 21",
-      "value": "err Data: unknown variant `Text`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `mini_program`, `rich_text`, `image_group`, `system`, `notification`, `vote`, `task`, `schedule`, `announcement`, `custom`, `placeholder`"
+      "text": "err Data: unknown variant `Text`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `app_card`, `rich_text`, `image_group`, `system`, `notification`, `custom`, `placeholder` at line 1 column 21",
+      "value": "err Data: unknown variant `Text`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `app_card`, `rich_text`, `image_group`, `system`, `notification`, `custom`, `placeholder`"
     },
     {
       "built content": "err 错误 [INVALID_PARAMETER] invalid built content: invalid type: integer `0`, expected variant identifier",
@@ -417,7 +382,7 @@
     {
       "input": "{\"contentType\":\"nope\",\"text\":",
       "name": "unknown tag, then a syntax error",
-      "text": "err Data: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `mini_program`, `rich_text`, `image_group`, `system`, `notification`, `vote`, `task`, `schedule`, `announcement`, `custom`, `placeholder` at line 1 column 21"
+      "text": "err Data: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `app_card`, `rich_text`, `image_group`, `system`, `notification`, `custom`, `placeholder` at line 1 column 21"
     },
     {
       "input": "{\"contentType\":\"text\",\"text\":5,",
@@ -530,8 +495,8 @@
     },
     {
       "binding list": "err 错误 [INVALID_PARAMETER] invalid sourceMessages: missing field `serverId`",
-      "binding params": "err 错误 [INVALID_PARAMETER] missing or invalid JSON message: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `mini_program`, `rich_text`, `image_group`, `system`, `notification`, `vote`, `task`, `schedule`, `announcement`, `custom`, `placeholder`; wrapper: missing field `serverId`",
-      "binding text": "err 错误 [INVALID_PARAMETER] missing or invalid JSON message: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `mini_program`, `rich_text`, `image_group`, `system`, `notification`, `vote`, `task`, `schedule`, `announcement`, `custom`, `placeholder`; wrapper: missing field `serverId` at line 1 column 483",
+      "binding params": "err 错误 [INVALID_PARAMETER] missing or invalid JSON message: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `app_card`, `rich_text`, `image_group`, `system`, `notification`, `custom`, `placeholder`; wrapper: missing field `serverId`",
+      "binding text": "err 错误 [INVALID_PARAMETER] missing or invalid JSON message: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `app_card`, `rich_text`, `image_group`, `system`, `notification`, `custom`, `placeholder`; wrapper: missing field `serverId` at line 1 column 483",
       "input": "{\"message\":{\"serverId\":\"s1\",\"clientMsgId\":\"c1\",\"conversationId\":\"conv-1\",\"conversationType\":1,\"channelId\":\"\",\"senderId\":\"u1\",\"source\":0,\"conversationSeq\":7,\"createdAt\":1700000000000,\"clientCreatedAt\":1700000000001,\"messageType\":1,\"senderName\":\"A\",\"senderAvatar\":\"\",\"senderDisplayName\":\"A\",\"status\":2,\"isRead\":false,\"isRecalled\":false,\"isEdited\":false,\"mentionUsers\":[],\"mentionAll\":false,\"attributes\":{\"k\":\"v\"},\"version\":1,\"updatedAt\":1700000000002,\"content\":{\"contentType\":\"nope\"}}}",
       "name": "wrapped message, invalid",
       "text": "err Data: missing field `serverId` at line 1 column 483",
@@ -775,9 +740,9 @@
       "binding list": "= value",
       "binding params": "= value",
       "binding text": "= text",
-      "input": "{\"serverId\":\"s1\",\"clientMsgId\":\"c1\",\"conversationId\":\"conv-1\",\"conversationType\":1,\"channelId\":\"\",\"senderId\":\"u1\",\"source\":0,\"conversationSeq\":7,\"createdAt\":1700000000000,\"clientCreatedAt\":1700000000001,\"messageType\":1,\"senderName\":\"A\",\"senderAvatar\":\"\",\"senderDisplayName\":\"A\",\"status\":2,\"isRead\":false,\"isRecalled\":false,\"isEdited\":false,\"mentionUsers\":[],\"mentionAll\":false,\"attributes\":{\"k\":\"v\"},\"version\":1,\"updatedAt\":1700000000002,\"content\":{\"contentType\":\"mini_program\",\"appId\":\"app\",\"title\":\"t\",\"pagePath\":\"/p\",\"thumbnailUrl\":\"\",\"extra\":{}}}",
-      "name": "content: mini program",
-      "text": "ok {\"attributes\":{\"k\":\"v\"},\"channelId\":\"\",\"clientCreatedAt\":1700000000001,\"clientMsgId\":\"c1\",\"content\":{\"appId\":\"app\",\"contentType\":\"mini_program\",\"extra\":{},\"pagePath\":\"/p\",\"thumbnailUrl\":\"\",\"title\":\"t\"},\"conversationId\":\"conv-1\",\"conversationSeq\":7,\"conversationType\":1,\"createdAt\":1700000000000,\"extensions\":{},\"isEdited\":false,\"isRead\":false,\"isRecalled\":false,\"localState\":{\"failed\":false,\"isLocal\":false,\"sending\":false,\"sortTs\":0,\"uploadProgress\":0,\"uploading\":false},\"mentionAll\":false,\"mentionUsers\":[],\"messageType\":1,\"reactions\":[],\"receipt\":{\"status\":\"sent\"},\"sender\":{\"kind\":\"named\",\"source\":\"snapshot\",\"text\":\"A\"},\"senderAvatar\":\"\",\"senderDisplayName\":\"A\",\"senderId\":\"u1\",\"senderName\":\"A\",\"serverId\":\"s1\",\"source\":0,\"status\":2,\"textPreview\":\"\",\"timelineKey\":\"server:s1\",\"timelineSortTs\":1700000000000,\"updatedAt\":1700000000002,\"version\":1}",
+      "input": "{\"serverId\":\"s1\",\"clientMsgId\":\"c1\",\"conversationId\":\"conv-1\",\"conversationType\":1,\"channelId\":\"\",\"senderId\":\"u1\",\"source\":0,\"conversationSeq\":7,\"createdAt\":1700000000000,\"clientCreatedAt\":1700000000001,\"messageType\":1,\"senderName\":\"A\",\"senderAvatar\":\"\",\"senderDisplayName\":\"A\",\"status\":2,\"isRead\":false,\"isRecalled\":false,\"isEdited\":false,\"mentionUsers\":[],\"mentionAll\":false,\"attributes\":{\"k\":\"v\"},\"version\":1,\"updatedAt\":1700000000002,\"content\":{\"contentType\":\"app_card\",\"appId\":\"app\",\"cardType\":\"example.card\",\"title\":\"t\",\"subtitle\":\"\",\"summary\":\"summary\",\"thumbnailUrl\":\"\",\"payloadSchema\":\"example.v1\",\"payload\":[0,255,128],\"attributes\":{},\"actions\":[]}}",
+      "name": "content: opaque application card",
+      "text": "ok {\"attributes\":{\"k\":\"v\"},\"channelId\":\"\",\"clientCreatedAt\":1700000000001,\"clientMsgId\":\"c1\",\"content\":{\"actions\":[],\"appId\":\"app\",\"attributes\":{},\"cardType\":\"example.card\",\"contentType\":\"app_card\",\"payload\":[0,255,128],\"payloadSchema\":\"example.v1\",\"subtitle\":\"\",\"summary\":\"summary\",\"thumbnailUrl\":\"\",\"title\":\"t\"},\"conversationId\":\"conv-1\",\"conversationSeq\":7,\"conversationType\":1,\"createdAt\":1700000000000,\"extensions\":{},\"isEdited\":false,\"isRead\":false,\"isRecalled\":false,\"localState\":{\"failed\":false,\"isLocal\":false,\"sending\":false,\"sortTs\":0,\"uploadProgress\":0,\"uploading\":false},\"mentionAll\":false,\"mentionUsers\":[],\"messageType\":1,\"reactions\":[],\"receipt\":{\"status\":\"sent\"},\"sender\":{\"kind\":\"named\",\"source\":\"snapshot\",\"text\":\"A\"},\"senderAvatar\":\"\",\"senderDisplayName\":\"A\",\"senderId\":\"u1\",\"senderName\":\"A\",\"serverId\":\"s1\",\"source\":0,\"status\":2,\"textPreview\":\"\",\"timelineKey\":\"server:s1\",\"timelineSortTs\":1700000000000,\"updatedAt\":1700000000002,\"version\":1}",
       "value": "= text"
     },
     {
@@ -838,51 +803,6 @@
       "binding list": "= value",
       "binding params": "= value",
       "binding text": "= text",
-      "input": "{\"serverId\":\"s1\",\"clientMsgId\":\"c1\",\"conversationId\":\"conv-1\",\"conversationType\":1,\"channelId\":\"\",\"senderId\":\"u1\",\"source\":0,\"conversationSeq\":7,\"createdAt\":1700000000000,\"clientCreatedAt\":1700000000001,\"messageType\":1,\"senderName\":\"A\",\"senderAvatar\":\"\",\"senderDisplayName\":\"A\",\"status\":2,\"isRead\":false,\"isRecalled\":false,\"isEdited\":false,\"mentionUsers\":[],\"mentionAll\":false,\"attributes\":{\"k\":\"v\"},\"version\":1,\"updatedAt\":1700000000002,\"content\":{\"contentType\":\"vote\",\"voteId\":\"v\",\"title\":\"t\",\"options\":[\"a\",\"b\"],\"metadata\":{},\"participantUserIds\":[\"u\"]}}",
-      "name": "content: vote",
-      "text": "ok {\"attributes\":{\"k\":\"v\"},\"channelId\":\"\",\"clientCreatedAt\":1700000000001,\"clientMsgId\":\"c1\",\"content\":{\"contentType\":\"vote\",\"metadata\":{},\"options\":[\"a\",\"b\"],\"participantUserIds\":[\"u\"],\"title\":\"t\",\"voteId\":\"v\"},\"conversationId\":\"conv-1\",\"conversationSeq\":7,\"conversationType\":1,\"createdAt\":1700000000000,\"extensions\":{},\"isEdited\":false,\"isRead\":false,\"isRecalled\":false,\"localState\":{\"failed\":false,\"isLocal\":false,\"sending\":false,\"sortTs\":0,\"uploadProgress\":0,\"uploading\":false},\"mentionAll\":false,\"mentionUsers\":[],\"messageType\":1,\"reactions\":[],\"receipt\":{\"status\":\"sent\"},\"sender\":{\"kind\":\"named\",\"source\":\"snapshot\",\"text\":\"A\"},\"senderAvatar\":\"\",\"senderDisplayName\":\"A\",\"senderId\":\"u1\",\"senderName\":\"A\",\"serverId\":\"s1\",\"source\":0,\"status\":2,\"textPreview\":\"\",\"timelineKey\":\"server:s1\",\"timelineSortTs\":1700000000000,\"updatedAt\":1700000000002,\"version\":1}",
-      "value": "= text"
-    },
-    {
-      "binding list": "= value",
-      "binding params": "= value",
-      "binding text": "= text",
-      "input": "{\"serverId\":\"s1\",\"clientMsgId\":\"c1\",\"conversationId\":\"conv-1\",\"conversationType\":1,\"channelId\":\"\",\"senderId\":\"u1\",\"source\":0,\"conversationSeq\":7,\"createdAt\":1700000000000,\"clientCreatedAt\":1700000000001,\"messageType\":1,\"senderName\":\"A\",\"senderAvatar\":\"\",\"senderDisplayName\":\"A\",\"status\":2,\"isRead\":false,\"isRecalled\":false,\"isEdited\":false,\"mentionUsers\":[],\"mentionAll\":false,\"attributes\":{\"k\":\"v\"},\"version\":1,\"updatedAt\":1700000000002,\"content\":{\"contentType\":\"task\",\"taskId\":\"t\",\"title\":\"t\",\"status\":\"open\",\"metadata\":{}}}",
-      "name": "content: task",
-      "text": "ok {\"attributes\":{\"k\":\"v\"},\"channelId\":\"\",\"clientCreatedAt\":1700000000001,\"clientMsgId\":\"c1\",\"content\":{\"contentType\":\"task\",\"metadata\":{},\"status\":\"open\",\"taskId\":\"t\",\"title\":\"t\"},\"conversationId\":\"conv-1\",\"conversationSeq\":7,\"conversationType\":1,\"createdAt\":1700000000000,\"extensions\":{},\"isEdited\":false,\"isRead\":false,\"isRecalled\":false,\"localState\":{\"failed\":false,\"isLocal\":false,\"sending\":false,\"sortTs\":0,\"uploadProgress\":0,\"uploading\":false},\"mentionAll\":false,\"mentionUsers\":[],\"messageType\":1,\"reactions\":[],\"receipt\":{\"status\":\"sent\"},\"sender\":{\"kind\":\"named\",\"source\":\"snapshot\",\"text\":\"A\"},\"senderAvatar\":\"\",\"senderDisplayName\":\"A\",\"senderId\":\"u1\",\"senderName\":\"A\",\"serverId\":\"s1\",\"source\":0,\"status\":2,\"textPreview\":\"\",\"timelineKey\":\"server:s1\",\"timelineSortTs\":1700000000000,\"updatedAt\":1700000000002,\"version\":1}",
-      "value": "= text"
-    },
-    {
-      "binding list": "= value",
-      "binding params": "= value",
-      "binding text": "= text",
-      "input": "{\"serverId\":\"s1\",\"clientMsgId\":\"c1\",\"conversationId\":\"conv-1\",\"conversationType\":1,\"channelId\":\"\",\"senderId\":\"u1\",\"source\":0,\"conversationSeq\":7,\"createdAt\":1700000000000,\"clientCreatedAt\":1700000000001,\"messageType\":1,\"senderName\":\"A\",\"senderAvatar\":\"\",\"senderDisplayName\":\"A\",\"status\":2,\"isRead\":false,\"isRecalled\":false,\"isEdited\":false,\"mentionUsers\":[],\"mentionAll\":false,\"attributes\":{\"k\":\"v\"},\"version\":1,\"updatedAt\":1700000000002,\"content\":{\"contentType\":\"schedule\",\"scheduleId\":\"s\",\"title\":\"t\",\"startTime\":1,\"endTime\":2,\"metadata\":{}}}",
-      "name": "content: schedule",
-      "text": "ok {\"attributes\":{\"k\":\"v\"},\"channelId\":\"\",\"clientCreatedAt\":1700000000001,\"clientMsgId\":\"c1\",\"content\":{\"contentType\":\"schedule\",\"endTime\":2,\"metadata\":{},\"scheduleId\":\"s\",\"startTime\":1,\"title\":\"t\"},\"conversationId\":\"conv-1\",\"conversationSeq\":7,\"conversationType\":1,\"createdAt\":1700000000000,\"extensions\":{},\"isEdited\":false,\"isRead\":false,\"isRecalled\":false,\"localState\":{\"failed\":false,\"isLocal\":false,\"sending\":false,\"sortTs\":0,\"uploadProgress\":0,\"uploading\":false},\"mentionAll\":false,\"mentionUsers\":[],\"messageType\":1,\"reactions\":[],\"receipt\":{\"status\":\"sent\"},\"sender\":{\"kind\":\"named\",\"source\":\"snapshot\",\"text\":\"A\"},\"senderAvatar\":\"\",\"senderDisplayName\":\"A\",\"senderId\":\"u1\",\"senderName\":\"A\",\"serverId\":\"s1\",\"source\":0,\"status\":2,\"textPreview\":\"\",\"timelineKey\":\"server:s1\",\"timelineSortTs\":1700000000000,\"updatedAt\":1700000000002,\"version\":1}",
-      "value": "= text"
-    },
-    {
-      "binding list": "err 错误 [INVALID_PARAMETER] invalid sourceMessages: invalid value: integer `-1`, expected u64",
-      "binding params": "err 错误 [INVALID_PARAMETER] missing or invalid JSON message: invalid value: integer `-1`, expected u64; missing message",
-      "binding text": "err 错误 [INVALID_PARAMETER] missing or invalid JSON message: invalid value: integer `-1`, expected u64 at line 1 column 545; missing message",
-      "input": "{\"serverId\":\"s1\",\"clientMsgId\":\"c1\",\"conversationId\":\"conv-1\",\"conversationType\":1,\"channelId\":\"\",\"senderId\":\"u1\",\"source\":0,\"conversationSeq\":7,\"createdAt\":1700000000000,\"clientCreatedAt\":1700000000001,\"messageType\":1,\"senderName\":\"A\",\"senderAvatar\":\"\",\"senderDisplayName\":\"A\",\"status\":2,\"isRead\":false,\"isRecalled\":false,\"isEdited\":false,\"mentionUsers\":[],\"mentionAll\":false,\"attributes\":{\"k\":\"v\"},\"version\":1,\"updatedAt\":1700000000002,\"content\":{\"contentType\":\"schedule\",\"scheduleId\":\"s\",\"title\":\"t\",\"startTime\":-1,\"endTime\":2,\"metadata\":{}}}",
-      "name": "content: schedule, negative time",
-      "text": "err Data: invalid value: integer `-1`, expected u64 at line 1 column 545",
-      "value": "err Data: invalid value: integer `-1`, expected u64"
-    },
-    {
-      "binding list": "= value",
-      "binding params": "= value",
-      "binding text": "= text",
-      "input": "{\"serverId\":\"s1\",\"clientMsgId\":\"c1\",\"conversationId\":\"conv-1\",\"conversationType\":1,\"channelId\":\"\",\"senderId\":\"u1\",\"source\":0,\"conversationSeq\":7,\"createdAt\":1700000000000,\"clientCreatedAt\":1700000000001,\"messageType\":1,\"senderName\":\"A\",\"senderAvatar\":\"\",\"senderDisplayName\":\"A\",\"status\":2,\"isRead\":false,\"isRecalled\":false,\"isEdited\":false,\"mentionUsers\":[],\"mentionAll\":false,\"attributes\":{\"k\":\"v\"},\"version\":1,\"updatedAt\":1700000000002,\"content\":{\"contentType\":\"announcement\",\"title\":\"t\",\"body\":\"b\",\"pinned\":true,\"metadata\":{}}}",
-      "name": "content: announcement",
-      "text": "ok {\"attributes\":{\"k\":\"v\"},\"channelId\":\"\",\"clientCreatedAt\":1700000000001,\"clientMsgId\":\"c1\",\"content\":{\"body\":\"b\",\"contentType\":\"announcement\",\"metadata\":{},\"pinned\":true,\"title\":\"t\"},\"conversationId\":\"conv-1\",\"conversationSeq\":7,\"conversationType\":1,\"createdAt\":1700000000000,\"extensions\":{},\"isEdited\":false,\"isRead\":false,\"isRecalled\":false,\"localState\":{\"failed\":false,\"isLocal\":false,\"sending\":false,\"sortTs\":0,\"uploadProgress\":0,\"uploading\":false},\"mentionAll\":false,\"mentionUsers\":[],\"messageType\":1,\"reactions\":[],\"receipt\":{\"status\":\"sent\"},\"sender\":{\"kind\":\"named\",\"source\":\"snapshot\",\"text\":\"A\"},\"senderAvatar\":\"\",\"senderDisplayName\":\"A\",\"senderId\":\"u1\",\"senderName\":\"A\",\"serverId\":\"s1\",\"source\":0,\"status\":2,\"textPreview\":\"\",\"timelineKey\":\"server:s1\",\"timelineSortTs\":1700000000000,\"updatedAt\":1700000000002,\"version\":1}",
-      "value": "= text"
-    },
-    {
-      "binding list": "= value",
-      "binding params": "= value",
-      "binding text": "= text",
       "input": "{\"serverId\":\"s1\",\"clientMsgId\":\"c1\",\"conversationId\":\"conv-1\",\"conversationType\":1,\"channelId\":\"\",\"senderId\":\"u1\",\"source\":0,\"conversationSeq\":7,\"createdAt\":1700000000000,\"clientCreatedAt\":1700000000001,\"messageType\":1,\"senderName\":\"A\",\"senderAvatar\":\"\",\"senderDisplayName\":\"A\",\"status\":2,\"isRead\":false,\"isRecalled\":false,\"isEdited\":false,\"mentionUsers\":[],\"mentionAll\":false,\"attributes\":{\"k\":\"v\"},\"version\":1,\"updatedAt\":1700000000002,\"content\":{\"contentType\":\"custom\",\"type\":\"x.y\",\"payload\":[7],\"description\":\"d\",\"metadata\":{\"k\":\"v\"}}}",
       "name": "content: custom, payload",
       "text": "ok {\"attributes\":{\"k\":\"v\"},\"channelId\":\"\",\"clientCreatedAt\":1700000000001,\"clientMsgId\":\"c1\",\"content\":{\"contentType\":\"custom\",\"description\":\"d\",\"metadata\":{\"k\":\"v\"},\"payload\":[7],\"type\":\"x.y\"},\"conversationId\":\"conv-1\",\"conversationSeq\":7,\"conversationType\":1,\"createdAt\":1700000000000,\"extensions\":{},\"isEdited\":false,\"isRead\":false,\"isRecalled\":false,\"localState\":{\"failed\":false,\"isLocal\":false,\"sending\":false,\"sortTs\":0,\"uploadProgress\":0,\"uploading\":false},\"mentionAll\":false,\"mentionUsers\":[],\"messageType\":1,\"reactions\":[],\"receipt\":{\"status\":\"sent\"},\"sender\":{\"kind\":\"named\",\"source\":\"snapshot\",\"text\":\"A\"},\"senderAvatar\":\"\",\"senderDisplayName\":\"A\",\"senderId\":\"u1\",\"senderName\":\"A\",\"serverId\":\"s1\",\"source\":0,\"status\":2,\"textPreview\":\"\",\"timelineKey\":\"server:s1\",\"timelineSortTs\":1700000000000,\"updatedAt\":1700000000002,\"version\":1}",
@@ -907,22 +827,22 @@
       "value": "err Data: missing field `contentType`"
     },
     {
-      "binding list": "err 错误 [INVALID_PARAMETER] invalid sourceMessages: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `mini_program`, `rich_text`, `image_group`, `system`, `notification`, `vote`, `task`, `schedule`, `announcement`, `custom`, `placeholder`",
-      "binding params": "err 错误 [INVALID_PARAMETER] missing or invalid JSON message: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `mini_program`, `rich_text`, `image_group`, `system`, `notification`, `vote`, `task`, `schedule`, `announcement`, `custom`, `placeholder`; missing message",
-      "binding text": "err 错误 [INVALID_PARAMETER] missing or invalid JSON message: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `mini_program`, `rich_text`, `image_group`, `system`, `notification`, `vote`, `task`, `schedule`, `announcement`, `custom`, `placeholder` at line 1 column 469; missing message",
+      "binding list": "err 错误 [INVALID_PARAMETER] invalid sourceMessages: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `app_card`, `rich_text`, `image_group`, `system`, `notification`, `custom`, `placeholder`",
+      "binding params": "err 错误 [INVALID_PARAMETER] missing or invalid JSON message: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `app_card`, `rich_text`, `image_group`, `system`, `notification`, `custom`, `placeholder`; missing message",
+      "binding text": "err 错误 [INVALID_PARAMETER] missing or invalid JSON message: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `app_card`, `rich_text`, `image_group`, `system`, `notification`, `custom`, `placeholder` at line 1 column 469; missing message",
       "input": "{\"serverId\":\"s1\",\"clientMsgId\":\"c1\",\"conversationId\":\"conv-1\",\"conversationType\":1,\"channelId\":\"\",\"senderId\":\"u1\",\"source\":0,\"conversationSeq\":7,\"createdAt\":1700000000000,\"clientCreatedAt\":1700000000001,\"messageType\":1,\"senderName\":\"A\",\"senderAvatar\":\"\",\"senderDisplayName\":\"A\",\"status\":2,\"isRead\":false,\"isRecalled\":false,\"isEdited\":false,\"mentionUsers\":[],\"mentionAll\":false,\"attributes\":{\"k\":\"v\"},\"version\":1,\"updatedAt\":1700000000002,\"content\":{\"contentType\":\"nope\",\"text\":\"hi\",\"mentions\":[]}}",
       "name": "content: tag unknown",
-      "text": "err Data: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `mini_program`, `rich_text`, `image_group`, `system`, `notification`, `vote`, `task`, `schedule`, `announcement`, `custom`, `placeholder` at line 1 column 469",
-      "value": "err Data: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `mini_program`, `rich_text`, `image_group`, `system`, `notification`, `vote`, `task`, `schedule`, `announcement`, `custom`, `placeholder`"
+      "text": "err Data: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `app_card`, `rich_text`, `image_group`, `system`, `notification`, `custom`, `placeholder` at line 1 column 469",
+      "value": "err Data: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `app_card`, `rich_text`, `image_group`, `system`, `notification`, `custom`, `placeholder`"
     },
     {
-      "binding list": "err 错误 [INVALID_PARAMETER] invalid sourceMessages: unknown variant `Text`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `mini_program`, `rich_text`, `image_group`, `system`, `notification`, `vote`, `task`, `schedule`, `announcement`, `custom`, `placeholder`",
-      "binding params": "err 错误 [INVALID_PARAMETER] missing or invalid JSON message: unknown variant `Text`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `mini_program`, `rich_text`, `image_group`, `system`, `notification`, `vote`, `task`, `schedule`, `announcement`, `custom`, `placeholder`; missing message",
-      "binding text": "err 错误 [INVALID_PARAMETER] missing or invalid JSON message: unknown variant `Text`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `mini_program`, `rich_text`, `image_group`, `system`, `notification`, `vote`, `task`, `schedule`, `announcement`, `custom`, `placeholder` at line 1 column 469; missing message",
+      "binding list": "err 错误 [INVALID_PARAMETER] invalid sourceMessages: unknown variant `Text`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `app_card`, `rich_text`, `image_group`, `system`, `notification`, `custom`, `placeholder`",
+      "binding params": "err 错误 [INVALID_PARAMETER] missing or invalid JSON message: unknown variant `Text`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `app_card`, `rich_text`, `image_group`, `system`, `notification`, `custom`, `placeholder`; missing message",
+      "binding text": "err 错误 [INVALID_PARAMETER] missing or invalid JSON message: unknown variant `Text`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `app_card`, `rich_text`, `image_group`, `system`, `notification`, `custom`, `placeholder` at line 1 column 469; missing message",
       "input": "{\"serverId\":\"s1\",\"clientMsgId\":\"c1\",\"conversationId\":\"conv-1\",\"conversationType\":1,\"channelId\":\"\",\"senderId\":\"u1\",\"source\":0,\"conversationSeq\":7,\"createdAt\":1700000000000,\"clientCreatedAt\":1700000000001,\"messageType\":1,\"senderName\":\"A\",\"senderAvatar\":\"\",\"senderDisplayName\":\"A\",\"status\":2,\"isRead\":false,\"isRecalled\":false,\"isEdited\":false,\"mentionUsers\":[],\"mentionAll\":false,\"attributes\":{\"k\":\"v\"},\"version\":1,\"updatedAt\":1700000000002,\"content\":{\"contentType\":\"Text\",\"text\":\"hi\",\"mentions\":[]}}",
       "name": "content: tag in another case",
-      "text": "err Data: unknown variant `Text`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `mini_program`, `rich_text`, `image_group`, `system`, `notification`, `vote`, `task`, `schedule`, `announcement`, `custom`, `placeholder` at line 1 column 469",
-      "value": "err Data: unknown variant `Text`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `mini_program`, `rich_text`, `image_group`, `system`, `notification`, `vote`, `task`, `schedule`, `announcement`, `custom`, `placeholder`"
+      "text": "err Data: unknown variant `Text`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `app_card`, `rich_text`, `image_group`, `system`, `notification`, `custom`, `placeholder` at line 1 column 469",
+      "value": "err Data: unknown variant `Text`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `app_card`, `rich_text`, `image_group`, `system`, `notification`, `custom`, `placeholder`"
     },
     {
       "binding list": "err 错误 [INVALID_PARAMETER] invalid sourceMessages: invalid type: integer `0`, expected variant identifier",
@@ -1078,10 +998,10 @@
       "text": "err Syntax: trailing comma at line 1 column 497"
     },
     {
-      "binding text": "err 错误 [INVALID_PARAMETER] missing or invalid JSON message: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `mini_program`, `rich_text`, `image_group`, `system`, `notification`, `vote`, `task`, `schedule`, `announcement`, `custom`, `placeholder` at line 1 column 469; invalid params JSON: expected value at line 1 column 478",
+      "binding text": "err 错误 [INVALID_PARAMETER] missing or invalid JSON message: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `app_card`, `rich_text`, `image_group`, `system`, `notification`, `custom`, `placeholder` at line 1 column 469; invalid params JSON: expected value at line 1 column 478",
       "input": "{\"serverId\":\"s1\",\"clientMsgId\":\"c1\",\"conversationId\":\"conv-1\",\"conversationType\":1,\"channelId\":\"\",\"senderId\":\"u1\",\"source\":0,\"conversationSeq\":7,\"createdAt\":1700000000000,\"clientCreatedAt\":1700000000001,\"messageType\":1,\"senderName\":\"A\",\"senderAvatar\":\"\",\"senderDisplayName\":\"A\",\"status\":2,\"isRead\":false,\"isRecalled\":false,\"isEdited\":false,\"mentionUsers\":[],\"mentionAll\":false,\"attributes\":{\"k\":\"v\"},\"version\":1,\"updatedAt\":1700000000002,\"content\":{\"contentType\":\"nope\",\"text\":}",
       "name": "content: unknown tag, then a syntax error",
-      "text": "err Data: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `mini_program`, `rich_text`, `image_group`, `system`, `notification`, `vote`, `task`, `schedule`, `announcement`, `custom`, `placeholder` at line 1 column 469"
+      "text": "err Data: unknown variant `nope`, expected one of `text`, `image`, `video`, `audio`, `file`, `location`, `card`, `sticker`, `emoji`, `quote`, `link_card`, `forward`, `thread`, `app_card`, `rich_text`, `image_group`, `system`, `notification`, `custom`, `placeholder` at line 1 column 469"
     },
     {
       "binding text": "err 错误 [INVALID_PARAMETER] missing or invalid JSON message: trailing comma at line 1 column 480; invalid params JSON: trailing comma at line 1 column 480",

@@ -1,10 +1,13 @@
 # Message search contract
 
-All three binding operations (`message.search`, `message.search_in_conversation`,
-`message.search_by_query`) consume the complete `MessageSearchQuery` and dispatch
-to `MessageApi::search_by_query`. Their existing names remain supported. No
-binding may reduce this object to only conversation ID, keyword and limit.
-This applies to the shared dispatcher used by WASM, C FFI/JNI and native clients.
+`message.search_by_query` takes a `MessageSearchQuery` and dispatches to
+`MessageApi::search_by_query` through the shared WASM, C FFI and native binding.
+Omit `conversationId` to search across conversations in the active account.
+
+Search reads only the local index. The response includes `messages` and
+`freshness`, including on an empty result. With a non-blank `conversationId`,
+freshness reports the current account's checkpoint for that conversation.
+Cross-conversation search reports unknown freshness.
 
 Query constraints combine with AND: conversation, sender, time range (inclusive),
 keyword, recalled visibility, and type selection. Multiple kinds combine with OR.
@@ -21,10 +24,14 @@ and typed content extraction. Search time is createdAt, falling back to
 clientCreatedAt, then local sortTs. Results order by that time descending and then
 conversationSeq descending.
 
-The Web IndexedDB host wrapper forwards the full query to its in-memory view.
-Memory global search also applies the keyword. Storage implementations without
-full-query support return OperationNotSupported instead of silently dropping
-constraints. The empty fixture store explicitly returns an empty result.
+Web IndexedDB searches the hot cache and durable rows using the same filters and
+ranking. Scoped queries read conversation pages. For account-wide search, the
+Engine calls `readMessages` with `kind: "search"`, the account partition, a
+`limit` of at most 256, and the previous page's optional `afterKey`. The host
+replies with `{ messages, nextCursor? }`, ordered by the durable primary key
+within that partition. An absent cursor ends the scan. The Engine keeps one page
+and the top results in memory. Storage implementations without full-query support
+return OperationNotSupported. The empty fixture store returns an empty result.
 
 Regression commands:
 
@@ -43,5 +50,5 @@ node scripts/check-wasm-search-filters.mjs https://118-107-9-221.sslip.io
 ```
 
 The browser matrix loads isolated fixture messages through the storage host,
-exercises all three search operations and all seven categories plus compound
+exercises both query scopes, all seven categories and compound
 conditions, and never sends fixture messages to the production server.

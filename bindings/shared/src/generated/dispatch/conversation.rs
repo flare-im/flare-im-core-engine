@@ -18,8 +18,8 @@ pub const CONVERSATION_DISPATCH_OPERATIONS: &[&str] = &[
     "list_by_query",
     "list_including_archived",
     "get",
-    "get_one",
-    "get_group_by_user_ids",
+    "get_or_create",
+    "get_or_create_group_by_user_ids",
     "member",
     "get_multiple",
     "list_paginated",
@@ -49,62 +49,57 @@ pub async fn dispatch_conversation(
     params: Value,
 ) -> Result<BindingResponse> {
     match operation {
-        "list" => {
-            let conversations = api.list().await?;
-            json(serde_json::json!({ "conversations": conversations }))
-        }
+        "list" => json_local_read(api.list().await?, "conversations"),
         "list_by_query" => {
             let bound_value: ConversationListQuery =
                 from_value(params.clone(), "ConversationListQuery")?;
-            let conversations = api.list_by_query(bound_value).await?;
-            json(serde_json::json!({ "conversations": conversations }))
+            json_local_read(api.list_by_query(bound_value).await?, "conversations")
         }
         "list_including_archived" => {
-            let conversations = api.list_including_archived().await?;
-            json(serde_json::json!({ "conversations": conversations }))
+            json_local_read(api.list_including_archived().await?, "conversations")
         }
         "get" => {
             let conversation_id_s = json_string(&params, "conversationId")?;
-            json(api.get(&conversation_id_s).await?)
+            json_local_read(api.get(&conversation_id_s).await?, "conversation")
         }
-        "get_one" => {
+        "get_or_create" => {
             let source_id_s = json_string(&params, "sourceId")?;
             let conversation_type_v = conversation_type(&params)?;
-            json(api.get_one(&source_id_s, &conversation_type_v).await?)
+            json(
+                api.get_or_create(&source_id_s, &conversation_type_v)
+                    .await?,
+            )
         }
-        "get_group_by_user_ids" => {
+        "get_or_create_group_by_user_ids" => {
             let user_ids_v = json_vec_string(&params, "userIds")?;
             let display_name_o = optional_string(&params, "displayName");
             json(
-                api.get_group_by_user_ids(&user_ids_v, display_name_o.as_deref())
+                api.get_or_create_group_by_user_ids(&user_ids_v, display_name_o.as_deref())
                     .await?,
             )
         }
         "member" => {
             let bound_value: flare_im_core_engine::model::MemberRef =
                 from_value(params.clone(), "flare_im_core_engine::model::MemberRef")?;
-            let member = api.member(bound_value).await?;
-            json(serde_json::json!({ "member": member }))
+            json_local_read(api.member(bound_value).await?, "member")
         }
         "get_multiple" => {
             let conversation_ids_v = json_vec_string(&params, "conversationIds")?;
-            let conversations = api.get_multiple(&conversation_ids_v).await?;
-            json(serde_json::json!({ "conversations": conversations }))
+            json_local_read(
+                api.get_multiple(&conversation_ids_v).await?,
+                "conversations",
+            )
         }
         "list_paginated" => {
             let cursor_o = optional_string(&params, "cursor");
             let limit_v = optional_u32(&params, "limit")?;
-            let conversations = api.list_paginated(cursor_o.as_deref(), limit_v).await?;
-            json(serde_json::json!({ "conversations": conversations }))
+            json_local_read(
+                api.list_paginated(cursor_o.as_deref(), limit_v).await?,
+                "conversations",
+            )
         }
-        "list_raw" => {
-            let conversations = api.list_raw().await?;
-            json(serde_json::json!({ "conversations": conversations }))
-        }
-        "total_unread" => {
-            let total_unread = api.total_unread().await?;
-            json(serde_json::json!({ "totalUnread": total_unread }))
-        }
+        "list_raw" => json_local_read(api.list_raw().await?, "conversations"),
+        "total_unread" => json_local_read(api.total_unread().await?, "totalUnread"),
         "bootstrap_home" => {
             let bound_value: BootstrapHomeTimelineRequest =
                 from_value(params.clone(), "BootstrapHomeTimelineRequest")?;
@@ -184,14 +179,12 @@ pub async fn dispatch_conversation_json(
         "list_by_query" => {
             let bound_value: ConversationListQuery =
                 from_json_str(params_json, "ConversationListQuery")?;
-            let conversations = api.list_by_query(bound_value).await?;
-            json(serde_json::json!({ "conversations": conversations }))
+            json_local_read(api.list_by_query(bound_value).await?, "conversations")
         }
         "member" => {
             let bound_value: flare_im_core_engine::model::MemberRef =
                 from_json_str(params_json, "flare_im_core_engine::model::MemberRef")?;
-            let member = api.member(bound_value).await?;
-            json(serde_json::json!({ "member": member }))
+            json_local_read(api.member(bound_value).await?, "member")
         }
         "bootstrap_home" => {
             let bound_value: BootstrapHomeTimelineRequest =

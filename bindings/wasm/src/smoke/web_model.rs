@@ -1,14 +1,14 @@
 use flare_im_core_engine::content::message_elem::{Elem, TextElem};
-use flare_im_core_engine::model::conversation::Conversation;
+use flare_im_core_engine::model::conversation::ConversationView;
 use flare_im_core_engine::model::message::IMMessage;
 use serde_json::{Value, json};
 
 /// Serialize core models with canonical camelCase SDK JSON.
-pub fn conversation_to_json(conversation: &Conversation) -> Value {
+pub fn conversation_to_json(conversation: &ConversationView) -> Value {
     serde_json::to_value(conversation).unwrap_or(Value::Null)
 }
 
-pub fn conversations_to_json(conversations: &[Conversation]) -> Value {
+pub fn conversations_to_json(conversations: &[ConversationView]) -> Value {
     Value::Array(conversations.iter().map(conversation_to_json).collect())
 }
 

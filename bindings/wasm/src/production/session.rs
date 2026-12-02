@@ -1,20 +1,58 @@
 //! Production wasm session — mirrors Tauri `SdkState`.
 
-use flare_im_core_engine_bindings_runtime::invocation::InvocationRegistry;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_RUNTIME_ID: AtomicU64 = AtomicU64::new(1);
 
 use flare_im_core_engine::Result;
-use flare_im_core_engine::client::{IMClient, SdkConfigOverlay};
+use flare_im_core_engine::SharedEventReceiver;
+use flare_im_core_engine::client::{IMClient, LoginDbKind, SdkConfigOverlay};
+use flare_im_core_engine_bindings_runtime::invocation::InvocationRegistry;
 use flare_im_core_engine_bindings_runtime::{InvokeSession, SessionTaskSlot};
+use flare_im_core_engine_storage_indexeddb::IndexedDbAccountStore;
+use flare_im_transport::client::wasm_tokio::spawn_detached;
+
+use super::events::{clear_event_callback, forward_event_rx_to_js};
+use super::token_refresh::clear_refresh_callback;
+
+/// Host resources shared by Core and extension sign-in on one runtime.
+#[derive(Clone)]
+pub struct WasmSessionHost {
+    pub(super) runtime_id: u64,
+    pub(super) storage: Arc<IndexedDbAccountStore>,
+    event_bridge: SessionTaskSlot,
+}
+
+impl WasmSessionHost {
+    pub fn account_db(&self) -> LoginDbKind {
+        LoginDbKind::Open(self.storage.clone())
+    }
+
+    pub fn attach_events(&self, rx: SharedEventReceiver) {
+        let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
+        if self.event_bridge.replace_if(
+            || !self.storage.is_closed() && !rx.is_retired(),
+            move || {
+                let _ = cancel_tx.send(());
+            },
+        ) {
+            spawn_detached(forward_event_rx_to_js(self.runtime_id, rx, cancel_rx));
+        }
+    }
+
+    fn close(&self) {
+        self.storage.close();
+        clear_event_callback(self.runtime_id);
+        clear_refresh_callback(self.runtime_id);
+        self.event_bridge.clear();
+    }
+}
 
 pub struct WasmSdkState {
-    pub runtime_id: u64,
-    pub disposed: AtomicBool,
+    pub host: WasmSessionHost,
     pub invocations: InvocationRegistry,
     client: IMClient,
-    event_bridge: SessionTaskSlot,
 }
 
 impl WasmSdkState {
@@ -24,11 +62,13 @@ impl WasmSdkState {
 
     pub fn with_client(client: IMClient) -> Self {
         Self {
-            runtime_id: NEXT_RUNTIME_ID.fetch_add(1, Ordering::Relaxed),
-            disposed: AtomicBool::new(false),
+            host: WasmSessionHost {
+                runtime_id: NEXT_RUNTIME_ID.fetch_add(1, Ordering::Relaxed),
+                storage: Arc::new(IndexedDbAccountStore::default()),
+                event_bridge: SessionTaskSlot::default(),
+            },
             invocations: InvocationRegistry::default(),
             client,
-            event_bridge: SessionTaskSlot::default(),
         }
     }
 
@@ -44,12 +84,10 @@ impl WasmSdkState {
         self.client.init(environment, sdk_config).await
     }
 
-    pub fn event_bridge(&self) -> SessionTaskSlot {
-        self.event_bridge.clone()
-    }
-
-    pub fn clear_event_bridge(&self) {
-        self.event_bridge.clear();
+    pub fn close(&self) {
+        self.host.close();
+        self.invocations.cancel_pending();
+        self.client.extension_slots().clear();
     }
 
     pub async fn logout(&self) -> Result<()> {

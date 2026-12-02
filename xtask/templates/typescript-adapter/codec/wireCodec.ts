@@ -1,9 +1,11 @@
 // GENERATED. Do not edit by hand.
 import { FlareSdkException } from '../../bridge/flareSdkException';
 import {
+  ConversationMemberResponse,
+  SendConfirmation,
+  SendConfirmationState,
   AudioContentPayload,
   BootstrapHomeTimelineRequest,
-  BuildAnnouncementMessageRequest,
   BuildAudioMessageRequest,
   BuildCardMessageRequest,
   BuildCustomMessageRequest,
@@ -14,20 +16,16 @@ import {
   BuildImageMessageRequest,
   BuildLinkCardMessageRequest,
   BuildLocationMessageRequest,
-  BuildMiniProgramMessageRequest,
   BuildNotificationMessageRequest,
   BuildPlaceholderMessageRequest,
   BuildQuoteMessageRequest,
   BuildRichDocMessageRequest,
-  BuildScheduleMessageRequest,
   BuildStickerMessageRequest,
   BuildSystemMessageRequest,
-  BuildTaskMessageRequest,
   BuildTextMessageRequest,
   BuildThreadReplyMessageRequest,
   BuildTypedMessageRequest,
   BuildVideoMessageRequest,
-  BuildVoteMessageRequest,
   BuildWithContentMessageRequest,
   ConnectionEvent,
   ConnectionEventName,
@@ -38,6 +36,7 @@ import {
   ConversationParticipant,
   ConversationTimelineSnapshot,
   ConversationType,
+  ConversationUnreadState,
   ConversationVersion,
   CreateTextMessageRequest,
   EmojiContentPayload,
@@ -97,6 +96,7 @@ import {
   SyncEventName,
   TextContentPayload,
   TimelineSyncState,
+  TimelineFreshness,
   TypingEvent,
   VideoContentPayload,
 } from '../model';
@@ -119,7 +119,7 @@ export function enumWireIndex<T>(order: ReadonlyArray<T>, value: T): number {
 const HEARTBEAT_APP_STATE_WIRE_ORDER: HeartbeatAppState[] = [HeartbeatAppState.Foreground, HeartbeatAppState.Background];
 const CONVERSATION_TYPE_WIRE_VALUES: ConversationType[] = [ConversationType.Unspecified, ConversationType.Single, ConversationType.Group, ConversationType.Ai, ConversationType.System, ConversationType.Customer, ConversationType.Temp, ConversationType.Channel, ConversationType.Broadcast];
 const TIMELINE_SYNC_STATE_WIRE_VALUES: TimelineSyncState[] = [TimelineSyncState.LocalReady, TimelineSyncState.Synced, TimelineSyncState.Partial];
-const MESSAGE_CONTENT_TYPE_WIRE_VALUES: MessageContentType[] = [MessageContentType.Text, MessageContentType.Image, MessageContentType.Video, MessageContentType.Audio, MessageContentType.File, MessageContentType.Location, MessageContentType.Card, MessageContentType.Sticker, MessageContentType.Emoji, MessageContentType.Quote, MessageContentType.LinkCard, MessageContentType.Forward, MessageContentType.Thread, MessageContentType.MiniProgram, MessageContentType.RichText, MessageContentType.ImageGroup, MessageContentType.System, MessageContentType.Notification, MessageContentType.Vote, MessageContentType.Task, MessageContentType.Schedule, MessageContentType.Announcement, MessageContentType.Custom, MessageContentType.Placeholder];
+const MESSAGE_CONTENT_TYPE_WIRE_VALUES: MessageContentType[] = [MessageContentType.Text, MessageContentType.Image, MessageContentType.Video, MessageContentType.Audio, MessageContentType.File, MessageContentType.Location, MessageContentType.Card, MessageContentType.Sticker, MessageContentType.Emoji, MessageContentType.Quote, MessageContentType.LinkCard, MessageContentType.Forward, MessageContentType.Thread, MessageContentType.AppCard, MessageContentType.RichText, MessageContentType.ImageGroup, MessageContentType.System, MessageContentType.Notification, MessageContentType.Custom, MessageContentType.Placeholder];
 const SDK_EVENT_KIND_WIRE_ORDER: SdkEventKind[] = [SdkEventKind.Lifecycle, SdkEventKind.Connection, SdkEventKind.Message, SdkEventKind.Notification, SdkEventKind.Conversation, SdkEventKind.Sync, SdkEventKind.Extension, SdkEventKind.ExtensionEvent, SdkEventKind.Presence, SdkEventKind.Media, SdkEventKind.Plugin];
 const LIFECYCLE_EVENT_NAME_WIRE_ORDER: LifecycleEventName[] = [LifecycleEventName.Initializing, LifecycleEventName.Initialized, LifecycleEventName.InitFailed, LifecycleEventName.LoginSucceeded, LifecycleEventName.LoginFailed, LifecycleEventName.LoggedOut, LifecycleEventName.Disposed];
 const SDK_CONNECTION_STATE_WIRE_ORDER: SdkConnectionState[] = [SdkConnectionState.Disconnected, SdkConnectionState.Connecting, SdkConnectionState.Connected, SdkConnectionState.Ready, SdkConnectionState.Reconnecting];
@@ -299,6 +299,8 @@ export function messageLocalStateToMap(request: MessageLocalState): Record<strin
   failed: request.failed,
   isLocal: request.isLocal,
   sortTs: request.sortTs,
+  uploadProgress: request.uploadProgress,
+  uploading: request.uploading,
   };
 }
 
@@ -610,17 +612,6 @@ export function buildCardMessageRequestToMap(request: BuildCardMessageRequest): 
   };
 }
 
-export function buildMiniProgramMessageRequestToMap(request: BuildMiniProgramMessageRequest): Record<string, unknown> {
-  return {
-  conversationId: request.conversationId,
-  appId: request.appId,
-  ...(request.pagePath !== undefined ? { pagePath: request.pagePath } : {}),
-  ...(request.title !== undefined ? { title: request.title } : {}),
-  ...(request.thumbnailUrl !== undefined ? { thumbnailUrl: request.thumbnailUrl } : {}),
-  extra: request.extra,
-  };
-}
-
 export function buildRichDocMessageRequestToMap(request: BuildRichDocMessageRequest): Record<string, unknown> {
   return {
   conversationId: request.conversationId,
@@ -676,45 +667,6 @@ export function buildSystemMessageRequestToMap(request: BuildSystemMessageReques
 }
 
 export function buildNotificationMessageRequestToMap(request: BuildNotificationMessageRequest): Record<string, unknown> {
-  return {
-  conversationId: request.conversationId,
-  title: request.title,
-  body: request.body,
-  };
-}
-
-export function buildVoteMessageRequestToMap(request: BuildVoteMessageRequest): Record<string, unknown> {
-  return {
-  conversationId: request.conversationId,
-  voteId: request.voteId,
-  title: request.title,
-  ...(request.options.length > 0 ? { options: request.options } : {}),
-  ...(request.participantUserIds.length > 0 ? { participantUserIds: request.participantUserIds } : {}),
-  };
-}
-
-export function buildTaskMessageRequestToMap(request: BuildTaskMessageRequest): Record<string, unknown> {
-  return {
-  conversationId: request.conversationId,
-  taskId: request.taskId,
-  title: request.title,
-  ...(request.status !== undefined ? { status: request.status } : {}),
-  ...(request.participantUserIds.length > 0 ? { participantUserIds: request.participantUserIds } : {}),
-  };
-}
-
-export function buildScheduleMessageRequestToMap(request: BuildScheduleMessageRequest): Record<string, unknown> {
-  return {
-  conversationId: request.conversationId,
-  scheduleId: request.scheduleId,
-  title: request.title,
-  startTimeMs: request.startTimeMs,
-  endTimeMs: request.endTimeMs,
-  ...(request.participantUserIds.length > 0 ? { participantUserIds: request.participantUserIds } : {}),
-  };
-}
-
-export function buildAnnouncementMessageRequestToMap(request: BuildAnnouncementMessageRequest): Record<string, unknown> {
   return {
   conversationId: request.conversationId,
   title: request.title,
@@ -939,104 +891,6 @@ export function messageToWireMap(message: Message): Record<string, unknown> {
 
 export const messageToMap = messageToWireMap;
 
-export function listOfMaps(value: unknown | undefined): Array<Record<string, unknown>> {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value
-    .filter((item) => item !== null && typeof item === 'object')
-    .map((item) => item as Record<string, unknown>);
-}
-
-export function requiredListOfMaps(value: unknown | undefined, fieldName: string, context: string): Array<Record<string, unknown>> {
-  if (!Array.isArray(value)) {
-    throw new FlareSdkException('invalidParameter', `${context}.${fieldName} must be an array`, 'wire.decode', { field: `${context}.${fieldName}`, expected: 'array' });
-  }
-  return value.map((item, index) => {
-    if (item === null || typeof item !== 'object' || Array.isArray(item)) {
-      throw new FlareSdkException('invalidParameter', `${context}.${fieldName}[${index}] must be an object`, 'wire.decode', { field: `${context}.${fieldName}[${index}]`, expected: 'object' });
-    }
-    return item as Record<string, unknown>;
-  });
-}
-
-export function intValue(value: unknown | undefined): number {
-  if (typeof value === 'number' && Number.isFinite(value) && Number.isInteger(value) && value >= 0) {
-    return value;
-  }
-  throw new FlareSdkException('invalidParameter', 'wire field must be an unsigned integer', 'wire.decode', { expected: 'unsigned integer' });
-}
-
-export function field(json: Record<string, unknown>, key: string): unknown {
-  return json[key];
-}
-
-export function stringValue(value: unknown | undefined): string {
-  if (typeof value === 'string') {
-    return value;
-  }
-  throw new FlareSdkException('invalidParameter', 'wire field must be a string', 'wire.decode', { expected: 'string' });
-}
-
-export function requiredStringField(json: Record<string, unknown>, key: string, context: string): string {
-  const value = field(json, key);
-  if (typeof value !== 'string') {
-    throw new Error(`${context}.${key} is required`);
-  }
-  return value;
-}
-
-export function requiredIntField(json: Record<string, unknown>, key: string, context: string): number {
-  const value = field(json, key);
-  if (value === undefined || value === null) {
-    throw new Error(`${context}.${key} is required`);
-  }
-  if (typeof value === 'number' && Number.isFinite(value) && Number.isInteger(value) && value >= 0) {
-    return value;
-  }
-  throw new Error(`${context}.${key} must be an unsigned integer`);
-}
-
-export function boolValue(value: unknown | undefined): boolean {
-  if (typeof value === 'boolean') {
-    return value;
-  }
-  throw new FlareSdkException('invalidParameter', 'wire field must be a boolean', 'wire.decode', { expected: 'boolean' });
-}
-
-export function requiredStringList(value: unknown | undefined, fieldName: string, context: string): string[] {
-  if (!Array.isArray(value)) {
-    throw new FlareSdkException('invalidParameter', `${context}.${fieldName} must be an array`, 'wire.decode', { field: `${context}.${fieldName}`, expected: 'array' });
-  }
-  return value.map((item, index) => {
-    if (typeof item !== 'string') {
-      throw new FlareSdkException('invalidParameter', `${context}.${fieldName}[${index}] must be a string`, 'wire.decode', { field: `${context}.${fieldName}[${index}]`, expected: 'string' });
-    }
-    return item;
-  });
-}
-
-export function requiredStringMap(value: unknown | undefined, fieldName: string, context: string): Record<string, string> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new FlareSdkException('invalidParameter', `${context}.${fieldName} must be an object`, 'wire.decode', { field: `${context}.${fieldName}`, expected: 'object' });
-  }
-  const out: Record<string, string> = {};
-  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-    if (typeof item !== 'string') {
-      throw new FlareSdkException('invalidParameter', `${context}.${fieldName}.${key} must be a string`, 'wire.decode', { field: `${context}.${fieldName}.${key}`, expected: 'string' });
-    }
-    out[key] = item;
-  }
-  return out;
-}
-
-export function recordValue(value: unknown | undefined): Record<string, unknown> {
-  if (value === undefined || value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return {};
-  }
-  return value as Record<string, unknown>;
-}
-
 export function messageLocalStateFromJson(value: unknown | undefined): MessageLocalState | undefined {
   if (value === undefined || value === null || typeof value !== 'object' || Array.isArray(value)) {
     return undefined;
@@ -1162,6 +1016,33 @@ export function conversationParticipantFromJson(value: unknown | undefined): Con
     nickname: requiredStringField(json, 'nickname', 'ConversationParticipant'),
     name: requiredDisplayNameField(json, 'name', 'ConversationParticipant'),
   };
+}
+
+export function conversationMemberResponseFromJson(value: unknown): ConversationMemberResponse {
+  const json = recordValue(value);
+  return {
+    ...(json.member == null ? {} : { member: conversationParticipantFromJson(json.member) }),
+    freshness: timelineFreshnessFromJson(json.freshness),
+  };
+}
+
+export function sendConfirmationFromJson(value: unknown): SendConfirmation {
+  const json = recordValue(value);
+  const context = 'SendConfirmation';
+  const state = requiredStringField(json, 'state', context);
+  switch (state) {
+    case SendConfirmationState.Persisted: {
+      const seq = field(json, 'conversationSeq');
+      if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 0) {
+        throw new FlareSdkException('invalidParameter', `${context}.conversationSeq must be a safe unsigned integer`, 'wire.decode');
+      }
+      return { state, serverId: requiredStringField(json, 'serverId', context), conversationSeq: seq };
+    }
+    case SendConfirmationState.Failed:
+      return { state, reason: requiredStringField(json, 'reason', context) };
+    default:
+      throw new FlareSdkException('invalidParameter', `${context}.state is unknown`, 'wire.decode');
+  }
 }
 
 const MESSAGE_RECEIPT_STATUS_WIRE_VALUES: MessageReceiptStatus[] = [MessageReceiptStatus.Pending, MessageReceiptStatus.Sending, MessageReceiptStatus.Sent, MessageReceiptStatus.Read, MessageReceiptStatus.Failed];
@@ -1320,6 +1201,21 @@ export function listConversationsResponseFromJson(value: unknown | undefined): L
   const json = recordValue(value);
   return {
     conversations: requiredListOfMaps(field(json, 'conversations'), 'conversations', 'ListConversationsResponse').map((item) => conversationFromJson(item)),
+    freshness: timelineFreshnessFromJson(field(json, 'freshness')),
+  };
+}
+
+function conversationUnreadStateFromJson(value: unknown): ConversationUnreadState {
+  const fields = recordValue(value);
+  const context = 'ConversationUnreadState';
+  return {
+    unreadCount: requiredIntField(fields, 'unreadCount', context),
+    mentionCount: requiredIntField(fields, 'mentionCount', context),
+    mentionMe: boolValue(fields.mentionMe),
+    lastReadSeq: requiredIntField(fields, 'lastReadSeq', context),
+    maxSeq: requiredIntField(fields, 'maxSeq', context),
+    hasUnread: boolValue(fields.hasUnread),
+    needsAttention: boolValue(fields.needsAttention),
   };
 }
 
@@ -1350,6 +1246,7 @@ export function conversationFromJson(json: Record<string, unknown>): Conversatio
     ...(lastSender !== undefined ? { lastSender } : {}),
     lastSenderAvatarUrl: requiredStringField(json, 'lastSenderAvatarUrl', 'Conversation'),
     unreadCount: requiredIntField(json, 'unreadCount', 'Conversation'),
+    unreadState: conversationUnreadStateFromJson(json.unreadState),
     lastReadSeq: requiredIntField(json, 'lastReadSeq', 'Conversation'),
     peerReadSeq: requiredIntField(json, 'peerReadSeq', 'Conversation'),
     maxSeq: requiredIntField(json, 'maxSeq', 'Conversation'),
@@ -1372,13 +1269,14 @@ export function conversationFromJson(json: Record<string, unknown>): Conversatio
     mentionMe: boolValue(field(json, 'mentionMe')),
     badge: field(json, 'badge') as string | undefined,
     role: field(json, 'role') as string | undefined,
-  } as Conversation;
+  };
 }
 
 export function listMessagesResponseFromJson(value: unknown | undefined): ListMessagesResponse {
   const json = (value ?? {}) as Record<string, unknown>;
   return {
     messages: requiredListOfMaps(field(json, 'messages'), 'messages', 'ListMessagesResponse').map((item) => messageFromJson(item)),
+    freshness: timelineFreshnessFromJson(field(json, 'freshness')),
   };
 }
 
@@ -1390,12 +1288,24 @@ export function timelineSyncStateFromJson(value: unknown | undefined): TimelineS
   throw new FlareSdkException('invalidParameter', `invalid timeline sync state: ${raw || '<empty>'}`, 'wire.timeline.decode', { field: 'syncState' });
 }
 
+export function timelineFreshnessFromJson(value: unknown): TimelineFreshness {
+  const json = (value ?? {}) as Record<string, unknown>;
+  const localVersion = field(json, 'localVersion');
+  const lastSyncedAt = field(json, 'lastSyncedAt');
+  return {
+    firstSyncComplete: boolValue(field(json, 'firstSyncComplete') ?? false),
+    ...(localVersion == null ? {} : { localVersion: intValue(localVersion) }),
+    ...(lastSyncedAt == null ? {} : { lastSyncedAt: intValue(lastSyncedAt) }),
+  };
+}
+
 export function homeTimelineSnapshotFromJson(value: unknown | undefined): HomeTimelineSnapshot {
   const json = (value ?? {}) as Record<string, unknown>;
   return {
     conversations: requiredListOfMaps(field(json, 'conversations'), 'conversations', 'HomeTimelineSnapshot').map((item) => conversationFromJson(item)),
     totalUnread: intValue(field(json, 'totalUnread')),
     syncState: timelineSyncStateFromJson(field(json, 'syncState')),
+    freshness: timelineFreshnessFromJson(field(json, 'freshness')),
   };
 }
 
@@ -1408,6 +1318,7 @@ export function conversationTimelineSnapshotFromJson(value: unknown | undefined)
       : {}),
     messages: requiredListOfMaps(field(json, 'messages'), 'messages', 'ConversationTimelineSnapshot').map((item) => messageFromJson(item)),
     hasMore: boolValue(field(json, 'hasMore')),
+    freshness: timelineFreshnessFromJson(field(json, 'freshness')),
   };
 }
 
@@ -1431,6 +1342,7 @@ export function timelineViewSnapshotFromJson(value: unknown | undefined): Timeli
     hasOlder: boolValue(field(json, 'hasOlder')),
     hasNewer: boolValue(field(json, 'hasNewer')),
     attachedToLatest: boolValue(field(json, 'attachedToLatest')),
+    ...(field(json, 'freshness') == null ? {} : { freshness: timelineFreshnessFromJson(field(json, 'freshness')) }),
     ...(typeof anchorKey === 'string' && anchorKey.trim() !== '' ? { anchorKey } : {}),
   };
 }

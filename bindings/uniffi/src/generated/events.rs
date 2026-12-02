@@ -37,6 +37,7 @@ pub const EVENT_CODE_TABLE: &[(&str, i32)] = &[
     ("notification.present", 3503),
     ("notification.clear", 3504),
     ("notification.badge", 3505),
+    ("notification.settings_updated", 3506),
     ("sync.started", 4001),
     ("sync.finished", 4002),
     ("sync.failed", 4003),

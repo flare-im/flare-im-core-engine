@@ -34,7 +34,7 @@ impl SdkState {
         }
     }
 
-    /// Routes `sdk_invoke_json` calls under `namespace` to `dispatcher`
+    /// Routes this state's `sdk_invoke_json` calls under `namespace` to `dispatcher`
     /// ([`flare_im_core_engine_bindings_runtime::register_extension_dispatcher`]), so the frontend
     /// keeps one command for Core and extension operations.
     pub fn with_extension_dispatcher(
@@ -43,7 +43,9 @@ impl SdkState {
         dispatcher: Arc<dyn ExtensionDispatcher>,
     ) -> Result<Self> {
         flare_im_core_engine_bindings_runtime::register_extension_dispatcher(
-            namespace, dispatcher,
+            &self.extensions(),
+            namespace,
+            dispatcher,
         )?;
         Ok(self)
     }
@@ -87,6 +89,19 @@ impl SdkState {
 
     pub fn clear_event_bridge(&self) {
         self.event_bridge.clear();
+    }
+
+    pub(crate) fn release(&self) {
+        self.event_bridge.close();
+        self.set_token_broker(None);
+        self.extensions().clear();
+        tauri::async_runtime::block_on(async {
+            self.client.set_connect_token_refresher(None).await;
+            // Keep the persisted sign-in available on the next launch.
+            if let Err(error) = self.client.disconnect().await {
+                tracing::warn!(%error, "failed to stop the SDK link on application exit");
+            }
+        });
     }
 
     pub async fn logout(&self) -> Result<()> {
@@ -167,6 +182,13 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(status.payload["phase"], "idle");
-        flare_im_core_engine_bindings_runtime::unregister_extension_dispatcher("tauri-test");
+        let pure = SdkState::new();
+        let error = invoke_api_id_json(&pure, "tauri-test.item.get", "{}")
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.code(),
+            Some(flare_im_core_engine::ErrorCode::OperationNotSupported)
+        );
     }
 }

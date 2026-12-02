@@ -19,6 +19,10 @@ const REMOVED_OPERATION_IDS: &[&str] = &[
     "sync.set_conversation_input_state",
     "search_advanced",
     "message.build",
+    "message.search",
+    "message.search_in_conversation",
+    "conversation.get_one",
+    "conversation.get_group_by_user_ids",
     // 链路状态只有 connection.get_status；前台/后台只经 lifecycle.set_app_state。
     "connection.get_state",
     "sdk.set_heartbeat_app_state",
@@ -64,9 +68,11 @@ pub(crate) fn verify_core_contract(root: &Path) -> Result<()> {
     let spec = load_expanded_client_spec(root)?;
     let core_apis = load_json(&contract.join("apis.json"))?;
     let direct_invoke = load_json(&core_direct_invoke)?;
-    verify_no_removed_contract_ids(&mut errors, &spec, &core_apis, &direct_invoke)?;
+    let dispatch = load_json(&contract.join("dispatch.json"))?;
+    verify_no_removed_contract_ids(&mut errors, &spec, &core_apis, &direct_invoke, &dispatch)?;
     verify_core_direct_invoke_coverage(&mut errors, &spec, &direct_invoke);
     verify_core_typed_operation_coverage(&mut errors, &spec, &core_apis);
+    verify_local_read_contract(&mut errors, &spec, &dispatch);
     verify_core_abi_coverage(&mut errors, root, &spec, &core_apis)?;
     verify_event_coverage(
         &mut errors,
@@ -95,6 +101,110 @@ fn client_methods(spec: &Value) -> Vec<(&Value, &Value)> {
         .collect()
 }
 
+fn verify_local_read_contract(errors: &mut Vec<String>, spec: &Value, dispatch: &Value) {
+    let methods: BTreeMap<_, _> = client_methods(spec)
+        .into_iter()
+        .map(|(_, method)| (str_field(method, "operation"), method))
+        .collect();
+    let models: BTreeMap<_, _> = arr(&spec["modelGroups"])
+        .iter()
+        .flat_map(|group| arr(&group["models"]))
+        .map(|model| (str_field(model, "name"), model))
+        .collect();
+    for group in arr(&dispatch["groups"]) {
+        for entry in arr(&group["operations"]) {
+            if str_field(entry, "result") != "local_read" {
+                continue;
+            }
+            let op = format!("{}.{}", str_field(group, "id"), str_field(entry, "op"));
+            let Some(method) = methods.get(op.as_str()) else {
+                fail(errors, format!("{op}: missing SDK read operation"));
+                continue;
+            };
+            if str_field(method, "source") != "local" {
+                fail(
+                    errors,
+                    format!("{op}: local dispatch must declare source local"),
+                );
+            }
+            let Some(response) = models.get(str_field(method, "response")) else {
+                fail(errors, format!("{op}: missing local read response model"));
+                continue;
+            };
+            let fields = arr(&response["fields"]);
+            let has = |name: &str| {
+                fields
+                    .iter()
+                    .any(|field| str_field(field, "wireName") == name)
+            };
+            if !fields.iter().any(|field| {
+                str_field(field, "wireName") == "freshness"
+                    && str_field(field, "type") == "TimelineFreshness"
+                    && bool_field(field, "required")
+            }) {
+                fail(
+                    errors,
+                    format!("{op}: local read response must carry freshness"),
+                );
+            }
+            if let Some(payload) = entry["fields"]
+                .as_object()
+                .and_then(|fields| fields.keys().next())
+                && !has(payload)
+            {
+                fail(
+                    errors,
+                    format!("{op}: local read response is missing {payload}"),
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_local_dispatch_requires_a_source_and_freshness_model() {
+        let dispatch = json!({"groups":[{"id":"conversation","operations":[
+            {"op":"get","result":"local_read","fields":{"conversation":"conversation"}}
+        ]}]});
+        let mut spec = json!({"modules":[{"methods":[
+            {"operation":"conversation.get","response":"Lookup"}
+        ]}],"modelGroups":[{"models":[{"name":"Lookup","fields":[
+            {"wireName":"conversation","type":"Conversation"}
+        ]}]}]});
+        let mut errors = Vec::new();
+        verify_local_read_contract(&mut errors, &spec, &dispatch);
+        assert_eq!(errors.len(), 2);
+        spec["modules"][0]["methods"][0]["source"] = json!("local");
+        spec["modelGroups"][0]["models"][0]["fields"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"wireName":"freshness","type":"TimelineFreshness","required":true}));
+        errors.clear();
+        verify_local_read_contract(&mut errors, &spec, &dispatch);
+        assert!(errors.is_empty());
+    }
+
+    #[test]
+    fn detects_a_retired_operation_in_the_executable_dispatch() {
+        let empty = json!({});
+        let dispatch = json!({"groups":[{
+            "id":"message",
+            "operations":[{"op":"search_by_query"}, {"op":"search_in_conversation"}]
+        }]});
+        let mut errors = Vec::new();
+        verify_no_removed_contract_ids(&mut errors, &empty, &empty, &empty, &dispatch).unwrap();
+        assert_eq!(
+            errors,
+            ["core dispatch contains removed operation: message.search_in_conversation"]
+        );
+    }
+}
+
 fn is_removed_operation_id(value: &str) -> bool {
     REMOVED_OPERATION_IDS.contains(&value)
         || REMOVED_OPERATION_PREFIXES
@@ -107,6 +217,7 @@ fn verify_no_removed_contract_ids(
     spec: &Value,
     core_apis: &Value,
     direct_invoke: &Value,
+    dispatch: &Value,
 ) -> Result<()> {
     for module in arr(core_apis.get("modules").unwrap_or(&Value::Null)) {
         for method in arr(module.get("methods").unwrap_or(&Value::Null)) {
@@ -126,6 +237,18 @@ fn verify_no_removed_contract_ids(
                 errors,
                 format!("core direct invoke contains removed route: {route_id}"),
             );
+        }
+    }
+    for group in arr(&dispatch["groups"]) {
+        let group_id = str_field(group, "id");
+        for entry in arr(&group["operations"]) {
+            let op = format!("{group_id}.{}", str_field(entry, "op"));
+            if is_removed_operation_id(&op) {
+                fail(
+                    errors,
+                    format!("core dispatch contains removed operation: {op}"),
+                );
+            }
         }
     }
     for (module, method) in client_methods(spec) {

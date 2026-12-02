@@ -46,12 +46,8 @@ pub trait ExtensionDispatcher: Send + Sync {
     }
 }
 
-type Dispatchers = HashMap<String, Arc<dyn ExtensionDispatcher>>;
-
-fn dispatchers() -> &'static RwLock<Dispatchers> {
-    static DISPATCHERS: std::sync::OnceLock<RwLock<Dispatchers>> = std::sync::OnceLock::new();
-    DISPATCHERS.get_or_init(Default::default)
-}
+#[derive(Default)]
+struct Dispatchers(RwLock<HashMap<String, Arc<dyn ExtensionDispatcher>>>);
 
 /// Operation families the Core contract owns, beyond the first segments of its operation ids.
 const CORE_FAMILIES: &[&str] = &[
@@ -98,11 +94,11 @@ fn under(operation: &str, namespace: &str) -> bool {
         .is_some_and(|rest| rest.starts_with('.'))
 }
 
-/// Routes the operations under `namespace` (`<namespace>.*`) to `dispatcher` for every handle
-/// in this process. A pack registers once, before its first operation; registering a namespace
-/// that is invalid, overlaps a Core operation family or overlaps another registered namespace
-/// fails with `INVALID_PARAMETER`.
+/// Registers `dispatcher` for `<namespace>.*` on this client's slots. An invalid namespace,
+/// an overlap with a Core operation family or an overlap on these slots fails with
+/// `INVALID_PARAMETER`.
 pub fn register_extension_dispatcher(
+    slots: &ExtensionSlots,
     namespace: &str,
     dispatcher: Arc<dyn ExtensionDispatcher>,
 ) -> Result<()> {
@@ -118,7 +114,9 @@ pub fn register_extension_dispatcher(
     if namespace.split('.').next().is_some_and(is_core_family) {
         return Err(invalid("overlaps a Core operation family"));
     }
-    let mut registered = dispatchers()
+    let dispatchers = slots.get_or_insert_with(Dispatchers::default);
+    let mut registered = dispatchers
+        .0
         .write()
         .unwrap_or_else(PoisonError::into_inner);
     if registered
@@ -133,17 +131,26 @@ pub fn register_extension_dispatcher(
 
 /// Removes the dispatcher of `namespace`; true when one was registered. Calls already routed
 /// to it finish.
-pub fn unregister_extension_dispatcher(namespace: &str) -> bool {
-    dispatchers()
+pub fn unregister_extension_dispatcher(slots: &ExtensionSlots, namespace: &str) -> bool {
+    let Some(dispatchers) = slots.get::<Dispatchers>() else {
+        return false;
+    };
+    let removed = dispatchers
+        .0
         .write()
         .unwrap_or_else(PoisonError::into_inner)
-        .remove(namespace)
-        .is_some()
+        .remove(namespace);
+    removed.is_some()
 }
 
 /// The dispatcher whose namespace owns `operation`.
-pub fn extension_dispatcher_for(operation: &str) -> Option<Arc<dyn ExtensionDispatcher>> {
-    dispatchers()
+pub fn extension_dispatcher_for(
+    slots: &ExtensionSlots,
+    operation: &str,
+) -> Option<Arc<dyn ExtensionDispatcher>> {
+    slots
+        .get::<Dispatchers>()?
+        .0
         .read()
         .unwrap_or_else(PoisonError::into_inner)
         .iter()
@@ -151,22 +158,30 @@ pub fn extension_dispatcher_for(operation: &str) -> Option<Arc<dyn ExtensionDisp
         .map(|(_, dispatcher)| dispatcher.clone())
 }
 
-/// The `params` key, and the `details_json` field, naming the extension namespace that is not
-/// linked into this build ([`extension_unavailable`]).
+/// The `params` key and `details_json` field for a namespace absent from the caller's instance
+/// ([`extension_unavailable`]).
 pub const UNAVAILABLE_EXTENSION_PARAM: &str = "unavailableExtension";
 
-/// The error for an operation outside every Core family whose namespace no extension
-/// registered: the pack is not linked into this build, so the capability is unavailable
-/// (`OPERATION_NOT_SUPPORTED` with `unavailableExtension` = the namespace), never a generic
-/// failure. `None` for Core operations, which the contract answers.
+/// The error for an unhandled extension operation on the caller's instance
+/// (`OPERATION_NOT_SUPPORTED` with `unavailableExtension` = the namespace).
+/// Returns `None` for Core operation families.
 pub fn extension_unavailable(operation: &str) -> Option<CoreSdkError> {
-    let namespace = operation.split('.').next().filter(|segment| valid_namespace(segment))?;
+    let namespace = operation
+        .split('.')
+        .next()
+        .filter(|segment| valid_namespace(segment))?;
     if is_core_family(namespace) {
         return None;
     }
-    let mut error = CoreSdkError::localized(ErrorCode::OperationNotSupported, "sdk.extension.unavailable");
-    if let CoreSdkError::Localized { details, params, .. } = &mut error {
-        *details = Some(format!("no extension answers {operation} in this build"));
+    let mut error = CoreSdkError::localized(
+        ErrorCode::OperationNotSupported,
+        "sdk.extension.unavailable",
+    );
+    if let CoreSdkError::Localized {
+        details, params, ..
+    } = &mut error
+    {
+        *details = Some(format!("no extension answers {operation} on this instance"));
         *params = Some(HashMap::from([(
             UNAVAILABLE_EXTENSION_PARAM.to_owned(),
             namespace.to_owned(),
@@ -177,8 +192,9 @@ pub fn extension_unavailable(operation: &str) -> Option<CoreSdkError> {
 
 /// Whether `operation` is an extension operation that owns the session while it runs
 /// ([`ExtensionDispatcher::is_lifecycle`]).
-pub fn is_extension_lifecycle_operation(operation: &str) -> bool {
-    extension_dispatcher_for(operation).is_some_and(|dispatcher| dispatcher.is_lifecycle(operation))
+pub fn is_extension_lifecycle_operation(slots: &ExtensionSlots, operation: &str) -> bool {
+    extension_dispatcher_for(slots, operation)
+        .is_some_and(|dispatcher| dispatcher.is_lifecycle(operation))
 }
 
 pub(crate) async fn dispatch(
@@ -225,7 +241,9 @@ mod tests {
     }
 
     #[test]
-    fn namespaces_must_be_valid_and_disjoint_from_core_and_each_other() {
+    fn namespaces_must_be_valid_and_disjoint_within_each_instance() {
+        let first = ExtensionSlots::default();
+        let second = ExtensionSlots::default();
         for bad in [
             "",
             "a..b",
@@ -237,21 +255,30 @@ mod tests {
             "rtc",
         ] {
             assert!(
-                register_extension_dispatcher(bad, Arc::new(Echo)).is_err(),
+                register_extension_dispatcher(&first, bad, Arc::new(Echo)).is_err(),
                 "{bad:?} must be refused"
             );
         }
-        register_extension_dispatcher("shared-test-a", Arc::new(Echo)).unwrap();
-        assert!(register_extension_dispatcher("shared-test-a", Arc::new(Echo)).is_err());
-        assert!(register_extension_dispatcher("shared-test-a.inner", Arc::new(Echo)).is_err());
-        assert!(extension_dispatcher_for("shared-test-a.item.get").is_some());
-        assert!(extension_dispatcher_for("shared-test-a").is_none());
-        assert!(extension_dispatcher_for("shared-test-ab.item.get").is_none());
+        register_extension_dispatcher(&first, "shared-test-a", Arc::new(Echo)).unwrap();
+        assert!(register_extension_dispatcher(&first, "shared-test-a", Arc::new(Echo)).is_err());
+        assert!(
+            register_extension_dispatcher(&first, "shared-test-a.inner", Arc::new(Echo)).is_err()
+        );
+        assert!(extension_dispatcher_for(&second, "shared-test-a.item.get").is_none());
+        register_extension_dispatcher(&second, "shared-test-a", Arc::new(Echo)).unwrap();
+        assert!(extension_dispatcher_for(&first, "shared-test-a.item.get").is_some());
+        assert!(extension_dispatcher_for(&first, "shared-test-a").is_none());
+        assert!(extension_dispatcher_for(&first, "shared-test-ab.item.get").is_none());
         assert!(is_extension_lifecycle_operation(
+            &first,
             "shared-test-a.auth.sign_in"
         ));
-        assert!(!is_extension_lifecycle_operation("shared-test-a.item.get"));
-        assert!(unregister_extension_dispatcher("shared-test-a"));
-        assert!(extension_dispatcher_for("shared-test-a.item.get").is_none());
+        assert!(!is_extension_lifecycle_operation(
+            &first,
+            "shared-test-a.item.get"
+        ));
+        assert!(unregister_extension_dispatcher(&first, "shared-test-a"));
+        assert!(extension_dispatcher_for(&first, "shared-test-a.item.get").is_none());
+        assert!(extension_dispatcher_for(&second, "shared-test-a.item.get").is_some());
     }
 }

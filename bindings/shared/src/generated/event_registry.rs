@@ -73,6 +73,11 @@ pub const EVENT_ROUTE_TABLE: &[(i32, &str, &str)] = &[
     (3503, "notification.present", "im://notification_present"),
     (3504, "notification.clear", "im://notification_clear"),
     (3505, "notification.badge", "im://notification_badge"),
+    (
+        3506,
+        "notification.settings_updated",
+        "im://notification_settings_updated",
+    ),
     (4001, "sync.started", "im://sync_started"),
     (4002, "sync.finished", "im://sync_finished"),
     (4003, "sync.failed", "im://sync_failed"),

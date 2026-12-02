@@ -1,26 +1,20 @@
 //! Production browser runtime backed by real [`IMClient`] + WebSocket transport.
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
-use flare_im_core_engine::client::lifecycle::LoginDbKind;
-use flare_im_core_engine::event::SharedEventReceiver;
 use flare_im_core_engine_bindings_runtime::{
-    SessionTaskSlot, binding_response_to_value, boundary_error_js, invoke_api_id_json, sdk_error_js,
+    binding_response_to_value, boundary_error_js, invoke_api_id_json, sdk_error_js,
 };
+use flare_im_transport::client::wasm_tokio::run_async;
 use js_sys::Function;
 use serde::Serialize;
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::future_to_promise;
 
-use super::events::{clear_event_callback, forward_event_rx_to_js, set_event_callback};
-use super::session::WasmSdkState;
-use super::token_refresh::{WasmTokenRefresher, clear_refresh_callback, set_refresh_callback};
-use crate::tokio_runtime;
-use flare_im_core_engine_storage_indexeddb::{
-    IndexedDbAccountStore, clear_storage_host, set_storage_host, storage_host_configured,
-};
+use super::events::set_event_callback;
+use super::session::{WasmSdkState, WasmSessionHost};
+use super::token_refresh::{WasmTokenRefresher, set_refresh_callback};
 
 fn js_error(code: &str, operation: &str, error: impl ToString) -> JsValue {
     boundary_error_js(code, operation, &error.to_string())
@@ -40,19 +34,6 @@ fn parse_request(request_json: &str) -> Result<Value, JsValue> {
         .map_err(|error| js_error("invalidParameter", "parse", error))
 }
 
-fn spawn_event_bridge(rx: SharedEventReceiver, bridge: SessionTaskSlot, runtime_id: u64) {
-    let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
-    if !bridge.replace_if(
-        || !rx.is_retired(),
-        move || {
-            let _ = cancel_tx.send(());
-        },
-    ) {
-        return;
-    }
-    tokio_runtime::spawn_detached(forward_event_rx_to_js(runtime_id, rx, cancel_rx));
-}
-
 #[wasm_bindgen]
 pub struct FlareImWasmRuntime {
     state: Arc<WasmSdkState>,
@@ -69,10 +50,16 @@ impl Default for FlareImWasmRuntime {
     }
 }
 
+impl Drop for FlareImWasmRuntime {
+    fn drop(&mut self) {
+        self.state.close();
+    }
+}
+
 /// The Rust side of the handle, for a downstream wasm crate that wraps it: the pack installs
-/// its extension on the client and registers its dispatcher once
-/// ([`flare_im_core_engine_bindings_runtime::register_extension_dispatcher`]); `invoke` then routes
-/// the pack's namespace to it with these slots.
+/// its extension on the client and registers its dispatcher on that client's slots via
+/// [`flare_im_core_engine_bindings_runtime::register_extension_dispatcher`]. `invoke` routes
+/// the pack's namespace using those slots.
 impl FlareImWasmRuntime {
     /// A handle over a client the pack prepared (`IMClient::new()` plus `add_extension`).
     pub fn with_client(client: flare_im_core_engine::client::IMClient) -> Self {
@@ -83,6 +70,10 @@ impl FlareImWasmRuntime {
 
     pub fn client(&self) -> flare_im_core_engine::client::IMClient {
         self.state.client()
+    }
+
+    pub fn session_host(&self) -> WasmSessionHost {
+        self.state.host.clone()
     }
 
     /// The extension state slots extension dispatchers receive for this handle.
@@ -102,7 +93,9 @@ impl FlareImWasmRuntime {
 
     #[wasm_bindgen(js_name = setEventCallback)]
     pub fn set_event_callback(&self, callback: Option<Function>) {
-        set_event_callback(self.state.runtime_id, callback);
+        if !self.state.host.storage.is_closed() {
+            set_event_callback(self.state.host.runtime_id, callback);
+        }
     }
 
     /// 页面托管令牌时装上续期函数：连接被网关按鉴权拒绝后核心调用 `callback()`，它返回新的连接令牌
@@ -110,14 +103,21 @@ impl FlareImWasmRuntime {
     /// `auth`，空对象也算）时不需要。
     #[wasm_bindgen(js_name = setConnectTokenRefresher)]
     pub fn set_connect_token_refresher(&self, callback: Option<Function>) -> js_sys::Promise {
-        let runtime_id = self.state.runtime_id;
+        if self.state.host.storage.is_closed() {
+            return js_sys::Promise::reject(&js_error(
+                "wasm.disposed",
+                "setConnectTokenRefresher",
+                "runtime disposed",
+            ));
+        }
+        let runtime_id = self.state.host.runtime_id;
         let refresher = set_refresh_callback(runtime_id, callback).then(|| {
             Arc::new(WasmTokenRefresher::new(runtime_id))
                 as Arc<dyn flare_im_core_engine::spi::ConnectTokenRefresher>
         });
         let client = self.state.client();
         future_to_promise(async move {
-            tokio_runtime::run_sdk(async move {
+            run_async(async move {
                 client.set_connect_token_refresher(refresher).await;
                 Ok(JsValue::UNDEFINED)
             })
@@ -131,20 +131,21 @@ impl FlareImWasmRuntime {
     /// `deletePendingSend`. Throws `INVALID_PARAMETER` when one is missing.
     #[wasm_bindgen(js_name = setStorageHost)]
     pub fn set_storage_host(&self, host: JsValue) -> Result<(), JsValue> {
-        let _ = self;
-        set_storage_host(&host).map_err(|error| sdk_error_js(&error, Some("setStorageHost")))
+        self.state
+            .host
+            .storage
+            .set_host(&host)
+            .map_err(|error| sdk_error_js(&error, Some("setStorageHost")))
     }
 
     #[wasm_bindgen(js_name = clearStorageHost)]
     pub fn clear_storage_host(&self) {
-        let _ = self;
-        clear_storage_host();
+        self.state.host.storage.clear_host();
     }
 
     #[wasm_bindgen(js_name = storageHostConfigured)]
     pub fn storage_host_configured(&self) -> bool {
-        let _ = self;
-        storage_host_configured()
+        self.state.host.storage.host_configured()
     }
 
     /// Sync export returning a JS Promise — avoids nested `block_on` inside wasm-bindgen `async fn`.
@@ -153,16 +154,19 @@ impl FlareImWasmRuntime {
         let operation = operation.to_string();
         let request_json = request_json.to_string();
         let state = self.state.clone();
-        let mut invocation = state.invocations.begin(&operation);
-        let generation = state.client().session_generation_snapshot();
-        let scoped = flare_im_core_engine_bindings_runtime::is_session_scoped_operation(&operation)
-            || matches!(
-                operation.as_str(),
-                "sdk.connect" | "sdk.logout" | "sdk.uninit"
-            );
+        let client = state.client();
+        let slots = client.extension_slots();
+        let mut invocation = state.invocations.begin(&slots, &operation);
+        let generation = client.session_generation_snapshot();
+        let scoped =
+            flare_im_core_engine_bindings_runtime::is_session_scoped_operation(&slots, &operation)
+                || matches!(
+                    operation.as_str(),
+                    "sdk.connect" | "sdk.logout" | "sdk.uninit"
+                );
         future_to_promise(async move {
-            tokio_runtime::run_sdk(async move {
-                if state.disposed.load(Ordering::Acquire) {
+            run_async(async move {
+                if state.host.storage.is_closed() {
                     return Err(js_error("wasm.disposed", &operation, "runtime disposed"));
                 }
                 if scoped && state.client().session_generation_snapshot() != generation {
@@ -192,15 +196,10 @@ impl FlareImWasmRuntime {
     }
 
     pub fn dispose(&self) -> js_sys::Promise {
-        self.state.disposed.store(true, Ordering::Release);
-        clear_event_callback(self.state.runtime_id);
-        clear_refresh_callback(self.state.runtime_id);
-        self.state.clear_event_bridge();
-        self.state.invocations.cancel_pending();
-        self.state.client().extension_slots().clear();
+        self.state.close();
         let state = self.state.clone();
         future_to_promise(async move {
-            tokio_runtime::run_sdk(async move {
+            run_async(async move {
                 state
                     .logout()
                     .await
@@ -232,83 +231,36 @@ async fn invoke_impl(
         }
         "sdk.login" => {
             let request = parse_request(request_json)?;
-            let user_id = request
-                .get("userId")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| js_error("invalidParameter", operation, "userId is required"))?
-                .to_string();
-            let token = request
-                .get("token")
-                .and_then(|v| v.as_str())
-                .map(str::to_string)
-                .unwrap_or_default();
-            let token = if token.trim().is_empty() {
-                None
-            } else {
-                Some(token.as_str())
-            };
+            let user_id = request_user_id(&request, operation)?;
+            let token = request_token(&request);
             let client = state.client();
-            let event_bridge = state.event_bridge();
-            let runtime_id = state.runtime_id;
+            let host = state.host.clone();
             client
-                .login(
-                    &user_id,
-                    token,
-                    LoginDbKind::Open(Arc::new(IndexedDbAccountStore)),
-                    move |bus, _| {
-                        let rx = bus.subscribe_shared_raw();
-                        spawn_event_bridge(rx, event_bridge, runtime_id);
-                    },
-                )
+                .login(user_id, token, host.account_db(), move |bus, _| {
+                    host.attach_events(bus.subscribe_shared_raw())
+                })
                 .await
                 .map_err(|err| map_sdk_err(operation, err))?;
             Ok(Value::Null)
         }
         "sdk.prepare" => {
             let request = parse_request(request_json)?;
-            let user_id = request
-                .get("userId")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| js_error("invalidParameter", operation, "userId is required"))?
-                .to_string();
+            let user_id = request_user_id(&request, operation)?;
             let client = state.client();
-            let event_bridge = state.event_bridge();
             let rx = client
-                .prepare_with_event_receiver(
-                    &user_id,
-                    LoginDbKind::Open(Arc::new(IndexedDbAccountStore)),
-                )
+                .prepare_with_event_receiver(user_id, state.host.account_db())
                 .await
                 .map_err(|e| map_sdk_err(operation, e))?;
-            spawn_event_bridge(rx, event_bridge, state.runtime_id);
+            state.host.attach_events(rx);
             Ok(Value::Null)
         }
         "sdk.connect" => {
             let request = parse_request(request_json)?;
-            let user_id = request
-                .get("userId")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| js_error("invalidParameter", operation, "userId is required"))?
-                .to_string();
-            let token = request
-                .get("token")
-                .and_then(|v| v.as_str())
-                .map(str::to_string)
-                .unwrap_or_default();
-            let token = if token.trim().is_empty() {
-                None
-            } else {
-                Some(token.as_str())
-            };
+            let user_id = request_user_id(&request, operation)?;
+            let token = request_token(&request);
             let client = state.client();
             client
-                .connect(&user_id, token)
+                .connect(user_id, token)
                 .await
                 .map_err(|e| map_sdk_err(operation, e))?;
             Ok(Value::Null)
@@ -329,9 +281,11 @@ async fn invoke_impl(
             Ok(Value::Null)
         }
         "sdk.dispose" | "sdk.hard_reset" => {
-            clear_event_callback(state.runtime_id);
-            state.clear_event_bridge();
-            let _ = state.client().logout().await;
+            state.close();
+            state
+                .logout()
+                .await
+                .map_err(|e| map_sdk_err(operation, e))?;
             Ok(Value::Null)
         }
         "event.subscribe" => Ok(json!({ "id": 1 })),
@@ -345,4 +299,20 @@ async fn invoke_impl(
     result
         .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
         .map_err(|error| js_error("wasm.serialize_failed", operation, error))
+}
+
+fn request_user_id<'a>(request: &'a Value, operation: &str) -> Result<&'a str, JsValue> {
+    request
+        .get("userId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| js_error("invalidParameter", operation, "userId is required"))
+}
+
+fn request_token(request: &Value) -> Option<&str> {
+    request
+        .get("token")
+        .and_then(Value::as_str)
+        .filter(|token| !token.trim().is_empty())
 }

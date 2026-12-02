@@ -47,8 +47,8 @@ public final class DefaultFlareImClient: FlareImClientProtocol {
         self.notification = DefaultNotificationApi(bridge: bridge)
     }
 
-    public func create(_ request: [String: AnySendable]) async throws -> [String: AnySendable] {
-        return try await invokeMap(bridge, descriptor: NativeCallMap.sdkCreate, request: unwrapRequest(AnySendable(request)))
+    public func create(_ request: [String: AnySendable]) async throws -> CreateClientResponse {
+        return try createClientResponseFromJson(await invokeMap(bridge, descriptor: NativeCallMap.sdkCreate, request: unwrapRequest(AnySendable(request))))
     }
     /// `installPlatformLifecycle` (top level of the request, default true) is read here and never
     /// sent to the core: `false` leaves network and foreground reporting to the caller (tests).
@@ -157,8 +157,8 @@ public final class DefaultFlareImClient: FlareImClientProtocol {
         uninstallPlatformLifecycle()
         try await invokeVoid(bridge, descriptor: NativeCallMap.sdkHardReset, request: nil)
     }
-    public func currentUserId() async throws -> [String: AnySendable] {
-        return try await invokeMap(bridge, descriptor: NativeCallMap.sdkCurrentUserId, request: nil)
+    public func currentUserId() async throws -> CurrentUserIdResponse {
+        return try currentUserIdResponseFromJson(await invokeMap(bridge, descriptor: NativeCallMap.sdkCurrentUserId, request: nil))
     }
     public func isConnected() async throws -> Bool {
         return try await invokeBool(bridge, descriptor: NativeCallMap.sdkIsConnected, request: nil)

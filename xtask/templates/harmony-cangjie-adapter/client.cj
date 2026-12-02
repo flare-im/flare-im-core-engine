@@ -113,8 +113,8 @@ public class DefaultFlareImClient <: flare_core_harmony_cangjie_sdk.api.FlareImC
         this.notificationApi = DefaultNotificationApi(bridge)
     }
 
-    public func create(requestJson: String): String {
-        return bridge.invoke(descriptor: NativeCallMap.sdkCreate, requestJson: wireEncodeRequest(requestJson))
+    public func create(requestJson: String): CreateClientResponse {
+        return createClientResponseFromJson(bridge.invoke(descriptor: NativeCallMap.sdkCreate, requestJson: wireEncodeRequest(requestJson)))
     }
 
     // `installPlatformLifecycle` (default true) belongs to the platform package and never reaches the core.
@@ -232,8 +232,8 @@ public class DefaultFlareImClient <: flare_core_harmony_cangjie_sdk.api.FlareImC
         let _ignored = bridge.invoke(descriptor: NativeCallMap.sdkHardReset, requestJson: wireEncodeRequest("{}"))
     }
 
-    public func currentUserId(): String {
-        return bridge.invoke(descriptor: NativeCallMap.sdkCurrentUserId, requestJson: wireEncodeRequest("{}"))
+    public func currentUserId(): CurrentUserIdResponse {
+        return currentUserIdResponseFromJson(bridge.invoke(descriptor: NativeCallMap.sdkCurrentUserId, requestJson: wireEncodeRequest("{}")))
     }
 
     public func isConnected(): BooleanResponse {

@@ -415,6 +415,7 @@ pub extern "C" fn flare_event_unsubscribe_all() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::FlareString;
     use flare_im_core_engine::EventBus;
     use flare_im_core_engine::event::{ConversationEvent, SdkEvent};
     use std::sync::mpsc;
@@ -449,6 +450,47 @@ mod tests {
         assert!(state.begin_callback().is_some());
         state.stop();
         assert!(state.begin_callback().is_none());
+    }
+
+    #[test]
+    fn native_unsubscribe_stops_one_subscription_then_all_handles() {
+        extern "C" fn discard(_: *mut c_void, _: i32, event: FlareString) {
+            crate::helpers::flare_string_free(event);
+        }
+
+        let first = crate::lifecycle::flare_sdk_create();
+        let second = crate::lifecycle::flare_sdk_create();
+        assert_ne!(first, 0);
+        assert_ne!(second, 0);
+        let subscribe = |handle| {
+            let id = flare_event_subscribe(handle, std::ptr::null_mut(), discard);
+            assert_ne!(id, 0);
+            let state = Arc::clone(&EVENT_SUBSCRIPTIONS.get(&id).unwrap().state);
+            assert!(state.is_active());
+            (id, state)
+        };
+        let (removed, removed_state) = subscribe(first);
+        let (kept, kept_state) = subscribe(first);
+        let (other, other_state) = subscribe(second);
+
+        flare_event_unsubscribe(removed);
+        flare_event_unsubscribe(removed);
+        assert!(!EVENT_SUBSCRIPTIONS.contains_key(&removed));
+        assert!(removed_state.begin_callback().is_none());
+        assert!(EVENT_SUBSCRIPTIONS.contains_key(&kept));
+        assert!(kept_state.begin_callback().is_some());
+        assert!(EVENT_SUBSCRIPTIONS.contains_key(&other));
+        assert!(other_state.begin_callback().is_some());
+
+        flare_event_unsubscribe_all();
+        for (id, state) in [(kept, kept_state), (other, other_state)] {
+            assert!(!EVENT_SUBSCRIPTIONS.contains_key(&id));
+            assert!(state.begin_callback().is_none());
+        }
+        for handle in [first, second] {
+            assert!(require_instance(handle).is_ok());
+            crate::lifecycle::flare_sdk_release(handle);
+        }
     }
 
     #[test]

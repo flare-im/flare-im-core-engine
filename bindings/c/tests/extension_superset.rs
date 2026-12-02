@@ -4,9 +4,9 @@
 //! pack's own cdylib) sees them, so the test also proves they link from the rlib.
 
 use std::ffi::{CString, c_char, c_void};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use flare_im_core_engine::serde_json::{self, Value, json};
@@ -26,10 +26,14 @@ unsafe extern "C" {
         context: *mut c_void,
         callback: extern "C" fn(*mut c_void, *const CError, FlareString),
     ) -> i32;
+    fn flare_sdk_create() -> FlareHandle;
+    fn flare_sdk_hard_reset();
     fn flare_sdk_release(handle: FlareHandle);
     fn flare_string_free(s: FlareString);
     fn flare_error_heap_free(error: *mut CError);
 }
+
+static HANDLES: Mutex<()> = Mutex::new(());
 
 type Reply = Result<String, (i32, String)>;
 
@@ -82,7 +86,7 @@ struct PackState {
     calls: AtomicUsize,
 }
 
-struct Pack;
+struct Pack(&'static str);
 
 #[async_trait]
 impl ExtensionDispatcher for Pack {
@@ -96,6 +100,7 @@ impl ExtensionDispatcher for Pack {
                 "id": call.request["id"],
                 "calls": calls,
                 "connected": call.client.is_connected().await,
+                "dispatcher": self.0,
             })),
             _ => Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
@@ -119,12 +124,18 @@ impl SdkExtension for PackExtension {
 
 #[test]
 fn a_linked_pack_answers_its_namespace_on_a_core_handle() {
+    let _handles = HANDLES.lock().unwrap();
     let client = IMClient::new();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime
         .block_on(client.add_extension(PackExtension))
         .unwrap();
-    register_extension_dispatcher("c-superset", Arc::new(Pack)).unwrap();
+    register_extension_dispatcher(
+        &client.extension_slots(),
+        "c-superset",
+        Arc::new(Pack("first")),
+    )
+    .unwrap();
     let handle = register_external_instance(client);
     assert_ne!(handle, 0);
     assert!(instance_client(handle).is_some());
@@ -132,7 +143,10 @@ fn a_linked_pack_answers_its_namespace_on_a_core_handle() {
     let first: Value =
         serde_json::from_str(&invoke(handle, "c-superset.item.get", r#"{"id":"i1"}"#).unwrap())
             .unwrap();
-    assert_eq!(first, json!({"id": "i1", "calls": 1, "connected": false}));
+    assert_eq!(
+        first,
+        json!({"id": "i1", "calls": 1, "connected": false, "dispatcher": "first"})
+    );
     let second: Value =
         serde_json::from_str(&invoke(handle, "c-superset.item.get", "{}").unwrap()).unwrap();
     assert_eq!(second["calls"], 2, "state lives in the handle's slots");
@@ -149,10 +163,74 @@ fn a_linked_pack_answers_its_namespace_on_a_core_handle() {
         serde_json::from_str(&invoke(handle, "connection.get_status", "{}").unwrap()).unwrap();
     assert_eq!(status["phase"], "idle");
 
+    let peer_client = IMClient::new();
+    register_extension_dispatcher(
+        &peer_client.extension_slots(),
+        "c-superset",
+        Arc::new(Pack("peer")),
+    )
+    .unwrap();
+    let peer = register_external_instance(peer_client);
+    assert_ne!(peer, 0);
+    let pure = unsafe { flare_sdk_create() };
+    let (_, details) = invoke(pure, "c-superset.item.get", "{}").unwrap_err();
+    let details: Value = serde_json::from_str(&details).unwrap();
+    assert_eq!(details["code"], "OPERATION_NOT_SUPPORTED");
+    assert_eq!(details["unavailableExtension"], "c-superset");
+    let peer_before: Value =
+        serde_json::from_str(&invoke(peer, "c-superset.item.get", "{}").unwrap()).unwrap();
+    assert_eq!(
+        peer_before,
+        json!({"id": null, "calls": 1, "connected": false, "dispatcher": "peer"})
+    );
+
     unsafe { flare_sdk_release(handle) };
     assert!(
         slots.get::<PackState>().is_none(),
         "release drops the pack's state"
     );
     assert!(instance_extensions(handle).is_none());
+    let peer_after: Value =
+        serde_json::from_str(&invoke(peer, "c-superset.item.get", "{}").unwrap()).unwrap();
+    assert_eq!(
+        peer_after,
+        json!({"id": null, "calls": 2, "connected": false, "dispatcher": "peer"})
+    );
+    unsafe {
+        flare_sdk_release(peer);
+        flare_sdk_release(pure);
+    }
+}
+
+#[test]
+fn hard_reset_retires_all_handles_and_allows_a_fresh_one() {
+    let _handles = HANDLES.lock().unwrap();
+    let first = unsafe { flare_sdk_create() };
+    let second = unsafe { flare_sdk_create() };
+    assert_ne!(first, second);
+    for handle in [first, second] {
+        assert!(instance_client(handle).is_some());
+        instance_extensions(handle)
+            .unwrap()
+            .get_or_insert_with(|| PackState {
+                calls: AtomicUsize::new(0),
+            });
+    }
+    let first_slots = instance_extensions(first).unwrap();
+    let second_slots = instance_extensions(second).unwrap();
+
+    unsafe { flare_sdk_hard_reset() };
+    for (handle, slots) in [(first, first_slots), (second, second_slots)] {
+        assert!(instance_client(handle).is_none());
+        assert!(instance_extensions(handle).is_none());
+        assert!(slots.get::<PackState>().is_none());
+    }
+
+    let fresh = unsafe { flare_sdk_create() };
+    assert_ne!(fresh, first);
+    assert_ne!(fresh, second);
+    let status: Value =
+        serde_json::from_str(&invoke(fresh, "connection.get_status", "{}").unwrap()).unwrap();
+    assert_eq!(status["phase"], "idle");
+    unsafe { flare_sdk_release(fresh) };
 }

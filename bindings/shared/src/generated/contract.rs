@@ -34,8 +34,8 @@ pub struct ErrorCode {
     pub meaning: &'static str,
 }
 
-pub const BINDING_CONTRACT_VERSION: &str = "flare-im-core-ffi/v2";
-pub const API_CONTRACT_VERSION: &str = "flare-im-core-api/v3";
+pub const BINDING_CONTRACT_VERSION: &str = "flare-im-core-ffi/v8";
+pub const API_CONTRACT_VERSION: &str = "flare-im-core-api/v6";
 pub const EVENT_CONTRACT_VERSION: &str = "flare-im-core-events/v2";
 pub const ERROR_CONTRACT_VERSION: &str = "flare-im-core-errors/v2";
 
@@ -680,15 +680,6 @@ pub const API_OPERATIONS: &[ApiOperation] = &[
         dev_only: false,
     },
     ApiOperation {
-        id: "message_builder.create_mini_program",
-        module: "message_builder",
-        core: Some("MessageBuildApi::create_mini_program"),
-        c_symbol: Some("flare_message_build_json"),
-        c_dispatch_op: Some("create_mini_program"),
-        tauri: Some("sdk_message_build_json"),
-        dev_only: false,
-    },
-    ApiOperation {
         id: "message_builder.create_rich_doc",
         module: "message_builder",
         core: Some("MessageBuildApi::create_rich_doc"),
@@ -712,42 +703,6 @@ pub const API_OPERATIONS: &[ApiOperation] = &[
         core: Some("MessageBuildApi::create_notification"),
         c_symbol: Some("flare_message_build_json"),
         c_dispatch_op: Some("create_notification"),
-        tauri: Some("sdk_message_build_json"),
-        dev_only: false,
-    },
-    ApiOperation {
-        id: "message_builder.create_vote",
-        module: "message_builder",
-        core: Some("MessageBuildApi::create_vote"),
-        c_symbol: Some("flare_message_build_json"),
-        c_dispatch_op: Some("create_vote"),
-        tauri: Some("sdk_message_build_json"),
-        dev_only: false,
-    },
-    ApiOperation {
-        id: "message_builder.create_task",
-        module: "message_builder",
-        core: Some("MessageBuildApi::create_task"),
-        c_symbol: Some("flare_message_build_json"),
-        c_dispatch_op: Some("create_task"),
-        tauri: Some("sdk_message_build_json"),
-        dev_only: false,
-    },
-    ApiOperation {
-        id: "message_builder.create_schedule",
-        module: "message_builder",
-        core: Some("MessageBuildApi::create_schedule"),
-        c_symbol: Some("flare_message_build_json"),
-        c_dispatch_op: Some("create_schedule"),
-        tauri: Some("sdk_message_build_json"),
-        dev_only: false,
-    },
-    ApiOperation {
-        id: "message_builder.create_announcement",
-        module: "message_builder",
-        core: Some("MessageBuildApi::create_announcement"),
-        c_symbol: Some("flare_message_build_json"),
-        c_dispatch_op: Some("create_announcement"),
         tauri: Some("sdk_message_build_json"),
         dev_only: false,
     },
@@ -1013,29 +968,11 @@ pub const API_OPERATIONS: &[ApiOperation] = &[
         dev_only: false,
     },
     ApiOperation {
-        id: "message.search",
-        module: "message",
-        core: Some("MessageApi::search"),
-        c_symbol: Some("flare_message_dispatch_json"),
-        c_dispatch_op: Some("search"),
-        tauri: Some("sdk_message_dispatch_json"),
-        dev_only: false,
-    },
-    ApiOperation {
         id: "message.search_by_query",
         module: "message",
         core: Some("MessageApi::search_by_query"),
         c_symbol: Some("flare_message_dispatch_json"),
         c_dispatch_op: Some("search_by_query"),
-        tauri: Some("sdk_message_dispatch_json"),
-        dev_only: false,
-    },
-    ApiOperation {
-        id: "message.search_in_conversation",
-        module: "message",
-        core: Some("MessageApi::search_in_conversation"),
-        c_symbol: Some("flare_message_dispatch_json"),
-        c_dispatch_op: Some("search_in_conversation"),
         tauri: Some("sdk_message_dispatch_json"),
         dev_only: false,
     },
@@ -1094,18 +1031,18 @@ pub const API_OPERATIONS: &[ApiOperation] = &[
         dev_only: false,
     },
     ApiOperation {
-        id: "conversation.get_one",
+        id: "conversation.get_or_create",
         module: "conversation",
-        core: Some("ConversationApi::get_one"),
+        core: Some("ConversationApi::get_or_create"),
         c_symbol: Some("flare_sdk_invoke_json"),
         c_dispatch_op: None,
         tauri: Some("sdk_invoke_json"),
         dev_only: false,
     },
     ApiOperation {
-        id: "conversation.get_group_by_user_ids",
+        id: "conversation.get_or_create_group_by_user_ids",
         module: "conversation",
-        core: Some("ConversationApi::get_group_by_user_ids"),
+        core: Some("ConversationApi::get_or_create_group_by_user_ids"),
         c_symbol: Some("flare_sdk_invoke_json"),
         c_dispatch_op: None,
         tauri: Some("sdk_invoke_json"),
@@ -1853,12 +1790,6 @@ pub const API_OPERATIONS: &[ApiOperation] = &[
 
 pub const MESSAGE_BUILD_OPS: &[MessageBuildCatalogEntry] = &[
     MessageBuildCatalogEntry {
-        op: "create_announcement",
-        method: "buildAnnouncement",
-        stability: "stable",
-        source_operation: "message_builder.create_announcement",
-    },
-    MessageBuildCatalogEntry {
         op: "create_audio",
         method: "buildAudio",
         stability: "stable",
@@ -1919,12 +1850,6 @@ pub const MESSAGE_BUILD_OPS: &[MessageBuildCatalogEntry] = &[
         source_operation: "message_builder.create_location",
     },
     MessageBuildCatalogEntry {
-        op: "create_mini_program",
-        method: "buildMiniProgram",
-        stability: "stable",
-        source_operation: "message_builder.create_mini_program",
-    },
-    MessageBuildCatalogEntry {
         op: "create_notification",
         method: "buildNotification",
         stability: "stable",
@@ -1949,12 +1874,6 @@ pub const MESSAGE_BUILD_OPS: &[MessageBuildCatalogEntry] = &[
         source_operation: "message_builder.create_rich_doc",
     },
     MessageBuildCatalogEntry {
-        op: "create_schedule",
-        method: "buildSchedule",
-        stability: "stable",
-        source_operation: "message_builder.create_schedule",
-    },
-    MessageBuildCatalogEntry {
         op: "create_sticker",
         method: "buildSticker",
         stability: "stable",
@@ -1965,12 +1884,6 @@ pub const MESSAGE_BUILD_OPS: &[MessageBuildCatalogEntry] = &[
         method: "buildSystem",
         stability: "stable",
         source_operation: "message_builder.create_system",
-    },
-    MessageBuildCatalogEntry {
-        op: "create_task",
-        method: "buildTask",
-        stability: "stable",
-        source_operation: "message_builder.create_task",
     },
     MessageBuildCatalogEntry {
         op: "create_text",
@@ -1989,12 +1902,6 @@ pub const MESSAGE_BUILD_OPS: &[MessageBuildCatalogEntry] = &[
         method: "buildVideo",
         stability: "stable",
         source_operation: "message_builder.create_video",
-    },
-    MessageBuildCatalogEntry {
-        op: "create_vote",
-        method: "buildVote",
-        stability: "stable",
-        source_operation: "message_builder.create_vote",
     },
     MessageBuildCatalogEntry {
         op: "create_with_content",
@@ -2208,6 +2115,12 @@ pub const EVENT_DESCRIPTORS: &[EventDescriptor] = &[
         c_code: 3505,
         c_code_name: "FLARE_EVENT_NOTIFICATION_BADGE",
         tauri: Some("im://notification_badge"),
+    },
+    EventDescriptor {
+        id: "notification.settings_updated",
+        c_code: 3506,
+        c_code_name: "FLARE_EVENT_NOTIFICATION_SETTINGS_UPDATED",
+        tauri: Some("im://notification_settings_updated"),
     },
     EventDescriptor {
         id: "sync.started",

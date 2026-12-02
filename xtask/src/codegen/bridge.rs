@@ -52,6 +52,15 @@ struct BridgeTarget {
 }
 
 fn bridge_targets(root: &Path) -> Vec<BridgeTarget> {
+    let mut targets = apple_bridge_targets(root);
+    targets.extend(typescript_bridge_targets(root));
+    targets.extend(android_bridge_targets(root));
+    targets.extend(arkts_bridge_targets(root));
+    targets.extend(cangjie_bridge_targets(root));
+    targets
+}
+
+fn apple_bridge_targets(root: &Path) -> Vec<BridgeTarget> {
     vec![
         BridgeTarget {
             path: root.join(
@@ -106,6 +115,11 @@ fn bridge_targets(root: &Path) -> Vec<BridgeTarget> {
             path: root.join("packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/FlareCoreSdk.swift"),
             body: include_str!("../../templates/bridge/apple/FlareCoreSdk.swift"),
         },
+    ]
+}
+
+fn typescript_bridge_targets(root: &Path) -> Vec<BridgeTarget> {
+    vec![
         BridgeTarget {
             path: root.join("packages/flare-core-typescript-sdk/src/generated/bridge/flareSdkException.ts"),
             body: include_str!("../../templates/bridge/typescript/bridge/flareSdkException.ts"),
@@ -151,6 +165,11 @@ fn bridge_targets(root: &Path) -> Vec<BridgeTarget> {
                 "../../templates/bridge/typescript/adapters/tauri/tauriNativeBridge.ts"
             ),
         },
+    ]
+}
+
+fn android_bridge_targets(root: &Path) -> Vec<BridgeTarget> {
+    vec![
         BridgeTarget {
             path: root.join(
                 "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/bridge/FlareSdkException.kt",
@@ -181,6 +200,11 @@ fn bridge_targets(root: &Path) -> Vec<BridgeTarget> {
             path: root.join("packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/FlareCoreSdk.kt"),
             body: include_str!("../../templates/bridge/android/FlareCoreSdk.kt"),
         },
+    ]
+}
+
+fn arkts_bridge_targets(root: &Path) -> Vec<BridgeTarget> {
+    vec![
         BridgeTarget {
             path: root.join(
                 "packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/bridge/FlareSdkException.ets",
@@ -217,6 +241,11 @@ fn bridge_targets(root: &Path) -> Vec<BridgeTarget> {
             ),
             body: include_str!("../../templates/bridge/arkts/adapter/FlareCoreSdk.ets"),
         },
+    ]
+}
+
+fn cangjie_bridge_targets(root: &Path) -> Vec<BridgeTarget> {
+    vec![
         BridgeTarget {
             path: root.join(
                 "packages/flare-core-harmony-cangjie-sdk/src/generated/bridge/FfiContractVersionGuard.cj",

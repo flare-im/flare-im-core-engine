@@ -3,7 +3,7 @@ use base64::prelude::BASE64_STANDARD;
 use flare_im_core_engine::RawSdkEvent;
 use flare_im_core_engine::event::{
     ConnectionEvent, ConversationEvent, MessageEvent, NotificationEvent, PluginEvent,
-    ReadinessStage, SdkEvent, SyncNotify, SyncPhase,
+    PresenceChangeOrigin, PresenceDisplay, ReadinessStage, SdkEvent, SyncNotify, SyncPhase,
 };
 use flare_im_core_engine::model::notification::{NotificationBadgeEvent, NotificationClearEvent};
 use flare_im_core_engine::prelude::SyncRunContext;
@@ -49,274 +49,11 @@ fn with_sync_field(mut payload: Value, key: &'static str, value: Value) -> Value
 
 pub fn sdk_event_payload(ev: &SdkEvent) -> Option<(&'static str, Value)> {
     let row = match ev {
-        SdkEvent::Connection(ConnectionEvent::Status(status)) => (
-            "connection.status",
-            serde_json::to_value(status).unwrap_or_else(|_| json!({})),
-        ),
-        SdkEvent::Connection(ConnectionEvent::SyncStateChanged { state }) => (
-            "connection.sync_state_changed",
-            json!({ "state": format!("{state:?}") }),
-        ),
-        SdkEvent::Connection(ConnectionEvent::ServerClock { offset_ms }) => (
-            "connection.server_clock",
-            json!({ "offsetMs": offset_ms, "estimated": true }),
-        ),
-        SdkEvent::Message(MessageEvent::Received { message }) => {
-            ("message.received", message_json(message.as_ref()))
-        }
-        SdkEvent::Message(MessageEvent::ReceivedBatch { messages }) => (
-            "message.received_batch",
-            json!({ "messages": messages.iter().map(message_json).collect::<Vec<_>>() }),
-        ),
-        SdkEvent::Message(MessageEvent::SendAck { ack }) => (
-            "message.send_ack",
-            json!({ "ack": crate::dispatch_support::send_ack_json(ack.as_ref()) }),
-        ),
-        SdkEvent::Message(MessageEvent::SendFailed {
-            client_msg_id,
-            reason,
-            error,
-        }) => (
-            "message.send_failed",
-            json!({ "clientMsgId": client_msg_id, "reason": reason, "error": error }),
-        ),
-        SdkEvent::Message(MessageEvent::Recalled {
-            conversation_id,
-            event,
-        }) => (
-            "message.recalled",
-            json!({
-                "conversationId": conversation_id,
-                "messageId": event.server_msg_id,
-                "serverMsgId": event.server_msg_id,
-                "recallerId": ""
-            }),
-        ),
-        SdkEvent::Message(MessageEvent::Edited {
-            conversation_id,
-            server_msg_id,
-        }) => (
-            "message.edited",
-            json!({
-                "conversationId": conversation_id,
-                "messageId": server_msg_id,
-                "serverMsgId": server_msg_id
-            }),
-        ),
-        SdkEvent::Message(MessageEvent::PluginStateChanged {
-            conversation_id,
-            message_id,
-            version,
-        }) => (
-            "message.plugin_state_changed",
-            json!({
-                "conversationId": conversation_id,
-                "messageId": message_id,
-                "version": version
-            }),
-        ),
-        SdkEvent::Message(MessageEvent::ReadSummariesChanged {
-            conversation_id,
-            message_ids,
-        }) => (
-            "message.read_summaries_changed",
-            json!({
-                "conversationId": conversation_id,
-                "messageIds": message_ids
-            }),
-        ),
-        SdkEvent::Message(MessageEvent::ReactionChanged {
-            conversation_id,
-            server_msg_id,
-            user_id,
-            emoji,
-            action,
-        }) => (
-            "message.reaction_changed",
-            json!({
-                "conversationId": conversation_id,
-                "serverMsgId": server_msg_id,
-                "userId": user_id,
-                "emoji": emoji,
-                "action": action
-            }),
-        ),
-        SdkEvent::Message(MessageEvent::Typing {
-            conversation_id,
-            event,
-        }) => (
-            "message.typing",
-            json!({
-                "conversationId": conversation_id,
-                "userId": event.user_id,
-                "typing": event.typing
-            }),
-        ),
-        SdkEvent::Message(MessageEvent::TypingAggregate {
-            conversation_id,
-            event,
-        }) => (
-            "message.typing_aggregate",
-            json!({
-                "conversationId": conversation_id,
-                "typingUserIds": event.typing_user_ids,
-                "typingCount": event.typing_count
-            }),
-        ),
-        SdkEvent::Message(MessageEvent::Deleted {
-            conversation_id,
-            event,
-        }) => (
-            "message.deleted",
-            json!({
-                "conversationId": conversation_id,
-                "messageId": event.server_msg_id,
-                "serverMsgId": event.server_msg_id
-            }),
-        ),
-        SdkEvent::Message(MessageEvent::ReadReceipt {
-            conversation_id,
-            event,
-        }) => (
-            "message.read_receipt",
-            json!({
-                "conversationId": conversation_id,
-                "userId": event.user_id,
-                "readSeq": event.read_seq,
-            }),
-        ),
-        SdkEvent::Message(MessageEvent::PresenceChanged {
-            conversation_id,
-            event,
-        }) => (
-            "message.presence_changed",
-            json!({
-                "conversationId": conversation_id,
-                "userId": event.user_id,
-                "display": flare_im_core_engine::event::PresenceDisplay::of_hint(&event.status),
-                "status": event.status,
-                "extra": event.attributes
-            }),
-        ),
-        SdkEvent::Message(MessageEvent::Custom {
-            conversation_id,
-            event,
-        }) => (
-            "message.custom",
-            json!({
-                "conversationId": conversation_id,
-                "namespace": event.namespace,
-                "name": event.name,
-                "version": (!event.version.is_empty()).then_some(&event.version),
-                // Bytes travel as base64 so every platform reads one string type.
-                "payload": BASE64_STANDARD.encode(&event.payload),
-                "attributes": event.attributes
-            }),
-        ),
-
-        SdkEvent::Notification(NotificationEvent::Received { message }) => {
-            ("notification.received", message_json(message.as_ref()))
-        }
-        SdkEvent::Notification(NotificationEvent::Present(presentation)) => (
-            "notification.present",
-            serde_json::to_value(presentation.as_ref()).unwrap_or_else(|_| json!({})),
-        ),
-        SdkEvent::Notification(NotificationEvent::Clear { collapse_ids, all }) => (
-            "notification.clear",
-            serde_json::to_value(NotificationClearEvent {
-                collapse_ids: collapse_ids.clone(),
-                all: *all,
-            })
-            .unwrap_or_else(|_| json!({})),
-        ),
-        SdkEvent::Notification(NotificationEvent::Badge { count }) => (
-            "notification.badge",
-            serde_json::to_value(NotificationBadgeEvent { count: *count })
-                .unwrap_or_else(|_| json!({})),
-        ),
-
-        SdkEvent::Conversation(ConversationEvent::Synced { conversation_ids }) => (
-            "conversation.synced",
-            json!({ "conversationIds": conversation_ids }),
-        ),
-        SdkEvent::Conversation(ConversationEvent::Created { conversation_id }) => (
-            "conversation.created",
-            json!({ "conversationId": conversation_id }),
-        ),
-        SdkEvent::Conversation(ConversationEvent::Updated { conversation_id }) => (
-            "conversation.updated",
-            json!({ "conversationId": conversation_id }),
-        ),
-        SdkEvent::Conversation(ConversationEvent::Deleted { conversation_id }) => (
-            "conversation.deleted",
-            json!({ "conversationId": conversation_id }),
-        ),
-        SdkEvent::Conversation(ConversationEvent::UnreadCountChanged {
-            conversation_id,
-            unread_count,
-        }) => (
-            "conversation.unread_count_changed",
-            json!({ "conversationId": conversation_id, "unreadCount": unread_count }),
-        ),
-
-        SdkEvent::Sync(SyncNotify::ResyncNeeded {
-            scope,
-            reason,
-            dropped_events,
-        }) => (
-            "sync.resync_needed",
-            json!({
-                "scope": scope,
-                "reason": reason,
-                "droppedEvents": dropped_events
-            }),
-        ),
-        SdkEvent::Sync(SyncNotify::Started { run }) => ("sync.started", sync_run_json(run)),
-        SdkEvent::Sync(SyncNotify::Finished { run, phase }) => (
-            "sync.finished",
-            with_sync_field(sync_run_json(run), "phase", json!(sync_phase_str(phase))),
-        ),
-        SdkEvent::Sync(SyncNotify::Failed { run, task, message }) => (
-            "sync.failed",
-            with_sync_field(
-                with_sync_field(sync_run_json(run), "task", json!(task)),
-                "error",
-                json!(message),
-            ),
-        ),
-        SdkEvent::Sync(SyncNotify::Progress {
-            run,
-            task,
-            progress,
-            detail,
-        }) => (
-            "sync.progress",
-            with_sync_field(
-                with_sync_field(
-                    with_sync_field(sync_run_json(run), "task", json!(task)),
-                    "progress",
-                    json!(progress),
-                ),
-                "detail",
-                json!(detail),
-            ),
-        ),
-        SdkEvent::Sync(SyncNotify::TaskCompleted { run, task }) => (
-            "sync.task_completed",
-            with_sync_field(sync_run_json(run), "task", json!(task)),
-        ),
-        SdkEvent::Sync(SyncNotify::StateChanged { run, state }) => (
-            "sync.state_changed",
-            with_sync_field(sync_run_json(run), "state", json!(format!("{state:?}"))),
-        ),
-        SdkEvent::Sync(SyncNotify::Readiness { run, stage }) => (
-            "sync.readiness",
-            with_sync_field(
-                sync_run_json(run),
-                "stage",
-                json!(readiness_stage_str(*stage)),
-            ),
-        ),
+        SdkEvent::Connection(event) => connection_payload(event),
+        SdkEvent::Message(event) => return message_payload(event),
+        SdkEvent::Notification(event) => notification_payload(event),
+        SdkEvent::Conversation(event) => conversation_payload(event),
+        SdkEvent::Sync(event) => sync_payload(event),
         SdkEvent::View(update) => (
             "view.updated",
             serde_json::to_value(update).unwrap_or_else(|_| json!({})),
@@ -330,7 +67,325 @@ pub fn sdk_event_payload(ev: &SdkEvent) -> Option<(&'static str, Value)> {
                 "payload": extension_payload(&event.payload),
             }),
         ),
-        SdkEvent::Plugin(PluginEvent::Realtime(realtime)) => (
+        SdkEvent::Plugin(event) => plugin_payload(event),
+    };
+
+    Some(row)
+}
+
+fn connection_payload(event: &ConnectionEvent) -> (&'static str, Value) {
+    match event {
+        ConnectionEvent::Status(status) => (
+            "connection.status",
+            serde_json::to_value(status).unwrap_or_else(|_| json!({})),
+        ),
+        ConnectionEvent::SyncStateChanged { state } => (
+            "connection.sync_state_changed",
+            json!({ "state": format!("{state:?}") }),
+        ),
+        ConnectionEvent::ServerClock { offset_ms } => (
+            "connection.server_clock",
+            json!({ "offsetMs": offset_ms, "estimated": true }),
+        ),
+    }
+}
+
+fn message_interaction_payload(event: &MessageEvent) -> Option<(&'static str, Value)> {
+    let row = match event {
+        MessageEvent::Typing {
+            conversation_id,
+            event,
+        } => (
+            "message.typing",
+            json!({
+                "conversationId": conversation_id,
+                "userId": event.user_id,
+                "typing": event.typing
+            }),
+        ),
+        MessageEvent::TypingAggregate {
+            conversation_id,
+            event,
+        } => (
+            "message.typing_aggregate",
+            json!({
+                "conversationId": conversation_id,
+                "typingUserIds": event.typing_user_ids,
+                "typingCount": event.typing_count
+            }),
+        ),
+        MessageEvent::Deleted {
+            conversation_id,
+            event,
+        } => (
+            "message.deleted",
+            json!({
+                "conversationId": conversation_id,
+                "messageId": event.server_msg_id,
+                "serverMsgId": event.server_msg_id
+            }),
+        ),
+        MessageEvent::ReadReceipt {
+            conversation_id,
+            event,
+        } => (
+            "message.read_receipt",
+            json!({
+                "conversationId": conversation_id,
+                "userId": event.user_id,
+                "readSeq": event.read_seq,
+            }),
+        ),
+        MessageEvent::PresenceChanged {
+            conversation_id,
+            event,
+            origin,
+        } => {
+            let display = match *origin {
+                PresenceChangeOrigin::Realtime => Some(PresenceDisplay::of_hint(&event.status)),
+                PresenceChangeOrigin::Snapshot { online, known } => {
+                    PresenceDisplay::of_snapshot(&event.status, online, known)
+                }
+            };
+            (
+                "message.presence_changed",
+                json!({
+                    "conversationId": conversation_id,
+                    "userId": event.user_id,
+                    "display": display,
+                    "status": event.status,
+                    "extra": event.attributes
+                }),
+            )
+        }
+        MessageEvent::Custom {
+            conversation_id,
+            event,
+        } => (
+            "message.custom",
+            json!({
+                "conversationId": conversation_id,
+                "namespace": event.namespace,
+                "name": event.name,
+                "version": (!event.version.is_empty()).then_some(&event.version),
+                // Bytes travel as base64 so every platform reads one string type.
+                "payload": BASE64_STANDARD.encode(&event.payload),
+                "attributes": event.attributes
+            }),
+        ),
+        _ => return None,
+    };
+    Some(row)
+}
+
+fn message_payload(event: &MessageEvent) -> Option<(&'static str, Value)> {
+    let row = match event {
+        MessageEvent::Received { message } => ("message.received", message_json(message.as_ref())),
+        MessageEvent::ReceivedBatch { messages } => (
+            "message.received_batch",
+            json!({ "messages": messages.iter().map(message_json).collect::<Vec<_>>() }),
+        ),
+        MessageEvent::SendAck { ack } => (
+            "message.send_ack",
+            json!({ "ack": crate::dispatch_support::send_ack_json(ack.as_ref()) }),
+        ),
+        MessageEvent::SendFailed {
+            client_msg_id,
+            reason,
+            error,
+        } => (
+            "message.send_failed",
+            json!({ "clientMsgId": client_msg_id, "reason": reason, "error": error }),
+        ),
+        MessageEvent::Recalled {
+            conversation_id,
+            event,
+        } => (
+            "message.recalled",
+            json!({
+                "conversationId": conversation_id,
+                "messageId": event.server_msg_id,
+                "serverMsgId": event.server_msg_id,
+                "recallerId": ""
+            }),
+        ),
+        MessageEvent::Edited {
+            conversation_id,
+            server_msg_id,
+        } => (
+            "message.edited",
+            json!({
+                "conversationId": conversation_id,
+                "messageId": server_msg_id,
+                "serverMsgId": server_msg_id
+            }),
+        ),
+        MessageEvent::PluginStateChanged {
+            conversation_id,
+            message_id,
+            version,
+        } => (
+            "message.plugin_state_changed",
+            json!({
+                "conversationId": conversation_id,
+                "messageId": message_id,
+                "version": version
+            }),
+        ),
+        MessageEvent::ReadSummariesChanged {
+            conversation_id,
+            message_ids,
+        } => (
+            "message.read_summaries_changed",
+            json!({
+                "conversationId": conversation_id,
+                "messageIds": message_ids
+            }),
+        ),
+        MessageEvent::ReactionChanged {
+            conversation_id,
+            server_msg_id,
+            user_id,
+            emoji,
+            action,
+        } => (
+            "message.reaction_changed",
+            json!({
+                "conversationId": conversation_id,
+                "serverMsgId": server_msg_id,
+                "userId": user_id,
+                "emoji": emoji,
+                "action": action
+            }),
+        ),
+        _ => return message_interaction_payload(event),
+    };
+    Some(row)
+}
+
+fn notification_payload(event: &NotificationEvent) -> (&'static str, Value) {
+    match event {
+        NotificationEvent::Received { message } => {
+            ("notification.received", message_json(message.as_ref()))
+        }
+        NotificationEvent::Present(presentation) => (
+            "notification.present",
+            serde_json::to_value(presentation.as_ref()).unwrap_or_else(|_| json!({})),
+        ),
+        NotificationEvent::Clear { collapse_ids, all } => (
+            "notification.clear",
+            serde_json::to_value(NotificationClearEvent {
+                collapse_ids: collapse_ids.clone(),
+                all: *all,
+            })
+            .unwrap_or_else(|_| json!({})),
+        ),
+        NotificationEvent::Badge { count } => (
+            "notification.badge",
+            serde_json::to_value(NotificationBadgeEvent { count: *count })
+                .unwrap_or_else(|_| json!({})),
+        ),
+        NotificationEvent::SettingsUpdated { settings_version } => (
+            "notification.settings_updated",
+            json!({ "settingsVersion": settings_version }),
+        ),
+    }
+}
+
+fn conversation_payload(event: &ConversationEvent) -> (&'static str, Value) {
+    match event {
+        ConversationEvent::Synced { conversation_ids } => (
+            "conversation.synced",
+            json!({ "conversationIds": conversation_ids }),
+        ),
+        ConversationEvent::Created { conversation_id } => (
+            "conversation.created",
+            json!({ "conversationId": conversation_id }),
+        ),
+        ConversationEvent::Updated { conversation_id } => (
+            "conversation.updated",
+            json!({ "conversationId": conversation_id }),
+        ),
+        ConversationEvent::Deleted { conversation_id } => (
+            "conversation.deleted",
+            json!({ "conversationId": conversation_id }),
+        ),
+        ConversationEvent::UnreadCountChanged {
+            conversation_id,
+            unread_count,
+        } => (
+            "conversation.unread_count_changed",
+            json!({ "conversationId": conversation_id, "unreadCount": unread_count }),
+        ),
+    }
+}
+
+fn sync_payload(event: &SyncNotify) -> (&'static str, Value) {
+    match event {
+        SyncNotify::ResyncNeeded {
+            scope,
+            reason,
+            dropped_events,
+        } => (
+            "sync.resync_needed",
+            json!({
+                "scope": scope,
+                "reason": reason,
+                "droppedEvents": dropped_events
+            }),
+        ),
+        SyncNotify::Started { run } => ("sync.started", sync_run_json(run)),
+        SyncNotify::Finished { run, phase } => (
+            "sync.finished",
+            with_sync_field(sync_run_json(run), "phase", json!(sync_phase_str(phase))),
+        ),
+        SyncNotify::Failed { run, task, message } => (
+            "sync.failed",
+            with_sync_field(
+                with_sync_field(sync_run_json(run), "task", json!(task)),
+                "error",
+                json!(message),
+            ),
+        ),
+        SyncNotify::Progress {
+            run,
+            task,
+            progress,
+            detail,
+        } => (
+            "sync.progress",
+            with_sync_field(
+                with_sync_field(
+                    with_sync_field(sync_run_json(run), "task", json!(task)),
+                    "progress",
+                    json!(progress),
+                ),
+                "detail",
+                json!(detail),
+            ),
+        ),
+        SyncNotify::TaskCompleted { run, task } => (
+            "sync.task_completed",
+            with_sync_field(sync_run_json(run), "task", json!(task)),
+        ),
+        SyncNotify::StateChanged { run, state } => (
+            "sync.state_changed",
+            with_sync_field(sync_run_json(run), "state", json!(format!("{state:?}"))),
+        ),
+        SyncNotify::Readiness { run, stage } => (
+            "sync.readiness",
+            with_sync_field(
+                sync_run_json(run),
+                "stage",
+                json!(readiness_stage_str(*stage)),
+            ),
+        ),
+    }
+}
+
+fn plugin_payload(event: &PluginEvent) -> (&'static str, Value) {
+    match event {
+        PluginEvent::Realtime(realtime) => (
             "plugin.realtime",
             json!({
                 "pluginId": realtime.plugin_id,
@@ -341,29 +396,26 @@ pub fn sdk_event_payload(ev: &SdkEvent) -> Option<(&'static str, Value)> {
                 "expiresAtMs": realtime.expires_at_ms,
             }),
         ),
-        SdkEvent::Plugin(PluginEvent::CatalogChanged { version }) => {
+        PluginEvent::CatalogChanged { version } => {
             ("plugin.catalog_changed", json!({ "version": version }))
         }
-        SdkEvent::Plugin(PluginEvent::CapabilityRequest {
+        PluginEvent::CapabilityRequest {
             request_id,
             method,
             request,
-        }) => (
+        } => (
             "plugin.capability_request",
             json!({ "requestId": request_id, "method": method, "request": request }),
         ),
-        SdkEvent::Plugin(PluginEvent::Bundle {
+        PluginEvent::Bundle {
             session_id,
             envelope,
             close,
-        }) => (
+        } => (
             "plugin.bundle_event",
             json!({ "sessionId": session_id, "envelope": envelope, "close": close }),
         ),
-        _ => return None,
-    };
-
-    Some(row)
+    }
 }
 
 /// The payload as JSON when its bytes are JSON (what [`ExtensionContext::publish_event`]
@@ -450,6 +502,26 @@ mod tests {
     use flare_im_core_engine::EventBus;
     use flare_im_core_engine::model::SendAck;
     use flare_im_core_engine::model::message::send_ack;
+
+    #[test]
+    fn an_unknown_presence_snapshot_keeps_the_display_absent() {
+        let mut change = MessageEvent::PresenceChanged {
+            conversation_id: String::new(),
+            event: Default::default(),
+            origin: PresenceChangeOrigin::Snapshot {
+                online: false,
+                known: false,
+            },
+        };
+        if let MessageEvent::PresenceChanged { event, .. } = &mut change {
+            event.user_id = "peer".into();
+            event.status = "offline".into();
+        }
+        let (name, payload) = sdk_event_payload(&SdkEvent::Message(change)).unwrap();
+        assert_eq!(name, "message.presence_changed");
+        assert_eq!(payload["userId"], "peer");
+        assert!(payload["display"].is_null());
+    }
 
     /// `message.send_failed` carries the old `reason` text and the structured `error`, as the
     /// shared golden lays it out.
@@ -699,6 +771,14 @@ mod tests {
         assert_eq!(channel, "im://notification_badge");
         assert_eq!(sdk_event_code(&badge), 3505);
         assert_eq!(payload, json!({"count": 12}));
+
+        let updated = SdkEvent::Notification(NotificationEvent::SettingsUpdated {
+            settings_version: 0,
+        });
+        let (channel, payload) = sdk_event_channel_payload(&updated).expect("settings channel");
+        assert_eq!(channel, "im://notification_settings_updated");
+        assert_eq!(sdk_event_code(&updated), 3506);
+        assert_eq!(payload, json!({"settingsVersion": 0}));
     }
 
     #[test]

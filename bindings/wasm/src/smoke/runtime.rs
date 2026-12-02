@@ -7,7 +7,7 @@
 use flare_im_core_engine::content::message_elem::{
     CustomElem, Elem, EmojiElem, MentionElem, StickerElem, TextElem,
 };
-use flare_im_core_engine::model::conversation::{Conversation, ConversationType};
+use flare_im_core_engine::model::conversation::{ConversationType, ConversationView};
 use flare_im_core_engine::model::message::{IMMessage, ReactionEntry};
 use flare_im_core_engine::prelude::{
     ConnectionPhase, ConnectionStatus, LinkQuality, SdkConfigOverlay,
@@ -24,9 +24,9 @@ use super::web_model::{
     content_text, conversation_to_json, conversations_to_json, message_to_json, messages_to_json,
 };
 use flare_im_core_engine_bindings_runtime::{message_build_catalog, normalize_operation};
-use flare_proto::common::MentionType;
+use flare_proto::common::{MentionType, MessageSource, MessageStatus, MessageType};
 
-const CONTRACT_VERSION: &str = "flare-im-core-ffi/v2";
+use flare_im_core_engine_bindings_runtime::contract::BINDING_CONTRACT_VERSION as CONTRACT_VERSION;
 
 #[derive(Debug, Default, Clone)]
 struct SmokeInitState {
@@ -40,7 +40,7 @@ pub struct FlareImWasmRuntime {
     connected: bool,
     current_user_id: Option<String>,
     init: Option<SmokeInitState>,
-    conversations: Vec<Conversation>,
+    conversations: Vec<ConversationView>,
     messages: Vec<IMMessage>,
     event_subscription_ids: Vec<u64>,
     next_subscription_id: u64,
@@ -51,6 +51,12 @@ pub struct FlareImWasmRuntime {
 #[wasm_bindgen(js_name = createWasmRuntime)]
 pub fn create_wasm_runtime() -> FlareImWasmRuntime {
     FlareImWasmRuntime::new()
+}
+
+impl Default for FlareImWasmRuntime {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 #[wasm_bindgen]
@@ -94,6 +100,23 @@ impl FlareImWasmRuntime {
         let normalized = normalize_operation(operation, request);
         let operation = normalized.name.as_str();
         let request = normalized.request;
+        match operation {
+            _ if operation.starts_with("sdk.") || operation.starts_with("connection.") => {
+                self.invoke_boot(operation, request)
+            }
+            "sync.bootstrap_startup_home" => self.invoke_conversation_read(operation, request),
+            _ if operation.starts_with("conversation.") => {
+                self.invoke_conversation_read(operation, request)
+            }
+            "sync.conversation" | "sync.messages" | "message_builder.list_catalog" => {
+                self.invoke_message(operation, request)
+            }
+            _ if operation.starts_with("message.") => self.invoke_message(operation, request),
+            _ => self.invoke_host(operation, request),
+        }
+    }
+
+    fn invoke_boot(&mut self, operation: &str, request: Value) -> Result<Value, JsValue> {
         match operation {
             "sdk.create" => Ok(json!({ "handle": 1 })),
             "sdk.init" => {
@@ -156,23 +179,34 @@ impl FlareImWasmRuntime {
                 serde_json::to_value(status)
                     .map_err(|error| js_error("wasm.serialize_failed", error))
             }
+            _ => Self::unsupported_operation(operation),
+        }
+    }
+
+    fn invoke_conversation_read(
+        &mut self,
+        operation: &str,
+        request: Value,
+    ) -> Result<Value, JsValue> {
+        match operation {
             "conversation.list"
             | "conversation.list_raw"
             | "conversation.list_including_archived"
             | "conversation.list_paginated"
             | "conversation.list_by_query"
-            | "conversation.get_multiple" => {
-                Ok(json!({ "conversations": conversations_to_json(&self.conversations) }))
-            }
+            | "conversation.get_multiple" => Ok(
+                json!({ "conversations": conversations_to_json(&self.conversations), "freshness": unknown_freshness() }),
+            ),
             "conversation.total_unread" => Ok(json!({
-                "totalUnread": flare_im_core_engine::model::total_unread(&self.conversations)
+                "totalUnread": self.total_unread(),
+                "freshness": unknown_freshness()
             })),
             "conversation.bootstrap_home" => {
                 let limit = request
                     .get("conversationLimit")
                     .and_then(Value::as_u64)
                     .unwrap_or(100) as usize;
-                let total_unread = flare_im_core_engine::model::total_unread(&self.conversations);
+                let total_unread = self.total_unread();
                 let conversations = self
                     .conversations
                     .iter()
@@ -182,7 +216,8 @@ impl FlareImWasmRuntime {
                 Ok(json!({
                     "conversations": conversations_to_json(&conversations),
                     "totalUnread": total_unread,
-                    "syncState": "localReady"
+                    "syncState": "localReady",
+                    "freshness": unknown_freshness()
                 }))
             }
             "sync.bootstrap_startup_home" => {
@@ -190,7 +225,7 @@ impl FlareImWasmRuntime {
                     .get("conversationLimit")
                     .and_then(Value::as_u64)
                     .unwrap_or(100) as usize;
-                let total_unread = flare_im_core_engine::model::total_unread(&self.conversations);
+                let total_unread = self.total_unread();
                 let conversations = self
                     .conversations
                     .iter()
@@ -201,17 +236,39 @@ impl FlareImWasmRuntime {
                     "snapshot": {
                         "conversations": conversations_to_json(&conversations),
                         "totalUnread": total_unread,
-                        "syncState": "localReady"
+                        "syncState": "localReady",
+                    "freshness": unknown_freshness()
                     },
                     "servedFromLocal": !conversations.is_empty(),
                     "coldSyncPerformed": false,
                     "backgroundConvergenceStarted": true
                 }))
             }
-            "conversation.get" | "conversation.get_one" | "conversation.get_group_by_user_ids" => {
+            "conversation.get" => {
+                let result = conversation_id(&request)
+                    .and_then(|id| {
+                        self.conversations
+                            .iter()
+                            .find(|item| item.conversation_id == id)
+                    })
+                    .map(conversation_to_json)
+                    .unwrap_or(Value::Null);
+                Ok(json!({ "conversation": result, "freshness": unknown_freshness() }))
+            }
+            "conversation.get_or_create" | "conversation.get_or_create_group_by_user_ids" => {
                 let conversation = self.resolve_conversation(&request);
                 Ok(conversation_to_json(&conversation))
             }
+            _ => self.invoke_conversation_write(operation, request),
+        }
+    }
+
+    fn invoke_conversation_write(
+        &mut self,
+        operation: &str,
+        request: Value,
+    ) -> Result<Value, JsValue> {
+        match operation {
             "conversation.mark_read" => {
                 if let Some(id) = conversation_id(&request) {
                     let read_seq = request
@@ -231,17 +288,16 @@ impl FlareImWasmRuntime {
                 Ok(Value::Null)
             }
             "conversation.mark_unread" => {
-                if let Some(id) = conversation_id(&request) {
-                    if let Some(conversation) = self
+                if let Some(id) = conversation_id(&request)
+                    && let Some(conversation) = self
                         .conversations
                         .iter_mut()
                         .find(|item| item.conversation_id == id)
-                    {
-                        conversation.unread_count = conversation.unread_count.max(1);
-                        conversation.updated_at = now_ms();
-                        conversation.version += 1;
-                        return Ok(conversation_to_json(conversation));
-                    }
+                {
+                    conversation.unread_count = conversation.unread_count.max(1);
+                    conversation.updated_at = now_ms();
+                    conversation.version += 1;
+                    return Ok(conversation_to_json(conversation));
                 }
                 Ok(Value::Null)
             }
@@ -292,6 +348,12 @@ impl FlareImWasmRuntime {
                 }
                 Ok(Value::Null)
             }
+            _ => Self::unsupported_operation(operation),
+        }
+    }
+
+    fn invoke_message(&mut self, operation: &str, request: Value) -> Result<Value, JsValue> {
+        match operation {
             "message_builder.list_catalog" => Ok(json!({ "entries": message_build_catalog() })),
             "message.build" => Ok(message_to_json(&self.build_message(&request))),
             "message.create_text" => {
@@ -308,7 +370,9 @@ impl FlareImWasmRuntime {
                     .cloned()
                     .collect::<Vec<_>>();
                 messages.sort_by(IMMessage::compare_for_timeline_asc);
-                Ok(json!({ "messages": messages_to_json(&messages) }))
+                Ok(
+                    json!({ "messages": messages_to_json(&messages), "freshness": unknown_freshness() }),
+                )
             }
             "message.dispatch" => self.dispatch_message(request),
             "message.typing" => Ok(json!({ "typing": true })),
@@ -317,14 +381,15 @@ impl FlareImWasmRuntime {
             }
             "message.get" | "message.get_raw" => {
                 let id = string_field(&request, "messageId").unwrap_or_default();
-                Ok(self
+                let message = self
                     .messages
                     .iter()
                     .find(|item| item.server_id == id || item.client_msg_id == id)
                     .map(message_to_json)
-                    .unwrap_or(Value::Null))
+                    .unwrap_or(Value::Null);
+                Ok(json!({"message": message, "freshness": unknown_freshness()}))
             }
-            "message.search" | "message.search_by_query" | "message.search_in_conversation" => {
+            "message.search_by_query" => {
                 let keyword = string_field(&request, "keyword").unwrap_or_default();
                 let messages = self
                     .messages
@@ -332,7 +397,9 @@ impl FlareImWasmRuntime {
                     .filter(|item| message_text(item).contains(&keyword))
                     .cloned()
                     .collect::<Vec<_>>();
-                Ok(json!({ "messages": messages_to_json(&messages) }))
+                Ok(
+                    json!({ "messages": messages_to_json(&messages), "freshness": unknown_freshness() }),
+                )
             }
             "message.recall"
             | "message.delete"
@@ -358,6 +425,12 @@ impl FlareImWasmRuntime {
             | "message.mark_by_message_id"
             | "message.unmark_by_message_id"
             | "message.edit_rich_doc_by_message_id" => Ok(Value::Null),
+            _ => Self::unsupported_operation(operation),
+        }
+    }
+
+    fn invoke_host(&mut self, operation: &str, request: Value) -> Result<Value, JsValue> {
+        match operation {
             "presence.get" => {
                 let user_id = string_field(&request, "userId").unwrap_or_default();
                 Ok(json!({
@@ -424,7 +497,7 @@ impl FlareImWasmRuntime {
                     .map(|s| s.overlay.clone())
                     .unwrap_or_default();
                 Ok(json!({
-                    "dataUrl": overlay.data_url.clone().unwrap_or_else(|| "memory://flare-im-core-sdk-wasm".to_string()),
+                    "dataRoot": overlay.data_url.clone().unwrap_or_else(|| "memory://flare-im-core-sdk-wasm".to_string()),
                     "developmentMode": self.init.as_ref().and_then(|init| init.environment.as_deref())
                         .is_some_and(|environment| matches!(environment, "development" | "dev")),
                     "tenantId": overlay.tenant_id
@@ -445,12 +518,16 @@ impl FlareImWasmRuntime {
                     "metricsJson": "{}"
                 }))
             }
-            _ => Err(js_message(
-                "invalidParameter",
-                operation,
-                "Unsupported WASM SDK operation",
-            )),
+            _ => Self::unsupported_operation(operation),
         }
+    }
+
+    fn unsupported_operation(operation: &str) -> Result<Value, JsValue> {
+        Err(js_message(
+            "invalidParameter",
+            operation,
+            "Unsupported WASM SDK operation",
+        ))
     }
 
     fn prepare(&mut self, operation: &str, request: Value) -> Result<(), JsValue> {
@@ -600,7 +677,7 @@ impl FlareImWasmRuntime {
         let id = self.generate_conversation_id(conversation_type, channel_id);
         let now = now_ms();
         let max_seq = u64::from(unread_count);
-        self.conversations.push(Conversation {
+        self.conversations.push(ConversationView {
             conversation_id: id.clone(),
             conversation_type,
             business_type: conversation_type.as_str().to_string(),
@@ -655,18 +732,18 @@ impl FlareImWasmRuntime {
             server_id: server_id.clone(),
             client_msg_id: format!("seed-local-{seq}"),
             conversation_id: conversation_id.to_string(),
-            conversation_type: conversation_type.to_proto_int(),
+            conversation_type,
             channel_id,
             sender_id: sender_id.to_string(),
             source: if sender_id == self.current_user_id.as_deref().unwrap_or("") {
-                1
+                MessageSource::User
             } else {
-                2
+                MessageSource::System
             },
             conversation_seq: seq,
             created_at: now,
             client_created_at: now,
-            message_type: 0,
+            message_type: MessageType::Text,
             content: Some(text_elem(text)),
             encoded_content: Vec::new(),
             text_preview: text.to_string(),
@@ -674,7 +751,7 @@ impl FlareImWasmRuntime {
             sender_avatar: String::new(),
             sender_display_name: sender_id.to_string(),
             sender: Default::default(),
-            status: 2,
+            status: MessageStatus::Sent,
             is_read: !unread,
             is_recalled: false,
             is_edited: false,
@@ -709,7 +786,7 @@ impl FlareImWasmRuntime {
         self.next_seq = self.next_seq.max(seq + 1);
     }
 
-    fn resolve_conversation(&mut self, request: &Value) -> Conversation {
+    fn resolve_conversation(&mut self, request: &Value) -> ConversationView {
         if let Some(existing_id) = conversation_id(request) {
             if let Some(conversation) = self
                 .conversations
@@ -766,14 +843,14 @@ impl FlareImWasmRuntime {
         conversation_type: ConversationType,
         channel_id: String,
         display_name: String,
-    ) -> Conversation {
+    ) -> ConversationView {
         let now = now_ms();
         let members_count = if conversation_type == ConversationType::Group {
             8
         } else {
             2
         };
-        let conversation = Conversation {
+        let conversation = ConversationView {
             conversation_id,
             conversation_type,
             business_type: conversation_type.as_str().to_string(),
@@ -826,7 +903,7 @@ impl FlareImWasmRuntime {
                 "conversation.set_pinned" => conversation.is_pinned = value,
                 "conversation.set_muted" => conversation.is_muted = value,
                 "conversation.set_notify_all" => {
-                    flare_im_core_engine::model::set_notify_all(conversation, value);
+                    flare_im_core_engine::model::set_notify_all_in(&mut conversation.ext, value);
                     conversation.notify_all = value;
                 }
                 "conversation.set_archived" => conversation.is_archived = value,
@@ -841,7 +918,7 @@ impl FlareImWasmRuntime {
             "create_text" => self.build_text_message(request),
             "create_emoji" => self.build_content_message(
                 request,
-                8,
+                MessageType::Emoji,
                 Elem::Emoji(EmojiElem {
                     emoji: string_field(request, "emoji").unwrap_or_else(|| "🙂".to_string()),
                     description: String::new(),
@@ -850,7 +927,7 @@ impl FlareImWasmRuntime {
             ),
             "create_sticker" => self.build_content_message(
                 request,
-                7,
+                MessageType::Sticker,
                 Elem::Sticker(StickerElem {
                     sticker_id: string_field(request, "stickerId")
                         .unwrap_or_else(|| "001".to_string()),
@@ -865,7 +942,7 @@ impl FlareImWasmRuntime {
             ),
             _ => self.build_content_message(
                 request,
-                22,
+                MessageType::Custom,
                 Elem::Custom(CustomElem {
                     r#type: op,
                     payload: serde_json::to_vec(request).unwrap_or_default(),
@@ -884,7 +961,7 @@ impl FlareImWasmRuntime {
         let mention_all = bool_field(request, "mentionAll").unwrap_or(false);
         let mut message = self.build_content_message(
             request,
-            0,
+            MessageType::Text,
             text_elem_with_mentions(&text, &mention_users, mention_all),
         );
         message.mention_users = mention_users;
@@ -895,7 +972,7 @@ impl FlareImWasmRuntime {
     fn build_content_message(
         &mut self,
         request: &Value,
-        message_type: i32,
+        message_type: MessageType,
         content: Elem,
     ) -> IMMessage {
         let conversation_id = conversation_id(request).unwrap_or_else(|| {
@@ -915,8 +992,8 @@ impl FlareImWasmRuntime {
             .conversations
             .iter()
             .find(|item| item.conversation_id == conversation_id)
-            .map(|item| item.conversation_type.to_proto_int())
-            .unwrap_or(ConversationType::Single.to_proto_int());
+            .map(|item| item.conversation_type)
+            .unwrap_or(ConversationType::Single);
         let text_preview = content_text(Some(&content));
         IMMessage {
             server_id: String::new(),
@@ -927,7 +1004,7 @@ impl FlareImWasmRuntime {
                 .filter(|value| !value.is_empty())
                 .unwrap_or_else(|| self.channel_id_for_conversation(&conversation_id)),
             sender_id: sender_id.clone(),
-            source: 1,
+            source: MessageSource::User,
             conversation_seq: 0,
             created_at: now,
             client_created_at: now,
@@ -939,7 +1016,7 @@ impl FlareImWasmRuntime {
             sender_avatar: String::new(),
             sender_display_name: sender_id,
             sender: Default::default(),
-            status: 1,
+            status: MessageStatus::Created,
             is_read: false,
             is_recalled: false,
             is_edited: false,
@@ -978,7 +1055,7 @@ impl FlareImWasmRuntime {
         if message.server_id.is_empty() {
             message.server_id = format!("wasm-server-{seq}");
         }
-        message.status = 2;
+        message.status = MessageStatus::Sent;
         self.upsert_conversation_from_message(&message);
         self.messages.push(message.clone());
         Ok(json!({
@@ -1066,10 +1143,11 @@ impl FlareImWasmRuntime {
         let sender_id = string_field(value, "senderId")
             .or_else(|| self.current_user_id.clone())
             .unwrap_or_else(|| "web-user".to_string());
-        let message_type = value
-            .get("messageType")
-            .and_then(Value::as_i64)
-            .unwrap_or(0) as i32;
+        let conversation_type = message_enum(value, "conversationType")?
+            .unwrap_or_else(|| self.conversation_type_for(&conversation_id));
+        let message_type = message_enum(value, "messageType")?.unwrap_or(MessageType::Text);
+        let source = message_enum(value, "source")?.unwrap_or(MessageSource::User);
+        let status = message_enum(value, "status")?.unwrap_or(MessageStatus::Created);
         let now = now_ms();
         let content = parse_web_content(value.get("content"), message_type);
         let text_preview = content_text(content.as_ref());
@@ -1084,16 +1162,12 @@ impl FlareImWasmRuntime {
                 id
             }),
             conversation_id: conversation_id.clone(),
-            conversation_type: value
-                .get("conversationType")
-                .and_then(Value::as_i64)
-                .map(|value| value as i32)
-                .unwrap_or_else(|| self.conversation_type_for(&conversation_id).to_proto_int()),
+            conversation_type,
             channel_id: string_field(value, "channelId")
                 .filter(|value| !value.is_empty())
                 .unwrap_or_else(|| self.channel_id_for_conversation(&conversation_id)),
             sender_id: sender_id.clone(),
-            source: value.get("source").and_then(Value::as_i64).unwrap_or(1) as i32,
+            source,
             conversation_seq,
             created_at,
             client_created_at,
@@ -1109,7 +1183,7 @@ impl FlareImWasmRuntime {
             reply_to: None,
             quote_preview: None,
             thread_id: string_field(value, "threadId"),
-            status: value.get("status").and_then(Value::as_i64).unwrap_or(1) as i32,
+            status,
             is_read: value
                 .get("isRead")
                 .and_then(Value::as_bool)
@@ -1141,6 +1215,13 @@ impl FlareImWasmRuntime {
             message.content = Some(text_elem(""));
         }
         Ok(message)
+    }
+
+    fn total_unread(&self) -> u64 {
+        self.conversations
+            .iter()
+            .map(|conversation| u64::from(conversation.unread_counted_in_total()))
+            .sum()
     }
 
     fn conversation_type_for(&self, conversation_id: &str) -> ConversationType {
@@ -1274,36 +1355,58 @@ fn string_vec_field(value: &Value, key: &str) -> Vec<String> {
 }
 
 fn conversation_id(value: &Value) -> Option<String> {
-    string_field(value, "conversationId").or_else(|| {
-        value
-            .get("message")
-            .and_then(|message| conversation_id(message))
-    })
+    string_field(value, "conversationId").or_else(|| value.get("message").and_then(conversation_id))
 }
 
 fn message_text(message: &IMMessage) -> String {
     content_text(message.content.as_ref())
 }
 
-fn parse_web_content(value: Option<&Value>, message_type: i32) -> Option<Elem> {
+fn message_enum<T: TryFrom<i32>>(value: &Value, field: &str) -> Result<Option<T>, JsValue> {
+    let Some(value) = value.get(field) else {
+        return Ok(None);
+    };
+    value
+        .as_i64()
+        .and_then(|value| i32::try_from(value).ok())
+        .and_then(|value| T::try_from(value).ok())
+        .map(Some)
+        .ok_or_else(|| {
+            js_message(
+                "invalidParameter",
+                "message.send",
+                &format!("Invalid {field}"),
+            )
+        })
+}
+
+fn parse_web_content(value: Option<&Value>, message_type: MessageType) -> Option<Elem> {
     let content = value?;
     let data = content.get("data").unwrap_or(content);
     let content_type = content
         .get("contentType")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let content_type_index = content
+    let content_message_type = content
         .get("contentType")
         .and_then(Value::as_i64)
-        .unwrap_or(i64::from(message_type));
-    if content_type == "emoji" || content_type_index == 8 || message_type == 8 {
+        .and_then(|value| i32::try_from(value).ok())
+        .and_then(|value| MessageType::try_from(value).ok())
+        .unwrap_or(message_type);
+    if content_type == "emoji"
+        || content_message_type == MessageType::Emoji
+        || message_type == MessageType::Emoji
+    {
         return Some(Elem::Emoji(EmojiElem {
             emoji: string_field(data, "emoji").unwrap_or_default(),
             description: string_field(data, "description").unwrap_or_default(),
             extra: Default::default(),
         }));
     }
-    if content_type == "sticker" || content_type_index == 7 || message_type == 7 {
+    if content_type == "sticker"
+        || content_message_type == MessageType::Sticker
+        || message_type == MessageType::Sticker
+    {
         return Some(Elem::Sticker(StickerElem {
             sticker_id: string_field(data, "stickerId").unwrap_or_default(),
             package_id: string_field(data, "packageId").unwrap_or_default(),
@@ -1326,7 +1429,7 @@ fn text_elem_with_mentions(text: &str, mention_users: &[String], mention_all: bo
     if mention_all {
         let length = text.chars().count().min(i32::MAX as usize) as i32;
         mentions.push(MentionElem {
-            r#type: MentionType::All as i32,
+            r#type: MentionType::All,
             user_id: String::new(),
             user_ids: Vec::new(),
             role_id: String::new(),
@@ -1340,7 +1443,7 @@ fn text_elem_with_mentions(text: &str, mention_users: &[String], mention_all: bo
             continue;
         };
         mentions.push(MentionElem {
-            r#type: MentionType::User as i32,
+            r#type: MentionType::User,
             user_id: user_id.trim().to_string(),
             user_ids: Vec::new(),
             role_id: String::new(),
@@ -1371,4 +1474,8 @@ fn js_message(code: &str, operation: &str, message: &str) -> JsValue {
         &JsValue::from_str(operation),
     );
     error.into()
+}
+
+fn unknown_freshness() -> flare_im_core_engine::model::TimelineFreshness {
+    Default::default()
 }

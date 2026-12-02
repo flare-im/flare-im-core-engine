@@ -21,16 +21,16 @@ pub struct Invocation {
 }
 
 impl InvocationRegistry {
-    pub fn begin(&self, operation: &str) -> Invocation {
-        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        state.next += 1;
-        let id = state.next;
-        let (tx, rx) = watch::channel(false);
+    pub fn begin(&self, slots: &crate::ExtensionSlots, operation: &str) -> Invocation {
         // Lifecycle operations temporarily own the engine. Dropping their future
         // could orphan it; they must settle before any new lifecycle is admitted.
         let cancellable = !operation.starts_with("sdk.")
             && !operation.starts_with("connection.")
-            && !crate::is_extension_lifecycle_operation(operation);
+            && !crate::is_extension_lifecycle_operation(slots, operation);
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        state.next += 1;
+        let id = state.next;
+        let (tx, rx) = watch::channel(false);
         state.pending.insert(id, (cancellable, tx));
         Invocation {
             registry: self.clone(),
@@ -88,22 +88,24 @@ mod tests {
 
     #[tokio::test]
     async fn cancellation_is_scoped_and_does_not_poison_following_calls() {
+        let slots = crate::ExtensionSlots::default();
         let a = InvocationRegistry::default();
         let b = InvocationRegistry::default();
-        let mut first = a.begin("message.search_in_conversation");
-        let other = b.begin("message.search_in_conversation");
+        let mut first = a.begin(&slots, "message.search_by_query");
+        let other = b.begin(&slots, "message.search_by_query");
         assert!(a.cancel_pending());
         first.cancelled().await;
         assert!(!*other.cancel.borrow());
         drop(first);
-        assert!(!*a.begin("message.search").cancel.borrow());
+        assert!(!*a.begin(&slots, "message.search_by_query").cancel.borrow());
     }
 
     #[tokio::test]
     async fn lifecycle_is_not_cancelled_while_it_owns_the_engine() {
+        let slots = crate::ExtensionSlots::default();
         let registry = InvocationRegistry::default();
-        let lifecycle = registry.begin("sdk.connect");
-        let mut query = registry.begin("message.search");
+        let lifecycle = registry.begin(&slots, "sdk.connect");
+        let mut query = registry.begin(&slots, "message.search_by_query");
         assert!(!registry.cancel_pending());
         query.cancelled().await;
         assert!(!*lifecycle.cancel.borrow());
@@ -127,15 +129,24 @@ mod tests {
     /// An extension's session-owning operations settle like `sdk.*`; its others cancel.
     #[test]
     fn extension_lifecycle_operations_are_not_cancellable() {
-        crate::register_extension_dispatcher("invocation-test", std::sync::Arc::new(SignIn))
-            .unwrap();
+        let slots = crate::ExtensionSlots::default();
+        crate::register_extension_dispatcher(&slots, "invocation-test", Arc::new(SignIn)).unwrap();
         let registry = InvocationRegistry::default();
         assert!(
             !registry
-                .begin("invocation-test.auth.sign_in")
+                .begin(&slots, "invocation-test.auth.sign_in")
                 .is_cancellable()
         );
-        assert!(registry.begin("invocation-test.item.get").is_cancellable());
-        crate::unregister_extension_dispatcher("invocation-test");
+        assert!(
+            registry
+                .begin(&slots, "invocation-test.item.get")
+                .is_cancellable()
+        );
+        let empty = crate::ExtensionSlots::default();
+        assert!(
+            registry
+                .begin(&empty, "invocation-test.auth.sign_in")
+                .is_cancellable()
+        );
     }
 }

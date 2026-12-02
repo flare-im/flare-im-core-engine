@@ -26,14 +26,9 @@ pub const MESSAGE_BUILD_OPERATIONS: &[&str] = &[
     "create_sticker",
     "create_link_card",
     "create_card",
-    "create_mini_program",
     "create_rich_doc",
     "create_system",
     "create_notification",
-    "create_vote",
-    "create_task",
-    "create_schedule",
-    "create_announcement",
     "create_custom",
     "create_placeholder",
     "create_with_content",
@@ -193,26 +188,6 @@ pub async fn dispatch_message_build(
                 .await?,
             )
         }
-        "create_mini_program" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let app_id_s = json_string(&request, "appId")?;
-            let title_o = optional_string(&request, "title");
-            let page_path_o = optional_string(&request, "pagePath");
-            let thumbnail_url_o = optional_string(&request, "thumbnailUrl");
-            let extra_v =
-                optional_value::<std::collections::HashMap<String, String>>(&request, "extra")?;
-            json(
-                api.create_mini_program(
-                    &conversation_id_s,
-                    &app_id_s,
-                    title_o.as_deref(),
-                    page_path_o.as_deref(),
-                    thumbnail_url_o.as_deref(),
-                    extra_v,
-                )
-                .await?,
-            )
-        }
         "create_rich_doc" => json(
             api.create_rich_doc(
                 from_value::<CreateRichDocJson>(request.clone(), "rich doc create")?.into(),
@@ -234,71 +209,6 @@ pub async fn dispatch_message_build(
             let body_s = json_string(&request, "body")?;
             json(
                 api.create_notification(&conversation_id_s, &title_s, &body_s)
-                    .await?,
-            )
-        }
-        "create_vote" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let vote_id_s = json_string(&request, "voteId")?;
-            let title_s = json_string(&request, "title")?;
-            let options_v = json_vec_string(&request, "options")?;
-            let participant_user_ids_v =
-                optional_value::<Vec<String>>(&request, "participantUserIds")?;
-            json(
-                api.create_vote(
-                    &conversation_id_s,
-                    &vote_id_s,
-                    &title_s,
-                    options_v,
-                    participant_user_ids_v,
-                )
-                .await?,
-            )
-        }
-        "create_task" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let task_id_s = json_string(&request, "taskId")?;
-            let title_s = json_string(&request, "title")?;
-            let status_o = optional_string(&request, "status");
-            let participant_user_ids_v =
-                optional_value::<Vec<String>>(&request, "participantUserIds")?;
-            json(
-                api.create_task(
-                    &conversation_id_s,
-                    &task_id_s,
-                    &title_s,
-                    status_o.as_deref(),
-                    participant_user_ids_v,
-                )
-                .await?,
-            )
-        }
-        "create_schedule" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let schedule_id_s = json_string(&request, "scheduleId")?;
-            let title_s = json_string(&request, "title")?;
-            let start_time_ms_v = json_i64(&request, "startTimeMs")?;
-            let end_time_ms_v = json_i64(&request, "endTimeMs")?;
-            let participant_user_ids_v =
-                optional_value::<Vec<String>>(&request, "participantUserIds")?;
-            json(
-                api.create_schedule(
-                    &conversation_id_s,
-                    &schedule_id_s,
-                    &title_s,
-                    start_time_ms_v,
-                    end_time_ms_v,
-                    participant_user_ids_v,
-                )
-                .await?,
-            )
-        }
-        "create_announcement" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let title_s = json_string(&request, "title")?;
-            let body_s = json_string(&request, "body")?;
-            json(
-                api.create_announcement(&conversation_id_s, &title_s, &body_s)
                     .await?,
             )
         }

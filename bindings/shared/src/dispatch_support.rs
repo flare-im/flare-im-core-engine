@@ -22,6 +22,31 @@ pub fn init_request(request: &Value) -> Result<(Option<String>, Option<SdkConfig
     Ok((environment, config))
 }
 
+pub fn json_media_cache_entry(
+    entry: flare_im_core_engine::model::MediaCacheEntryVo,
+) -> Result<BindingResponse> {
+    json(serde_json::json!({
+        "fileId": entry.file_id,
+        "localPath": entry.local_path,
+        "mimeType": entry.mime_type,
+        "sizeBytes": entry.size_bytes,
+        "updatedAtMs": entry.updated_at_ms,
+    }))
+}
+
+pub fn json_media_cache_stats(
+    stats: flare_im_core_engine::model::MediaCacheStatsVo,
+) -> Result<BindingResponse> {
+    json(serde_json::json!({
+        "effectiveRoot": stats.effective_root,
+        "defaultRoot": stats.default_root,
+        "maxBytes": stats.max_bytes,
+        "maxBytesIsDefault": stats.max_bytes_is_default,
+        "totalBytes": stats.total_bytes,
+        "entryCount": stats.entry_count,
+    }))
+}
+
 /// Five MiB of bytes expand to at most twenty MiB as a compact JSON integer
 /// array. Keep the larger transport budget exclusive to the APIs that carry
 /// file bytes: the upload itself, and the host handing back a captured or
@@ -92,6 +117,18 @@ pub fn json<T: serde::Serialize>(value: T) -> Result<BindingResponse> {
         .map_err(|e| {
             binding_invalid_parameter(format!("failed to serialize binding response: {e}"))
         })
+}
+
+pub fn json_local_read<T: serde::Serialize>(
+    result: flare_im_core_engine::model::ReadResult<T>,
+    field: &str,
+) -> Result<BindingResponse> {
+    json(serde_json::json!({
+        (field): serde_json::to_value(result.value).map_err(|error| {
+            binding_invalid_parameter(format!("failed to serialize local read: {error}"))
+        })?,
+        "freshness": result.freshness,
+    }))
 }
 
 pub fn optional_media_reference(
@@ -669,11 +706,7 @@ fn message_type_for_elem(elem: &Elem) -> MessageType {
         Elem::LinkCard(_) => MessageType::LinkCard,
         Elem::Forward(_) => MessageType::Forward,
         Elem::Thread(_) => MessageType::Thread,
-        Elem::MiniProgram(_)
-        | Elem::Vote(_)
-        | Elem::Task(_)
-        | Elem::Schedule(_)
-        | Elem::Announcement(_) => MessageType::AppCard,
+        Elem::AppCard(_) => MessageType::AppCard,
         Elem::RichText(_) => MessageType::RichText,
         Elem::ImageGroup(_) => MessageType::ImageGroup,
         Elem::System(_) => MessageType::System,
@@ -809,6 +842,70 @@ impl From<CreateRichDocJson> for CreateRichDocRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn media_cache_wire_uses_canonical_fields() {
+        use flare_im_core_engine::model::{MediaCacheEntryVo, MediaCacheStatsVo};
+        let entry = json_media_cache_entry(MediaCacheEntryVo {
+            file_id: "file-1".into(),
+            local_path: "/app/cache/file-1".into(),
+            mime_type: "application/octet-stream".into(),
+            size_bytes: 4096,
+            updated_at_ms: 1,
+        })
+        .unwrap();
+        assert_eq!(
+            entry.payload,
+            serde_json::json!({
+                "fileId": "file-1", "localPath": "/app/cache/file-1",
+                "mimeType": "application/octet-stream", "sizeBytes": 4096, "updatedAtMs": 1
+            })
+        );
+
+        let stats = json_media_cache_stats(MediaCacheStatsVo {
+            effective_root: "/app/cache".into(),
+            default_root: "/app/cache".into(),
+            max_bytes: 1_073_741_824,
+            max_bytes_is_default: true,
+            total_bytes: 4096,
+            entry_count: 2,
+        })
+        .unwrap();
+        assert_eq!(
+            stats.payload,
+            serde_json::json!({
+                "effectiveRoot": "/app/cache", "defaultRoot": "/app/cache",
+                "maxBytes": 1_073_741_824, "maxBytesIsDefault": true,
+                "totalBytes": 4096, "entryCount": 2
+            })
+        );
+    }
+
+    #[test]
+    fn send_confirmation_wire_retains_the_numeric_sequence() {
+        use flare_im_core_engine::model::SendConfirmation;
+        let persisted = json(SendConfirmation::Persisted {
+            server_id: "server-1".into(),
+            conversation_seq: u64::MAX,
+        })
+        .unwrap();
+        assert_eq!(
+            persisted.payload,
+            serde_json::json!({
+                "state": "persisted",
+                "serverId": "server-1",
+                "conversationSeq": u64::MAX,
+            })
+        );
+        let failed = json(SendConfirmation::Failed {
+            reason: "terminal failure".into(),
+        })
+        .unwrap();
+        assert_eq!(
+            failed.payload,
+            serde_json::json!({"state": "failed", "reason": "terminal failure"})
+        );
+    }
 
     #[test]
     fn plugin_upload_budget_covers_five_mib_and_is_scoped_and_bounded() {

@@ -24,7 +24,7 @@ use codegen::{
 use context::{core_contract_dir, core_root, spec_dir, workspace_root};
 use fs_util::{
     file_contains, files_under, files_with_extension, find_matching, load_json,
-    remove_output_paths, run_command, run_optional_command, upsert_bytes_file, upsert_text_file,
+    remove_output_paths, upsert_bytes_file, upsert_text_file,
 };
 use spec_model::{CoreAbiRef, load_expanded_client_spec, sync_shared_contracts};
 use spec_query::{
@@ -35,10 +35,11 @@ use spec_query::{
     spec_enum_map, spec_enum_names, spec_model_names, str_field, typescript_listener_groups,
 };
 use verify::{
-    emit_errors, fail, verify_channel_capability_gate, verify_core_contract,
-    verify_e2ee_contract_gate, verify_enterprise_compliance_gate, verify_golden_contracts,
-    verify_media_processing_gate, verify_multidevice_state_gate, verify_network_reconnect_gate,
-    verify_observability_gate, verify_performance_gate, verify_spec, verify_structure,
+    check_platform_packages, emit_errors, fail, verify_channel_capability_gate,
+    verify_core_contract, verify_e2ee_contract_gate, verify_enterprise_compliance_gate,
+    verify_golden_contracts, verify_media_processing_gate, verify_multidevice_state_gate,
+    verify_network_reconnect_gate, verify_observability_gate, verify_operational_gates,
+    verify_performance_gate, verify_spec, verify_structure,
 };
 
 fn main() {
@@ -82,15 +83,7 @@ fn run() -> Result<()> {
             verify_spec(&root)?;
             verify_core_contract(&root)?;
             verify_golden_contracts(&root)?;
-            verify_multidevice_state_gate(&root)?;
-            verify_network_reconnect_gate(&root)?;
-            verify_observability_gate(&root)?;
-            verify_performance_gate(&root)?;
-            verify_e2ee_contract_gate(&root)?;
-            verify_enterprise_compliance_gate(&root)?;
-            verify_channel_capability_gate(&root)?;
-            verify_media_processing_gate(&root)?;
-            verify_structure(&root)?;
+            verify_operational_gates(&root)?;
             Ok(())
         }
         "wire-boundary" => emit_wire_boundaries(&root, false),
@@ -127,45 +120,8 @@ fn run() -> Result<()> {
             verify_spec(&root)?;
             verify_core_contract(&root)?;
             verify_golden_contracts(&root)?;
-            verify_multidevice_state_gate(&root)?;
-            verify_network_reconnect_gate(&root)?;
-            verify_observability_gate(&root)?;
-            verify_performance_gate(&root)?;
-            verify_e2ee_contract_gate(&root)?;
-            verify_enterprise_compliance_gate(&root)?;
-            verify_channel_capability_gate(&root)?;
-            verify_media_processing_gate(&root)?;
-            verify_structure(&root)?;
-            let ts_sdk = root.join("packages/flare-core-typescript-sdk");
-            run_command(&ts_sdk, "npm", &["run", "build"])?;
-            run_command(&ts_sdk, "npm", &["test"])?;
-            run_command(
-                &root.join("packages/flare-core-plugin-vue-ui"),
-                "npm",
-                &["run", "typecheck"],
-            )?;
-            let flutter = root.join("packages/flare-core-flutter-sdk");
-            run_command(&flutter, "dart", &["pub", "get"])?;
-            run_command(&flutter, "dart", &["analyze"])?;
-            run_command(&flutter, "dart", &["test"])?;
-            run_command(
-                &root.join("packages/flare-core-apple-sdk"),
-                "swift",
-                &["build"],
-            )?;
-            run_optional_command(
-                &root.join("packages/flare-core-harmony-cangjie-sdk"),
-                "cjpm",
-                &["build"],
-                "skip Cangjie build: cjpm not found",
-            )?;
-            run_optional_command(
-                &root.join("packages/flare-core-harmony-arkts-sdk"),
-                "ohpm",
-                &["install", "--offline"],
-                "skip ArkTS package install: ohpm not found",
-            )?;
-            Ok(())
+            verify_operational_gates(&root)?;
+            check_platform_packages(&root)
         }
         "all" => {
             core_codegen::run("codegen")?;
@@ -174,15 +130,7 @@ fn run() -> Result<()> {
             verify_core_contract(&root)?;
             verify_golden_contracts(&root)?;
             run_codegen(&root, false)?;
-            verify_multidevice_state_gate(&root)?;
-            verify_network_reconnect_gate(&root)?;
-            verify_observability_gate(&root)?;
-            verify_performance_gate(&root)?;
-            verify_e2ee_contract_gate(&root)?;
-            verify_enterprise_compliance_gate(&root)?;
-            verify_channel_capability_gate(&root)?;
-            verify_media_processing_gate(&root)?;
-            verify_structure(&root)
+            verify_operational_gates(&root)
         }
         "clean" => clean(&root),
         "help" | "-h" | "--help" => {
@@ -240,7 +188,7 @@ fn print_help() {
         "  codegen-check        Regenerate into a scratch copy and fail on drift; never writes"
     );
     eprintln!(
-        "  extension-codegen    --spec <dir> --out <dir> [--check]: platform packages of an extension spec pack"
+        "  extension-codegen    (--spec <dir> --out <dir> | --sdk-root <dir> [--index]) [--check]"
     );
     eprintln!("  build                Build and place native/wasm artifacts");
     eprintln!("  check                Run verify plus available package checks");

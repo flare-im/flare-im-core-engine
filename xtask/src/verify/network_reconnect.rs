@@ -20,18 +20,33 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
         ],
     );
 
-    // Network reports go through the device runtime to the link supervisor.
+    verify_engine_network_change(&mut errors, &sdk_root);
+    verify_network_change_spec(&mut errors, root);
+    verify_platform_network_change(&mut errors, root);
+
     require_contains_all(
         &mut errors,
+        &sdk_root.join("tests/unit/runtime/session/client/tests.rs"),
+        "network change regression test",
+        &["network_change_without_session_only_updates_the_fingerprint"],
+    );
+
+    emit_errors("network reconnect gate", errors)
+}
+
+fn verify_engine_network_change(errors: &mut Vec<String>, sdk_root: &Path) {
+    // Network reports go through the device runtime to the link supervisor.
+    require_contains_all(
+        errors,
         &sdk_root.join("src/api/connection.rs"),
         "network change entry",
         &[
             "pub async fn notify_network_change",
-            "self.report_network_change(event).await",
+            "self.runtime.report_network_change(event).await",
         ],
     );
     require_contains_all(
-        &mut errors,
+        errors,
         &sdk_root.join("src/runtime/session/client/session_lifecycle.rs"),
         "network change runtime",
         &[
@@ -42,7 +57,7 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
     );
 
     require_contains_all(
-        &mut errors,
+        errors,
         &sdk_root.join("bindings/contract/direct_invoke.json"),
         "network change direct invoke contract",
         &[
@@ -52,9 +67,11 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
             "client.notify_network_change(event).await",
         ],
     );
+}
 
+fn verify_network_change_spec(errors: &mut Vec<String>, root: &Path) {
     require_contains_all(
-        &mut errors,
+        errors,
         &root.join("sdk-spec/modules/connection.json"),
         "network change SDK API contract",
         &[
@@ -64,7 +81,7 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
         ],
     );
     require_contains_all(
-        &mut errors,
+        errors,
         &root.join("sdk-spec/models/connection.json"),
         "network change SDK model contract",
         &[
@@ -80,14 +97,16 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
         ],
     );
     require_absent(
-        &mut errors,
+        errors,
         &root.join("sdk-spec/models/connection.json"),
         "network change SDK model contract",
         &["NetworkChangeResponse", "\"reconnected\""],
     );
+}
 
+fn verify_platform_network_change(errors: &mut Vec<String>, root: &Path) {
     require_contains_all(
-        &mut errors,
+        errors,
         &root.join(
             "packages/flare-core-flutter-sdk/lib/src/generated/adapter/codec/wire_codec.dart",
         ),
@@ -99,7 +118,7 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
         ],
     );
     require_contains_all(
-        &mut errors,
+        errors,
         &root.join(
             "packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Adapter/Codec/WireCodec.swift",
         ),
@@ -111,7 +130,7 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
         ],
     );
     require_contains_all(
-        &mut errors,
+        errors,
         &root.join(
             "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/model/command/NetworkChangeRequest.kt",
         ),
@@ -119,7 +138,7 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
         &["val `interface`: NetworkInterfaceKind? = null"],
     );
     require_contains_all(
-        &mut errors,
+        errors,
         &root.join(
             "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/codec/WireCodec.kt",
         ),
@@ -131,7 +150,7 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
         ],
     );
     require_contains_all(
-        &mut errors,
+        errors,
         &root.join(
             "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/module/DefaultConnectionApi.kt",
         ),
@@ -139,7 +158,7 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
         &["override suspend fun notifyNetworkChange(request: NetworkChangeRequest): Unit"],
     );
     require_contains_all(
-        &mut errors,
+        errors,
         &root
             .join("packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/adapter/codec/WireCodec.ets"),
         "ArkTS network change codec",
@@ -150,7 +169,7 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
         ],
     );
     require_contains_all(
-        &mut errors,
+        errors,
         &root.join(
             "packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/adapter/module/DefaultConnectionApi.ets",
         ),
@@ -158,7 +177,7 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
         &["async notifyNetworkChange(request: NetworkChangeRequest): Promise<void>"],
     );
     require_contains_all(
-        &mut errors,
+        errors,
         &root.join(
             "packages/flare-core-harmony-cangjie-sdk/src/generated/adapter/codec/WireCodec.cj",
         ),
@@ -170,7 +189,7 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
         ],
     );
     require_contains_all(
-        &mut errors,
+        errors,
         &root.join(
             "packages/flare-core-harmony-cangjie-sdk/src/generated/adapter/module/DefaultConnectionApi.cj",
         ),
@@ -179,7 +198,7 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
     );
     // Browser runtimes report reachability from the platform lifecycle installed at init.
     require_contains_all(
-        &mut errors,
+        errors,
         &root.join("packages/flare-core-typescript-sdk/src/lifecycle/platformLifecycle.ts"),
         "TypeScript platform lifecycle",
         &[
@@ -190,15 +209,6 @@ pub(crate) fn verify_network_reconnect_gate(root: &Path) -> Result<()> {
             "lifecycle.setAppState",
         ],
     );
-
-    require_contains_all(
-        &mut errors,
-        &sdk_root.join("tests/unit/runtime/session/client/tests.rs"),
-        "network change regression test",
-        &["network_change_without_session_only_updates_the_fingerprint"],
-    );
-
-    emit_errors("network reconnect gate", errors)
 }
 
 fn require_absent(errors: &mut Vec<String>, path: &Path, label: &str, needles: &[&str]) {

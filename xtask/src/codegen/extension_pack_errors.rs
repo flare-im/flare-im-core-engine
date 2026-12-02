@@ -44,7 +44,10 @@ pub(super) fn table(rel: &str, group: &Value) -> Result<Option<ErrorTable>> {
     }
     out.sort();
     Ok(Some(ErrorTable {
-        name: format!("{}ErrorReason", upper_camel(&group_name.to_ascii_uppercase())),
+        name: format!(
+            "{}ErrorReason",
+            upper_camel(&group_name.to_ascii_uppercase())
+        ),
         description: errors
             .get("description")
             .and_then(Value::as_str)
@@ -95,7 +98,11 @@ pub(super) fn dart(tables: &[ErrorTable]) -> Vec<String> {
         comment(&mut l, "", "///", t.description.as_deref());
         l.push(format!("enum {} {{", t.name));
         for (index, (code, meaning)) in t.values.iter().enumerate() {
-            let end = if index + 1 == t.values.len() { ';' } else { ',' };
+            let end = if index + 1 == t.values.len() {
+                ';'
+            } else {
+                ','
+            };
             comment(&mut l, "  ", "///", Some(meaning));
             l.push(format!("  {}('{code}'){end}", lower_camel(code)));
         }
@@ -210,7 +217,11 @@ mod tests {
         assert_eq!(t.values[0].0, "ACME_ORDER_CLOSED");
         assert_eq!(lower_camel("ACME_ORDER_NOT_FOUND"), "acmeOrderNotFound");
         assert_eq!(upper_camel("ACME_ORDER_CLOSED"), "AcmeOrderClosed");
-        assert!(swift(&[t]).iter().any(|l| l.contains("case acmeOrderClosed = \"ACME_ORDER_CLOSED\"")));
+        assert!(
+            swift(&[t])
+                .iter()
+                .any(|l| l.contains("case acmeOrderClosed = \"ACME_ORDER_CLOSED\""))
+        );
         let bad = json!({"group": "order", "errors": {"values": {"acme_order": "x"}}});
         assert!(table("order.json", &bad).is_err());
         assert!(table("x.json", &json!({"group": "x"})).unwrap().is_none());

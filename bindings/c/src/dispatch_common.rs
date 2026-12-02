@@ -138,7 +138,10 @@ pub(crate) fn typed_invoke_unit(
     params_json: String,
 ) {
     let inst = instance.clone();
-    let scoped = flare_im_core_engine_bindings_runtime::is_session_scoped_operation(api_id);
+    let scoped = flare_im_core_engine_bindings_runtime::is_session_scoped_operation(
+        &inst.client.extension_slots(),
+        api_id,
+    );
     let generation = inst.client.session_generation_snapshot();
     let api_id = api_id.to_string();
     execute_async_unit(instance, ctx, async move {
