@@ -902,7 +902,7 @@
         },
         {
           "id": "media.resolve_access",
-          "core": "MediaApi::resolve_media_access_opts_with_reference",
+          "core": "MediaApi::resolve_media_access_with_reference",
           "c": "flare_media_dispatch_json:resolve_access",
           "tauri": "sdk_media_dispatch_json"
         },

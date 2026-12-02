@@ -1247,7 +1247,7 @@
         },
         {
           "op": "resolve_access",
-          "method": "resolve_media_access_opts_with_reference",
+          "method": "resolve_media_access_with_reference",
           "args": [
             [
               "file_id",
@@ -1257,10 +1257,6 @@
               "expires_in",
               "optional_i32_default",
               3600
-            ],
-            [
-              "auto_cache",
-              "bool_default_false"
             ],
             [
               "reference",
@@ -1281,6 +1277,10 @@
               "expires_in",
               "optional_i32_default",
               3600
+            ],
+            [
+              "reference",
+              "optional_media_reference"
             ]
           ],
           "result": "media_cache_entry"

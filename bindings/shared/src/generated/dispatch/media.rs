@@ -142,13 +142,11 @@ pub async fn dispatch_media(
         "resolve_access" => {
             let file_id_s = json_string(&params, "fileId")?;
             let expires_in_v = optional_i32(&params, "expiresIn")?.unwrap_or(3600);
-            let auto_cache_v = optional_bool(&params, "autoCache")?.unwrap_or(false);
             let reference_o = optional_media_reference(&params)?;
             json(
-                api.resolve_media_access_opts_with_reference(
+                api.resolve_media_access_with_reference(
                     &file_id_s,
                     expires_in_v,
-                    auto_cache_v,
                     reference_o.as_ref(),
                 )
                 .await?,
@@ -157,7 +155,11 @@ pub async fn dispatch_media(
         "cache_remote" => {
             let file_id_s = json_string(&params, "fileId")?;
             let expires_in_v = optional_i32(&params, "expiresIn")?.unwrap_or(3600);
-            json_media_cache_entry(api.cache_remote_media(&file_id_s, expires_in_v).await?)
+            let reference_o = optional_media_reference(&params)?;
+            json_media_cache_entry(
+                api.cache_remote_media(&file_id_s, expires_in_v, reference_o.as_ref())
+                    .await?,
+            )
         }
         "cache_stats" => json_media_cache_stats(api.media_cache_stats().await?),
         "set_cache_max_bytes" => {

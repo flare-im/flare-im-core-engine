@@ -78,20 +78,18 @@ impl MediaAccess {
             .await
     }
 
-    pub(crate) async fn resolve_media_access_opts_with_reference(
+    /// Pure read: never writes the cache (`MediaOperations::cache_remote_media` does).
+    pub(crate) async fn resolve_media_access_with_reference(
         &self,
         file_id: &str,
         expires_in: i32,
-        auto_cache: bool,
         reference: Option<&crate::domain::media::port::MessageMediaReference>,
     ) -> Result<MediaResolvedAccess> {
         let handler = self.handler.clone();
         self.session_guard
             .run(async move {
                 handler
-                    .resolve_media_access_opts_with_reference(
-                        file_id, expires_in, auto_cache, reference,
-                    )
+                    .resolve_media_access_with_reference(file_id, expires_in, reference)
                     .await
             })
             .await
@@ -139,23 +137,6 @@ impl MediaAccess {
         let handler = self.handler.clone();
         self.session_guard
             .run(async move { handler.user_download_get_directory().await })
-            .await
-    }
-
-    /// 同 [`Self::resolve_media_access`]；`auto_cache` 为真时未命中的文件在后台进本地缓存。
-    pub(crate) async fn resolve_media_access_opts(
-        &self,
-        file_id: &str,
-        expires_in: i32,
-        auto_cache: bool,
-    ) -> Result<MediaResolvedAccess> {
-        let handler = self.handler.clone();
-        self.session_guard
-            .run(async move {
-                handler
-                    .resolve_media_access_opts(file_id, expires_in, auto_cache)
-                    .await
-            })
             .await
     }
 

@@ -1,8 +1,6 @@
 //! 媒体上传与下载：直传分片、网关取链、本地缓存、附件下载到用户目录并落库。
 
 use std::collections::HashMap;
-#[cfg(not(target_arch = "wasm32"))]
-use std::collections::HashSet;
 use std::path::Path;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
@@ -67,9 +65,13 @@ pub struct MediaService {
     user_file_download_store: Option<Arc<dyn UserFileDownloadStore>>,
     download_cancellations: Arc<Mutex<HashMap<String, CancellationToken>>>,
     download_publish: Arc<tokio::sync::Mutex<()>>,
-    /// 正在后台自动缓存的 `file_id`（同一张图同时只拉一次）。
+    /// One lock per `file_id` being cached: concurrent `cache_remote_media` calls for the
+    /// same file download it once; the others wait and then read the cached copy.
     #[cfg(not(target_arch = "wasm32"))]
-    auto_cache_inflight: Arc<Mutex<HashSet<String>>>,
+    cache_fills: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
+    /// Bounds how many different files download into the cache at once.
+    #[cfg(not(target_arch = "wasm32"))]
+    cache_fill_permits: Arc<tokio::sync::Semaphore>,
 }
 
 struct NewUploadManifest<'a> {
@@ -117,7 +119,11 @@ impl MediaService {
             download_cancellations: Arc::default(),
             download_publish: Arc::default(),
             #[cfg(not(target_arch = "wasm32"))]
-            auto_cache_inflight: Arc::new(Mutex::new(HashSet::new())),
+            cache_fills: Arc::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            cache_fill_permits: Arc::new(tokio::sync::Semaphore::new(
+                download::MAX_CONCURRENT_CACHE_FILLS,
+            )),
         }
     }
 
@@ -311,63 +317,6 @@ impl MediaService {
             local_path: None,
             remote: Some(remote),
         })
-    }
-
-    /// 从网关取直链并下载落盘，写入 `media_local_cache` 对照表（供「点击后缓存」等场景）。
-    #[cfg(not(target_arch = "wasm32"))]
-    pub async fn cache_remote_media(
-        &self,
-        file_id: &str,
-        expires_in: i32,
-    ) -> Result<MediaCacheEntryVo> {
-        let cache = self.media_cache_store.as_ref().ok_or_else(|| {
-            CoreSdkError::localized(
-                ErrorCode::ConfigurationError,
-                "media cache store is not configured",
-            )
-        })?;
-
-        let fid = file_id.trim();
-        if fid.is_empty() {
-            return Err(CoreSdkError::localized(
-                ErrorCode::InvalidParameter,
-                "cache_remote_media: empty file_id",
-            ));
-        }
-
-        if let Some(hit) = cache.get_cached(fid).await? {
-            return Ok(hit);
-        }
-
-        let access = self.get_file_url(fid, expires_in).await?;
-        let url = pick_download_url(&access);
-        if url.is_empty() {
-            return Err(CoreSdkError::localized(
-                ErrorCode::GeneralError,
-                "cache_remote_media: empty download url",
-            ));
-        }
-
-        fill_cache_from_url(
-            &self.http,
-            cache,
-            fid,
-            url,
-            MAX_USER_DOWNLOAD_BYTES,
-            media_mime_of,
-        )
-        .await
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub async fn cache_remote_media(
-        &self,
-        _file_id: &str,
-        _expires_in: i32,
-    ) -> Result<MediaCacheEntryVo> {
-        Err(CoreSdkError::system(
-            "cache_remote_media is not supported on wasm",
-        ))
     }
 
     pub async fn media_cache_stats(&self) -> Result<crate::domain::MediaCacheStatsVo> {

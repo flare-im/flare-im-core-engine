@@ -1285,7 +1285,7 @@ pub const API_OPERATIONS: &[ApiOperation] = &[
     ApiOperation {
         id: "media.resolve_access",
         module: "media",
-        core: Some("MediaApi::resolve_media_access_opts_with_reference"),
+        core: Some("MediaApi::resolve_media_access_with_reference"),
         c_symbol: Some("flare_media_dispatch_json"),
         c_dispatch_op: Some("resolve_access"),
         tauri: Some("sdk_media_dispatch_json"),

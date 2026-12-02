@@ -181,6 +181,11 @@
 
 ### 变更
 
+- `media.resolve_access` 改为纯读（`source: remote`）：删去 `autoCache` 参数与读路径上的一切缓存写入和后台任务；带
+  `conversationId`/`messageSeq` 时仍先由网关授权该可见附件，再用本地缓存或返回短时地址。缓存写入只经命令
+  `media.cache_remote`：新增同样成对的消息引用（先授权再命中缓存或下载），同一文件并发调用只下载一次、同时最多 4 个文件，
+  单个条目 ≤32 MiB（超出报 `ResourceExhausted`，不进缓存）。`MediaApi::resolve_media_access_opts(_with_reference)` 换成
+  `resolve_media_access_with_reference`，`cache_remote_media` 增加 `reference` 参数。
 - 会话列表和时间线查询只生成读模型。SQLite 在打开账号库时恢复历史投影，账号准备流程修复本地会话身份和缺失的频道字段。
 - `IMClient` 由客户端入口持有，设备状态与会话任务由 runtime 句柄管理。活跃账号的 `bus` 和 `bus_sync` 返回 `SessionEvents`。登录回调接收订阅句柄和受会话校验的 `MessageApi`，宿主继续通过 `StoreProvider` 或 `AccountStoreOpener` 注入仓储。
 - Core Engine 的源码按固定子域组织。应用层分别持有命令与查询，运行时负责装配、会话任务、链路、事件分发和实时视图。账号总线分别统计回调溢出，退役会话中的任务与重放按原会话隔离。

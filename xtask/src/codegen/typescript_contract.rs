@@ -351,7 +351,7 @@ fn emit_typescript_api_module(spec: &Value, module: &Value) -> String {
         if str_field(module, "key") == "media" && str_field(method, "name") == "resolveMediaAccess"
         {
             lines.push(
-                "  /** Resolves a media item into a display-ready URL using the canonical core media access shape. */"
+                "  /** Display-ready URL from resolveMediaAccess (a pure read); call cacheRemoteMedia to keep a remote result. */"
                     .to_string(),
             );
             lines.push(

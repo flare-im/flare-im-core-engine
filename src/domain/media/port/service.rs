@@ -361,27 +361,16 @@ pub trait MediaServiceAdapter: Send + Sync {
         Err(unsupported_media_operation("resolve_media_access"))
     }
 
-    /// 同 [`Self::resolve_media_access`]；`auto_cache` 为真且未命中时，实现可在后台把文件拉进本地缓存。
-    async fn resolve_media_access_opts(
+    /// Pure read: with a message reference the exact visible attachment is authorized first;
+    /// never writes the cache (use [`Self::cache_remote_media`]).
+    async fn resolve_media_access_with_reference(
         &self,
         file_id: &str,
         expires_in: i32,
-        _auto_cache: bool,
-    ) -> Result<MediaResolvedAccess> {
-        self.resolve_media_access(file_id, expires_in).await
-    }
-
-    async fn resolve_media_access_opts_with_reference(
-        &self,
-        file_id: &str,
-        expires_in: i32,
-        auto_cache: bool,
         reference: Option<&MessageMediaReference>,
     ) -> Result<MediaResolvedAccess> {
         if reference.is_none() {
-            return self
-                .resolve_media_access_opts(file_id, expires_in, auto_cache)
-                .await;
+            return self.resolve_media_access(file_id, expires_in).await;
         }
         Ok(MediaResolvedAccess {
             source: "remote".into(),
@@ -398,10 +387,13 @@ pub trait MediaServiceAdapter: Send + Sync {
         Ok(RenderableMedia::from_resolved_access(file_id, resolved))
     }
 
+    /// Writes `file_id` into the local cache; with a message reference the exact visible
+    /// attachment is authorized before a cache hit or download is used.
     async fn cache_remote_media(
         &self,
         _file_id: &str,
         _expires_in: i32,
+        _reference: Option<&MessageMediaReference>,
     ) -> Result<MediaCacheEntryVo> {
         Err(unsupported_media_operation("cache_remote_media"))
     }

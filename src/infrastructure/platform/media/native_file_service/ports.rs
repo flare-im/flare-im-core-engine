@@ -139,8 +139,9 @@ impl MediaServiceAdapter for MediaService {
         &self,
         file_id: &str,
         expires_in: i32,
+        reference: Option<&crate::domain::media::port::MessageMediaReference>,
     ) -> Result<MediaCacheEntryVo> {
-        MediaService::cache_remote_media(self, file_id, expires_in).await
+        MediaService::cache_remote_media(self, file_id, expires_in, reference).await
     }
 
     async fn media_cache_stats(&self) -> Result<crate::domain::MediaCacheStatsVo> {
@@ -204,25 +205,14 @@ impl MediaServiceAdapter for MediaService {
         MediaService::user_download_set_directory(self, directory).await
     }
 
-    async fn resolve_media_access_opts(
+    async fn resolve_media_access_with_reference(
         &self,
         file_id: &str,
         expires_in: i32,
-        auto_cache: bool,
-    ) -> Result<MediaResolvedAccess> {
-        MediaService::resolve_media_access_opts(self, file_id, expires_in, auto_cache).await
-    }
-
-    async fn resolve_media_access_opts_with_reference(
-        &self,
-        file_id: &str,
-        expires_in: i32,
-        auto_cache: bool,
         reference: Option<&crate::domain::media::port::MessageMediaReference>,
     ) -> Result<MediaResolvedAccess> {
         let Some(reference) = reference else {
-            return MediaService::resolve_media_access_opts(self, file_id, expires_in, auto_cache)
-                .await;
+            return MediaService::resolve_media_access(self, file_id, expires_in).await;
         };
         // Authorize the exact visible attachment before using a file-id cache hit.
         let remote = MediaServiceAdapter::get_file_url_with_reference(
@@ -232,31 +222,14 @@ impl MediaServiceAdapter for MediaService {
             Some(reference),
         )
         .await?;
-        if let Some(cache) = &self.media_cache_store {
-            if let Some(hit) = cache.get_cached(file_id).await? {
-                return Ok(MediaResolvedAccess {
-                    source: "local".into(),
-                    local_path: Some(hit.local_path),
-                    remote: None,
-                });
-            }
-            if auto_cache {
-                // Use the SDK's configured TLS client, not the UI's system trust.
-                let entry = fill_cache_from_url(
-                    &self.http,
-                    cache,
-                    file_id,
-                    pick_download_url(&remote),
-                    AUTO_CACHE_MAX_ENTRY_BYTES,
-                    media_mime_of,
-                )
-                .await?;
-                return Ok(MediaResolvedAccess {
-                    source: "local".into(),
-                    local_path: Some(entry.local_path),
-                    remote: None,
-                });
-            }
+        if let Some(cache) = &self.media_cache_store
+            && let Some(hit) = cache.get_cached(file_id).await?
+        {
+            return Ok(MediaResolvedAccess {
+                source: "local".into(),
+                local_path: Some(hit.local_path),
+                remote: None,
+            });
         }
         Ok(MediaResolvedAccess {
             source: "remote".into(),

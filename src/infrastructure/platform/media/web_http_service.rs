@@ -1028,6 +1028,7 @@ impl MediaServiceAdapter for MediaService {
         &self,
         _file_id: &str,
         _expires_in: i32,
+        _reference: Option<&crate::domain::media::port::MessageMediaReference>,
     ) -> Result<crate::domain::MediaCacheEntryVo> {
         Err(CoreSdkError::localized(
             ErrorCode::OperationNotSupported,

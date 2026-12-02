@@ -154,16 +154,17 @@ impl MediaApi {
             .await
     }
 
-    pub async fn resolve_media_access_opts_with_reference(
+    /// Pure read: local cache hit or a short-lived URL; with a message reference the exact
+    /// visible attachment is authorized first. Never writes the cache ([`Self::cache_remote_media`] does).
+    pub async fn resolve_media_access_with_reference(
         &self,
         file_id: &str,
         expires_in: i32,
-        auto_cache: bool,
         reference: Option<&crate::domain::media::port::MessageMediaReference>,
     ) -> Result<MediaResolvedAccess> {
         self.0
             .access
-            .resolve_media_access_opts_with_reference(file_id, expires_in, auto_cache, reference)
+            .resolve_media_access_with_reference(file_id, expires_in, reference)
             .await
     }
 
@@ -274,19 +275,6 @@ impl MediaApi {
         self.0.user_download_set_directory(directory).await
     }
 
-    /// 同 [`Self::resolve_media_access`]；`auto_cache` 为真时未命中的文件在后台进本地缓存。
-    pub async fn resolve_media_access_opts(
-        &self,
-        file_id: &str,
-        expires_in: i32,
-        auto_cache: bool,
-    ) -> Result<MediaResolvedAccess> {
-        self.0
-            .access
-            .resolve_media_access_opts(file_id, expires_in, auto_cache)
-            .await
-    }
-
     /// 优先返回本地缓存路径，否则返回网关短时 URL。
     pub async fn resolve_media_access(
         &self,
@@ -308,13 +296,17 @@ impl MediaApi {
         self.0.access.resolve_for_display(file_id, expires_in).await
     }
 
-    /// 下载远程媒体并写入本地缓存与 SQLite 对照表（点击预览等时机调用）。
+    /// Downloads remote media into the local cache (one entry ≤ 32 MiB, one download per file
+    /// at a time); with a message reference the visible attachment is authorized first.
     pub async fn cache_remote_media(
         &self,
         file_id: &str,
         expires_in: i32,
+        reference: Option<&crate::domain::media::port::MessageMediaReference>,
     ) -> Result<MediaCacheEntryVo> {
-        self.0.cache_remote_media(file_id, expires_in).await
+        self.0
+            .cache_remote_media(file_id, expires_in, reference)
+            .await
     }
 
     pub async fn media_cache_stats(&self) -> Result<MediaCacheStatsVo> {

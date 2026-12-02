@@ -326,15 +326,20 @@ impl MediaOperations {
             .await
     }
 
-    /// 下载远程媒体并写入本地缓存与 SQLite 对照表（点击预览等时机调用）。
+    /// 下载远程媒体并写入本地缓存与 SQLite 对照表；带消息引用时先授权该可见附件。
     pub(crate) async fn cache_remote_media(
         &self,
         file_id: &str,
         expires_in: i32,
+        reference: Option<&crate::domain::media::port::MessageMediaReference>,
     ) -> Result<MediaCacheEntryVo> {
         let handler = self.handler.clone();
-        self.run_session_bound(async move { handler.cache_remote_media(file_id, expires_in).await })
-            .await
+        self.run_session_bound(async move {
+            handler
+                .cache_remote_media(file_id, expires_in, reference)
+                .await
+        })
+        .await
     }
 
     pub(crate) async fn set_media_cache_max_bytes(&self, max_bytes: u64) -> Result<()> {

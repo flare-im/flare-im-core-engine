@@ -1,7 +1,8 @@
 use super::*;
 use std::collections::hash_map::Entry;
 
-const MAX_AUTO_CACHE_FILLS: usize = 4;
+/// How many different files `cache_remote_media` downloads at once.
+pub(super) const MAX_CONCURRENT_CACHE_FILLS: usize = 4;
 
 struct ActiveDownload {
     transfers: Arc<Mutex<HashMap<String, CancellationToken>>>,
@@ -47,43 +48,45 @@ impl Drop for ActiveDownload {
     }
 }
 
-struct MediaCacheFill {
-    cache: Arc<dyn MediaCacheStore>,
-    http: HttpClient,
-    inflight: Arc<Mutex<HashSet<String>>>,
+/// Holds the per-file cache lock; the last holder removes the file's entry.
+struct CacheFillSlot {
+    fills: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
     fid: String,
-    url: String,
+    _guard: tokio::sync::OwnedMutexGuard<()>,
 }
 
-impl MediaCacheFill {
-    async fn run(self) {
-        // The caller saw no cached file, then asked the gateway for a URL: a task for the
-        // same file can finish in between and give its slot back. A task writes the cache
-        // before it gives the slot back, so holding the slot, a second look sees that
-        // file and does not fetch it again.
-        let cached = matches!(self.cache.get_cached(&self.fid).await, Ok(Some(_)));
-        if !cached
-            && let Err(e) = fill_cache_from_url(
-                &self.http,
-                &self.cache,
-                &self.fid,
-                &self.url,
-                AUTO_CACHE_MAX_ENTRY_BYTES,
-                media_mime_of,
-            )
-            .await
-        {
-            tracing::debug!(file_id = %self.fid, error = %e, "media auto cache skipped");
+impl CacheFillSlot {
+    async fn acquire(
+        fills: &Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
+        fid: &str,
+    ) -> Self {
+        let lock = fills
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(fid.to_owned())
+            .or_default()
+            .clone();
+        Self {
+            fills: fills.clone(),
+            fid: fid.to_owned(),
+            _guard: lock.lock_owned().await,
         }
     }
 }
 
-impl Drop for MediaCacheFill {
+impl Drop for CacheFillSlot {
     fn drop(&mut self) {
-        self.inflight
+        let mut fills = self
+            .fills
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&self.fid);
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // The map and this guard hold the lock; more holders means a caller is waiting.
+        if fills
+            .get(&self.fid)
+            .is_some_and(|l| Arc::strong_count(l) <= 2)
+        {
+            fills.remove(&self.fid);
+        }
     }
 }
 
@@ -544,61 +547,79 @@ impl MediaService {
         Ok((written, from_cache, fetched_url))
     }
 
-    /// 解析媒体访问方式：本地缓存命中返回本地文件，否则返回短时 URL。
-    /// `auto_cache` 为真时，未命中的文件在后台拉进缓存（单个 ≤ 32 MiB），下次直接用本地文件。
-    pub async fn resolve_media_access_opts(
+    /// Writes `file_id` into the local cache and returns the entry (the command half of
+    /// media access; `resolve_media_access` only reads).
+    ///
+    /// - With a message reference the gateway authorizes the exact visible attachment first,
+    ///   before a cache hit is returned or anything is downloaded.
+    /// - One download per file at a time: concurrent callers wait for it, then get the cached
+    ///   entry; at most [`MAX_CONCURRENT_CACHE_FILLS`] files download at once.
+    /// - Same rule as caching on display always had: any type, one entry at most
+    ///   [`AUTO_CACHE_MAX_ENTRY_BYTES`] (32 MiB); a larger file fails with `ResourceExhausted`
+    ///   and is not cached, so one long video cannot evict a whole screen of pictures.
+    pub async fn cache_remote_media(
         &self,
         file_id: &str,
         expires_in: i32,
-        auto_cache: bool,
-    ) -> Result<MediaResolvedAccess> {
-        self.resolve_media_access_caching(file_id, expires_in, auto_cache)
-            .await
-            .map(|(resolved, _)| resolved)
-    }
-
-    /// [`Self::resolve_media_access_opts`] plus the background cache task it started
-    /// (`None` when it started none), for a caller that waits for the cache.
-    pub(super) async fn resolve_media_access_caching(
-        &self,
-        file_id: &str,
-        expires_in: i32,
-        auto_cache: bool,
-    ) -> Result<(MediaResolvedAccess, Option<tokio::task::JoinHandle<()>>)> {
-        let resolved = self.resolve_media_access(file_id, expires_in).await?;
-        let task = match &resolved.remote {
-            Some(remote) if auto_cache && resolved.local_path.is_none() => {
-                self.spawn_auto_cache(file_id.trim(), pick_download_url(remote))
-            }
-            _ => None,
+        reference: Option<&crate::domain::media::port::MessageMediaReference>,
+    ) -> Result<MediaCacheEntryVo> {
+        let cache = self.media_cache_store.as_ref().ok_or_else(|| {
+            CoreSdkError::localized(
+                ErrorCode::ConfigurationError,
+                "media cache store is not configured",
+            )
+        })?;
+        let fid = file_id.trim();
+        if fid.is_empty() {
+            return Err(CoreSdkError::localized(
+                ErrorCode::InvalidParameter,
+                "cache_remote_media: empty file_id",
+            ));
+        }
+        let authorized = match reference {
+            Some(reference) => Some(
+                MediaServiceAdapter::get_file_url_with_reference(
+                    self,
+                    fid,
+                    expires_in,
+                    Some(reference),
+                )
+                .await?,
+            ),
+            None => None,
         };
-        Ok((resolved, task))
-    }
-
-    /// Fills the cache with `file_id` in the background, at most one task per file at a time.
-    pub(super) fn spawn_auto_cache(
-        &self,
-        file_id: &str,
-        url: &str,
-    ) -> Option<tokio::task::JoinHandle<()>> {
-        let cache = self.media_cache_store.clone()?;
-        if file_id.is_empty() || url.is_empty() {
-            return None;
+        if let Some(hit) = cache.get_cached(fid).await? {
+            return Ok(hit);
         }
-        {
-            let mut inflight = self.auto_cache_inflight.lock().ok()?;
-            if inflight.len() >= MAX_AUTO_CACHE_FILLS || !inflight.insert(file_id.to_string()) {
-                return None;
-            }
+        let _slot = CacheFillSlot::acquire(&self.cache_fills, fid).await;
+        // A caller that held the slot before us may have just filled it.
+        if let Some(hit) = cache.get_cached(fid).await? {
+            return Ok(hit);
         }
-        let fill = MediaCacheFill {
+        let _permit = self.cache_fill_permits.acquire().await.map_err(|_| {
+            CoreSdkError::localized(ErrorCode::InternalError, "media cache fill closed")
+        })?;
+        let access = match authorized {
+            Some(access) => access,
+            None => self.get_file_url(fid, expires_in).await?,
+        };
+        let url = pick_download_url(&access);
+        if url.is_empty() {
+            return Err(CoreSdkError::localized(
+                ErrorCode::GeneralError,
+                "cache_remote_media: empty download url",
+            ));
+        }
+        // Use the SDK's configured TLS client, not the UI's system trust.
+        fill_cache_from_url(
+            &self.http,
             cache,
-            http: self.http.clone(),
-            inflight: self.auto_cache_inflight.clone(),
-            fid: file_id.to_owned(),
-            url: url.to_owned(),
-        };
-        (self.start_media_task)(Box::pin(fill.run()))
+            fid,
+            url,
+            AUTO_CACHE_MAX_ENTRY_BYTES,
+            media_mime_of,
+        )
+        .await
     }
 
     /// 上传成功后把发送方手里的源文件按上传得到的 `file_id` **复制**进媒体缓存（原文件留在原处）。

@@ -17,6 +17,8 @@ const PNG: &[u8] = &[
 /// 假网关：`POST /api/v1/medias/file-url` 返回指向自己的 `/blob/<fileId>`；
 /// `GET /blob/ok-*` 返回 PNG 字节，`GET /blob/broken-*` 返回 500。记录 blob 被取的次数。
 /// 直传三步（initiate → `PUT /put/<fileId>` → complete）按单次 PUT 应答，fileId 为 `ok-up-<本地上传 id>`。
+/// `file-url` for `denied-*` is refused (403); `GET /blob/ok-slow*` answers after 150 ms;
+/// `GET /blob/huge*` announces a body one byte over the 32 MiB cache entry limit.
 async fn fake_gateway() -> (String, Arc<AtomicUsize>, Arc<Mutex<Vec<Vec<u8>>>>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -56,6 +58,18 @@ async fn fake_gateway() -> (String, Arc<AtomicUsize>, Arc<Mutex<Vec<Vec<u8>>>>) 
                     .nth(1)
                     .unwrap_or("/")
                     .to_string();
+                if path.starts_with("/blob/huge") {
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        AUTO_CACHE_MAX_ENTRY_BYTES + 1
+                    );
+                    let _ = reader.get_mut().write_all(head.as_bytes()).await;
+                    return;
+                }
+                if path.starts_with("/blob/ok-slow") {
+                    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                }
                 if path.starts_with("/blob/stalled") {
                     let socket = reader.get_mut();
                     socket
@@ -66,66 +80,78 @@ async fn fake_gateway() -> (String, Arc<AtomicUsize>, Arc<Mutex<Vec<Vec<u8>>>>) 
                     let _ = reader.read(&mut [0; 1]).await;
                     return;
                 }
-                let (status, ctype, payload): (&str, &str, Vec<u8>) =
-                    if path.starts_with("/api/v1/medias/file-url") {
-                        let req: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                        let fid = req["file_id"].as_str().unwrap_or_default();
-                        if fid == "ok-message-reference" || fid == "ok-message-preview" {
-                            assert_eq!(req["conversation_id"], "chat-1");
-                            assert_eq!(req["message_seq"], 7);
-                            assert_eq!(req["download"], fid == "ok-message-reference");
+                let (status, ctype, payload): (&str, &str, Vec<u8>) = if path
+                    .starts_with("/api/v1/medias/file-url")
+                {
+                    let req: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                    let fid = req["file_id"].as_str().unwrap_or_default();
+                    if fid.starts_with("denied") {
+                        let json = serde_json::json!({ "code": 403, "message": "not visible" });
+                        let head = format!(
+                            "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            json.to_string().len()
+                        );
+                        let socket = reader.get_mut();
+                        socket.write_all(head.as_bytes()).await.unwrap();
+                        socket.write_all(json.to_string().as_bytes()).await.unwrap();
+                        return;
+                    }
+                    if fid == "ok-message-reference" || fid == "ok-message-preview" {
+                        assert_eq!(req["conversation_id"], "chat-1");
+                        assert_eq!(req["message_seq"], 7);
+                        assert_eq!(req["download"], fid == "ok-message-reference");
+                    }
+                    let json = serde_json::json!({
+                        "code": 0,
+                        "data": { "url": format!("{base}/blob/{fid}") }
+                    });
+                    ("200 OK", "application/json", json.to_string().into_bytes())
+                } else if path.starts_with("/api/v1/medias/uploads/initiate") {
+                    let req: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                    let local = req["metadata"]["upload_id"].as_str().unwrap_or_default();
+                    let fid = format!("ok-up-{local}");
+                    let json = serde_json::json!({
+                        "code": 0,
+                        "data": {
+                            "upload_id": fid,
+                            "file_id": fid,
+                            "transport_kind": "single_put",
+                            "bucket": "flare-media",
+                            "object_key": fid,
+                            "storage_upload_id": null,
+                            "part_size": req["metadata"]["file_size"],
+                            "total_parts": 1,
+                            "upload_url": format!("{base}/put/{fid}"),
+                            "success": true,
+                            "error_message": null
                         }
-                        let json = serde_json::json!({
-                            "code": 0,
-                            "data": { "url": format!("{base}/blob/{fid}") }
-                        });
-                        ("200 OK", "application/json", json.to_string().into_bytes())
-                    } else if path.starts_with("/api/v1/medias/uploads/initiate") {
-                        let req: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                        let local = req["metadata"]["upload_id"].as_str().unwrap_or_default();
-                        let fid = format!("ok-up-{local}");
-                        let json = serde_json::json!({
-                            "code": 0,
-                            "data": {
-                                "upload_id": fid,
-                                "file_id": fid,
-                                "transport_kind": "single_put",
-                                "bucket": "flare-media",
-                                "object_key": fid,
-                                "storage_upload_id": null,
-                                "part_size": req["metadata"]["file_size"],
-                                "total_parts": 1,
-                                "upload_url": format!("{base}/put/{fid}"),
-                                "success": true,
-                                "error_message": null
-                            }
-                        });
-                        ("200 OK", "application/json", json.to_string().into_bytes())
-                    } else if path.starts_with("/put/") {
-                        uploads.lock().unwrap().push(body);
-                        ("200 OK", "text/plain", Vec::new())
-                    } else if path.starts_with("/api/v1/medias/uploads/complete") {
-                        let req: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                        let fid = req["upload_id"].as_str().unwrap_or_default();
-                        let json = serde_json::json!({
-                            "code": 0,
-                            "data": {
-                                "file_id": fid,
-                                "url": null,
-                                "cdn_url": null,
-                                "success": true,
-                                "error_message": null,
-                                "info": null
-                            }
-                        });
-                        ("200 OK", "application/json", json.to_string().into_bytes())
-                    } else if path.starts_with("/blob/broken") {
-                        hits.fetch_add(1, Ordering::SeqCst);
-                        ("500 Internal Server Error", "text/plain", b"boom".to_vec())
-                    } else {
-                        hits.fetch_add(1, Ordering::SeqCst);
-                        ("200 OK", "image/png", PNG.to_vec())
-                    };
+                    });
+                    ("200 OK", "application/json", json.to_string().into_bytes())
+                } else if path.starts_with("/put/") {
+                    uploads.lock().unwrap().push(body);
+                    ("200 OK", "text/plain", Vec::new())
+                } else if path.starts_with("/api/v1/medias/uploads/complete") {
+                    let req: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                    let fid = req["upload_id"].as_str().unwrap_or_default();
+                    let json = serde_json::json!({
+                        "code": 0,
+                        "data": {
+                            "file_id": fid,
+                            "url": null,
+                            "cdn_url": null,
+                            "success": true,
+                            "error_message": null,
+                            "info": null
+                        }
+                    });
+                    ("200 OK", "application/json", json.to_string().into_bytes())
+                } else if path.starts_with("/blob/broken") {
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    ("500 Internal Server Error", "text/plain", b"boom".to_vec())
+                } else {
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    ("200 OK", "image/png", PNG.to_vec())
+                };
                 let head = format!(
                     "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                     payload.len()
@@ -215,20 +241,35 @@ async fn message_media_preview_forwards_reference_without_attachment_disposition
     assert!(!url.url.is_empty());
     assert_eq!(f.hits.load(Ordering::SeqCst), 0);
     f.cache_admin.clear_media_cache().await.unwrap();
-    let resolved = MediaServiceAdapter::resolve_media_access_opts_with_reference(
+    let read = MediaServiceAdapter::resolve_media_access_with_reference(
         &f.service,
         "ok-message-preview",
         600,
-        true,
         Some(&reference),
     )
     .await
     .unwrap();
-    assert_eq!(
-        tokio::fs::read(resolved.local_path.unwrap()).await.unwrap(),
-        PNG
-    );
+    assert!(read.local_path.is_none() && read.remote.is_some());
+    assert_eq!(f.hits.load(Ordering::SeqCst), 0, "a read never downloads");
+    let entry = MediaServiceAdapter::cache_remote_media(
+        &f.service,
+        "ok-message-preview",
+        600,
+        Some(&reference),
+    )
+    .await
+    .unwrap();
+    assert_eq!(tokio::fs::read(&entry.local_path).await.unwrap(), PNG);
     assert_eq!(f.hits.load(Ordering::SeqCst), 1);
+    let again = MediaServiceAdapter::resolve_media_access_with_reference(
+        &f.service,
+        "ok-message-preview",
+        600,
+        Some(&reference),
+    )
+    .await
+    .unwrap();
+    assert_eq!(again.local_path.as_deref(), Some(entry.local_path.as_str()));
 }
 
 #[tokio::test]
@@ -556,78 +597,112 @@ async fn failed_download_leaves_nothing_behind() {
 }
 
 #[tokio::test]
-async fn displayed_images_are_cached_in_the_background() {
+async fn resolving_media_access_never_writes_the_cache() {
     let f = fixture().await;
-    let (first, task) = f
-        .service
-        .resolve_media_access_caching("ok-auto", 600, true)
+    let reference =
+        crate::domain::media::port::MessageMediaReference::new("chat-1".into(), 7).unwrap();
+    for _ in 0..2 {
+        let plain = MediaServiceAdapter::resolve_media_access_with_reference(
+            &f.service, "ok-read", 600, None,
+        )
         .await
         .unwrap();
-    assert!(first.local_path.is_none());
-    task.expect("an image shown before it is cached is cached in the background")
+        assert_eq!(plain.source, "remote");
+        let bound = MediaServiceAdapter::resolve_media_access_with_reference(
+            &f.service,
+            "ok-message-preview",
+            600,
+            Some(&reference),
+        )
         .await
         .unwrap();
-    let (again, none) = f
-        .service
-        .resolve_media_access_caching("ok-auto", 600, true)
-        .await
-        .unwrap();
-    let local = again.local_path.expect("自动缓存应在后台完成");
-    assert!(none.is_none(), "a cached image starts no fetch");
-    assert_eq!(std::fs::read(local).unwrap(), PNG);
-    // 后台只拉一次；之后都读本地。
-    assert_eq!(f.hits.load(Ordering::SeqCst), 1);
-
-    // 不开自动缓存则从不落盘。
-    let (plain, none) = f
-        .service
-        .resolve_media_access_caching("ok-plain", 600, false)
-        .await
-        .unwrap();
-    assert!(plain.local_path.is_none());
-    assert!(none.is_none(), "without auto cache nothing is fetched");
-    assert_eq!(f.hits.load(Ordering::SeqCst), 1);
+        assert_eq!(bound.source, "remote");
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert_eq!(f.hits.load(Ordering::SeqCst), 0, "a read downloaded media");
+    assert!(f.cache_admin.get_cached("ok-read").await.unwrap().is_none());
+    assert!(
+        f.cache_admin
+            .get_cached("ok-message-preview")
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 
-/// 显示方先看到「没缓存」、再去网关要地址，这期间同一张图的上一次后台缓存可能刚好写完
-/// 缓存并让出名额。此刻再排后台任务，缓存里已经有了：不能再拉一遍。
+/// A cached copy is not proof the caller may still see the attachment: with a message
+/// reference the gateway decides first, for the read and for the command.
 #[tokio::test]
-async fn an_image_cached_while_it_was_resolved_is_not_fetched_again() {
+async fn a_message_reference_is_authorized_before_a_cache_hit() {
     let f = fixture().await;
-    let remote = f
-        .service
-        .resolve_media_access("ok-race", 600)
-        .await
-        .unwrap()
-        .remote
-        .expect("not cached yet");
-    // The earlier background task: it finished and gave its slot back.
-    f.service.cache_remote_media("ok-race", 600).await.unwrap();
-    assert_eq!(f.hits.load(Ordering::SeqCst), 1);
-
-    f.service
-        .spawn_auto_cache("ok-race", pick_download_url(&remote))
-        .expect("no task for the file is in flight")
+    f.cache_admin
+        .put_bytes("denied-1", PNG, "image/png")
         .await
         .unwrap();
+    let reference =
+        crate::domain::media::port::MessageMediaReference::new("chat-1".into(), 7).unwrap();
+    assert!(
+        MediaServiceAdapter::resolve_media_access_with_reference(
+            &f.service,
+            "denied-1",
+            600,
+            Some(&reference),
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        MediaServiceAdapter::cache_remote_media(&f.service, "denied-1", 600, Some(&reference))
+            .await
+            .is_err()
+    );
+    // Without a reference the owner's own cache is used as before.
+    let hit = MediaServiceAdapter::cache_remote_media(&f.service, "denied-1", 600, None)
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(hit.local_path).unwrap(), PNG);
+    assert_eq!(f.hits.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn concurrent_cache_calls_download_a_file_once() {
+    let f = fixture().await;
+    let calls = (0..4).map(|_| f.service.cache_remote_media("ok-slow-1", 600, None));
+    let entries = futures_util::future::join_all(calls).await;
+    let paths: Vec<String> = entries.into_iter().map(|e| e.unwrap().local_path).collect();
+    assert!(paths.iter().all(|p| p == &paths[0]), "{paths:?}");
     assert_eq!(
         f.hits.load(Ordering::SeqCst),
         1,
-        "the cached image was fetched again"
+        "the same file was downloaded twice"
     );
-    // The slot is given back, and a file that is not cached is still fetched.
-    f.service
-        .spawn_auto_cache("ok-other", pick_download_url(&remote))
-        .expect("the slot is free again")
+    assert!(
+        f.service.cache_fills.lock().unwrap().is_empty(),
+        "the per-file lock is released"
+    );
+    // Different files still download in parallel, each once.
+    let calls = ["ok-slow-2", "ok-slow-3"].map(|fid| f.service.cache_remote_media(fid, 600, None));
+    for entry in futures_util::future::join_all(calls).await {
+        entry.unwrap();
+    }
+    assert_eq!(f.hits.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn cache_refuses_an_entry_over_32_mib() {
+    let f = fixture().await;
+    let err = f
+        .service
+        .cache_remote_media("huge-video", 600, None)
         .await
-        .unwrap();
-    assert_eq!(f.hits.load(Ordering::SeqCst), 2);
+        .expect_err("over the cache entry limit");
+    assert_eq!(err.code(), Some(ErrorCode::ResourceExhausted));
     assert!(
         f.cache_admin
-            .get_cached("ok-other")
+            .get_cached("huge-video")
             .await
             .unwrap()
-            .is_some()
+            .is_none()
     );
 }
 
@@ -638,7 +713,11 @@ async fn cache_has_a_default_cap_and_clears_staging() {
     assert_eq!(stats.max_bytes, DEFAULT_MEDIA_CACHE_MAX_BYTES);
     assert!(stats.max_bytes_is_default);
 
-    let entry = f.service.cache_remote_media("ok-2", 600).await.unwrap();
+    let entry = f
+        .service
+        .cache_remote_media("ok-2", 600, None)
+        .await
+        .unwrap();
     assert_eq!(entry.mime_type, "image/png");
     assert_eq!(entry.size_bytes, PNG.len() as i64);
     let staging = f.root.join("media_cache").join(".staging");
@@ -706,13 +785,12 @@ async fn a_sent_local_image_resolves_to_a_local_copy() {
         uploaded.file_id
     );
 
-    let (access, fetch) = f
+    let access = f
         .service
-        .resolve_media_access_caching(&uploaded.file_id, 600, true)
+        .resolve_media_access(&uploaded.file_id, 600)
         .await
         .unwrap();
     assert_eq!(access.source, "local");
-    assert!(fetch.is_none(), "a cached image starts no fetch");
     let local = PathBuf::from(
         access
             .local_path

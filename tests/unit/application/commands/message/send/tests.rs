@@ -248,6 +248,7 @@ impl MediaServiceAdapter for ControlledMediaService {
         &self,
         file_id: &str,
         expires_in: i32,
+        _reference: Option<&crate::domain::media::port::MessageMediaReference>,
     ) -> Result<MediaCacheEntryVo> {
         Ok(MediaCacheEntryVo {
             file_id: file_id.to_string(),

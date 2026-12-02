@@ -320,14 +320,21 @@ async fn read_media_bytes(
 ) -> Result<MediaBytes> {
     let access = media
         .access
-        .resolve_media_access_opts(file_id, MEDIA_READ_EXPIRES_SECS, false)
+        .resolve_media_access(file_id, MEDIA_READ_EXPIRES_SECS)
         .await?;
     let (path, stored_type) = match access.local_path.filter(|p| !p.is_empty()) {
         Some(path) => (path, None),
         None => {
-            let cached = media
-                .cache_remote_media(file_id, MEDIA_READ_EXPIRES_SECS)
-                .await?;
+            // Over the 32 MiB cache entry limit is far over the 4 MiB read limit.
+            let cached = match media
+                .cache_remote_media(file_id, MEDIA_READ_EXPIRES_SECS, None)
+                .await
+            {
+                Err(e) if e.code() == Some(crate::error::ErrorCode::ResourceExhausted) => {
+                    return Ok(MediaBytes::TooLarge);
+                }
+                other => other?,
+            };
             let stored = Some(cached.mime_type).filter(|t| !t.is_empty());
             (cached.local_path, stored)
         }
@@ -352,7 +359,7 @@ async fn read_media_bytes(
 ) -> Result<MediaBytes> {
     let access = media
         .access
-        .resolve_media_access_opts(file_id, MEDIA_READ_EXPIRES_SECS, false)
+        .resolve_media_access(file_id, MEDIA_READ_EXPIRES_SECS)
         .await?;
     let url = access
         .remote
