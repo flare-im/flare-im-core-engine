@@ -58,7 +58,7 @@ jobs:
         run: cargo test --locked --features storage-sqlite --test architecture_boundary_test
 
       - name: rustfmt
-        run: cargo fmt --all -- --check
+        run: make fmt-check
 
       - name: clippy
         run: cargo clippy --workspace --all-targets --features storage-sqlite -- -D warnings
@@ -81,6 +81,7 @@ jobs:
           cargo test --locked --lib --features lifecycle-sqlite,e2ee
           cargo run --locked -p xtask -- core-codegen-check
           cargo run --locked -p xtask -- extension-codegen --spec xtask/fixtures/extension-pack/spec --out xtask/fixtures/extension-pack/expected --check
+          cargo test --locked -p xtask codegen::extension_pack
 
 
   # 供应链审计与主流程解耦：advisory DB 每天在变，

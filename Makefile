@@ -68,13 +68,19 @@ clean:
 test:
 	@$(CARGO) test -p xtask
 
+# cargo fmt --all also formats local path dependencies in sibling repositories.
+define format-engine
+	@packages=$$($(CARGO) metadata --locked --no-deps --format-version 1 | python3 -c 'import json, sys; print(" ".join("-p " + member["name"] for member in json.load(sys.stdin)["packages"]))') && $(CARGO) fmt $$packages $(1)
+	@$(CARGO) fmt --manifest-path bindings/uniffi/Cargo.toml $(1)
+endef
+
 .PHONY: fmt
 fmt:
-	@$(CARGO) fmt --all
+	$(call format-engine)
 
 .PHONY: fmt-check
 fmt-check:
-	@$(CARGO) fmt --all -- --check
+	$(call format-engine,-- --check)
 
 # ============================================================================
 # Build core-sdk artifacts into ./dist. Two independent steps (no cross-repo call):

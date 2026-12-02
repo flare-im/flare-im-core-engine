@@ -28,9 +28,8 @@ recorded binary; nothing is stopped by name.
 
 Requires podman (or docker), psql, redis-server, nats-server, openssl 3 and the cached
 image docker.io/timescale/timescaledb:latest-pg16 + docker.io/hashicorp/consul:1.17
-(``--pull never``). Core migrations run through flare-migrate. The IM Server database is
-created from its single initial model: ``flare-im-server/initial/roles.sql`` (owner plus one
-login per service) and the ``flare-im-initialize`` binary.
+(``--pull never``). Each database is built with its repository's initial roles and
+schema initializer on a fresh lab-owned database.
 """
 import argparse
 import base64
@@ -89,6 +88,7 @@ GATEWAYS = {
 }
 CORE_SERVICES = {
     # name: (binary, supervise-core.toml service name, port waited for)
+    "capability": ("flare-capability", "capability", port(41110)),
     "signaling-online": ("flare-signaling-online", "signaling-online", port(41061)),
     "signaling-route": ("flare-signaling-route", "signaling-route", port(41062)),
     "conversation": ("flare-conversation", "conversation", port(41090)),
@@ -105,18 +105,23 @@ CORE_SERVICES = {
     "push-server": ("flare-push-server", "push-server", port(43193)),
     "push-worker": ("flare-push-worker", "push-worker", port(43186)),
 }
-IM_SERVICES = {
-    "im-user": ("flare-user", "im-user", port(41201)),
-    # Optional: started when built, so a full IM app (contacts, groups, conversation
-    # bridge) can sign in against this stack. The worker serves no port (None).
-    "im-relation": ("flare-relation", "im-relation", port(41202)),
-    "im-group": ("flare-group", "im-group", port(41203)),
-    "im-moderation": ("flare-moderation", "im-moderation", port(41205)),
-    "im-control": ("flare-control", "im-control", port(41206)),
-    "im-hook": ("flare-hook", "im-hook", port(41210)),
-    "im-worker": ("flare-worker", "im-worker", None),
-    "im-gateway": ("flare-gateway", "im-gateway", IM_API),
-}
+IM_MANIFEST = IM / "deploy/supervise-im.toml"
+
+
+def im_services():
+    """Keep optional IM services and readiness ports sourced from their own manifest."""
+    if not IM_MANIFEST.is_file():
+        return {}
+    services = {}
+    for service in tomllib.loads(IM_MANIFEST.read_text())["services"]:
+        name = service["name"]
+        health = service.get("tcp_health")
+        readiness = PORTS[int(health.rsplit(":", 1)[1])] if health else None
+        services[name] = (Path(service["command"]).name, name, readiness)
+    return services
+
+
+IM_SERVICES = im_services()
 IM_REQUIRED = ("im-user", "im-gateway")
 # LIVE_STACK_LAN_HOST=<this machine's LAN address> relays the client-facing ports (IM API,
 # Core HTTP, the primary gateway's WebSocket) from that address to loopback, for a phone on
@@ -130,9 +135,12 @@ OUTBOX_STREAM = "flare:im:push:offline:outbox"
 def im_enabled():
     """The Core lab runs without the IM Server. LIVE_STACK_IM=auto adds it when its user service
     and gateway are built."""
-    if os.environ.get("LIVE_STACK_IM", "0") == "0":
+    selected = os.environ.get("LIVE_STACK_IM", "0")
+    if selected == "0":
         return False
-    return all((TARGET / IM_SERVICES[name][0]).exists() for name in IM_REQUIRED)
+    built = all(name in IM_SERVICES and (TARGET / IM_SERVICES[name][0]).is_file() for name in IM_REQUIRED)
+    require(built or selected == "auto", "IM acceptance requires the built user and gateway services")
+    return built
 
 
 def im_built(name):
@@ -267,7 +275,6 @@ class Secrets:
         self.gateway_ctx = Key("im-gateway-context")
         self.platform = Key("platform")
         self.write_proof = Key("write-proof")
-        self.introspection = secret("connect-introspection", lambda: secrets.token_hex(32))
         self.app_root = secret("im-application-root",
                                lambda: base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("="))
         self.verification = secret("im-verification-hmac", lambda: secrets.token_urlsafe(48))
@@ -430,73 +437,42 @@ def http(method, url, body=None, headers=None, timeout=10):
 
 # ------------------------------------------------------------- migrations --
 def databases(state, keys):
-    if state.get("migrated"):
-        log("databases already migrated")
-        return
     disk_guard("database creation")
-    im = im_enabled()
-    for key, name in DATABASES.items():
-        if key == "im":
-            continue  # owned by im_initialize, created below
-        if psql(keys, f"SELECT 1 FROM pg_database WHERE datname='{name}'") != "1":
-            psql(keys, f"CREATE DATABASE {name} TEMPLATE template0 ENCODING 'UTF8'")
-            psql(keys, f"COMMENT ON DATABASE {name} IS '{MARKER}'")
-    evidence = path("logs", "migrations.log")
-    lines = []
-    core_env = {"DATABASE_URL": keys.db_url("core")}
-    # The working tree's own migration set first: the gate compares the result with the
-    # reviewed latest schema profile.
-    tree = run(["python3", str(CORE / "tools/flare-migrate/flare_migrate.py"), "run"], env=core_env, check=False)
-    lines.append(f"$ flare-migrate run (working tree)\nexit {tree.returncode}\n{tree.stdout}{tree.stderr}")
-    if tree.returncode != 0:
-        # Untracked migrations of other work in progress (0021+) are not in the reviewed
-        # profiles yet: run the committed set through the gate, then apply the rest.
-        tracked = run(["git", "-C", str(CORE), "ls-files", "migrations"]).stdout.split()
-        staging = path("core-migrate")
-        shutil.rmtree(staging, ignore_errors=True)
-        (staging / "migrations").mkdir(parents=True)
-        shutil.copytree(CORE / "tools/flare-migrate", staging / "tools/flare-migrate")
-        for name in tracked:
-            shutil.copy2(CORE / name, staging / name)
-        gated = run(["python3", str(staging / "tools/flare-migrate/flare_migrate.py"), "run"], env=core_env)
-        lines.append(f"$ flare-migrate run (committed {len(tracked)} migrations)\n{gated.stdout}{gated.stderr}")
-        verify = run(["python3", str(staging / "tools/flare-migrate/flare_migrate.py"), "verify"], env=core_env)
-        lines.append(f"$ flare-migrate verify\n{verify.stdout}{verify.stderr}")
-        extra = sorted(p for p in (CORE / "migrations").glob("*.sql") if f"migrations/{p.name}" not in tracked)
-        for file in extra:
-            psql(keys, "BEGIN;\n" + file.read_text() + "\nCOMMIT;\n", DATABASES["core"])
-            lines.append(f"$ psql (untracked work-in-progress migration) {file.name}: applied")
+    initialize_database(keys, "core", CORE, install_timescale=True)
     psql(keys, f"""INSERT INTO tenants (tenant_id, name, status, config, quota, version)
         VALUES ('{keys.tenant}', 'm1-live-smoke', 'active', '{{"fixture":"m1-live-smoke"}}', '{{}}', 1)
         ON CONFLICT (tenant_id) DO NOTHING;""", DATABASES["core"])
-    if im:
-        roles_sql = (IM / "initial/roles.sql").read_text()
-        roles = sorted(set(re.findall(r"CREATE ROLE (\w+)", roles_sql)))
-        if psql(keys, "SELECT 1 FROM pg_roles WHERE rolname='im_initialize'") != "1":
-            psql(keys, roles_sql)
-        for role in roles:
-            psql(keys, f"ALTER ROLE {role} PASSWORD '{keys.pg}'")
-        name = DATABASES["im"]
-        if psql(keys, f"SELECT 1 FROM pg_database WHERE datname='{name}'") != "1":
-            psql(keys, f"CREATE DATABASE {name} OWNER im_initialize TEMPLATE template0 ENCODING 'UTF8'")
-            psql(keys, f"COMMENT ON DATABASE {name} IS '{MARKER}'")
-            psql(keys, f"REVOKE ALL ON DATABASE {name} FROM PUBLIC; "
-                       f"GRANT CONNECT ON DATABASE {name} TO {', '.join(roles)}")
-        initializer = TARGET / "flare-im-initialize"
-        require(initializer.exists(), f"missing binary {initializer}")
-        initialized = run([str(initializer)], env={"FLARE_IM_INITIAL_DATABASE_URL": keys.db_url("im", "im_initialize"),
-                                                   "FLARE_IM_INITIAL_DATABASE": name})
-        lines.append(f"$ flare-im-initialize\n{initialized.stdout}{initialized.stderr}")
+    if im_enabled():
+        initialize_database(keys, "im", IM)
         psql(keys, f"""INSERT INTO im_control.tenants (tenant_id, name, status, settings, quota, version)
             VALUES ('{keys.tenant}', 'm1-live-smoke', 1, '{{"fixture":"m1-live-smoke"}}', '{{}}', 1)
             ON CONFLICT (tenant_id) DO NOTHING;""", DATABASES["im"])
-        lines.append(f"tenant {keys.tenant} inserted into Core tenants and IM Server im_control.tenants")
-    else:
-        lines.append(f"tenant {keys.tenant} inserted into Core tenants (IM Server not built: skipped)")
-    write_private(evidence, "\n".join(lines) + "\n")
-    print("\n".join(lines))
-    state["migrated"] = True
-    save_state(state)
+
+
+def initialize_database(keys, key, repository, *, install_timescale=False):
+    owner = f"{key}_initialize"
+    initializer = TARGET / f"flare-{key}-initialize"
+    require(initializer.is_file(), f"missing binary {initializer}")
+    roles_sql = (repository / "initial/roles.sql").read_text()
+    roles = sorted(set(re.findall(r"CREATE ROLE (\w+)", roles_sql)))
+    name = DATABASES[key]
+    marker = psql(keys, f"SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname='{name}'")
+    exists = psql(keys, f"SELECT 1 FROM pg_database WHERE datname='{name}'") == "1"
+    require(not exists or marker == MARKER, f"database {name} is not owned by this lab")
+    if psql(keys, f"SELECT 1 FROM pg_roles WHERE rolname='{owner}'") != "1":
+        psql(keys, roles_sql)
+    for role in roles:
+        psql(keys, f"ALTER ROLE {role} PASSWORD '{keys.pg}'")
+    if not exists:
+        psql(keys, f"CREATE DATABASE {name} OWNER {owner} TEMPLATE template0 ENCODING 'UTF8'")
+        psql(keys, f"COMMENT ON DATABASE {name} IS '{MARKER}'; "
+                   f"REVOKE CONNECT, TEMPORARY ON DATABASE {name} FROM PUBLIC; "
+                   f"GRANT CONNECT ON DATABASE {name} TO {', '.join(roles)}")
+    if install_timescale:
+        psql(keys, "CREATE EXTENSION IF NOT EXISTS timescaledb", name)
+    prefix = f"FLARE_{key.upper()}_INITIAL_DATABASE"
+    run([str(initializer)], env={prefix + "_URL": keys.db_url(key, owner), prefix: name})
+    log(f"{name} initialized and verified")
 
 
 # ---------------------------------------------------------- configuration --
@@ -517,6 +493,9 @@ def configuration():
         dest.write_text(text)
     text = remap((IM / "config/im.example.toml").read_text()).replace("0.0.0.0:", "127.0.0.1:")
     text = text.replace('delivery = "smtp"', 'delivery = "file"\nfile_path = "logs/verification_codes.log"')
+    if ttl := os.environ.get("LIVE_STACK_ACCESS_TTL_SECS"):
+        require(ttl.isdecimal() and 60 <= int(ttl) <= 900, "invalid lab access token TTL")
+        text = re.sub(r"^access_ttl_secs = \d+$", f"access_ttl_secs = {ttl}", text, flags=re.M)
     (target / "im.toml").write_text(text)
 
 
@@ -541,10 +520,9 @@ def manifest_env(manifest_path, service_name, environment):
 
 
 def core_environment(keys):
-    hook = f"http://127.0.0.1:{IM_API}/internal/identity/connect"
     env = {
         "FLARE_CORE_CONFIG_PATH": str(path("config")), "FLARE_CORE_ENV": "development", "FLARE_CORE_MQ_DEFAULT_BACKEND": "nats",
-        "FLARE_CORE_POSTGRES_URL": keys.db_url("core"), "FLARE_CORE_REDIS_URL_BASE": f"redis://127.0.0.1:{REDIS_PORT}",
+        "FLARE_CORE_POSTGRES_URL": keys.db_url("core", "core_runtime"), "FLARE_CORE_REDIS_URL_BASE": f"redis://127.0.0.1:{REDIS_PORT}",
         "FLARE_CORE_NATS_URL": keys.nats_url(), "FLARE_CORE_CONSUL_ENDPOINT": f"http://127.0.0.1:{CONSUL_PORT}",
         "FLARE_CORE_SERVICE_ADVERTISE_HOST": "127.0.0.1", "FLARE_CORE_CONSUL_DISCOVERY_REFRESH_INTERVAL": "10",
         "FLARE_CORE_CONSUL_DISCOVER_CACHE_TTL_SECS": "5", "RUST_LOG": "info,async_nats=warn",
@@ -566,19 +544,22 @@ def core_environment(keys):
         "FLARE_CORE_API_GATEWAY_GRPC_STORAGE_READER_SERVICE_URL": f"http://127.0.0.1:{port(42083)}",
         "FLARE_CORE_API_GATEWAY_GRPC_PUSH_PROXY_URL": f"http://127.0.0.1:{port(41091)}",
         "FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL": f"http://127.0.0.1:{port(41091)}",
-        **{f"{role}_EVENT_PROVENANCE_MODE": "broker-isolated" for role in ("PUSH_PROXY", "PUSH_SERVER", "PUSH_WORKER")},
+        **{f"FLARE_CORE_{role}_EVENT_PROVENANCE_MODE": "broker-isolated"
+           for role in ("PUSH_PROXY", "PUSH_SERVER", "PUSH_WORKER")},
         # Offline tasks land in a Redis Stream instead of a vendor: what the acceptance asserts.
         "FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND": "outbox",
         "FLARE_CORE_PUSH_WORKER_OFFLINE_REDIS_URL": f"redis://127.0.0.1:{REDIS_PORT}/{PUSH_REDIS_DB}",
         "FLARE_CORE_PUSH_WORKER_OFFLINE_OUTBOX_STREAM": OUTBOX_STREAM,
-        # Both Core gateways verify Core-signed tokens locally (core_jwt) and fall back to
-        # the IM Server identity hook for IM Server application tokens (chained validator).
-        **{f"{prefix}_AUTH_{name}": value for prefix in ("FLARE_CORE_ACCESS_GATEWAY", "FLARE_CORE_API_GATEWAY")
-           for name, value in (("MODE", "core_jwt"), ("HOOK_URL", hook), ("HOOK_TIMEOUT_MS", "3000"),
-                               ("HOOK_SECRET_HEADER", "x-flare-auth-hook-secret"),
-                               ("HOOK_SECRET", keys.introspection))},
+        # Both gateway processes verify local development tokens. The application key
+        # document enables local verification of application tokens below.
+        "FLARE_CORE_ACCESS_GATEWAY_AUTH_MODE": "core_jwt",
+        "FLARE_CORE_API_GATEWAY_AUTH_MODE": "core_jwt",
         "TOKIO_WORKER_THREADS": "2",
     }
+    if im_enabled():
+        env["FLARE_CORE_APPLICATION_TOKEN_KEYS_FILE"] = str(path("config", "application-keys.json"))
+        env["FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS"] = "flare-im-bridge"
+        env["FLARE_CORE_PLUGIN_REALTIME_PUSH_URL"] = f"http://127.0.0.1:{port(41091)}"
     return env
 
 
@@ -589,20 +570,22 @@ def gateway_overrides(name):
 
 
 def im_environment(keys):
+    roles = re.findall(r"CREATE ROLE im_(\w+)_runtime", (IM / "initial/roles.sql").read_text())
     return {
         # Each service connects with its own login; the manifest binds it to FLARE_IM_POSTGRES_URL.
         **{f"FLARE_IM_{service.upper()}_POSTGRES_URL": keys.db_url("im", f"im_{service}_runtime")
-           for service in ("user", "relation", "group", "moderation", "control", "hook", "worker",
-                           "gateway")},
+           for service in roles},
         "FLARE_IM_POSTGRES_MAX_CONNECTIONS": "6",
-        "FLARE_IM_CONSUL_ENDPOINT": f"http://127.0.0.1:{CONSUL_PORT}", "FLARE_CORE_SERVICE_ADVERTISE_HOST": "127.0.0.1",
+        "FLARE_IM_CONSUL_ENDPOINT": f"http://127.0.0.1:{CONSUL_PORT}", "FLARE_IM_SERVICE_ADVERTISE_HOST": "127.0.0.1",
+        "FLARE_IM_APPLICATION_TOKEN_KEYS_EXPORT_FILE": str(path("config", "application-keys.json")),
         "FLARE_IM_APPLICATION_SIGNING_ROOT": keys.app_root, "FLARE_IM_VERIFICATION_HMAC_KEY": keys.verification,
         "FLARE_IM_CELL_CTX_PRIVATE_KEY": keys.cell.pem_b64(), "FLARE_IM_GATEWAY_CTX_PRIVATE_KEY": keys.gateway_ctx.pem_b64(),
         "FLARE_IM_INTERNAL_CTX_PUBLIC_KEYS": keys.ring(), "FLARE_IM_PLATFORM_PUBLIC_KEY": keys.platform.public_pem_b64(),
-        "FLARE_CONNECT_INTROSPECTION_SECRET": keys.introspection, "FLARE_IM_API_KEY_PEPPER": keys.pepper,
+        "FLARE_IM_API_KEY_PEPPER": keys.pepper,
         "FLARE_IM_CORE_CONVERSATION_GRPC": f"http://127.0.0.1:{port(41090)}",
         "FLARE_IM_CORE_ORCHESTRATOR_GRPC": f"http://127.0.0.1:{port(41181)}",
         "FLARE_IM_CORE_MESSAGE_INGEST_GRPC": f"http://127.0.0.1:{port(41182)}",
+        "FLARE_IM_CORE_STORAGE_READER_GRPC": f"http://127.0.0.1:{port(42083)}",
         "RUST_LOG": "info,async_nats=warn",
     }
 
@@ -612,7 +595,10 @@ def service_command(keys, name, extra=None):
     state_overrides = dict(extra or {})
     if name in CORE_SERVICES:
         binary, manifest_name, _ = CORE_SERVICES[name]
-        env = manifest_env(CORE / "release/supervise-core.toml", manifest_name, core_environment(keys))
+        core_env = core_environment(keys)
+        env = manifest_env(CORE / "release/supervise-core.toml", manifest_name, core_env)
+        if im_enabled() and name in {"api-gateway", *GATEWAYS}:
+            env["FLARE_CORE_APPLICATION_TOKEN_KEYS_FILE"] = core_env["FLARE_CORE_APPLICATION_TOKEN_KEYS_FILE"]
         if os.environ.get("LIVE_STACK_ACK_PROFILE") == "1":
             profile_targets = {"message-ingest": "flare_message_ingest::archive_receipt=trace",
                                "storage-writer": "flare_storage_writer::archive_commit=trace",
@@ -627,7 +613,7 @@ def service_command(keys, name, extra=None):
         env["TOKIO_WORKER_THREADS"] = "2"
     else:
         binary, manifest_name, _ = IM_SERVICES[name]
-        env = manifest_env(IM / "deploy/supervise-im.toml", manifest_name, im_environment(keys))
+        env = manifest_env(IM_MANIFEST, manifest_name, im_environment(keys))
     for key, value in state_overrides.items():
         # `@public-pem:<key>`: the PEM text of one of this stack's public keys (for a
         # binary built before its key input moved to Base64 DER).
@@ -668,8 +654,9 @@ def backends(state, keys):
     configuration()
     order = ["push-proxy", "signaling-online", "signaling-route", "conversation", "storage-reader",
              "storage-writer", "message-ingest", "orchestrator", "sync-orchestrator", "push-server",
-             "push-worker", "api-gateway", *IM_SERVICES, "gw-a", "gw-b"]
-    if not im_enabled():
+             "push-worker", *IM_SERVICES, "api-gateway", "gw-a", "gw-b"]
+    with_im = im_enabled()
+    if not with_im:
         log("IM Server binaries are not built (or LIVE_STACK_IM=0): IM services skipped")
         order = [name for name in order if name not in IM_SERVICES]
     else:
@@ -677,10 +664,14 @@ def backends(state, keys):
         if skipped:
             log(f"IM services not built, skipped: {' '.join(skipped)}")
         order = [name for name in order if name not in skipped]
+        if "im-worker" in order and (TARGET / CORE_SERVICES["capability"][0]).is_file():
+            order.insert(order.index("im-worker"), "capability")
     for name in order:
         if live(state, name):
             log(f"{name} already running")
             continue
+        if with_im and name in {"api-gateway", *GATEWAYS}:
+            wait_for(path("config", "application-keys.json").is_file, 20, "application token keys")
         start_service(state, keys, name)
         if name == "storage-writer" and not writer_accepts_der(state):
             # A Storage Writer built from a tree that still reads the PEM key (HEAD before the
@@ -801,7 +792,6 @@ def command_up(_args):
     infrastructure(state, keys)
     databases(state, keys)
     backends(state, keys)
-    command_env(None)
 
 
 def command_infra(_args):

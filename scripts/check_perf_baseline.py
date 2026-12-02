@@ -5,7 +5,7 @@
 基线建了没人看，就是慢慢腐坏——bench 编不过、跑 panic、或者某个 case 被悄悄
 删掉，都不会有任何信号。
 
-它测的全是**本地**路径（内存 store、事件总线、编解码），不需要后端，所以能
+它测的全是**本地**路径（内存 store、事件总线、时间线合并、编解码），不需要后端，所以能
 直接进 CI。MX-PERF-01 里「sync 千条」这一项就落在
 `sync_messages/event_bus_publish_and_drain_1000` 上。
 
@@ -27,7 +27,7 @@
 
 用法：
     python3 scripts/check_perf_baseline.py            # 自己跑 bench 再判
-    python3 scripts/check_perf_baseline.py out.txt    # 判已有的 bencher 格式输出
+    python3 scripts/check_perf_baseline.py out.txt    # 判已有的两组 Criterion 原始输出
 """
 
 import re
@@ -50,6 +50,17 @@ ROOT = Path(__file__).resolve().parent.parent
 # 永远复现不了。所以改成两段分开认、按出现顺序配对。
 NAME_LINE = re.compile(r"^test\s+(\S+)\s+\.\.\.")
 VALUE_LINE = re.compile(r"bench:\s+([\d,]+)\s+ns/iter")
+# libtest 的 stdout 可能在每个测试的第一条输出前附上 `test <名字> ... `。
+# 取 Criterion 输出 [下界 点估计 上界] 中的点估计。
+PRIVATE_ESTIMATE = re.compile(
+    r"^(?:test \S+ \.\.\. )?(\S+/\S+)\s+time:\s+\[\s*[\d.]+\s+(?:ps|ns|[µμ]s|us|ms|s)"
+    r"\s+([\d.]+)\s+(ps|ns|[µμ]s|us|ms|s)\s+[\d.]+\s+(?:ps|ns|[µμ]s|us|ms|s)\]",
+    re.MULTILINE,
+)
+TO_NANOSECONDS = {
+    "ps": 0.001, "ns": 1, "µs": 1_000, "μs": 1_000, "us": 1_000,
+    "ms": 1_000_000, "s": 1_000_000_000,
+}
 
 # 点名清单。bench 里加了新项不必登记，但**这些少一个就判红**。
 REQUIRED = [
@@ -66,6 +77,10 @@ REQUIRED = [
     "event_json_serialization/message_received_payload",
     "event_json_serialization/sync_messages_1000_payload",
     "protocol_codec/decode_data_packet",
+    "timeline_merge/append_batch/100",
+    "timeline_merge/append_batch/1000",
+    "timeline_coverage/normalize_fragments/100",
+    "timeline_coverage/normalize_fragments/1000",
 ]
 
 # (大规模项, 小规模项, 倍数, 上限倍数, 说明)
@@ -89,6 +104,20 @@ SCALING = [
         "订阅者从 10 个涨到 100 个，一次 publish 的成本该线性增长（实测 9.6 倍）。"
         "超过 20 倍说明每个订阅者的分发成本本身在随订阅者总数变化。",
     ),
+    (
+        "timeline_merge/append_batch/1000",
+        "timeline_merge/append_batch/100",
+        10,
+        25.0,
+        "窗口和实时批次同时扩大 10 倍。逐条扫描整个窗口会退化为 O(n²)。",
+    ),
+    (
+        "timeline_coverage/normalize_fragments/1000",
+        "timeline_coverage/normalize_fragments/100",
+        10,
+        25.0,
+        "不连续的覆盖区间扩大 10 倍。批量排序归并避免为每段重复扫描已有区间。",
+    ),
 ]
 
 # 量级天花板（ns/op），按实测值留 50 倍以上余量。抓数量级事故，不是抖动。
@@ -104,31 +133,15 @@ CEILINGS = {
 }
 
 
-# cargo 把编译进度写 stderr、bench 结果写 stdout。出问题时两边都要看：
-# 第一版只在「returncode != 0」时打印它们，结果 CI 上遇到「exit 0 但 stdout 为空」
-# 就只剩一句「criterion 的输出格式变了？」——那是猜测，不是诊断，把人往错方向带。
-_LAST_STDERR = ""
-
-
-def run_bench() -> str:
-    global _LAST_STDERR
+def run_bench(args: list[str]) -> str:
     proc = subprocess.run(
-        [
-            "cargo",
-            "bench",
-            "--bench",
-            "perf_baseline",
-            "--",
-            "--output-format",
-            "bencher",
-        ],
+        ["cargo", *args],
         cwd=ROOT,
         capture_output=True,
         text=True,
     )
-    _LAST_STDERR = proc.stderr
-    if proc.returncode != 0:
-        print("✗ bench 没跑起来（这本身就是回归：基线不可执行）", file=sys.stderr)
+    if proc.returncode != 0 or not parse(proc.stdout):
+        print(f"✗ 未收到有效基线：cargo {' '.join(args)}（退出码 {proc.returncode}）", file=sys.stderr)
         print(proc.stdout[-3000:], file=sys.stderr)
         print(proc.stderr[-3000:], file=sys.stderr)
         sys.exit(1)
@@ -142,7 +155,10 @@ def parse(text: str) -> dict:
     都能认。名字出现后若又出现下一个名字而中间没有数值，前一个丢弃——
     宁可少认一条让齐全性判据报缺，也不要错配到别人的数字上。
     """
-    out = {}
+    out = {
+        name: float(value) * TO_NANOSECONDS[unit]
+        for name, value, unit in PRIVATE_ESTIMATE.findall(text)
+    }
     pending = None
     for line in text.splitlines():
         stripped = line.strip()
@@ -157,7 +173,16 @@ def parse(text: str) -> dict:
 
 
 def main() -> int:
-    raw = Path(sys.argv[1]).read_text() if len(sys.argv) > 1 else run_bench()
+    if len(sys.argv) > 1:
+        raw = Path(sys.argv[1]).read_text()
+    else:
+        raw = run_bench(
+            ["bench", "--locked", "--bench", "perf_baseline", "--", "--output-format", "bencher"]
+        )
+        raw += "\n" + run_bench(
+            ["test", "--locked", "--profile", "bench", "-p", "flare-im-core-engine",
+             "--lib", "benchmark_", "--", "--ignored", "--nocapture", "--test-threads=1"]
+        )
     got = parse(raw)
 
     if not got:
@@ -171,8 +196,6 @@ def main() -> int:
         )
         print("  --- cargo stdout（原样，前 1500 字）---", file=sys.stderr)
         print(raw[:1500] or "  (空)", file=sys.stderr)
-        print("  --- cargo stderr（尾 2500 字）---", file=sys.stderr)
-        print(_LAST_STDERR[-2500:] or "  (空)", file=sys.stderr)
         return 1
 
     # 先把数字打出来：判红时 stdout/stderr 交错，表格放后面会被冲散。
@@ -183,7 +206,7 @@ def main() -> int:
 
     problems = []
 
-    missing = [n for n in REQUIRED if n not in got]
+    missing = [n for n in REQUIRED if got.get(n, 0) <= 0]
     if missing:
         problems.append(
             "  ✗ 少了这些 benchmark：\n"
@@ -193,7 +216,7 @@ def main() -> int:
         )
 
     for big, small, factor, ceiling, why in SCALING:
-        if big not in got or small not in got:
+        if big in missing or small in missing:
             continue  # 齐全性那条已经报过了
         ratio = got[big] / got[small]
         if ratio > ceiling:
