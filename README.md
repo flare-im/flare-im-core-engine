@@ -60,7 +60,7 @@ ABI / IPC / language boundary.
 | --- | --- |
 | `flare-im-transport` | Transport, connection, framing, negotiation, heartbeat, and other base communication primitives |
 | `flare-proto` | The single wire contract — `DataPacket`, `Message`, `SyncRes`, `CapabilityPacket`, etc. |
-| `flare-im-core-sdk` | Client IM behavior, offline local state, projection, the outbound queue, event routing, extension-capability entry points |
+| `flare-im-core-engine` | Client IM behavior, offline local state, projection, the outbound queue, event routing, extension-capability entry points |
 | bindings | Boundary adapters for C/Tauri/Wasm — they never re-implement core semantics |
 
 ### Target engine boundary
@@ -85,6 +85,7 @@ The business layer built on these extension points is described in the [Flare IM
 ## Current production modules
 
 `src/lib.rs` exposes the `client`, `content`, `model`, `spi`, `event`, `plugin`, `storage`, and `prelude` facades. The engine follows the fixed structure in workspace standard layout §4.3. The architecture test enforces the closed subdomain list and dependency directions in an independent Engine checkout.
+Get account-scoped capability handles from `IMClient` or its session snapshot. The runtime assembler supplies their dependencies and session guards.
 
 | Module | Responsibility |
 | --- | --- |
@@ -143,7 +144,7 @@ async fn main() -> Result<()> {
 
     let conversation = apis
         .conversation_api
-        .get_one("peer_b", &flare_im_core_engine::model::conversation::ConversationType::Single)
+        .get_or_create("peer_b", &flare_im_core_engine::model::conversation::ConversationType::Single)
         .await?;
     let message = apis
         .message_build_api
@@ -226,6 +227,15 @@ Events uniformly use `SdkEvent`:
 - Custom business events go through `ExtensionEvent` or `MessageEvent::Custom`;
   their payload bytes are opaque to the core.
 
+## Local reads and freshness
+
+Ordinary local conversation and message queries return `ReadResult<T>` in
+Rust. The SDK bindings preserve the completed sync checkpoint as `freshness`
+alongside the named result field. An absent lookup has a null result and
+still includes the checkpoint. Conversation summaries use the account
+checkpoint. Message windows and conversation-scoped searches use the
+conversation checkpoint.
+
 ## Outbox and sync
 
 - On send, the message is first written to a bounded pending outbox; while
@@ -280,23 +290,27 @@ Platform adapters report network availability through `connection.notify_network
 ## Development verification
 
 ```bash
-rtk cargo fmt --all -- --check
+rtk make fmt-check
 rtk cargo check --workspace --all-features --all-targets
 rtk cargo test --workspace --all-features
 rtk cargo check -p flare-im-core-engine-wasm --target wasm32-unknown-unknown --all-features
 rtk cargo clippy --workspace --all-targets --all-features -- -D warnings
+rtk proxy python3 scripts/check_perf_baseline.py
 ```
 
 ## Server integration testing
 
-The local full-stack server is started by
-`../flare-im-core-server/scripts/start_server.sh` and can be checked with
-`../flare-im-core-server/scripts/check_services.sh`. The current live-gateway E2E needs
-to be rebuilt on top of `SocketTransport` / `PacketSender` / the typed API; do
-not restore the old `memory://local` route-facade tests.
+Build the Core Server binaries into the workspace's shared `target/debug` directory.
+`scripts/live_stack.py` documents the runtime tools and container images required to start
+an isolated Core stack with two real WebSocket gateways. Run the automated acceptance
+cases serially because the tests control those gateways and the push worker.
 
 ```bash
-rtk bash ../flare-im-core-server/scripts/check_services.sh
+export LIVE_STACK_IM=0
+rtk proxy python3 scripts/live_stack.py up
+eval "$(rtk proxy python3 scripts/live_stack.py env)"
+rtk cargo test --locked --test reachability_acceptance -- --ignored --test-threads=1 --nocapture --skip manual_send_to_the_device_under_test
+rtk proxy python3 scripts/live_stack.py down
 ```
 
 ## License

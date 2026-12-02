@@ -135,7 +135,7 @@ async fn main() -> Result<()> {
 
     let conversation = apis
         .conversation_api
-        .get_one("peer_b", &flare_im_core_engine::model::conversation::ConversationType::Single)
+        .get_or_create("peer_b", &flare_im_core_engine::model::conversation::ConversationType::Single)
         .await?;
     let message = apis
         .message_build_api
