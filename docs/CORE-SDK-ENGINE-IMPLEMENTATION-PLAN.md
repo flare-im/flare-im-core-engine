@@ -79,7 +79,7 @@ SQLite schema 版本仍为 v6，迁移 SQL 与拆分前一致。既有插件表�
 
 **对照口径。** 跨端比较映射独立会话生成的身份和运行时钟；消息创建时刻逐条与数据库核对，排序时间与消息和摘要的关系另有断言。实测中两端恢复后的 `clientCreatedAt` 随服务端消息时刻。私有投影收据的 `summarySeq` 记录本设备最后一次从远端摘要计入的进度。复跑曾观察到 C 为 1、WASM 为 2；两端已应用区间均为 [1, 3]、物化位点均为 3，未读均为 1。驱动输出这个数值、检查其范围，并在本端冷重开时要求原值相同。[收据合并语义](../src/domain/conversation/message_projection.rs)
 
-**联测推动的修正。** 缺字段的摘要曾清空 WASM 单聊类型和排序时间，SQLite 会话读取曾固定返回成员版本 0。共享摘要合并现在保留已知分类和排序时刻，部分更新沿用已有成员预览，过期预览无法覆盖较新的版本。SQLite v7 单独持久化摘要宣告的成员版本，v6 旧行以 0 表示未知，后续同步填充。服务端历史读取现在保留字符串属性原文，实时发布由已校验的请求租户填入与存储一致的属性。联测同时核对消息属性内的会话标识、请求上下文和租户。[共享摘要](../src/domain/conversation/summary_merge.rs) · [SQLite 迁移](../storage/sqlite-im/src/repos/schema.rs) · [消息接入](../../flare-im-core-server/flare-message-ingest/src/application/handlers/message_ingest_handler.rs) · [历史读取](../../flare-im-core-server/flare-storage/reader/src/infrastructure/persistence/postgres_base.rs)
+**联测推动的修正。** 缺字段的摘要曾清空 WASM 单聊类型和排序时间，SQLite 会话读取曾固定返回成员版本 0。共享摘要合并现在保留已知分类和排序时刻，部分更新沿用已有成员预览，过期预览无法覆盖较新的版本。SQLite v7 单独持久化摘要宣告的成员版本，v6 旧行以 0 表示未知，后续同步填充。服务端历史读取现在保留字符串属性原文，实时发布由已校验的请求租户填入与存储一致的属性。联测同时核对消息属性内的会话标识、请求上下文和租户。[共享摘要](../src/domain/conversation/summary_merge.rs) · [SQLite 迁移](../storage/sqlite-im/src/repos/schema.rs) · [消息接入](../../flare-im-core-server/flare-message-ingest/src/application/handlers/command/message_ingest.rs) · [历史读取](../../flare-im-core-server/flare-storage/reader/src/infrastructure/postgres_read/base.rs)
 
 最终版联测连续两轮更换账号通过，阶段 1.2 的离线重开样本也通过。Rust 默认配置 Engine 单测 1,142 项、SQLite IM 适配器 93 项通过。Server 的 Ingest 单测 73 项、Reader 单测 45 项通过，两套分别有 1 项和 3 项已标记忽略。生产 WASM 的 raw 4,973,867 B、gzip 1,769,301 B 均在仓库预算内。
 
@@ -157,7 +157,7 @@ C 动态库与 Chromium 中的 release WASM 各使用独立会话，共用同一
 
 摄入服务曾在 WAL 与 JetStream 接受消息后同步返回 Persisted；Storage Writer 此时仍可能在排队。该复现中，提交后回执均属于原会话。同时，Engine 的实时自回声会在本地待发消息上合成 Persisted，实时推送本身缺少提交凭据。
 
-摄入服务现在先记录队列或 WAL 的实际阶段，按租户、发送者、会话和客户端 ID 查发送账本并联查 `messages`。持久回执取已提交消息行的服务端 ID 和正序号。查询和等待共用 350 ms 上限，最多四次点查；已受理发送在读取失败、未配置数据库或 Writer 落后时保留受理阶段，原 ID 重试可再确认。Redis 旧回执也须核对。签名卡片额外要求已提交 ID 与序号均符合原签名发送的受理结果。[发送处理器](../../flare-im-core-server/flare-message-ingest/src/application/handlers/message_ingest_handler.rs) · [提交凭据查询](../../flare-im-core-server/flare-message-ingest/src/infrastructure/persistence/postgres_idempotency_ledger.rs)
+摄入服务现在先记录队列或 WAL 的实际阶段，按租户、发送者、会话和客户端 ID 查发送账本并联查 `messages`。持久回执取已提交消息行的服务端 ID 和正序号。查询和等待共用 350 ms 上限，最多四次点查；已受理发送在读取失败、未配置数据库或 Writer 落后时保留受理阶段，原 ID 重试可再确认。Redis 旧回执也须核对。签名卡片额外要求已提交 ID 与序号均符合原签名发送的受理结果。[发送处理器](../../flare-im-core-server/flare-message-ingest/src/application/handlers/command/message_ingest.rs) · [提交凭据查询](../../flare-im-core-server/flare-message-ingest/src/infrastructure/postgres_read.rs)
 
 Engine 将入站来源传入 ApplyInbound。待发消息的实时自回声保留原发件箱，持久回执或已归档的同步记录负责完成发送。可靠队列核对本地待发会话，阻止其他会话同名客户端 ID 的回执或本地快照推进状态。[入站收敛](../src/application/commands/incoming_message_converger.rs) · [可靠发送队列](../src/runtime/reliable_queue/actor.rs)
 
@@ -165,7 +165,7 @@ Engine 将入站来源传入 ApplyInbound。待发消息的实时自回声保留
 
 ### 阶段 1.3 实测 · PostgreSQL 持久 ACK 核验
 
-2026-11-25 在 `core-engine` 工作树上，使用同一真实 WebSocket 网关、摄入服务、JetStream、Storage Writer 和 PostgreSQL 16.15。主机为 Apple M1 Pro、16 GiB、macOS 26.6.2，数据库所在独立虚拟机分配 4 vCPU、5 GiB。Rust 服务与 C 动态库使用本地 dev 构建，浏览器验收使用 Chromium 加载 release WASM。摄入服务核验连接池上限为 2，单次核验的总预算为 350 ms，包含取连接、点查和重查间隔。[连接池](../../flare-im-core-server/flare-message-ingest/src/infrastructure/persistence/postgres_idempotency_ledger.rs) · [确认逻辑与计时点](../../flare-im-core-server/flare-message-ingest/src/application/handlers/message_ingest_handler.rs)
+2026-11-25 在 `core-engine` 工作树上，使用同一真实 WebSocket 网关、摄入服务、JetStream、Storage Writer 和 PostgreSQL 16.15。主机为 Apple M1 Pro、16 GiB、macOS 26.6.2，数据库所在独立虚拟机分配 4 vCPU、5 GiB。Rust 服务与 C 动态库使用本地 dev 构建，浏览器验收使用 Chromium 加载 release WASM。摄入服务核验连接池上限为 2，单次核验的总预算为 350 ms，包含取连接、点查和重查间隔。[连接池](../../flare-im-core-server/flare-message-ingest/src/infrastructure/postgres_read.rs) · [确认逻辑与计时点](../../flare-im-core-server/flare-message-ingest/src/application/handlers/command/message_ingest.rs)
 
 1、4、16、32 个已连接的 C 发送会话分别构成闭环负载。每个发送者在收到网关应答及 SDK 最终事件后才发下一条。先预热全部连接和会话，再按升序、降序各跑一轮，每档每轮 1,024 条。两条样本轮流发送，保留文字和原始创建时间，客户端 ID 追加轮次、并发档及序号，使每次逻辑发送都产生一条新消息。账号准备、预热、抓取指标和批后 SQL 对账位于计时窗口外。[同一份发信样本](../tests/storage_parity/send.json) · [负载驱动](../tests/storage_parity/ack_load.mjs)
 
@@ -219,7 +219,7 @@ Engine 将入站来源传入 ApplyInbound。待发消息的实时自回声保留
 | 4 | 16 | 0.33 / 0.95 | 45.76 / 59.70 | 12.93 / 19.89 | 35.09 / 46.06 | 67.49 / 82.19 | 17.23 / 22.82 | 154.94 / 179.59 |
 | 4 | 32 | 0.62 / 3.51 | 58.41 / 78.38 | 17.64 / 27.08 | 113.26 / 192.00 | 179.55 / 212.44 | 14.76 / 22.97 | 210.57 / 255.20 |
 
-**落地变更。** 摄入服务将历史回查与提交凭据核验共享的懒连接池默认上限调为 4。每个摄入实例可用正整数环境变量 `FLARE_CORE_MESSAGE_INGEST_LEDGER_MAX_CONNECTIONS` 指定自己的连接预算。保留 SQLx 连接健康检查、350 ms 核验总预算、四次点查上限及账本与消息行 JOIN。对照中，上限 8 的 32 并发有 74/2,048 条由同步单独完成，SDK P99 为 637.53 ms。另一次减少热连接健康检查的试验也出现超时。最终构建保留完整健康检查。[池配置](../../flare-im-core-server/flare-message-ingest/src/infrastructure/persistence/postgres_idempotency_ledger.rs) · [装配入口](../../flare-im-core-server/flare-message-ingest/src/wire.rs)
+**落地变更。** 摄入服务将历史回查与提交凭据核验共享的懒连接池默认上限调为 4。每个摄入实例可用正整数环境变量 `FLARE_CORE_MESSAGE_INGEST_LEDGER_MAX_CONNECTIONS` 指定自己的连接预算。保留 SQLx 连接健康检查、350 ms 核验总预算、四次点查上限及账本与消息行 JOIN。对照中，上限 8 的 32 并发有 74/2,048 条由同步单独完成，SDK P99 为 637.53 ms。另一次减少热连接健康检查的试验也出现超时。最终构建保留完整健康检查。[池配置](../../flare-im-core-server/flare-message-ingest/src/infrastructure/postgres_read.rs) · [装配入口](../../flare-im-core-server/flare-message-ingest/src/bootstrap/wire.rs)
 
 **吞吐与端到端延迟。** 同栈组按 2、8、4 依次重启摄入服务。另对上限 2 和最终默认 4 各用一套从空数据库、空队列和空客户端状态启动的栈，使用同一服务二进制。吞吐只统计客户端中继实际收到的网关持久 ACK，分母包含由同步完成发送的耗时。网关分位数仅含收到该帧的样本，SDK 分位数包含全部 2,048 条。各轮独立查库，核验 SQL 次数取 PostgreSQL 执行计数差值。
 
