@@ -62,7 +62,7 @@ let pool = rt.pool();
 
 #### 2. 与本 SDK 配合：core 表 + 仓储
 
-宿主在准备账号时选定后端。默认 SQLite 开库器按租户和用户定位文件、注册 schema 并组装整套仓储。
+宿主在准备账号时选定后端。默认 SQLite 开库器按应用和用户定位文件、注册 schema 并组装整套仓储。
 
 ```rust
 use flare_im_core_engine::prelude::IMClient;
@@ -178,17 +178,17 @@ ACK_BENCH_STAGES=1 ACK_BENCH_LEVELS=16,32 ACK_BENCH_MESSAGES=1024 ACK_BENCH_ROUN
 
 ### 应用与用户分区
 
-IndexedDB 账号 opener 通过 Core 的 `local_storage_scope` 生成分区，覆盖消息、待发和游标。JS 宿主的 `userId` 是该不透明分区键。插件存储使用显式的 tenant / user / plugin 身份。
+IndexedDB 账号 opener 通过 Core 的 `local_storage_scope` 生成分区，覆盖消息、待发和游标。JS 宿主的 `userId` 是该不透明分区键。插件存储使用显式的 app / user / plugin 身份。
 
-SQLite 的 `resolve_user_db_path(base, namespace, tenant_id, user_id)` 使用 `scopes/v2-<SHA-256>/flare_im_core_sdk.db`，媒体缓存与库同目录；加密和非加密路径都使用同一组身份，业务扩展也共享该分区。长度前缀与完整摘要避免分隔符和文件名净化导致的身份碰撞。
+SQLite 的 `resolve_user_db_path(base, namespace, app_id, user_id)` 使用 `scopes/v2-<SHA-256>/flare_im_core_sdk.db`，媒体缓存与库同目录；加密和非加密路径都使用同一组身份，业务扩展也共享该分区。长度前缀与完整摘要避免分隔符和文件名净化导致的身份碰撞。
 
-旧 `users/<user>/flare_im_core_sdk.db` 和 IndexedDB 中未分区的行保留原位，不自动导入或删除。它们没有可信租户归属，不能因为当前登录者同名就迁移。恢复旧离线草稿时应先停止 SDK、备份原数据，并从宿主配置 / 创建记录核实来源租户，再迁入对应分区；无法核实的旧数据保持隔离。新分区中的服务端历史由正常同步恢复。
+旧 `users/<user>/flare_im_core_sdk.db` 和 IndexedDB 中未分区的行保留原位，不自动导入或删除。它们没有可信应用归属，不能因为当前登录者同名就迁移。恢复旧离线草稿时应先停止 SDK、备份原数据，并从宿主配置 / 创建记录核实来源应用，再迁入对应分区；无法核实的旧数据保持隔离。新分区中的服务端历史由正常同步恢复。
 
 IndexedDB 快照保存正文 protobuf 缓存与保留策略 / 状态，和面向界面的消息 JSON 分开；这些存储字段不扩展平台 SDK 的公开消息合同。快照读取或解码失败会阻止登录 / 预热完成，可在存储恢复后重试。
 
 底层 Rust 存储构造与路径函数需要显式身份参数，工作区外调用方升级时也须同步；不保留按 userId 单独分区的旧入口。
 
-Runtime 的 `storage.encryption.key_namespace` 只选择密钥命名空间；数据文件始终由 `storage.namespace / tenant_id / user_id` 分区。未设置密钥命名空间时使用 `storage.namespace`。此前该覆盖项被忽略：若已有加密缓存是用旧位置的密钥创建的，修正配置前需把同一密钥迁到配置位置，或继续显式使用原位置；更换命名空间不会自动重加密文件。
+Runtime 的 `storage.encryption.key_namespace` 只选择密钥命名空间；数据文件始终由 `storage.namespace / app_id / user_id` 分区。未设置密钥命名空间时使用 `storage.namespace`。此前该覆盖项被忽略：若已有加密缓存是用旧位置的密钥创建的，修正配置前需把同一密钥迁到配置位置，或继续显式使用原位置；更换命名空间不会自动重加密文件。
 
 消息写操作优先按 `server_id` 定位；只有本地消息可按唯一 `client_msg_id` 回退，已确认消息应传服务端 ID。卡片状态动作继续支持唯一 client ID。ACK 使用显式的 client ID，只合并同会话、同发送者的发送映射与目标服务端行，不能把同一字符串当成另一条消息的 server ID 来合并或删除它。
 

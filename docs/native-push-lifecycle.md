@@ -53,23 +53,23 @@ is promised. A completely terminated/uninstalled application cannot run cleanup.
 ## Remote messages and taps
 
 `handleRemoteMessage({provider, payload, budgetMs?})` is the headless entry for a push the OS
-delivered. `payload` is the vendor payload flattened to strings (`uid`, `tenant_id`,
+delivered. `payload` is the vendor payload flattened to strings (`uid`, `app_id`,
 `conversation_id`, `message_id`, `seq`, `collapse_id`, `thread_id`, `disposition`,
 `alert_class`, `count`, `badge`, `title`, `body`, `sound`; the iOS module copies `title`/`body`
 out of `aps.alert`). The engine answers within 150 ms and never waits for the network:
 
-- A payload missing `uid`, `tenant_id`, `conversation_id`, `collapse_id`, `disposition` or a
+- A payload missing `uid`, `app_id`, `conversation_id`, `collapse_id`, `disposition` or a
   usable `seq` (only `badge_only` may omit it), or carrying an unknown `disposition`,
   `alert_class`, number or `sound` value, is `ignore`/`malformed`. An unknown provider is an
   `InvalidParameter` error.
-- No prepared session is `ignore`/`notLoggedIn`; a `uid` or `tenant_id` (normalized like the
-  configured tenant) of another account is `ignore`/`otherAccount`.
+- No prepared session is `ignore`/`notLoggedIn`; a `uid` or `app_id` (normalized like the
+  configured app) of another account is `ignore`/`otherAccount`.
 - Dispositions map onto actions: `loud`/`digest` → `present`, `quiet`/`recall_replace` →
   `update` (silent replace), `clear` → `clear`, `badge_only` → `badgeOnly`.
 - A per-collapse-id ledger (in memory, 512 most recently used ids) keeps the highest seq
   alerted and cleared. The live link writes into it too: every message the engine confirms
   delivering (and so promises to alert) counts as alerted for `c:` + the first 16 bytes of
-  `SHA-256(tenant \0 conversation)` in hex, the server's collapse key. A `present`/`update` at a
+  `SHA-256(app \0 conversation)` in hex, the server's collapse key. A `present`/`update` at a
   seq already alerted is `ignore`/`alreadyAlerted`; at a seq already cleared it is
   `ignore`/`stale`. A `recall_replace` replaces the alert it names, so only a strictly newer
   alert makes it `stale`. A `clear` older than the alert on screen is `ignore`/`stale`.
@@ -100,7 +100,7 @@ Other platforms return at once.
 
 SDK-managed tokens (`auth: {}`) keep the rotating refresh token in the host secure store when
 the session was prepared with an encrypted local store (`LoginDbKind::EncryptedSqlite`, the same
-`SecureKeyStore`, purpose `refresh_token.v1`, per tenant and user). A process restarted without
+`SecureKeyStore`, purpose `refresh_token.v1`, per app and user). A process restarted without
 UI then resumes with it before trying to issue a token; every rotation is written back, and the
 entry is deleted on logout, on an account switch and when the server refuses it. Without a host
 secure store (a plain SQLite or IndexedDB login) the refresh token stays in memory only and a
@@ -129,7 +129,7 @@ browser/WASM builds):
 the extension, which cannot open the main store:
 
 ```json
-{ "v": 1, "uid": "u-1", "tenant": "t-1", "locale": "zh-CN", "preview": "full",
+{ "v": 1, "uid": "u-1", "app": "t-1", "locale": "zh-CN", "preview": "full",
   "strings": { "genericTitle": "...", "genericBody": "...", "sentMessage": "...", "mentionMarker": "...", "recalled": "..." },
   "conversations": { "c-1": { "t": "Project", "m": false, "o": false, "g": true } },
   "names": { "u-2": "Alice (remark)" }, "at": 1731400000000 }
@@ -154,8 +154,8 @@ the extension, which cannot open the main store:
 **Arrival receipts.** Every push of the current account that `handleRemoteMessage` handles is recorded
 with path `app` (also when it is ignored as already alerted or stale: it still arrived). The extension
 appends one JSON object per line to `<directory>/receipts.log`
-(`{"u":uid,"n":tenantId,"c":conversationId,"m":messageId,"s":seq,"k":collapseId,"d":disposition,"p":provider,"t":receivedAtMs}`,
-where `u` and `n` are the payload's `uid` and `tenant_id`, the account the push was for);
+(`{"u":uid,"n":appId,"c":conversationId,"m":messageId,"s":seq,"k":collapseId,"d":disposition,"p":provider,"t":receivedAtMs}`,
+where `u` and `n` are the payload's `uid` and `app_id`, the account the push was for);
 on session attach, on the return to the foreground and after a background refresh the engine renames it
 to `receipts.log.reading`, reads it, deletes it and queues the lines with path `extension` (malformed
 lines and unknown providers are skipped; lines whose account is not the session's, or that name none, are

@@ -31,7 +31,7 @@
 
 | 提交边界 | 运行行为 |
 | --- | --- |
-| 按账号打开 | 复用现有的租户与用户存储分区。每个 `StoreProvider` 提供对应的 `OutgoingSendStore`。装配可靠队列时校验提交端口及 outbox 读写端口齐备。`survives_restart()` 在 Memory 返回 false，在 SQLite 和持久 Web 宿主返回 true。 |
+| 按账号打开 | 复用现有的应用与用户存储分区。每个 `StoreProvider` 提供对应的 `OutgoingSendStore`。装配可靠队列时校验提交端口及 outbox 读写端口齐备。`survives_restart()` 在 Memory 返回 false，在 SQLite 和持久 Web 宿主返回 true。 |
 | 入队 | `MessageApi::send` 的文本和无需上传的媒体直接进入可靠队列。SQLite 在同一个事务写消息、首条会话摘要和 outbox。IndexedDB 用一个跨三个 object store 的 `readwrite` 事务，事务成功后才发布热缓存和变更通知。上传本地附件时仍提供独立的上传进度，上传就绪后的入队使用同一提交。 |
 | 终态 | 服务端持久确认和终态失败均先提交消息、更新摘要、移除待发，再对外发布。服务端暂时接受会保留待发记录。持久确认遇到本地写盘失败时，队列保留确认，在本地重试期间排除对应的网络重发。此时若进程退出，旧 outbox 用原客户端消息 ID 恢复。已确认消息可抵御迟到的失败结果。 |
 | Electron | SQLite OPFS worker 串行处理同一连接上的请求，在一个事务内提交三类数据。首次打开旧库时修复随机键的待发记录，优先保留已有规范键，再按账号和客户端消息 ID 完成确认。 |
@@ -49,7 +49,7 @@
 
 ### 阶段 1.2 实施记录
 
-- C 和 Tauri 绑定在账号准备时选择 SQLite。Engine 通过账号开库器接收按数据根、租户、用户打开的仓储，并校验原子发信端口与 outbox 读写端口。SQLite IM 适配器拥有 SQL、schema 迁移、队列事务及密钥装配，SQLite 连接底座仍可独立复用。业务层沿用 Native 的账号分区。 [账号契约](../src/api/lifecycle.rs) · [SQLite IM 适配器](../storage/sqlite-im/src/lib.rs)
+- C 和 Tauri 绑定在账号准备时选择 SQLite。Engine 通过账号开库器接收按数据根、应用、用户打开的仓储，并校验原子发信端口与 outbox 读写端口。SQLite IM 适配器拥有 SQL、schema 迁移、队列事务及密钥装配，SQLite 连接底座仍可独立复用。业务层沿用 Native 的账号分区。 [账号契约](../src/api/lifecycle.rs) · [SQLite IM 适配器](../storage/sqlite-im/src/lib.rs)
 - 同一份样本固定两条消息的正文、发送者、会话、客户端 ID 和逻辑时间。C 退出进程后重新装配 SQLite，生产 WASM 关闭并重新启动 Chrome 后打开同一 IndexedDB。两端完整消息和会话 DTO 逐字段相等，待发身份和顺序与样本一致。测试同时断言发送态、未读数、摘要与时间，覆盖首次创建会话及第二条消息推进摘要。[样本及驱动](../tests/storage_parity/run.mjs) · [复跑命令](../storage/README.md#重开发信对测)
 - 对测发现并修正了新会话默认业务类型、创建和更新时间的端间差异。热缓存与 SQLite 共用默认类型规则，IndexedDB 在已有摘要上合并单调更新时间。[内存事务](../src/infrastructure/persistence/memory_im.rs) · [生产宿主](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.ts)
 - 依赖守卫使用 Cargo 普通依赖闭包覆盖所有 feature 和 target。Engine 的 SQLite 测试 feature 仅选择本仓的原生回归样本。真实网关 ACK、断网重连及服务端补偿列入 1.3。[依赖守卫](../tests/architecture_boundary_test.rs) · [缺失端口回归](../tests/prepare_local_first_test.rs)
@@ -69,7 +69,7 @@ SQLite schema 版本仍为 v6，迁移 SQL 与拆分前一致。既有插件表�
 
 | 观测点 | C / 生产 WASM 的结果 |
 | --- | --- |
-| 在线发送 | 第一条取得公开绑定事件 `stage=persisted`。事件的服务端 ID 和序号与该租户、该会话下唯一的已提交行相同。 |
+| 在线发送 | 第一条取得公开绑定事件 `stage=persisted`。事件的服务端 ID 和序号与该应用、该会话下唯一的已提交行相同。 |
 | 物理断链 | TCP 中继关闭活动 WebSocket 并拒绝重连。第二条留在本地持久发件箱，序号为 0；独立对端发送见证消息并取得持久 ACK，此时服务端有两行，断网客户端查询见证消息为空。 |
 | 自动重连和补偿 | 恢复转发后，每端新建网关连接。同一轮重连同步先报告 `ForegroundFresh`，再报告 `Converged`。本地补回见证消息，离线样本取得持久 ACK。全程只调用一次连接接口。 |
 | 三项状态 | 正序为在线样本 1、断线期间的来信 2、补发样本 3。时间线无重复，三条均为 `sent`。会话摘要指向序号 3 的服务端 ID，`lastReadSeq=1`、`unreadCount=1`、`maxSeq=3`、`participantVersion=2`。持久发件箱为 0 项。 |
@@ -79,7 +79,7 @@ SQLite schema 版本仍为 v6，迁移 SQL 与拆分前一致。既有插件表�
 
 **对照口径。** 跨端比较映射独立会话生成的身份和运行时钟；消息创建时刻逐条与数据库核对，排序时间与消息和摘要的关系另有断言。实测中两端恢复后的 `clientCreatedAt` 随服务端消息时刻。私有投影收据的 `summarySeq` 记录本设备最后一次从远端摘要计入的进度。复跑曾观察到 C 为 1、WASM 为 2；两端已应用区间均为 [1, 3]、物化位点均为 3，未读均为 1。驱动输出这个数值、检查其范围，并在本端冷重开时要求原值相同。[收据合并语义](../src/domain/conversation/message_projection.rs)
 
-**联测推动的修正。** 缺字段的摘要曾清空 WASM 单聊类型和排序时间，SQLite 会话读取曾固定返回成员版本 0。共享摘要合并现在保留已知分类和排序时刻，部分更新沿用已有成员预览，过期预览无法覆盖较新的版本。SQLite v7 单独持久化摘要宣告的成员版本，v6 旧行以 0 表示未知，后续同步填充。服务端历史读取现在保留字符串属性原文，实时发布由已校验的请求租户填入与存储一致的属性。联测同时核对消息属性内的会话标识、请求上下文和租户。[共享摘要](../src/domain/conversation/summary_merge.rs) · [SQLite 迁移](../storage/sqlite-im/src/repos/schema.rs) · [消息接入](../../flare-im-core-server/flare-message-ingest/src/application/handlers/command/message_ingest.rs) · [历史读取](../../flare-im-core-server/flare-storage/reader/src/infrastructure/postgres_read/base.rs)
+**联测推动的修正。** 缺字段的摘要曾清空 WASM 单聊类型和排序时间，SQLite 会话读取曾固定返回成员版本 0。共享摘要合并现在保留已知分类和排序时刻，部分更新沿用已有成员预览，过期预览无法覆盖较新的版本。SQLite v7 单独持久化摘要宣告的成员版本，v6 旧行以 0 表示未知，后续同步填充。服务端历史读取现在保留字符串属性原文，实时发布由已校验的请求应用填入与存储一致的属性。联测同时核对消息属性内的会话标识、请求上下文和应用。[共享摘要](../src/domain/conversation/summary_merge.rs) · [SQLite 迁移](../storage/sqlite-im/src/repos/schema.rs) · [消息接入](../../flare-im-core-server/flare-message-ingest/src/application/handlers/command/message_ingest.rs) · [历史读取](../../flare-im-core-server/flare-storage/reader/src/infrastructure/postgres_read/base.rs)
 
 最终版联测连续两轮更换账号通过，阶段 1.2 的离线重开样本也通过。Rust 默认配置 Engine 单测 1,142 项、SQLite IM 适配器 93 项通过。Server 的 Ingest 单测 73 项、Reader 单测 45 项通过，两套分别有 1 项和 3 项已标记忽略。生产 WASM 的 raw 4,973,867 B、gzip 1,769,301 B 均在仓库预算内。
 
@@ -133,7 +133,7 @@ SQLite 已在消息事务中维护预览。浏览器现在在一个 IndexedDB �
 
 ### 阶段 1.3 实施记录 · 同网关并发持久回执
 
-C 动态库与 Chromium 中的 release WASM 各使用独立会话，共用同一 WebSocket 网关和租户。分别验证两个独立发送账号，以及同一发送账号的两个设备向不同对端发信。两个会话同时使用原发信样本的 `phase12-client-z` 和 `phase12-client-a`。先在 WASM 会话写入一条见证消息，使两端序号错开，防止把属于另一个会话的序号误判为正确。[原始样本](../tests/storage_parity/send.json) · [可执行验收](../tests/storage_parity/concurrent_ack.mjs)
+C 动态库与 Chromium 中的 release WASM 各使用独立会话，共用同一 WebSocket 网关和应用。分别验证两个独立发送账号，以及同一发送账号的两个设备向不同对端发信。两个会话同时使用原发信样本的 `phase12-client-z` 和 `phase12-client-a`。先在 WASM 会话写入一条见证消息，使两端序号错开，防止把属于另一个会话的序号误判为正确。[原始样本](../tests/storage_parity/send.json) · [可执行验收](../tests/storage_parity/concurrent_ack.mjs)
 
 | 观测点 | 修复前实测 | 修复后验收 |
 | --- | --- | --- |
@@ -157,7 +157,7 @@ C 动态库与 Chromium 中的 release WASM 各使用独立会话，共用同一
 
 摄入服务曾在 WAL 与 JetStream 接受消息后同步返回 Persisted；Storage Writer 此时仍可能在排队。该复现中，提交后回执均属于原会话。同时，Engine 的实时自回声会在本地待发消息上合成 Persisted，实时推送本身缺少提交凭据。
 
-摄入服务现在先记录队列或 WAL 的实际阶段，按租户、发送者、会话和客户端 ID 查发送账本并联查 `messages`。持久回执取已提交消息行的服务端 ID 和正序号。查询和等待共用 350 ms 上限，最多四次点查；已受理发送在读取失败、未配置数据库或 Writer 落后时保留受理阶段，原 ID 重试可再确认。Redis 旧回执也须核对。签名卡片额外要求已提交 ID 与序号均符合原签名发送的受理结果。[发送处理器](../../flare-im-core-server/flare-message-ingest/src/application/handlers/command/message_ingest.rs) · [提交凭据查询](../../flare-im-core-server/flare-message-ingest/src/infrastructure/postgres_read.rs)
+摄入服务现在先记录队列或 WAL 的实际阶段，按应用、发送者、会话和客户端 ID 查发送账本并联查 `messages`。持久回执取已提交消息行的服务端 ID 和正序号。查询和等待共用 350 ms 上限，最多四次点查；已受理发送在读取失败、未配置数据库或 Writer 落后时保留受理阶段，原 ID 重试可再确认。Redis 旧回执也须核对。签名卡片额外要求已提交 ID 与序号均符合原签名发送的受理结果。[发送处理器](../../flare-im-core-server/flare-message-ingest/src/application/handlers/command/message_ingest.rs) · [提交凭据查询](../../flare-im-core-server/flare-message-ingest/src/infrastructure/postgres_read.rs)
 
 Engine 将入站来源传入 ApplyInbound。待发消息的实时自回声保留原发件箱，持久回执或已归档的同步记录负责完成发送。可靠队列核对本地待发会话，阻止其他会话同名客户端 ID 的回执或本地快照推进状态。[入站收敛](../src/application/commands/incoming_message_converger.rs) · [可靠发送队列](../src/runtime/reliable_queue/actor.rs)
 
@@ -297,7 +297,7 @@ rtk cargo check --locked --target wasm32-unknown-unknown -p flare-im-core-engine
 | 1.1 后端契约与发信 | Engine 定义按账号作用域打开的 `StorageProvider` 和 `Enqueue/CompleteSend` 两类提交。可靠队列继续使用现有 actor。存储适配方在 SQLite 单事务和 IndexedDB 跨 object store 单事务中写消息、摘要与 outbox；Memory 明示易失能力。 | 在入队和确认的每个持久化边缘注入失败，重开后只出现完整旧态或完整新态。重复确认及自己的消息回放都收敛到同一条消息。 |
 | 1.2 拆开装配与持久化实现 | 先让 Native 组合根注入后端，再把现有 IM SQL 接到 `sqlite-im` 适配器；保留可供上层复用的 SQLite 连接底座。Web 复用 1.1 已接入的生产 JS host，与 Native 绑定对测。 | Engine 的普通依赖闭包不含具体数据库。相同发信样本经 C 和生产 WASM 路径重开得到相同状态。Custom 后端不满足必需能力时在打开阶段返回明确错误。 |
 | 1.3 收信、重放与 ACK | Engine 将实时和同步接到同一 `ApplyInbound`，原子推进消息、操作、摘要和已证实的位点。与协议及网关维护方约定设备可达确认、持久确认以及推送接管的触发条件。 | 注入提交失败、提交后 ACK 丢失、旧包重放及进程终止。持久 ACK 只对应已提交数据，同一消息只增加一次未读。真实网关联测验证离线接管及重连补拉。 |
-| 1.4 已读与会话代次 | Engine 在单次本地提交中记录已读位置及待同步意图。凭证、网络、提交、媒体和回调都校验账号作用域与登录代次。 | 离线已读可跨重启重试。同账号重登、换租户和双链交接时，迟到回包不能写入新会话。 |
+| 1.4 已读与会话代次 | Engine 在单次本地提交中记录已读位置及待同步意图。凭证、网络、提交、媒体和回调都校验账号作用域与登录代次。 | 离线已读可跨重启重试。同账号重登、换应用和双链交接时，迟到回包不能写入新会话。 |
 
 1.1 是第一条纵向切片。1.3 的网关协议设计可与其并行，启用新的 ACK 语义前须通过双端联测。对跨版本部署，只有完成协商的链路才使用新确认语义。[当前发信窗口](../src/runtime/reliable_queue/actor.rs#L535) · [实时收信](../src/runtime/dispatcher/dispatch.rs#L62) · [Web 后端](../storage/indexeddb/src/provider.rs#L1528)
 
@@ -305,7 +305,7 @@ rtk cargo check --locked --target wasm32-unknown-unknown -p flare-im-core-engine
 
 离线 `conversation.mark_read` 在同一次投影 CAS 内写读位、未读和待上报水位。部分已读扣除已落地的对端消息，保留尚未下载的未读。重启后的 ReadStates 同步优先重发该水位，收到覆盖该水位的权威摘要、快照或本人读回执事件才清理意图。过期快照的未读数不能覆盖更高的本地消息水位。[命令](../src/application/commands/conversation/command.rs) · [重发](../src/application/commands/sync_protocol_adapter.rs) · [快照与摘要](../src/application/commands/sync/mod.rs)
 
-Native 与生产浏览器均由 prepare 选择租户和账号。开库前记录登录代次，发布新引擎前再比对。按账号打开的后端保留该账号自己的待发队列。登录、凭证续期、消息、会话和媒体门面绑定代次，旧事件订阅随引擎退休关闭。网关交接同时作废旧链路已排队的持久化及送达确认。[会话装配](../src/api/im_client/session_lifecycle.rs) · [浏览器适配](../storage/indexeddb/src/lib.rs) · [链路代次](../src/runtime/link/epoch.rs)
+Native 与生产浏览器均由 prepare 选择应用和账号。开库前记录登录代次，发布新引擎前再比对。按账号打开的后端保留该账号自己的待发队列。登录、凭证续期、消息、会话和媒体门面绑定代次，旧事件订阅随引擎退休关闭。网关交接同时作废旧链路已排队的持久化及送达确认。[会话装配](../src/api/im_client/session_lifecycle.rs) · [浏览器适配](../storage/indexeddb/src/lib.rs) · [链路代次](../src/runtime/link/epoch.rs)
 
 统一验证时运行相同两条发信样本，在断网时只读第一条。先检查冷库的读位 1、未读 1、待上报 1、消息与发件箱，再联网等待权威确认清除待上报字段。另运行同账号慢开库、旧门面、旧事件订阅和双链交接用例。生产浏览器的会话投影改由宿主 `commitProjection` 在同一个 IndexedDB readwrite 事务内比对并写入；冲突时返回另一标签页已提交的行，Rust 侧据此替换内存镜像，避免两个标签页各按内存摘要覆盖对方的已读水位。统一验证时运行双客户端同版本只提交一次的用例。当前无本轮运行结果。[事务入口](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.ts) · [双标签页用例](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.test.ts)[双端脚本](../tests/storage_parity/offline_read.mjs) · [登录代次用例](../tests/unit/runtime/session/client/tests.rs)
 
@@ -379,7 +379,7 @@ Native 与生产浏览器均由 prepare 选择租户和账号。开库前记录�
 | 3.1 注册、权限与生命周期 | Engine 复用现有注册入口，增加 namespace、描述符版本、受限句柄、超时、排空和代次撤销。可信内容保留来源证明。业务观察器消费已提交事件。 | 冲突注册可确定地拒绝。插件超时、停用、升级失败时，IM 提交、ACK 和媒体任务继续；旧句柄不能继续写。 |
 | 3.2 实体与独立存储 | 存储适配方实现扩展记录、类型化 patch、CAS、墓碑、声明式索引和分区 checkpoint。先用外部小型 schema 走通安装、升级、卸载，再由业务层接入用户资料和群成员属性。 | 新增用户头像、性别、会员及成员角色、头衔时 Core 无 diff。同一用户在不同账号、群及查看者范围内的数据隔离。索引迁移中断可重试，核心物理 schema 版本不变。 |
 | 3.3 消息与商业插件 | 插件宿主接管卡片解析、目录、授权、Bundle、页面和原生交互。商业 runtime 接管支付确认、订单对账及继续动作。协议适配保留旧卡的来源、可见性、撤权及转发约束。 | 从外部包增加红包消息、领取操作和独立投影。未安装插件的客户端可保存并回放未知信封。重复领取按业务幂等键对账；插件解码失败不影响消息事务。 |
-| 3.4 业务层与应用组合 | 业务层接管群创建、角色与好友备注规则。应用宿主接管首页、角标、通知呈现和租户业务通知。AI/客服旧值由 wire adapter 映射，RTC 专用占位随宿主契约迁移。 | 核心可凭已授权会话 ID 发送首条消息。新场景无需新增核心会话枚举。对照迁移前样本验证群权限、角标、通知与历史会话寻址。 |
+| 3.4 业务层与应用组合 | 业务层接管群创建、角色与好友备注规则。应用宿主接管首页、角标、通知呈现和应用业务通知。AI/客服旧值由 wire adapter 映射，RTC 专用占位随宿主契约迁移。 | 核心可凭已授权会话 ID 发送首条消息。新场景无需新增核心会话枚举。对照迁移前样本验证群权限、角标、通知与历史会话寻址。 |
 
 3.3、3.4 按业务族切换。迁移前指定每种数据的权威写方；切换时核对版本、索引和处理中操作，再移交写权限。失败时恢复到能读取当前数据版本的实现。支付结果未知的请求先查单，避免因回切而再次提交。[现有扩展写权限](../src/extension/mod.rs#L248) · [卡态进入重放的位置](../src/application/commands/sync/event_applier.rs#L85) · [支付确认编排](../src/api/modules/capability_native.rs#L1332)
 

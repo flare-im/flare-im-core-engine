@@ -58,7 +58,7 @@ void flare_sdk_release(FlareHandle handle);
 int32_t flare_sdk_init(FlareHandle handle, const char* config_json, void* context, FlareResultCallback callback);
 int32_t flare_sdk_login(FlareHandle handle, const char* user_id, const char* token, const char* store_config_json, void* context, FlareResultCallback callback);
 int32_t flare_sdk_logout(FlareHandle handle, void* context, FlareResultCallback callback);
-int32_t flare_sdk_update_access_token(FlareHandle handle, const char* access_token, const char* tenant_id, void* context, FlareResultCallback callback);
+int32_t flare_sdk_update_access_token(FlareHandle handle, const char* access_token, const char* app_id, void* context, FlareResultCallback callback);
 
 // synchronous queries
 FlareString flare_sdk_version();
@@ -67,7 +67,7 @@ bool flare_sdk_is_connected(FlareHandle handle);
 // current user id (async, via callback)
 int32_t flare_sdk_current_user_id(FlareHandle handle, void* context, FlareResultCallback callback);
 
-// dev JWT (synchronous, handle-independent; `secret`/`issuer` may be NULL or empty for the built-in defaults; `tenant_id` may be NULL; `ttl_secs==0` means 3600; must flare_string_free)
+// dev JWT (synchronous, handle-independent; `secret`/`issuer` may be NULL or empty for the built-in defaults; `app_id` may be NULL; `ttl_secs==0` means 3600; must flare_string_free)
 ```
 
 ### Memory management

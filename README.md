@@ -158,7 +158,7 @@ async fn main() -> Result<()> {
 
 `baseUrl` and `websocketUrl` are required. `mediaBaseUrl` defaults to `baseUrl`. Native clients can provide `quicUrl` to attempt QUIC with WebSocket fallback. Browsers use WebSocket. Production uses HTTPS and WSS. Local HTTP and WS require an explicit `environment: "development"`.
 
-Use `client.replace_endpoints` to accept a complete address group for the same deployment. It returns `revision` and `changed`. An HTTP or media-only change reuses the live connection. A transport change closes the old connection, adopts the new group, and resumes sync and the outbox. Observe `endpointRevision` and `phase` through the connection status. Initialize a new session when changing deployment or tenant.
+Use `client.replace_endpoints` to accept a complete address group for the same deployment. It returns `revision` and `changed`. An HTTP or media-only change reuses the live connection. A transport change closes the old connection, adopts the new group, and resumes sync and the outbox. Observe `endpointRevision` and `phase` through the connection status. Initialize a new session when changing deployment or app.
 
 The public build ships messaging, conversations, media, long connections, and the plugin host.
 The commercial runtime owns routing, signed recovery and application updates. It initializes Core with one address group and submits replacements through the same endpoint API.
@@ -216,7 +216,7 @@ Events uniformly use `SdkEvent`:
   realtime channel.
 - Plugin realtime packets (`DataPacket.capability`, `im.realtime.deliver`)
   surface as `SdkEvent::Plugin(PluginEvent::Realtime)`: expired packets and
-  payloads that are not JSON objects are dropped. The tenant's
+  payloads that are not JSON objects are dropped. The app's
   `flare.plugin.catalog` / `changed` notice invalidates the plugin catalog and
   surfaces as `PluginEvent::CatalogChanged` after a random 0-3 s delay, with
   notices within 3 s merged. Bindings emit them as `plugin.realtime` (7001,
@@ -261,7 +261,7 @@ watcher is the only reconnect path. Branch on the error code, not the message:
 
 | Code | Meaning | Suggested app handling |
 | --- | --- | --- |
-| `NOT_CONNECTED` (C ABI `FLARE_ERR_NOT_CONNECTED`) | No usable connection: disconnected, reconnecting, or the server ended the session (`DEVICE_CONFLICT` / `TENANT_UNAVAILABLE`, reported as `KickedOff`) | Show "not connected"; retry after the state returns to `Ready` |
+| `NOT_CONNECTED` (C ABI `FLARE_ERR_NOT_CONNECTED`) | No usable connection: disconnected, reconnecting, or the server ended the session (`DEVICE_CONFLICT` / `APP_UNAVAILABLE`, reported as `KickedOff`) | Show "not connected"; retry after the state returns to `Ready` |
 | `OPERATION_TIMEOUT` (C ABI `FLARE_ERR_OPERATION_TIMEOUT`) | The send did not complete in time | Show a timeout; the server may still have applied it, so refresh before retrying |
 | `CONNECTION_FAILED` (sync requests: `GENERAL_ERROR`; the C ABI currently reports both as `FLARE_ERR_INTERNAL`) | The write failed, e.g. the connection dropped mid-send | Treat as a transient failure; retry after `Ready` |
 

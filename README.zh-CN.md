@@ -149,7 +149,7 @@ async fn main() -> Result<()> {
 
 `baseUrl` 和 `websocketUrl` 必填。`mediaBaseUrl` 缺省时走 `baseUrl`。原生可提供 `quicUrl`，默认与 WebSocket 错峰尝试，浏览器走 WebSocket。生产环境使用 HTTPS 和 WSS。开发环境显式传 `environment: "development"` 后可用本地 HTTP 和 WS。
 
-宿主选定同一部署的新地址后，调用 `client.replace_endpoints`。接口一次接收整组地址并返回 `revision` 与 `changed`。只修改 HTTP 或媒体地址时复用当前长连接。修改长连接地址时，SDK 关闭旧连接、采纳新地址并恢复同步和发件箱。宿主通过 `connection://status` 里的 `endpointRevision` 和 `phase` 确认恢复进度。跨租户或部署时重新初始化会话。
+宿主选定同一部署的新地址后，调用 `client.replace_endpoints`。接口一次接收整组地址并返回 `revision` 与 `changed`。只修改 HTTP 或媒体地址时复用当前长连接。修改长连接地址时，SDK 关闭旧连接、采纳新地址并恢复同步和发件箱。宿主通过 `connection://status` 里的 `endpointRevision` 和 `phase` 确认恢复进度。跨应用或部署时重新初始化会话。
 
 公开构建提供消息、会话、媒体、长连接和插件宿主。商用构建另外装配托管接入、应用更新及远程 Bundle 交付。
 两种构建共用绑定契约。缺少提供方时，相应调用返回可识别的不可用错误。
@@ -177,7 +177,7 @@ Contract 源在 `bindings/contract/*.json`；修改后运行 `rtk cargo xtask co
 
 - `EventBus::subscribe()` 提供 typed Rust 事件流。
 - message mutation 事件来自 `event.proto` oneof payload；typing/presence 不占用 `conversation_seq`，走 DATA realtime。
-- 插件实时包（`DataPacket.capability`，`im.realtime.deliver`）以 `SdkEvent::Plugin(PluginEvent::Realtime)` 给出，过期包与 payload 不是 JSON 对象的包直接丢弃。租户的 `flare.plugin.catalog` / `changed` 通知先让插件目录失效，再在 0–3 秒随机延迟后以 `PluginEvent::CatalogChanged` 给出，3 秒内的通知合并为一次。绑定层事件为 `plugin.realtime`（7001，`im://plugin_realtime`）和 `plugin.catalog_changed`（7002，`im://plugin_catalog_changed`）。
+- 插件实时包（`DataPacket.capability`，`im.realtime.deliver`）以 `SdkEvent::Plugin(PluginEvent::Realtime)` 给出，过期包与 payload 不是 JSON 对象的包直接丢弃。应用的 `flare.plugin.catalog` / `changed` 通知先让插件目录失效，再在 0–3 秒随机延迟后以 `PluginEvent::CatalogChanged` 给出，3 秒内的通知合并为一次。绑定层事件为 `plugin.realtime`（7001，`im://plugin_realtime`）和 `plugin.catalog_changed`（7002，`im://plugin_catalog_changed`）。
 - `bindings/contract/events.json` 维护跨平台 event id、C code 和 `im://*` 名称。
 - 自定义业务事件走 `ExtensionEvent` 或 `MessageEvent::Custom`，payload bytes 对 core 不透明。
 
@@ -195,7 +195,7 @@ Contract 源在 `bindings/contract/*.json`；修改后运行 `rtk cargo xtask co
 
 | 错误码 | 含义 | 应用侧建议 |
 | --- | --- | --- |
-| `NOT_CONNECTED`（C ABI `FLARE_ERR_NOT_CONNECTED`） | 没有可用的连接：已断开、正在重连，或服务端结束了会话（`DEVICE_CONFLICT` / `TENANT_UNAVAILABLE`，同时报 `KickedOff`） | 提示「未连接」，等状态回到 `Ready` 后再试 |
+| `NOT_CONNECTED`（C ABI `FLARE_ERR_NOT_CONNECTED`） | 没有可用的连接：已断开、正在重连，或服务端结束了会话（`DEVICE_CONFLICT` / `APP_UNAVAILABLE`，同时报 `KickedOff`） | 提示「未连接」，等状态回到 `Ready` 后再试 |
 | `OPERATION_TIMEOUT`（C ABI `FLARE_ERR_OPERATION_TIMEOUT`） | 发送没有在时限内完成 | 提示超时；服务端可能已经生效，先刷新再决定是否重试 |
 | `CONNECTION_FAILED`（同步请求为 `GENERAL_ERROR`；C ABI 目前都报 `FLARE_ERR_INTERNAL`） | 写入失败，例如发送途中连接断开 | 按暂时性失败处理，回到 `Ready` 后重试 |
 

@@ -47,7 +47,7 @@ flowchart TD
 
 `src/` 仍按 Engine 七个目录组织，`spi` 是 `lib.rs` 明确组装的逻辑命名空间。根级通配导出、宽 `prelude` 和 `client::api` 重复路径随消费者迁移删除。同一方法即使定义在私有 runtime 文件，只要属于可从 crate 外取得的类型，仍须审核其 `pub` 可达性。`SessionGuard`、`EventBus` 发布、活动账号仓储句柄、底层协议、凭据原文和同步 cursor 均为内部对象。存储适配器实现必要的 port，Engine 活动账号拥有已装配的仓储实例。
 
-Rust 可见性约束调用契约。同进程任意原生代码的隔离由既有宿主执行环境保证。扩展权限来自明确的注册和授权记录，知道命名空间、声明依赖或能够导入 Rust 类型均不产生授权。授权校验绑定应用、租户、账号、会话代际、命名空间、操作和授权修订号。停用及登出使旧授权句柄失效。采用[安全规范](../../docs/standards/security.md) §2–4 和[契约规范](../../docs/standards/contracts.md) §6 的来源、凭据和路由限制。
+Rust 可见性约束调用契约。同进程任意原生代码的隔离由既有宿主执行环境保证。扩展权限来自明确的注册和授权记录，知道命名空间、声明依赖或能够导入 Rust 类型均不产生授权。授权校验绑定应用、应用、账号、会话代际、命名空间、操作和授权修订号。停用及登出使旧授权句柄失效。采用[安全规范](../../docs/standards/security.md) §2–4 和[契约规范](../../docs/standards/contracts.md) §6 的来源、凭据和路由限制。
 
 ## 3. 稳定 Rust API
 
@@ -100,7 +100,7 @@ client.close().await?;
 ### 发件箱和确认
 
 - `SendReceipt` 指明消息键与本地存储的持久性。成功来自同一事务中提交消息、会话摘要和 outbox。无原子入队支持的存储在准备时拒绝启用可靠发送，不走网络直发兜底。显式临时内存配置仍走同一队列，回执标记 `Volatile`，文档只承诺进程内恢复。保留 SQLite、IndexedDB 及内存适配实现和原子发送端口。[发送端口](../src/domain/repository/pending_send_repository.rs#L70)
-- 幂等作用域为应用、租户、账号、会话和 `ClientMessageId`。跨重启去重依赖持久 ID 和当前协议的服务端保留策略，接口契约要写清保存期与过期行为。同键同内容返回原有受理结果；同键不同内容返回冲突。需要处理“调用超时且回执丢失”的应用在提交前生成并持有稳定 ID。
+- 幂等作用域为应用、应用、账号、会话和 `ClientMessageId`。跨重启去重依赖持久 ID 和当前协议的服务端保留策略，接口契约要写清保存期与过期行为。同键同内容返回原有受理结果；同键不同内容返回冲突。需要处理“调用超时且回执丢失”的应用在提交前生成并持有稳定 ID。
 - `delivery_state` 查询本地已提交状态，`await_confirmation` 先订阅再读状态，失步时重读，超时或取消只终止等待。普通 ACK 可更新阶段，关联的 `Persisted` 或已验证为同一服务端持久事实的回推/同步才能完成确认与 outbox 清理。在合并事务成功后发确认事件。明确区分本地写失败、已排队、服务端明确拒绝与结果未知。[现有确认等待](../src/application/commands/message/send.rs#L81) · [原子完成端口](../src/domain/repository/pending_send_repository.rs#L82)
 
 ```mermaid

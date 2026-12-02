@@ -17,7 +17,7 @@ rtk cargo test --workspace
 - `core_endpoints.rs`：用本地 WebSocket 服务验证地址组替换、版本更新、会话保持和发件箱恢复。
 - `link_lifecycle.rs`：验证当前地址的连接与重连、网络状态变化、网关排空、临时拒绝以及终止性会话错误。
 - 签名目录、商用探活和故障切换由 `flare-im-client-runtime` 的测试覆盖。
-- `transient_send_rejection_retry.rs`：同样的回环服务端按脚本回 SendAck：暂时性拒绝（`UNAVAILABLE`）时 SDK 退避后用同一个 `client_msg_id` 重发直到接收，本地只有一条消息；次数以 `ack_max_retries` 为界；`TENANT_UNAVAILABLE` 立即判失败、不重发。
+- `transient_send_rejection_retry.rs`：同样的回环服务端按脚本回 SendAck：暂时性拒绝（`UNAVAILABLE`）时 SDK 退避后用同一个 `client_msg_id` 重发直到接收，本地只有一条消息；次数以 `ack_max_retries` 为界；`APP_UNAVAILABLE` 立即判失败、不重发。
 - `unit/`：消息内容、分发、同步应用、可靠发件箱、会话代际及本地投影的单测。运行根 crate 单测用 `rtk cargo test -p flare-im-core-engine --features lifecycle-sqlite,e2ee --lib`。
 - `bindings/shared` crate test：binding contract route discovery 覆盖生成 API ids 与 vNext runtime routes。
 - `bindings/uniffi` crate test：UniFFI object facade 通过共享 JSON runtime 调用 `sdk.state`，并验证旧 snapshot/restore JSON 入口明确返回 unsupported。

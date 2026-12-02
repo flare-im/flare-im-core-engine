@@ -181,7 +181,7 @@ storage/{sqlite,sqlite-im,indexeddb}
 | 范围 | 持有者、释放动作与竞态约束 |
 | --- | --- |
 | 设备 | 单个 `Arc<DeviceRuntime>`，持配置、端点目录、宿主网络信号、设备 push 注册和当前账号的发布槽。设备快照是只读可复制的轻量数据。后台回调只持必要的 weak 或可撤销句柄。 |
-| 账号 | `SessionRuntime` 持不可变 `AccountScope { application, tenant, user }`、单调 generation、存储、endpoint/credential lease、服务和任务组。准备候选时先完成必需修复、outbox 校验与装配。发布只改设备状态及 Arc 指针，随后供平台订阅。需写入的扩展迁移按注册契约分清必需与 best effort。 |
+| 账号 | `SessionRuntime` 持不可变 `AccountScope { application, app, user }`、单调 generation、存储、endpoint/credential lease、服务和任务组。准备候选时先完成必需修复、outbox 校验与装配。发布只改设备状态及 Arc 指针，随后供平台订阅。需写入的扩展迁移按注册契约分清必需与 best effort。 |
 | 链路 | `LinkEpoch` 归 supervisor。同账号重连、显式链路断开或换网可提升 link epoch，Prepared session、查询/发件箱和 scope 保持可用。远端请求与发送结果在适用处校验 link epoch。socket 被终态撤权时由设备状态机撤销账号 lease。 |
 | 登出 / 关闭 | 退休 scope、撤销凭证和授权 ctx、停止账户工作、停止生成新事件。退役后仅关闭旧资源，使用旧 scope 的 teardown lease 清理设备注册及安全存储。发送 actor 已提交的本地事实可在下次同账号恢复。等待 scoped 任务以超时有界，记录未退出任务。阻塞 IO 由 host adapter 取消或按 scope 避免新账号接收结果。 |
 
@@ -425,7 +425,7 @@ sequenceDiagram
 | [`media.rs`](../src/api/modules/media.rs) | 复用 MediaServicePort、上传恢复、目标/引用解析及缓存。传输控制进 runtime/应用，合并文件、bytes、URI、stream 入口到 typed source，平台专有 path 和手势集中在 adapter。 |
 | [`capability.rs`](../src/api/modules/capability.rs)、[`capability_consent.rs`](../src/api/modules/capability_consent.rs)、[`capability_native.rs`](../src/api/modules/capability_native.rs)、[`capability_file_upload.rs`](../src/api/modules/capability_file_upload.rs)、[`capability_host_profile.rs`](../src/api/modules/capability_host_profile.rs) | 从 Engine API 迁出整套宿主编排、manifest/consent 决策、供应商调用和插件文件流程。通用凭据作用域和媒体 port 留 Core。确认、取消和重复提交测试随 owner 移动。 |
 | [`capability_page.rs`](../src/api/modules/capability_page.rs)、[`capability_viewer.rs`](../src/api/modules/capability_viewer.rs)、[`capability_entry_availability.rs`](../src/api/modules/capability_entry_availability.rs)、[`page_command.rs`](../src/api/modules/page_command.rs)、[`plugin_command.rs`](../src/api/modules/plugin_command.rs)、[`plugin_bundle.rs`](../src/api/modules/plugin_bundle.rs) | UI/动作、viewer overlay、prefetch、bundle 会话、账本与续接迁插件 runtime。插件事务复用扩展分区。保留处理已持久未知结果的恢复语义。原 Core 插件专用 dispatch 分支随 host L1 的 namespace route 替换。 |
-| [`capability_tenant_notices.rs`](../src/api/modules/capability_tenant_notices.rs)、[`runtime/plugin_host`](../src/runtime/plugin_host)、[`runtime/bundle_bridge`](../src/runtime/bundle_bridge)、[`extension/capability`](../src/extension/capability) | 通用租户控制帧、安全路由与带版本唤醒保留。目录失效、事件映射和 Bundle broker 迁插件 runtime。复用 jitter/coalesce 和媒体字节实现，其使用位置随 owner 移动。 |
+| [`capability_app_notices.rs`](../src/api/modules/capability_app_notices.rs)、[`runtime/plugin_host`](../src/runtime/plugin_host)、[`runtime/bundle_bridge`](../src/runtime/bundle_bridge)、[`extension/capability`](../src/extension/capability) | 通用应用控制帧、安全路由与带版本唤醒保留。目录失效、事件映射和 Bundle broker 迁插件 runtime。复用 jitter/coalesce 和媒体字节实现，其使用位置随 owner 移动。 |
 | [`application/commands`](../src/application/commands)、[`application/queries`](../src/application/queries)、[`runtime/engine.rs`](../src/runtime/engine.rs) | 保留成熟用例。[发送包装](../src/application/commands/send_message.rs) 的可靠队列及 middleware 调用仍在生产发送链，合并进同一提交用例。低层最小仓储的直发分支随公开耐久合同收敛。[旧撤回包装](../src/application/commands/recall_message.rs) 检索只有声明和内部导出，现行撤回走 `MessageMutationUseCase`，在完整 feature 检查后删除空路径。sync policy 和调度归 runtime，页应用和投影留 application。拆 engine 按真实生命周期，保留现有 link/queue actor。 |
 | [`db.rs`](../src/infrastructure/persistence/db.rs)、[`storage/`](../storage)、[`events/event_bus.rs`](../src/events/event_bus.rs) | 封装 StoreProvider 组装集合，移除 adapter 回调 application 的桥。保留 memory/SQL/IDB 行为，事务能力用共享合同验收。EventBus 内部统一共享 envelope 和有界分发，公共消费者只读。 |
 | [`bindings/shared`](../bindings/shared)、[`bindings/contract`](../bindings/contract)、[`xtask`](../xtask)、各平台绑定 | 保留 ABI 资源和生成机制，消除重复 Facade cache、通用 dispatch 上的业务分支与多次 JSON 解析。先改真源再生成。UniFFI 仍为存档，独立生产绑定有明确需求后另立项目。 |
@@ -435,7 +435,7 @@ sequenceDiagram
 | 阶段 | 依赖 / 优先级 | 工作与可验证完成标准 |
 | --- | --- | --- |
 | 0. 基线与契约 | 最先 · P0 | 复现、归类并处理基线失败，记下两仓版本和规范命中。冻结 scope/generation、发送收据、事件、读来源及错误语义。为 A01、A03、A04 建定向 failpoint。验收为基线全绿或对既有失败有独立修复与可审计归属，重构清单可对应行为合同。 |
-| 1. 会话与装配 | 0 · P0/P1 | 提取设备/账号 assembler，移动凭据、后台任务与退出。私有候选替换，在网络与安全存储 await 外释放状态锁。验收覆盖同时 prepare、失败后重试、同用户重登、跨 tenant、offline 恢复、改端点、close 后任务退出及旧回调失效。 |
+| 1. 会话与装配 | 0 · P0/P1 | 提取设备/账号 assembler，移动凭据、后台任务与退出。私有候选替换，在网络与安全存储 await 外释放状态锁。验收覆盖同时 prepare、失败后重试、同用户重登、跨 app、offline 恢复、改端点、close 后任务退出及旧回调失效。 |
 | 2. 读写及提交边界 | 1 · P1 | 保留领域算法，收敛消息 receipt、读位点和入站/同步共用提交结果，明确预览与持久事实。验收为故障注入前后状态匹配，事务失败无正式事件/错水位，重复与乱序仅归并一次，get/list/filter 在 SQLite/IndexedDB/Memory 表现一致。 |
 | 3. 插件及业务迁移 | 1 + 扩展权限合同，和 2 可并行至整合点 · P1 | 迁移插件目录/页面/账本/bundle、商务支付和会话治理。替换 Core 卡态写为通用扩展 patch。验收为已运行插件行为、目录授权、scope、文件和命令恢复用例迁移通过，Core 依赖闭包不包含插件平台执行。IM SDK/商业宿主通过公开 contract 构建。 |
 | 4. 公共面和绑定 | 2、3 · P1 | Core 稳定 API 与 SPI allowlist，L1 source/versions/errors 定稿，C/WASM/Tauri 和 SDK 端到端生成。合并重复 op，在同次提交删除替换路径。验收是语言样例用同一准备/发送/确认/视图/释放流程，未知事件可前向传递、错误码稳定、FFI 资源可释放。 |
@@ -451,7 +451,7 @@ sequenceDiagram
 | --- | --- |
 | 领域与应用 | 复用内容构建、消息身份、编辑/撤回、读位点及 timeline coverage 测试。以 fake clock、fake store、固定 ID 验证乱序、收件和补拉重复、缺最后一页、可见性 floor、快照重读。 [消息标识](../tests/message_identity.rs) · [同步应用](../src/application/commands/sync/event_applier.rs#L772) |
 | Session / Link / Outbox | 复用未连接本地准备、恢复、弱网与 net switch、短暂拒绝回环。注入账号开库慢、恢复失败、旧 HTTP 迟到、先 fast 后 durable、提交后退出、重复 ACK、崩溃重启。断言可见会话、active tasks、消息行、pending 和事件都满足合同。 [准备](../tests/prepare_local_first_test.rs#L10) · [Link](../tests/link_lifecycle.rs#L30) · [重试](../tests/transient_send_rejection_retry.rs#L317) |
-| 适配仓储 | 同一套合同运行 Memory、SQLite、生产浏览器 IndexedDB，分别断在事务开始、写单表、提交之后和 cursor 之前。比较恢复后的消息、投影/未读、游标、墓碑、扩展行和租户隔离。增加多标签页模式、配额耗尽、加密与安全存储错误。 [Coverage 合同](../tests/support/timeline_coverage_contract.rs) · [跨端 parity](../tests/storage_parity/run.mjs) |
+| 适配仓储 | 同一套合同运行 Memory、SQLite、生产浏览器 IndexedDB，分别断在事务开始、写单表、提交之后和 cursor 之前。比较恢复后的消息、投影/未读、游标、墓碑、扩展行和应用隔离。增加多标签页模式、配额耗尽、加密与安全存储错误。 [Coverage 合同](../tests/support/timeline_coverage_contract.rs) · [跨端 parity](../tests/storage_parity/run.mjs) |
 | 公开契约及平台 | Rust external-consumer 和生成 golden 比较请求、稳定错误、view snapshots/deltas、进度、lag 恢复和 unknown event。C/Android/iOS/Flutter/HarmonyOS 验证 callback、panic/释放与弱网，Browser 用生产 runtime/IDB，Tauri 用真实 IPC。对每端注明编译、模拟器和实机证据。 [外部消费者](../tests/external-consumer/src/lib.rs) · [架构检查](../tests/architecture_boundary_test.rs) · [CI](../.github/workflows/ci.yml) |
 | 插件 / 扩展 | 每个 host owner 保留原测试语义。覆盖版本授权、命名空间隔离、凭据不会脱离 route origin、授权撤回后旧操作结束、跨世代事件无写入、未知结果依据命令 ID 恢复。 [Consent](../src/api/modules/capability_consent.rs#L122) · [插件测试](../src/api/modules/capability_native_tests.rs) |
 

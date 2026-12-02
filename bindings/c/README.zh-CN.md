@@ -57,7 +57,7 @@ void flare_sdk_release(FlareHandle handle);
 int32_t flare_sdk_init(FlareHandle handle, const char* config_json, void* context, FlareResultCallback callback);
 int32_t flare_sdk_login(FlareHandle handle, const char* user_id, const char* token, const char* store_config_json, void* context, FlareResultCallback callback);
 int32_t flare_sdk_logout(FlareHandle handle, void* context, FlareResultCallback callback);
-int32_t flare_sdk_update_access_token(FlareHandle handle, const char* access_token, const char* tenant_id, void* context, FlareResultCallback callback);
+int32_t flare_sdk_update_access_token(FlareHandle handle, const char* access_token, const char* app_id, void* context, FlareResultCallback callback);
 
 // 同步查询
 FlareString flare_sdk_version();
@@ -66,7 +66,7 @@ bool flare_sdk_is_connected(FlareHandle handle);
 // 当前用户 ID（异步，走 callback）
 int32_t flare_sdk_current_user_id(FlareHandle handle, void* context, FlareResultCallback callback);
 
-// 开发用 JWT（同步，不依赖 handle；`secret`/`issuer` 可为 NULL 或空串用内置默认；`tenant_id` 可为 NULL；`ttl_secs==0` 表示 3600；须 flare_string_free）
+// 开发用 JWT（同步，不依赖 handle；`secret`/`issuer` 可为 NULL 或空串用内置默认；`app_id` 可为 NULL；`ttl_secs==0` 表示 3600；须 flare_string_free）
 ```
 
 ### 内存管理
