@@ -181,19 +181,22 @@ impl CapabilityApi {
         Ok((result.data, catalog))
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub async fn list_capabilities(&self) -> Result<Vec<CapabilityDescriptorDto>> {
-        let epoch = self.grpc.epoch().await;
+        let http = self.http.as_ref().ok_or_else(|| {
+            CoreSdkError::localized(
+                ErrorCode::ServiceUnavailable,
+                "sdk.plugin.catalog_unreachable",
+            )
+        })?;
         self.session_guard
-            .run_with_user(|user| self.grpc.list(epoch, user, &self.default_app_id))
+            .run(async {
+                type Directory =
+                    crate::infrastructure::protocol::wire::capability::HttpCapabilityDirectory;
+                let response: HttpApiResponse<Directory> =
+                    http.get("/api/v1/capabilities", None).await?;
+                let directory = unwrap_api_response(response, "list capabilities")?;
+                Ok(directory.capabilities.into_iter().map(Into::into).collect())
+            })
             .await
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub async fn list_capabilities(&self) -> Result<Vec<CapabilityDescriptorDto>> {
-        Err(CoreSdkError::localized(
-            ErrorCode::OperationNotSupported,
-            "sdk.capability.wasm_not_supported",
-        ))
     }
 }

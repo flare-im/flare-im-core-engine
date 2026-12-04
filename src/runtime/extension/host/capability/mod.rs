@@ -343,11 +343,13 @@ impl CapabilityApi {
                 if let Some(message_id) = message_id {
                     request["messageId"] = Value::from(message_id);
                 }
-                let body: HttpApiResponse<CapabilityDispatchResult> = http
+                let body: HttpApiResponse<
+                    crate::infrastructure::protocol::wire::capability::HttpCapabilityReply,
+                > = http
                     .post("/api/v1/capabilities/dispatch", &request)
                     .await
                     .map_err(crate::extension::capability::plugin_errors::localize_plugin_error)?;
-                unwrap_api_response(body, "capability dispatch")
+                unwrap_api_response(body, "capability dispatch").map(Into::into)
             })
             .await?;
         if result.request_id != expected_request_id || result.capability_id != capability_id {
@@ -498,6 +500,19 @@ fn card_view(
         serde_json::to_value(view).map_err(|_| CoreSdkError::system("plugin view encoding"))?,
         state,
     )
+}
+
+#[cfg(test)]
+fn capability_http_fixture_reply(result: CapabilityDispatchResult) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({"code": 0, "data": {
+        "request_id": result.request_id,
+        "success": result.success,
+        "plugin_id": result.plugin_id,
+        "capability_id": result.capability_id,
+        "data": result.data,
+        "error": result.error,
+    }}))
+    .unwrap()
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

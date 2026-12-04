@@ -13,8 +13,9 @@ use crate::events::{
     EventBus, MessageEvent, MessageEventType, PresenceChangeOrigin, SdkEvent, SdkEventType,
 };
 use crate::infrastructure::protocol::wire::presence::{
-    KickDeviceHttpRequest, KickDeviceHttpResponse, ListUserDevicesHttpResponse,
-    LogoutPresenceHttpRequest, LogoutPresenceHttpResponse,
+    HttpConnectionQuality, HttpDevicePresence, HttpUserPresence, KickDeviceHttpRequest,
+    KickDeviceHttpResponse, ListUserDevicesHttpResponse, LogoutPresenceHttpRequest,
+    LogoutPresenceHttpResponse,
 };
 use crate::infrastructure::transport::http::{
     HttpApiResponse, HttpClient, encode_path_segment, unwrap_api_response,
@@ -35,6 +36,53 @@ pub(crate) struct PresenceEngine {
     cache: Arc<RwLock<PresenceCache>>,
     refreshes: mpsc::Sender<refresh::RefreshBatch>,
     subscriptions: watch::Sender<Option<subscriptions::Registration>>,
+}
+
+impl From<HttpUserPresence> for UserPresenceDto {
+    fn from(value: HttpUserPresence) -> Self {
+        Self {
+            user_id: value.user_id,
+            is_online: value.is_online,
+            status: if value.is_online { "online" } else { "offline" }.into(),
+            last_seen_ms: value.last_seen.map_or(0, |time| time.timestamp_millis()),
+            devices: value.devices.into_iter().map(Into::into).collect(),
+            display: None,
+            freshness: Default::default(),
+        }
+    }
+}
+
+impl From<HttpDevicePresence> for DevicePresenceDto {
+    fn from(value: HttpDevicePresence) -> Self {
+        Self {
+            device_id: value.device_id,
+            platform: value.platform,
+            model: value.model,
+            os_version: value.os_version,
+            last_active_time_ms: value
+                .last_active_time
+                .map_or(0, |time| time.timestamp_millis()),
+            priority: flare_proto::common::DevicePriority::from_str_name(&value.priority)
+                .map_or(0, |priority| priority as i32),
+            token_version: value.token_version.parse().unwrap_or_default(),
+            connection_quality: value.connection_quality.map(Into::into),
+            conversation_id: value.conversation_id,
+            gateway_id: value.gateway_id,
+            server_id: value.server_id,
+        }
+    }
+}
+
+impl From<HttpConnectionQuality> for ConnectionQualityDto {
+    fn from(value: HttpConnectionQuality) -> Self {
+        Self {
+            rtt_ms: value.rtt_ms,
+            packet_loss_rate: value.packet_loss_rate,
+            last_measured_at: value.last_measured_at,
+            network_type: value.network_type,
+            signal_strength: value.signal_strength,
+        }
+    }
 }
 
 impl PresenceEngine {
@@ -156,8 +204,8 @@ impl PresenceEngine {
         user_segment: &str,
     ) -> Result<UserPresenceDto> {
         let path = format!("/api/v1/presence/users/{user_segment}");
-        let body: HttpApiResponse<UserPresenceDto> = self.http.get(&path, None).await?;
-        unwrap_api_response(body, "get user presence")
+        let body: HttpApiResponse<HttpUserPresence> = self.http.get(&path, None).await?;
+        unwrap_api_response(body, "get user presence").map(Into::into)
     }
 
     pub(crate) async fn get_user_presence(&self, user_id: &str) -> Result<UserPresenceDto> {
@@ -230,10 +278,10 @@ impl PresenceEngine {
                     .ok_or_else(|| CoreSdkError::localized(ErrorCode::NotConnected, "未连接"))?;
                 let segment = presence_path_segment(&user_id, "sdk.presence.user_id_required")?;
                 let path = format!("/api/v1/presence/users/{segment}/devices");
-                let body: HttpApiResponse<ListUserDevicesHttpResponse<DevicePresenceDto>> =
+                let body: HttpApiResponse<ListUserDevicesHttpResponse<HttpDevicePresence>> =
                     self.http.get(&path, None).await?;
                 let data = unwrap_api_response(body, "list user devices")?;
-                Ok(data.devices)
+                Ok(data.devices.into_iter().map(Into::into).collect())
             })
             .await
     }
@@ -243,8 +291,8 @@ impl PresenceEngine {
         self.session_guard
             .run(async {
                 let path = format!("/api/v1/presence/devices/{segment}");
-                let body: HttpApiResponse<DevicePresenceDto> = self.http.get(&path, None).await?;
-                unwrap_api_response(body, "get device")
+                let body: HttpApiResponse<HttpDevicePresence> = self.http.get(&path, None).await?;
+                unwrap_api_response(body, "get device").map(Into::into)
             })
             .await
     }

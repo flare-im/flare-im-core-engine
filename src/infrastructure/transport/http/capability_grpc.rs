@@ -2,18 +2,14 @@
 
 use std::sync::Arc;
 
-use flare_grpc_proto::capability::{
-    ListCapabilitiesRequest, capability_service_client::CapabilityServiceClient,
-};
+use flare_grpc_proto::capability::capability_service_client::CapabilityServiceClient;
 use tokio::sync::Mutex;
 use tonic::metadata::MetadataValue;
 use tonic::transport::{Channel, Endpoint};
 
 use super::HttpRequestContext;
 use crate::error::{CoreSdkError, Result};
-use crate::infrastructure::protocol::wire::capability::{
-    CapabilityCall, CapabilityDescriptorDto, CapabilityReply,
-};
+use crate::infrastructure::protocol::wire::capability::{CapabilityCall, CapabilityReply};
 
 pub(crate) struct CapabilityGrpc {
     endpoint: String,
@@ -98,32 +94,6 @@ impl CapabilityGrpc {
             .map_err(|status| CoreSdkError::system(format!("Dispatch: {}", status.code())))?
             .into_inner()
             .try_into()
-    }
-
-    pub(crate) async fn list(
-        &self,
-        epoch: u64,
-        user: Option<String>,
-        app: &str,
-    ) -> Result<Vec<CapabilityDescriptorDto>> {
-        let mut client = self.connect().await?;
-        let mut request = tonic::Request::new(ListCapabilitiesRequest {});
-        self.enrich_metadata(
-            &mut request,
-            epoch,
-            user.as_deref().unwrap_or_default(),
-            app,
-        )
-        .await?;
-        let response = client.list_capabilities(request).await;
-        self.request_context.ensure_core_epoch(epoch).await?;
-        Ok(response
-            .map_err(|status| CoreSdkError::system(format!("ListCapabilities: {}", status.code())))?
-            .into_inner()
-            .capabilities
-            .into_iter()
-            .map(Into::into)
-            .collect())
     }
 }
 

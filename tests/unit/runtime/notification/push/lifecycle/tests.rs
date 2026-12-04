@@ -90,20 +90,21 @@ impl Fixture {
                         assert!(
                             intents
                                 .iter()
-                                .any(|i| digest(&i.revocation_token) == value["bindingId"])
+                                .any(|i| digest(&i.revocation_token) == value["binding_id"])
                         );
                         assert!(!intent.contains("OS_PRIVATE") && !intent.contains("Bearer"));
-                        m.id = value["bindingId"].as_str().unwrap().into();
+                        m.id = value["binding_id"].as_str().unwrap().into();
                         m.active = true;
                         m.puts += 1;
-                        m.expires_at_ms.push(value["expiresAtMs"].as_i64().unwrap());
+                        m.expires_at_ms
+                            .push(value["expires_at_ms"].as_i64().unwrap());
                         m.bodies.push(value.clone());
                         let lost = std::mem::take(&mut m.lost_reply);
-                        (200, json!({"success":true,"bindingId":m.id}), lost, m.hold)
+                        (200, json!({"success":true,"binding_id":m.id}), lost, m.hold)
                     } else if method == "GET" {
                         (
                             200,
-                            json!({"version":m.id,"currentBindingId":if m.active { m.id.clone() } else { String::new() },"state":if m.active {"active"}else{"absent"}}),
+                            json!({"version":m.id,"current_binding_id":if m.active { m.id.clone() } else { String::new() },"state":if m.active {"active"}else{"absent"}}),
                             false,
                             false,
                         )
@@ -114,7 +115,7 @@ impl Fixture {
                             "revocation must not retain a login bearer"
                         );
                         m.revokes += 1;
-                        if digest(value["revocationToken"].as_str().unwrap()) == m.id {
+                        if digest(value["revocation_token"].as_str().unwrap()) == m.id {
                             m.active = false;
                         }
                         (200, json!({"success":true}), false, false)
@@ -260,11 +261,11 @@ async fn binding_metadata_is_sent_and_a_change_re_registers() {
     {
         let m = f.model.lock().unwrap();
         let body = m.bodies.last().unwrap();
-        assert_eq!(body["appBundle"], "com.example.app");
+        assert_eq!(body["app_bundle"], "com.example.app");
         assert_eq!(body["environment"], "sandbox");
         assert_eq!(body["locale"], "zh-CN");
-        assert_eq!(body["timeZone"], "Asia/Shanghai");
-        assert_eq!(body["appVersion"], "1.2.3 (45)");
+        assert_eq!(body["time_zone"], "Asia/Shanghai");
+        assert_eq!(body["app_version"], "1.2.3 (45)");
         assert_eq!(body["capabilities"], json!(["serviceExtension"]));
     }
 
@@ -311,9 +312,9 @@ async fn a_binding_without_metadata_sends_no_extra_keys() {
     assert_eq!(
         keys,
         vec![
-            "bindingId",
-            "expectedVersion",
-            "expiresAtMs",
+            "binding_id",
+            "expected_version",
+            "expires_at_ms",
             "platform",
             "provider",
             "token"
@@ -667,7 +668,7 @@ async fn revoke_capability_is_not_forwarded_on_http_redirect() {
     });
     let result: Result<HttpApiResponse<Revoked>> = io(HttpClient::new(base).post(
         "/api/v1/push/bindings/revoke",
-        &json!({"revocationToken":"a".repeat(64)}),
+        &json!({"revocation_token":"a".repeat(64)}),
     ))
     .await;
     assert!(result.is_err());

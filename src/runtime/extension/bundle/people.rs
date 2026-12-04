@@ -25,6 +25,7 @@ const MAX_MEMBERS_READ: u32 = 2000;
 #[derive(serde::Deserialize)]
 struct BundleRosterPage {
     conversation_id: String,
+    #[serde(default)]
     participants: Vec<BundleRosterMember>,
     next_cursor: String,
     has_more: bool,

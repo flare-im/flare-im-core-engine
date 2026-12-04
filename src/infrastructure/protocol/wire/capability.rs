@@ -108,6 +108,67 @@ mod grpc {
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use grpc::{CapabilityCall, CapabilityReply};
 
+#[derive(Deserialize)]
+pub(crate) struct HttpCapabilityDirectory {
+    #[serde(default)]
+    pub(crate) capabilities: Vec<HttpCapabilityDescriptor>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct HttpCapabilityDescriptor {
+    capability_id: String,
+    plugin_id: String,
+    version: String,
+    scope: String,
+    visibility: String,
+    permissions: Vec<String>,
+    message_types: Vec<String>,
+    timeout_ms: u64,
+    description: String,
+}
+
+impl From<HttpCapabilityDescriptor> for CapabilityDescriptorDto {
+    fn from(value: HttpCapabilityDescriptor) -> Self {
+        Self {
+            capability_id: value.capability_id,
+            plugin_id: value.plugin_id,
+            version: value.version,
+            scope: value.scope,
+            visibility: value.visibility,
+            permissions: value.permissions,
+            message_types: value.message_types,
+            timeout_ms: value.timeout_ms,
+            description: value.description,
+        }
+    }
+}
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "../../../../tests/unit/infrastructure/protocol/wire/capability/tests.rs"]
 mod tests;
+
+#[derive(Deserialize)]
+pub(crate) struct HttpCapabilityReply {
+    request_id: String,
+    #[serde(default)]
+    success: bool,
+    #[serde(default)]
+    plugin_id: String,
+    capability_id: String,
+    data: serde_json::Value,
+    error: Option<String>,
+}
+
+impl From<HttpCapabilityReply> for crate::extension::capability::CapabilityDispatchResult {
+    fn from(reply: HttpCapabilityReply) -> Self {
+        Self {
+            request_id: reply.request_id,
+            success: reply.success,
+            plugin_id: reply.plugin_id,
+            capability_id: reply.capability_id,
+            data: reply.data,
+            error: reply.error,
+        }
+    }
+}

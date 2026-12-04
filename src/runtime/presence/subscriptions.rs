@@ -14,6 +14,7 @@ use crate::runtime::session::guard::SessionGuard;
 use super::UserPresenceDto;
 use super::cache::PresenceCache;
 use super::refresh::publish_snapshot;
+use crate::infrastructure::protocol::wire::presence::HttpUserPresence;
 
 const MAX_WATCHED_USERS: usize = super::refresh::REFRESH_BATCH_SIZE;
 const WATCH_RETRY_DELAY: Duration = Duration::from_secs(1);
@@ -191,8 +192,17 @@ async fn poll_snapshot(
         user_ids: users,
         cursor,
     };
-    let body: HttpApiResponse<_> = http.post("/api/v1/presence/users/watch", &req).await?;
-    unwrap_api_response(body, "watch user presence")
+    let body: HttpApiResponse<WatchUserPresenceHttpResponse<HttpUserPresence>> =
+        http.post("/api/v1/presence/users/watch", &req).await?;
+    let data = unwrap_api_response(body, "watch user presence")?;
+    Ok(WatchUserPresenceHttpResponse {
+        cursor: data.cursor,
+        presences: data
+            .presences
+            .into_iter()
+            .map(|(id, entry)| (id, entry.into()))
+            .collect(),
+    })
 }
 
 async fn apply_watch_snapshot(

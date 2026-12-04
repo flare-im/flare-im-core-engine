@@ -3,8 +3,6 @@
 //! 对应 `flare-api-gateway` 的 `POST /api/v1/auth/tokens` 与 `POST /api/v1/auth/tokens/refresh`
 //! （见 flare-im-core-server/docs/AUTH-TOKEN-ISSUANCE.zh-CN.md）。客户端不持有任何签名密钥。
 
-use std::collections::HashMap;
-
 use serde::{Deserialize, Serialize};
 
 use crate::domain::ConnectTokenRefresher;
@@ -23,7 +21,6 @@ impl crate::infrastructure::transport::http::CoreBearerRenewal for ConnectTokenR
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
 pub struct IssuedAccessToken {
     pub token: String,
     pub expires_at: u64,
@@ -32,7 +29,7 @@ pub struct IssuedAccessToken {
     pub app_id: Option<String>,
     #[serde(default)]
     pub device_id: Option<String>,
-    /// 长效刷新令牌：接入令牌过期后凭它换新，无需重登（7x24）。旧网关不下发时为 `None`。
+    /// 长效刷新凭据，可用于轮换应用令牌。
     #[serde(default)]
     pub refresh_token: Option<String>,
     #[serde(default)]
@@ -50,7 +47,6 @@ struct Envelope<T> {
 }
 
 #[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
 struct IssueBody<'a> {
     user_id: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -124,16 +120,14 @@ impl AccessTokenIssuer {
         unwrap_envelope("issue", envelope)
     }
 
-    pub async fn refresh(&self, current_token: &str) -> Result<IssuedAccessToken> {
-        let mut headers = HashMap::new();
-        headers.insert(
-            "Authorization".to_string(),
-            format!("Bearer {}", current_token.trim()),
-        );
+    pub async fn refresh(&self, refresh_token: &str) -> Result<IssuedAccessToken> {
         let refresh_path = self.refresh_path();
         let envelope: Envelope<IssuedAccessToken> = self
             .http
-            .post_with_headers(&refresh_path, &serde_json::json!({}), &headers)
+            .post(
+                &refresh_path,
+                &serde_json::json!({"refresh_token": refresh_token.trim()}),
+            )
             .await
             .map_err(|err| token_endpoint_error("refresh", &refresh_path, err))?;
         unwrap_envelope("refresh", envelope)

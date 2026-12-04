@@ -35,8 +35,16 @@ pub struct GetFileUrlHttpRequest {
     pub response_headers: HashMap<String, String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub conversation_id: String,
-    #[serde(default, skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        skip_serializing_if = "is_zero",
+        serialize_with = "serialize_seq"
+    )]
     pub message_seq: i64,
+}
+
+fn serialize_seq<S: serde::Serializer>(seq: &i64, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_str(seq)
 }
 
 fn is_zero(value: &i64) -> bool {
@@ -72,9 +80,10 @@ pub struct DeleteFileHttpResponse {
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
 pub enum DirectUploadTransportKindHttp {
+    #[serde(rename = "DIRECT_UPLOAD_TRANSPORT_KIND_SINGLE_PUT")]
     SinglePut,
+    #[serde(rename = "DIRECT_UPLOAD_TRANSPORT_KIND_MULTIPART_PUT")]
     MultipartPut,
 }
 
@@ -121,6 +130,7 @@ pub struct GetDirectUploadStatusHttpResponse {
     pub part_size: i64,
     pub total_size: i64,
     pub total_parts: u32,
+    #[serde(default)]
     pub uploaded_parts: Vec<UploadedPartInfoHttp>,
     pub success: bool,
     pub error_message: Option<String>,
@@ -137,11 +147,13 @@ pub struct PresignDirectUploadPartsHttpRequest {
 pub struct PresignedUploadPartHttp {
     pub part_number: u32,
     pub upload_url: String,
+    #[serde(default)]
     pub headers: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PresignDirectUploadPartsHttpResponse {
+    #[serde(default)]
     pub parts: Vec<PresignedUploadPartHttp>,
     pub success: bool,
     pub error_message: Option<String>,
@@ -150,11 +162,13 @@ pub struct PresignDirectUploadPartsHttpResponse {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct CommitDirectUploadPartsHttpRequest {
     pub upload_id: String,
+    #[serde(default)]
     pub parts: Vec<UploadedPartInfoHttp>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct CommitDirectUploadPartsHttpResponse {
+    #[serde(default)]
     pub committed_parts: Vec<u32>,
     pub uploaded_size: i64,
     pub success: bool,

@@ -1,16 +1,16 @@
 use super::*;
 
 #[test]
-fn issued_token_parses_refresh_token_camelcase() {
-    let raw = r#"{"token":"a.b.c","expiresAt":123,"userId":"u","refreshToken":"r.r.r","refreshExpiresAt":456}"#;
+fn issued_token_parses_refresh_fields() {
+    let raw = r#"{"token":"a.b.c","expires_at":123,"user_id":"u","refresh_token":"r.r.r","refresh_expires_at":456}"#;
     let issued: IssuedAccessToken = serde_json::from_str(raw).unwrap();
     assert_eq!(issued.refresh_token.as_deref(), Some("r.r.r"));
     assert_eq!(issued.refresh_expires_at, Some(456));
 }
 
 #[test]
-fn issued_token_without_refresh_is_backward_compatible() {
-    let raw = r#"{"token":"a.b.c","expiresAt":123,"userId":"u"}"#;
+fn issued_access_token_can_omit_refresh() {
+    let raw = r#"{"token":"a.b.c","expires_at":123,"user_id":"u"}"#;
     let issued: IssuedAccessToken = serde_json::from_str(raw).unwrap();
     assert_eq!(issued.refresh_token, None);
 }

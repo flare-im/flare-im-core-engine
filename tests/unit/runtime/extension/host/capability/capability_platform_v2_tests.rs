@@ -156,7 +156,7 @@ impl Fixture {
                         };
                         (
                             200,
-                            serde_json::to_vec(&json!({"code": 0, "data": result})).unwrap(),
+                            capability_http_fixture_reply(result),
                         )
                     }
                 };

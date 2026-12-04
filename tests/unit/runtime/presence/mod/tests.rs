@@ -12,31 +12,33 @@ fn offline_presence_defaults_to_offline_status() {
 #[test]
 fn user_presence_dto_deserializes_gateway_http_payload() {
     let json = r#"{
-            "userId": "alice",
-            "isOnline": true,
+            "user_id": "alice",
+            "is_online": true,
             "status": "online",
-            "lastSeenMs": 42,
+            "last_seen":"1970-01-01T00:00:00.042Z",
             "devices": [{
-                "deviceId": "d1",
+                "device_id": "d1",
                 "platform": "web",
                 "model": "Mac",
-                "osVersion": "14",
-                "lastActiveTimeMs": 99,
-                "priority": 2,
-                "tokenVersion": 7,
-                "connectionQuality": {
-                    "rttMs": 12,
-                    "packetLossRate": 0.25,
-                    "lastMeasuredAt": 42,
-                    "networkType": "wifi",
-                    "signalStrength": 4
+                "os_version": "14",
+                "last_active_time":"1970-01-01T00:00:00.099Z",
+                "priority": "DEVICE_PRIORITY_NORMAL",
+                "token_version": "7",
+                "connection_quality": {
+                    "rtt_ms": 12,
+                    "packet_loss_rate": 0.25,
+                    "last_measured_at": 42,
+                    "network_type": "wifi",
+                    "signal_strength": 4
                 },
-                "conversationId": "c1",
-                "gatewayId": "gw1",
-                "serverId": "srv1"
+                "conversation_id": "c1",
+                "gateway_id": "gw1",
+                "server_id": "srv1"
             }]
         }"#;
-    let dto: UserPresenceDto = serde_json::from_str(json).expect("deserialize presence dto");
+    let wire: HttpUserPresence =
+        serde_json::from_str(json).expect("deserialize presence wire model");
+    let dto: UserPresenceDto = wire.into();
     assert_eq!(dto.user_id, "alice");
     assert!(dto.is_online);
     assert_eq!(dto.devices[0].conversation_id, "c1");
@@ -143,19 +145,19 @@ fn presence_api(base: &str, user_id: &str, device_id: &str) -> PresenceEngine {
 /// 在线状态查询里的当前设备（登出按它的 conversationId 走）。
 #[cfg(not(target_arch = "wasm32"))]
 const PRESENCE_WITH_CURRENT_DEVICE: &str = r#"{"code":0,"data":{
-        "userId":"alice","isOnline":true,"status":"online","lastSeenMs":1,
-        "devices":[{"deviceId":"dev-a","platform":"pc","model":"m","osVersion":"1",
-            "lastActiveTimeMs":1,"priority":1,"tokenVersion":1,"connectionQuality":null,
-            "conversationId":"conn-a","gatewayId":"gw","serverId":"srv"}]}}"#;
+        "user_id":"alice","is_online":true,"status":"online","last_seen":"1970-01-01T00:00:00.001Z",
+        "devices":[{"device_id":"dev-a","platform":"pc","model":"m","os_version":"1",
+            "last_active_time":"1970-01-01T00:00:00.001Z","priority":"DEVICE_PRIORITY_HIGH","token_version":"1","connection_quality":null,
+            "conversation_id":"conn-a","gateway_id":"gw","server_id":"srv"}]}}"#;
 
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn reading_presence_returns_locally_then_revalidates_and_notifies() {
     const PRESENCE_BATCH: &str = r#"{"code":0,"data":{"presences":{"alice":{
-        "userId":"alice","isOnline":true,"status":"online","lastSeenMs":1,
-        "devices":[{"deviceId":"dev-a","platform":"pc","model":"m","osVersion":"1",
-            "lastActiveTimeMs":1,"priority":1,"tokenVersion":1,"connectionQuality":null,
-            "conversationId":"conn-a","gatewayId":"gw","serverId":"srv"}]}}}}"#;
+        "user_id":"alice","is_online":true,"status":"online","last_seen":"1970-01-01T00:00:00.001Z",
+        "devices":[{"device_id":"dev-a","platform":"pc","model":"m","os_version":"1",
+            "last_active_time":"1970-01-01T00:00:00.001Z","priority":"DEVICE_PRIORITY_HIGH","token_version":"1","connection_quality":null,
+            "conversation_id":"conn-a","gateway_id":"gw","server_id":"srv"}]}}}}"#;
     let (base, gateway) = gateway_stub(vec![(200, PRESENCE_BATCH)]).await;
     let bus = EventBus::new();
     let mut changes =
@@ -212,9 +214,9 @@ async fn reading_presence_returns_locally_then_revalidates_and_notifies() {
 #[tokio::test]
 async fn presence_paths_encode_opaque_ids_as_one_segment() {
     const DEVICES: &str = r#"{"code":0,"data":{"devices":[]}}"#;
-    const DEVICE: &str = r#"{"code":0,"data":{"deviceId":"device","platform":"pc","model":"m",
-        "osVersion":"1","lastActiveTimeMs":1,"priority":1,"tokenVersion":1,
-        "conversationId":"conn-a","gatewayId":"gw","serverId":"srv"}}"#;
+    const DEVICE: &str = r#"{"code":0,"data":{"device_id":"device","platform":"pc","model":"m",
+        "os_version":"1","last_active_time":"1970-01-01T00:00:00.001Z","priority":"DEVICE_PRIORITY_HIGH","token_version":"1",
+        "conversation_id":"conn-a","gateway_id":"gw","server_id":"srv"}}"#;
     const KICKED: &str = r#"{"code":0,"data":{"success":true}}"#;
     let (base, gateway) = gateway_stub(vec![
         (200, PRESENCE_WITH_CURRENT_DEVICE),
@@ -289,9 +291,9 @@ async fn retired_presence_handle_rejects_device_operations_after_same_user_relog
 #[tokio::test]
 async fn subscription_delivers_snapshots_and_reuses_its_cursor() {
     const INITIAL: &str = r#"{"code":0,"data":{"cursor":"initial","presences":{
-        "peer":{"userId":"peer","status":"online","isOnline":true,"lastSeenMs":1,"devices":[]}}}}"#;
+        "peer":{"user_id":"peer","status":"online","is_online":true,"last_seen":"1970-01-01T00:00:00.001Z","devices":[]}}}}"#;
     const UPDATED: &str = r#"{"code":0,"data":{"cursor":"updated","presences":{
-        "peer":{"userId":"peer","status":"offline","isOnline":false,"lastSeenMs":2,"devices":[]}}}}"#;
+        "peer":{"user_id":"peer","status":"offline","is_online":false,"last_seen":"1970-01-01T00:00:00.002Z","devices":[]}}}}"#;
     let (base, gateway) = gateway_stub(vec![(200, INITIAL), (200, UPDATED)]).await;
     let bus = EventBus::new();
     let mut changes =
@@ -324,8 +326,8 @@ async fn subscription_delivers_snapshots_and_reuses_its_cursor() {
     let requests = gateway.await.unwrap();
     assert_eq!(requests[0].0, "POST /api/v1/presence/users/watch");
     assert_eq!(requests[1].0, requests[0].0);
-    assert_eq!(requests[0].1, r#"{"userIds":["peer"]}"#);
-    assert_eq!(requests[1].1, r#"{"userIds":["peer"],"cursor":"initial"}"#);
+    assert_eq!(requests[0].1, r#"{"user_ids":["peer"]}"#);
+    assert_eq!(requests[1].1, r#"{"user_ids":["peer"],"cursor":"initial"}"#);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -385,7 +387,7 @@ async fn presence_logout_accepts_the_gateway_response() {
     assert_eq!(seen[0].0, "GET /api/v1/presence/users/alice");
     assert_eq!(seen[1].0, "POST /api/v1/presence/logout");
     let body: serde_json::Value = serde_json::from_str(&seen[1].1).unwrap();
-    assert_eq!(body, serde_json::json!({"conversationId": "conn-a"}));
+    assert_eq!(body, serde_json::json!({"conversation_id": "conn-a"}));
 }
 
 /// Online 没结束会话（`success: false`）要报错，调用方据此退回断开传输。

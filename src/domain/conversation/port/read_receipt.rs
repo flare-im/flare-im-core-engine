@@ -17,15 +17,6 @@ pub enum MessageReaderState {
     Read,
     Unread,
 }
-impl MessageReaderState {
-    pub(crate) fn wire(self) -> &'static str {
-        match self {
-            Self::Read => "read",
-            Self::Unread => "unread",
-        }
-    }
-}
-
 /// 名单查询（绑定入参）。
 #[derive(Debug, Clone)]
 pub struct ReadReceiptMembersRequest {

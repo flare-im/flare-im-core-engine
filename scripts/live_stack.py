@@ -557,7 +557,6 @@ def core_environment(keys):
         "TOKIO_WORKER_THREADS": "2",
     }
     if im_enabled():
-        env["FLARE_CORE_APPLICATION_TOKEN_KEYS_FILE"] = str(path("config", "application-keys.json"))
         env["FLARE_CORE_TRUSTED_INTEGRATION_PRINCIPALS"] = "flare-im-bridge"
         env["FLARE_CORE_PLUGIN_REALTIME_PUSH_URL"] = f"http://127.0.0.1:{port(41091)}"
     return env
@@ -577,7 +576,6 @@ def im_environment(keys):
            for service in roles},
         "FLARE_IM_POSTGRES_MAX_CONNECTIONS": "6",
         "FLARE_IM_CONSUL_ENDPOINT": f"http://127.0.0.1:{CONSUL_PORT}", "FLARE_IM_SERVICE_ADVERTISE_HOST": "127.0.0.1",
-        "FLARE_IM_APPLICATION_TOKEN_KEYS_EXPORT_FILE": str(path("config", "application-keys.json")),
         "FLARE_IM_APPLICATION_SIGNING_ROOT": keys.app_root, "FLARE_IM_VERIFICATION_HMAC_KEY": keys.verification,
         "FLARE_IM_CELL_CTX_PRIVATE_KEY": keys.cell.pem_b64(), "FLARE_IM_GATEWAY_CTX_PRIVATE_KEY": keys.gateway_ctx.pem_b64(),
         "FLARE_IM_INTERNAL_CTX_PUBLIC_KEYS": keys.ring(), "FLARE_IM_PLATFORM_PUBLIC_KEY": keys.platform.public_pem_b64(),
@@ -597,8 +595,6 @@ def service_command(keys, name, extra=None):
         binary, manifest_name, _ = CORE_SERVICES[name]
         core_env = core_environment(keys)
         env = manifest_env(CORE / "release/supervise-core.toml", manifest_name, core_env)
-        if im_enabled() and name in {"api-gateway", *GATEWAYS}:
-            env["FLARE_CORE_APPLICATION_TOKEN_KEYS_FILE"] = core_env["FLARE_CORE_APPLICATION_TOKEN_KEYS_FILE"]
         if os.environ.get("LIVE_STACK_ACK_PROFILE") == "1":
             profile_targets = {"message-ingest": "flare_message_ingest::archive_receipt=trace",
                                "storage-writer": "flare_storage_writer::archive_commit=trace",
@@ -670,8 +666,6 @@ def backends(state, keys):
         if live(state, name):
             log(f"{name} already running")
             continue
-        if with_im and name in {"api-gateway", *GATEWAYS}:
-            wait_for(path("config", "application-keys.json").is_file, 20, "application token keys")
         start_service(state, keys, name)
         if name == "storage-writer" and not writer_accepts_der(state):
             # A Storage Writer built from a tree that still reads the PEM key (HEAD before the

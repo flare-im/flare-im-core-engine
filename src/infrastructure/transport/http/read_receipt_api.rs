@@ -1,7 +1,7 @@
 //! Core 已读摘要与已读名单的 HTTP 接口（api-gateway，Bearer，snake_case，`ApiResponse` 信封）：
 //! - `POST /api/v1/messages/read-summaries` `{conversation_id, server_msg_ids}`（1..=50 个互不相同）
 //!   → `{conversation_id, available, summaries: [{server_msg_id, read_count, unread_count, total}]}`；
-//! - `GET /api/v1/messages/readers?conversation_id&server_msg_id&state=read|unread&cursor&limit`
+//! - `GET /api/v1/messages/readers?conversation_id&server_msg_id&state=MESSAGE_READER_STATE_READ|MESSAGE_READER_STATE_UNREAD&cursor&limit`
 //!   → `{conversation_id, server_msg_id, available, summary, user_ids, next_cursor, has_more}`。
 use std::collections::HashMap;
 
@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use super::{HttpApiResponse, HttpClient, unwrap_api_response};
 use crate::domain::MessageReadSummary;
 use crate::domain::conversation::port::{
-    ReadReceiptMembersPage, ReadReceiptMembersRequest, ReadReceiptTransport, SummaryPage,
+    MessageReaderState, ReadReceiptMembersPage, ReadReceiptMembersRequest, ReadReceiptTransport,
+    SummaryPage,
 };
 use crate::error::Result;
 
@@ -31,7 +32,8 @@ struct SummariesRequest<'a> {
     server_msg_ids: &'a [String],
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
+#[serde(default)]
 struct WireSummary {
     server_msg_id: String,
     read_count: u32,
@@ -56,7 +58,8 @@ struct SummariesData {
     summaries: Vec<WireSummary>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
+#[serde(default)]
 struct WireReadSummary {
     read_count: u32,
     unread_count: u32,
@@ -117,7 +120,14 @@ impl ReadReceiptTransport for HttpReadReceiptTransport {
                 request.conversation_id.clone(),
             ),
             ("server_msg_id".to_owned(), request.server_msg_id.clone()),
-            ("state".to_owned(), request.state.wire().to_owned()),
+            (
+                "state".to_owned(),
+                match request.state {
+                    MessageReaderState::Read => "MESSAGE_READER_STATE_READ",
+                    MessageReaderState::Unread => "MESSAGE_READER_STATE_UNREAD",
+                }
+                .to_owned(),
+            ),
             (
                 "cursor".to_owned(),
                 request.cursor.clone().unwrap_or_default(),

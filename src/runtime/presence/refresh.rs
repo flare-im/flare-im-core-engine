@@ -12,6 +12,7 @@ use crate::runtime::session::guard::SessionGuard;
 
 use super::UserPresenceDto;
 use super::cache::{PresenceCache, RefreshPeer};
+use crate::infrastructure::protocol::wire::presence::HttpUserPresence;
 
 const QUEUE_CAPACITY: usize = 8;
 pub(super) const REFRESH_BATCH_SIZE: usize = 100;
@@ -95,6 +96,14 @@ async fn fetch(
     http: &HttpClient,
     req: &BatchGetUserPresenceHttpRequest,
 ) -> Result<BatchGetUserPresenceHttpResponse<UserPresenceDto>> {
-    let body: HttpApiResponse<_> = http.post("/api/v1/presence/users/batch", req).await?;
-    unwrap_api_response(body, "batch get user presence")
+    let body: HttpApiResponse<BatchGetUserPresenceHttpResponse<HttpUserPresence>> =
+        http.post("/api/v1/presence/users/batch", req).await?;
+    let data = unwrap_api_response(body, "batch get user presence")?;
+    Ok(BatchGetUserPresenceHttpResponse {
+        presences: data
+            .presences
+            .into_iter()
+            .map(|(id, entry)| (id, entry.into()))
+            .collect(),
+    })
 }

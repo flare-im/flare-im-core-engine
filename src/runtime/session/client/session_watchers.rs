@@ -415,14 +415,13 @@ impl ClientRuntime {
         ))
     }
 
-    /// 走网关换新一对令牌：优先拿**刷新令牌**作 Bearer（接入令牌早过期也能换），
-    /// 旧网关不下发刷新令牌时回退用接入令牌（服务端两者都认）。成功后回写 access + 轮换后的 refresh。
+    /// 向网关提交刷新凭据，成功后保存新接入令牌和轮换后的刷新凭据。
     pub(super) async fn refresh_tokens_via_gateway(
         &self,
         generation: u64,
         provider: &AccessTokenIssuer,
     ) -> Result<crate::runtime::session::credentials::IssuedAccessToken> {
-        let bearer = {
+        let refresh_token = {
             let g = self.device.inner.read().await;
             if g.session_generation != generation {
                 return Err(CoreSdkError::localized(
@@ -430,15 +429,11 @@ impl ClientRuntime {
                     "session generation changed",
                 ));
             }
-            // 刷新令牌优先；没有再退回接入令牌（兼容旧网关/旧会话）。
-            g.refresh_token
-                .clone()
-                .or_else(|| g.connect_token.clone())
-                .ok_or_else(|| {
-                    CoreSdkError::localized(ErrorCode::NotConnected, "no token to refresh")
-                })?
+            g.refresh_token.clone().ok_or_else(|| {
+                CoreSdkError::localized(ErrorCode::NotConnected, "no token to refresh")
+            })?
         };
-        let issued = provider.refresh(&bearer).await?;
+        let issued = provider.refresh(&refresh_token).await?;
         self.install_issued_tokens(generation, &issued, false)
             .await?;
         Ok(issued)

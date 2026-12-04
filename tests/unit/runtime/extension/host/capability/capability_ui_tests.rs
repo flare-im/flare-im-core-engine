@@ -202,7 +202,7 @@ impl Fixture {
                     data: error_code.map_or(data, |code| json!({"errorCode":code})),
                     error: None,
                 };
-                let raw = serde_json::to_vec(&json!({"code":0,"data":result})).unwrap();
+                let raw = capability_http_fixture_reply(result);
                 let mut socket = reader.into_inner();
                 let header = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",

@@ -590,23 +590,13 @@ fn verify_harmony_conversation_adapters(errors: &mut Vec<String>, root: &Path) {
 fn verify_server_presence_routes(errors: &mut Vec<String>, monorepo_root: &Path) {
     require_contains_all(
         errors,
-        &monorepo_root
-            .join("flare-im-core-server/flare-api-gateway/src/interface/http/presence_handler.rs"),
-        "api gateway presence device management",
+        &monorepo_root.join("flare-im-protocol-grpc/proto/online.proto"),
+        "presence device management routes",
         &[
-            "pub async fn list_user_devices",
-            "pub async fn get_device",
-            "pub async fn kick_device",
-            "ConnectionQualityHttp",
-            "ListUserDevicesRequest",
-            "KickDeviceRequest",
-        ],
-    );
-    require_contains_all(
-        errors,
-        &monorepo_root.join("flare-im-core-server/flare-api-gateway/src/interface/http/router.rs"),
-        "api gateway presence device routes",
-        &[
+            "service OnlineUserService",
+            "rpc ListDevices",
+            "rpc GetDevice",
+            "rpc KickDevice",
             "/users/{user_id}/devices",
             "/devices/{device_id}",
             "/devices/{device_id}/kick",

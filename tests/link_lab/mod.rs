@@ -550,7 +550,7 @@ async fn answer_token_request(mut stream: TcpStream, issued_at: Arc<Mutex<Vec<In
             "200 OK",
             serde_json::json!({
                 "code": 0,
-                "data": { "token": token, "expiresAt": expires_at, "userId": USER_ID },
+                "data": { "token": token, "expires_at": expires_at, "user_id": USER_ID },
             })
             .to_string(),
         )

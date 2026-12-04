@@ -78,14 +78,14 @@ pub(crate) struct PushLifecycle {
     io: Arc<tokio::sync::Mutex<()>>,
 }
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct View {
+    #[serde(default)]
     version: String,
+    #[serde(default)]
     current_binding_id: String,
     state: String,
 }
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct Registered {
     success: bool,
     binding_id: String,
@@ -130,7 +130,7 @@ fn input_digest(input: &PushTokenInput) -> String {
         capabilities
     ))
 }
-/// PUT 登记的请求体：令牌与 CAS 字段之外，附带的元数据（有的才带）原样带上，键名与输入相同。
+/// PUT 登记请求体使用网关契约字段，包含令牌、CAS 和已提供的设备元数据。
 fn binding_body(
     input: &PushTokenInput,
     binding_id: &str,
@@ -141,15 +141,15 @@ fn binding_body(
     body.insert("provider".into(), input.provider.clone().into());
     body.insert("platform".into(), input.platform.clone().into());
     body.insert("token".into(), input.token.clone().into());
-    body.insert("bindingId".into(), binding_id.into());
-    body.insert("expectedVersion".into(), expected_version.into());
-    body.insert("expiresAtMs".into(), expires_at_ms.into());
+    body.insert("binding_id".into(), binding_id.into());
+    body.insert("expected_version".into(), expected_version.into());
+    body.insert("expires_at_ms".into(), expires_at_ms.into());
     for (key, value) in [
-        ("appBundle", &input.app_bundle),
+        ("app_bundle", &input.app_bundle),
         ("environment", &input.environment),
         ("locale", &input.locale),
-        ("timeZone", &input.time_zone),
-        ("appVersion", &input.app_version),
+        ("time_zone", &input.time_zone),
+        ("app_version", &input.app_version),
     ] {
         if let Some(value) = value {
             body.insert(key.into(), value.clone().into());
@@ -589,7 +589,7 @@ impl PushLifecycle {
             }
             let response: HttpApiResponse<Revoked> = io(transport.post(
                 "/api/v1/push/bindings/revoke",
-                &serde_json::json!({"revocationToken":intent.revocation_token}),
+                &serde_json::json!({"revocation_token":intent.revocation_token}),
             ))
             .await?;
             if !unwrap_api_response(response, "revoke push binding")?.success {
@@ -621,7 +621,7 @@ impl PushLifecycle {
     async fn inspect(&self, session: &Session, provider: &str, id: &str) -> Result<View> {
         let query = std::collections::HashMap::from([
             ("provider".into(), provider.into()),
-            ("bindingId".into(), id.into()),
+            ("binding_id".into(), id.into()),
         ]);
         let result: HttpApiResponse<View> =
             io(session.http.get(&session.push_token_path, Some(&query))).await?;
