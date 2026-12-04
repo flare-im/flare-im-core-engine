@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
 use crate::domain::content::model::message_elem::{
-    AudioInfoElem, Elem, ImageInfoElem, VideoInfoElem,
+    AudioInfoElem, Elem, FileElem, ImageInfoElem, VideoInfoElem,
 };
 use crate::domain::link::port::{Clock, timeout as with_timeout};
+use crate::domain::media::MediaSource;
 use crate::domain::media::port::MediaProbe;
 use crate::domain::media::port::{
-    MediaMetadata, MediaServiceAdapter, MediaSourceDescriptor, MediaSourceKind, ProcessedMedia,
+    MediaMetadata, MediaServiceAdapter, ProcessedMedia, UploadInput, UploadInputKind,
     UploadProgressCommit, UploadProgressSink, UploadProgressWorker,
 };
 use crate::domain::message::model::{IMMessage, MessageLocalState, MessageStatus, SendAck};
@@ -131,12 +132,12 @@ impl MessageSendUseCase {
             CoreSdkError::localized(ErrorCode::ConfigurationError, "missing account outbox")
         })?;
         let message = self.prepare_outbound_identity(command.into()).await?;
-        if let SendMedia::UploadIfNeeded(on_progress) = media {
-            if requires_media_upload(message.content.as_ref()) {
-                return self
-                    .upload_and_enqueue(message, on_progress, queue.as_ref(), *durability)
-                    .await;
-            }
+        if let SendMedia::UploadIfNeeded(on_progress) = media
+            && !message.local_state.pending_uploads.is_empty()
+        {
+            return self
+                .upload_and_enqueue(message, on_progress, queue.as_ref(), *durability)
+                .await;
         }
         self.enqueue(message, queue.as_ref(), *durability).await
     }
@@ -201,15 +202,14 @@ use local_projection::{
 mod local_media;
 pub(crate) use local_media::attach_local_media_preview;
 use local_media::{
-    attach_audio_preview, attach_image_preview, attach_video_preview, extract_media_source,
-    file_url_to_path_string, fill_local_duration, fill_local_facts, local_container_duration_ms,
-    local_preview_locator, mime_type_for_name,
+    attach_audio_preview, attach_image_preview, attach_video_preview, fill_local_duration,
+    fill_local_facts, local_container_duration_ms, local_preview_locator, mime_type_for_name,
 };
 mod media_upload;
 use media_upload::{
-    decode_data_media_source, default_file_name_for_mime, hex_value, image_info_media_source,
-    percent_decode, processed_media_from_source, requires_media_upload, same_media_source,
-    upload_source, uploaded_media_display_url, uploaded_media_to_audio_descriptor,
+    decode_data_media_source, default_file_name_for_mime, hex_value, image_info_upload_input,
+    pending_input, percent_decode, processed_media_from_source, same_media_source, upload_input,
+    uploaded_media_display_url, uploaded_media_to_audio_descriptor,
     uploaded_media_to_image_descriptor, uploaded_media_to_video_descriptor,
 };
 

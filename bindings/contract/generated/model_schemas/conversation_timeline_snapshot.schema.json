@@ -1148,6 +1148,7 @@
           "default": {
             "failed": false,
             "isLocal": false,
+            "pendingUploads": [],
             "sending": false,
             "sortTs": 0,
             "uploadProgress": 0,
@@ -1464,6 +1465,32 @@
       ],
       "type": "object"
     },
+    "MediaSource": {
+      "description": "Where a message's media comes from: `{\"kind\": \"path\", \"value\": \"/tmp/a.png\"}`.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/MediaSourceKind"
+        },
+        "value": {
+          "description": "The uploaded id (`uploaded`), local path (`path`), platform URI (`uri`), or `blob:` / `data:` URL (`blob`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "value"
+      ],
+      "type": "object"
+    },
+    "MediaSourceKind": {
+      "enum": [
+        "uploaded",
+        "path",
+        "uri",
+        "blob"
+      ],
+      "type": "string"
+    },
     "MentionElem": {
       "properties": {
         "length": {
@@ -1510,6 +1537,14 @@
         "isLocal": {
           "description": "本地消息",
           "type": "boolean"
+        },
+        "pendingUploads": {
+          "default": [],
+          "description": "Local sources `send` still uploads before the message leaves; empty once uploaded.",
+          "items": {
+            "$ref": "#/$defs/MediaSource"
+          },
+          "type": "array"
         },
         "sending": {
           "description": "是否发送中",

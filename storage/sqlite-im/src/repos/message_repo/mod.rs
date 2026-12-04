@@ -14,6 +14,7 @@ use tracing::debug;
 
 use super::search::{SqliteKeywordSearch, sqlite_keyword_search};
 use flare_im_core_engine::content::message_elem::{TextElem, elem_preview_storage_payload};
+use flare_im_core_engine::model::media::MediaSource;
 use flare_im_core_engine::model::message::{
     MessageLocalState, ReactionEntry, has_reaction_snapshot_in_attributes,
     parse_reactions_from_attributes,
@@ -43,6 +44,7 @@ struct MessagePersistRow<'a> {
     attributes_json: String,
     mention_users_json: String,
     extensions_json: String,
+    pending_uploads_json: String,
     text: Option<String>,
     search_text: Option<String>,
 }
@@ -54,6 +56,7 @@ impl<'a> MessagePersistRow<'a> {
             attributes_json: serde_json::to_string(&message.attributes).unwrap_or_default(),
             mention_users_json: serde_json::to_string(&message.mention_users).unwrap_or_default(),
             extensions_json: extensions_to_json(&message.extensions),
+            pending_uploads_json: pending_uploads_to_json(&message.local_state.pending_uploads),
             text: message_preview_for_storage(message),
             search_text: message_search_text_for_storage(message),
         }
@@ -454,7 +457,7 @@ async fn insert_message_rows_tx(
            retention_policy, retention_state,
            is_read, is_recalled, is_edited,
            reply_to, quote_preview, thread_id, mention_users, mention_all, attributes, extensions, version, updated_at, text,
-           sending, failed, is_local, sort_ts, uploading, upload_progress)
+           sending, failed, is_local, sort_ts, uploading, upload_progress, pending_uploads)
         "#,
     );
     qb.push_values(rows.iter(), |mut b, row| {
@@ -495,7 +498,8 @@ async fn insert_message_rows_tx(
             .push_bind(if m.local_state.is_local { 1i32 } else { 0 })
             .push_bind(effective_sort_ts_for_persist(m))
             .push_bind(if m.local_state.uploading { 1i32 } else { 0 })
-            .push_bind(m.local_state.upload_progress.min(100) as i64);
+            .push_bind(m.local_state.upload_progress.min(100) as i64)
+            .push_bind(&row.pending_uploads_json);
     });
     qb.build().execute(&mut **tx).await.map_err(sqlx_err)?;
     Ok(())
@@ -603,7 +607,7 @@ const MESSAGE_SELECT_COLS: &str = r#"server_id, conversation_id, client_msg_id, 
     retention_policy, retention_state,
     is_read, is_recalled, is_edited,
     reply_to, quote_preview, thread_id, mention_users, mention_all, attributes, extensions, version, updated_at, text,
-    sending, failed, is_local, sort_ts, uploading, upload_progress"#;
+    sending, failed, is_local, sort_ts, uploading, upload_progress, pending_uploads"#;
 
 pub struct SqliteMessageRepo {
     pool: SqlitePool,
@@ -777,6 +781,7 @@ fn load_message_local_state(row: &sqlx::sqlite::SqliteRow) -> Result<MessageLoca
     let sort_ts: i64 = row.try_get("sort_ts").map_err(sqlx_err)?;
     let uploading: i32 = row.try_get("uploading").map_err(sqlx_err)?;
     let upload_progress: i64 = row.try_get("upload_progress").map_err(sqlx_err)?;
+    let pending_uploads: Option<String> = row.try_get("pending_uploads").map_err(sqlx_err)?;
     Ok(MessageLocalState {
         sending: sending != 0,
         failed: failed != 0,
@@ -784,7 +789,28 @@ fn load_message_local_state(row: &sqlx::sqlite::SqliteRow) -> Result<MessageLoca
         uploading: uploading != 0,
         upload_progress: upload_progress.clamp(0, 100) as u32,
         sort_ts: sort_ts.max(0) as u64,
+        pending_uploads: parse_pending_uploads(pending_uploads.as_deref())?,
     })
+}
+
+/// Empty when nothing waits for upload, so sent and received rows store nothing.
+fn pending_uploads_to_json(pending: &[MediaSource]) -> String {
+    if pending.is_empty() {
+        return String::new();
+    }
+    serde_json::to_string(pending).unwrap_or_default()
+}
+
+fn parse_pending_uploads(json: Option<&str>) -> Result<Vec<MediaSource>> {
+    match json.map(str::trim) {
+        None | Some("") => Ok(Vec::new()),
+        Some(json) => serde_json::from_str(json).map_err(|error| {
+            CoreSdkError::localized(
+                ErrorCode::DatabaseError,
+                format!("invalid message pending_uploads: {error}"),
+            )
+        }),
+    }
 }
 
 fn extensions_to_json(ext: &HashMap<String, Vec<u8>>) -> String {

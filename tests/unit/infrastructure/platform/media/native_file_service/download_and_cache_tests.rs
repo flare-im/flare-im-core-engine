@@ -748,7 +748,7 @@ fn picked_image(dir: &Path, name: &str) -> (PathBuf, Vec<u8>) {
 /// `message.send` 上传本地来源的方式：路径来源、不带载荷。
 fn from_path(path: &Path) -> ProcessedMedia {
     ProcessedMedia {
-        source: MediaSourceDescriptor::path(path.to_string_lossy().into_owned()),
+        source: UploadInput::path(path.to_string_lossy().into_owned()),
         metadata: MediaMetadata::default(),
         payload: None,
     }
@@ -763,7 +763,7 @@ fn from_payload(name: &str, bytes: &[u8]) -> ProcessedMedia {
         ..Default::default()
     };
     ProcessedMedia {
-        source: MediaSourceDescriptor::bytes("data:image/png;base64,", metadata.clone()),
+        source: UploadInput::bytes("data:image/png;base64,", metadata.clone()),
         metadata,
         payload: Some(bytes.to_vec()),
     }

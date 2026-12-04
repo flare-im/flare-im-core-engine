@@ -83,13 +83,16 @@ fn dart_build_request_wire_lines(model: &Value) -> Vec<String> {
                     ));
                 }
             }
+            "MediaSource" => {
+                lines.push(format!("      '{wire}': mediaSourceToMap(request.{name}),"))
+            }
             "MessageContent" => lines.push(format!(
                 "      '{wire}': messageContentToWireMap(request.{name}),"
             )),
             "ImageGroupContentPayload" => lines.extend([
                 "      'images': request.payload.images".to_string(),
                 "          .map((item) => {".to_string(),
-                "        'imageId': item.imageId,".to_string(),
+                "        'source': mediaSourceToMap(item.source),".to_string(),
                 "        if (item.url != null) 'url': item.url!,".to_string(),
                 "        if (item.title != null) 'title': item.title!,".to_string(),
                 "        if (item.width != null) 'width': item.width!,".to_string(),

@@ -14,6 +14,7 @@ use crate::domain::media::model::cache::{
 use crate::domain::media::model::download_manifest::DownloadManifestState;
 use crate::domain::media::model::progress::FileDownloadProgress;
 use crate::domain::media::model::progressive::MediaProgressiveStage;
+use crate::domain::media::model::source::MediaSource;
 use crate::domain::media::model::upload_manifest::{
     DirectUploadTransportKindVo, UploadManifestState, UploadSourceKind,
 };
@@ -309,3 +310,65 @@ model_json!(DownloadManifestState, DownloadManifestStateWire);
 model_json!(UploadSourceKind, UploadSourceKindWire);
 model_json!(UploadManifestState, UploadManifestStateWire);
 model_json!(DirectUploadTransportKindVo, DirectUploadTransportKindVoWire);
+
+/// Where a message's media comes from: `{"kind": "path", "value": "/tmp/a.png"}`.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(rename = "MediaSource")]
+struct MediaSourceWire {
+    kind: MediaSourceKindWire,
+    /// The uploaded id (`uploaded`), local path (`path`), platform URI (`uri`), or `blob:` / `data:` URL (`blob`).
+    value: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(rename = "MediaSourceKind")]
+enum MediaSourceKindWire {
+    Uploaded,
+    Path,
+    Uri,
+    Blob,
+}
+
+impl Serialize for MediaSource {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let kind = match self {
+            Self::Uploaded { .. } => MediaSourceKindWire::Uploaded,
+            Self::Path(_) => MediaSourceKindWire::Path,
+            Self::Uri(_) => MediaSourceKindWire::Uri,
+            Self::Blob(_) => MediaSourceKindWire::Blob,
+        };
+        MediaSourceWire {
+            kind,
+            value: self.locator().to_string(),
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for MediaSource {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let MediaSourceWire { kind, value } = MediaSourceWire::deserialize(deserializer)?;
+        Ok(match kind {
+            MediaSourceKindWire::Uploaded => Self::Uploaded { id: value },
+            MediaSourceKindWire::Path => Self::Path(value),
+            MediaSourceKindWire::Uri => Self::Uri(value),
+            MediaSourceKindWire::Blob => Self::Blob(value),
+        })
+    }
+}
+
+impl JsonSchema for MediaSource {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        MediaSourceWire::schema_name()
+    }
+
+    fn schema_id() -> std::borrow::Cow<'static, str> {
+        MediaSourceWire::schema_id()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        MediaSourceWire::json_schema(generator)
+    }
+}

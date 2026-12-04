@@ -2,7 +2,7 @@ use super::*;
 use async_trait::async_trait;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::domain::media::port::{MediaMetadata, MediaSourceDescriptor};
+use crate::domain::media::port::{MediaMetadata, UploadInput};
 
 struct RecordingProcessor {
     called: Arc<AtomicBool>,
@@ -10,7 +10,7 @@ struct RecordingProcessor {
 
 #[async_trait]
 impl MediaProcessor for RecordingProcessor {
-    async fn inspect(&self, _source: &MediaSourceDescriptor) -> Result<MediaMetadata> {
+    async fn inspect(&self, _source: &UploadInput) -> Result<MediaMetadata> {
         Ok(MediaMetadata {
             file_name: "processed.jpg".to_string(),
             mime_type: "image/jpeg".to_string(),
@@ -21,15 +21,13 @@ impl MediaProcessor for RecordingProcessor {
 
     async fn prepare_upload(
         &self,
-        source: MediaSourceDescriptor,
+        source: UploadInput,
         _options: Option<UploadOptions>,
     ) -> Result<ProcessedMedia> {
         self.called.store(true, Ordering::SeqCst);
         Ok(ProcessedMedia {
             source,
-            metadata: self
-                .inspect(&MediaSourceDescriptor::path("ignored"))
-                .await?,
+            metadata: self.inspect(&UploadInput::path("ignored")).await?,
             payload: Some(vec![1, 2, 3]),
         })
     }
@@ -78,7 +76,7 @@ async fn upload_only_service_runs_processor_before_uploader() {
     let uploaded = service
         .upload(
             ProcessedMedia {
-                source: MediaSourceDescriptor::path("/tmp/a.jpg"),
+                source: UploadInput::path("/tmp/a.jpg"),
                 metadata: MediaMetadata::default(),
                 payload: None,
             },

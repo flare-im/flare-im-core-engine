@@ -428,6 +428,7 @@ fn timeline_sort_keeps_local_pending_after_sequenced_history() {
         uploading: false,
         upload_progress: 0,
         sort_ts: 1_000,
+        pending_uploads: Vec::new(),
     };
 
     let mut messages = [pending, history];
@@ -448,6 +449,7 @@ fn latest_window_uses_local_sort_time_for_pending_messages() {
         uploading: false,
         upload_progress: 0,
         sort_ts: 9_000,
+        pending_uploads: Vec::new(),
     };
 
     let mut messages = [history, pending];
@@ -469,6 +471,7 @@ fn failed_local_message_does_not_pin_after_newer_server_messages() {
         uploading: false,
         upload_progress: 100,
         sort_ts: 9_000,
+        pending_uploads: Vec::new(),
     };
 
     let mut messages = [newer_server, failed];
@@ -493,6 +496,7 @@ fn display_time_prefers_server_time_after_ack_and_local_time_for_pending() {
         uploading: false,
         upload_progress: 0,
         sort_ts: 99_000,
+        pending_uploads: Vec::new(),
     };
     assert_eq!(pending.display_time_ms(), 99_000);
 }
@@ -507,6 +511,7 @@ fn latest_window_uses_sequence_for_acknowledged_messages_despite_future_local_so
         uploading: false,
         upload_progress: 0,
         sort_ts: 99_999,
+        pending_uploads: Vec::new(),
     };
     let newest = message("client-new", "server-new", 11, 2_000);
 
@@ -527,6 +532,7 @@ fn serialized_message_exposes_timeline_contract() {
         uploading: false,
         upload_progress: 0,
         sort_ts: 9_000,
+        pending_uploads: Vec::new(),
     };
 
     let value = serde_json::to_value(&pending).expect("serialize message");

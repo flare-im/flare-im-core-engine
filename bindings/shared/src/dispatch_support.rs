@@ -72,21 +72,22 @@ pub fn validate_json_request_size(operation: &str, json: &str) -> Result<()> {
 }
 use flare_im_core_engine::client::api::{
     CreateLocationRequest, CreateRichDocRequest, CreateStickerRequest, EditRichDocRequest,
+    ImageGroupBuildItem, MediaSource,
 };
 use flare_im_core_engine::content::content_builder::BuiltContent;
 use flare_im_core_engine::content::message_elem::{Elem, elem_to_message_content};
 use flare_im_core_engine::model::conversation::ConversationType;
 use flare_im_core_engine::model::media::UploadOptions;
 use flare_im_core_engine::model::message::{
-    IMMessage, ImageFormat, ImageInfo, MarkType, MessageType, SendAck, SendAckDurability, send_ack,
+    IMMessage, ImageFormat, MarkType, MessageType, SendAck, SendAckDurability, send_ack,
 };
 #[cfg(not(target_arch = "wasm32"))]
 use flare_im_core_engine::{CoreSdkError, ErrorCode};
 
 #[derive(Debug, flare_im_core_engine::serde::Deserialize)]
 #[serde(crate = "flare_im_core_engine::serde", rename_all = "camelCase")]
-struct ImageGroupBuildItem {
-    image_id: String,
+struct ImageGroupItemParams {
+    source: MediaSource,
     #[serde(default)]
     url: Option<String>,
     #[serde(default)]
@@ -445,14 +446,14 @@ fn non_negative_i32(value: Option<i32>, label: &str) -> Result<i32> {
     }
 }
 
-fn image_format_or_default(value: Option<i32>) -> Result<i32> {
+fn image_format_or_default(value: Option<i32>) -> Result<ImageFormat> {
     let format = value.unwrap_or(ImageFormat::Unspecified as i32);
-    ImageFormat::try_from(format).map(|_| format).map_err(|_| {
+    ImageFormat::try_from(format).map_err(|_| {
         binding_invalid_parameter(format!("invalid payload.images[].format: {format}"))
     })
 }
 
-pub fn image_group_images(value: &Value) -> Result<Vec<ImageInfo>> {
+pub fn image_group_images(value: &Value) -> Result<Vec<ImageGroupBuildItem>> {
     let payload = value.get("payload").ok_or_else(|| {
         binding_invalid_parameter("missing payload for image group message build")
     })?;
@@ -460,19 +461,12 @@ pub fn image_group_images(value: &Value) -> Result<Vec<ImageInfo>> {
         .get("images")
         .cloned()
         .ok_or_else(|| binding_invalid_parameter("missing payload.images for image group"))?;
-    let items: Vec<ImageGroupBuildItem> = from_value(items, "payload.images")?;
+    let items: Vec<ImageGroupItemParams> = from_value(items, "payload.images")?;
     items
         .into_iter()
         .map(|item| {
-            let image_id = item.image_id.trim().to_string();
-            if image_id.is_empty() {
-                return Err(binding_invalid_parameter(
-                    "payload.images[].imageId must not be empty",
-                ));
-            }
-            Ok(ImageInfo {
-                uuid: image_id.clone(),
-                image_id,
+            Ok(ImageGroupBuildItem {
+                source: item.source,
                 url: item.url.unwrap_or_default(),
                 mime_type: item.mime_type.unwrap_or_default(),
                 size: non_negative_i64(item.size, "payload.images[].size")?,
@@ -484,6 +478,15 @@ pub fn image_group_images(value: &Value) -> Result<Vec<ImageInfo>> {
             })
         })
         .collect()
+}
+
+/// A required [`MediaSource`] field: `{"kind": "uploaded" | "path" | "uri" | "blob", "value": "…"}`.
+pub fn media_source(value: &Value, key: &str) -> Result<MediaSource> {
+    let raw = value
+        .get(key)
+        .cloned()
+        .ok_or_else(|| binding_invalid_parameter(format!("missing JSON field: {key}")))?;
+    from_value(raw, key)
 }
 
 pub fn image_group_description(value: &Value) -> String {
@@ -1216,7 +1219,7 @@ mod tests {
         let input = json!({
             "payload": {
                 "images": [{
-                    "imageId": "img-1",
+                    "source": { "kind": "uploaded", "value": "img-1" },
                     "format": 9999
                 }]
             }
@@ -1228,9 +1231,9 @@ mod tests {
     #[test]
     fn image_group_images_rejects_negative_dimensions_and_size() {
         for image in [
-            json!({ "imageId": "img-1", "size": -1 }),
-            json!({ "imageId": "img-1", "width": -1 }),
-            json!({ "imageId": "img-1", "height": -1 }),
+            json!({ "source": { "kind": "uploaded", "value": "img-1" }, "size": -1 }),
+            json!({ "source": { "kind": "uploaded", "value": "img-1" }, "width": -1 }),
+            json!({ "source": { "kind": "uploaded", "value": "img-1" }, "height": -1 }),
         ] {
             let input = json!({ "payload": { "images": [image] } });
             assert!(image_group_images(&input).is_err());
@@ -1242,7 +1245,7 @@ mod tests {
         let input = json!({
             "payload": {
                 "images": [{
-                    "imageId": "img-1",
+                    "source": { "kind": "uploaded", "value": "img-1" },
                     "size": 123,
                     "width": 640,
                     "height": 480,
@@ -1254,8 +1257,27 @@ mod tests {
 
         let images = image_group_images(&input).unwrap();
         assert_eq!(images.len(), 1);
-        assert_eq!(images[0].image_id, "img-1");
-        assert_eq!(images[0].format, ImageFormat::Png as i32);
+        assert_eq!(
+            images[0].source,
+            MediaSource::Uploaded { id: "img-1".into() }
+        );
+        assert_eq!(images[0].format, ImageFormat::Png);
+    }
+
+    #[test]
+    fn media_source_names_its_kind_and_rejects_an_unknown_one() {
+        let input = json!({ "source": { "kind": "path", "value": "/tmp/a.png" } });
+        assert_eq!(
+            media_source(&input, "source").unwrap(),
+            MediaSource::Path("/tmp/a.png".into())
+        );
+        for bad in [
+            json!({}),
+            json!({ "source": "/tmp/a.png" }),
+            json!({ "source": { "kind": "file", "value": "/tmp/a.png" } }),
+        ] {
+            assert!(media_source(&bad, "source").is_err());
+        }
     }
 }
 

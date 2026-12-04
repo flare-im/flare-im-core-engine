@@ -390,6 +390,7 @@ fn pending_text_message(client_msg_id: &str, sort_ts: u64, text: &str) -> IMMess
         uploading: false,
         upload_progress: 0,
         sort_ts,
+        pending_uploads: Vec::new(),
     };
     message
 }

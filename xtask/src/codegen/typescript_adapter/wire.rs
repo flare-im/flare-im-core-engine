@@ -148,7 +148,7 @@ fn ts_build_wire_object_lines(
 fn ts_image_group_fields(receiver: &str, indent: &str) -> [String; 8] {
     [
         format!("{indent}images: {receiver}.payload.images.map((item) => ({{"),
-        format!("{indent}  imageId: item.imageId,"),
+        format!("{indent}  source: mediaSourceToMap(item.source),"),
         format!("{indent}  ...(item.url !== undefined ? {{ url: item.url }} : {{}}),"),
         format!("{indent}  ...(item.title !== undefined ? {{ title: item.title }} : {{}}),"),
         format!("{indent}  ...(item.width !== undefined ? {{ width: item.width }} : {{}}),"),
@@ -252,7 +252,7 @@ fn emit_typescript_wire_codec_header(spec: &Value) -> String {
         .collect::<Vec<_>>()
         .join(",\n  ");
     format!(
-        "// GENERATED. Do not edit by hand.\nimport {{ FlareSdkException }} from '../../bridge/flareSdkException';\nimport {{\n  {imports},\n}} from '../../model';\nimport {{\n  boolValue, field, intValue, listOfMaps, recordValue,\n  requiredIntField, requiredListOfMaps, requiredStringField, requiredStringList,\n  requiredStringMap, stringValue,\n}} from './wire-value';\n"
+        "// GENERATED. Do not edit by hand.\nimport {{ FlareSdkException }} from '../../bridge/flareSdkException';\nimport {{\n  {imports},\n}} from '../../model';\nimport {{\n  boolValue, field, intValue, listOfMaps, mediaSourceFromJson, recordValue,\n  requiredIntField, requiredListOfMaps, requiredStringField, requiredStringList,\n  requiredStringMap, stringValue,\n}} from './wire-value';\n"
     )
 }
 

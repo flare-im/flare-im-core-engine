@@ -181,6 +181,13 @@
 
 ### 变更
 
+- 媒体消息改由调用方声明来源（破坏性）：`create_image` / `create_image_with_thumbnail` / `create_video` /
+  `create_audio` / `create_file` 收 `MediaSource`（`Uploaded { id }` / `Path` / `Uri` / `Blob`），
+  `create_image_group` 收 `Vec<ImageGroupBuildItem>`；绑定参数 `imageId` / `videoId` / `audioId` / `fileId` →
+  `source: {kind, value}`，图组 `images[].imageId` → `images[].source`。`send` 只上传消息
+  `localState.pendingUploads` 里的本地来源，不再从字符串猜；`create_with_content` 不再触发上传。本地 SQLite
+  `messages` 表加 `pending_uploads` 列。上传端口 `MediaSourceDescriptor` / `MediaSourceKind` 改名
+  `UploadInput` / `UploadInputKind`，删除 `extract_media_source`。
 - 数据面「租户」统一改称「应用」（破坏性）：`SdkConfig.tenant_id` / `tenantId` → `app_id` / `appId`，
   `DEFAULT_TENANT_ID`、`normalize_tenant_id`、`TenantNoticePort`、`TENANT_UNAVAILABLE`、`TENANT_NOTICE_SOURCE`
   （值 `flare.app_notice`，载荷 `appWide`）、`ActionRequiredReason::TenantUnavailable`（`appUnavailable`）等同步改名；

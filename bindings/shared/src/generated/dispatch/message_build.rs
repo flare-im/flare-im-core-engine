@@ -104,8 +104,8 @@ pub async fn dispatch_message_build(
         }
         "create_image" => {
             let conversation_id_s = conversation_id(&request)?;
-            let image_id_s = json_string(&request, "imageId")?;
-            json(api.create_image(&conversation_id_s, &image_id_s).await?)
+            let source_v = media_source(&request, "source")?;
+            json(api.create_image(&conversation_id_s, source_v).await?)
         }
         "create_image_group" => {
             let conversation_id_s = conversation_id(&request)?;
@@ -119,18 +119,18 @@ pub async fn dispatch_message_build(
         }
         "create_video" => {
             let conversation_id_s = conversation_id(&request)?;
-            let video_id_s = json_string(&request, "videoId")?;
-            json(api.create_video(&conversation_id_s, &video_id_s).await?)
+            let source_v = media_source(&request, "source")?;
+            json(api.create_video(&conversation_id_s, source_v).await?)
         }
         "create_audio" => {
             let conversation_id_s = conversation_id(&request)?;
-            let audio_id_s = json_string(&request, "audioId")?;
-            json(api.create_audio(&conversation_id_s, &audio_id_s).await?)
+            let source_v = media_source(&request, "source")?;
+            json(api.create_audio(&conversation_id_s, source_v).await?)
         }
         "create_file" => {
             let conversation_id_s = conversation_id(&request)?;
-            let file_id_s = json_string(&request, "fileId")?;
-            json(api.create_file(&conversation_id_s, &file_id_s).await?)
+            let source_v = media_source(&request, "source")?;
+            json(api.create_file(&conversation_id_s, source_v).await?)
         }
         "create_emoji" => {
             let conversation_id_s = conversation_id(&request)?;

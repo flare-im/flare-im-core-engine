@@ -402,9 +402,15 @@ fun messageLocalStateToMap(request: MessageLocalState): Map<String, Any?> = buil
     put("sending", request.sending)
     put("failed", request.failed)
     put("isLocal", request.isLocal)
+    put("pendingUploads", request.pendingUploads.map(::mediaSourceToMap))
     put("sortTs", request.sortTs)
     put("uploadProgress", request.uploadProgress)
     put("uploading", request.uploading)
+}
+
+fun mediaSourceToMap(request: MediaSource): Map<String, Any?> = buildMap {
+    put("kind", request.kind.name.lowercase())
+    put("value", request.value)
 }
 
 fun messageContentToMap(request: MessageContent): Map<String, Any?> = buildMap {
@@ -473,7 +479,7 @@ fun imageContentPayloadToMap(request: ImageContentPayload): Map<String, Any?> = 
 }
 
 fun imageGroupItemToMap(request: ImageGroupItem): Map<String, Any?> = buildMap {
-    put("imageId", request.imageId)
+    put("source", mediaSourceToMap(request.source))
     request.url?.let { put("url", it) }
     request.title?.let { put("title", it) }
     request.width?.let { put("width", it) }
@@ -592,7 +598,7 @@ fun buildForwardMessageRequestToMap(request: BuildForwardMessageRequest): Map<St
 
 fun buildImageMessageRequestToMap(request: BuildImageMessageRequest): Map<String, Any?> = buildMap {
     put("conversationId", request.conversationId)
-    put("imageId", request.imageId)
+    put("source", mediaSourceToMap(request.source))
     request.payload?.let { put("payload", imageContentPayloadToMap(it)) }
 }
 
@@ -603,19 +609,19 @@ fun buildImageGroupMessageRequestToMap(request: BuildImageGroupMessageRequest): 
 
 fun buildVideoMessageRequestToMap(request: BuildVideoMessageRequest): Map<String, Any?> = buildMap {
     put("conversationId", request.conversationId)
-    put("videoId", request.videoId)
+    put("source", mediaSourceToMap(request.source))
     request.payload?.let { put("payload", videoContentPayloadToMap(it)) }
 }
 
 fun buildAudioMessageRequestToMap(request: BuildAudioMessageRequest): Map<String, Any?> = buildMap {
     put("conversationId", request.conversationId)
-    put("audioId", request.audioId)
+    put("source", mediaSourceToMap(request.source))
     request.payload?.let { put("payload", audioContentPayloadToMap(it)) }
 }
 
 fun buildFileMessageRequestToMap(request: BuildFileMessageRequest): Map<String, Any?> = buildMap {
     put("conversationId", request.conversationId)
-    put("fileId", request.fileId)
+    put("source", mediaSourceToMap(request.source))
     request.payload?.let { put("payload", fileContentPayloadToMap(it)) }
 }
 
@@ -1389,11 +1395,24 @@ fun messageLocalStateFromJson(value: Any?): MessageLocalState? {
     return MessageLocalState(
         failed = requiredBooleanField(json, "failed", "MessageLocalState"),
         isLocal = requiredBooleanField(json, "isLocal", "MessageLocalState"),
+        pendingUploads = requiredListOfMaps(field(json, "pendingUploads"), "pendingUploads", "MessageLocalState")
+            .map(::mediaSourceFromJson),
         sending = requiredBooleanField(json, "sending", "MessageLocalState"),
         sortTs = intValue(field(json, "sortTs")),
         uploadProgress = requiredLongField(json, "uploadProgress", "MessageLocalState").toInt(),
         uploading = requiredBooleanField(json, "uploading", "MessageLocalState"),
     )
+}
+
+fun mediaSourceFromJson(json: Map<String, Any?>): MediaSource {
+    val raw = requiredStringField(json, "kind", "MediaSource")
+    val kind = MediaSourceKind.entries.firstOrNull { it.name.lowercase() == raw } ?: throw FlareSdkException(
+        SdkErrorCodes.INVALIDPARAMETER,
+        "MediaSource.kind has an unknown value",
+        operation = "wire.decode",
+        details = mapOf("field" to "MediaSource.kind", "expected" to "MediaSourceKind"),
+    )
+    return MediaSource(kind = kind, value = requiredStringField(json, "value", "MediaSource"))
 }
 
 /** The core's receipt projection; null when absent or malformed (an older core). */

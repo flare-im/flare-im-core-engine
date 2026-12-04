@@ -284,11 +284,25 @@ func messageLocalStateFromJson(_ value: Any?) throws -> MessageLocalState? {
     return MessageLocalState(
         failed: try boolValue(json["failed"]),
         isLocal: try boolValue(json["isLocal"]),
+        pendingUploads: try requiredListOfMaps(json["pendingUploads"], "pendingUploads", "MessageLocalState").map(mediaSourceFromJson),
         sending: try boolValue(json["sending"]),
         sortTs: try intValue(json["sortTs"]),
         uploadProgress: try requiredUInt32Field(json, "uploadProgress", "MessageLocalState"),
         uploading: try boolValue(json["uploading"])
     )
+}
+
+func mediaSourceFromJson(_ json: [String: Any]) throws -> MediaSource {
+    let raw = try requiredStringField(json, "kind", "MediaSource")
+    guard let kind = MediaSourceKind(rawValue: raw) else {
+        throw FlareSdkException(
+            code: SdkErrorCodes.invalidParameter,
+            message: "MediaSource.kind has an unknown value",
+            operation: "wire.decode",
+            details: ["field": "MediaSource.kind", "expected": "MediaSourceKind"]
+        )
+    }
+    return MediaSource(kind: kind, value: try requiredStringField(json, "value", "MediaSource"))
 }
 
 /// The core's receipt projection; nil when absent or malformed (an older core).

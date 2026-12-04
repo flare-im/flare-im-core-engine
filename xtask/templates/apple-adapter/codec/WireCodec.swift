@@ -527,9 +527,16 @@ func messageLocalStateToMap(_ request: MessageLocalState) -> [String: AnySendabl
         "sending": wrapSendable(request.sending),
         "failed": wrapSendable(request.failed),
         "isLocal": wrapSendable(request.isLocal),
+        "pendingUploads": AnySendable(request.pendingUploads.map { mediaSourceToMap($0).mapValues { $0.value } }),
         "sortTs": wrapSendable(request.sortTs),
         "uploadProgress": wrapSendable(request.uploadProgress),
         "uploading": wrapSendable(request.uploading),
+    ]
+}
+func mediaSourceToMap(_ request: MediaSource) -> [String: AnySendable] {
+    [
+        "kind": wrapSendable(request.kind.rawValue),
+        "value": wrapSendable(request.value),
     ]
 }
 func messageContentToMap(_ request: MessageContent) -> [String: AnySendable] {
@@ -607,7 +614,7 @@ func imageContentPayloadToMap(_ request: ImageContentPayload) -> [String: AnySen
 }
 func imageGroupItemToMap(_ request: ImageGroupItem) -> [String: AnySendable] {
     [
-        "imageId": wrapSendable(request.imageId),
+        "source": AnySendable(mediaSourceToMap(request.source).mapValues { $0.value }),
         "url": wrapSendable(request.url),
         "title": wrapSendable(request.title),
         "width": wrapSendable(request.width),
@@ -734,7 +741,7 @@ func buildForwardMessageRequestToMap(_ request: BuildForwardMessageRequest) -> [
 func buildImageMessageRequestToMap(_ request: BuildImageMessageRequest) -> [String: AnySendable] {
     [
         "conversationId": wrapSendable(request.conversationId),
-        "imageId": wrapSendable(request.imageId),
+        "source": AnySendable(mediaSourceToMap(request.source).mapValues { $0.value }),
         "payload": wrapSendable(optionalPlainWireMap(request.payload, imageContentPayloadToMap)),
     ]
 }
@@ -747,21 +754,21 @@ func buildImageGroupMessageRequestToMap(_ request: BuildImageGroupMessageRequest
 func buildVideoMessageRequestToMap(_ request: BuildVideoMessageRequest) -> [String: AnySendable] {
     [
         "conversationId": wrapSendable(request.conversationId),
-        "videoId": wrapSendable(request.videoId),
+        "source": AnySendable(mediaSourceToMap(request.source).mapValues { $0.value }),
         "payload": wrapSendable(optionalPlainWireMap(request.payload, videoContentPayloadToMap)),
     ]
 }
 func buildAudioMessageRequestToMap(_ request: BuildAudioMessageRequest) -> [String: AnySendable] {
     [
         "conversationId": wrapSendable(request.conversationId),
-        "audioId": wrapSendable(request.audioId),
+        "source": AnySendable(mediaSourceToMap(request.source).mapValues { $0.value }),
         "payload": wrapSendable(optionalPlainWireMap(request.payload, audioContentPayloadToMap)),
     ]
 }
 func buildFileMessageRequestToMap(_ request: BuildFileMessageRequest) -> [String: AnySendable] {
     [
         "conversationId": wrapSendable(request.conversationId),
-        "fileId": wrapSendable(request.fileId),
+        "source": AnySendable(mediaSourceToMap(request.source).mapValues { $0.value }),
         "payload": wrapSendable(optionalPlainWireMap(request.payload, fileContentPayloadToMap)),
     ]
 }

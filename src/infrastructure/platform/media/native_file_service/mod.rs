@@ -30,8 +30,8 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, SeekFrom};
 use tokio::sync::RwLock;
 
 use crate::domain::media::port::{
-    MediaMetadata, MediaProcessor, MediaServiceAdapter, MediaSourceDescriptor, MediaSourceKind,
-    MediaUploader, ProcessedMedia, UploadProgressSink,
+    MediaMetadata, MediaProcessor, MediaServiceAdapter, MediaUploader, ProcessedMedia, UploadInput,
+    UploadInputKind, UploadProgressSink,
 };
 use crate::domain::session::port::TaskFuture;
 use crate::domain::{
@@ -398,10 +398,10 @@ impl MediaService {
 
 mod ports;
 
-fn local_path_from_media_source(source: &MediaSourceDescriptor) -> Result<String> {
+fn local_path_from_media_source(source: &UploadInput) -> Result<String> {
     match &source.kind {
-        MediaSourceKind::Path => Ok(source.locator.clone()),
-        MediaSourceKind::Uri => Ok(source
+        UploadInputKind::Path => Ok(source.locator.clone()),
+        UploadInputKind::Uri => Ok(source
             .locator
             .strip_prefix("file://")
             .unwrap_or(&source.locator)

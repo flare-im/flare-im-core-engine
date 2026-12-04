@@ -8,7 +8,7 @@ use crate::application::queries::{
 use crate::domain::link::port::Clock;
 use crate::domain::media::port::MediaServiceAdapter;
 use crate::domain::media::port::{
-    MediaMetadata, MediaSourceDescriptor, MediaSourceKind, ProcessedMedia, UploadProgressSink,
+    MediaMetadata, ProcessedMedia, UploadInput, UploadInputKind, UploadProgressSink,
     UploadTransferPort,
 };
 use crate::domain::{MediaCacheEntryVo, UploadOptions, UploadProgressCallback, UploadedMedia};
@@ -84,12 +84,12 @@ impl MediaOperations {
     ) -> Result<crate::domain::media::MediaUploadRecovery> {
         self.session_guard.ensure_active().await?;
         let source = match source_kind {
-            "path" => MediaSourceKind::Path,
-            "blob" => MediaSourceKind::Blob,
-            "bytes" => MediaSourceKind::Bytes,
-            "uri" => MediaSourceKind::Uri,
-            "asset" => MediaSourceKind::Asset,
-            other => MediaSourceKind::Custom(other.into()),
+            "path" => UploadInputKind::Path,
+            "blob" => UploadInputKind::Blob,
+            "bytes" => UploadInputKind::Bytes,
+            "uri" => UploadInputKind::Uri,
+            "asset" => UploadInputKind::Asset,
+            other => UploadInputKind::Custom(other.into()),
         };
         Ok(self.handler.upload_recovery(&source))
     }
@@ -125,14 +125,14 @@ impl MediaOperations {
         on_progress: Option<UploadProgressCallback>,
     ) -> Result<UploadedMedia> {
         self.ensure_session_active().await?;
-        let source = MediaSourceDescriptor::path(path.as_ref().to_string_lossy().to_string());
+        let source = UploadInput::path(path.as_ref().to_string_lossy().to_string());
         self.upload_source_with_progress(source, options, on_progress)
             .await
     }
 
     pub(crate) async fn upload_source(
         &self,
-        source: MediaSourceDescriptor,
+        source: UploadInput,
         options: Option<UploadOptions>,
     ) -> Result<UploadedMedia> {
         self.ensure_session_active().await?;
@@ -142,7 +142,7 @@ impl MediaOperations {
 
     pub(crate) async fn upload_source_with_progress(
         &self,
-        source: MediaSourceDescriptor,
+        source: UploadInput,
         options: Option<UploadOptions>,
         on_progress: Option<UploadProgressCallback>,
     ) -> Result<UploadedMedia> {
@@ -181,8 +181,8 @@ impl MediaOperations {
             size: bytes.len() as u64,
             ..Default::default()
         };
-        let source = MediaSourceDescriptor {
-            kind: MediaSourceKind::Bytes,
+        let source = UploadInput {
+            kind: UploadInputKind::Bytes,
             locator: "memory".to_string(),
             metadata: Some(metadata.clone()),
         };

@@ -1,6 +1,6 @@
 use super::{
     ImageFormat, MessageSendUseCase, SendDurability, SendMedia, attach_local_media_preview,
-    extract_media_source, processed_media_from_source, uploaded_media_display_url,
+    pending_input, processed_media_from_source, uploaded_media_display_url,
     uploaded_media_to_image_descriptor,
 };
 use async_trait::async_trait;
@@ -12,8 +12,9 @@ use crate::content::ContentBuilder;
 use crate::content::MessageBuilder;
 use crate::domain::ReliableSendQueuePort;
 use crate::domain::content::Elem;
+use crate::domain::media::MediaSource;
 use crate::domain::media::port::{
-    MediaServiceAdapter, MediaSourceKind, ProcessedMedia, UploadProgressSink,
+    MediaServiceAdapter, ProcessedMedia, UploadInputKind, UploadProgressSink,
 };
 use crate::domain::message::model::{IMMessage, MessageStatus, SendAck};
 use crate::domain::session::port::CurrentUser;
@@ -80,7 +81,7 @@ impl TestHarness {
 async fn submission_without_an_outbox_fails_before_materializing_a_message() {
     let mut harness = TestHarness::new(MediaResult::Failed);
     harness.usecase.outbox = None;
-    let message = local_file_message("/tmp/unavailable-file");
+    let message = local_file_message(MediaSource::Path("/tmp/unavailable-file".into()));
     let client_msg_id = message.client_msg_id.clone();
     let error = harness
         .usecase
@@ -99,10 +100,28 @@ async fn submission_without_an_outbox_fails_before_materializing_a_message() {
     assert!(harness.queue.enqueued().await.is_empty());
 }
 
+/// An uploaded id that looks like a path goes out as it is: only declared local sources upload.
+#[tokio::test]
+async fn an_uploaded_id_that_looks_like_a_path_is_sent_without_upload() {
+    let harness = TestHarness::new(MediaResult::Failed);
+    harness.media.finish_upload().await;
+    let message = bare_message(ContentBuilder::file("/srv/media/uploaded-id").build());
+
+    harness
+        .usecase
+        .submit(message.into(), SendMedia::UploadIfNeeded(None))
+        .await
+        .expect("sent without uploading");
+
+    let queued = harness.queue.enqueued().await;
+    assert_eq!(queued.len(), 1);
+    assert_eq!(file_of(&queued[0]).file_id, "/srv/media/uploaded-id");
+}
+
 #[tokio::test]
 async fn submission_discards_server_and_projection_state_from_the_input() {
     let harness = TestHarness::new(MediaResult::Failed);
-    let mut input = local_file_message("/tmp/draft");
+    let mut input = local_file_message(MediaSource::Path("/tmp/draft".into()));
     input.server_id = "server-owned".into();
     input.conversation_seq = 90;
     input.status = MessageStatus::Recalled;
@@ -299,6 +318,12 @@ fn bare_message(content: crate::content::BuiltContent) -> IMMessage {
     .unwrap()
 }
 
+/// Declares `source` a local source of `message`, as `MessageBuildApi::create_*` does.
+fn with_upload(mut message: IMMessage, source: MediaSource) -> IMMessage {
+    message.local_state.pending_uploads.push(source);
+    message
+}
+
 fn file_of(message: &IMMessage) -> &crate::domain::content::model::message_elem::FileElem {
     match message.content.as_ref().expect("content") {
         Elem::File(file) => file,
@@ -341,11 +366,10 @@ fn image_group_progress_advances_across_images() {
 
 #[test]
 fn a_pending_file_shows_its_name_size_and_type_before_upload() {
-    let mut message = bare_message(
-        ContentBuilder::file(
-            "data:application/pdf;name=%E6%8A%A5%E5%91%8A%20v2.pdf;size=1234;base64,AAAA",
-        )
-        .build(),
+    let locator = "data:application/pdf;name=%E6%8A%A5%E5%91%8A%20v2.pdf;size=1234;base64,AAAA";
+    let mut message = with_upload(
+        bare_message(ContentBuilder::file(locator).build()),
+        MediaSource::Blob(locator.into()),
     );
     attach_local_media_preview(
         &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
@@ -360,8 +384,11 @@ fn a_pending_file_shows_its_name_size_and_type_before_upload() {
 #[test]
 fn a_data_url_without_a_declared_size_is_measured() {
     // "hello" → aGVsbG8=（5 字节）
-    let mut message =
-        bare_message(ContentBuilder::file("data:text/plain;name=a.txt;base64,aGVsbG8=").build());
+    let locator = "data:text/plain;name=a.txt;base64,aGVsbG8=";
+    let mut message = with_upload(
+        bare_message(ContentBuilder::file(locator).build()),
+        MediaSource::Blob(locator.into()),
+    );
     attach_local_media_preview(
         &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
         &mut message,
@@ -378,7 +405,10 @@ fn a_local_path_gives_the_real_name_and_size() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("季度报表.xlsx");
     std::fs::write(&path, [0u8; 10]).unwrap();
-    let mut message = bare_message(ContentBuilder::file(path.to_str().unwrap()).build());
+    let mut message = with_upload(
+        bare_message(ContentBuilder::file(path.to_str().unwrap()).build()),
+        MediaSource::Path(path.to_str().unwrap().into()),
+    );
     attach_local_media_preview(
         &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
         &mut message,
@@ -395,7 +425,9 @@ fn a_local_path_gives_the_real_name_and_size() {
 
 #[test]
 fn declared_metadata_is_not_overwritten() {
-    let mut message = local_file_message("data:image/png;name=other.png;size=9;base64,AAAA");
+    let mut message = local_file_message(MediaSource::Blob(
+        "data:image/png;name=other.png;size=9;base64,AAAA".into(),
+    ));
     attach_local_media_preview(
         &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
         &mut message,
@@ -407,8 +439,10 @@ fn declared_metadata_is_not_overwritten() {
 
 #[test]
 fn a_pending_image_and_video_carry_size_and_type() {
-    let mut image = bare_message(
-        ContentBuilder::image("data:image/png;name=p.png;size=77;base64,AAAA").build(),
+    let locator = "data:image/png;name=p.png;size=77;base64,AAAA";
+    let mut image = with_upload(
+        bare_message(ContentBuilder::image(locator).build()),
+        MediaSource::Blob(locator.into()),
     );
     attach_local_media_preview(
         &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
@@ -420,8 +454,10 @@ fn a_pending_image_and_video_carry_size_and_type() {
     let source = image.source.as_ref().expect("source");
     assert_eq!((source.size, source.mime_type.as_str()), (77, "image/png"));
 
-    let mut video = bare_message(
-        ContentBuilder::video("data:video/mp4;name=v.mp4;size=88;base64,AAAA").build(),
+    let locator = "data:video/mp4;name=v.mp4;size=88;base64,AAAA";
+    let mut video = with_upload(
+        bare_message(ContentBuilder::video(locator).build()),
+        MediaSource::Blob(locator.into()),
     );
     attach_local_media_preview(
         &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
@@ -466,13 +502,16 @@ async fn a_local_mp4_video_built_without_duration_goes_out_with_its_container_du
         "clip.mp4",
         &crate::infrastructure::platform::media::duration::mp4::tests::tiny_mp4(1000, 4000),
     );
-    let message = MessageBuilderService::build_video(
-        "conv-media",
-        "hugo",
-        path.to_str().unwrap(),
-        Some("peer-1"),
-    )
-    .expect("video message");
+    let message = with_upload(
+        MessageBuilderService::build_video(
+            "conv-media",
+            "hugo",
+            path.to_str().unwrap(),
+            Some("peer-1"),
+        )
+        .expect("video message"),
+        MediaSource::Path(path.to_str().unwrap().into()),
+    );
     assert!(
         video_of(&message).source.is_none(),
         "builder carries no duration"
@@ -531,7 +570,10 @@ fn a_local_m4a_voice_gets_its_container_duration() {
         "voice.m4a",
         &crate::infrastructure::platform::media::duration::mp4::tests::tiny_mp4(44_100, 44_100 * 7),
     );
-    let mut message = bare_message(ContentBuilder::audio(path.to_str().unwrap()).build());
+    let mut message = with_upload(
+        bare_message(ContentBuilder::audio(path.to_str().unwrap()).build()),
+        MediaSource::Path(path.to_str().unwrap().into()),
+    );
     attach_local_media_preview(
         &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
         &mut message,
@@ -561,13 +603,16 @@ async fn a_local_wav_voice_built_without_duration_goes_out_with_its_duration() {
         "flare-voice.wav",
         &crate::infrastructure::platform::media::duration::wav::tests::tiny_wav(32_000, 80_000),
     );
-    let message = MessageBuilderService::build_audio(
-        "conv-media",
-        "hugo",
-        path.to_str().unwrap(),
-        Some("peer-1"),
-    )
-    .expect("audio message");
+    let message = with_upload(
+        MessageBuilderService::build_audio(
+            "conv-media",
+            "hugo",
+            path.to_str().unwrap(),
+            Some("peer-1"),
+        )
+        .expect("audio message"),
+        MediaSource::Path(path.to_str().unwrap().into()),
+    );
     assert!(
         audio_of(&message).source.is_none(),
         "builder carries no duration"
@@ -622,14 +667,17 @@ fn a_declared_duration_is_kept_and_an_unreadable_file_leaves_zero() {
         "clip.mp4",
         &crate::infrastructure::platform::media::duration::mp4::tests::tiny_mp4(1000, 4000),
     );
-    let mut declared = bare_message(
-        ContentBuilder::video(mp4.to_str().unwrap())
-            .video_source(flare_proto::common::VideoInfo {
-                uuid: mp4.to_str().unwrap().to_string(),
-                duration_ms: 1234,
-                ..Default::default()
-            })
-            .build(),
+    let mut declared = with_upload(
+        bare_message(
+            ContentBuilder::video(mp4.to_str().unwrap())
+                .video_source(flare_proto::common::VideoInfo {
+                    uuid: mp4.to_str().unwrap().to_string(),
+                    duration_ms: 1234,
+                    ..Default::default()
+                })
+                .build(),
+        ),
+        MediaSource::Path(mp4.to_str().unwrap().into()),
     );
     attach_local_media_preview(
         &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
@@ -645,7 +693,10 @@ fn a_declared_duration_is_kept_and_an_unreadable_file_leaves_zero() {
         "clip.webm",
         &[0x1A, 0x45, 0xDF, 0xA3, 0x9F, 0x42, 0x86, 0x81],
     );
-    let mut unreadable = bare_message(ContentBuilder::video(webm.to_str().unwrap()).build());
+    let mut unreadable = with_upload(
+        bare_message(ContentBuilder::video(webm.to_str().unwrap()).build()),
+        MediaSource::Path(webm.to_str().unwrap().into()),
+    );
     attach_local_media_preview(
         &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
         &mut unreadable,
@@ -656,12 +707,12 @@ fn a_declared_duration_is_kept_and_an_unreadable_file_leaves_zero() {
     std::fs::remove_dir_all(mp4.parent().unwrap()).ok();
 }
 
-fn local_file_message(path: &str) -> IMMessage {
+fn local_file_message(source: MediaSource) -> IMMessage {
     let message = MessageBuilder::new("conv-media", "hugo")
         .single_chat()
         .channel("peer-1")
         .content(
-            ContentBuilder::file(path)
+            ContentBuilder::file(source.locator())
                 .file_name("demo.png")
                 .mime_type("image/png")
                 .file_size(100)
@@ -669,7 +720,7 @@ fn local_file_message(path: &str) -> IMMessage {
         )
         .build()
         .expect("message");
-    IMMessage::try_from(message).unwrap()
+    with_upload(IMMessage::try_from(message).unwrap(), source)
 }
 
 fn local_image_group_message(paths: &[&str]) -> IMMessage {
@@ -696,64 +747,74 @@ fn local_image_group_message(paths: &[&str]) -> IMMessage {
         )
         .build()
         .expect("message");
-    IMMessage::try_from(message).unwrap()
+    paths
+        .iter()
+        .fold(IMMessage::try_from(message).unwrap(), |message, path| {
+            with_upload(message, MediaSource::Path((*path).to_string()))
+        })
 }
 
 #[test]
-fn extract_media_source_accepts_filesystem_inputs() {
+fn local_sources_read_as_the_kind_they_declare() {
+    let input = |source: MediaSource| source.upload_source().expect("local source");
     assert_eq!(
-        extract_media_source("/tmp/demo.png").map(|source| source.locator),
-        Some("/tmp/demo.png".to_string())
+        input(MediaSource::Path("/tmp/demo.png".into())).locator,
+        "/tmp/demo.png"
     );
     assert_eq!(
-        extract_media_source("./demo.png").map(|source| source.locator),
-        Some("./demo.png".to_string())
+        input(MediaSource::Path(r"C:\data\demo.png".into())).locator,
+        r"C:\data\demo.png"
     );
+    let file_url = input(MediaSource::Uri("file:///tmp/demo.png".into()));
+    assert!(matches!(file_url.kind, UploadInputKind::Path));
+    assert_eq!(file_url.locator, "/tmp/demo.png");
     assert_eq!(
-        extract_media_source("file:///tmp/demo.png").map(|source| source.locator),
-        Some("/tmp/demo.png".to_string())
+        input(MediaSource::Uri("file:///C:/data/demo.png".into())).locator,
+        "C:/data/demo.png"
     );
-    assert_eq!(
-        extract_media_source(r"C:\data\demo.png").map(|source| source.locator),
-        Some(r"C:\data\demo.png".to_string())
-    );
-    assert_eq!(
-        extract_media_source("file:///C:/data/demo.png").map(|source| source.locator),
-        Some("C:/data/demo.png".to_string())
-    );
-}
-
-#[test]
-fn extract_media_source_accepts_host_platform_inputs() {
     assert!(matches!(
-        extract_media_source("content://media/external/images/1").map(|source| source.kind),
-        Some(MediaSourceKind::Uri)
+        input(MediaSource::Uri("content://media/external/images/1".into())).kind,
+        UploadInputKind::Uri
     ));
     assert!(matches!(
-        extract_media_source("ph://asset-id").map(|source| source.kind),
-        Some(MediaSourceKind::Asset)
+        input(MediaSource::Uri("ph://asset-id".into())).kind,
+        UploadInputKind::Asset
     ));
     assert!(matches!(
-        extract_media_source("blob:https://example.com/id").map(|source| source.kind),
-        Some(MediaSourceKind::Blob)
+        input(MediaSource::Blob("blob:https://example.com/id".into())).kind,
+        UploadInputKind::Blob
     ));
     assert!(matches!(
-        extract_media_source("data:image/png;base64,AAA").map(|source| source.kind),
-        Some(MediaSourceKind::Bytes)
+        input(MediaSource::Blob("data:image/png;base64,AAA".into())).kind,
+        UploadInputKind::Bytes
     ));
 }
 
+/// An uploaded id is never uploaded again, whatever it looks like; only declared sources are.
 #[test]
-fn extract_media_source_rejects_remote_and_empty_inputs() {
-    assert!(extract_media_source("").is_none());
-    assert!(extract_media_source("https://example.com/demo.png").is_none());
-    assert!(extract_media_source("media-file-id").is_none());
+fn only_declared_local_sources_are_uploaded() {
+    let pending = [MediaSource::Path("/tmp/local.png".into())];
+    assert!(pending_input(&pending, "/tmp/local.png").is_some());
+    assert!(pending_input(&pending, "/tmp/uploaded-id-that-looks-like-a-path").is_none());
+    assert!(pending_input(&[], "/tmp/local.png").is_none());
+    assert!(
+        pending_input(
+            &[MediaSource::Uploaded {
+                id: "/tmp/local.png".into()
+            }],
+            "/tmp/local.png"
+        )
+        .is_none()
+    );
+    assert!(pending_input(&pending, "").is_none());
 }
 
 #[test]
 fn data_media_source_builds_payload_and_metadata_for_web_upload() {
-    let source = extract_media_source("data:image/png;name=real%20image.png;size=3;base64,QUJD")
-        .expect("data source");
+    let source =
+        MediaSource::Blob("data:image/png;name=real%20image.png;size=3;base64,QUJD".into())
+            .upload_source()
+            .expect("data source");
 
     let media = processed_media_from_source(source).expect("processed media");
 
@@ -821,7 +882,7 @@ fn uploaded_media_display_url_ignores_local_upload_locator() {
 
 #[test]
 fn attach_local_media_preview_keeps_optimistic_sources_renderable() {
-    let mut file = local_file_message("/tmp/demo.png");
+    let mut file = local_file_message(MediaSource::Path("/tmp/demo.png".into()));
     attach_local_media_preview(
         &crate::infrastructure::platform::media::probe::PlatformMediaProbe,
         &mut file,
@@ -861,7 +922,7 @@ async fn upload_progress_is_written_back_to_the_stored_message() {
         cdn_url: Some("https://cdn.example/demo.png".to_string()),
     };
     let harness = TestHarness::new(MediaResult::Uploaded(uploaded));
-    let message = local_file_message("/tmp/demo.png");
+    let message = local_file_message(MediaSource::Path("/tmp/demo.png".into()));
     let client_msg_id = message.client_msg_id.clone();
 
     // 外部回调：验证调用方也能拿到进度（原生端据此做自定义 UI）
@@ -941,7 +1002,7 @@ async fn send_with_media_persists_uploading_message_before_upload_finishes() {
         cdn_url: Some("https://cdn.example/demo.png".to_string()),
     };
     let harness = TestHarness::new(MediaResult::Uploaded(uploaded));
-    let message = local_file_message("/tmp/demo.png");
+    let message = local_file_message(MediaSource::Path("/tmp/demo.png".into()));
     let client_msg_id = message.client_msg_id.clone();
     let mut events = harness.usecase.bus.subscribe();
 
@@ -1020,7 +1081,7 @@ async fn send_with_media_persists_uploading_message_before_upload_finishes() {
 #[tokio::test]
 async fn send_with_media_retries_the_same_message_after_upload_fails() {
     let harness = TestHarness::new(MediaResult::Failed);
-    let message = local_file_message("/tmp/fail.png");
+    let message = local_file_message(MediaSource::Path("/tmp/fail.png".into()));
     let client_msg_id = message.client_msg_id.clone();
 
     let send_task = harness
@@ -1106,8 +1167,8 @@ async fn failed_uploads_survive_sqlite_reopen_and_retry_the_original_row() {
         Arc::new(SqliteMessageRepo::new(pool.clone())),
         Arc::new(SqliteConversationRepo::new(pool.clone())),
     );
-    let first = local_file_message("/tmp/first-file.txt");
-    let second = local_file_message("/tmp/second-file.txt");
+    let first = local_file_message(MediaSource::Path("/tmp/first-file.txt".into()));
+    let second = local_file_message(MediaSource::Path("/tmp/second-file.txt".into()));
     let first_key = format!("client:{}", first.client_msg_id);
     let second_key = format!("client:{}", second.client_msg_id);
     harness.media.finish_upload().await;
@@ -1214,4 +1275,20 @@ async fn failed_uploads_survive_sqlite_reopen_and_retry_the_original_row() {
     assert!(queued[0].server_id.is_empty());
     pool.close().await;
     std::fs::remove_file(path).unwrap();
+}
+
+/// A host gets the message as JSON and hands it back to `send`: the declared sources go both ways.
+#[test]
+fn pending_uploads_survive_the_message_json() {
+    let message = local_file_message(MediaSource::Path("/tmp/a.png".into()));
+    let json = serde_json::to_value(&message).expect("message json");
+    assert_eq!(
+        json["localState"]["pendingUploads"],
+        serde_json::json!([{ "kind": "path", "value": "/tmp/a.png" }])
+    );
+    let back = IMMessage::from_json_value(json).expect("message from json");
+    assert_eq!(
+        back.local_state.pending_uploads,
+        message.local_state.pending_uploads
+    );
 }

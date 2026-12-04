@@ -28,7 +28,7 @@ pub use crate::extension::{
     ExtensionLifecycle, ExtensionLifecycleContext, ExtensionRegistry, ExtensionSlots, SdkExtension,
 };
 pub use connection::{NetworkChangeEvent, ServerClockEstimate, connect_platform};
-pub use content::MessageBuildApi;
+pub use content::{ImageGroupBuildItem, MediaSource, MessageBuildApi};
 pub use conversation::ConversationApi;
 pub use flare_im_transport::{HeartbeatAppState, TlsConfig};
 pub use im_client::{IMClient, IMClientBuilder, SdkConfig, SdkConfigBuilder};
@@ -50,7 +50,7 @@ pub use session::{
 };
 
 pub(crate) mod handles {
-    pub use super::content::MessageBuildApi;
+    pub use super::content::{ImageGroupBuildItem, MediaSource, MessageBuildApi};
     pub use super::session::{
         CapabilityApi, CapabilityConsentPrompt, CapabilityDescriptorDto, CapabilityHostAnswer,
         CapabilityHostRequests, CapturedFile, ConfirmationDriver, ConfirmationExchange,

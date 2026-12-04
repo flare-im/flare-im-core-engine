@@ -2,7 +2,7 @@ use super::*;
 
 #[async_trait]
 impl MediaProcessor for MediaService {
-    async fn inspect(&self, source: &MediaSourceDescriptor) -> Result<MediaMetadata> {
+    async fn inspect(&self, source: &UploadInput) -> Result<MediaMetadata> {
         if let Some(metadata) = &source.metadata {
             return Ok(metadata.clone());
         }
@@ -33,7 +33,7 @@ impl MediaProcessor for MediaService {
 
     async fn prepare_upload(
         &self,
-        source: MediaSourceDescriptor,
+        source: UploadInput,
         _options: Option<UploadOptions>,
     ) -> Result<ProcessedMedia> {
         let metadata = self.inspect(&source).await?;
@@ -76,9 +76,9 @@ impl MediaUploader for MediaService {
 impl MediaServiceAdapter for MediaService {
     fn upload_recovery(
         &self,
-        source: &crate::domain::media::port::MediaSourceKind,
+        source: &crate::domain::media::port::UploadInputKind,
     ) -> crate::domain::media::MediaUploadRecovery {
-        let resume = matches!(source, crate::domain::media::port::MediaSourceKind::Path)
+        let resume = matches!(source, crate::domain::media::port::UploadInputKind::Path)
             && self.upload_manifest_store.is_some();
         crate::domain::media::MediaUploadRecovery {
             same_session: resume,

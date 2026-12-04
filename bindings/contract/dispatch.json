@@ -601,8 +601,8 @@
               "conversation_id"
             ],
             [
-              "image_id",
-              "str_ref"
+              "source",
+              "media_source"
             ]
           ],
           "result": "json"
@@ -639,8 +639,8 @@
               "conversation_id"
             ],
             [
-              "video_id",
-              "str_ref"
+              "source",
+              "media_source"
             ]
           ],
           "result": "json"
@@ -654,8 +654,8 @@
               "conversation_id"
             ],
             [
-              "audio_id",
-              "str_ref"
+              "source",
+              "media_source"
             ]
           ],
           "result": "json"
@@ -669,8 +669,8 @@
               "conversation_id"
             ],
             [
-              "file_id",
-              "str_ref"
+              "source",
+              "media_source"
             ]
           ],
           "result": "json"

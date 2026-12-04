@@ -164,7 +164,7 @@ async fn clearing_local_history_keeps_the_conversation_pending_and_other_history
     );
     let image = invoke(
         "message_builder.create_image",
-        json!({"conversationId":"selected", "imageId":"existing-image"}),
+        json!({"conversationId":"selected", "source":{"kind":"uploaded","value":"existing-image"}}),
     )
     .await;
     let receipt = invoke("message.send_no_oss", image.clone()).await;

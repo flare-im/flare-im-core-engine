@@ -9,10 +9,12 @@ use crate::domain::content::{
     BuildCardRequest, BuildLinkCardRequest, BuildLocationRequest, BuildRichDocRequest,
     BuildStickerRequest,
 };
+use crate::domain::media::MediaSource;
 use crate::domain::message::model::IMMessage;
 use crate::domain::message::port::ForwardableCards;
 use crate::domain::{ConversationStore, UserReader};
 use crate::error::{CoreSdkError, ErrorCode, Result};
+use flare_proto::common::ImageFormat;
 
 #[derive(Clone, Debug)]
 pub struct CreateLocationRequest {
@@ -49,6 +51,58 @@ pub struct CreateRichDocRequest {
     pub title: Option<String>,
     pub search_text: Option<String>,
     pub render_hints_json: Option<String>,
+}
+
+/// One picture of an image group message: where it comes from, plus what the caller already knows
+/// about it. Zero and empty fields mean unknown; for a local source Core fills the preview address,
+/// size and type before the upload.
+#[derive(Clone, Debug)]
+pub struct ImageGroupBuildItem {
+    /// Where the picture comes from (see [`MediaSource`]).
+    pub source: MediaSource,
+    /// A display address the caller already has; leave empty for a local source.
+    pub url: String,
+    pub mime_type: String,
+    /// Size in bytes.
+    pub size: i64,
+    /// Width in pixels.
+    pub width: i32,
+    /// Height in pixels.
+    pub height: i32,
+    pub format: ImageFormat,
+    pub animated: bool,
+    /// BlurHash placeholder.
+    pub blurhash: String,
+}
+
+impl ImageGroupBuildItem {
+    /// A picture with nothing known about it but its source.
+    pub fn new(source: MediaSource) -> Self {
+        Self {
+            source,
+            url: String::new(),
+            mime_type: String::new(),
+            size: 0,
+            width: 0,
+            height: 0,
+            format: ImageFormat::Unspecified,
+            animated: false,
+            blurhash: String::new(),
+        }
+    }
+}
+
+/// The string a media item carries in the content: the uploaded id, or the local locator until
+/// `send` replaces it with the uploaded id.
+fn media_locator(source: &MediaSource) -> Result<&str> {
+    let locator = source.locator();
+    if locator.trim().is_empty() {
+        return Err(CoreSdkError::localized(
+            ErrorCode::InvalidParameter,
+            "media source must not be empty",
+        ));
+    }
+    Ok(locator)
 }
 
 #[derive(Clone)]
@@ -200,94 +254,131 @@ impl Draft {
         self.apply_conversation_routing(conversation_id, msg).await
     }
 
+    /// Routes a media draft and records which of its sources `send` uploads.
+    async fn route_media(
+        &self,
+        conversation_id: &str,
+        mut msg: IMMessage,
+        sources: Vec<MediaSource>,
+    ) -> Result<IMMessage> {
+        let mut pending: Vec<MediaSource> = Vec::new();
+        for source in sources.into_iter().filter(MediaSource::is_local) {
+            if !pending.contains(&source) {
+                pending.push(source);
+            }
+        }
+        msg.local_state.pending_uploads = pending;
+        self.apply_conversation_routing(conversation_id, msg).await
+    }
+
     pub(crate) async fn create_image(
         &self,
         conversation_id: &str,
-        image_id: &str,
+        source: MediaSource,
     ) -> Result<IMMessage> {
         let sender_id = self.current_sender_id().await?;
         let msg = (self.build)(DraftRequest::Image {
             conversation_id,
             sender_id: &sender_id,
-            image_id,
+            image_id: media_locator(&source)?,
         })?;
-        self.apply_conversation_routing(conversation_id, msg).await
+        self.route_media(conversation_id, msg, vec![source]).await
     }
 
     pub(crate) async fn create_image_with_thumbnail(
         &self,
         conversation_id: &str,
-        source_image_id: &str,
-        thumbnail_image_id: &str,
+        source: MediaSource,
+        thumbnail: MediaSource,
     ) -> Result<IMMessage> {
         let sender_id = self.current_sender_id().await?;
         let msg = (self.build)(DraftRequest::ImageWithThumbnail {
             conversation_id,
             sender_id: &sender_id,
-            source_image_id,
-            thumbnail_image_id,
+            source_image_id: media_locator(&source)?,
+            thumbnail_image_id: media_locator(&thumbnail)?,
         })?;
-        self.apply_conversation_routing(conversation_id, msg).await
+        self.route_media(conversation_id, msg, vec![source, thumbnail])
+            .await
     }
 
     pub(crate) async fn create_image_group(
         &self,
         conversation_id: &str,
-        images: Vec<ImageInfoElem>,
+        images: Vec<ImageGroupBuildItem>,
         description: impl Into<String>,
         metadata: std::collections::HashMap<String, String>,
     ) -> Result<IMMessage> {
         let sender_id = self.current_sender_id().await?;
+        let elems = images
+            .iter()
+            .map(|image| {
+                let locator = media_locator(&image.source)?.to_string();
+                Ok(ImageInfoElem {
+                    uuid: locator.clone(),
+                    image_id: locator,
+                    url: image.url.clone(),
+                    mime_type: image.mime_type.clone(),
+                    size: image.size,
+                    width: image.width,
+                    height: image.height,
+                    format: image.format,
+                    animated: image.animated,
+                    blurhash: image.blurhash.clone(),
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
         let msg = (self.build)(DraftRequest::ImageGroup {
             conversation_id,
             sender_id: &sender_id,
-            images,
+            images: elems,
             description: description.into(),
             metadata,
         })?;
-        self.apply_conversation_routing(conversation_id, msg).await
+        let sources = images.into_iter().map(|image| image.source).collect();
+        self.route_media(conversation_id, msg, sources).await
     }
 
     pub(crate) async fn create_video(
         &self,
         conversation_id: &str,
-        video_id: &str,
+        source: MediaSource,
     ) -> Result<IMMessage> {
         let sender_id = self.current_sender_id().await?;
         let msg = (self.build)(DraftRequest::Video {
             conversation_id,
             sender_id: &sender_id,
-            video_id,
+            video_id: media_locator(&source)?,
         })?;
-        self.apply_conversation_routing(conversation_id, msg).await
+        self.route_media(conversation_id, msg, vec![source]).await
     }
 
     pub(crate) async fn create_audio(
         &self,
         conversation_id: &str,
-        audio_id: &str,
+        source: MediaSource,
     ) -> Result<IMMessage> {
         let sender_id = self.current_sender_id().await?;
         let msg = (self.build)(DraftRequest::Audio {
             conversation_id,
             sender_id: &sender_id,
-            audio_id,
+            audio_id: media_locator(&source)?,
         })?;
-        self.apply_conversation_routing(conversation_id, msg).await
+        self.route_media(conversation_id, msg, vec![source]).await
     }
 
     pub(crate) async fn create_file(
         &self,
         conversation_id: &str,
-        file_id: &str,
+        source: MediaSource,
     ) -> Result<IMMessage> {
         let sender_id = self.current_sender_id().await?;
         let msg = (self.build)(DraftRequest::File {
             conversation_id,
             sender_id: &sender_id,
-            file_id,
+            file_id: media_locator(&source)?,
         })?;
-        self.apply_conversation_routing(conversation_id, msg).await
+        self.route_media(conversation_id, msg, vec![source]).await
     }
 
     pub(crate) async fn create_location(

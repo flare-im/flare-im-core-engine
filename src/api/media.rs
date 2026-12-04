@@ -2,7 +2,7 @@ use std::{path::Path, sync::Arc};
 
 use super::IMClient;
 use crate::application::commands::media::operations::MediaOperations;
-use crate::domain::media::port::MediaSourceDescriptor;
+use crate::domain::media::port::UploadInput;
 use crate::domain::{
     MediaAccessUrl, MediaCacheEntryVo, MediaCacheStatsVo, MediaResolvedAccess, RenderableMedia,
     UploadOptions, UploadedMedia,
@@ -70,7 +70,7 @@ impl MediaApi {
 
     pub async fn upload_source(
         &self,
-        source: MediaSourceDescriptor,
+        source: UploadInput,
         options: Option<UploadOptions>,
     ) -> Result<UploadedMedia> {
         self.0.upload_source(source, options).await
@@ -78,7 +78,7 @@ impl MediaApi {
 
     pub async fn upload_source_with_progress(
         &self,
-        source: MediaSourceDescriptor,
+        source: UploadInput,
         options: Option<UploadOptions>,
         on_progress: Option<UploadProgressCallback>,
     ) -> Result<UploadedMedia> {

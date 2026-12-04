@@ -3,14 +3,15 @@
 use std::sync::Arc;
 
 use super::IMClient;
+pub use crate::application::commands::message::draft::ImageGroupBuildItem;
 use crate::application::commands::message::draft::{
     CreateLocationRequest, CreateRichDocRequest, CreateStickerRequest,
 };
+pub use crate::domain::media::MediaSource;
 use crate::domain::message::model::IMMessage;
 use crate::error::Result;
 pub use crate::runtime::assembler::{BuiltContent, ContentBuilder};
 use crate::runtime::session::MessageDraft;
-use flare_proto::common::ImageInfo;
 
 #[derive(Clone)]
 pub struct MessageBuildApi(pub(crate) Arc<MessageDraft>);
@@ -94,51 +95,69 @@ impl MessageBuildApi {
             .await
     }
 
-    pub async fn create_image(&self, conversation_id: &str, image_id: &str) -> Result<IMMessage> {
-        self.0.create_image(conversation_id, image_id).await
+    /// An image message from one picture. A local `source` is uploaded by `send` (and
+    /// `send_with_media_progress`) before the message leaves; an [`MediaSource::Uploaded`] id goes
+    /// out as it is. `send_no_oss` never uploads.
+    pub async fn create_image(
+        &self,
+        conversation_id: &str,
+        source: MediaSource,
+    ) -> Result<IMMessage> {
+        self.0.create_image(conversation_id, source).await
     }
 
+    /// An image message with a separate thumbnail; each source is uploaded on send when local, as
+    /// for [`Self::create_image`]. The same local source given twice is uploaded once.
     pub async fn create_image_with_thumbnail(
         &self,
         conversation_id: &str,
-        source_image_id: &str,
-        thumbnail_image_id: &str,
+        source: MediaSource,
+        thumbnail: MediaSource,
     ) -> Result<IMMessage> {
         self.0
-            .create_image_with_thumbnail(conversation_id, source_image_id, thumbnail_image_id)
+            .create_image_with_thumbnail(conversation_id, source, thumbnail)
             .await
     }
 
+    /// An image group (album) message, pictures in display order. Each local picture is uploaded on
+    /// send, as for [`Self::create_image`].
     pub async fn create_image_group(
         &self,
         conversation_id: &str,
-        images: Vec<ImageInfo>,
+        images: Vec<ImageGroupBuildItem>,
         description: impl Into<String>,
         metadata: std::collections::HashMap<String, String>,
     ) -> Result<IMMessage> {
         self.0
-            .create_image_group(
-                conversation_id,
-                images
-                    .into_iter()
-                    .map(crate::runtime::assembler::image_info_from_wire)
-                    .collect::<Result<_>>()?,
-                description,
-                metadata,
-            )
+            .create_image_group(conversation_id, images, description, metadata)
             .await
     }
 
-    pub async fn create_video(&self, conversation_id: &str, video_id: &str) -> Result<IMMessage> {
-        self.0.create_video(conversation_id, video_id).await
+    /// A video message; a local `source` is uploaded on send, as for [`Self::create_image`].
+    pub async fn create_video(
+        &self,
+        conversation_id: &str,
+        source: MediaSource,
+    ) -> Result<IMMessage> {
+        self.0.create_video(conversation_id, source).await
     }
 
-    pub async fn create_audio(&self, conversation_id: &str, audio_id: &str) -> Result<IMMessage> {
-        self.0.create_audio(conversation_id, audio_id).await
+    /// A voice / audio message; a local `source` is uploaded on send, as for [`Self::create_image`].
+    pub async fn create_audio(
+        &self,
+        conversation_id: &str,
+        source: MediaSource,
+    ) -> Result<IMMessage> {
+        self.0.create_audio(conversation_id, source).await
     }
 
-    pub async fn create_file(&self, conversation_id: &str, file_id: &str) -> Result<IMMessage> {
-        self.0.create_file(conversation_id, file_id).await
+    /// A file message; a local `source` is uploaded on send, as for [`Self::create_image`].
+    pub async fn create_file(
+        &self,
+        conversation_id: &str,
+        source: MediaSource,
+    ) -> Result<IMMessage> {
+        self.0.create_file(conversation_id, source).await
     }
 
     pub async fn create_location(&self, request: CreateLocationRequest) -> Result<IMMessage> {

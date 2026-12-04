@@ -606,6 +606,7 @@ pub(super) fn render_dispatch_arg_extract(
             vector_passing,
         ),
         "vec_im_message" => ("v", parsed("json_vec_message"), Value),
+        "media_source" => ("v", parsed("media_source"), Value),
         "image_group_images" => ("v", format!("image_group_images({value_expr})?"), Value),
         "image_group_description" => ("v", format!("image_group_description({value_expr})"), Value),
         "image_group_metadata" => ("v", format!("image_group_metadata({value_expr})?"), Value),

@@ -900,6 +900,7 @@ export function messageLocalStateFromJson(value: unknown | undefined): MessageLo
     sending: boolValue(field(json, 'sending')),
     failed: boolValue(field(json, 'failed')),
     isLocal: boolValue(field(json, 'isLocal')),
+    pendingUploads: requiredListOfMaps(field(json, 'pendingUploads'), 'pendingUploads', 'MessageLocalState').map(mediaSourceFromJson),
     uploading: boolValue(field(json, 'uploading')),
     uploadProgress: intValue(field(json, 'uploadProgress')),
     sortTs: intValue(field(json, 'sortTs')),

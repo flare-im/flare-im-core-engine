@@ -1,42 +1,25 @@
 use super::*;
 
 pub(crate) fn attach_local_media_preview(probe: &dyn MediaProbe, message: &mut IMMessage) {
+    let pending = &message.local_state.pending_uploads;
     let Some(ref mut content) = message.content else {
         return;
     };
     match content {
-        Elem::File(file) => {
-            if file.url.trim().is_empty()
-                && let Some(locator) = local_preview_locator(&file.file_id)
-            {
-                file.url = locator;
-            }
-            // 上传完成前气泡就要有文件名、大小、类型：以前要等上传结果回填，
-            // 上传期间文件气泡只有一个没名字的图标。
-            if let Some(facts) = local_media_facts(probe, &file.file_id) {
-                if file.file_name.trim().is_empty() {
-                    file.file_name = facts.file_name;
-                }
-                if file.file_size <= 0 {
-                    file.file_size = facts.size;
-                }
-                if file.mime_type.trim().is_empty() {
-                    file.mime_type = facts.mime_type;
-                }
-            }
-        }
+        Elem::File(file) => attach_file_preview(probe, pending, file),
         Elem::Image(image) => {
             if let Some(source) = image.source.as_mut() {
-                attach_image_preview(source);
+                attach_image_preview(pending, source);
                 fill_local_facts(
                     probe,
+                    pending,
                     &source.image_id.clone(),
                     &mut source.mime_type,
                     &mut source.size,
                 );
             }
             if let Some(thumbnail) = image.thumbnail.as_mut() {
-                attach_image_preview(thumbnail);
+                attach_image_preview(pending, thumbnail);
             }
             if image.thumbnail.is_none() {
                 image.thumbnail = image.source.clone();
@@ -44,14 +27,20 @@ pub(crate) fn attach_local_media_preview(probe: &dyn MediaProbe, message: &mut I
         }
         Elem::ImageGroup(group) => {
             for image in &mut group.images {
-                attach_image_preview(image);
+                attach_image_preview(pending, image);
                 let locator = image.image_id.clone();
-                fill_local_facts(probe, &locator, &mut image.mime_type, &mut image.size);
+                fill_local_facts(
+                    probe,
+                    pending,
+                    &locator,
+                    &mut image.mime_type,
+                    &mut image.size,
+                );
             }
         }
         Elem::Video(video) => {
             if video.source.is_none()
-                && let Some(locator) = local_preview_locator(&video.video_id)
+                && let Some(locator) = local_preview_locator(pending, &video.video_id)
             {
                 video.source = Some(VideoInfoElem {
                     uuid: video.video_id.clone(),
@@ -64,19 +53,26 @@ pub(crate) fn attach_local_media_preview(probe: &dyn MediaProbe, message: &mut I
                 });
             }
             if let Some(source) = video.source.as_mut() {
-                attach_video_preview(source, &video.video_id);
+                attach_video_preview(pending, source, &video.video_id);
                 fill_local_facts(
                     probe,
+                    pending,
                     &video.video_id,
                     &mut source.mime_type,
                     &mut source.size,
                 );
-                fill_local_duration(probe, &video.video_id, &source.url, &mut source.duration_ms);
+                fill_local_duration(
+                    probe,
+                    pending,
+                    &video.video_id,
+                    &source.url,
+                    &mut source.duration_ms,
+                );
             }
         }
         Elem::Audio(audio) => {
             if audio.source.is_none()
-                && let Some(locator) = local_preview_locator(&audio.audio_id)
+                && let Some(locator) = local_preview_locator(pending, &audio.audio_id)
             {
                 audio.source = Some(AudioInfoElem {
                     uuid: audio.audio_id.clone(),
@@ -87,14 +83,21 @@ pub(crate) fn attach_local_media_preview(probe: &dyn MediaProbe, message: &mut I
                 });
             }
             if let Some(source) = audio.source.as_mut() {
-                attach_audio_preview(source, &audio.audio_id);
+                attach_audio_preview(pending, source, &audio.audio_id);
                 fill_local_facts(
                     probe,
+                    pending,
                     &audio.audio_id,
                     &mut source.mime_type,
                     &mut source.size,
                 );
-                fill_local_duration(probe, &audio.audio_id, &source.url, &mut source.duration_ms);
+                fill_local_duration(
+                    probe,
+                    pending,
+                    &audio.audio_id,
+                    &source.url,
+                    &mut source.duration_ms,
+                );
             }
         }
         _ => {}
@@ -102,32 +105,63 @@ pub(crate) fn attach_local_media_preview(probe: &dyn MediaProbe, message: &mut I
     message.encoded_content.clear();
 }
 
-pub(super) fn attach_image_preview(info: &mut ImageInfoElem) {
+fn attach_file_preview(probe: &dyn MediaProbe, pending: &[MediaSource], file: &mut FileElem) {
+    if file.url.trim().is_empty()
+        && let Some(locator) = local_preview_locator(pending, &file.file_id)
+    {
+        file.url = locator;
+    }
+    // 上传完成前气泡就要有文件名、大小、类型：以前要等上传结果回填，
+    // 上传期间文件气泡只有一个没名字的图标。
+    if let Some(facts) = local_media_facts(probe, pending, &file.file_id) {
+        if file.file_name.trim().is_empty() {
+            file.file_name = facts.file_name;
+        }
+        if file.file_size <= 0 {
+            file.file_size = facts.size;
+        }
+        if file.mime_type.trim().is_empty() {
+            file.mime_type = facts.mime_type;
+        }
+    }
+}
+
+pub(super) fn attach_image_preview(pending: &[MediaSource], info: &mut ImageInfoElem) {
     if !info.url.trim().is_empty() {
         return;
     }
-    let locator =
-        local_preview_locator(&info.image_id).or_else(|| local_preview_locator(&info.uuid));
+    let locator = local_preview_locator(pending, &info.image_id)
+        .or_else(|| local_preview_locator(pending, &info.uuid));
     if let Some(locator) = locator {
         info.url = locator;
     }
 }
 
-pub(super) fn attach_video_preview(info: &mut VideoInfoElem, fallback: &str) {
+pub(super) fn attach_video_preview(
+    pending: &[MediaSource],
+    info: &mut VideoInfoElem,
+    fallback: &str,
+) {
     if !info.url.trim().is_empty() {
         return;
     }
-    let locator = local_preview_locator(&info.uuid).or_else(|| local_preview_locator(fallback));
+    let locator = local_preview_locator(pending, &info.uuid)
+        .or_else(|| local_preview_locator(pending, fallback));
     if let Some(locator) = locator {
         info.url = locator;
     }
 }
 
-pub(super) fn attach_audio_preview(info: &mut AudioInfoElem, fallback: &str) {
+pub(super) fn attach_audio_preview(
+    pending: &[MediaSource],
+    info: &mut AudioInfoElem,
+    fallback: &str,
+) {
     if !info.url.trim().is_empty() {
         return;
     }
-    let locator = local_preview_locator(&info.uuid).or_else(|| local_preview_locator(fallback));
+    let locator = local_preview_locator(pending, &info.uuid)
+        .or_else(|| local_preview_locator(pending, fallback));
     if let Some(locator) = locator {
         info.url = locator;
     }
@@ -143,11 +177,12 @@ struct LocalMediaFacts {
 
 pub(super) fn fill_local_facts(
     probe: &dyn MediaProbe,
+    pending: &[MediaSource],
     locator: &str,
     mime_type: &mut String,
     size: &mut i64,
 ) {
-    if let Some(facts) = local_media_facts(probe, locator) {
+    if let Some(facts) = local_media_facts(probe, pending, locator) {
         if mime_type.trim().is_empty() {
             *mime_type = facts.mime_type;
         }
@@ -164,6 +199,7 @@ pub(super) fn fill_local_facts(
 /// 非本地路径（`data:`、`content://`、`blob:`）读不出就维持 0，绝不因此让发送失败。
 pub(super) fn fill_local_duration(
     probe: &dyn MediaProbe,
+    pending: &[MediaSource],
     media_id: &str,
     preview_url: &str,
     duration_ms: &mut i64,
@@ -171,16 +207,20 @@ pub(super) fn fill_local_duration(
     if *duration_ms > 0 {
         return;
     }
-    if let Some(ms) = local_container_duration_ms(probe, media_id)
-        .or_else(|| local_container_duration_ms(probe, preview_url))
+    if let Some(ms) = local_container_duration_ms(probe, pending, media_id)
+        .or_else(|| local_container_duration_ms(probe, pending, preview_url))
     {
         *duration_ms = ms;
     }
 }
 
-pub(super) fn local_container_duration_ms(probe: &dyn MediaProbe, locator: &str) -> Option<i64> {
-    let source = extract_media_source(locator)?;
-    if !matches!(source.kind, MediaSourceKind::Path) {
+pub(super) fn local_container_duration_ms(
+    probe: &dyn MediaProbe,
+    pending: &[MediaSource],
+    locator: &str,
+) -> Option<i64> {
+    let source = pending_input(pending, locator)?;
+    if !matches!(source.kind, UploadInputKind::Path) {
         return None;
     }
     let duration = probe.duration_ms(std::path::Path::new(&source.locator));
@@ -189,10 +229,14 @@ pub(super) fn local_container_duration_ms(probe: &dyn MediaProbe, locator: &str)
 
 /// `data:<mime>;name=<编码后的文件名>;size=<字节数>;base64,…` 读头部；本地路径读文件名，
 /// 原生端再读文件大小。认不出的来源（blob:、content:// 等）返回 `None`，交给上传结果回填。
-fn local_media_facts(probe: &dyn MediaProbe, locator: &str) -> Option<LocalMediaFacts> {
-    let source = extract_media_source(locator)?;
+fn local_media_facts(
+    probe: &dyn MediaProbe,
+    pending: &[MediaSource],
+    locator: &str,
+) -> Option<LocalMediaFacts> {
+    let source = pending_input(pending, locator)?;
     match source.kind {
-        MediaSourceKind::Bytes if source.locator.starts_with("data:") => {
+        UploadInputKind::Bytes if source.locator.starts_with("data:") => {
             let (header, body) = source.locator.split_once(',')?;
             let header = header.strip_prefix("data:").unwrap_or(header);
             let mut facts = LocalMediaFacts {
@@ -224,7 +268,7 @@ fn local_media_facts(probe: &dyn MediaProbe, locator: &str) -> Option<LocalMedia
             }
             Some(facts)
         }
-        MediaSourceKind::Path => {
+        UploadInputKind::Path => {
             let path = std::path::Path::new(&source.locator);
             let file_name = path
                 .file_name()
@@ -279,74 +323,6 @@ pub(super) fn mime_type_for_name(file_name: &str) -> String {
     .to_string()
 }
 
-pub(super) fn local_preview_locator(value: &str) -> Option<String> {
-    extract_media_source(value).map(|source| match source.kind {
-        MediaSourceKind::Path => source.locator,
-        MediaSourceKind::Uri
-        | MediaSourceKind::Asset
-        | MediaSourceKind::Blob
-        | MediaSourceKind::Bytes
-        | MediaSourceKind::Custom(_) => source.locator,
-    })
-}
-
-/// 识别「可上传媒体源」：Unix/Windows path、`file://`、Android `content://`、
-/// iOS `ph://`/`assets-library://`、RN/uni-app 临时 URI、Web `blob:`/`data:`。
-pub(super) fn extract_media_source(input: &str) -> Option<MediaSourceDescriptor> {
-    let input = input.trim();
-    if input.is_empty() {
-        return None;
-    }
-    if input.starts_with('/') || input.starts_with("./") || input.starts_with("../") {
-        return Some(MediaSourceDescriptor::path(input));
-    }
-    // Windows: C:\path 或 C:/path
-    let b = input.as_bytes();
-    if input.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
-        return Some(MediaSourceDescriptor::path(input));
-    }
-    // UNC \\server\share
-    if input.starts_with("\\\\") {
-        return Some(MediaSourceDescriptor::path(input));
-    }
-    if let Some(rest) = input.strip_prefix("file://") {
-        let path_str = file_url_to_path_string(rest)?;
-        return Some(MediaSourceDescriptor::path(path_str));
-    }
-    if input.starts_with("content://")
-        || input.starts_with("rnfs://")
-        || input.starts_with("wxfile://")
-        || input.starts_with("uni://")
-    {
-        return Some(MediaSourceDescriptor::uri(input));
-    }
-    if input.starts_with("ph://")
-        || input.starts_with("assets-library://")
-        || input.starts_with("asset://")
-        || input.starts_with("assets://")
-    {
-        return Some(MediaSourceDescriptor::asset(input));
-    }
-    if input.starts_with("blob:") {
-        return Some(MediaSourceDescriptor::blob(input));
-    }
-    if input.starts_with("data:") {
-        return Some(MediaSourceDescriptor::bytes(input, Default::default()));
-    }
-    None
-}
-
-/// `file://` 之后的路径段：`/Users/...` 保留；`/C:/...` 去掉前导 `/` 得到 `C:/...`。
-pub(super) fn file_url_to_path_string(after_scheme: &str) -> Option<String> {
-    if after_scheme.is_empty() {
-        return None;
-    }
-    if after_scheme.starts_with('/')
-        && after_scheme.len() >= 3
-        && after_scheme.as_bytes()[2] == b':'
-        && after_scheme.as_bytes()[1].is_ascii_alphabetic()
-    {
-        return Some(after_scheme[1..].to_string());
-    }
-    Some(after_scheme.to_string())
+pub(super) fn local_preview_locator(pending: &[MediaSource], value: &str) -> Option<String> {
+    pending_input(pending, value).map(|source| source.locator)
 }

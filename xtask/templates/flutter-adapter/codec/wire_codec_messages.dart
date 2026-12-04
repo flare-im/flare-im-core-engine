@@ -277,6 +277,9 @@ MessageLocalState? localStateFromJson(Object? value) {
     sending: boolValue(json['sending']),
     failed: boolValue(json['failed']),
     isLocal: boolValue(json['isLocal']),
+    pendingUploads: listOfMaps(json['pendingUploads'])
+        .map(mediaSourceFromJson)
+        .toList(growable: false),
     sortTs: intValue(json['sortTs']),
     uploadProgress: intValue(json['uploadProgress']),
     uploading: boolValue(json['uploading']),
@@ -288,10 +291,29 @@ Map<String, Object?> localStateToMap(MessageLocalState state) {
     'sending': state.sending,
     'failed': state.failed,
     'isLocal': state.isLocal,
+    'pendingUploads': state.pendingUploads.map(mediaSourceToMap).toList(growable: false),
     'sortTs': state.sortTs,
     'uploadProgress': state.uploadProgress,
     'uploading': state.uploading,
   };
+}
+
+MediaSource mediaSourceFromJson(Map<dynamic, dynamic> value) {
+  const context = 'MediaSource';
+  final json = _requiredWireObject(value, context);
+  return MediaSource(
+    kind: _wireEnum(
+      MediaSourceKind.values,
+      requiredStringField(json, 'kind', context),
+      context,
+      'kind',
+    ),
+    value: requiredStringField(json, 'value', context),
+  );
+}
+
+Map<String, Object?> mediaSourceToMap(MediaSource source) {
+  return {'kind': source.kind.name, 'value': source.value};
 }
 
 List<Map<dynamic, dynamic>> listOfMaps(Object? value) {

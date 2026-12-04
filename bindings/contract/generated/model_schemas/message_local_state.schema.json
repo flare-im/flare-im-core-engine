@@ -1,4 +1,32 @@
 {
+  "$defs": {
+    "MediaSource": {
+      "description": "Where a message's media comes from: `{\"kind\": \"path\", \"value\": \"/tmp/a.png\"}`.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/MediaSourceKind"
+        },
+        "value": {
+          "description": "The uploaded id (`uploaded`), local path (`path`), platform URI (`uri`), or `blob:` / `data:` URL (`blob`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "value"
+      ],
+      "type": "object"
+    },
+    "MediaSourceKind": {
+      "enum": [
+        "uploaded",
+        "path",
+        "uri",
+        "blob"
+      ],
+      "type": "string"
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "failed": {
@@ -8,6 +36,14 @@
     "isLocal": {
       "description": "本地消息",
       "type": "boolean"
+    },
+    "pendingUploads": {
+      "default": [],
+      "description": "Local sources `send` still uploads before the message leaves; empty once uploaded.",
+      "items": {
+        "$ref": "#/$defs/MediaSource"
+      },
+      "type": "array"
     },
     "sending": {
       "description": "是否发送中",

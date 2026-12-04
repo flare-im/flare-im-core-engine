@@ -1,5 +1,6 @@
 // GENERATED. Do not edit by hand.
 import { FlareSdkException } from '../../bridge/flareSdkException';
+import { MediaSourceKind, type MediaSource } from '../../model';
 
 export function listOfMaps(value: unknown | undefined): Array<Record<string, unknown>> {
   if (!Array.isArray(value)) {
@@ -97,4 +98,12 @@ export function recordValue(value: unknown | undefined): Record<string, unknown>
     return {};
   }
   return value as Record<string, unknown>;
+}
+
+export function mediaSourceFromJson(json: Record<string, unknown>): MediaSource {
+  const kind = requiredStringField(json, 'kind', 'MediaSource');
+  if (!(Object.values(MediaSourceKind) as string[]).includes(kind)) {
+    throw new FlareSdkException('invalidParameter', 'MediaSource.kind has an unknown value', 'wire.decode', { field: 'MediaSource.kind', expected: 'MediaSourceKind' });
+  }
+  return { kind: kind as MediaSourceKind, value: requiredStringField(json, 'value', 'MediaSource') };
 }

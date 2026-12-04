@@ -9,6 +9,7 @@ use crate::domain::content::model::message_elem::{
     Elem, elem_plain_summary, elem_preview_storage_payload,
 };
 use crate::domain::conversation::model::ConversationType as DomainConversationType;
+use crate::domain::media::MediaSource;
 use crate::domain::people::policy::display_name::DisplayName;
 
 const REACTIONS_JSON_KEY: &str = "reactionsJson";
@@ -79,6 +80,11 @@ pub struct MessageLocalState {
     /// 用途：待发/未 ACK 消息常保持 `conversation_seq == 0`，可用本字段稳定停留在本地时间线尾部。
     /// 已分配 `conversation_seq` 的服务端消息必须回到 seq 优先排序，避免设备时钟偏移污染权威顺序。
     pub sort_ts: u64,
+    /// Local sources the content still names and `send` uploads before the message leaves: one per
+    /// media item built from a local [`MediaSource`], matched to its item by
+    /// [`MediaSource::locator`]. Empty once uploaded, and for media that was already on the media
+    /// service. Local only; never sent to the server.
+    pub pending_uploads: Vec<MediaSource>,
 }
 
 /// SDK 层消息类型：与 message.proto 的 Message 属性一致，content 为解码后的 Elem；

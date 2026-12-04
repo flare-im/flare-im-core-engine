@@ -446,9 +446,10 @@ pub mod prelude {
         CapabilityApi, CapabilityDescriptorDto, CapabilityDispatchResult, ConnectedApis,
         ConversationApi, CoreEndpoints, CreateLocationRequest, CreateRichDocRequest,
         CreateStickerRequest, EditRichDocRequest, EndpointUpdate, IMClient, IMClientBuilder,
-        LoginDbKind, MediaApi, MessageApi, MessageBuildApi, NetworkChangeEvent, RouteCredential,
-        RuntimeHealthSnapshot, SdkAppConfig, SdkConfig, SdkConfigBuilder, SdkConfigOverlay,
-        SdkResourceProfile, SdkRuntimeResources, ServerClockEstimate, ServiceRoute, TlsConfig,
+        ImageGroupBuildItem, LoginDbKind, MediaApi, MediaSource, MessageApi, MessageBuildApi,
+        NetworkChangeEvent, RouteCredential, RuntimeHealthSnapshot, SdkAppConfig, SdkConfig,
+        SdkConfigBuilder, SdkConfigOverlay, SdkResourceProfile, SdkRuntimeResources,
+        ServerClockEstimate, ServiceRoute, TlsConfig,
     };
     pub use crate::application::NotificationHandlerRegistry;
     pub use crate::domain::SdkState;
@@ -464,8 +465,8 @@ pub mod prelude {
     pub use crate::domain::media::port::{
         MediaByteStream, MediaDeliverMeta, MediaDeliveryResult, MediaHost, MediaHttp,
         MediaHttpRequest, MediaHttpResponse, MediaMetadata, MediaProfile, MediaServiceAdapter,
-        MediaSink, MediaSinkCapabilities, MediaSourceDescriptor, MediaSourceKind,
-        MediaSourceReader, MediaTranscoder, TranscodedMedia,
+        MediaSink, MediaSinkCapabilities, MediaSourceReader, MediaTranscoder, TranscodedMedia,
+        UploadInput, UploadInputKind,
     };
     pub use crate::domain::notification::port::{
         InboundNotificationView, NotificationDispatchReport, NotificationHandleResult,

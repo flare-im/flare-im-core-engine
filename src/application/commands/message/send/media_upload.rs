@@ -1,52 +1,36 @@
 use super::*;
 
-pub(super) fn requires_media_upload(content: Option<&Elem>) -> bool {
-    match content {
-        Some(Elem::File(file)) => upload_source(&file.file_id, Some(&file.url)).is_some(),
-        Some(Elem::Image(image)) => image
-            .source
-            .iter()
-            .chain(image.thumbnail.iter())
-            .any(|info| image_info_media_source(info).is_some()),
-        Some(Elem::Video(video)) => upload_source(
-            &video.video_id,
-            video.source.as_ref().map(|s| s.url.as_str()),
-        )
-        .is_some(),
-        Some(Elem::Audio(audio)) => upload_source(
-            &audio.audio_id,
-            audio.source.as_ref().map(|s| s.url.as_str()),
-        )
-        .is_some(),
-        Some(Elem::ImageGroup(group)) => group
-            .images
-            .iter()
-            .any(|info| image_info_media_source(info).is_some()),
-        _ => false,
+/// What the uploader reads for a media item named `locator`, when the message declared it a local
+/// source; `None` for an uploaded id, whatever it looks like.
+pub(super) fn pending_input(pending: &[MediaSource], locator: &str) -> Option<UploadInput> {
+    let locator = locator.trim();
+    if locator.is_empty() {
+        return None;
     }
+    pending
+        .iter()
+        .find(|source| source.locator().trim() == locator)
+        .and_then(MediaSource::upload_source)
 }
 
-pub(super) fn upload_source(id: &str, url: Option<&str>) -> Option<MediaSourceDescriptor> {
-    extract_media_source(id).or_else(|| url.and_then(extract_media_source))
+pub(super) fn upload_input(
+    pending: &[MediaSource],
+    id: &str,
+    url: Option<&str>,
+) -> Option<UploadInput> {
+    pending_input(pending, id).or_else(|| url.and_then(|url| pending_input(pending, url)))
 }
 
-pub(super) fn image_info_media_source(info: &ImageInfoElem) -> Option<MediaSourceDescriptor> {
-    let id = info.image_id.trim();
-    if !id.is_empty()
-        && let Some(source) = extract_media_source(id)
-    {
-        return Some(source);
-    }
-    let u = info.uuid.trim();
-    if !u.is_empty()
-        && let Some(source) = extract_media_source(u)
-    {
-        return Some(source);
-    }
-    extract_media_source(&info.url)
+pub(super) fn image_info_upload_input(
+    pending: &[MediaSource],
+    info: &ImageInfoElem,
+) -> Option<UploadInput> {
+    pending_input(pending, &info.image_id)
+        .or_else(|| pending_input(pending, &info.uuid))
+        .or_else(|| pending_input(pending, &info.url))
 }
 
-pub(super) fn same_media_source(a: &MediaSourceDescriptor, b: &MediaSourceDescriptor) -> bool {
+pub(super) fn same_media_source(a: &UploadInput, b: &UploadInput) -> bool {
     std::mem::discriminant(&a.kind) == std::mem::discriminant(&b.kind) && a.locator == b.locator
 }
 
@@ -137,10 +121,8 @@ pub(super) fn uploaded_media_display_url(_uploaded: &UploadedMedia) -> String {
     String::new()
 }
 
-pub(super) fn processed_media_from_source(
-    mut source: MediaSourceDescriptor,
-) -> Result<ProcessedMedia> {
-    if matches!(source.kind, MediaSourceKind::Bytes) && source.locator.starts_with("data:") {
+pub(super) fn processed_media_from_source(mut source: UploadInput) -> Result<ProcessedMedia> {
+    if matches!(source.kind, UploadInputKind::Bytes) && source.locator.starts_with("data:") {
         let (payload, metadata) =
             decode_data_media_source(&source.locator, source.metadata.clone().unwrap_or_default())?;
         source.metadata = Some(metadata.clone());

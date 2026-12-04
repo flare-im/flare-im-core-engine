@@ -18,8 +18,8 @@ use wasm_bindgen_futures::JsFuture;
 use web_sys::{Headers, Request, RequestCredentials, RequestInit, RequestRedirect, Response};
 
 use crate::domain::media::port::{
-    MediaMetadata, MediaProcessor, MediaServiceAdapter, MediaSourceDescriptor, MediaSourceKind,
-    MediaUploader, ProcessedMedia, UploadProgressSink,
+    MediaMetadata, MediaProcessor, MediaServiceAdapter, MediaUploader, ProcessedMedia, UploadInput,
+    UploadInputKind, UploadProgressSink,
 };
 use crate::domain::{MediaAccessUrl, MediaResolvedAccess, UploadOptions, UploadedMedia};
 use crate::domain::{UploadPhase, UploadProgress, UploadProgressCallback};
@@ -907,7 +907,7 @@ async fn presign_upload_parts(
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 impl MediaProcessor for MediaService {
-    async fn inspect(&self, source: &MediaSourceDescriptor) -> Result<MediaMetadata> {
+    async fn inspect(&self, source: &UploadInput) -> Result<MediaMetadata> {
         if let Some(metadata) = &source.metadata {
             return Ok(metadata.clone());
         }
@@ -919,7 +919,7 @@ impl MediaProcessor for MediaService {
 
     async fn prepare_upload(
         &self,
-        source: MediaSourceDescriptor,
+        source: UploadInput,
         _options: Option<UploadOptions>,
     ) -> Result<ProcessedMedia> {
         let metadata = self.inspect(&source).await?;
@@ -942,7 +942,7 @@ impl MediaUploader for MediaService {
     ) -> Result<UploadedMedia> {
         let source = if let Some(bytes) = media.payload.as_deref() {
             WebUploadSource::Bytes(bytes)
-        } else if matches!(media.source.kind, MediaSourceKind::Blob)
+        } else if matches!(media.source.kind, UploadInputKind::Blob)
             && (1..=MAX_WEB_FILE_SIZE).contains(&media.metadata.size)
         {
             WebUploadSource::Blob {
@@ -974,9 +974,9 @@ impl MediaUploader for MediaService {
 impl MediaServiceAdapter for MediaService {
     fn upload_recovery(
         &self,
-        source: &crate::domain::media::port::MediaSourceKind,
+        source: &crate::domain::media::port::UploadInputKind,
     ) -> crate::domain::media::MediaUploadRecovery {
-        let blob = matches!(source, MediaSourceKind::Blob);
+        let blob = matches!(source, UploadInputKind::Blob);
         crate::domain::media::MediaUploadRecovery {
             same_session: blob,
             after_restart: false,

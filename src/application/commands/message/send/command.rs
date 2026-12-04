@@ -4,7 +4,10 @@ use flare_proto::common::OfflinePushInfo;
 
 use crate::domain::content::model::message_elem::Elem;
 use crate::domain::conversation::model::ConversationType;
-use crate::domain::message::model::{IMMessage, MessageSource, MessageStatus, MessageType};
+use crate::domain::media::MediaSource;
+use crate::domain::message::model::{
+    IMMessage, MessageLocalState, MessageSource, MessageStatus, MessageType,
+};
 
 /// A new outgoing message, before allocating local state or receiving a server result.
 pub(crate) struct SendMessageCommand {
@@ -28,6 +31,8 @@ pub(crate) struct SendMessageCommand {
     offline_push_info: Option<OfflinePushInfo>,
     attributes: HashMap<String, String>,
     extensions: HashMap<String, Vec<u8>>,
+    /// Local sources the content names; `send` uploads them first.
+    pending_uploads: Vec<MediaSource>,
 }
 
 impl From<IMMessage> for SendMessageCommand {
@@ -53,6 +58,7 @@ impl From<IMMessage> for SendMessageCommand {
             offline_push_info: input.offline_push_info,
             attributes: input.attributes,
             extensions: input.extensions,
+            pending_uploads: input.local_state.pending_uploads,
         }
     }
 }
@@ -95,7 +101,10 @@ impl From<SendMessageCommand> for IMMessage {
             reactions: Vec::new(),
             version: 0,
             updated_at: 0,
-            local_state: Default::default(),
+            local_state: MessageLocalState {
+                pending_uploads: command.pending_uploads,
+                ..Default::default()
+            },
         }
     }
 }

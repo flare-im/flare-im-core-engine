@@ -11,6 +11,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use super::message::decode_message_enum;
 use crate::domain::content::model::message_elem::Elem;
 use crate::domain::conversation::model::ConversationType;
+use crate::domain::media::MediaSource;
 use crate::domain::message::model::{
     IMMessage, MessageLocalState, MessageSource, MessageStatus, MessageType, ReactionEntry,
 };
@@ -50,6 +51,9 @@ struct MessageLocalStateWire {
     /// 用途：待发/未 ACK 消息常保持 `conversation_seq == 0`，可用本字段稳定停留在本地时间线尾部。
     /// 已分配 `conversation_seq` 的服务端消息必须回到 seq 优先排序，避免设备时钟偏移污染权威顺序。
     pub sort_ts: u64,
+    /// Local sources `send` still uploads before the message leaves; empty once uploaded.
+    #[serde(default)]
+    pub pending_uploads: Vec<MediaSource>,
 }
 
 model_wire!(MessageLocalState, MessageLocalStateWire);

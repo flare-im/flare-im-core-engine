@@ -51,6 +51,7 @@ impl MessageSendUseCase {
             uploading: true,
             upload_progress: 0,
             sort_ts,
+            pending_uploads: std::mem::take(&mut message.local_state.pending_uploads),
         };
         let mut message = (self.prepare_media_preview)(message).await?;
         message.materialize_encoded_content_from_elem();
@@ -92,6 +93,7 @@ impl MessageSendUseCase {
                     uploading: false,
                     upload_progress: 100,
                     sort_ts,
+                    pending_uploads: Vec::new(),
                 };
                 normalized.materialize_encoded_content_from_elem();
                 if !queue.projects_outgoing_conversation() {
@@ -140,6 +142,7 @@ impl MessageSendUseCase {
             uploading: false,
             upload_progress: failed.local_state.upload_progress,
             sort_ts,
+            pending_uploads: std::mem::take(&mut failed.local_state.pending_uploads),
         };
         persist_local_message_update(&self.store, &self.conversation_store, &self.bus, &failed)
             .await?;
@@ -183,12 +186,13 @@ impl MessageSendUseCase {
         on_progress: Option<UploadProgressCallback>,
     ) -> Result<IMMessage> {
         let mut touched = false;
+        let pending = &message.local_state.pending_uploads;
         if let Some(ref mut content) = message.content {
             match content {
                 Elem::File(file) => {
-                    if let Some(source) = upload_source(&file.file_id, Some(&file.url)) {
+                    if let Some(source) = upload_input(pending, &file.file_id, Some(&file.url)) {
                         #[cfg(target_arch = "wasm32")]
-                        let source = if matches!(source.kind, MediaSourceKind::Blob) {
+                        let source = if matches!(source.kind, UploadInputKind::Blob) {
                             source.with_metadata(MediaMetadata {
                                 file_name: file.file_name.clone(),
                                 mime_type: file.mime_type.clone(),
@@ -217,10 +221,14 @@ impl MessageSendUseCase {
                     }
                 }
                 Elem::Image(image) => {
-                    let source_media: Option<MediaSourceDescriptor> =
-                        image.source.as_ref().and_then(image_info_media_source);
-                    let thumb_media: Option<MediaSourceDescriptor> =
-                        image.thumbnail.as_ref().and_then(image_info_media_source);
+                    let source_media: Option<UploadInput> = image
+                        .source
+                        .as_ref()
+                        .and_then(|info| image_info_upload_input(pending, info));
+                    let thumb_media: Option<UploadInput> = image
+                        .thumbnail
+                        .as_ref()
+                        .and_then(|info| image_info_upload_input(pending, info));
                     if let Some(source) = source_media {
                         let uploaded = self
                             .upload_media_source(source.clone(), on_progress.clone())
@@ -248,7 +256,8 @@ impl MessageSendUseCase {
                     }
                 }
                 Elem::Video(video) => {
-                    if let Some(source) = upload_source(
+                    if let Some(source) = upload_input(
+                        pending,
                         &video.video_id,
                         video.source.as_ref().map(|s| s.url.as_str()),
                     ) {
@@ -262,7 +271,8 @@ impl MessageSendUseCase {
                     }
                 }
                 Elem::Audio(audio) => {
-                    if let Some(source) = upload_source(
+                    if let Some(source) = upload_input(
+                        pending,
                         &audio.audio_id,
                         audio.source.as_ref().map(|s| s.url.as_str()),
                     ) {
@@ -277,7 +287,7 @@ impl MessageSendUseCase {
                 }
                 Elem::ImageGroup(group) => {
                     touched = self
-                        .upload_image_group(&mut group.images, on_progress.clone())
+                        .upload_image_group(pending, &mut group.images, on_progress.clone())
                         .await?;
                 }
                 _ => {}
@@ -291,13 +301,14 @@ impl MessageSendUseCase {
 
     async fn upload_image_group(
         &self,
+        pending: &[MediaSource],
         images: &mut [ImageInfoElem],
         on_progress: Option<UploadProgressCallback>,
     ) -> Result<bool> {
         let mut touched = false;
         let count = images.len();
         for (index, image) in images.iter_mut().enumerate() {
-            if let Some(source) = image_info_media_source(image) {
+            if let Some(source) = image_info_upload_input(pending, image) {
                 let progress = on_progress
                     .clone()
                     .map(|callback| image_group_progress(callback, index, count));
@@ -313,7 +324,7 @@ impl MessageSendUseCase {
 
     pub(super) async fn upload_media_source(
         &self,
-        source: MediaSourceDescriptor,
+        source: UploadInput,
         on_progress: Option<UploadProgressCallback>,
     ) -> Result<UploadedMedia> {
         let media = processed_media_from_source(source)?;

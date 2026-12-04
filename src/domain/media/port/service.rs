@@ -59,8 +59,9 @@ pub struct MediaMetadata {
     pub extra: HashMap<String, String>,
 }
 
+/// How the uploader reads an [`UploadInput`].
 #[derive(Debug, Clone)]
-pub enum MediaSourceKind {
+pub enum UploadInputKind {
     Path,
     Uri,
     Blob,
@@ -69,17 +70,21 @@ pub enum MediaSourceKind {
     Custom(String),
 }
 
+/// A local file, URI or in-memory payload handed to the media uploader.
+///
+/// A message's media enters as a [`crate::domain::media::MediaSource`]; its local variants become an
+/// `UploadInput` when `send` uploads them.
 #[derive(Debug, Clone)]
-pub struct MediaSourceDescriptor {
-    pub kind: MediaSourceKind,
+pub struct UploadInput {
+    pub kind: UploadInputKind,
     pub locator: String,
     pub metadata: Option<MediaMetadata>,
 }
 
-impl MediaSourceDescriptor {
+impl UploadInput {
     pub fn path(locator: impl Into<String>) -> Self {
         Self {
-            kind: MediaSourceKind::Path,
+            kind: UploadInputKind::Path,
             locator: locator.into(),
             metadata: None,
         }
@@ -87,7 +92,7 @@ impl MediaSourceDescriptor {
 
     pub fn uri(locator: impl Into<String>) -> Self {
         Self {
-            kind: MediaSourceKind::Uri,
+            kind: UploadInputKind::Uri,
             locator: locator.into(),
             metadata: None,
         }
@@ -95,7 +100,7 @@ impl MediaSourceDescriptor {
 
     pub fn blob(locator: impl Into<String>) -> Self {
         Self {
-            kind: MediaSourceKind::Blob,
+            kind: UploadInputKind::Blob,
             locator: locator.into(),
             metadata: None,
         }
@@ -103,7 +108,7 @@ impl MediaSourceDescriptor {
 
     pub fn bytes(locator: impl Into<String>, metadata: MediaMetadata) -> Self {
         Self {
-            kind: MediaSourceKind::Bytes,
+            kind: UploadInputKind::Bytes,
             locator: locator.into(),
             metadata: Some(metadata),
         }
@@ -111,7 +116,7 @@ impl MediaSourceDescriptor {
 
     pub fn asset(locator: impl Into<String>) -> Self {
         Self {
-            kind: MediaSourceKind::Asset,
+            kind: UploadInputKind::Asset,
             locator: locator.into(),
             metadata: None,
         }
@@ -119,7 +124,7 @@ impl MediaSourceDescriptor {
 
     pub fn custom(kind: impl Into<String>, locator: impl Into<String>) -> Self {
         Self {
-            kind: MediaSourceKind::Custom(kind.into()),
+            kind: UploadInputKind::Custom(kind.into()),
             locator: locator.into(),
             metadata: None,
         }
@@ -133,7 +138,7 @@ impl MediaSourceDescriptor {
 
 #[derive(Debug, Clone)]
 pub struct ProcessedMedia {
-    pub source: MediaSourceDescriptor,
+    pub source: UploadInput,
     pub metadata: MediaMetadata,
     pub payload: Option<Vec<u8>>,
 }
@@ -223,13 +228,8 @@ pub struct TranscodedMedia {
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 pub trait MediaSourceReader: Send + Sync {
-    async fn inspect(&self, source: &MediaSourceDescriptor) -> Result<MediaMetadata>;
-    async fn read_part(
-        &self,
-        source: &MediaSourceDescriptor,
-        offset: u64,
-        len: u64,
-    ) -> Result<Vec<u8>>;
+    async fn inspect(&self, source: &UploadInput) -> Result<MediaMetadata>;
+    async fn read_part(&self, source: &UploadInput, offset: u64, len: u64) -> Result<Vec<u8>>;
 }
 
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
@@ -253,21 +253,17 @@ pub trait MediaHttp: Send + Sync {
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 pub trait MediaTranscoder: Send + Sync {
-    async fn process(
-        &self,
-        source: MediaSourceDescriptor,
-        profile: MediaProfile,
-    ) -> Result<TranscodedMedia>;
+    async fn process(&self, source: UploadInput, profile: MediaProfile) -> Result<TranscodedMedia>;
 }
 
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 pub trait MediaProcessor: Send + Sync {
-    async fn inspect(&self, source: &MediaSourceDescriptor) -> Result<MediaMetadata>;
+    async fn inspect(&self, source: &UploadInput) -> Result<MediaMetadata>;
 
     async fn prepare_upload(
         &self,
-        source: MediaSourceDescriptor,
+        source: UploadInput,
         options: Option<UploadOptions>,
     ) -> Result<ProcessedMedia>;
 }
@@ -311,7 +307,7 @@ pub(crate) trait UploadTransferPort: Send + Sync {
 pub trait MediaServiceAdapter: Send + Sync {
     fn upload_recovery(
         &self,
-        _source: &MediaSourceKind,
+        _source: &UploadInputKind,
     ) -> crate::domain::media::MediaUploadRecovery {
         Default::default()
     }
