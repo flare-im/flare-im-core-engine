@@ -99,7 +99,7 @@ async fn put_bytes_with_progress_local(
         .upload()
         .map_err(|e| CoreSdkError::system(format!("xhr upload handle failed: {e:?}")))?;
 
-    if web_sys::window().is_some_and(|window| !window.navigator().on_line()) {
+    if crate::infrastructure::platform::web_global::is_offline() {
         return Err(CoreSdkError::localized(
             ErrorCode::NetworkUnreachable,
             format!("http upload not dispatched while offline: PUT {url}"),

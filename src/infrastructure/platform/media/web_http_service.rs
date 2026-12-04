@@ -199,7 +199,6 @@ async fn read_blob_range(locator: &str, offset: u64, len: u64, size: u64) -> Res
     if !locator.starts_with("blob:") {
         return Err(invalid());
     }
-    let window = web_sys::window().ok_or_else(unavailable)?;
     let headers = Headers::new().map_err(|_| invalid())?;
     headers
         .set("Range", &range.request_header())
@@ -209,11 +208,13 @@ async fn read_blob_range(locator: &str, offset: u64, len: u64, size: u64) -> Res
     init.set_credentials(RequestCredentials::Omit);
     init.set_redirect(RequestRedirect::Error);
     let request = Request::new_with_str_and_init(locator, &init).map_err(|_| invalid())?;
-    let response: Response = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|_| unavailable())?
-        .dyn_into()
-        .map_err(|_| unavailable())?;
+    let response: Response = JsFuture::from(
+        crate::infrastructure::platform::web_global::global_scope().fetch_with_request(&request),
+    )
+    .await
+    .map_err(|_| unavailable())?
+    .dyn_into()
+    .map_err(|_| unavailable())?;
     let response_headers = response.headers();
     let content_range = response_headers
         .get("Content-Range")

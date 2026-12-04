@@ -3,6 +3,8 @@
 pub(crate) mod files;
 pub mod media;
 pub mod storage;
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod web_global;
 
 use crate::domain::config::model::platform::PlatformKind;
 

@@ -11,10 +11,11 @@ use js_sys::Uint8Array;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{AbortController, Headers, Request, RequestInit, RequestMode, Response, Window};
+use web_sys::{AbortController, Headers, Request, RequestInit, RequestMode, Response};
 
 use super::{HTTP_REQUEST_TIMEOUT, http_error_from_response_status, request_timed_out};
 use crate::error::{CoreSdkError, Result};
+use crate::infrastructure::platform::web_global::{GlobalScope, global_scope, is_offline};
 
 /// An object PUT can take longer than a control request on a slow uplink.
 pub(super) const OBJECT_UPLOAD_TIMEOUT: Duration = Duration::from_secs(5 * 60);
@@ -26,7 +27,7 @@ const BROWSER_FILE_PART_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 /// 调用方以及串行执行的 invoke 链都跟着卡死。原生端由 reqwest 的总时限兜住，这里补齐同一个时限。
 struct FetchDeadline {
     controller: AbortController,
-    window: Window,
+    global: GlobalScope,
     handle: i32,
     fired: Rc<Cell<bool>>,
     finished: bool,
@@ -34,7 +35,7 @@ struct FetchDeadline {
 }
 
 impl FetchDeadline {
-    fn arm(window: &Window, init: &RequestInit, after: Duration) -> Result<Self> {
+    fn arm(global: &GlobalScope, init: &RequestInit, after: Duration) -> Result<Self> {
         let controller = AbortController::new().map_err(|e| {
             CoreSdkError::system(format!("http abort controller init failed: {e:?}"))
         })?;
@@ -49,15 +50,12 @@ impl FetchDeadline {
             })
         };
         let millis = i32::try_from(after.as_millis()).unwrap_or(i32::MAX);
-        let handle = window
-            .set_timeout_with_callback_and_timeout_and_arguments_0(
-                on_timeout.as_ref().unchecked_ref(),
-                millis,
-            )
+        let handle = global
+            .set_timeout(on_timeout.as_ref().unchecked_ref(), millis)
             .map_err(|e| CoreSdkError::system(format!("http request timer failed: {e:?}")))?;
         Ok(Self {
             controller,
-            window: window.clone(),
+            global: global.clone(),
             handle,
             fired,
             finished: false,
@@ -91,8 +89,7 @@ pub async fn put_private_bytes(
     let (mut sender, receiver) = futures::channel::oneshot::channel();
     spawn(Box::pin(async move {
         let result = async {
-            let window = web_sys::window()
-                .ok_or_else(|| CoreSdkError::system("browser window unavailable"))?;
+            let global = global_scope();
             let headers = Headers::new()
                 .map_err(|_| CoreSdkError::system("private upload headers unavailable"))?;
             headers
@@ -112,10 +109,10 @@ pub async fn put_private_bytes(
             init.set_cache(web_sys::RequestCache::NoStore);
             init.set_referrer_policy(web_sys::ReferrerPolicy::NoReferrer);
             init.set_body(Uint8Array::from(body.as_slice()).as_ref());
-            let mut deadline = FetchDeadline::arm(&window, &init, HTTP_REQUEST_TIMEOUT)?;
+            let mut deadline = FetchDeadline::arm(&global, &init, HTTP_REQUEST_TIMEOUT)?;
             let request = Request::new_with_str_and_init(&url, &init)
                 .map_err(|_| CoreSdkError::system("private upload request invalid"))?;
-            let fetch = JsFuture::from(window.fetch_with_request(&request)).fuse();
+            let fetch = JsFuture::from(global.fetch_with_request(&request)).fuse();
             let canceled = sender.cancellation().fuse();
             futures::pin_mut!(fetch, canceled);
             let response = futures::select_biased! {
@@ -191,7 +188,7 @@ pub async fn get_private_bytes(
     let (mut sender, receiver) = futures::channel::oneshot::channel();
     spawn(Box::pin(async move {
         let result = async {
-            let window = web_sys::window().ok_or_else(private::configuration)?;
+            let global = global_scope();
             let headers = Headers::new().map_err(|_| private::configuration())?;
             for (key, value) in explicit_headers {
                 headers.set(&key, &value).map_err(|_| private::invalid())?;
@@ -210,9 +207,9 @@ pub async fn get_private_bytes(
             init.set_redirect(web_sys::RequestRedirect::Error);
             init.set_cache(web_sys::RequestCache::NoStore);
             init.set_referrer_policy(web_sys::ReferrerPolicy::NoReferrer);
-            let mut deadline = FetchDeadline::arm(&window, &init, HTTP_REQUEST_TIMEOUT)
+            let mut deadline = FetchDeadline::arm(&global, &init, HTTP_REQUEST_TIMEOUT)
                 .map_err(|_| private::configuration())?;
-            let read = read_private_response(spawn, &window, &init, &url, max_bytes).fuse();
+            let read = read_private_response(spawn, &global, &init, &url, max_bytes).fuse();
             let canceled = sender.cancellation().fuse();
             futures::pin_mut!(read, canceled);
             let outcome = futures::select_biased! {
@@ -235,14 +232,14 @@ pub async fn get_private_bytes(
 
 async fn read_private_response(
     spawn: LocalTaskSpawner,
-    window: &Window,
+    global: &GlobalScope,
     init: &RequestInit,
     url: &str,
     max_bytes: usize,
 ) -> Result<(Vec<u8>, String)> {
     use super::private_download as private;
     let request = Request::new_with_str_and_init(url, init).map_err(|_| private::invalid())?;
-    let response: Response = JsFuture::from(window.fetch_with_request(&request))
+    let response: Response = JsFuture::from(global.fetch_with_request(&request))
         .await
         .map_err(|_| private::transport(false))?
         .dyn_into()
@@ -312,7 +309,7 @@ async fn read_private_response(
 
 impl Drop for FetchDeadline {
     fn drop(&mut self) {
-        self.window.clear_timeout_with_handle(self.handle);
+        self.global.clear_timeout(self.handle);
         if !self.finished {
             self.abort();
         }
@@ -487,8 +484,7 @@ async fn fetch_bytes_with_headers_local(
     extra_headers: Option<&HashMap<String, String>>,
     timeout: Duration,
 ) -> Result<(Vec<u8>, HashMap<String, String>)> {
-    let window =
-        web_sys::window().ok_or_else(|| CoreSdkError::system("browser window unavailable"))?;
+    let global = global_scope();
     let headers = Headers::new()
         .map_err(|e| CoreSdkError::system(format!("http headers init failed: {e:?}")))?;
     apply_headers(&headers, &context_headers, extra_headers)?;
@@ -508,8 +504,8 @@ async fn fetch_bytes_with_headers_local(
         init.set_body(array.as_ref());
     }
 
-    let mut deadline = FetchDeadline::arm(&window, &init, timeout)?;
-    let outcome = fetch_and_read(&window, &init, method, &url).await;
+    let mut deadline = FetchDeadline::arm(&global, &init, timeout)?;
+    let outcome = fetch_and_read(&global, &init, method, &url).await;
     if outcome.is_ok() {
         deadline.finish();
     }
@@ -522,7 +518,7 @@ async fn fetch_bytes_with_headers_local(
 
 /// 发出请求并读完响应体；总时限由调用方的 [`FetchDeadline`] 负责。
 async fn fetch_and_read(
-    window: &Window,
+    global: &GlobalScope,
     init: &RequestInit,
     method: &str,
     url: &str,
@@ -530,13 +526,13 @@ async fn fetch_and_read(
     let request = Request::new_with_str_and_init(url, init)
         .map_err(|e| CoreSdkError::system(format!("http request init failed: {e:?}")))?;
     // Only an explicit return before fetch proves this request was not sent.
-    if !window.navigator().on_line() {
+    if is_offline() {
         return Err(CoreSdkError::localized(
             crate::error::ErrorCode::NetworkUnreachable,
             format!("http fetch not dispatched while offline: {method} {url}"),
         ));
     }
-    let resp_value = JsFuture::from(window.fetch_with_request(&request))
+    let resp_value = JsFuture::from(global.fetch_with_request(&request))
         .await
         .map_err(|e| {
             // A rejected fetch (including redirects and a later offline event)
@@ -665,8 +661,7 @@ async fn fetch_raw_local(
     body: Option<Vec<u8>>,
     timeout: Duration,
 ) -> Result<(u16, HashMap<String, String>, Vec<u8>)> {
-    let window =
-        web_sys::window().ok_or_else(|| CoreSdkError::system("browser window unavailable"))?;
+    let global = global_scope();
     let request_headers = Headers::new()
         .map_err(|e| CoreSdkError::system(format!("http headers init failed: {e:?}")))?;
     apply_headers(&request_headers, &headers, None)?;
@@ -678,7 +673,7 @@ async fn fetch_raw_local(
     if let Some(body) = body {
         init.set_body(Uint8Array::from(body.as_slice()).as_ref());
     }
-    let mut deadline = FetchDeadline::arm(&window, &init, timeout)?;
+    let mut deadline = FetchDeadline::arm(&global, &init, timeout)?;
     let unavailable = |e: wasm_bindgen::JsValue| {
         CoreSdkError::localized(
             crate::error::ErrorCode::ServiceUnavailable,
@@ -688,7 +683,7 @@ async fn fetch_raw_local(
     let outcome = async {
         let request = Request::new_with_str_and_init(&url, &init)
             .map_err(|e| CoreSdkError::system(format!("http request init failed: {e:?}")))?;
-        let response: Response = JsFuture::from(window.fetch_with_request(&request))
+        let response: Response = JsFuture::from(global.fetch_with_request(&request))
             .await
             .map_err(unavailable)?
             .dyn_into()
