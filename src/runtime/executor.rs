@@ -341,14 +341,16 @@ pub async fn delay(duration: Duration) {
                 let _ = sender.send(());
             }
         }) as Box<dyn FnMut()>);
-        let scheduled = web_sys::window().and_then(|window| {
-            window
-                .set_timeout_with_callback_and_timeout_and_arguments_0(
-                    callback.as_ref().unchecked_ref(),
-                    millis,
-                )
-                .ok()
-        });
+        // The global scope's own setTimeout: a Worker has no `window`, but has this.
+        let global = js_sys::global();
+        let scheduled = js_sys::Reflect::get(&global, &"setTimeout".into())
+            .ok()
+            .and_then(|set_timeout| set_timeout.dyn_into::<js_sys::Function>().ok())
+            .and_then(|set_timeout| {
+                set_timeout
+                    .call2(&global, callback.as_ref(), &millis.into())
+                    .ok()
+            });
         if scheduled.is_none()
             && let Some(sender) = tx_for_fallback.borrow_mut().take()
         {
