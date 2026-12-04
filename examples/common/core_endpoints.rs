@@ -1,6 +1,6 @@
 use flare_im_core_engine::prelude::CoreEndpoints;
 
-pub const LOCAL_CORE_HTTP: &str = "http://127.0.0.1:41050";
+pub const LOCAL_CORE_HTTP: &str = "http://127.0.0.1:50050";
 
 pub fn for_websocket(websocket_url: String) -> CoreEndpoints {
     CoreEndpoints {

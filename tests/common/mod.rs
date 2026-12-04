@@ -7,8 +7,8 @@
 
 #![allow(dead_code)]
 
-#[path = "../support/core_token.rs"]
-mod core_token;
+#[path = "../../examples/common/dev_token.rs"]
+mod dev_token;
 
 use std::collections::HashMap;
 use std::env;
@@ -609,7 +609,9 @@ pub async fn create_test_client_with_sync_tasks() -> IMClient {
 /// 内置重试机制：服务端可能因前次测试的设备冲突清理未完成而暂时拒绝连接，
 /// 最多重试 3 次（间隔 2s）以等待服务端清理旧连接状态。
 pub async fn establish_connection(client: &mut IMClient, user_id: &str) {
-    let token = generate_core_token(user_id);
+    let token = dev_token::exchange("0", user_id, None)
+        .await
+        .expect("exchange application token");
 
     let max_retries = 3;
     let mut last_err = String::new();
@@ -674,20 +676,4 @@ pub fn build_single_text(
         .build()
         .expect("build single text message");
     flare_im_core_engine::model::IMMessage::try_from(msg).unwrap()
-}
-
-/// 生成 Core JWT token（使用 SDK 内置的 generate_core_token）
-///
-/// 与 flare-im-core-server/examples/chatroom_client.rs 保持一致：
-/// secret = "insecure-secret"，issuer = "flare-im-core"，app_id = "0"
-fn generate_core_token(user_id: &str) -> String {
-    core_token::generate_core_token(&core_token::CoreTokenConfig {
-        secret: "insecure-secret".to_string(),
-        issuer: "flare-im-core".to_string(),
-        user_id: user_id.to_string(),
-        ttl_secs: 3600,
-        device_id: None,
-        app_id: Some("0".to_string()),
-    })
-    .expect("generate_core_token should not fail")
 }

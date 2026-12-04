@@ -1,13 +1,11 @@
 #[path = "common/core_endpoints.rs"]
 mod core_endpoints;
 
-#[path = "../tests/support/core_token.rs"]
-mod core_token;
-use core_token::CoreTokenConfig;
+#[path = "common/dev_token.rs"]
+mod dev_token;
 
 use std::collections::{HashMap, HashSet};
 use std::env;
-use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use flare_im_core_engine::SdkConfigOverlay;
@@ -38,41 +36,6 @@ fn run_id() -> String {
         .unwrap_or_default()
         .as_millis();
     format!("two-user-{millis}")
-}
-
-fn default_token_secret_path() -> Option<String> {
-    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let root = manifest_dir.parent()?;
-    Some(
-        root.join("flare-im-core-server")
-            .join("logs")
-            .join(".dev-token-secret")
-            .to_string_lossy()
-            .to_string(),
-    )
-}
-
-fn token_secret() -> std::result::Result<String, Box<dyn std::error::Error>> {
-    if let Ok(secret) = env::var("TOKEN_SECRET")
-        .or_else(|_| env::var("FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET"))
-        .or_else(|_| env::var("FLARE_CORE_GATEWAY_TOKEN_SECRET"))
-    {
-        let trimmed = secret.trim();
-        if !trimmed.is_empty() {
-            return Ok(trimmed.to_string());
-        }
-    }
-
-    if let Some(path) = default_token_secret_path()
-        && let Ok(secret) = std::fs::read_to_string(&path)
-    {
-        let trimmed = secret.trim();
-        if !trimmed.is_empty() {
-            return Ok(trimmed.to_string());
-        }
-    }
-
-    Err("missing TOKEN_SECRET / FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET and flare-im-core-server/logs/.dev-token-secret".into())
 }
 
 fn percentile(sorted: &[Duration], numerator: usize, denominator: usize) -> Duration {
@@ -130,8 +93,6 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let ack_max_in_flight = env_usize("FLARE_E2E_ACK_MAX_IN_FLIGHT", 32);
     let receive_timeout = Duration::from_millis(env_u64("FLARE_E2E_RECEIVE_TIMEOUT_MS", 30_000));
     let app_id = env::var("APP_ID").unwrap_or_else(|_| "0".to_string());
-    let issuer = env::var("TOKEN_ISSUER").unwrap_or_else(|_| "flare-im-core".to_string());
-    let secret = token_secret()?;
     let run = run_id();
     let alice_user = env::var("FLARE_E2E_ALICE").unwrap_or_else(|_| format!("{run}-alice"));
     let bob_user = env::var("FLARE_E2E_BOB").unwrap_or_else(|_| format!("{run}-bob"));
@@ -159,22 +120,8 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .await?;
     bob.init(Some("development".into()), Some(overlay)).await?;
 
-    let alice_token = core_token::generate_core_token(&CoreTokenConfig {
-        secret: secret.clone(),
-        issuer: issuer.clone(),
-        user_id: alice_user.clone(),
-        ttl_secs: 3600,
-        device_id: None,
-        app_id: Some(app_id.clone()),
-    })?;
-    let bob_token = core_token::generate_core_token(&CoreTokenConfig {
-        secret: secret.clone(),
-        issuer: issuer.clone(),
-        user_id: bob_user.clone(),
-        ttl_secs: 3600,
-        device_id: None,
-        app_id: Some(app_id.clone()),
-    })?;
+    let alice_token = dev_token::exchange(&app_id, &alice_user, None).await?;
+    let bob_token = dev_token::exchange(&app_id, &bob_user, None).await?;
 
     let alice_apis = alice
         .login(

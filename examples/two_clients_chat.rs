@@ -29,13 +29,11 @@
 #[path = "common/core_endpoints.rs"]
 mod core_endpoints;
 
-#[path = "../tests/support/core_token.rs"]
-mod core_token;
-use core_token::CoreTokenConfig;
+#[path = "common/dev_token.rs"]
+mod dev_token;
 
 use std::env;
 use std::io::{self, Write};
-use std::path::Path;
 
 use flare_im_core_engine::ErrorCode;
 use flare_im_core_engine::SdkConfigOverlay;
@@ -48,44 +46,6 @@ use tracing::{error, info};
 struct ChatAccounts {
     user: String,
     peer: String,
-}
-
-fn default_token_secret_path() -> Option<String> {
-    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let root = manifest_dir.parent()?;
-    Some(
-        root.join("flare-im-core-server")
-            .join("logs")
-            .join(".dev-token-secret")
-            .to_string_lossy()
-            .to_string(),
-    )
-}
-
-fn token_secret() -> Result<String> {
-    if let Ok(secret) = env::var("TOKEN_SECRET")
-        .or_else(|_| env::var("FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET"))
-        .or_else(|_| env::var("FLARE_CORE_GATEWAY_TOKEN_SECRET"))
-    {
-        let trimmed = secret.trim();
-        if !trimmed.is_empty() {
-            return Ok(trimmed.to_string());
-        }
-    }
-
-    if let Some(path) = default_token_secret_path()
-        && let Ok(secret) = std::fs::read_to_string(&path)
-    {
-        let trimmed = secret.trim();
-        if !trimmed.is_empty() {
-            return Ok(trimmed.to_string());
-        }
-    }
-
-    Err(CoreSdkError::localized(
-        ErrorCode::InvalidParameter,
-        "missing TOKEN_SECRET / FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET and flare-im-core-server/logs/.dev-token-secret",
-    ))
 }
 
 fn io_err(context: &str, error: io::Error) -> CoreSdkError {
@@ -340,8 +300,6 @@ async fn main() -> Result<()> {
         .ok();
 
     let app_id = env::var("APP_ID").unwrap_or_else(|_| "0".to_string());
-    let issuer = env::var("TOKEN_ISSUER").unwrap_or_else(|_| "flare-im-core".to_string());
-    let secret = token_secret()?;
     let ws_url =
         env::var("FLARE_IM_SERVER_URL").unwrap_or_else(|_| "ws://localhost:60051".to_string());
 
@@ -366,14 +324,7 @@ async fn main() -> Result<()> {
     client
         .init(Some("development".into()), Some(overlay.clone()))
         .await?;
-    let token = core_token::generate_core_token(&CoreTokenConfig {
-        secret: secret.clone(),
-        issuer: issuer.clone(),
-        user_id: user.clone(),
-        ttl_secs: 3600,
-        device_id: None,
-        app_id: Some(app_id.clone()),
-    })?;
+    let token = dev_token::exchange(&app_id, &user, None).await?;
     let apis = client
         .login(
             &user,

@@ -1,85 +1,92 @@
-//! 示例共用的开发 token 密钥获取。
-//!
-//! 这些示例要自己签一个 token 连服务端 —— 开源栈不含用户体系，这是「自带身份」
-//! 模式下评估者拿到第一个可用 token 的方式（见 flare-im-core-server/QUICKSTART.md）。
-//!
-//! **不提供可用的默认密钥。** 早先几个示例写死 `"insecure-secret"`，而服务端从
-//! 一开始就拒绝弱密钥，于是它们注定连不上；更糟的是客户端只会报「协商超时，
-//! 请确认服务端已启动」—— 把人引去查服务和端口，真正的原因却是签名验不过。
-//! 与其给一个签得出、用不了的默认值，不如在这里直接失败并说清楚去哪儿取。
-//!
-//! 取值顺序：
-//!   1. `TOKEN_SECRET` / `FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET` / `FLARE_CORE_GATEWAY_TOKEN_SECRET`
-//!   2. 同一工作区里 `flare-im-core-server/logs/.dev-token-secret`（`start_server.sh` 生成）
-//!
-//! 用法：
-//! ```ignore
-//! #[path = "dev_token.rs"]
-//! mod dev_token;
-//!
-//! let secret = dev_token::require()?;
-//! ```
+//! Request a development access token from the configured Core API Gateway.
 
-use std::path::Path;
+use std::{env, path::Path, time::Duration};
 
-/// 工作区内 `start_server.sh` 生成的密钥文件。
-fn dev_secret_file() -> Option<String> {
-    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let workspace_root = manifest_dir.parent()?;
-    Some(
-        workspace_root
-            .join("flare-im-core-server")
-            .join("logs")
-            .join(".dev-token-secret")
-            .to_string_lossy()
-            .to_string(),
-    )
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
+use serde::Deserialize;
+
+const CREDENTIALS_ENV: &str = "FLARE_CORE_APPLICATION_TOKEN_EXCHANGE_CREDENTIALS";
+
+#[derive(Deserialize)]
+struct TokenResponse {
+    code: i32,
+    data: Option<TokenData>,
 }
 
-fn from_env() -> Option<String> {
-    for key in [
-        "TOKEN_SECRET",
-        "FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET",
-        "FLARE_CORE_GATEWAY_TOKEN_SECRET",
-    ] {
-        if let Ok(v) = std::env::var(key) {
-            let t = v.trim();
-            if !t.is_empty() {
-                return Some(t.to_string());
-            }
+#[derive(Deserialize)]
+struct TokenData {
+    token: String,
+}
+
+pub async fn exchange(app_id: &str, user_id: &str, device_id: Option<&str>) -> Result<String> {
+    let base = env::var("FLARE_SMOKE_HTTP_URL").unwrap_or_else(|_| "http://127.0.0.1:50050".into());
+    let url = url::Url::parse(&format!(
+        "{}/api/v1/auth/tokens",
+        base.trim_end_matches('/')
+    ))
+    .map_err(|_| configuration_error("invalid Core API URL"))?;
+    let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    if (!matches!(url.scheme(), "https") && !(url.scheme() == "http" && loopback))
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(configuration_error("use an HTTPS or loopback Core API URL"));
+    }
+
+    let secret = exchange_secret(app_id)?;
+    let response = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|_| configuration_error("cannot initialize Core token exchange client"))?
+        .post(url)
+        .json(&serde_json::json!({
+            "app_id": app_id,
+            "user_id": user_id,
+            "device_id": device_id.unwrap_or_default(),
+            "app_secret": secret,
+        }))
+        .send()
+        .await
+        .map_err(|_| configuration_error("Core token exchange request failed"))?;
+    if !response.status().is_success() {
+        return Err(configuration_error(format!(
+            "Core token exchange returned HTTP {}",
+            response.status()
+        )));
+    }
+    let body = response
+        .json::<TokenResponse>()
+        .await
+        .map_err(|_| configuration_error("invalid Core token exchange response"))?;
+    body.data
+        .filter(|data| body.code == 0 && !data.token.is_empty())
+        .map(|data| data.token)
+        .ok_or_else(|| configuration_error("Core token exchange returned no access token"))
+}
+
+fn exchange_secret(app_id: &str) -> Result<String> {
+    let secret = match env::var(CREDENTIALS_ENV) {
+        Ok(credentials) => credentials
+            .split(',')
+            .filter_map(|entry| entry.trim().split_once(':'))
+            .find_map(|(app, secret)| (app.trim() == app_id).then(|| secret.trim().to_owned())),
+        Err(env::VarError::NotPresent) if app_id == "0" => {
+            let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../flare-im-core-server/logs/.dev-application-tokens/exchange");
+            std::fs::read_to_string(path)
+                .ok()
+                .map(|s| s.trim().to_owned())
         }
-    }
-    None
+        Err(_) => None,
+    };
+    secret.filter(|secret| !secret.is_empty()).ok_or_else(|| configuration_error(format!(
+        "missing Core application exchange credential for {app_id}; set {CREDENTIALS_ENV} or start the local Core stack for app 0"
+    )))
 }
 
-fn from_file() -> Option<String> {
-    let path = dev_secret_file()?;
-    let content = std::fs::read_to_string(&path).ok()?;
-    let t = content.trim();
-    if t.is_empty() {
-        None
-    } else {
-        Some(t.to_string())
-    }
-}
-
-/// 取开发 token 密钥；取不到就带着可执行的指引失败。
-pub fn require() -> Result<String, Box<dyn std::error::Error>> {
-    if let Some(s) = from_env().or_else(from_file) {
-        return Ok(s);
-    }
-    Err(format!(
-        "没有拿到 token 签名密钥，示例无法连上服务端。\n\
-         \n\
-         服务端不接受弱密钥，所以这里不会退回一个「签得出但用不了」的默认值 ——\n\
-         那只会让你在客户端看到一句「协商超时」，然后去排查根本没问题的服务和端口。\n\
-         \n\
-         取其一即可：\n\
-         \x20 1) 先起开源栈：cd flare-im-core && ./scripts/start_server.sh\n\
-         \x20    它会把密钥写到 {}\n\
-         \x20    示例会自动读取，无需额外设置。\n\
-         \x20 2) 或显式指定：export TOKEN_SECRET=<你的强密钥>（与服务端同一把）",
-        dev_secret_file().unwrap_or_else(|| "flare-im-core-server/logs/.dev-token-secret".into())
-    )
-    .into())
+fn configuration_error(message: impl Into<String>) -> CoreSdkError {
+    CoreSdkError::localized(ErrorCode::ConfigurationError, message)
 }

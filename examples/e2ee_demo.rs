@@ -18,9 +18,6 @@
 //! 真实产品里公钥的分发与轮换属于身份体系的职责，接口是
 //! `E2eeKeyManager` —— 这一步刻意留在开源边界之外，见 flare-im-core-server/QUICKSTART.md。
 
-#[path = "../tests/support/core_token.rs"]
-mod core_token;
-use core_token::CoreTokenConfig;
 
 use std::sync::Arc;
 
@@ -47,7 +44,6 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
 }
 
 async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
-    let secret = dev_token::require()?;
 
     // ── 1. 两端各自生成 X25519 密钥，交换公钥 ────────────────────────────
     // 私钥不出本端；线上只走过公钥。
@@ -73,14 +69,7 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .init(Some("development".into()), smoke_config::overlay()?)
         .await?;
 
-    let token = core_token::generate_core_token(&CoreTokenConfig {
-        secret,
-        issuer: "flare-im-core".to_string(),
-        user_id: "e2ee_alice".to_string(),
-        ttl_secs: 3600,
-        device_id: None,
-        app_id: Some("0".to_string()),
-    })?;
+    let token = dev_token::exchange("0", "e2ee_alice", None).await?;
     let apis = client
         .login(
             "e2ee_alice",

@@ -270,7 +270,9 @@ class Key:
 class Secrets:
     def __init__(self):
         self.pg = secret("postgres-password", lambda: secrets.token_hex(16))
-        self.token = secret("im-token-secret", lambda: secrets.token_urlsafe(48))
+        self.token_exchange = secret("core-token-exchange", lambda: secrets.token_urlsafe(48))
+        self.token_authority = Key("core-token-authority")
+        self.token_subscriber = Key("core-token-subscriber")
         self.cell = Key("cell-context")
         self.gateway_ctx = Key("im-gateway-context")
         self.platform = Key("platform")
@@ -520,13 +522,27 @@ def manifest_env(manifest_path, service_name, environment):
 
 
 def core_environment(keys):
+    material_service = "/flare.control.v1.ApplicationTokenMaterialService/"
+    grant = ('{subject="%s",audience="flare-core-application-token-material",'
+             'operations=["%sSnapshot","%sWatch"],apps=["*"],deployment_scope=true}')
+    grants = ",".join(grant % (name, material_service, material_service)
+                      for name in ("flare-api-gateway", "flare-signaling-gateway"))
+    capability_issuers = ('[{issuer="flare-core-token-reader",'
+                          'public_key="env:FLARE_CORE_TOKEN_SUBSCRIBER_PUBLIC_KEY",grants=['
+                          + grants + ']}]')
     env = {
         "FLARE_CORE_CONFIG_PATH": str(path("config")), "FLARE_CORE_ENV": "development", "FLARE_CORE_MQ_DEFAULT_BACKEND": "nats",
         "FLARE_CORE_POSTGRES_URL": keys.db_url("core", "core_runtime"), "FLARE_CORE_REDIS_URL_BASE": f"redis://127.0.0.1:{REDIS_PORT}",
         "FLARE_CORE_NATS_URL": keys.nats_url(), "FLARE_CORE_CONSUL_ENDPOINT": f"http://127.0.0.1:{CONSUL_PORT}",
         "FLARE_CORE_SERVICE_ADVERTISE_HOST": "127.0.0.1", "FLARE_CORE_CONSUL_DISCOVERY_REFRESH_INTERVAL": "10",
         "FLARE_CORE_CONSUL_DISCOVER_CACHE_TTL_SECS": "5", "RUST_LOG": "info,async_nats=warn",
-        "FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET": keys.token, "FLARE_CORE_API_GATEWAY_TOKEN_SECRET": keys.token,
+        "FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY": keys.token_subscriber.pem_b64(),
+        "FLARE_CORE_TOKEN_SUBSCRIBER_PUBLIC_KEY": keys.token_subscriber.public_pem_b64(),
+        "FLARE_CORE_APPLICATION_TOKEN_SIGNING_KEY": keys.token_authority.pem_b64(),
+        "FLARE_CORE_APPLICATION_TOKEN_EXCHANGE_CREDENTIALS": f"{keys.app}:{keys.token_exchange}",
+        "FLARE_CORE__SERVICES__CAPABILITY__CONTROL_ISSUERS": capability_issuers,
+        "FLARE_CORE__SERVICES__CAPABILITY__APPLICATION_TOKENS__SIGNING_KEY": "env:FLARE_CORE_APPLICATION_TOKEN_SIGNING_KEY",
+        "FLARE_CORE__SERVICES__CAPABILITY__APPLICATION_TOKENS__EXCHANGE_CREDENTIALS": "env:FLARE_CORE_APPLICATION_TOKEN_EXCHANGE_CREDENTIALS",
         "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY": keys.cell.pem_b64(),
         "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY": keys.cell.public_pem_b64(),
         "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS": keys.ring(),
@@ -550,10 +566,6 @@ def core_environment(keys):
         "FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND": "outbox",
         "FLARE_CORE_PUSH_WORKER_OFFLINE_REDIS_URL": f"redis://127.0.0.1:{REDIS_PORT}/{PUSH_REDIS_DB}",
         "FLARE_CORE_PUSH_WORKER_OFFLINE_OUTBOX_STREAM": OUTBOX_STREAM,
-        # Both gateway processes verify local development tokens. The application key
-        # document enables local verification of application tokens below.
-        "FLARE_CORE_ACCESS_GATEWAY_AUTH_MODE": "core_jwt",
-        "FLARE_CORE_API_GATEWAY_AUTH_MODE": "core_jwt",
         "TOKIO_WORKER_THREADS": "2",
     }
     if im_enabled():

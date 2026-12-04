@@ -29,22 +29,16 @@ pub fn hint_for(err: &str) -> Option<&'static str> {
         );
     }
 
-    // 密钥对不上时服务端只会拒绝握手，客户端看到的却是「超时」——
-    // 不点破的话，人会去查网络和端口，而真正的原因是签名验不过。
     if lower.contains("unauthorized")
         || lower.contains("invalid token")
         || lower.contains("401")
         || lower.contains("handshake")
     {
-        return Some(
-            "握手被拒，通常是签名密钥或 issuer 与服务端不一致。\n\
-             \x20 密钥取自 flare-im-core-server/logs/.dev-token-secret（start_server.sh 生成），\n\
-             \x20 issuer 需与 config/services/flare-api-gateway.toml 里的 token_issuer 相同。",
-        );
+        return Some("确认 Core 令牌来自目标部署，并绑定到当前应用、用户和设备。");
     }
 
-    if lower.contains("no such file") && lower.contains("dev-token-secret") {
-        return Some("还没起过服务端：logs/.dev-token-secret 由 ./scripts/start_server.sh 生成。");
+    if lower.contains("core token exchange returned http 403") {
+        return Some("确认应用密钥与目标 Core 服务登记的应用一致。");
     }
 
     None

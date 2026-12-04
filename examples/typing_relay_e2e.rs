@@ -5,11 +5,9 @@
 #[path = "common/core_endpoints.rs"]
 mod core_endpoints;
 
-#[path = "../tests/support/core_token.rs"]
-mod core_token;
-use core_token::CoreTokenConfig;
+#[path = "common/dev_token.rs"]
+mod dev_token;
 
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -20,47 +18,10 @@ use flare_im_core_engine::storage::in_memory_im_provider;
 
 type AnyErr = Box<dyn std::error::Error>;
 
-fn default_token_secret_path() -> Option<String> {
-    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let root = manifest_dir.parent()?;
-    Some(
-        root.join("flare-im-core-server")
-            .join("logs")
-            .join(".dev-token-secret")
-            .to_string_lossy()
-            .to_string(),
-    )
-}
-
-fn token_secret() -> std::result::Result<String, AnyErr> {
-    if let Ok(secret) = std::env::var("TOKEN_SECRET")
-        .or_else(|_| std::env::var("FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET"))
-        .or_else(|_| std::env::var("FLARE_CORE_GATEWAY_TOKEN_SECRET"))
-    {
-        let trimmed = secret.trim();
-        if !trimmed.is_empty() {
-            return Ok(trimmed.to_string());
-        }
-    }
-
-    if let Some(path) = default_token_secret_path()
-        && let Ok(secret) = std::fs::read_to_string(&path)
-    {
-        let trimmed = secret.trim();
-        if !trimmed.is_empty() {
-            return Ok(trimmed.to_string());
-        }
-    }
-
-    Err("missing TOKEN_SECRET / FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET and flare-im-core-server/logs/.dev-token-secret".into())
-}
-
 async fn login_client(
     run: &str,
     user: &str,
     ws: &str,
-    secret: &str,
-    issuer: &str,
     app: &str,
 ) -> std::result::Result<(IMClient, ConnectedApis), AnyErr> {
     let client = IMClient::new();
@@ -74,14 +35,7 @@ async fn login_client(
     client
         .init(Some("development".into()), Some(overlay))
         .await?;
-    let token = core_token::generate_core_token(&CoreTokenConfig {
-        secret: secret.to_string(),
-        issuer: issuer.to_string(),
-        user_id: user.to_string(),
-        ttl_secs: 3600,
-        device_id: Some(device_id),
-        app_id: Some(app.to_string()),
-    })?;
+    let token = dev_token::exchange(app, user, Some(&device_id)).await?;
     let apis = client
         .login(
             user,
@@ -96,8 +50,6 @@ async fn login_client(
 #[tokio::main]
 async fn main() -> std::result::Result<(), AnyErr> {
     let ws = std::env::var("FLARE_IM_SERVER_URL").unwrap_or_else(|_| "ws://localhost:60051".into());
-    let secret = token_secret()?;
-    let issuer = "flare-im-core";
     let app = "0";
     let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -108,8 +60,8 @@ async fn main() -> std::result::Result<(), AnyErr> {
     let bob = format!("tping_b_{millis}");
     let roster = vec![alice.clone(), bob.clone()];
 
-    let (_alice_c, alice_apis) = login_client(&run, &alice, &ws, &secret, issuer, app).await?;
-    let (bob_c, bob_apis) = login_client(&run, &bob, &ws, &secret, issuer, app).await?;
+    let (_alice_c, alice_apis) = login_client(&run, &alice, &ws, app).await?;
+    let (bob_c, bob_apis) = login_client(&run, &bob, &ws, app).await?;
 
     let received = Arc::new(AtomicBool::new(false));
     let received_for_cb = received.clone();

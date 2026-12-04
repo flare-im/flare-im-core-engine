@@ -1,6 +1,3 @@
-#[path = "../tests/support/core_token.rs"]
-mod core_token;
-use core_token::CoreTokenConfig;
 
 use flare_im_core_engine::model::conversation::ConversationType;
 use flare_im_core_engine::prelude::*;
@@ -22,19 +19,11 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
 }
 
 async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
-    let secret = dev_token::require()?;
     let client = IMClient::new();
     client
         .init(Some("development".into()), smoke_config::overlay()?)
         .await?;
-    let token = core_token::generate_core_token(&CoreTokenConfig {
-        secret: secret.clone(),
-        issuer: "flare-im-core".to_string(),
-        user_id: "message_ops".to_string(),
-        ttl_secs: 3600,
-        device_id: None,
-        app_id: Some("0".to_string()),
-    })?;
+    let token = dev_token::exchange("0", "message_ops", None).await?;
     let apis = client
         .login(
             "message_ops",

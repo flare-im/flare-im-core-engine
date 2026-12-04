@@ -44,7 +44,7 @@ fn from_values(
     Ok(Some(SdkConfigOverlay {
         data_url: root.map(str::to_owned),
         endpoints: Some(CoreEndpoints {
-            base_url: http.unwrap_or("http://127.0.0.1:41050").into(),
+            base_url: http.unwrap_or("http://127.0.0.1:50050").into(),
             websocket_url: ws.unwrap_or("ws://localhost:60051").into(),
             quic_url: None,
             media_base_url: None,

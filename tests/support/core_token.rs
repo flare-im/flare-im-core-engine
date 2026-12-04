@@ -1,3 +1,5 @@
+//! Synthetic tokens used by the in-process link fixture.
+
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -13,7 +15,7 @@ use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 
 type HmacSha256 = Hmac<Sha256>;
 
-/// 与 Flare IM 接入侧约定的 JWT Claims（字段与网关校验一致）
+/// Claims consumed by the Engine during fixture authentication.
 #[derive(Debug, Clone, Serialize)]
 struct TokenClaims {
     sub: String,
@@ -31,9 +33,7 @@ static JTI_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Core access JWT signing configuration.
 ///
-/// This helper is intended for local gateways, examples, and controlled test
-/// harnesses that need a gateway-compatible HS256 token. Signing material and
-/// expiry must be supplied explicitly by the caller.
+/// Signing material and expiry are local to the link fixture.
 #[derive(Debug, Clone)]
 pub struct CoreTokenConfig {
     pub secret: String,
@@ -115,13 +115,7 @@ fn require_non_empty<'a>(field: &str, value: &'a str) -> Result<&'a str> {
     Ok(trimmed)
 }
 
-/// 生成 Flare IM Core 接入 JWT token（HS256）。
-///
-/// 产出的 token 与服务端签发的 access token 字段布局一致，可直接用于
-/// flare-im-core access-gateway 的认证。调用方必须显式提供签名 secret、
-/// issuer、user_id 与过期时间，避免测试默认值进入真实集成路径。
-///
-/// Native 与 WASM 共用同一实现（不依赖 `jsonwebtoken`）。
+/// Produce a synthetic JWT for the in-process link fixture.
 pub fn generate_core_token(config: &CoreTokenConfig) -> Result<String> {
     let secret = require_non_empty("secret", &config.secret)?;
     let issuer = require_non_empty("issuer", &config.issuer)?;

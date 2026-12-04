@@ -1,9 +1,8 @@
 #[path = "common/core_endpoints.rs"]
 mod core_endpoints;
 
-#[path = "../tests/support/core_token.rs"]
-mod core_token;
-use core_token::CoreTokenConfig;
+#[path = "common/dev_token.rs"]
+mod dev_token;
 
 use std::collections::{HashMap, HashSet};
 use std::env;
@@ -80,41 +79,6 @@ fn data_root_for_run(run: &str) -> PathBuf {
                 .join("group-latency-throughput")
                 .join(run)
         })
-}
-
-fn default_token_secret_path() -> Option<String> {
-    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let root = manifest_dir.parent()?;
-    Some(
-        root.join("flare-im-core-server")
-            .join("logs")
-            .join(".dev-token-secret")
-            .to_string_lossy()
-            .to_string(),
-    )
-}
-
-fn token_secret() -> std::result::Result<String, Box<dyn std::error::Error>> {
-    if let Ok(secret) = env::var("TOKEN_SECRET")
-        .or_else(|_| env::var("FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET"))
-        .or_else(|_| env::var("FLARE_CORE_GATEWAY_TOKEN_SECRET"))
-    {
-        let trimmed = secret.trim();
-        if !trimmed.is_empty() {
-            return Ok(trimmed.to_string());
-        }
-    }
-
-    if let Some(path) = default_token_secret_path()
-        && let Ok(secret) = std::fs::read_to_string(&path)
-    {
-        let trimmed = secret.trim();
-        if !trimmed.is_empty() {
-            return Ok(trimmed.to_string());
-        }
-    }
-
-    Err("missing TOKEN_SECRET / FLARE_CORE_ACCESS_GATEWAY_TOKEN_SECRET and flare-im-core-server/logs/.dev-token-secret".into())
 }
 
 fn percentile(sorted: &[Duration], numerator: usize, denominator: usize) -> Duration {
@@ -413,8 +377,6 @@ async fn login_client(
     ws_url: &str,
     data_root: &Path,
     app_id: &str,
-    issuer: &str,
-    secret: &str,
     ack_max_in_flight: usize,
     ack_timeout_secs: u64,
     received_tx: mpsc::UnboundedSender<ReceivedEvent>,
@@ -437,14 +399,7 @@ async fn login_client(
     client
         .init(Some("development".into()), Some(overlay))
         .await?;
-    let token = core_token::generate_core_token(&CoreTokenConfig {
-        secret: secret.to_string(),
-        issuer: issuer.to_string(),
-        user_id: user_id.to_string(),
-        ttl_secs: 3600,
-        device_id: Some(device_id),
-        app_id: Some(app_id.to_string()),
-    })?;
+    let token = dev_token::exchange(app_id, user_id, Some(&device_id)).await?;
     // 压测可选内存库（FLARE_GROUP_E2E_INMEM=1）：消除每客户端 SQLite 落盘 I/O，隔离服务端吞吐。
     let db_kind = if env_bool("FLARE_GROUP_E2E_INMEM", false) {
         LoginDbKind::provided(in_memory_im_provider())
@@ -535,8 +490,6 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let send_timeout = Duration::from_millis(env_u64("FLARE_GROUP_E2E_SEND_TIMEOUT_MS", 30_000));
     let settle_delay = Duration::from_millis(env_u64("FLARE_GROUP_E2E_SETTLE_MS", 2_000));
     let app_id = env::var("APP_ID").unwrap_or_else(|_| "0".to_string());
-    let issuer = env::var("TOKEN_ISSUER").unwrap_or_else(|_| "flare-im-core".to_string());
-    let secret = token_secret()?;
     let run = env::var("FLARE_GROUP_E2E_RUN_ID").unwrap_or_else(|_| run_id());
     let data_root = data_root_for_run(&run);
     std::fs::create_dir_all(&data_root)?;
@@ -617,8 +570,8 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 &ws_url,
                 &data_root,
                 &app_id,
-                &issuer,
-                &secret,
+
+
                 ack_max_in_flight,
                 client_ack_timeout_secs,
                 received_tx.clone(),
