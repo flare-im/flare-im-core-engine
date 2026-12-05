@@ -15,8 +15,10 @@ mkdir flare && cd flare
 git clone https://github.com/flare-im/flare-im-transport.git
 git clone https://github.com/flare-im/flare-im-protocol.git
 git clone https://github.com/flare-im/flare-im-protocol-grpc.git
+git clone https://github.com/flare-im/flare-im-plugin-sdk.git
+git clone https://github.com/flare-im/flare-im-notify-rules.git
 git clone https://github.com/flare-im/flare-im-core-engine.git
-cd flare-im-core-sdk && cargo check
+cd flare-im-core-engine && cargo check
 ```
 
 > ## ℹ 这是通信基础设施，不是开箱即用的 IM 产品
@@ -24,12 +26,7 @@ cd flare-im-core-sdk && cargo check
 > 说在前面，免得你 clone 完才发现登不上去：**开源部分不含账号体系**
 > （没有注册登录、好友关系、群角色/审批/禁言、朋友圈）。
 >
-> 但它自带完整且可插拔的鉴权契约，两条路都在开源侧：
->
-> - **`CoreJwtTokenValidator`** —— 本地验 JWT。手签一个 token 就能跑起来做
->   demo / POC，**不需要任何用户体系**。
-> - **`HttpHookTokenValidator`** —— 把 token POST 到你自己的接口，
->   **这是接入自有用户体系的入口**。
+> 业务后端校验用户会话并交换 Core 应用令牌。客户端使用同一令牌建立连接和调用 Core API。
 >
 > 业务规则同理：`flare-im-core-server/crates/flare-im-hooks` 提供 9 个扩展点
 > （PreSend / PostSend / Delivery / Recall / MessageRead / MessageReaction /
@@ -244,8 +241,8 @@ Apache License 2.0，与底层 `flare-im-transport` 一致，见对应仓库许�
 
 | 想做什么 | 去哪里 |
 |---|---|
-| **五分钟跑起来** | [QUICKSTART](https://github.com/flare-im/flare-im-core-server/blob/main/docs/QUICKSTART.zh-CN.md) —— 起服务、手签 token、调通接口，**不需要自建用户体系** |
-| 接入自己的用户系统 | 实现 `TokenValidator`（`CoreJwtTokenValidator` 本地验签 / `HttpHookTokenValidator` 调你的接口） |
+| **五分钟跑起来** | [QUICKSTART](https://github.com/flare-im/flare-im-core-server/blob/main/docs/QUICKSTART.zh-CN.md) —— 起服务、交换应用令牌、调通接口，**不需要自建用户体系** |
+| 接入自己的用户系统 | 后端校验用户会话并交换 Core 应用令牌 |
 | 加自己的业务规则 | `flare-im-hooks` 的 9 个扩展点：PreSend / PostSend / Delivery / Recall / MessageRead / MessageReaction / ConversationLifecycle / ConversationMember / GetConversationParticipants |
 | 做界面 | [`@flare-im/vue-ui`](https://www.npmjs.com/package/@flare-im/vue-ui) —— 107 个组件，四端一致的契约 |
 | 报安全问题 | [SECURITY.md](.github/SECURITY.md)，**请勿开公开 issue** |

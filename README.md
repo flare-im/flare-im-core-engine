@@ -14,8 +14,10 @@ mkdir flare && cd flare
 git clone https://github.com/flare-im/flare-im-transport.git
 git clone https://github.com/flare-im/flare-im-protocol.git
 git clone https://github.com/flare-im/flare-im-protocol-grpc.git
+git clone https://github.com/flare-im/flare-im-plugin-sdk.git
+git clone https://github.com/flare-im/flare-im-notify-rules.git
 git clone https://github.com/flare-im/flare-im-core-engine.git
-cd flare-im-core-sdk && cargo check
+cd flare-im-core-engine && cargo check
 ```
 
 > ## ℹ This is communication infrastructure, not a turnkey IM product
@@ -24,13 +26,8 @@ cd flare-im-core-sdk && cargo check
 > **the open-source part ships no account system** (no sign-up/login, friend
 > relationships, group roles/approval/muting, or moments/feed).
 >
-> What it does ship is a complete, pluggable authentication contract — both
-> paths live on the open-source side:
->
-> - **`CoreJwtTokenValidator`** — validates JWTs locally. Hand-sign a token and
->   you can run a demo / POC **without any user system at all**.
-> - **`HttpHookTokenValidator`** — POSTs the token to your own endpoint. **This
->   is the entry point for wiring in your own user system.**
+> Your backend verifies the user session and exchanges it for a Core application token.
+> The client uses the same token for its Core connection and API requests.
 >
 > Business rules work the same way: `flare-im-core-server/crates/flare-im-hooks`
 > exposes 9 extension points (PreSend / PostSend / Delivery / Recall /
@@ -325,7 +322,7 @@ its repository.
 | What you want | Where to go |
 |---|---|
 | **Run it in five minutes** | [QUICKSTART](https://github.com/flare-im/flare-im-core-server/blob/main/docs/QUICKSTART.md) — start the server, hand-sign a token, get a call through, **no self-built user system required** |
-| Wire in your own user system | Implement `TokenValidator` (`CoreJwtTokenValidator` for local verification / `HttpHookTokenValidator` to call your endpoint) |
+| Wire in your own user system | Verify the user session in the backend and exchange it for a Core application token |
 | Add your own business rules | The 9 `flare-im-hooks` extension points: PreSend / PostSend / Delivery / Recall / MessageRead / MessageReaction / ConversationLifecycle / ConversationMember / GetConversationParticipants |
 | Build a UI | [`@flare-im/vue-ui`](https://www.npmjs.com/package/@flare-im/vue-ui) — 107 components, one contract consistent across four platforms |
 | Report a security issue | [SECURITY.md](.github/SECURITY.md) — **please do not open a public issue** |
