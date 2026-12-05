@@ -269,13 +269,15 @@ async fn replay_read_receipt_marks_outgoing_messages_as_read() {
         EventDeduper::new(Some(32)),
     );
 
-    let mut message = crate::domain::IMMessage::default();
-    message.server_id = "server-outgoing-1".to_string();
-    message.client_msg_id = "client-outgoing-1".to_string();
-    message.conversation_id = "conv-1".to_string();
-    message.sender_id = "u1".to_string();
-    message.conversation_seq = 5;
-    message.status = flare_proto::common::MessageStatus::Sent;
+    let message = crate::domain::IMMessage {
+        server_id: "server-outgoing-1".to_string(),
+        client_msg_id: "client-outgoing-1".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u1".to_string(),
+        conversation_seq: 5,
+        status: flare_proto::common::MessageStatus::Sent,
+        ..Default::default()
+    };
     message_repo.save_batch(&[message]).await.unwrap();
 
     let event = flare_proto::common::Event {
@@ -483,19 +485,21 @@ async fn replay_plugin_state_waits_for_its_card_then_applies_newer_versions_only
         "pluginId": "example.poll", "contributionId": "example.poll.card", "schemaVersion": 1,
         "summary": "Poll", "payload": {"pollId": "poll-1"}
     });
-    let mut card = crate::domain::IMMessage::default();
-    card.server_id = "server-card-1".to_string();
-    card.client_msg_id = "client-card-1".to_string();
-    card.conversation_id = "conv-1".to_string();
-    card.conversation_seq = 8;
-    card.content = Some(crate::domain::Elem::Custom(
-        crate::domain::content::model::message_elem::CustomElem {
-            r#type: "flare.plugin.message.v1".into(),
-            payload: serde_json::to_vec(&envelope).unwrap(),
-            description: String::new(),
-            metadata: Default::default(),
-        },
-    ));
+    let mut card = crate::domain::IMMessage {
+        server_id: "server-card-1".to_string(),
+        client_msg_id: "client-card-1".to_string(),
+        conversation_id: "conv-1".to_string(),
+        conversation_seq: 8,
+        content: Some(crate::domain::Elem::Custom(
+            crate::domain::content::model::message_elem::CustomElem {
+                r#type: "flare.plugin.message.v1".into(),
+                payload: serde_json::to_vec(&envelope).unwrap(),
+                description: String::new(),
+                metadata: Default::default(),
+            },
+        )),
+        ..Default::default()
+    };
     card.materialize_encoded_content_from_elem();
     message_repo.save_batch(&[card]).await.unwrap();
     let older = event("e-1", 7, 1, r#"{"counts":[0,0]}"#);

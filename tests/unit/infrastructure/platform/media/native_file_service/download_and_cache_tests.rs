@@ -306,20 +306,22 @@ async fn attachment_resolution_and_save_keep_the_message_reference() {
 
     let f = fixture().await;
     let stores = crate::storage::in_memory_im_provider();
-    let mut image = IMMessage::default();
-    image.conversation_id = "chat-1".into();
-    image.client_msg_id = "local-image".into();
-    image.server_id = "server-image".into();
-    image.conversation_seq = 7;
-    image.message_type = MessageType::Image;
-    image.content = Some(
-        serde_json::from_value(serde_json::json!({
-            "contentType":"image","source":{"uuid":"","imageId":"ok-message-reference","url":"",
-            "mimeType":"image/png","size":16,"width":1,"height":1},
-            "thumbnail":null,"description":""
-        }))
-        .unwrap(),
-    );
+    let image = IMMessage {
+        conversation_id: "chat-1".into(),
+        client_msg_id: "local-image".into(),
+        server_id: "server-image".into(),
+        conversation_seq: 7,
+        message_type: MessageType::Image,
+        content: Some(
+            serde_json::from_value(serde_json::json!({
+                "contentType":"image","source":{"uuid":"","imageId":"ok-message-reference","url":"",
+                "mimeType":"image/png","size":16,"width":1,"height":1},
+                "thumbnail":null,"description":""
+            }))
+            .unwrap(),
+        ),
+        ..Default::default()
+    };
     stores.messages.save_batch(&[image]).await.unwrap();
     let api = operations(Arc::new(f.service.clone()), Default::default()).with_messages(Arc::new(
         MessageViewAssembler::new(stores.messages, stores.user_profiles_reader.unwrap()),

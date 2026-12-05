@@ -70,10 +70,12 @@ async fn enqueue_returns_after_optimistic_message_is_persisted() {
         metrics: MetricsRecorder::disabled(),
         start_paused: false,
     });
-    let mut message = IMMessage::default();
-    message.client_msg_id = "client-1".to_string();
-    message.conversation_id = "conv-1".to_string();
-    message.sender_id = "u1".to_string();
+    let message = IMMessage {
+        client_msg_id: "client-1".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u1".to_string(),
+        ..Default::default()
+    };
 
     queue.enqueue(message).await.unwrap();
 
@@ -137,11 +139,13 @@ async fn ack_updates_conversation_last_message_projection_before_publish() {
         metrics: MetricsRecorder::disabled(),
         start_paused: false,
     });
-    let mut message = IMMessage::default();
-    message.client_msg_id = "client-ack".to_string();
-    message.server_id = "client-ack".to_string();
-    message.conversation_id = "conv-ack".to_string();
-    message.sender_id = "u1".to_string();
+    let message = IMMessage {
+        client_msg_id: "client-ack".to_string(),
+        server_id: "client-ack".to_string(),
+        conversation_id: "conv-ack".to_string(),
+        sender_id: "u1".to_string(),
+        ..Default::default()
+    };
 
     queue.enqueue(message).await.unwrap();
     let optimistic_event = published(&mut receiver, "optimistic message event");
@@ -224,11 +228,13 @@ async fn broker_ack_keeps_pending_message_recoverable() {
         metrics: MetricsRecorder::disabled(),
         start_paused: false,
     });
-    let mut message = IMMessage::default();
-    message.client_msg_id = "client-broker".to_string();
-    message.server_id = "client-broker".to_string();
-    message.conversation_id = "conv-broker".to_string();
-    message.sender_id = "u1".to_string();
+    let message = IMMessage {
+        client_msg_id: "client-broker".to_string(),
+        server_id: "client-broker".to_string(),
+        conversation_id: "conv-broker".to_string(),
+        sender_id: "u1".to_string(),
+        ..Default::default()
+    };
 
     queue.enqueue(message).await.unwrap();
     let optimistic_event = published(&mut receiver, "optimistic message event");
@@ -298,11 +304,13 @@ async fn broker_ack_releases_window_without_clearing_pending() {
     });
 
     for client_msg_id in ["client-broker-window-1", "client-broker-window-2"] {
-        let mut message = IMMessage::default();
-        message.client_msg_id = client_msg_id.to_string();
-        message.server_id = client_msg_id.to_string();
-        message.conversation_id = "conv-broker-window".to_string();
-        message.sender_id = "u1".to_string();
+        let message = IMMessage {
+            client_msg_id: client_msg_id.to_string(),
+            server_id: client_msg_id.to_string(),
+            conversation_id: "conv-broker-window".to_string(),
+            sender_id: "u1".to_string(),
+            ..Default::default()
+        };
         queue.enqueue(message).await.unwrap();
     }
     for _ in 0..2 {
@@ -440,13 +448,15 @@ async fn orphan_later_persisted_ack_advances_local_canonical_seq() {
     let pending_store = Arc::new(SqlitePendingSendRepo::new(pool.clone()));
     let message_store = Arc::new(SqliteMessageRepo::new(pool.clone()));
 
-    let mut local = IMMessage::default();
-    local.server_id = "server-old".to_string();
-    local.client_msg_id = "client-late-persisted".to_string();
-    local.conversation_id = "conv-late-persisted".to_string();
-    local.sender_id = "u1".to_string();
-    local.conversation_seq = 10;
-    local.status = MessageStatus::Sent;
+    let local = IMMessage {
+        server_id: "server-old".to_string(),
+        client_msg_id: "client-late-persisted".to_string(),
+        conversation_id: "conv-late-persisted".to_string(),
+        sender_id: "u1".to_string(),
+        conversation_seq: 10,
+        status: MessageStatus::Sent,
+        ..Default::default()
+    };
     message_store.save_batch(&[local]).await.unwrap();
 
     let queue = ReliableSendQueue::new(ReliableSendQueueConfig {
@@ -526,11 +536,13 @@ async fn pipelined_queue_accepts_out_of_order_durable_acks() {
     // shrink the window, however the runtime schedules the actor and the failing send.
     let mut responses = Vec::new();
     for client_msg_id in ["client-pipe-1", "client-pipe-2"] {
-        let mut message = IMMessage::default();
-        message.client_msg_id = client_msg_id.to_string();
-        message.server_id = client_msg_id.to_string();
-        message.conversation_id = "conv-pipe".to_string();
-        message.sender_id = "u1".to_string();
+        let message = IMMessage {
+            client_msg_id: client_msg_id.to_string(),
+            server_id: client_msg_id.to_string(),
+            conversation_id: "conv-pipe".to_string(),
+            sender_id: "u1".to_string(),
+            ..Default::default()
+        };
         let (resp, response) = oneshot::channel();
         queue
             .tx
@@ -624,11 +636,13 @@ async fn an_ack_for_a_message_waiting_to_be_resent_settles_it_at_once() {
         metrics: metrics.clone(),
         start_paused: false,
     });
-    let mut message = IMMessage::default();
-    message.client_msg_id = "client-late".to_string();
-    message.server_id = "client-late".to_string();
-    message.conversation_id = "conv-late".to_string();
-    message.sender_id = "u1".to_string();
+    let message = IMMessage {
+        client_msg_id: "client-late".to_string(),
+        server_id: "client-late".to_string(),
+        conversation_id: "conv-late".to_string(),
+        sender_id: "u1".to_string(),
+        ..Default::default()
+    };
     queue.enqueue(message).await.unwrap();
     assert!(matches!(
         published(&mut receiver, "optimistic message event"),
@@ -704,11 +718,13 @@ async fn recover_pending_for_current_user_drops_cross_account_entries() {
     let pending_store = Arc::new(SqlitePendingSendRepo::new(pool.clone()));
     let message_store = Arc::new(SqliteMessageRepo::new(pool.clone()));
 
-    let mut message = IMMessage::default();
-    message.server_id = "c1".to_string();
-    message.client_msg_id = "c1".to_string();
-    message.conversation_id = "conv-1".to_string();
-    message.sender_id = "u2".to_string();
+    let mut message = IMMessage {
+        server_id: "c1".to_string(),
+        client_msg_id: "c1".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u2".to_string(),
+        ..Default::default()
+    };
     message.local_state.sending = true;
     message.local_state.is_local = true;
     message_store.save_batch(&[message.clone()]).await.unwrap();
@@ -775,11 +791,13 @@ async fn a_rejected_send_reports_the_server_reason_as_the_machine_reason() {
         metrics: MetricsRecorder::disabled(),
         start_paused: false,
     });
-    let mut message = IMMessage::default();
-    message.client_msg_id = "client-card".to_string();
-    message.server_id = "client-card".to_string();
-    message.conversation_id = "conv-card".to_string();
-    message.sender_id = "u1".to_string();
+    let message = IMMessage {
+        client_msg_id: "client-card".to_string(),
+        server_id: "client-card".to_string(),
+        conversation_id: "conv-card".to_string(),
+        sender_id: "u1".to_string(),
+        ..Default::default()
+    };
     queue.enqueue(message).await.unwrap();
     assert!(matches!(
         published(&mut receiver, "optimistic message event"),
@@ -833,11 +851,13 @@ async fn recover_pending_for_current_user_publishes_orphan_failures() {
     let pending_store = Arc::new(SqlitePendingSendRepo::new(pool.clone()));
     let message_store = Arc::new(SqliteMessageRepo::new(pool.clone()));
 
-    let mut message = IMMessage::default();
-    message.server_id = "orphan-1".to_string();
-    message.client_msg_id = "orphan-1".to_string();
-    message.conversation_id = "conv-1".to_string();
-    message.sender_id = "u1".to_string();
+    let mut message = IMMessage {
+        server_id: "orphan-1".to_string(),
+        client_msg_id: "orphan-1".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u1".to_string(),
+        ..Default::default()
+    };
     message.local_state.sending = true;
     message.local_state.is_local = true;
     message_store.save_batch(&[message]).await.unwrap();
@@ -884,10 +904,12 @@ async fn the_enqueue_clock_is_strictly_increasing_and_survives_a_restart() {
     sqlite_init_schema(&pool).await.unwrap();
     let pending_store = Arc::new(SqlitePendingSendRepo::new(pool.clone()));
     let message = |client_msg_id: &str| {
-        let mut message = IMMessage::default();
-        message.client_msg_id = client_msg_id.to_string();
-        message.conversation_id = "conv-1".to_string();
-        message.sender_id = "u1".to_string();
+        let message = IMMessage {
+            client_msg_id: client_msg_id.to_string(),
+            conversation_id: "conv-1".to_string(),
+            sender_id: "u1".to_string(),
+            ..Default::default()
+        };
         message
     };
     // 上一次运行留下的待发，入队时刻比现在晚一分钟（例如设备时钟之后被往回调了）。
