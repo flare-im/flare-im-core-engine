@@ -18,7 +18,6 @@
 //! 真实产品里公钥的分发与轮换属于身份体系的职责，接口是
 //! `E2eeKeyManager` —— 这一步刻意留在开源边界之外，见 flare-im-core-server/QUICKSTART.md。
 
-
 use std::sync::Arc;
 
 use flare_im_core_engine::model::conversation::ConversationType;
@@ -44,7 +43,6 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
 }
 
 async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
-
     // ── 1. 两端各自生成 X25519 密钥，交换公钥 ────────────────────────────
     // 私钥不出本端；线上只走过公钥。
     let (alice_secret, alice_public) = X25519AeadCodec::generate_keypair();

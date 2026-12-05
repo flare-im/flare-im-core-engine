@@ -154,10 +154,7 @@ impl Fixture {
                             data,
                             error: None,
                         };
-                        (
-                            200,
-                            capability_http_fixture_reply(result),
-                        )
+                        (200, capability_http_fixture_reply(result))
                     }
                 };
                 let mut socket = reader.into_inner();

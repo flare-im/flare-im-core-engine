@@ -1,4 +1,3 @@
-
 use flare_im_core_engine::model::conversation::ConversationType;
 use flare_im_core_engine::prelude::*;
 

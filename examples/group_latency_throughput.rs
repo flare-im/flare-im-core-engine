@@ -570,8 +570,6 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 &ws_url,
                 &data_root,
                 &app_id,
-
-
                 ack_max_in_flight,
                 client_ack_timeout_secs,
                 received_tx.clone(),
