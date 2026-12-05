@@ -4,15 +4,14 @@ use sdk::prelude::*;
 use sdk::storage::StoreProvider;
 
 fn message(server: &str, client: &str, conversation: &str) -> IMMessage {
-    let row = IMMessage {
+    IMMessage {
         server_id: server.into(),
         client_msg_id: client.into(),
         conversation_id: conversation.into(),
         sender_id: "me".into(),
         conversation_seq: 1,
         ..Default::default()
-    };
-    row
+    }
 }
 
 async fn backends(case: &str) -> Vec<(&'static str, StoreProvider, Option<std::path::PathBuf>)> {

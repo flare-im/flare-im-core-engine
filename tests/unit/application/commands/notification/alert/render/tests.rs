@@ -4,11 +4,10 @@ use crate::domain::content::model::message_elem::{
 };
 
 fn message(content: Option<Elem>) -> IMMessage {
-    let message = IMMessage {
+    IMMessage {
         content,
         ..Default::default()
-    };
-    message
+    }
 }
 
 fn text(body: &str) -> IMMessage {

@@ -237,14 +237,11 @@ impl MessageStore for SqliteMessageRepo {
         let exists = row.is_some();
         let mut message = match row {
             Some(row) => self.row_to_immessage(&row)?,
-            None => {
-                let message = IMMessage {
-                    server_id: message_server_id.to_owned(),
-                    conversation_id: conversation_id.to_owned(),
-                    ..Default::default()
-                };
-                message
-            }
+            None => IMMessage {
+                server_id: message_server_id.to_owned(),
+                conversation_id: conversation_id.to_owned(),
+                ..Default::default()
+            },
         };
         if message.conversation_id != conversation_id {
             return Ok(OperationApplyResult::NotFound);

@@ -11,7 +11,9 @@ async fn apply_edit_event_ignores_stale_seq_and_accepts_newer_seq() {
         encoded_content: b"old".to_vec(),
         ..Default::default()
     };
-    repo.save_batch(&[message.clone()]).await.unwrap();
+    repo.save_batch(std::slice::from_ref(&message))
+        .await
+        .unwrap();
 
     // 首次编辑（seq=100）应用。
     let first = repo
@@ -111,7 +113,9 @@ async fn save_batch_preserves_pin_event_attributes_when_snapshot_omits_them() {
         sender_id: "u1".to_string(),
         ..Default::default()
     };
-    repo.save_batch(&[message.clone()]).await.unwrap();
+    repo.save_batch(std::slice::from_ref(&message))
+        .await
+        .unwrap();
 
     let applied = repo
         .apply_pin_event("server-2-persist", true, Some(10))
@@ -662,7 +666,9 @@ async fn plugin_message_state_is_monotonic_and_survives_ack_sync_and_edit() {
     pending.status = MessageStatus::Created;
     pending.local_state.sending = true;
     pending.local_state.is_local = true;
-    repo.save_batch(&[pending.clone()]).await.unwrap();
+    repo.save_batch(std::slice::from_ref(&pending))
+        .await
+        .unwrap();
 
     assert_eq!(
         repo.apply_plugin_message_state("missing", &plugin_state(1, "open"))
@@ -751,7 +757,9 @@ async fn plugin_shared_state_moves_forward_only_and_keeps_the_newer_of_wire_and_
     pending.status = MessageStatus::Created;
     pending.local_state.sending = true;
     pending.local_state.is_local = true;
-    repo.save_batch(&[pending.clone()]).await.unwrap();
+    repo.save_batch(std::slice::from_ref(&pending))
+        .await
+        .unwrap();
 
     assert_eq!(
         repo.apply_plugin_shared_state("missing", &shared_state(1, 1))
@@ -794,7 +802,9 @@ async fn plugin_shared_state_moves_forward_only_and_keeps_the_newer_of_wire_and_
     synced
         .attributes
         .insert("pluginSharedStateVersion".into(), "1".into());
-    repo.save_batch(&[synced.clone()]).await.unwrap();
+    repo.save_batch(std::slice::from_ref(&synced))
+        .await
+        .unwrap();
     let after = repo.get("server-shared-1").await.unwrap().unwrap();
     assert_eq!(shared_voters(&after), Some((2, 3)));
     synced

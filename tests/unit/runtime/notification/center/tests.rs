@@ -199,7 +199,7 @@ async fn alert_preferences_save_only_the_changed_field_and_restore_confirmed_val
 }
 
 fn text(conversation_id: &str, seq: u64, sender: &str, body: &str) -> IMMessage {
-    let message = IMMessage {
+    IMMessage {
         server_id: format!("{conversation_id}-{seq}"),
         conversation_id: conversation_id.to_owned(),
         conversation_type: crate::domain::conversation::model::ConversationType::Group,
@@ -211,8 +211,7 @@ fn text(conversation_id: &str, seq: u64, sender: &str, body: &str) -> IMMessage 
             mentions: vec![],
         })),
         ..Default::default()
-    };
-    message
+    }
 }
 
 fn group(conversation_id: &str, name: &str) -> Conversation {

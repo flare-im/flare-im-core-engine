@@ -111,7 +111,7 @@ impl NotificationHandler for AlwaysHandler {
 }
 
 fn notification_message(notification_type: &str) -> IMMessage {
-    let message = IMMessage {
+    IMMessage {
         server_id: "srv-1".into(),
         content: Some(Elem::Notification(NotificationElem {
             title: String::new(),
@@ -127,8 +127,7 @@ fn notification_message(notification_type: &str) -> IMMessage {
             play_sound: false,
         })),
         ..Default::default()
-    };
-    message
+    }
 }
 
 #[tokio::test]

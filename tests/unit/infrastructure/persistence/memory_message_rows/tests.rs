@@ -1,14 +1,13 @@
 use super::*;
 
 fn row(id: &str, seq: u64) -> IMMessage {
-    let message = IMMessage {
+    IMMessage {
         server_id: id.into(),
         client_msg_id: format!("client-{id}"),
         conversation_id: "conversation".into(),
         conversation_seq: seq,
         ..Default::default()
-    };
-    message
+    }
 }
 
 #[test]

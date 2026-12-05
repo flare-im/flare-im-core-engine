@@ -21,7 +21,7 @@ fn card(server_id: &str, plugin_id: &str) -> IMMessage {
         "pluginId": plugin_id, "contributionId": format!("{plugin_id}.card"), "schemaVersion": 1,
         "summary": "Poll", "payload": {"pollId": "poll-1"}
     });
-    let message = IMMessage {
+    IMMessage {
         server_id: server_id.into(),
         client_msg_id: format!("client-{server_id}"),
         conversation_id: "group-1".into(),
@@ -35,8 +35,7 @@ fn card(server_id: &str, plugin_id: &str) -> IMMessage {
             },
         )),
         ..Default::default()
-    };
-    message
+    }
 }
 
 fn state_event(event_id: &str, seq: u64, version: u64, values_json: &str) -> Event {

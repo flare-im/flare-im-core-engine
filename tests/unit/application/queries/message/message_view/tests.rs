@@ -16,7 +16,7 @@ fn message(
     kind: ConversationType,
     sender: &str,
 ) -> IMMessage {
-    let message = IMMessage {
+    IMMessage {
         server_id: server_id.to_string(),
         client_msg_id: server_id.to_string(),
         conversation_id: conversation_id.to_string(),
@@ -25,8 +25,7 @@ fn message(
         conversation_seq: server_id.trim_start_matches('s').parse().unwrap_or(1),
         created_at: 1_000,
         ..Default::default()
-    };
-    message
+    }
 }
 
 async fn assembler(

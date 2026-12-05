@@ -1008,7 +1008,9 @@ async fn update_after_ack_clamps_self_echo_to_sent() {
     };
     pending.local_state.sending = true;
     pending.local_state.is_local = true;
-    repo.save_batch(&[pending.clone()]).await.unwrap();
+    repo.save_batch(std::slice::from_ref(&pending))
+        .await
+        .unwrap();
 
     let mut echoed = pending;
     echoed.server_id = "server-ack-1".to_string();
@@ -1041,7 +1043,9 @@ async fn save_batch_collapses_self_echo_with_same_client_msg_id() {
     };
     pending.local_state.sending = true;
     pending.local_state.is_local = true;
-    repo.save_batch(&[pending.clone()]).await.unwrap();
+    repo.save_batch(std::slice::from_ref(&pending))
+        .await
+        .unwrap();
 
     let mut echoed = pending;
     echoed.server_id = "server-dupe-1".to_string();
@@ -1092,7 +1096,7 @@ async fn update_after_ack_collapses_noncanonical_same_client_msg_id_row() {
     };
     stale.local_state.sending = true;
     stale.local_state.is_local = true;
-    repo.save_batch(&[stale.clone()]).await.unwrap();
+    repo.save_batch(std::slice::from_ref(&stale)).await.unwrap();
 
     let mut acked = stale;
     acked.server_id = "server-ack-dupe-1".to_string();

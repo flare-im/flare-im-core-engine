@@ -6,15 +6,14 @@ use tokio::sync::mpsc;
 use tokio::time::{Duration, timeout};
 
 fn plain_message(server_id: &str, seq: u64) -> IMMessage {
-    let message = IMMessage {
+    IMMessage {
         server_id: server_id.into(),
         client_msg_id: format!("cli-{seq}"),
         conversation_id: "c1".into(),
         sender_id: "u1".into(),
         conversation_seq: seq,
         ..Default::default()
-    };
-    message
+    }
 }
 
 fn test_pipeline(bus: EventBus) -> NotificationInboundPipeline {
@@ -26,7 +25,7 @@ fn test_pipeline(bus: EventBus) -> NotificationInboundPipeline {
 }
 
 fn notification_message(persistent: bool) -> IMMessage {
-    let message = IMMessage {
+    IMMessage {
         server_id: "srv-1".into(),
         client_msg_id: "cli-1".into(),
         conversation_id: "c1".into(),
@@ -46,8 +45,7 @@ fn notification_message(persistent: bool) -> IMMessage {
             play_sound: false,
         })),
         ..Default::default()
-    };
-    message
+    }
 }
 
 #[test]

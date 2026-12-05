@@ -55,7 +55,7 @@ impl RemoteMessageLookup for FakeLookup {
 }
 
 fn card(server_id: &str, seq: u64) -> IMMessage {
-    let card = IMMessage {
+    IMMessage {
         server_id: server_id.into(),
         client_msg_id: format!("client-{server_id}"),
         conversation_id: "group-1".into(),
@@ -74,8 +74,7 @@ fn card(server_id: &str, seq: u64) -> IMMessage {
             },
         )),
         ..Default::default()
-    };
-    card
+    }
 }
 
 /// The card as Reader returns it now: the shared layer on its extra.

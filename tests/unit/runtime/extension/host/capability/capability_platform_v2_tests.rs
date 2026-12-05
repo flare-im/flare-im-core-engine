@@ -257,7 +257,7 @@ fn poll() -> Value {
     })
 }
 fn card(server_id: &str) -> crate::domain::IMMessage {
-    let card = crate::domain::IMMessage {
+    crate::domain::IMMessage {
         server_id: server_id.into(),
         client_msg_id: format!("client-{server_id}"),
         conversation_id: "group-1".into(),
@@ -270,8 +270,7 @@ fn card(server_id: &str) -> crate::domain::IMMessage {
             },
         )),
         ..Default::default()
-    };
-    card
+    }
 }
 fn present(message_id: &str) -> Value {
     json!({"message": poll(), "platform": "ios", "locale": "en-US", "messageId": message_id})

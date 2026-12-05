@@ -203,7 +203,7 @@ fn poll() -> Value {
 }
 
 fn card(server_id: &str, envelope: &Value) -> crate::domain::IMMessage {
-    let card = crate::domain::IMMessage {
+    crate::domain::IMMessage {
         server_id: server_id.into(),
         client_msg_id: format!("client-{server_id}"),
         conversation_id: "group-1".into(),
@@ -216,8 +216,7 @@ fn card(server_id: &str, envelope: &Value) -> crate::domain::IMMessage {
             },
         )),
         ..Default::default()
-    };
-    card
+    }
 }
 
 fn shared(entity: &str, version: u64, values: Value) -> SharedState {

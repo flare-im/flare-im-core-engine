@@ -654,19 +654,16 @@ async fn first_message_shell_conversations_store_no_name() {
     use crate::domain::conversation::model::ConversationType;
     let (conversations, stores) = stores();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), EventBus::new());
-    let message = |conversation_id: &str, kind: ConversationType, channel: &str| {
-        let message = IMMessage {
-            server_id: format!("server-{conversation_id}"),
-            conversation_id: conversation_id.to_string(),
-            conversation_type: kind,
-            channel_id: channel.to_string(),
-            sender_id: "peer".to_string(),
-            sender_name: "Peer at send time".to_string(),
-            conversation_seq: 1,
-            created_at: 1_000,
-            ..Default::default()
-        };
-        message
+    let message = |conversation_id: &str, kind: ConversationType, channel: &str| IMMessage {
+        server_id: format!("server-{conversation_id}"),
+        conversation_id: conversation_id.to_string(),
+        conversation_type: kind,
+        channel_id: channel.to_string(),
+        sender_id: "peer".to_string(),
+        sender_name: "Peer at send time".to_string(),
+        conversation_seq: 1,
+        created_at: 1_000,
+        ..Default::default()
     };
     applier
         .apply_messages(

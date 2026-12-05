@@ -871,7 +871,7 @@ async fn plugin_command_query_observation_is_persisted_without_second_mutation()
 }
 
 fn plugin_card(server_id: &str, client_msg_id: &str, envelope: Value) -> crate::domain::IMMessage {
-    let card = crate::domain::IMMessage {
+    crate::domain::IMMessage {
         server_id: server_id.into(),
         client_msg_id: client_msg_id.into(),
         conversation_id: "conversation-1".into(),
@@ -884,8 +884,7 @@ fn plugin_card(server_id: &str, client_msg_id: &str, envelope: Value) -> crate::
             },
         )),
         ..Default::default()
-    };
-    card
+    }
 }
 #[tokio::test]
 async fn plugin_message_state_is_written_from_card_actions_and_overlaid_on_present() {
