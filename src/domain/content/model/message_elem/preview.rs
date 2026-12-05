@@ -81,10 +81,6 @@ pub fn elem_preview_storage_payload(elem: &Elem) -> PreviewStoragePayload {
     }
 }
 
-/// 插件卡的摘要：`[插件名] 卡片摘要`，都取自卡片信封——卡片摘要是插件为卡片声明的回退文本，插件名是平台
-/// 代发时写入的清单名称；缺哪个就只用另一个。信封无效时为 `None`（按普通自定义消息处理）。信封里的卡片
-/// 数据（`payload`）与状态层都不读，所以摘要里只有插件自己公开的文字。
-
 fn rich_text_preview(r: &super::RichTextElem) -> PreviewStoragePayload {
     let mut a = PreviewArguments::default();
     if let Some(title) = r.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
@@ -260,6 +256,9 @@ fn thread_preview(t: &super::ThreadElem) -> PreviewStoragePayload {
     }
 }
 
+/// 插件卡的摘要：`[插件名] 卡片摘要`，都取自卡片信封——卡片摘要是插件为卡片声明的回退文本，插件名是平台
+/// 代发时写入的清单名称；缺哪个就只用另一个。信封无效时为 `None`（按普通自定义消息处理）。信封里的卡片
+/// 数据（`payload`）与状态层都不读，所以摘要里只有插件自己公开的文字。
 fn plugin_card_preview(custom: &CustomElem) -> Option<String> {
     if custom.r#type != PLUGIN_MESSAGE_CARD_TYPE {
         return None;

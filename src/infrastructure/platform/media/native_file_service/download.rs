@@ -48,18 +48,17 @@ impl Drop for ActiveDownload {
     }
 }
 
+pub(super) type CacheFills = Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>;
+
 /// Holds the per-file cache lock; the last holder removes the file's entry.
 struct CacheFillSlot {
-    fills: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
+    fills: CacheFills,
     fid: String,
     _guard: tokio::sync::OwnedMutexGuard<()>,
 }
 
 impl CacheFillSlot {
-    async fn acquire(
-        fills: &Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
-        fid: &str,
-    ) -> Self {
+    async fn acquire(fills: &CacheFills, fid: &str) -> Self {
         let lock = fills
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

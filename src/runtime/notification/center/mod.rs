@@ -501,7 +501,7 @@ fn conversation_type_of(summary: Option<&Conversation>, message: &IMMessage) -> 
     summary
         .map(|conversation| conversation.conversation_type)
         .filter(|kind| *kind != ConversationType::Unspecified)
-        .unwrap_or_else(|| message.conversation_type)
+        .unwrap_or(message.conversation_type)
 }
 
 /// 用哪条响铃阶梯：多人会话（群、频道、广播）用群的，其余按单聊。

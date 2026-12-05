@@ -68,7 +68,7 @@ pub struct MediaService {
     /// One lock per `file_id` being cached: concurrent `cache_remote_media` calls for the
     /// same file download it once; the others wait and then read the cached copy.
     #[cfg(not(target_arch = "wasm32"))]
-    cache_fills: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
+    cache_fills: download::CacheFills,
     /// Bounds how many different files download into the cache at once.
     #[cfg(not(target_arch = "wasm32"))]
     cache_fill_permits: Arc<tokio::sync::Semaphore>,
@@ -483,7 +483,6 @@ fn emit_progress(on_progress: Option<&UploadProgressCallback>, progress: UploadP
 
 #[cfg(not(target_arch = "wasm32"))]
 mod download;
-#[cfg(not(target_arch = "wasm32"))]
 
 /// 上传后进缓存时记下的 MIME：上传结果里的类型（非通用二进制时）→ 文件名后缀 → 文件头。
 #[cfg(not(target_arch = "wasm32"))]

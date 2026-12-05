@@ -82,8 +82,8 @@ pub(crate) fn mark_outgoing_message_read(
         || message.conversation_seq == 0
         || message.conversation_seq > read_seq
         || !matches!(
-            MessageStatus::try_from(message.status).ok(),
-            Some(MessageStatus::Created | MessageStatus::Sent | MessageStatus::Persisted)
+            message.status,
+            MessageStatus::Created | MessageStatus::Sent | MessageStatus::Persisted
         )
         || (message.is_read && message.status != MessageStatus::Created)
     {

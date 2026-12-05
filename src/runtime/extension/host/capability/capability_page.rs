@@ -342,9 +342,9 @@ impl CapabilityApi {
             self.page_command(
                 crate::runtime::extension::host::page_command::PageCommandCall {
                     plugin: &request.page.plugin_id,
-                    catalog: catalog,
+                    catalog,
                     viewer: viewer.unwrap_or_default(),
-                    operation: operation,
+                    operation,
                     payload,
                     conversation,
                     message_id: None,
@@ -505,7 +505,7 @@ impl CapabilityApi {
                 } => {
                     answered = (plugin, transition.page.clone());
                     response = result;
-                    continuation = next;
+                    continuation = next.map(|transition| *transition);
                 }
                 PageFollowup::Navigate(view) => return Ok(view),
             }
@@ -630,7 +630,7 @@ impl CapabilityApi {
                 Ok(PageFollowup::Completed {
                     plugin: plugin.to_owned(),
                     result,
-                    transition: next,
+                    transition: next.map(Box::new),
                 })
             }
             // The financial submit may have committed. Show its own
@@ -686,7 +686,7 @@ enum PageFollowup {
     Completed {
         plugin: String,
         result: CapabilityDispatchResult,
-        transition: Option<flare_im_plugin_protocol::ui::UiPageTransition>,
+        transition: Option<Box<flare_im_plugin_protocol::ui::UiPageTransition>>,
     },
     Navigate(Value),
 }
