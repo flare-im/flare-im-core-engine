@@ -111,31 +111,31 @@ brew install protobuf
 
 ## 快速开始
 
-`auth` 配置让 SDK 向自建 Core API 请求连接令牌并自动续期。应用也可以向自己的后端取令牌，传给 `login`。
+将后端为 `user_a` 取得的应用令牌写入 `FLARE_CORE_ACCESS_TOKEN`。
 
 ```rust
-use flare_im_core_engine::prelude::*;
+use flare_im_core_sdk::prelude::*;
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let token = std::env::var("FLARE_CORE_ACCESS_TOKEN")
+        .expect("set FLARE_CORE_ACCESS_TOKEN to a token issued for user_a");
     let client = IMClient::new();
-    client.init(None, Some(SdkConfigOverlay {
-        endpoints: Some(CoreEndpoints {
-            base_url: "https://im.example.com".into(),
-            websocket_url: "wss://im.example.com/ws".into(),
-            quic_url: None,
-            media_base_url: None,
-        }),
-        auth: Some(Default::default()),
-        ..Default::default()
-    })).await?;
+    client
+        .init(None, Some(SdkConfigOverlay {
+            http_url: Some("https://im.example.com".into()),
+            ws_url: Some("wss://im.example.com/ws".into()),
+            ..Default::default()
+        }))
+        .await?;
+
     let apis = client
-        .login("user_a", None, LoginDbKind::Sqlite, |_, _| {})
+        .login("user_a", Some(&token), LoginDbKind::Sqlite, |_, _| {})
         .await?;
 
     let conversation = apis
         .conversation_api
-        .get_or_create("peer_b", &flare_im_core_engine::model::conversation::ConversationType::Single)
+        .get_one("peer_b", &flare_im_core_sdk::model::conversation::ConversationType::Single)
         .await?;
     let message = apis
         .message_build_api
