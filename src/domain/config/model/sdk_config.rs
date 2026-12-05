@@ -220,7 +220,7 @@ impl<D: DeviceIdentity<ConfiguredId = String>> SdkConfigFor<D> {
     }
 
     /// The configured private CA, for HTTPS endpoints outside the access
-    /// manifest (a host-owned business gateway). `None` without a configured CA.
+    /// manifest (an HTTPS gateway the host owns). `None` without a configured CA.
     pub fn ca_trust_tls_config(&self) -> Option<CoreTlsConfig> {
         let tls = self.core_tls_config();
         (tls.ca_cert_path.is_some() || tls.ca_cert_data.is_some()).then_some(tls)

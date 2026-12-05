@@ -27,55 +27,21 @@ pub(crate) fn verify_enterprise_compliance_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &monorepo_root.join(
-            "flare-im-core-server/flare-admin-gateway/src/interface/http/admin_auth_middleware.rs",
-        ),
-        "admin gateway audit middleware",
-        // 中间件已改为验网关签发的 Staff 签名上下文（x-flare-ctx）：只认一份、只认 Staff、
-        // 必须落到一个具体应用；权限与应用由路由表加签名里的权限决定，伪造的身份头一律
-        // 剥掉。原来点名的员工控制令牌校验、应用头与操作者头比对和三个用例名随之换掉，
-        // 这里按现实现逐条点名，判据不少于原来。
-        &[
-            "verify_signed_context_metadata(&metadata, verifier)",
-            "claims.actor_type == SignedActorType::Staff",
-            "duplicate staff context",
-            "staff context must name one concrete application",
-            "authorize_admin_request(",
-            "app_id: Some(staff.app_id.clone())",
-            "untrusted_actor_headers",
-            "audit reason is required for admin write api",
-            "x-request-id or idempotency-key is required for admin write api",
-            "the_boundary_admits_only_a_gateway_signed_staff_context",
-            "the_route_table_and_the_signed_permission_decide",
-            "write_routes_require_audit_context_and_platform_routes_platform_staff",
-        ],
-    );
-    require_contains_all(
-        &mut errors,
         &monorepo_root
-            .join("flare-im-core-server/flare-admin-gateway/src/interface/http/admin_contract.rs"),
-        "admin capability descriptor",
+            .join("flare-im-core-server/crates/flare-im-core-service-kit/src/staff_context.rs"),
+        "management staff context",
+        // 管理请求由各 Core 服务自己验网关签发的 Staff 签名上下文（管理网关不再有手写中间件与
+        // 描述符）：只认管理网关的密钥、只认 Staff、必须落到一个具体应用。
         &[
-            "AUDIT_REASON_HEADER",
-            "IDEMPOTENCY_KEY_HEADER",
-            "AdminRequiredHeaders",
-            "EnterprisePolicyStatus",
-            "EnterprisePolicyAuthority",
-            "TenantRoleSource",
-            "EnterpriseProtectedOperation",
-            "RetentionEnforcementAnchor",
-            "AdminTenantPolicyDescriptor",
-            "AdminDataResidencyPolicyDescriptor",
-            "AdminRetentionLegalPolicyDescriptor",
-            "tenant_policy",
-            "data_residency_policy",
-            "retention_legal_policy",
-            "audit_reason_header",
-            "idempotency_key_header",
-            "EnterprisePolicyAuthority::AppRegionPolicyProvider",
-            "EnterprisePolicyAuthority::EnterpriseRetentionPolicyProvider",
-            "EnterpriseProtectedOperation::MessageExport",
-            "RetentionEnforcementAnchor::CapabilityAuditLog",
+            "pub fn management_rpc_verifier(",
+            "verified staff context required",
+            "management gateway context required",
+            "staff context must name one concrete application",
+            "application scope required",
+            "staff app mismatch",
+            "a_gateway_signed_staff_context_with_the_route_code_passes",
+            "missing_duplicate_foreign_kid_and_non_staff_tokens_are_refused",
+            "the_management_verifier_pins_staff_to_the_admin_gateway_key",
         ],
     );
     require_contains_all(

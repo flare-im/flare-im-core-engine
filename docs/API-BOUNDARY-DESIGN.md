@@ -13,7 +13,7 @@
 | 优先级 | 已核实的问题 | 影响与根因 |
 | --- | --- | --- |
 | P1 | 根 `pub use client::*`、`client::api` 和 `prelude` 提供重叠路径，`prelude` 还导出仓储、发布结果、协议发送器及 HTTP 凭据上下文。 | 移动 facade 文件无法改变类型和方法的可达性。SDK 会依赖原本属于装配或运行时的对象。[根导出](../src/lib.rs#L317) · [prelude](../src/lib.rs#L339) |
-| P1 | `prepare` 返回 `()`，`connect` 和带 `before_connect` 的 `login` 返回具有八个公开字段的 `ConnectedApis`，设备对象另有可取当前消息、会话和视图的访问器。 | 本地已准备与链路已认证的概念混在同一类型。登录回调把消息仓储和总线交给上层，IM SDK 实际依赖此路径。[生命周期](../src/api/im_client.rs#L285) · [账号快照](../src/runtime/session/handle.rs#L16) · [IM SDK 会话集成](../../flare-im-sdk/src/runtime/app/session.rs#L184) |
+| P1 | `prepare` 返回 `()`，`connect` 和带 `before_connect` 的 `login` 返回具有八个公开字段的 `ConnectedApis`，设备对象另有可取当前消息、会话和视图的访问器。 | 本地已准备与链路已认证的概念混在同一类型。登录回调把消息仓储和总线交给上层，IM SDK 实际依赖此路径。[生命周期](../src/api/im_client.rs#L285) · [账号快照](../src/runtime/session/handle.rs#L16) · [IM SDK 会话集成](../../flare-im-sdk/src/runtime/app/connect.rs#L235) |
 | P1 | `extension_context_for` 已能发放 scoped context，`ExtensionContext` 及生命周期上下文仍公开 `bus()`、`store()`。 | 收窄根 `lib.rs` 仍可能从扩展路径取得过宽权限。订阅、投影和写分区都需要各自的授权边界。[授予路径](../src/runtime/session/client/extension_lifecycle.rs#L218) · [扩展上下文](../src/extension/mod.rs#L795) · [生命周期上下文](../src/extension/mod.rs#L862) |
 | P1 | 消息有四种发送入口，可靠入队和缺队列时的直接发送都返回 `SendAck`。普通事件分支在持久化之前发出 `ReceivedBatch`。 | 调用者无法从签名判断成功代表本地提交、传输结果还是服务端确认。在入站写失败时，读模型可能查不到刚收到的事件。[消息入口](../src/runtime/session/message.rs#L168) · [发件实现](../src/application/commands/message/send.rs#L174) · [入站时序](../src/runtime/dispatcher/dispatch.rs#L95) |
 | P1 | 插件能力实现已离开 `src/api`，`CapabilityApi` 和目录、页面、命令恢复等仍可从账号快照、Rust 导出和 L1 获取。 | 业务宿主的发布节奏及通用 Engine 的契约仍耦合。宿主已有 bundle 与确认驱动的商业装配入口，可用于承接迁移。[API 转导](../src/api/mod.rs#L39) · [L1 插件操作](../bindings/contract/apis.json#L1038) · [商业装配](../../flare-im-client-runtime/rust/composition/src/lib.rs#L60) |
@@ -186,7 +186,7 @@ src/api/
 | 2 · 稳定契约切换 | 依赖阶段 1，破坏性删除前需要另行批准跨仓范围。同步迁移 IM SDK 的 `bus()`、`stores_async()`、`HttpRequestContext` 及 `ConnectedApis` 消费点，Core SDK 的 `sdk-spec`，以及 Engine 仓的 C/WASM/Tauri 桥。 | 同一切片先改 L1 真源、更新消费端并重新生成，再删除旧入口。新旧方法、DTO 和路由不会为同一操作并存。所有受影响消费者构建；跨语言验证错误、事件、u64、bytes、取消和旧句柄失效。 |
 | 3 · 宿主和商业执行迁移 | 依赖阶段 2 的授予接口，需要外部宿主和组合层纳入范围。复用现有宿主的 Bundle 和确认驱动装配，将插件执行契约移交正确仓库。 | 真实插件的目录、页面、命令恢复、Bundle、授权撤销和支付续接通过。Core 的 Rust 和 L1 入口清单只保留通用扩展原语。 |
 
-当前授权范围为 Core Engine。本轮交付的是方案。后续若仍只批准 Core Engine，阶段 0–1 可在原入口下收敛实现。阶段 2–3 的破坏性删除与消费者迁移作为各自的一次交付，无需临时公开别名或两套分派。当前依赖可见于 [IM SDK 会话启动](../../flare-im-sdk/src/runtime/app/session.rs#L184)、[IM SDK HTTP 装配](../../flare-im-sdk/src/runtime/app/assembler.rs#L122)、[Core C 事件桥](../bindings/c/src/event.rs#L240)、[WASM 事件桥](../bindings/wasm/src/production/runtime.rs#L273)、[Tauri 事件桥](../bindings/tauri/src/commands/lifecycle.rs#L174)及 [Tauri 存储访问](../bindings/tauri/src/state.rs#L123)。
+当前授权范围为 Core Engine。本轮交付的是方案。后续若仍只批准 Core Engine，阶段 0–1 可在原入口下收敛实现。阶段 2–3 的破坏性删除与消费者迁移作为各自的一次交付，无需临时公开别名或两套分派。当前依赖可见于 [IM SDK 会话启动](../../flare-im-sdk/src/runtime/app/connect.rs#L235)、[IM SDK HTTP 装配](../../flare-im-sdk/src/runtime/app/assembler.rs#L122)、[Core C 事件桥](../bindings/c/src/event.rs#L240)、[WASM 事件桥](../bindings/wasm/src/production/runtime.rs#L273)、[Tauri 事件桥](../bindings/tauri/src/commands/lifecycle.rs#L174)及 [Tauri 存储访问](../bindings/tauri/src/state.rs#L123)。
 
 ### 守卫和测试
 
