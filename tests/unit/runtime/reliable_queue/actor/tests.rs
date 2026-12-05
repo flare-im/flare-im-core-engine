@@ -903,14 +903,11 @@ async fn the_enqueue_clock_is_strictly_increasing_and_survives_a_restart() {
     let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
     sqlite_init_schema(&pool).await.unwrap();
     let pending_store = Arc::new(SqlitePendingSendRepo::new(pool.clone()));
-    let message = |client_msg_id: &str| {
-        let message = IMMessage {
-            client_msg_id: client_msg_id.to_string(),
-            conversation_id: "conv-1".to_string(),
-            sender_id: "u1".to_string(),
-            ..Default::default()
-        };
-        message
+    let message = |client_msg_id: &str| IMMessage {
+        client_msg_id: client_msg_id.to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u1".to_string(),
+        ..Default::default()
     };
     // 上一次运行留下的待发，入队时刻比现在晚一分钟（例如设备时钟之后被往回调了）。
     let ahead = crate::runtime::executor::now_millis() + 60_000;
