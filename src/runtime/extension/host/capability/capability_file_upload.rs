@@ -67,28 +67,34 @@ fn object(value: &Option<Value>) -> bool {
     value.as_ref().is_none_or(|v| v.is_null() || v.is_object())
 }
 
-/// Accept only a relative private object-capability path. In particular, a
-/// protocol-relative URL, credentials, a fragment or encoded path traversal is
-/// never delegated to the HTTP transport. The grant is never diagnosed.
-fn valid_private_path(value: &str) -> bool {
-    if value.len() > 8192
-        || value.chars().any(|c| c.is_control() || c.is_whitespace())
-        || value.contains('#')
-        || value.contains('\\')
-    {
+/// The host accepts signed object uploads only on its configured origin.
+fn signed_put(value: &str) -> bool {
+    if value.len() > 8192 {
         return false;
     }
-    let (path, query) = value.split_once('?').unwrap_or((value, ""));
-    path.starts_with("/private/")
-        && !path.contains('%')
-        && !path.contains("//")
-        && path.split('/').all(|part| !matches!(part, "." | ".."))
-        && !query.is_empty()
+    let Ok(url) = flare_access_contract::ParsedUrl::parse(value) else {
+        return false;
+    };
+    let Some(query) = url.query() else {
+        return false;
+    };
+    let mut algorithm = None;
+    let mut signature = None;
+    for (name, value) in query.split('&').filter_map(|pair| pair.split_once('=')) {
+        let field = match name {
+            "X-Amz-Algorithm" => &mut algorithm,
+            "X-Amz-Signature" => &mut signature,
+            _ => continue,
+        };
+        if field.replace(value).is_some() {
+            return false;
+        }
+    }
+    algorithm == Some("AWS4-HMAC-SHA256")
+        && signature
+            .is_some_and(|value| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-/// Origin comparison shared by native and browser targets. ParsedUrl rejects
-/// userinfo during parsing and normalizes host names and default ports. The
-/// relative private-path policy is validated separately before URL resolution.
 fn same_private_upload_origin(base: &str, target: &str) -> bool {
     let (Ok(base), Ok(target)) = (
         flare_access_contract::ParsedUrl::parse(base),
@@ -336,19 +342,18 @@ impl CapabilityApi {
         {
             return Err(unavailable());
         }
-        let relative = prepared
+        let target = prepared
             .upload_url
             .as_deref()
-            .filter(|url| valid_private_path(url))
+            .filter(|url| signed_put(url))
             .ok_or_else(invalid)?;
         let http = self.plugin_host.file_http().ok_or_else(unavailable)?;
         let base = http.url_for("/").await?;
-        let target = http.url_for(relative).await?;
-        if !same_private_upload_origin(&base, &target) {
+        if !same_private_upload_origin(&base, target) {
             return Err(invalid());
         }
         http.put_private_bytes_full_url(
-            &target,
+            target,
             &request.bytes,
             &request.content_type,
             file.max_bytes as usize,

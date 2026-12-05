@@ -77,29 +77,30 @@ fn file_upload_origin_policy_is_shared_and_cannot_forward_credentials_or_fragmen
 }
 
 #[test]
-fn private_grants_are_relative_bounded_and_cannot_change_origin_or_path_scope() {
-    assert!(valid_private_path(
-        "/private/example/materials/file-1?grant=opaque-token"
-    ));
+fn object_upload_grants_are_absolute_bounded_and_unambiguous() {
+    let query = format!(
+        "X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature={}",
+        "a".repeat(64)
+    );
+    assert!(signed_put(&format!("https://host/bucket/file?{query}")));
     for bad in [
-        "https://host/private/file?grant=token",
-        "//host/private/file?grant=token",
-        "/public/file?grant=token",
-        "/private/file",
-        "/private/file?",
-        "/private/../file?grant=x",
-        "/private/%2e%2e/file?grant=x",
-        "/private/file?grant=x#fragment",
-        "/private/\\file?grant=x",
-        "/private/file?grant=x\n",
-        "/private//file?grant=x",
+        format!("//host/bucket/file?{query}"),
+        format!("/bucket/file?{query}"),
+        format!("https://host/bucket/%2e%2e/file?{query}"),
+        format!("https://host/bucket/file?{query}&X-Amz-Algorithm=AWS4-HMAC-SHA256"),
+        format!(
+            "https://host/bucket/file?{query}&X-Amz-Signature={}",
+            "b".repeat(64)
+        ),
+        format!(
+            "https://host/bucket/file?{query}&ignored={}",
+            "a".repeat(8192)
+        ),
+        "https://host/bucket/file?grant=old".into(),
+        "https://host/bucket/file?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=short".into(),
     ] {
-        assert!(!valid_private_path(bad));
+        assert!(!signed_put(&bad));
     }
-    assert!(!valid_private_path(&format!(
-        "/private/file?grant={}",
-        "a".repeat(8192)
-    )));
 }
 
 #[test]

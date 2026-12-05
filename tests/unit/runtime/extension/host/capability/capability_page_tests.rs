@@ -411,11 +411,26 @@ fn upload_request() -> Value {
         "fileName":"receipt.png","contentType":"image/png","bytes":[137,80,78,71],
         "formValues":{"method":"qr"}})
 }
+fn signed_upload_path() -> String {
+    format!(
+        "/private-staging/file-1?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature={}",
+        "a".repeat(64)
+    )
+}
+
 fn prepared_upload(ready: bool) -> Value {
     use sha2::{Digest, Sha256};
     json!({"fileId":"file:receipt-one","ready":ready,"contentType":"image/png","sizeBytes":4,
         "sha256":hex::encode(Sha256::digest([137,80,78,71])),
-        "uploadUrl":"/private/example/materials/file-1?grant=ephemeral","expiresAtMs":chrono::Utc::now().timestamp_millis()+60000})
+        "uploadUrl":format!("https://external.test{}", signed_upload_path()),"expiresAtMs":chrono::Utc::now().timestamp_millis()+60000})
+}
+
+async fn prepared_for_fixture(fixture: &Fixture) -> Value {
+    let http = fixture.api.plugin_host.file_http().unwrap();
+    let base = http.url_for("/").await.unwrap();
+    let mut prepared = prepared_upload(false);
+    prepared["uploadUrl"] = json!(format!("{}{}", base.trim_end_matches('/'), signed_upload_path()));
+    prepared
 }
 
 #[tokio::test]
@@ -436,11 +451,9 @@ async fn file_upload_uses_declared_purpose_private_put_and_strict_completed_refe
             None,
         )
         .await;
+    let prepared = prepared_for_fixture(&f).await;
     f.api.http = Some(HttpClient::with_context(base, context));
-    f.answer(
-        "example.poll.material_prepare",
-        vec![prepared_upload(false)],
-    );
+    f.answer("example.poll.material_prepare", vec![prepared]);
     f.answer(
         "example.poll.material_complete",
         vec![json!({"fileId":"file:receipt-one"})],
@@ -463,7 +476,7 @@ async fn file_upload_uses_declared_purpose_private_put_and_strict_completed_refe
     assert_eq!(uploads.len(), 1);
     assert_eq!(
         uploads[0].0,
-        "PUT /private/example/materials/file-1?grant=ephemeral HTTP/1.1"
+        format!("PUT {} HTTP/1.1", signed_upload_path())
     );
     assert_eq!(uploads[0].2, [137, 80, 78, 71]);
     assert!(
@@ -637,11 +650,11 @@ async fn file_upload_refuses_mismatched_metadata_and_external_or_expired_grants(
         ("sizeBytes", json!(5)),
         ("sha256", json!("wrong")),
         ("fileId", json!("https://host/file")),
-        ("uploadUrl", json!("https://external/private/file?grant=x")),
+        ("uploadUrl", json!(format!("https://external.test{}", signed_upload_path()))),
         ("uploadUrl", json!("/private/../file?grant=x")),
         ("expiresAtMs", json!(1)),
     ] {
-        let mut prepared = prepared_upload(false);
+        let mut prepared = prepared_for_fixture(&f).await;
         prepared[key] = value;
         f.answer("example.poll.material_prepare", vec![prepared]);
         assert!(
@@ -659,7 +672,7 @@ async fn file_upload_does_not_accept_another_file_or_grant_from_complete() {
     declare_upload(&f);
     f.answer(
         "example.poll.material_prepare",
-        vec![prepared_upload(false)],
+        vec![prepared_for_fixture(&f).await],
     );
     for completed in [
         json!({"fileId":"other-file"}),
