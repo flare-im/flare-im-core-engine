@@ -1,3 +1,4 @@
+use super::super::super::super::sqlite;
 use super::*;
 
 #[tokio::test]
@@ -508,7 +509,7 @@ async fn timeline_read_resolves_current_identity_then_falls_back() {
         )
         .await
         .unwrap();
-    let (db, observed) = observed_store::ObservedStore::wrap(crate::sqlite());
+    let (db, observed) = observed_store::ObservedStore::wrap(sqlite());
     client.prepare("viewer", db).await.unwrap();
     let stores = observed.opened();
     let m1 = text_message("s1", "conv", "u1", 1, 1_000, "from u1"); // 将命中缓存
