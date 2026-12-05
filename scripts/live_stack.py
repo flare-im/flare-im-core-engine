@@ -662,7 +662,7 @@ def backends(state, keys):
     configuration()
     order = ["push-proxy", "signaling-online", "signaling-route", "conversation", "storage-reader",
              "storage-writer", "message-ingest", "orchestrator", "sync-orchestrator", "push-server",
-             "push-worker", *IM_SERVICES, "api-gateway", "gw-a", "gw-b"]
+             "push-worker", "capability", *IM_SERVICES, "api-gateway", "gw-a", "gw-b"]
     with_im = im_enabled()
     if not with_im:
         log("IM Server binaries are not built (or LIVE_STACK_IM=0): IM services skipped")
@@ -672,8 +672,6 @@ def backends(state, keys):
         if skipped:
             log(f"IM services not built, skipped: {' '.join(skipped)}")
         order = [name for name in order if name not in skipped]
-        if "im-worker" in order and (TARGET / CORE_SERVICES["capability"][0]).is_file():
-            order.insert(order.index("im-worker"), "capability")
     for name in order:
         if live(state, name):
             log(f"{name} already running")
