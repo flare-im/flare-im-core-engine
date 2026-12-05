@@ -68,7 +68,9 @@ public final class FfiNativeBridge: NativeBridgeProtocol, @unchecked Sendable {
 
         if descriptor.transport == "dispatch-json",
            descriptor.cApi == "flare_message_build_json" {
-            return FfiJson.asResponseMap(try await callBuildJson(request?.value))
+            var params = FfiJson.asMap(request?.value)
+            if let op = descriptor.dispatchOp { params["op"] = op }
+            return FfiJson.asResponseMap(try await callWithJson(bindings.messageBuild, params))
         }
 
         if descriptor.transport == "dispatch-json",
@@ -267,10 +269,6 @@ public final class FfiNativeBridge: NativeBridgeProtocol, @unchecked Sendable {
     private func callWithJson(_ fn: AsyncJsonFn, _ request: Any?) async throws -> Any? {
         let encoded = FfiWireBoundary.encodeRequest(FfiJson.asMap(request))
         return try await callWithString(fn, FfiJson.encode(encoded))
-    }
-
-    private func callBuildJson(_ request: Any?) async throws -> Any? {
-        try await callWithJson(bindings.messageBuild, request)
     }
 
     private func login(_ request: [String: Any]) async throws -> Any? {
