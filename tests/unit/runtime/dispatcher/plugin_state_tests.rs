@@ -21,19 +21,21 @@ fn card(server_id: &str, plugin_id: &str) -> IMMessage {
         "pluginId": plugin_id, "contributionId": format!("{plugin_id}.card"), "schemaVersion": 1,
         "summary": "Poll", "payload": {"pollId": "poll-1"}
     });
-    let mut message = IMMessage::default();
-    message.server_id = server_id.into();
-    message.client_msg_id = format!("client-{server_id}");
-    message.conversation_id = "group-1".into();
-    message.conversation_seq = 1;
-    message.content = Some(crate::domain::Elem::Custom(
-        crate::domain::content::model::message_elem::CustomElem {
-            r#type: "flare.plugin.message.v1".into(),
-            payload: serde_json::to_vec(&envelope).unwrap(),
-            description: String::new(),
-            metadata: Default::default(),
-        },
-    ));
+    let message = IMMessage {
+        server_id: server_id.into(),
+        client_msg_id: format!("client-{server_id}"),
+        conversation_id: "group-1".into(),
+        conversation_seq: 1,
+        content: Some(crate::domain::Elem::Custom(
+            crate::domain::content::model::message_elem::CustomElem {
+                r#type: "flare.plugin.message.v1".into(),
+                payload: serde_json::to_vec(&envelope).unwrap(),
+                description: String::new(),
+                metadata: Default::default(),
+            },
+        )),
+        ..Default::default()
+    };
     message
 }
 

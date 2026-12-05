@@ -8,11 +8,13 @@ use crate::error::ErrorCode;
 use flare_proto::common::{MessageRetentionPolicy, MessageRetentionState, MessageStatus};
 
 fn local_message(server_id: &str, client_msg_id: &str) -> IMMessage {
-    let mut message = IMMessage::default();
-    message.server_id = server_id.to_string();
-    message.client_msg_id = client_msg_id.to_string();
-    message.conversation_id = "conv-memory-dupe".to_string();
-    message.sender_id = "u1".to_string();
+    let mut message = IMMessage {
+        server_id: server_id.to_string(),
+        client_msg_id: client_msg_id.to_string(),
+        conversation_id: "conv-memory-dupe".to_string(),
+        sender_id: "u1".to_string(),
+        ..Default::default()
+    };
     message.local_state.sending = true;
     message.local_state.is_local = true;
     message

@@ -111,21 +111,23 @@ impl NotificationHandler for AlwaysHandler {
 }
 
 fn notification_message(notification_type: &str) -> IMMessage {
-    let mut message = IMMessage::default();
-    message.server_id = "srv-1".into();
-    message.content = Some(Elem::Notification(NotificationElem {
-        title: String::new(),
-        body: String::new(),
-        notification_type: notification_type.into(),
-        data: Default::default(),
-        target_user_ids: Vec::new(),
-        target_role_id: String::new(),
-        notify_all: false,
-        persistent: false,
-        show_in_list: false,
-        show_badge: false,
-        play_sound: false,
-    }));
+    let message = IMMessage {
+        server_id: "srv-1".into(),
+        content: Some(Elem::Notification(NotificationElem {
+            title: String::new(),
+            body: String::new(),
+            notification_type: notification_type.into(),
+            data: Default::default(),
+            target_user_ids: Vec::new(),
+            target_role_id: String::new(),
+            notify_all: false,
+            persistent: false,
+            show_in_list: false,
+            show_badge: false,
+            play_sound: false,
+        })),
+        ..Default::default()
+    };
     message
 }
 

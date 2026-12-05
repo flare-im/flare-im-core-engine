@@ -68,9 +68,11 @@ fn local_send_failures_carry_a_local_code_and_no_machine_reason() {
 fn mark_failed_sets_failed_status_and_local_state() {
     // mark_failed 必须产出 proto MessageStatus::Failed(4) + local_state.failed,
     // 前端 messageStateToNumber 据此显示失败/重发指示(而非单勾已送达)。
-    let mut msg = IMMessage::default();
-    msg.client_msg_id = "client-1".to_string();
-    msg.status = MessageStatus::Sent;
+    let mut msg = IMMessage {
+        client_msg_id: "client-1".to_string(),
+        status: MessageStatus::Sent,
+        ..Default::default()
+    };
     msg.local_state.sending = true;
 
     let failed = MessageDeliveryService::mark_failed(&msg);
@@ -137,11 +139,13 @@ fn reconcile_in_flight_synthesizes_ack_for_sent_like_local() {
 
 #[test]
 fn incoming_ack_requires_the_same_conversation_and_sender() {
-    let mut local = IMMessage::default();
-    local.server_id = "local".into();
-    local.client_msg_id = "local".into();
-    local.sender_id = "me".into();
-    local.conversation_id = "c".into();
+    let mut local = IMMessage {
+        server_id: "local".into(),
+        client_msg_id: "local".into(),
+        sender_id: "me".into(),
+        conversation_id: "c".into(),
+        ..Default::default()
+    };
     local.local_state.is_local = true;
     let mut incoming = local.clone();
     incoming.server_id = "server".into();
@@ -179,9 +183,11 @@ fn incoming_ack_requires_the_same_conversation_and_sender() {
 
 #[test]
 fn incoming_duplicate_by_server_id_is_dropped() {
-    let mut incoming = IMMessage::default();
-    incoming.server_id = "server-1".to_string();
-    incoming.sender_id = "u2".to_string();
+    let incoming = IMMessage {
+        server_id: "server-1".to_string(),
+        sender_id: "u2".to_string(),
+        ..Default::default()
+    };
 
     let decision = MessageDeliveryService::decide_incoming_message_convergence(
         "u1",
@@ -195,17 +201,21 @@ fn incoming_duplicate_by_server_id_is_dropped() {
 
 #[test]
 fn incoming_server_backed_created_status_is_normalized_to_sent() {
-    let mut incoming = IMMessage::default();
-    incoming.server_id = "server-1".to_string();
-    incoming.conversation_seq = 7;
-    incoming.status = MessageStatus::Created;
+    let mut incoming = IMMessage {
+        server_id: "server-1".to_string(),
+        conversation_seq: 7,
+        status: MessageStatus::Created,
+        ..Default::default()
+    };
 
     MessageDeliveryService::normalize_incoming_server_state(&mut incoming);
 
     assert_eq!(incoming.status, MessageStatus::Sent);
 
-    let mut local_only = IMMessage::default();
-    local_only.status = MessageStatus::Created;
+    let mut local_only = IMMessage {
+        status: MessageStatus::Created,
+        ..Default::default()
+    };
 
     MessageDeliveryService::normalize_incoming_server_state(&mut local_only);
 
@@ -214,23 +224,27 @@ fn incoming_server_backed_created_status_is_normalized_to_sent() {
 
 #[test]
 fn incoming_self_echo_is_send_ack_not_read_receipt() {
-    let mut local = IMMessage::default();
-    local.client_msg_id = "client-1".to_string();
-    local.server_id = "client-1".to_string();
-    local.sender_id = "u1".to_string();
-    local.status = MessageStatus::Created;
-    local.is_read = false;
+    let mut local = IMMessage {
+        client_msg_id: "client-1".to_string(),
+        server_id: "client-1".to_string(),
+        sender_id: "u1".to_string(),
+        status: MessageStatus::Created,
+        is_read: false,
+        ..Default::default()
+    };
     local.local_state.sending = true;
     local.local_state.is_local = true;
     local.local_state.sort_ts = 42;
 
-    let mut incoming = IMMessage::default();
-    incoming.client_msg_id = "client-1".to_string();
-    incoming.server_id = "server-1".to_string();
-    incoming.sender_id = "u1".to_string();
-    incoming.conversation_seq = 7;
-    incoming.status = MessageStatus::Persisted;
-    incoming.is_read = true;
+    let incoming = IMMessage {
+        client_msg_id: "client-1".to_string(),
+        server_id: "server-1".to_string(),
+        sender_id: "u1".to_string(),
+        conversation_seq: 7,
+        status: MessageStatus::Persisted,
+        is_read: true,
+        ..Default::default()
+    };
 
     let merged = MessageDeliveryService::merge_incoming_as_sent(Some(&local), &incoming);
 
@@ -245,9 +259,11 @@ fn incoming_self_echo_is_send_ack_not_read_receipt() {
 
 #[test]
 fn send_ack_sanitizer_never_preserves_read_state() {
-    let mut message = IMMessage::default();
-    message.status = MessageStatus::Persisted;
-    message.is_read = true;
+    let mut message = IMMessage {
+        status: MessageStatus::Persisted,
+        is_read: true,
+        ..Default::default()
+    };
     message.local_state.sending = true;
     message.local_state.is_local = true;
 

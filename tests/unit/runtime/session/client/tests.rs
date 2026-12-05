@@ -888,10 +888,12 @@ async fn the_same_user_keeps_the_outbox_across_prepare() {
     client.runtime.device.inner.write().await.data_root = Some(data_root.clone());
     let stores = crate::infrastructure::persistence::memory_im::in_memory_im_provider();
     let (reader, writer) = stores.pending_sends().expect("pending store");
-    let mut message = crate::domain::IMMessage::default();
-    message.client_msg_id = "m-fresh".into();
-    message.conversation_id = "c1".into();
-    message.sender_id = "alice".into();
+    let message = crate::domain::IMMessage {
+        client_msg_id: "m-fresh".into(),
+        conversation_id: "c1".into(),
+        sender_id: "alice".into(),
+        ..Default::default()
+    };
     let mut stale = message.clone();
     stale.client_msg_id = "m-stale".into();
     let now = crate::runtime::executor::now_millis();

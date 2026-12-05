@@ -69,10 +69,12 @@ fn queue_state(probe: Arc<CountingProbe>) -> QueueState {
 }
 
 fn pending_entry(client_msg_id: &str, enqueued_at_ms: u64) -> PendingSendVo {
-    let mut message = IMMessage::default();
-    message.client_msg_id = client_msg_id.to_string();
-    message.conversation_id = "conv-writer".to_string();
-    message.sender_id = "u1".to_string();
+    let message = IMMessage {
+        client_msg_id: client_msg_id.to_string(),
+        conversation_id: "conv-writer".to_string(),
+        sender_id: "u1".to_string(),
+        ..Default::default()
+    };
     PendingSendVo {
         client_msg_id: client_msg_id.to_string(),
         conversation_id: "conv-writer".to_string(),
@@ -190,9 +192,11 @@ fn the_writer_full_warning_is_rate_limited() {
 
 fn in_flight(st: &mut QueueState, client_msg_id: &str, sent_ago_ms: u64, send_failed: bool) {
     let now = now_millis();
-    let mut message = IMMessage::default();
-    message.client_msg_id = client_msg_id.to_string();
-    message.conversation_id = "conv-stall".to_string();
+    let message = IMMessage {
+        client_msg_id: client_msg_id.to_string(),
+        conversation_id: "conv-stall".to_string(),
+        ..Default::default()
+    };
     st.in_flight.insert(
         client_msg_id.to_string(),
         InFlightSend {

@@ -359,20 +359,22 @@ fn conversation_summary(max_seq: u64, last_read_seq: u64, unread_count: u32) -> 
 }
 
 fn text_message(server_id: &str, conversation_seq: u64, text: &str) -> IMMessage {
-    let mut message = IMMessage::default();
-    message.server_id = server_id.to_string();
-    message.client_msg_id = format!("client-{server_id}");
-    message.conversation_id = "conv-1".to_string();
-    message.sender_id = "u2".to_string();
-    message.conversation_seq = conversation_seq;
-    message.created_at = conversation_seq;
-    message.client_created_at = conversation_seq;
-    message.content = Some(crate::domain::Elem::Text(
-        crate::domain::content::model::message_elem::TextElem {
-            text: text.to_string(),
-            mentions: Vec::new(),
-        },
-    ));
+    let mut message = IMMessage {
+        server_id: server_id.to_string(),
+        client_msg_id: format!("client-{server_id}"),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u2".to_string(),
+        conversation_seq,
+        created_at: conversation_seq,
+        client_created_at: conversation_seq,
+        content: Some(crate::domain::Elem::Text(
+            crate::domain::content::model::message_elem::TextElem {
+                text: text.to_string(),
+                mentions: Vec::new(),
+            },
+        )),
+        ..Default::default()
+    };
     message.materialize_encoded_content_from_elem();
     message
 }
@@ -402,11 +404,13 @@ async fn remote_message_updates_unread_once_and_publishes_change() {
     let mut receiver = bus.subscribe_raw();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus.clone());
 
-    let mut message = IMMessage::default();
-    message.server_id = "server-1".to_string();
-    message.conversation_id = "conv-1".to_string();
-    message.sender_id = "u2".to_string();
-    message.conversation_seq = 5;
+    let message = IMMessage {
+        server_id: "server-1".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u2".to_string(),
+        conversation_seq: 5,
+        ..Default::default()
+    };
 
     applier.apply_messages(&[message], "u1").await.unwrap();
 
@@ -438,12 +442,14 @@ async fn remote_mention_updates_conversation_projection() {
     let bus = EventBus::new();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
 
-    let mut message = IMMessage::default();
-    message.server_id = "server-mention".to_string();
-    message.conversation_id = "conv-1".to_string();
-    message.sender_id = "u2".to_string();
-    message.conversation_seq = 5;
-    message.mention_users = vec!["u1".to_string()];
+    let message = IMMessage {
+        server_id: "server-mention".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u2".to_string(),
+        conversation_seq: 5,
+        mention_users: vec!["u1".to_string()],
+        ..Default::default()
+    };
 
     applier.apply_messages(&[message], "u1").await.unwrap();
 
@@ -484,11 +490,13 @@ async fn self_message_does_not_increment_unread() {
     let mut receiver = bus.subscribe_raw();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
 
-    let mut message = IMMessage::default();
-    message.server_id = "server-2".to_string();
-    message.conversation_id = "conv-1".to_string();
-    message.sender_id = "u1".to_string();
-    message.conversation_seq = 7;
+    let message = IMMessage {
+        server_id: "server-2".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u1".to_string(),
+        conversation_seq: 7,
+        ..Default::default()
+    };
 
     applier.apply_messages(&[message], "u1").await.unwrap();
 
@@ -504,17 +512,21 @@ async fn higher_seq_wins_for_last_message_projection() {
     let bus = EventBus::new();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
 
-    let mut older = IMMessage::default();
-    older.server_id = "server-old".to_string();
-    older.conversation_id = "conv-1".to_string();
-    older.sender_id = "u2".to_string();
-    older.conversation_seq = 2;
+    let older = IMMessage {
+        server_id: "server-old".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u2".to_string(),
+        conversation_seq: 2,
+        ..Default::default()
+    };
 
-    let mut newer = IMMessage::default();
-    newer.server_id = "server-new".to_string();
-    newer.conversation_id = "conv-1".to_string();
-    newer.sender_id = "u2".to_string();
-    newer.conversation_seq = 9;
+    let newer = IMMessage {
+        server_id: "server-new".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u2".to_string(),
+        conversation_seq: 9,
+        ..Default::default()
+    };
 
     applier.apply_messages(&[older, newer], "u1").await.unwrap();
 
@@ -612,13 +624,15 @@ async fn incoming_single_message_repairs_existing_wrong_channel_id() {
         .await
         .unwrap();
 
-    let mut message = IMMessage::default();
-    message.server_id = "server-peer".to_string();
-    message.conversation_id = "1A-single".to_string();
-    message.conversation_type = crate::domain::conversation::model::ConversationType::Single;
-    message.sender_id = "peer".to_string();
-    message.conversation_seq = 1;
-    message.created_at = 12_345;
+    let message = IMMessage {
+        server_id: "server-peer".to_string(),
+        conversation_id: "1A-single".to_string(),
+        conversation_type: crate::domain::conversation::model::ConversationType::Single,
+        sender_id: "peer".to_string(),
+        conversation_seq: 1,
+        created_at: 12_345,
+        ..Default::default()
+    };
 
     applier.apply_messages(&[message], "me").await.unwrap();
 
@@ -641,15 +655,17 @@ async fn first_message_shell_conversations_store_no_name() {
     let (conversations, stores) = stores();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), EventBus::new());
     let message = |conversation_id: &str, kind: ConversationType, channel: &str| {
-        let mut message = IMMessage::default();
-        message.server_id = format!("server-{conversation_id}");
-        message.conversation_id = conversation_id.to_string();
-        message.conversation_type = kind;
-        message.channel_id = channel.to_string();
-        message.sender_id = "peer".to_string();
-        message.sender_name = "Peer at send time".to_string();
-        message.conversation_seq = 1;
-        message.created_at = 1_000;
+        let message = IMMessage {
+            server_id: format!("server-{conversation_id}"),
+            conversation_id: conversation_id.to_string(),
+            conversation_type: kind,
+            channel_id: channel.to_string(),
+            sender_id: "peer".to_string(),
+            sender_name: "Peer at send time".to_string(),
+            conversation_seq: 1,
+            created_at: 1_000,
+            ..Default::default()
+        };
         message
     };
     applier
@@ -677,11 +693,13 @@ async fn realtime_message_recovers_unread_when_summary_advanced_with_zero_unread
 
     let bus = EventBus::new();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
-    let mut message = IMMessage::default();
-    message.server_id = "server-5".to_string();
-    message.conversation_id = "conv-1".to_string();
-    message.sender_id = "u2".to_string();
-    message.conversation_seq = 5;
+    let message = IMMessage {
+        server_id: "server-5".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u2".to_string(),
+        conversation_seq: 5,
+        ..Default::default()
+    };
 
     applier.apply_messages(&[message], "u1").await.unwrap();
 
@@ -698,11 +716,13 @@ async fn realtime_message_recovers_unread_when_read_seq_was_polluted_to_tail() {
 
     let bus = EventBus::new();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
-    let mut message = IMMessage::default();
-    message.server_id = "server-5".to_string();
-    message.conversation_id = "conv-1".to_string();
-    message.sender_id = "u2".to_string();
-    message.conversation_seq = 5;
+    let message = IMMessage {
+        server_id: "server-5".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u2".to_string(),
+        conversation_seq: 5,
+        ..Default::default()
+    };
 
     applier.apply_messages(&[message], "u1").await.unwrap();
 
@@ -719,17 +739,21 @@ async fn realtime_messages_keep_incrementing_after_read_seq_tail_repair() {
 
     let bus = EventBus::new();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
-    let mut first = IMMessage::default();
-    first.server_id = "server-5".to_string();
-    first.conversation_id = "conv-1".to_string();
-    first.sender_id = "u2".to_string();
-    first.conversation_seq = 5;
+    let first = IMMessage {
+        server_id: "server-5".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u2".to_string(),
+        conversation_seq: 5,
+        ..Default::default()
+    };
 
-    let mut second = IMMessage::default();
-    second.server_id = "server-6".to_string();
-    second.conversation_id = "conv-1".to_string();
-    second.sender_id = "u2".to_string();
-    second.conversation_seq = 6;
+    let second = IMMessage {
+        server_id: "server-6".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u2".to_string(),
+        conversation_seq: 6,
+        ..Default::default()
+    };
 
     applier.apply_messages(&[first], "u1").await.unwrap();
     applier.apply_messages(&[second], "u1").await.unwrap();
@@ -748,11 +772,13 @@ async fn realtime_message_does_not_double_count_when_summary_already_has_unread(
 
     let bus = EventBus::new();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
-    let mut message = IMMessage::default();
-    message.server_id = "server-5".to_string();
-    message.conversation_id = "conv-1".to_string();
-    message.sender_id = "u2".to_string();
-    message.conversation_seq = 5;
+    let message = IMMessage {
+        server_id: "server-5".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u2".to_string(),
+        conversation_seq: 5,
+        ..Default::default()
+    };
 
     applier.apply_messages(&[message], "u1").await.unwrap();
 
@@ -771,11 +797,13 @@ async fn realtime_messages_increment_after_summary_advanced_beyond_unread_window
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
     let mut messages = Vec::new();
     for seq in 6..=8 {
-        let mut message = IMMessage::default();
-        message.server_id = format!("server-{seq}");
-        message.conversation_id = "conv-1".to_string();
-        message.sender_id = "u2".to_string();
-        message.conversation_seq = seq;
+        let message = IMMessage {
+            server_id: format!("server-{seq}"),
+            conversation_id: "conv-1".to_string(),
+            sender_id: "u2".to_string(),
+            conversation_seq: seq,
+            ..Default::default()
+        };
         messages.push(message);
     }
 
@@ -796,11 +824,13 @@ async fn sync_replay_heals_under_counted_summary_with_fresh_messages() {
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
     let mut messages = Vec::new();
     for seq in 6..=8 {
-        let mut message = IMMessage::default();
-        message.server_id = format!("server-{seq}");
-        message.conversation_id = "conv-1".to_string();
-        message.sender_id = "u2".to_string();
-        message.conversation_seq = seq;
+        let message = IMMessage {
+            server_id: format!("server-{seq}"),
+            conversation_id: "conv-1".to_string(),
+            sender_id: "u2".to_string(),
+            conversation_seq: seq,
+            ..Default::default()
+        };
         messages.push(message);
     }
 
@@ -822,11 +852,13 @@ async fn sync_replay_preserves_server_summary_unread_inside_known_tail() {
 
     let bus = EventBus::new();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
-    let mut message = IMMessage::default();
-    message.server_id = "server-8".to_string();
-    message.conversation_id = "conv-1".to_string();
-    message.sender_id = "u2".to_string();
-    message.conversation_seq = 8;
+    let message = IMMessage {
+        server_id: "server-8".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u2".to_string(),
+        conversation_seq: 8,
+        ..Default::default()
+    };
 
     applier
         .apply_synced_messages(&[message], "u1")
@@ -844,17 +876,21 @@ async fn older_message_arriving_later_does_not_roll_back_last_message() {
     let bus = EventBus::new();
     let applier = ConversationProjectionApplier::new(stores.store_ports(), bus);
 
-    let mut newer = IMMessage::default();
-    newer.server_id = "server-new".to_string();
-    newer.conversation_id = "conv-1".to_string();
-    newer.sender_id = "u2".to_string();
-    newer.conversation_seq = 9;
+    let newer = IMMessage {
+        server_id: "server-new".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u2".to_string(),
+        conversation_seq: 9,
+        ..Default::default()
+    };
 
-    let mut older = IMMessage::default();
-    older.server_id = "server-old".to_string();
-    older.conversation_id = "conv-1".to_string();
-    older.sender_id = "u2".to_string();
-    older.conversation_seq = 2;
+    let older = IMMessage {
+        server_id: "server-old".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u2".to_string(),
+        conversation_seq: 2,
+        ..Default::default()
+    };
 
     applier.apply_messages(&[newer], "u1").await.unwrap();
     applier.apply_messages(&[older], "u1").await.unwrap();

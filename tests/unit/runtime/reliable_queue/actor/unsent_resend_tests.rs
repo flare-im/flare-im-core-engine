@@ -46,10 +46,12 @@ async fn unsent_attempts_are_resent_as_soon_as_the_connection_is_back() {
         metrics: metrics.clone(),
         start_paused: false,
     });
-    let mut message = IMMessage::default();
-    message.client_msg_id = "client-offline-1".to_string();
-    message.conversation_id = "conv-offline".to_string();
-    message.sender_id = "u1".to_string();
+    let message = IMMessage {
+        client_msg_id: "client-offline-1".to_string(),
+        conversation_id: "conv-offline".to_string(),
+        sender_id: "u1".to_string(),
+        ..Default::default()
+    };
     queue.enqueue(message).await.expect("enqueue");
 
     // 第一次尝试没发出去

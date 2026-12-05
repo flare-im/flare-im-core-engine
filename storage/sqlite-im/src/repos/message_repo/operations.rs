@@ -238,9 +238,11 @@ impl MessageStore for SqliteMessageRepo {
         let mut message = match row {
             Some(row) => self.row_to_immessage(&row)?,
             None => {
-                let mut message = IMMessage::default();
-                message.server_id = message_server_id.to_owned();
-                message.conversation_id = conversation_id.to_owned();
+                let message = IMMessage {
+                    server_id: message_server_id.to_owned(),
+                    conversation_id: conversation_id.to_owned(),
+                    ..Default::default()
+                };
                 message
             }
         };

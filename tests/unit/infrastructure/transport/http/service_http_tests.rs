@@ -543,7 +543,8 @@ async fn cancelling_one_of_two_file_transfers_preserves_the_completed_download()
     let slow_base = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move {
         let (mut socket, _) = listener.accept().await.unwrap();
-        socket.read(&mut [0_u8; 4096]).await.unwrap();
+        let read = socket.read(&mut [0_u8; 4096]).await.unwrap();
+        assert!(read > 0);
         socket
             .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\npartial")
             .await

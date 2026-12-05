@@ -161,50 +161,6 @@ fn verify_local_read_contract(errors: &mut Vec<String>, spec: &Value, dispatch: 
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn a_local_dispatch_requires_a_source_and_freshness_model() {
-        let dispatch = json!({"groups":[{"id":"conversation","operations":[
-            {"op":"get","result":"local_read","fields":{"conversation":"conversation"}}
-        ]}]});
-        let mut spec = json!({"modules":[{"methods":[
-            {"operation":"conversation.get","response":"Lookup"}
-        ]}],"modelGroups":[{"models":[{"name":"Lookup","fields":[
-            {"wireName":"conversation","type":"Conversation"}
-        ]}]}]});
-        let mut errors = Vec::new();
-        verify_local_read_contract(&mut errors, &spec, &dispatch);
-        assert_eq!(errors.len(), 2);
-        spec["modules"][0]["methods"][0]["source"] = json!("local");
-        spec["modelGroups"][0]["models"][0]["fields"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({"wireName":"freshness","type":"TimelineFreshness","required":true}));
-        errors.clear();
-        verify_local_read_contract(&mut errors, &spec, &dispatch);
-        assert!(errors.is_empty());
-    }
-
-    #[test]
-    fn detects_a_retired_operation_in_the_executable_dispatch() {
-        let empty = json!({});
-        let dispatch = json!({"groups":[{
-            "id":"message",
-            "operations":[{"op":"search_by_query"}, {"op":"search_in_conversation"}]
-        }]});
-        let mut errors = Vec::new();
-        verify_no_removed_contract_ids(&mut errors, &empty, &empty, &empty, &dispatch).unwrap();
-        assert_eq!(
-            errors,
-            ["core dispatch contains removed operation: message.search_in_conversation"]
-        );
-    }
-}
-
 fn is_removed_operation_id(value: &str) -> bool {
     REMOVED_OPERATION_IDS.contains(&value)
         || REMOVED_OPERATION_PREFIXES
@@ -635,5 +591,49 @@ fn verify_error_coverage(errors: &mut Vec<String>, spec: &Value, core_errors: &V
                 format!("core C ABI error code missing or changed in sdk-spec: {name}={code}"),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_local_dispatch_requires_a_source_and_freshness_model() {
+        let dispatch = json!({"groups":[{"id":"conversation","operations":[
+            {"op":"get","result":"local_read","fields":{"conversation":"conversation"}}
+        ]}]});
+        let mut spec = json!({"modules":[{"methods":[
+            {"operation":"conversation.get","response":"Lookup"}
+        ]}],"modelGroups":[{"models":[{"name":"Lookup","fields":[
+            {"wireName":"conversation","type":"Conversation"}
+        ]}]}]});
+        let mut errors = Vec::new();
+        verify_local_read_contract(&mut errors, &spec, &dispatch);
+        assert_eq!(errors.len(), 2);
+        spec["modules"][0]["methods"][0]["source"] = json!("local");
+        spec["modelGroups"][0]["models"][0]["fields"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"wireName":"freshness","type":"TimelineFreshness","required":true}));
+        errors.clear();
+        verify_local_read_contract(&mut errors, &spec, &dispatch);
+        assert!(errors.is_empty());
+    }
+
+    #[test]
+    fn detects_a_retired_operation_in_the_executable_dispatch() {
+        let empty = json!({});
+        let dispatch = json!({"groups":[{
+            "id":"message",
+            "operations":[{"op":"search_by_query"}, {"op":"search_in_conversation"}]
+        }]});
+        let mut errors = Vec::new();
+        verify_no_removed_contract_ids(&mut errors, &empty, &empty, &empty, &dispatch).unwrap();
+        assert_eq!(
+            errors,
+            ["core dispatch contains removed operation: message.search_in_conversation"]
+        );
     }
 }

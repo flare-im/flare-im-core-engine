@@ -69,10 +69,12 @@ async fn deactivate_local_session_clears_user_and_stops_reliable_queue() {
     assert_eq!(engine.current_user_id().await, "");
     assert_eq!(current_user_id.read().await.as_str(), "");
 
-    let mut message = IMMessage::default();
-    message.client_msg_id = "client-after-logout".to_string();
-    message.conversation_id = "conv-after-logout".to_string();
-    message.sender_id = "u1".to_string();
+    let message = IMMessage {
+        client_msg_id: "client-after-logout".to_string(),
+        conversation_id: "conv-after-logout".to_string(),
+        sender_id: "u1".to_string(),
+        ..Default::default()
+    };
 
     let result = timeout(Duration::from_millis(200), queue.enqueue(message)).await;
     assert!(

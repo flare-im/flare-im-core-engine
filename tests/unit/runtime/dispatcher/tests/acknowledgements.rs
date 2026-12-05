@@ -40,10 +40,12 @@ async fn send_ack_is_published_once_when_reliable_queue_enabled() {
         MetricsRecorder::disabled(),
     );
 
-    let mut message = IMMessage::default();
-    message.client_msg_id = "client-1".to_string();
-    message.conversation_id = "conv-1".to_string();
-    message.sender_id = "u1".to_string();
+    let message = IMMessage {
+        client_msg_id: "client-1".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u1".to_string(),
+        ..Default::default()
+    };
     reliable_queue.enqueue(message).await.unwrap();
 
     let optimistic = timeout(Duration::from_millis(200), receiver.recv())
@@ -143,10 +145,12 @@ async fn pending_send_requires_a_matching_receipt_or_storage_backed_sync() {
         MetricsRecorder::disabled(),
     );
 
-    let mut optimistic = IMMessage::default();
-    optimistic.client_msg_id = "client-self-1".to_string();
-    optimistic.conversation_id = "conv-1".to_string();
-    optimistic.sender_id = "u1".to_string();
+    let optimistic = IMMessage {
+        client_msg_id: "client-self-1".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u1".to_string(),
+        ..Default::default()
+    };
     reliable_queue.enqueue(optimistic).await.unwrap();
 
     // enqueue surfaces the optimistic message via ReceivedBatch (asserted in
@@ -278,15 +282,19 @@ async fn out_of_order_ack_is_buffered_and_applied_once() {
         MetricsRecorder::disabled(),
     );
 
-    let mut message1 = IMMessage::default();
-    message1.client_msg_id = "client-1".to_string();
-    message1.conversation_id = "conv-1".to_string();
-    message1.sender_id = "u1".to_string();
+    let message1 = IMMessage {
+        client_msg_id: "client-1".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u1".to_string(),
+        ..Default::default()
+    };
 
-    let mut message2 = IMMessage::default();
-    message2.client_msg_id = "client-2".to_string();
-    message2.conversation_id = "conv-1".to_string();
-    message2.sender_id = "u1".to_string();
+    let message2 = IMMessage {
+        client_msg_id: "client-2".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u1".to_string(),
+        ..Default::default()
+    };
 
     reliable_queue.enqueue(message1).await.unwrap();
     reliable_queue.enqueue(message2).await.unwrap();

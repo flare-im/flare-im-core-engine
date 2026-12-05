@@ -16,14 +16,16 @@ fn message(
     kind: ConversationType,
     sender: &str,
 ) -> IMMessage {
-    let mut message = IMMessage::default();
-    message.server_id = server_id.to_string();
-    message.client_msg_id = server_id.to_string();
-    message.conversation_id = conversation_id.to_string();
-    message.conversation_type = kind;
-    message.sender_id = sender.to_string();
-    message.conversation_seq = server_id.trim_start_matches('s').parse().unwrap_or(1);
-    message.created_at = 1_000;
+    let message = IMMessage {
+        server_id: server_id.to_string(),
+        client_msg_id: server_id.to_string(),
+        conversation_id: conversation_id.to_string(),
+        conversation_type: kind,
+        sender_id: sender.to_string(),
+        conversation_seq: server_id.trim_start_matches('s').parse().unwrap_or(1),
+        created_at: 1_000,
+        ..Default::default()
+    };
     message
 }
 

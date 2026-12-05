@@ -357,8 +357,10 @@ async fn e2e_policy_rejects_empty_plaintext_content() {
     ));
     let interceptor = ContentEncryptionInterceptor::new(resolver, Arc::new(PrefixCodec));
     let ctx = MessageMiddlewareContext::new(MessageOperation::DirectSend);
-    let mut message = IMMessage::default();
-    message.conversation_id = "conv-1".to_string();
+    let mut message = IMMessage {
+        conversation_id: "conv-1".to_string(),
+        ..Default::default()
+    };
 
     let err = interceptor
         .before_send(&mut message, &ctx)

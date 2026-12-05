@@ -4,12 +4,14 @@ use sdk::prelude::*;
 use sdk::storage::StoreProvider;
 
 fn message(server: &str, client: &str, conversation: &str) -> IMMessage {
-    let mut row = IMMessage::default();
-    row.server_id = server.into();
-    row.client_msg_id = client.into();
-    row.conversation_id = conversation.into();
-    row.sender_id = "me".into();
-    row.conversation_seq = 1;
+    let row = IMMessage {
+        server_id: server.into(),
+        client_msg_id: client.into(),
+        conversation_id: conversation.into(),
+        sender_id: "me".into(),
+        conversation_seq: 1,
+        ..Default::default()
+    };
     row
 }
 

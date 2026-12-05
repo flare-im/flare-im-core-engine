@@ -6,12 +6,14 @@ use tokio::sync::mpsc;
 use tokio::time::{Duration, timeout};
 
 fn plain_message(server_id: &str, seq: u64) -> IMMessage {
-    let mut message = IMMessage::default();
-    message.server_id = server_id.into();
-    message.client_msg_id = format!("cli-{seq}");
-    message.conversation_id = "c1".into();
-    message.sender_id = "u1".into();
-    message.conversation_seq = seq;
+    let message = IMMessage {
+        server_id: server_id.into(),
+        client_msg_id: format!("cli-{seq}"),
+        conversation_id: "c1".into(),
+        sender_id: "u1".into(),
+        conversation_seq: seq,
+        ..Default::default()
+    };
     message
 }
 
@@ -24,25 +26,27 @@ fn test_pipeline(bus: EventBus) -> NotificationInboundPipeline {
 }
 
 fn notification_message(persistent: bool) -> IMMessage {
-    let mut message = IMMessage::default();
-    message.server_id = "srv-1".into();
-    message.client_msg_id = "cli-1".into();
-    message.conversation_id = "c1".into();
-    message.sender_id = "u1".into();
-    message.conversation_seq = 1;
-    message.content = Some(Elem::Notification(NotificationElem {
-        title: String::new(),
-        body: String::new(),
-        notification_type: "example.contact.request_created".into(),
-        data: Default::default(),
-        target_user_ids: Vec::new(),
-        target_role_id: String::new(),
-        notify_all: false,
-        persistent,
-        show_in_list: false,
-        show_badge: true,
-        play_sound: false,
-    }));
+    let message = IMMessage {
+        server_id: "srv-1".into(),
+        client_msg_id: "cli-1".into(),
+        conversation_id: "c1".into(),
+        sender_id: "u1".into(),
+        conversation_seq: 1,
+        content: Some(Elem::Notification(NotificationElem {
+            title: String::new(),
+            body: String::new(),
+            notification_type: "example.contact.request_created".into(),
+            data: Default::default(),
+            target_user_ids: Vec::new(),
+            target_role_id: String::new(),
+            notify_all: false,
+            persistent,
+            show_in_list: false,
+            show_badge: true,
+            play_sound: false,
+        })),
+        ..Default::default()
+    };
     message
 }
 

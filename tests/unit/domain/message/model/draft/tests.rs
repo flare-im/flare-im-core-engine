@@ -6,8 +6,10 @@ use flare_proto::common::Message;
 fn draft_service_fills_required_identity_fields() {
     let service = MessageDraftService;
     let actor = MessageActor::require("user-1".to_string()).unwrap();
-    let mut message = IMMessage::default();
-    message.conversation_id = "conv-1".to_string();
+    let message = IMMessage {
+        conversation_id: "conv-1".to_string(),
+        ..Default::default()
+    };
 
     let prepared = service.prepare_outbound_identity(&actor, &crate::runtime::executor::PlatformClock, <crate::runtime::executor::PlatformClock as crate::domain::message::port::MessageIdentity>::next_client_id, message).unwrap();
 

@@ -55,24 +55,26 @@ impl RemoteMessageLookup for FakeLookup {
 }
 
 fn card(server_id: &str, seq: u64) -> IMMessage {
-    let mut card = IMMessage::default();
-    card.server_id = server_id.into();
-    card.client_msg_id = format!("client-{server_id}");
-    card.conversation_id = "group-1".into();
-    card.conversation_seq = seq;
-    card.content = Some(crate::domain::Elem::Custom(
-        crate::domain::content::model::message_elem::CustomElem {
-            r#type: "flare.plugin.message.v1".into(),
-            payload: serde_json::to_vec(&serde_json::json!({
-                "pluginId": "example.poll", "contributionId": "example.poll.card",
-                "schemaVersion": 1, "summary": "[Poll] Lunch?",
-                "payload": {"pollId": "poll-1", "counts": [0, 0]}
-            }))
-            .unwrap(),
-            description: String::new(),
-            metadata: Default::default(),
-        },
-    ));
+    let card = IMMessage {
+        server_id: server_id.into(),
+        client_msg_id: format!("client-{server_id}"),
+        conversation_id: "group-1".into(),
+        conversation_seq: seq,
+        content: Some(crate::domain::Elem::Custom(
+            crate::domain::content::model::message_elem::CustomElem {
+                r#type: "flare.plugin.message.v1".into(),
+                payload: serde_json::to_vec(&serde_json::json!({
+                    "pluginId": "example.poll", "contributionId": "example.poll.card",
+                    "schemaVersion": 1, "summary": "[Poll] Lunch?",
+                    "payload": {"pollId": "poll-1", "counts": [0, 0]}
+                }))
+                .unwrap(),
+                description: String::new(),
+                metadata: Default::default(),
+            },
+        )),
+        ..Default::default()
+    };
     card
 }
 

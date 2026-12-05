@@ -5,13 +5,15 @@ use flare_proto::common::{
 };
 
 fn message() -> IMMessage {
-    let mut message = IMMessage::default();
-    message.server_id = "m".into();
-    message.client_msg_id = "local".into();
-    message.conversation_id = "c".into();
-    message.sender_id = "u".into();
-    message.conversation_seq = 1;
-    message.quote_preview = Some("private quote".into());
+    let mut message = IMMessage {
+        server_id: "m".into(),
+        client_msg_id: "local".into(),
+        conversation_id: "c".into(),
+        sender_id: "u".into(),
+        conversation_seq: 1,
+        quote_preview: Some("private quote".into()),
+        ..Default::default()
+    };
     message
         .attributes
         .insert("contentText".into(), "private searchable text".into());

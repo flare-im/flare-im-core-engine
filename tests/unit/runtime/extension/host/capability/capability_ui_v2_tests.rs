@@ -203,18 +203,20 @@ fn poll() -> Value {
 }
 
 fn card(server_id: &str, envelope: &Value) -> crate::domain::IMMessage {
-    let mut card = crate::domain::IMMessage::default();
-    card.server_id = server_id.into();
-    card.client_msg_id = format!("client-{server_id}");
-    card.conversation_id = "group-1".into();
-    card.content = Some(crate::domain::Elem::Custom(
-        crate::domain::content::model::message_elem::CustomElem {
-            r#type: "flare.plugin.message.v1".into(),
-            payload: serde_json::to_vec(envelope).unwrap(),
-            description: String::new(),
-            metadata: Default::default(),
-        },
-    ));
+    let card = crate::domain::IMMessage {
+        server_id: server_id.into(),
+        client_msg_id: format!("client-{server_id}"),
+        conversation_id: "group-1".into(),
+        content: Some(crate::domain::Elem::Custom(
+            crate::domain::content::model::message_elem::CustomElem {
+                r#type: "flare.plugin.message.v1".into(),
+                payload: serde_json::to_vec(envelope).unwrap(),
+                description: String::new(),
+                metadata: Default::default(),
+            },
+        )),
+        ..Default::default()
+    };
     card
 }
 

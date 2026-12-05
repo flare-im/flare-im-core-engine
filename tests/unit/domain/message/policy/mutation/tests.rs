@@ -5,10 +5,12 @@ use crate::domain::{MessageActor, MessageTransportAction, ResolvedMessage};
 use flare_proto::common::Message;
 
 fn resolved_message(sender_id: &str) -> ResolvedMessage {
-    let mut message = IMMessage::default();
-    message.conversation_id = "c1".to_string();
-    message.server_id = "s1".to_string();
-    message.sender_id = sender_id.to_string();
+    let message = IMMessage {
+        conversation_id: "c1".to_string(),
+        server_id: "s1".to_string(),
+        sender_id: sender_id.to_string(),
+        ..Default::default()
+    };
     ResolvedMessage::new(message)
 }
 
@@ -122,10 +124,12 @@ fn mark_and_unmark_produce_typed_transport_actions_without_local_shadow_update()
 fn delete_for_everyone_requires_sender_match_actor() {
     let service = MessageMutationService;
     let actor = MessageActor::require("u1".to_string()).unwrap();
-    let mut message = IMMessage::default();
-    message.conversation_id = "c1".to_string();
-    message.server_id = "s1".to_string();
-    message.sender_id = "u2".to_string();
+    let message = IMMessage {
+        conversation_id: "c1".to_string(),
+        server_id: "s1".to_string(),
+        sender_id: "u2".to_string(),
+        ..Default::default()
+    };
 
     let result = service.plan_delete_for_everyone(&actor, &ResolvedMessage::new(message), None);
 

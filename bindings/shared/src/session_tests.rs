@@ -51,12 +51,14 @@ async fn clearing_local_history_keeps_the_conversation_pending_and_other_history
             }])
             .await
             .unwrap();
-        let mut message = IMMessage::default();
-        message.conversation_id = conversation_id.into();
-        message.client_msg_id = format!("client-{server_id}");
-        message.server_id = server_id.into();
-        message.sender_id = "peer".into();
-        message.conversation_seq = 7;
+        let message = IMMessage {
+            conversation_id: conversation_id.into(),
+            client_msg_id: format!("client-{server_id}"),
+            server_id: server_id.into(),
+            sender_id: "peer".into(),
+            conversation_seq: 7,
+            ..Default::default()
+        };
         stores.messages.save_batch(&[message]).await.unwrap();
     }
     let conversations = stores.conversations.clone();
@@ -211,24 +213,26 @@ async fn search_dispatch_preserves_filters_and_optional_conversation_scope() {
         ("recalled", MessageType::File, 650, "u1", true),
         ("too-old", MessageType::File, 100, "u1", false),
     ] {
-        let mut m = IMMessage::default();
-        m.server_id = id.into();
-        m.client_msg_id = format!("client-{id}");
-        m.conversation_id = if id == "foreign" { "c2" } else { "c1" }.into();
-        m.sender_id = sender.into();
-        m.created_at = time;
-        m.conversation_seq = time;
-        m.message_type = kind;
-        m.is_recalled = recalled;
-        m.content = Some(
-            serde_json::from_value(if kind == MessageType::File {
-                json!({"contentType":"file", "fileId":id,"fileName":"report-11.pdf",
+        let m = IMMessage {
+            server_id: id.into(),
+            client_msg_id: format!("client-{id}"),
+            conversation_id: if id == "foreign" { "c2" } else { "c1" }.into(),
+            sender_id: sender.into(),
+            created_at: time,
+            conversation_seq: time,
+            message_type: kind,
+            is_recalled: recalled,
+            content: Some(
+                serde_json::from_value(if kind == MessageType::File {
+                    json!({"contentType":"file", "fileId":id,"fileName":"report-11.pdf",
                 "mimeType":"application/pdf","fileSize":10,"url":"","description":""})
-            } else {
-                json!({"contentType":"text","text":"111","mentions":[]})
-            })
-            .unwrap(),
-        );
+                } else {
+                    json!({"contentType":"text","text":"111","mentions":[]})
+                })
+                .unwrap(),
+            ),
+            ..Default::default()
+        };
         rows.push(m);
     }
     stores.messages.save_batch(&rows).await.unwrap();

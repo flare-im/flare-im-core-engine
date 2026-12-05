@@ -3,9 +3,11 @@ use crate::domain::IMMessage;
 use crate::domain::{PendingSendReader, PendingSendVo, PendingSendWriter};
 
 fn pending(client_msg_id: &str, enqueued_at_ms: u64) -> PendingSendVo {
-    let mut message = IMMessage::default();
-    message.client_msg_id = client_msg_id.to_string();
-    message.conversation_id = "conv".to_string();
+    let message = IMMessage {
+        client_msg_id: client_msg_id.to_string(),
+        conversation_id: "conv".to_string(),
+        ..Default::default()
+    };
     PendingSendVo {
         client_msg_id: client_msg_id.to_string(),
         conversation_id: "conv".to_string(),

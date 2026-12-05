@@ -717,9 +717,11 @@ async fn recall_event_without_outer_conversation_id_publishes_local_message_conv
     let mut receiver = bus.subscribe_raw();
     let current_user_id: CurrentUserIdStore = Arc::new(RwLock::new("u1".to_string()));
     let message_store = Arc::new(MemoryMessageStore::new());
-    let mut message = IMMessage::default();
-    message.server_id = "server-1".to_string();
-    message.conversation_id = "conversation-1".to_string();
+    let message = IMMessage {
+        server_id: "server-1".to_string(),
+        conversation_id: "conversation-1".to_string(),
+        ..Default::default()
+    };
     message_store.save_one(&message).await.unwrap();
     let stores = StoreProvider {
         plugin_commands: None,
@@ -844,9 +846,11 @@ async fn recall_event_before_message_arrival_is_forgotten_and_replayable() {
     );
 
     // 消息到达后重放同一事件（同 event_id）：若去重键未回滚将被永久吞掉。
-    let mut message = IMMessage::default();
-    message.server_id = "server-1".to_string();
-    message.conversation_id = "conversation-1".to_string();
+    let message = IMMessage {
+        server_id: "server-1".to_string(),
+        conversation_id: "conversation-1".to_string(),
+        ..Default::default()
+    };
     message_store.save_one(&message).await.unwrap();
 
     dispatcher

@@ -227,17 +227,18 @@ async fn burst_saves_coalesce_and_restore_the_newest_rows_within_the_byte_budget
 
     let reloaded = PushReceipts::default();
     reloaded.set_root(root.clone()).await;
-    let state = reloaded.lock();
-    assert!(!state.queue.is_empty() && state.queue.len() < MAX_QUEUED);
-    assert_eq!(
-        state.queue.back().unwrap().receipt.seq + 1,
-        u64::try_from(MAX_QUEUED).unwrap()
-    );
-    assert_eq!(
-        state.queue.front().unwrap().receipt.seq + u64::try_from(state.queue.len()).unwrap(),
-        u64::try_from(MAX_QUEUED).unwrap()
-    );
-    drop(state);
+    {
+        let state = reloaded.lock();
+        assert!(!state.queue.is_empty() && state.queue.len() < MAX_QUEUED);
+        assert_eq!(
+            state.queue.back().unwrap().receipt.seq + 1,
+            u64::try_from(MAX_QUEUED).unwrap()
+        );
+        assert_eq!(
+            state.queue.front().unwrap().receipt.seq + u64::try_from(state.queue.len()).unwrap(),
+            u64::try_from(MAX_QUEUED).unwrap()
+        );
+    }
     tokio::fs::remove_dir_all(root).await.unwrap();
 }
 

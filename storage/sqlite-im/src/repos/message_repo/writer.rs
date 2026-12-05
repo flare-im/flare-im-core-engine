@@ -445,13 +445,14 @@ mod tests {
         let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
         super::super::super::init_schema(&pool).await.unwrap();
         let repo = SqliteMessageRepo::new(pool.clone());
-        let mut message = IMMessage::default();
-        message.server_id = "purged".into();
-        message.conversation_id = "c".into();
-        message.encoded_content =
-            flare_im_core_engine::content::ContentBuilder::text("old-private")
+        let mut message = IMMessage {
+            server_id: "purged".into(),
+            conversation_id: "c".into(),
+            encoded_content: flare_im_core_engine::content::ContentBuilder::text("old-private")
                 .build()
-                .encode();
+                .encode(),
+            ..Default::default()
+        };
         for id in ["purged", "deleted", "edited"] {
             message.server_id = id.into();
             message.client_msg_id = format!("local-{id}");

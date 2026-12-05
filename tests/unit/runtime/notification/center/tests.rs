@@ -199,17 +199,19 @@ async fn alert_preferences_save_only_the_changed_field_and_restore_confirmed_val
 }
 
 fn text(conversation_id: &str, seq: u64, sender: &str, body: &str) -> IMMessage {
-    let mut message = IMMessage::default();
-    message.server_id = format!("{conversation_id}-{seq}");
-    message.conversation_id = conversation_id.to_owned();
-    message.conversation_type = crate::domain::conversation::model::ConversationType::Group;
-    message.sender_id = sender.to_owned();
-    message.sender_name = sender.to_uppercase();
-    message.conversation_seq = seq;
-    message.content = Some(Elem::Text(TextElem {
-        text: body.to_owned(),
-        mentions: vec![],
-    }));
+    let message = IMMessage {
+        server_id: format!("{conversation_id}-{seq}"),
+        conversation_id: conversation_id.to_owned(),
+        conversation_type: crate::domain::conversation::model::ConversationType::Group,
+        sender_id: sender.to_owned(),
+        sender_name: sender.to_uppercase(),
+        conversation_seq: seq,
+        content: Some(Elem::Text(TextElem {
+            text: body.to_owned(),
+            mentions: vec![],
+        })),
+        ..Default::default()
+    };
     message
 }
 
