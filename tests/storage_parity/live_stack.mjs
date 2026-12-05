@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
+import {readFileSync} from 'node:fs';
 import net from 'node:net';
+import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {sample} from './clients.mjs';
 import {readConversation, readRawMessage} from './session.mjs';
@@ -66,9 +68,10 @@ export async function prepare(client, userId, ws, deviceId = userId + '-device',
 }
 export const status = c => c.invoke('connection.get_status', {});
 export async function connect(client, userId, deviceId = userId + '-device') {
+  const secret = readFileSync(join(process.env.LIVE_SMOKE_DIR, 'secrets/core-token-exchange'), 'utf8').trim();
   const response = await fetch(new URL('/api/v1/auth/tokens', api), {
     method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({appId, userId, deviceId}),
+    body: JSON.stringify({app_id: appId, user_id: userId, device_id: deviceId, app_secret: secret}),
     signal: AbortSignal.timeout(10000),
   });
   assert.ok(response.ok, 'token service HTTP ' + response.status);

@@ -29,7 +29,8 @@ recorded binary; nothing is stopped by name.
 Requires podman (or docker), psql, redis-server, nats-server, openssl 3 and the cached
 image docker.io/timescale/timescaledb:latest-pg16 + docker.io/hashicorp/consul:1.17
 (``--pull never``). Each database is built with its repository's initial roles and
-schema initializer on a fresh lab-owned database.
+schema initializer on a fresh lab-owned database. Build Core's flare-dev-app
+alongside the service binaries to open the fixture application through Capability.
 """
 import argparse
 import base64
@@ -79,10 +80,8 @@ PG_PORT, REDIS_PORT, NATS_PORT, NATS_HTTP, CONSUL_PORT = map(port, (41432, 41379
 API = port(41050)
 IM_API = port(41200)
 GATEWAYS = {
-    # name: (ws port (QUIC = ws + 1), gRPC port, metrics port, FLARE_CORE_ACCESS_GATEWAY_ID, FLARE_CORE_ACCESS_GATEWAY_AP_ID)
-    # FLARE_CORE_ACCESS_GATEWAY_AP_ID is the access point ID the client knows the gateway by (development mode:
-    # `development` for the primary endpoint, then the `accessPoints[].id`); a different
-    # reported ID is an access point mismatch the client counts as a failed probe.
+    # name: (WebSocket port, gRPC port, metrics port, gateway ID, access point ID).
+    # QUIC uses WebSocket port + 1. The reported access point ID must match the SDK configuration.
     "gw-a": (port(42051), port(42060), port(43551), "m1-gw-a", "development"),
     "gw-b": (port(42151), port(42160), port(43552), "m1-gw-b", "dev-b"),
 }
@@ -93,6 +92,7 @@ CORE_SERVICES = {
     "signaling-route": ("flare-signaling-route", "signaling-route", port(41062)),
     "conversation": ("flare-conversation", "conversation", port(41090)),
     "storage-reader": ("flare-storage-reader", "storage-reader", port(42083)),
+    # The writer consumes the archive stream. Its metrics port is the readiness port.
     "storage-writer": ("flare-storage-writer", "storage-writer", port(43182)),
     "message-ingest": ("flare-message-ingest", "message-ingest", port(41182)),
     "orchestrator": ("flare-orchestrator", "orchestrator", port(41181)),
@@ -273,6 +273,7 @@ class Secrets:
         self.token_exchange = secret("core-token-exchange", lambda: secrets.token_urlsafe(48))
         self.token_authority = Key("core-token-authority")
         self.token_subscriber = Key("core-token-subscriber")
+        self.provisioner = Key("core-app-provisioner")
         self.cell = Key("cell-context")
         self.gateway_ctx = Key("im-gateway-context")
         self.platform = Key("platform")
@@ -441,9 +442,6 @@ def http(method, url, body=None, headers=None, timeout=10):
 def databases(state, keys):
     disk_guard("database creation")
     initialize_database(keys, "core", CORE, install_timescale=True)
-    psql(keys, f"""INSERT INTO apps (app_id, name, status, config, quota, version)
-        VALUES ('{keys.app}', 'm1-live-smoke', 'active', '{{"fixture":"m1-live-smoke"}}', '{{}}', 1)
-        ON CONFLICT (app_id) DO NOTHING;""", DATABASES["core"])
     if im_enabled():
         initialize_database(keys, "im", IM)
         psql(keys, f"""INSERT INTO im_control.apps (app_id, name, status, settings, quota, version)
@@ -482,23 +480,29 @@ def remap(text):
     return re.sub(r"\b(?:" + "|".join(map(str, PORTS)) + r")\b", lambda m: str(PORTS[int(m[0])]), text)
 
 
-def configuration():
-    target = path("config")
-    for source in (CORE / "config").rglob("*.toml"):
-        dest = target / source.relative_to(CORE / "config")
+def render_config(source_root, target):
+    for source in source_root.rglob("*.toml"):
+        dest = target / source.relative_to(source_root)
         dest.parent.mkdir(exist_ok=True, parents=True)
-        text = remap(source.read_text()).replace('"0.0.0.0"', '"127.0.0.1"')
+        text = remap(source.read_text()).replace('"0.0.0.0"', '"127.0.0.1"').replace("0.0.0.0:", "127.0.0.1:")
         text = re.sub(r"max_connections = \d+", "max_connections = 6", text)
         text = re.sub(r"min_connections = \d+", "min_connections = 1", text)
         # Stream reservations sized for a smoke run, not for a deployment.
         text = text.replace('max_bytes = "1073741824"', 'max_bytes = "67108864"')
         dest.write_text(text)
-    text = remap((IM / "config/im.example.toml").read_text()).replace("0.0.0.0:", "127.0.0.1:")
-    text = text.replace('delivery = "smtp"', 'delivery = "file"\nfile_path = "logs/verification_codes.log"')
+
+
+def configuration(with_im):
+    render_config(CORE / "config", path("config", "core"))
+    if not with_im:
+        return
+    target = path("config", "im")
+    render_config(IM / "config", target)
     if ttl := os.environ.get("LIVE_STACK_ACCESS_TTL_SECS"):
         require(ttl.isdecimal() and 60 <= int(ttl) <= 900, "invalid lab access token TTL")
-        text = re.sub(r"^access_ttl_secs = \d+$", f"access_ttl_secs = {ttl}", text, flags=re.M)
-    (target / "im.toml").write_text(text)
+        base = target / "base.toml"
+        base.write_text(re.sub(r"^access_ttl_secs = \d+$", f"access_ttl_secs = {ttl}",
+                               base.read_text(), flags=re.M))
 
 
 def manifest_env(manifest_path, service_name, environment):
@@ -527,45 +531,49 @@ def core_environment(keys):
              'operations=["%sSnapshot","%sWatch"],apps=["*"],deployment_scope=true}')
     grants = ",".join(grant % (name, material_service, material_service)
                       for name in ("flare-api-gateway", "flare-signaling-gateway"))
-    capability_issuers = ('[{issuer="flare-core-token-reader",'
-                          'public_key="env:FLARE_CORE_TOKEN_SUBSCRIBER_PUBLIC_KEY",grants=['
-                          + grants + ']}]')
+    projection_grants = (
+        '{subject="app-provisioner",audience="flare-core-projection",'
+        'operations=["/flare.control.v1.AppProjectionService/UpsertApp"],apps=["%s"]},'
+        '{subject="app-provisioner",audience="flare-core-application-token-publisher",'
+        'operations=["/flare.control.v1.ApplicationTokenProjectionService/RegisterVerificationKey"],apps=["%s"]}'
+    ) % (keys.app, keys.app)
+    capability_issuers = (
+        '[{issuer="flare-core-token-reader",public_key="env:FLARE_CORE_TOKEN_SUBSCRIBER_PUBLIC_KEY",'
+        f'grants=[{grants}]}},{{issuer="flare-live-provisioner",'
+        f'public_key="env:FLARE_CORE_APPLICATION_TOKEN_PUBLISHER_PUBLIC_KEY",grants=[{projection_grants}]}}]'
+    )
+    redis_databases = {"CONVERSATION_STORE": 0, "SIGNALING_SESSION": 0, "TOKEN_STORE": 1,
+                       "MEDIA_METADATA": 2, "UPLOAD_CONVERSATIONS": 3, "MESSAGE_WAL": 4,
+                       "PUSH": PUSH_REDIS_DB, "ROUTER": 6}
     env = {
-        "FLARE_CORE_CONFIG_PATH": str(path("config")), "FLARE_CORE_ENV": "development", "FLARE_CORE_MQ_DEFAULT_BACKEND": "nats",
-        "FLARE_CORE_POSTGRES_URL": keys.db_url("core", "core_runtime"), "FLARE_CORE_REDIS_URL_BASE": f"redis://127.0.0.1:{REDIS_PORT}",
-        "FLARE_CORE_NATS_URL": keys.nats_url(), "FLARE_CORE_CONSUL_ENDPOINT": f"http://127.0.0.1:{CONSUL_PORT}",
-        "FLARE_CORE_SERVICE_ADVERTISE_HOST": "127.0.0.1", "FLARE_CORE_CONSUL_DISCOVERY_REFRESH_INTERVAL": "10",
-        "FLARE_CORE_CONSUL_DISCOVER_CACHE_TTL_SECS": "5", "RUST_LOG": "info,async_nats=warn",
+        "FLARE_CORE_ENV": "development",
+        "FLARE_CORE_POSTGRES_URL": keys.db_url("core", "core_runtime"),
+        **{f"FLARE_CORE_{name}_REDIS_URL": f"redis://127.0.0.1:{REDIS_PORT}/{db}"
+           for name, db in redis_databases.items()},
+        "FLARE_CORE_NATS_URL": keys.nats_url(),
+        "FLARE_CORE_AUDIT_NATS_URL": keys.nats_url(),
+        "FLARE_CORE_USAGE_NATS_URL": keys.nats_url(),
+        "FLARE_CORE__REGISTRY__ADVERTISE_HOST": "127.0.0.1", "RUST_LOG": "info,async_nats=warn",
         "FLARE_CORE_TOKEN_SUBSCRIBER_SIGNING_KEY": keys.token_subscriber.pem_b64(),
         "FLARE_CORE_TOKEN_SUBSCRIBER_PUBLIC_KEY": keys.token_subscriber.public_pem_b64(),
+        "FLARE_CORE_APPLICATION_TOKEN_PUBLISHER_PUBLIC_KEY": keys.provisioner.public_pem_b64(),
         "FLARE_CORE_APPLICATION_TOKEN_SIGNING_KEY": keys.token_authority.pem_b64(),
         "FLARE_CORE_APPLICATION_TOKEN_EXCHANGE_CREDENTIALS": f"{keys.app}:{keys.token_exchange}",
         "FLARE_CORE__SERVICES__CAPABILITY__CONTROL_ISSUERS": capability_issuers,
         "FLARE_CORE__SERVICES__CAPABILITY__APPLICATION_TOKENS__SIGNING_KEY": "env:FLARE_CORE_APPLICATION_TOKEN_SIGNING_KEY",
         "FLARE_CORE__SERVICES__CAPABILITY__APPLICATION_TOKENS__EXCHANGE_CREDENTIALS": "env:FLARE_CORE_APPLICATION_TOKEN_EXCHANGE_CREDENTIALS",
+        "FLARE_CORE__SERVICES__CAPABILITY__APPLICATION_TOKENS__KEY_GENERATION": "1",
         "FLARE_CORE_INTERNAL_CTX_PRIVATE_KEY": keys.cell.pem_b64(),
         "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEY": keys.cell.public_pem_b64(),
         "FLARE_CORE_INTERNAL_CTX_PUBLIC_KEYS": keys.ring(),
         "FLARE_CORE_WRITE_PROOF_PRIVATE_KEY": keys.write_proof.private_der_b64(),
         "FLARE_CORE_WRITE_PROOF_PUBLIC_KEY": keys.write_proof.public_der_b64(),
-        "FLARE_CORE_MESSAGE_INGEST_HOOKS_CONFIG": str(path("config", "hooks.core.toml")),
-        "ONLINE_SERVICE_ENDPOINT": f"http://127.0.0.1:{port(41061)}",
-        "ROUTE_SERVICE_ENDPOINT": f"http://127.0.0.1:{port(41062)}",
-        "FLARE_CORE_CONVERSATION_STORAGE_READER_SERVICE_URL": f"http://127.0.0.1:{port(42083)}",
-        "FLARE_CORE_API_GATEWAY_SERVER_BIND": "127.0.0.1", "FLARE_CORE_API_GATEWAY_SERVER_PORT": str(API),
-        "FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_INGEST_SERVICE_URL": f"http://127.0.0.1:{port(41182)}",
-        "FLARE_CORE_API_GATEWAY_GRPC_MESSAGE_ORCHESTRATOR_SERVICE_URL": f"http://127.0.0.1:{port(41181)}",
-        "FLARE_CORE_API_GATEWAY_GRPC_CONVERSATION_SERVICE_URL": f"http://127.0.0.1:{port(41090)}",
-        "FLARE_CORE_API_GATEWAY_GRPC_ONLINE_SERVICE_URL": f"http://127.0.0.1:{port(41061)}",
-        "FLARE_CORE_API_GATEWAY_GRPC_STORAGE_READER_SERVICE_URL": f"http://127.0.0.1:{port(42083)}",
-        "FLARE_CORE_API_GATEWAY_GRPC_PUSH_PROXY_URL": f"http://127.0.0.1:{port(41091)}",
-        "FLARE_CORE_SIGNALING_ONLINE_PUSH_PROXY_URL": f"http://127.0.0.1:{port(41091)}",
-        **{f"FLARE_CORE_{role}_EVENT_PROVENANCE_MODE": "broker-isolated"
+        "FLARE_CORE__SERVICES__MESSAGE_INGEST__HOOK_CONFIG": str(path("config", "core", "hooks.core.toml")),
+        **{f"FLARE_CORE__SERVICES__{role}__EVENT_PROVENANCE_MODE": "broker-isolated"
            for role in ("PUSH_PROXY", "PUSH_SERVER", "PUSH_WORKER")},
         # Offline tasks land in a Redis Stream instead of a vendor: what the acceptance asserts.
-        "FLARE_CORE_PUSH_WORKER_OFFLINE_DELIVERY_BACKEND": "outbox",
-        "FLARE_CORE_PUSH_WORKER_OFFLINE_REDIS_URL": f"redis://127.0.0.1:{REDIS_PORT}/{PUSH_REDIS_DB}",
-        "FLARE_CORE_PUSH_WORKER_OFFLINE_OUTBOX_STREAM": OUTBOX_STREAM,
+        "FLARE_CORE__SERVICES__PUSH_WORKER__OFFLINE_DELIVERY_BACKEND": "outbox",
+        "FLARE_CORE__SERVICES__PUSH_WORKER__OFFLINE_OUTBOX_STREAM": OUTBOX_STREAM,
         "TOKIO_WORKER_THREADS": "2",
     }
     if im_enabled():
@@ -576,8 +584,10 @@ def core_environment(keys):
 
 def gateway_overrides(name):
     ws, grpc, metrics, gateway_id, ap_id = GATEWAYS[name]
-    return {"FLARE_CORE_ACCESS_GATEWAY_PORT": str(ws), "FLARE_CORE_ACCESS_GATEWAY_GRPC_PORT": str(grpc), "FLARE_CORE_ACCESS_GATEWAY_ID": gateway_id, "FLARE_CORE_ACCESS_GATEWAY_AP_ID": ap_id,
-            "FLARE_CORE_ACCESS_GATEWAY_METRICS_ADDRESS": "127.0.0.1", "FLARE_CORE_ACCESS_GATEWAY_METRICS_PORT": str(metrics)}
+    prefix = "FLARE_CORE__SERVICES__SIGNALING_GATEWAY__"
+    return {prefix + "WS_PORT": str(ws), prefix + "LISTEN": f"127.0.0.1:{grpc}",
+            prefix + "GATEWAY_ID": gateway_id, prefix + "AP_ID": ap_id,
+            prefix + "METRICS__LISTEN": f"127.0.0.1:{metrics}"}
 
 
 def im_environment(keys):
@@ -604,7 +614,7 @@ def service_command(keys, name, extra=None):
     """(argv, env) for one service, from the shipped manifest plus this stack's values."""
     state_overrides = dict(extra or {})
     if name in CORE_SERVICES:
-        binary, manifest_name, _ = CORE_SERVICES[name]
+        binary, manifest_name, ready_port = CORE_SERVICES[name]
         core_env = core_environment(keys)
         env = manifest_env(CORE / "release/supervise-core.toml", manifest_name, core_env)
         if os.environ.get("LIVE_STACK_ACK_PROFILE") == "1":
@@ -613,11 +623,11 @@ def service_command(keys, name, extra=None):
                                "gw-a": "flare_im_transport::inbound_queue=trace,flare_signaling_gateway::inbound_message=trace"}
             if name in profile_targets:
                 env["RUST_LOG"] = env.get("RUST_LOG", "info") + "," + profile_targets[name]
-        if name == "api-gateway":
-            # SDK-managed tokens (`auth: {}`) need the development issuer of the API gateway.
-            env["FLARE_CORE_API_GATEWAY_AUTH_DEV_ISSUE"] = "true"
         if name in GATEWAYS:
             env.update(gateway_overrides(name))
+        elif name not in {"push-server", "push-worker", "storage-writer"}:
+            section = manifest_name.replace("-", "_").upper()
+            env[f"FLARE_CORE__SERVICES__{section}__LISTEN"] = f"127.0.0.1:{ready_port}"
         env["TOKIO_WORKER_THREADS"] = "2"
     else:
         binary, manifest_name, _ = IM_SERVICES[name]
@@ -630,7 +640,8 @@ def service_command(keys, name, extra=None):
         env[key] = value
     binary_path = TARGET / binary
     require(binary_path.exists(), f"missing binary {binary_path}")
-    return [str(binary_path)], env
+    config_product = "core" if name in CORE_SERVICES else "im"
+    return [str(binary_path), "--config", str(path("config", config_product))], env
 
 
 def start_service(state, keys, name, extra=None):
@@ -658,12 +669,26 @@ def wait_service(state, name, timeout=90):
     log(f"{name} listening on {port}")
 
 
+def provision_core_app(keys):
+    query = (f"SELECT EXISTS(SELECT 1 FROM application_verification_keys WHERE app_id='{keys.app}' "
+             "AND key_id='application-1');")
+    if psql(keys, query, DATABASES["core"]) == "t":
+        return
+    cli = TARGET / "flare-dev-app"
+    require(cli.is_file(), f"missing binary {cli}; build -p flare-dev-app in Core")
+    # The app projection publishes the exchange authority's key at commit.
+    run([str(cli), f"http://127.0.0.1:{CORE_SERVICES['capability'][2]}",
+         "flare-live-provisioner", "app-provisioner", f"file:{keys.provisioner.file}",
+         keys.app, "1", f"file:{keys.token_authority.file}", "live-app-proof", "fixture-provisioner"])
+    require(psql(keys, query, DATABASES["core"]) == "t", "fixture app opened without a verification key")
+
+
 def backends(state, keys):
-    configuration()
-    order = ["push-proxy", "signaling-online", "signaling-route", "conversation", "storage-reader",
-             "storage-writer", "message-ingest", "orchestrator", "sync-orchestrator", "push-server",
-             "push-worker", "capability", *IM_SERVICES, "api-gateway", "gw-a", "gw-b"]
     with_im = im_enabled()
+    configuration(with_im)
+    order = ["capability", "push-proxy", "signaling-online", "signaling-route", "conversation", "storage-reader",
+             "storage-writer", "message-ingest", "orchestrator", "sync-orchestrator", "push-server",
+             *IM_SERVICES, "api-gateway", "gw-a", "gw-b"]
     if not with_im:
         log("IM Server binaries are not built (or LIVE_STACK_IM=0): IM services skipped")
         order = [name for name in order if name not in IM_SERVICES]
@@ -684,6 +709,17 @@ def backends(state, keys):
             log("storage-writer refused the Base64 DER write proof key; restarting it with the PEM form")
             start_service(state, keys, name, {"FLARE_CORE_WRITE_PROOF_PUBLIC_KEY": "@public-pem:write-proof"})
         wait_service(state, name)
+        if name == "capability":
+            provision_core_app(keys)
+    probes = (API, *(details[2] for details in GATEWAYS.values()))
+    for probe in probes:
+        url = f"http://127.0.0.1:{probe}/readyz"
+        wait_for(lambda: http("GET", url)[0] == 200, 90, f"fresh gateway authentication at :{probe}")
+    # Gateway readiness follows registration. Start the consumer with both destinations in
+    # its initial discovery snapshot so the first delivery does not wait for a refresh.
+    if not live(state, "push-worker"):
+        start_service(state, keys, "push-worker")
+        wait_service(state, "push-worker")
     default_port_bridge(state)
     lan_bridge(state)
 
@@ -857,8 +893,9 @@ def command_ctl(args):
             signal_process(state, name, signal.SIGTERM, wait=30)
         known = state["processes"].get(name)
         require(not (known and process_alive(known["pid"], known["needle"])), f"{name} still running")
-        if not path("config", "base.toml").exists():
-            configuration()
+        product = "core" if name in CORE_SERVICES else "im"
+        if not path("config", product, "base.toml").exists():
+            configuration(im_enabled())
         start_service(state, keys, name, extra)
         wait_service(state, name)
 

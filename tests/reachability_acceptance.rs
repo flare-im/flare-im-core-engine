@@ -30,7 +30,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use flare_im_core_engine::client::PushTokenInput;
-use flare_im_core_engine::client::SdkAuthConfig;
 use flare_im_core_engine::event::{SdkEventType, ViewEventType};
 use flare_im_core_engine::model::conversation::ConversationType;
 use flare_im_core_engine::model::notification::{
@@ -317,7 +316,7 @@ fn data_root(case: &str, device: &str) -> PathBuf {
         .join(format!("{case}-{device}-{}", run_id()))
 }
 
-/// SDK 托管令牌的客户端，已登录、已在线。
+/// 使用真实换领令牌登录并连接的客户端。
 async fn online(case: &str, user: &str, device: &str, ap: &str) -> IMClient {
     let ws = if ap == PRIMARY {
         env("LIVE_SMOKE_WS_A")
@@ -337,17 +336,17 @@ async fn online_at(case: &str, user: &str, device: &str, ws: String) -> IMClient
                 endpoints: Some(endpoints(ws)),
                 app_id: Some(env("LIVE_SMOKE_APP")),
                 device_id: Some(device.to_owned()),
-                auth: Some(SdkAuthConfig::default()),
                 ack_timeout_secs: Some(10),
                 ..Default::default()
             }),
         )
         .await
         .expect("init");
+    let token = exchange_token(user, device).await;
     if let Err(error) = client
         .login(
             user,
-            None,
+            Some(&token),
             LoginDbKind::provided(in_memory_im_provider()),
             |_, _| {},
         )
@@ -600,7 +599,7 @@ async fn r01_killed_phone_rings_within_three_seconds_and_the_chain_is_traceable(
     let (server_id, seq) = persisted(&local_id).await;
 
     // 到达回执：设备（令牌绑定这台手机）报给 API 网关，进决策链。
-    let token = dev_token(&b, &phone).await;
+    let token = exchange_token(&b, &phone).await;
     let receipt: Value = http_client()
         .post(format!(
             "{}/api/v1/push/receipts",
@@ -1204,7 +1203,7 @@ async fn r10_large_group_pushes_only_subscribers_and_mentions() {
         "restart",
         "push-server",
         "--env",
-        "FLARE_CORE_PUSH_SERVER_OFFLINE_FANOUT_MEMBER_CAP=2",
+        "FLARE_CORE__SERVICES__PUSH_SERVER__OFFLINE_FANOUT_MEMBER_CAP=2",
     ]);
     let (a, b, c, d) = (
         format!("r10a-{}", run_id()),
@@ -1309,7 +1308,7 @@ async fn r11_logged_out_or_kicked_device_gets_nothing() {
     let c_device = format!("phone-{}", run_id());
     let c_phone = online(case, &c, &c_device, SECONDARY).await;
     register_push(&c_phone).await;
-    let token = dev_token(&c, &c_device).await;
+    let token = exchange_token(&c, &c_device).await;
     let kicked = http_client()
         .post(format!(
             "{}/api/v1/presence/devices/{c_device}/kick",
@@ -1367,17 +1366,31 @@ fn http_client() -> reqwest::Client {
     reqwest::Client::builder().no_proxy().build().unwrap()
 }
 
-/// API 网关开发签发的、绑定到这台设备的访问令牌。
-async fn dev_token(user: &str, device: &str) -> String {
-    let response: Value = http_client()
+/// 使用隔离应用凭据换领绑定到设备的访问令牌。
+async fn exchange_token(user: &str, device: &str) -> String {
+    let secret = std::fs::read_to_string(
+        PathBuf::from(env("LIVE_SMOKE_DIR")).join("secrets/core-token-exchange"),
+    )
+    .expect("fixture application exchange credential");
+    let response = http_client()
         .post(format!("{}/api/v1/auth/tokens", env("LIVE_SMOKE_CORE_API")))
-        .json(&json!({ "userId": user, "appId": env("LIVE_SMOKE_APP"), "deviceId": device }))
+        .json(&json!({
+            "user_id": user,
+            "app_id": env("LIVE_SMOKE_APP"),
+            "device_id": device,
+            "app_secret": secret.trim(),
+        }))
         .send()
         .await
-        .expect("issue request")
-        .json()
-        .await
-        .expect("issue response");
+        .expect("exchange request");
+    let status = response.status();
+    let response: Value = response.json().await.expect("issue response");
+    assert!(
+        status.is_success(),
+        "exchange returned {status}: {} {}",
+        response["code"],
+        response["reason"]
+    );
     response["data"]["token"]
         .as_str()
         .unwrap_or_else(|| panic!("no token: {response}"))
