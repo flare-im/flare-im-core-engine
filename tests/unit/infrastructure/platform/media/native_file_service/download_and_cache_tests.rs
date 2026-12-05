@@ -98,7 +98,7 @@ async fn fake_gateway() -> (String, Arc<AtomicUsize>, Arc<Mutex<Vec<Vec<u8>>>>) 
                     }
                     if fid == "ok-message-reference" || fid == "ok-message-preview" {
                         assert_eq!(req["conversation_id"], "chat-1");
-                        assert_eq!(req["message_seq"], 7);
+                        assert_eq!(req["message_seq"], "7");
                         assert_eq!(req["download"], fid == "ok-message-reference");
                     }
                     let json = serde_json::json!({
@@ -115,15 +115,13 @@ async fn fake_gateway() -> (String, Arc<AtomicUsize>, Arc<Mutex<Vec<Vec<u8>>>>) 
                         "data": {
                             "upload_id": fid,
                             "file_id": fid,
-                            "transport_kind": "single_put",
+                            "transport_kind": "DIRECT_UPLOAD_TRANSPORT_KIND_SINGLE_PUT",
                             "bucket": "flare-media",
                             "object_key": fid,
-                            "storage_upload_id": null,
                             "part_size": req["metadata"]["file_size"],
                             "total_parts": 1,
                             "upload_url": format!("{base}/put/{fid}"),
-                            "success": true,
-                            "error_message": null
+                            "success": true
                         }
                     });
                     ("200 OK", "application/json", json.to_string().into_bytes())
@@ -137,11 +135,7 @@ async fn fake_gateway() -> (String, Arc<AtomicUsize>, Arc<Mutex<Vec<Vec<u8>>>>) 
                         "code": 0,
                         "data": {
                             "file_id": fid,
-                            "url": null,
-                            "cdn_url": null,
-                            "success": true,
-                            "error_message": null,
-                            "info": null
+                            "success": true
                         }
                     });
                     ("200 OK", "application/json", json.to_string().into_bytes())
