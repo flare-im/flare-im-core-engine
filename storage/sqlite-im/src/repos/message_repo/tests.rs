@@ -1156,7 +1156,7 @@ async fn reconcile_outgoing_read_by_peer_seq_never_downgrades_read() {
     // 读态单调:偏低/陈旧的 peer_read_seq(冷启摘要可能为 0 或落后)不得把已读消息退回未读,
     // 否则「双勾过一下变单勾」。
     let repo = make_repo().await;
-    let mut first = IMMessage {
+    let first = IMMessage {
         server_id: "server-read-1".to_string(),
         client_msg_id: "client-read-1".to_string(),
         conversation_id: "conv-read".to_string(),
