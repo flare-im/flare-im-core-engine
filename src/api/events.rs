@@ -376,6 +376,15 @@ impl IMClient {
         self.runtime.session_events().await
     }
 
+    /// Hands `attach` each account's events when the account is published, before it connects,
+    /// until the returned guard is dropped: one host subscription follows every sign-in.
+    pub fn follow_account_events(
+        &self,
+        attach: impl Fn(SessionEvents) + Send + Sync + 'static,
+    ) -> crate::events::Subscription {
+        self.runtime.follow_account_events(attach)
+    }
+
     /// 同步获取事件总线：仅用于非 async 上下文；热路径请用 [`Self::bus`].
     pub fn bus_sync(&self) -> Result<SessionEvents> {
         self.runtime.session_events_sync()

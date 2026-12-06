@@ -236,8 +236,18 @@ fn spawn_event_forwarder(
     let client = instance.client.clone();
     let generation = client.session_generation_snapshot();
     let generation = client.session_active_sync().then_some(generation);
+    // Subscribed with no account signed in: follow every account this handle signs in, from
+    // the moment it is published, instead of ending with the bus that existed at subscription.
+    let (next_tx, mut next_accounts) = tokio::sync::mpsc::unbounded_channel();
+    let follow = generation.is_none().then(|| {
+        client.follow_account_events(move |bus| {
+            let _ = next_tx.send(bus.subscribe_shared_raw());
+        })
+    });
 
     instance.runtime.spawn(async move {
+        let following = follow.is_some();
+        let _follow = follow;
         let mut rx = loop {
             let bus = match generation {
                 Some(generation) => client.in_session_generation(generation, client.bus()).await,
@@ -262,11 +272,16 @@ fn spawn_event_forwarder(
                             EVENT_SUBSCRIPTIONS.remove(&subscription_id);
                             return;
                         }
+                        Some(next) = next_accounts.recv(), if following => break next,
                         _ = sleep(Duration::from_millis(200)) => {}
                     }
                 }
             }
         };
+        // An account published while subscribing: its receiver saw the account from the start.
+        while let Ok(newer) = next_accounts.try_recv() {
+            rx = newer;
+        }
 
         loop {
             tokio::select! {
@@ -277,51 +292,73 @@ fn spawn_event_forwarder(
                     break;
                 }
                 result = rx.recv() => {
-                    match result {
-                        Ok(event) => {
-                            if !state.is_active() {
-                                break;
+                    let event = match result {
+                        Ok(event) if !rx.is_retired() => event,
+                        Ok(_) | Err(_) => {
+                            // The account ended: a follower waits for the next one.
+                            if following
+                                && let Some(next) =
+                                    next_account(&mut next_accounts, &mut cancel_rx).await
+                            {
+                                rx = next;
+                                continue;
                             }
-                            if rx.is_retired() {
-                                state.stop();
-                                EVENT_SUBSCRIPTIONS.remove(&subscription_id);
-                                break;
-                            }
-                            match delivery {
-                                EventDelivery::Single(callback) => {
-                                    emit_single_event(
-                                        subscription_id,
-                                        &state,
-                                        callback,
-                                        user_context,
-                                        &rx,
-                                        event.as_ref(),
-                                    );
-                                }
-                                EventDelivery::Batch(callback) => {
-                                    let batch = drain_event_batch(&mut rx, event);
-                                    emit_event_batch(
-                                        subscription_id,
-                                        &state,
-                                        callback,
-                                        user_context,
-                                        &rx,
-                                        &batch,
-                                    );
-                                }
-                            }
-                        }
-                        Err(_) => {
                             tracing::debug!("Event bus closed");
                             state.stop();
                             EVENT_SUBSCRIPTIONS.remove(&subscription_id);
                             break;
+                        }
+                    };
+                    if !state.is_active() {
+                        break;
+                    }
+                    match delivery {
+                        EventDelivery::Single(callback) => {
+                            emit_single_event(
+                                subscription_id,
+                                &state,
+                                callback,
+                                user_context,
+                                &rx,
+                                event.as_ref(),
+                            );
+                        }
+                        EventDelivery::Batch(callback) => {
+                            let batch = drain_event_batch(&mut rx, event);
+                            emit_event_batch(
+                                subscription_id,
+                                &state,
+                                callback,
+                                user_context,
+                                &rx,
+                                &batch,
+                            );
                         }
                     }
                 }
             }
         }
     });
+}
+
+/// The next live account's receiver; `None` when the subscription is cancelled.
+async fn next_account(
+    accounts: &mut tokio::sync::mpsc::UnboundedReceiver<SharedEventReceiver>,
+    cancel_rx: &mut oneshot::Receiver<()>,
+) -> Option<SharedEventReceiver> {
+    loop {
+        let mut rx = tokio::select! {
+            _ = &mut *cancel_rx => return None,
+            next = accounts.recv() => next?,
+        };
+        // Accounts replaced while this one was queued are already retired.
+        while let Ok(newer) = accounts.try_recv() {
+            rx = newer;
+        }
+        if !rx.is_retired() {
+            return Some(rx);
+        }
+    }
 }
 
 fn drain_event_batch(

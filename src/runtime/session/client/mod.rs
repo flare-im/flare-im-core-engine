@@ -151,6 +151,7 @@ struct DeviceRuntime {
     push_inbox: Arc<crate::runtime::notification::push::inbox::PushInbox>,
     notification_host: Arc<crate::runtime::notification::NotificationHost>,
     extension_slots: crate::extension::ExtensionSlots,
+    account_followers: crate::runtime::event_bus::AccountFollowers,
 }
 
 impl Drop for DeviceRuntime {
@@ -213,8 +214,17 @@ impl ClientRuntime {
                 push_inbox: Arc::default(),
                 notification_host: Arc::default(),
                 extension_slots: Default::default(),
+                account_followers: Default::default(),
             }),
         }
+    }
+
+    /// Hands `attach` every account this client publishes, before the account connects.
+    pub(crate) fn follow_account_events(
+        &self,
+        attach: impl Fn(crate::events::SessionEvents) + Send + Sync + 'static,
+    ) -> crate::events::Subscription {
+        self.device.account_followers.add(Arc::new(attach))
     }
 
     pub(crate) fn downgrade(&self) -> WeakClientRuntime {

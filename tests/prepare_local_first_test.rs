@@ -254,3 +254,52 @@ async fn deferred_session_calls_are_rejected_after_same_account_is_prepared_agai
     client.logout().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn account_followers_are_handed_each_published_account() {
+    let client = IMClient::new();
+    let root = std::env::temp_dir().join(format!("account-follow-{}", uuid::Uuid::new_v4()));
+    client
+        .init(
+            None,
+            Some(flare_im_core_engine::client::SdkConfigOverlay {
+                data_url: Some(root.display().to_string()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+    let (tx, mut accounts) = tokio::sync::mpsc::unbounded_channel();
+    let follow = client.follow_account_events(move |bus| {
+        let _ = tx.send(bus.subscribe_shared_raw());
+    });
+
+    client
+        .prepare("alice", LoginDbKind::provided(in_memory_im_provider()))
+        .await
+        .unwrap();
+    let alice = accounts
+        .try_recv()
+        .expect("alice is handed over when published");
+    assert!(!alice.is_retired());
+
+    client
+        .prepare("bob", LoginDbKind::provided(in_memory_im_provider()))
+        .await
+        .unwrap();
+    let bob = accounts
+        .try_recv()
+        .expect("bob is handed over when published");
+    assert!(alice.is_retired(), "the replaced account's events end");
+    assert!(!bob.is_retired());
+
+    drop(follow);
+    client
+        .prepare("carol", LoginDbKind::provided(in_memory_im_provider()))
+        .await
+        .unwrap();
+    assert!(
+        accounts.try_recv().is_err(),
+        "a dropped follow is handed nothing"
+    );
+}

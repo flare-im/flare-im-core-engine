@@ -29,12 +29,14 @@ use crate::extension::middleware::MiddlewareChain;
 use tracing::warn;
 
 mod dispatch;
+mod follow;
 mod listeners;
 mod name_change;
 use dispatch::{
     RecoverableRwLock, dispatch_any_callbacks, dispatch_callbacks, dispatch_callbacks_with,
     dispatch_route_callbacks,
 };
+pub(crate) use follow::AccountFollowers;
 /// 释放 `reporting_callback_drops` 门的 RAII 卫兵：即便补发路径 panic 也不会把门
 /// 永久留在占用态（那会让此后所有回调丢弃都不再被通报）。
 struct ReportingGuard<'a>(&'a AtomicBool);

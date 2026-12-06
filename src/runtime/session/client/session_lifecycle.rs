@@ -571,6 +571,11 @@ impl ClientRuntime {
             self.store_state_snapshot(SdkState::Disconnected);
             self.store_session_generation_snapshot(prepared_generation);
             self.attach_push_inbox(&current);
+            if let Some(engine) = current.engine.as_ref() {
+                self.device
+                    .account_followers
+                    .publish(&engine.bus().clone().into_session_events());
+            }
             self.store_connected_apis_snapshot(apis);
             return Ok(prepared_generation);
         }
