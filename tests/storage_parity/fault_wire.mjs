@@ -10,7 +10,7 @@ const {WebSocket, WebSocketServer} = webRequire('ws');
 const protobuf = webRequire('protobufjs');
 const proto = file => fileURLToPath(new URL('../../../' + file, import.meta.url));
 const wire = protobuf.loadSync(proto('flare-im-transport/proto/frame.proto'));
-const im = protobuf.loadSync(['ack.proto', 'topic_envelope.proto'].map(f => proto('flare-im-protocol/proto/' + f)));
+const im = protobuf.loadSync(['ack.proto', 'topic_envelope.proto'].map(f => proto('flare-im-core-protocol/proto/' + f)));
 const frameType = wire.lookupType('flare.core.v1.Frame');
 const commands = wire.lookupEnum('flare.core.commands.v1.PayloadCommand.Type').values;
 const message = im.lookupType('flare.common.v1.Message');

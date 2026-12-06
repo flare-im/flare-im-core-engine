@@ -11,7 +11,7 @@
 | 分支用途 | 已建立本地 `core-engine` 的仓库 |
 | --- | --- |
 | 已切换并实施 | `flare-im-core-engine`、`flare-im-sdk`（阶段 0）、`flare-im-core-sdk`、`flare-im-core-examples` |
-| 协议与网关联调 | `flare-im-protocol`、`flare-im-protocol-grpc`、`flare-im-core-server` |
+| 协议与网关联调 | `flare-im-core-protocol`、`flare-im-core-protocol-grpc`、`flare-im-core-server` |
 | 后续插件与宿主迁移 | `flare-im-plugin-sdk`、`flare-im-client-runtime`、`flare-im-plugins-commercial`、`flare-im-plugin-call` |
 | 后续应用集成验收 | `flare-im-examples` |
 

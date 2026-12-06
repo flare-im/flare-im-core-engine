@@ -263,7 +263,7 @@ pub(crate) fn verify_media_processing_gate(root: &Path) -> Result<()> {
     );
     require_contains_all(
         &mut errors,
-        &monorepo_root.join("flare-im-protocol/proto/message_content.proto"),
+        &monorepo_root.join("flare-im-core-protocol/proto/message_content.proto"),
         "media proto blurhash contract",
         &["string blurhash = 10"],
     );

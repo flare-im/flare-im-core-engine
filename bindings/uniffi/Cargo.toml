@@ -19,7 +19,7 @@ crate-type = ["cdylib", "staticlib"]
 flare-im-core-engine-bindings-runtime = { version = "1.0.3", path = "../shared" }
 flare-im-core-engine = { version = "1.0.3", path = "../.." }
 flare-im-core-engine-storage-sqlite = { version = "1.0.3", path = "../../storage/sqlite" }
-flare-proto = { version = "2.2.0", path = "../../../flare-im-protocol-grpc/crates/flare-proto" }
+flare-proto = { version = "2.2.0", path = "../../../flare-im-core-protocol-grpc/crates/flare-proto" }
 uniffi = "0.28"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 prost = "0.14"

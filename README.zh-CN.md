@@ -6,15 +6,15 @@
 
 > ## ⚠ 请与同级仓库一起 clone
 
-本 crate 通过**路径依赖**引用 `../flare-im-transport`、`../flare-im-protocol`、`../flare-im-protocol-grpc`。
+本 crate 通过**路径依赖**引用 `../flare-im-transport`、`../flare-im-core-protocol`、`../flare-im-core-protocol-grpc`。
 单独 clone 这一个仓是编译不过的——失败发生在 `cargo metadata`，还没读到你的代码，
 所以报错指向一个内部工作区成员，完全看不出真正的原因。
 
 ```bash
 mkdir flare && cd flare
 git clone https://github.com/flare-im/flare-im-transport.git
-git clone https://github.com/flare-im/flare-im-protocol.git
-git clone https://github.com/flare-im/flare-im-protocol-grpc.git
+git clone https://github.com/flare-im/flare-im-core-protocol.git
+git clone https://github.com/flare-im/flare-im-core-protocol-grpc.git
 git clone https://github.com/flare-im/flare-im-plugin-sdk.git
 git clone https://github.com/flare-im/flare-im-notify-rules.git
 git clone https://github.com/flare-im/flare-im-core-engine.git

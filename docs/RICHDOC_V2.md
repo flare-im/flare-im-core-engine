@@ -1,6 +1,6 @@
 # IM RichDoc v2 — 架构与落地说明
 
-与 `flare-im-protocol/proto/message_content.proto` 中 `RichTextContent` 一致：`doc_json` + `content_schema=rich_doc` 为唯一结构化主存；`plain_text` / `search_text` / `render_hints_json` 由 **Rust SDK 权威派生**。
+与 `flare-im-core-protocol/proto/message_content.proto` 中 `RichTextContent` 一致：`doc_json` + `content_schema=rich_doc` 为唯一结构化主存；`plain_text` / `search_text` / `render_hints_json` 由 **Rust SDK 权威派生**。
 
 ---
 

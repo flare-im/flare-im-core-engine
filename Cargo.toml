@@ -23,8 +23,8 @@ authors = ["Flare Team"]
 license = "Apache-2.0"
 
 [workspace.dependencies]
-flare-proto = { version = "2.2.0", path = "../flare-im-protocol-grpc/crates/flare-proto" }
-flare-grpc-proto = { version = "2.4.0", path = "../flare-im-protocol-grpc" }
+flare-proto = { version = "2.2.0", path = "../flare-im-core-protocol-grpc/crates/flare-proto" }
+flare-grpc-proto = { version = "2.4.0", path = "../flare-im-core-protocol-grpc" }
 flare-im-transport = { version = "3.0.0", path = "../flare-im-transport", default-features = false }
 tonic = "0.14"
 serde = { version = "1.0", features = ["derive"] }
@@ -101,7 +101,7 @@ link-preview = ["rich-doc-html"]
 [dependencies]
 flare-im-transport = { workspace = true, default-features = false, features = ["client", "websocket", "compression-gzip", "encryption-aes-gcm"] }
 flare-proto = { workspace = true }
-flare-access-contract = { version = "0.1.0", path = "../flare-im-protocol-grpc/crates/flare-access-contract" }
+flare-access-contract = { version = "0.1.0", path = "../flare-im-core-protocol-grpc/crates/flare-access-contract" }
 chrono = { workspace = true }
 
 serde = { workspace = true }

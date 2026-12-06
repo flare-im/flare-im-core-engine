@@ -115,7 +115,7 @@ fn verify_conformance_manifest(errors: &mut Vec<String>, root: &Path) {
 fn verify_server_conversation_settings(errors: &mut Vec<String>, monorepo_root: &Path) {
     require_contains_all(
         errors,
-        &monorepo_root.join("flare-im-protocol/proto/sync.proto"),
+        &monorepo_root.join("flare-im-core-protocol/proto/sync.proto"),
         "multi-device state sync proto",
         &[
             "ConversationUserSettingsSync conversation_user_settings = 24",
@@ -590,7 +590,7 @@ fn verify_harmony_conversation_adapters(errors: &mut Vec<String>, root: &Path) {
 fn verify_server_presence_routes(errors: &mut Vec<String>, monorepo_root: &Path) {
     require_contains_all(
         errors,
-        &monorepo_root.join("flare-im-protocol-grpc/proto/online.proto"),
+        &monorepo_root.join("flare-im-core-protocol-grpc/proto/online.proto"),
         "presence device management routes",
         &[
             "service OnlineUserService",

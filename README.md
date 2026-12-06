@@ -12,8 +12,8 @@ internal workspace member and says nothing about the real cause.
 ```bash
 mkdir flare && cd flare
 git clone https://github.com/flare-im/flare-im-transport.git
-git clone https://github.com/flare-im/flare-im-protocol.git
-git clone https://github.com/flare-im/flare-im-protocol-grpc.git
+git clone https://github.com/flare-im/flare-im-core-protocol.git
+git clone https://github.com/flare-im/flare-im-core-protocol-grpc.git
 git clone https://github.com/flare-im/flare-im-plugin-sdk.git
 git clone https://github.com/flare-im/flare-im-notify-rules.git
 git clone https://github.com/flare-im/flare-im-core-engine.git
