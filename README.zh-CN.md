@@ -261,4 +261,4 @@ Apache License 2.0，与底层 `flare-im-transport` 一致，见对应仓库许�
 
 ## 变更归属
 
-发送、存储、排序和同步行为由 Rust 引擎统一维护。平台包与集成验证分别见 [flare-im-core-sdk](https://github.com/flare-im/flare-im-core-sdk) 和[示例应用](https://github.com/flare-im/flare-im-core-examples)。
+发送、存储、排序和同步行为由 Rust 引擎统一维护。平台包与集成验证分别见 [flare-im-core-sdk](https://github.com/flare-im/flare-im-core-sdk) 和示例应用([Web](https://github.com/flare-im/flare-core-web-demo)、[Tauri](https://github.com/flare-im/flare-core-tauri-demo)、[Flutter](https://github.com/flare-im/flare-core-flutter-demo)、[Android](https://github.com/flare-im/flare-core-android-demo)、[iOS](https://github.com/flare-im/flare-core-ios-demo))。

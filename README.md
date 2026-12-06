@@ -348,4 +348,4 @@ Inquiries: `flare1522@163.com`
 
 ## Change Ownership
 
-Keep send, storage, ordering, and sync behavior in the Rust engine. For platform packaging and integration, follow [flare-im-core-sdk](https://github.com/flare-im/flare-im-core-sdk) and the [reference apps](https://github.com/flare-im/flare-im-core-examples).
+Keep send, storage, ordering, and sync behavior in the Rust engine. For platform packaging and integration, follow [flare-im-core-sdk](https://github.com/flare-im/flare-im-core-sdk) and the reference apps ([Web](https://github.com/flare-im/flare-core-web-demo), [Tauri](https://github.com/flare-im/flare-core-tauri-demo), [Flutter](https://github.com/flare-im/flare-core-flutter-demo), [Android](https://github.com/flare-im/flare-core-android-demo), [iOS](https://github.com/flare-im/flare-core-ios-demo)).
