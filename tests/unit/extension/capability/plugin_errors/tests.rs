@@ -13,6 +13,11 @@ fn plugin_failures_become_localized_keys_and_keep_their_metadata() {
     for (status, machine, key) in [
         (403, "PLUGIN_DISABLED", "sdk.plugin.disabled"),
         (
+            503,
+            "PLUGIN_PROJECTION_LAPSED",
+            "sdk.plugin.projection_lapsed",
+        ),
+        (
             403,
             "PLUGIN_FEATURE_DISABLED",
             "sdk.plugin.feature_disabled",
@@ -87,6 +92,11 @@ fn availability_failures_invalidate_the_catalog() {
     )));
     assert!(!invalidates_catalog(&error(409, "PLUGIN_CARD_UNBOUND")));
     assert!(!invalidates_catalog(&error(422, "POLL_CLOSED")));
+    let lapsed = error(503, "PLUGIN_PROJECTION_LAPSED");
+    assert_eq!(lapsed.code(), Some(ErrorCode::ServiceUnavailable));
+    assert!(lapsed.is_retryable());
+    assert!(is_retryable(&lapsed));
+    assert!(!invalidates_catalog(&lapsed));
     assert!(is_retryable(&error(503, "CAPABILITY_OUTCOME_UNKNOWN")));
     assert!(is_retryable(&error(429, "CAPABILITY_RATE_LIMITED")));
     assert!(is_retryable(&CoreSdkError::system("offline")));
@@ -110,6 +120,7 @@ fn platform_codes_count_only_with_their_own_status() {
     for code in [
         "PLUGIN_CARD_NOT_POSTED",
         "PLUGIN_DISABLED",
+        "PLUGIN_PROJECTION_LAPSED",
         "PLUGIN_FEATURE_DISABLED",
         "PLUGIN_NOT_INSTALLED",
         "PLUGIN_CARD_UNBOUND",
@@ -126,6 +137,7 @@ fn platform_codes_count_only_with_their_own_status() {
     // A platform code under another platform code's status: not interpreted at all.
     for (status, code) in [
         (409, "PLUGIN_DISABLED"),
+        (403, "PLUGIN_PROJECTION_LAPSED"),
         (409, "PLUGIN_FEATURE_DISABLED"),
         (403, "PLUGIN_CARD_NOT_POSTED"),
         (404, "PLUGIN_CARD_UNBOUND"),

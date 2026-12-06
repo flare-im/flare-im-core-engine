@@ -29,6 +29,12 @@ pub const PLUGIN_ERROR_KEYS: &[(&str, u16, ErrorCode, &str)] = &[
         "sdk.plugin.disabled",
     ),
     (
+        "PLUGIN_PROJECTION_LAPSED",
+        503,
+        ErrorCode::ServiceUnavailable,
+        PLUGIN_PROJECTION_LAPSED_KEY,
+    ),
+    (
         "PLUGIN_FEATURE_DISABLED",
         403,
         ErrorCode::PermissionDenied,
@@ -102,6 +108,8 @@ pub const PLUGIN_REJECTED: &str = "PLUGIN_REJECTED";
 pub const PLUGIN_REJECTED_KEY: &str = "sdk.plugin.rejected";
 /// The card or action is not (or no longer) offered by the catalog.
 pub const PLUGIN_UI_ACTION_UNAVAILABLE_KEY: &str = "sdk.plugin.ui_action_unavailable";
+/// The plugin authorization projection lease has expired.
+pub const PLUGIN_PROJECTION_LAPSED_KEY: &str = "sdk.plugin.projection_lapsed";
 /// The plugin catalog could not be read.
 pub const PLUGIN_CATALOG_UNREACHABLE_KEY: &str = "sdk.plugin.catalog_unreachable";
 
@@ -232,7 +240,9 @@ pub fn invalidates_catalog(error: &CoreSdkError) -> bool {
 /// rejection) is not.
 pub fn is_retryable(error: &CoreSdkError) -> bool {
     match platform_answer(error).map(|(code, _, _, _)| *code) {
-        Some("CAPABILITY_OUTCOME_UNKNOWN" | "CAPABILITY_RATE_LIMITED") => true,
+        Some(
+            "PLUGIN_PROJECTION_LAPSED" | "CAPABILITY_OUTCOME_UNKNOWN" | "CAPABILITY_RATE_LIMITED",
+        ) => true,
         Some(_) => false,
         None => http_status(error).is_none_or(|status| status >= 500 || status == 429),
     }

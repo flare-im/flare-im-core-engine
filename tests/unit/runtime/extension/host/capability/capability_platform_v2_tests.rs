@@ -808,6 +808,27 @@ async fn concurrent_presentations_share_one_catalog_read_and_keep_none() {
     assert!(announced.contains(&"server-1".to_string()), "{announced:?}");
     assert!(announced.contains(&"server-2".to_string()), "{announced:?}");
 
+    // The application lease lapsed; a retry can use the same catalog once Core renews it.
+    f.fail("example.poll.vote", 503, "PLUGIN_PROJECTION_LAPSED");
+    let error = f
+        .api
+        .invoke_plugin_action(json!({
+            "message": poll(), "platform": "ios", "actionId": "vote", "userGesture": true,
+            "messageId": "server-1", "selection": [0]
+        }))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("sdk.plugin.projection_lapsed"));
+    assert!(error.is_retryable());
+    assert!(f.state_changes().is_empty());
+
+    f.fail(CATALOG, 503, "PLUGIN_PROJECTION_LAPSED");
+    let error = f.api.plugin_ui_catalog().await.unwrap_err();
+    assert!(error.to_string().contains("sdk.plugin.projection_lapsed"));
+    assert!(error.is_retryable());
+    assert!(f.state_changes().is_empty());
+    f.errors.lock().unwrap().remove(CATALOG);
+
     // A plugin answering "disabled", for itself or for the feature of the call, does the same
     // for its cards by itself.
     for (reason, key) in [

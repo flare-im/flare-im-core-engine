@@ -130,12 +130,14 @@ impl CapabilityApi {
     /// is read plugin by plugin with the same vocabulary
     /// ([`crate::extension::capability::ui::parse_catalog`]): a contribution
     /// this client cannot read becomes an upgrade placeholder, a plugin it
-    /// cannot read costs only that plugin. A catalog that cannot be read at all
-    /// is `sdk.plugin.catalog_unreachable`.
+    /// cannot read costs only that plugin. An unreadable catalog reports
+    /// `sdk.plugin.catalog_unreachable`; a lapsed projection keeps its specific error.
     pub(super) async fn fetch_plugin_ui_catalog(
         &self,
     ) -> Result<(Value, flare_im_plugin_protocol::ui::UiCatalog)> {
-        use crate::extension::capability::plugin_errors::PLUGIN_CATALOG_UNREACHABLE_KEY;
+        use crate::extension::capability::plugin_errors::{
+            PLUGIN_CATALOG_UNREACHABLE_KEY, PLUGIN_PROJECTION_LAPSED_KEY,
+        };
         let unreachable = || {
             CoreSdkError::localized(
                 ErrorCode::ServiceUnavailable,
@@ -156,8 +158,9 @@ impl CapabilityApi {
                 None,
             )
             .await
-            .map_err(|error| match error.code() {
-                Some(ErrorCode::NotConnected) => error,
+            .map_err(|error| match &error {
+                _ if error.code() == Some(ErrorCode::NotConnected) => error,
+                CoreSdkError::Localized { reason, .. } if reason == PLUGIN_PROJECTION_LAPSED_KEY => error,
                 _ => {
                     tracing::debug!(target: "flare_sdk.plugin", %error, "plugin catalog read failed");
                     unreachable()
