@@ -260,7 +260,7 @@ async fn merge_orphan_reactions_tx(
     let explicit =
         message.attributes.contains_key("reactionsJson") || !message.reactions.is_empty();
     let filter = if explicit { "AND event_seq > 0" } else { "" };
-    let pending = sqlx::query(&format!("SELECT emoji, user_id, event_seq, is_removed FROM message_reactions WHERE message_server_id = ? AND conversation_id = ? {filter}"))
+    let pending = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT emoji, user_id, event_seq, is_removed FROM message_reactions WHERE message_server_id = ? AND conversation_id = ? {filter}")))
         .bind(&message.server_id).bind(&message.conversation_id).fetch_all(&mut **tx).await.map_err(sqlx_err)?;
     let has_pending = !pending.is_empty();
     for row in pending {
@@ -509,11 +509,11 @@ async fn delete_message_fts_by_message_id_tx(
     tx: &mut Transaction<'_, Sqlite>,
     message_id: &str,
 ) -> Result<()> {
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         r#"SELECT server_id
            FROM messages
            WHERE {MESSAGE_ID_MATCH}"#
-    ))
+    )))
     .bind(message_id)
     .bind(message_id)
     .fetch_all(&mut **tx)
@@ -1138,10 +1138,10 @@ where
 {
     // 读改写必须同事务：seq 判定（is_stale_operation）与 UPDATE 交错会让旧事件覆盖新事件。
     let mut tx = pool.begin().await.map_err(sqlx_err)?;
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         r#"SELECT server_id, attributes FROM messages
            WHERE {MESSAGE_ID_MATCH}"#
-    ))
+    )))
     .bind(message_id)
     .bind(message_id)
     .fetch_all(&mut *tx)

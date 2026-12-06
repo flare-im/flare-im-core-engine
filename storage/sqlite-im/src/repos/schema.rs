@@ -17,15 +17,17 @@ async fn current_user_version(pool: &SqlitePool) -> Result<i64> {
 }
 
 async fn set_user_version(pool: &SqlitePool, version: i64) -> Result<()> {
-    sqlx::query(&format!("PRAGMA user_version = {version}"))
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "PRAGMA user_version = {version}"
+    )))
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
     Ok(())
 }
 
-async fn column_exists(pool: &SqlitePool, table: &str, column: &str) -> Result<bool> {
-    let rows = sqlx::query(&format!("PRAGMA table_info({table})"))
+async fn column_exists(pool: &SqlitePool, table: &'static str, column: &str) -> Result<bool> {
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA table_info({table})")))
         .fetch_all(pool)
         .await
         .map_err(db_err)?;
@@ -37,17 +39,19 @@ async fn column_exists(pool: &SqlitePool, table: &str, column: &str) -> Result<b
 
 async fn ensure_column(
     pool: &SqlitePool,
-    table: &str,
+    table: &'static str,
     column: &str,
-    definition: &str,
+    definition: &'static str,
 ) -> Result<()> {
     if column_exists(pool, table, column).await? {
         return Ok(());
     }
-    sqlx::query(&format!("ALTER TABLE {table} ADD COLUMN {definition}"))
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "ALTER TABLE {table} ADD COLUMN {definition}"
+    )))
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
     Ok(())
 }
 

@@ -174,7 +174,10 @@ async fn outgoing_commit_is_atomic_after_reopen_and_own_replay() {
             let trigger = format!(
                 "CREATE TRIGGER inject_fault BEFORE {operation} ON {table} BEGIN SELECT RAISE(ABORT, 'fault'); END"
             );
-            sqlx::query(&trigger).execute(&pool).await.unwrap();
+            sqlx::query(sqlx::AssertSqlSafe(trigger))
+                .execute(&pool)
+                .await
+                .unwrap();
             let failed = if completing {
                 repo.complete_send(&confirmed).await.map(|_| ())
             } else {

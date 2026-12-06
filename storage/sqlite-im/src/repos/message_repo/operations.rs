@@ -11,12 +11,12 @@ impl MessageStore for SqliteMessageRepo {
         // 读改写必须同事务：SELECT（lastEditEventSeq 判定）与 UPDATE 之间若允许并发
         // 编辑事件交错，旧事件可能覆盖新事件。WAL 下并发写会以 BUSY 失败并走事件重放。
         let mut tx = self.pool.begin().await.map_err(sqlx_err)?;
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             r#"SELECT attributes, retention_state
                FROM messages
                WHERE {MESSAGE_ID_MATCH}
                LIMIT 1"#
-        ))
+        )))
         .bind(message_id)
         .bind(message_id)
         .fetch_optional(&mut *tx)
@@ -76,11 +76,11 @@ impl MessageStore for SqliteMessageRepo {
         attributes.insert("messageFsmState".to_string(), "EDITED".to_string());
         attributes.insert("lastEditedAt".to_string(), now_ms.to_string());
 
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             r#"UPDATE messages
                SET encoded_content = ?, is_edited = 1, text = ?, updated_at = ?, attributes = ?
                WHERE {MESSAGE_ID_MATCH}"#
-        ))
+        )))
         .bind(&new_content)
         .bind(text.as_deref())
         .bind(now_ms)
@@ -92,11 +92,11 @@ impl MessageStore for SqliteMessageRepo {
         .map_err(sqlx_err)?
         .rows_affected();
         if rows > 0 {
-            let rows = sqlx::query(&format!(
+            let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
                 r#"SELECT server_id, conversation_id
                    FROM messages
                    WHERE {MESSAGE_ID_MATCH}"#
-            ))
+            )))
             .bind(message_id)
             .bind(message_id)
             .fetch_all(&mut *tx)
@@ -228,12 +228,14 @@ impl MessageStore for SqliteMessageRepo {
                 )
             })?;
         let mut tx = self.pool.begin().await.map_err(sqlx_err)?;
-        let row = sqlx::query(&format!("SELECT * FROM messages WHERE {MESSAGE_ID_MATCH}"))
-            .bind(message_server_id)
-            .bind(message_server_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(sqlx_err)?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT * FROM messages WHERE {MESSAGE_ID_MATCH}"
+        )))
+        .bind(message_server_id)
+        .bind(message_server_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(sqlx_err)?;
         let exists = row.is_some();
         let mut message = match row {
             Some(row) => self.row_to_immessage(&row)?,
@@ -303,12 +305,12 @@ impl MessageStore for SqliteMessageRepo {
         message_id: &str,
         event_seq: Option<u64>,
     ) -> Result<OperationApplyResult> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             r#"SELECT server_id, attributes
                FROM messages
                WHERE {MESSAGE_ID_MATCH}
                LIMIT 1"#
-        ))
+        )))
         .bind(message_id)
         .bind(message_id)
         .fetch_optional(&self.pool)
@@ -382,10 +384,10 @@ impl MessageStore for SqliteMessageRepo {
         }
         // 版本比较与 UPDATE 同事务，避免两个并发动作结果交错时旧版本覆盖新版本。
         let mut tx = self.pool.begin().await.map_err(sqlx_err)?;
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             r#"SELECT server_id, attributes FROM messages
                WHERE {MESSAGE_ACTION_ID_MATCH}"#
-        ))
+        )))
         .bind(message_id)
         .bind(message_id)
         .fetch_all(&mut *tx)
@@ -430,10 +432,10 @@ impl MessageStore for SqliteMessageRepo {
         }
         // 版本比较与 UPDATE 同事务：实时事件、同步重放和本人调用结果可能并发到达，旧版本不能盖住新版本。
         let mut tx = self.pool.begin().await.map_err(sqlx_err)?;
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             r#"SELECT server_id, attributes FROM messages
                WHERE {MESSAGE_ACTION_ID_MATCH}"#
-        ))
+        )))
         .bind(message_id)
         .bind(message_id)
         .fetch_all(&mut *tx)
@@ -642,10 +644,10 @@ impl MessageStore for SqliteMessageRepo {
         if message_id.trim().is_empty() || flag_key.trim().is_empty() {
             return Ok(());
         }
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             r#"SELECT server_id, attributes FROM messages
                WHERE {MESSAGE_ACTION_ID_MATCH}"#
-        ))
+        )))
         .bind(message_id)
         .bind(message_id)
         .fetch_all(&self.pool)
@@ -824,12 +826,14 @@ impl SqliteMessageRepo {
         event_seq: Option<u64>,
     ) -> Result<OperationApplyResult> {
         let mut tx = self.pool.begin().await.map_err(sqlx_err)?;
-        let rows = sqlx::query(&format!("SELECT * FROM messages WHERE {MESSAGE_ID_MATCH}"))
-            .bind(message_id)
-            .bind(message_id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(sqlx_err)?;
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT * FROM messages WHERE {MESSAGE_ID_MATCH}"
+        )))
+        .bind(message_id)
+        .bind(message_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(sqlx_err)?;
         if rows.is_empty() {
             return Ok(OperationApplyResult::NotFound);
         }

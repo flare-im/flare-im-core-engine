@@ -82,7 +82,9 @@ impl X25519AeadCodec {
 
     /// 生成一对 X25519 密钥，供示例与自测使用。
     pub fn generate_keypair() -> (StaticSecret, PublicKey) {
-        let secret = StaticSecret::random_from_rng(rand::rngs::OsRng);
+        let mut bytes = [0; 32];
+        rand::rngs::OsRng.fill_bytes(&mut bytes);
+        let secret = StaticSecret::from(bytes);
         let public = PublicKey::from(&secret);
         (secret, public)
     }

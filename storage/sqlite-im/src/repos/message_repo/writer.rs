@@ -49,19 +49,19 @@ impl MessageWriter for SqliteMessageRepo {
 
     async fn update_status(&self, message_id: &str, status: MessageStatus) -> Result<u64> {
         let result = if status == MessageStatus::Recalled {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 r#"UPDATE messages SET status = ?, is_recalled = 1
                    WHERE {MESSAGE_ID_MATCH}"#
-            ))
+            )))
             .bind(i32::from(status))
             .bind(message_id)
             .bind(message_id)
             .execute(&self.pool)
             .await
         } else {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "UPDATE messages SET status = ? WHERE {MESSAGE_ID_MATCH}"
-            ))
+            )))
             .bind(i32::from(status))
             .bind(message_id)
             .bind(message_id)
@@ -82,12 +82,12 @@ impl MessageWriter for SqliteMessageRepo {
             .begin()
             .await
             .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
-        let deleted_conversation_id = sqlx::query(&format!(
+        let deleted_conversation_id = sqlx::query(sqlx::AssertSqlSafe(format!(
             r#"SELECT conversation_id
                FROM messages
                WHERE {MESSAGE_ID_MATCH}
                LIMIT 1"#
-        ))
+        )))
         .bind(message_id)
         .bind(message_id)
         .fetch_optional(&mut *tx)
@@ -95,7 +95,7 @@ impl MessageWriter for SqliteMessageRepo {
         .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?
         .and_then(|row| row.try_get::<String, _>("conversation_id").ok());
         delete_message_fts_by_message_id_tx(&mut tx, message_id).await?;
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             r#"DELETE FROM message_reactions
                WHERE message_server_id = ?
                   OR message_server_id IN (
@@ -103,19 +103,21 @@ impl MessageWriter for SqliteMessageRepo {
                       FROM messages
                       WHERE {MESSAGE_ID_MATCH}
                   )"#
-        ))
+        )))
         .bind(message_id)
         .bind(message_id)
         .bind(message_id)
         .execute(&mut *tx)
         .await
         .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
-        sqlx::query(&format!("DELETE FROM messages WHERE {MESSAGE_ID_MATCH}"))
-            .bind(message_id)
-            .bind(message_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM messages WHERE {MESSAGE_ID_MATCH}"
+        )))
+        .bind(message_id)
+        .bind(message_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         if let Some(conversation_id) = deleted_conversation_id {
             refresh_conversation_snapshot_after_message_delete_tx(&mut tx, &conversation_id)
                 .await?;

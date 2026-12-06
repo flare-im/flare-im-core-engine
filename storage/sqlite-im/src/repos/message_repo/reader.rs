@@ -3,10 +3,10 @@ use super::*;
 #[async_trait]
 impl MessageReader for SqliteMessageRepo {
     async fn get(&self, message_id: &str) -> Result<Option<IMMessage>> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {} FROM messages WHERE server_id = ?",
             MESSAGE_SELECT_COLS
-        ))
+        )))
         .bind(message_id)
         .fetch_optional(&self.pool)
         .await
@@ -28,7 +28,7 @@ impl MessageReader for SqliteMessageRepo {
                    ORDER BY server_id ASC"#,
                 MESSAGE_SELECT_COLS, placeholders
             );
-            let mut query = sqlx::query(&sql);
+            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
             for id in chunk {
                 query = query.bind(id);
             }
@@ -54,7 +54,7 @@ impl MessageReader for SqliteMessageRepo {
             "SELECT {} FROM messages WHERE conversation_id=? AND sender_id=? AND client_msg_id=? LIMIT 2",
             MESSAGE_SELECT_COLS
         );
-        let rows = sqlx::query(&query)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(&key.conversation_id)
             .bind(&key.sender_id)
             .bind(&key.client_msg_id)
@@ -90,7 +90,7 @@ impl MessageReader for SqliteMessageRepo {
                    HAVING COUNT(*) = 1"#,
                 MESSAGE_SELECT_COLS, placeholders
             );
-            let mut query = sqlx::query(&sql);
+            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
             for id in chunk {
                 query = query.bind(id);
             }
@@ -150,7 +150,7 @@ impl MessageReader for SqliteMessageRepo {
                    ORDER BY window_rank DESC, window_seq DESC, window_time DESC LIMIT ?4"#,
                 cols = MESSAGE_SELECT_COLS,
             );
-            sqlx::query(&sql)
+            sqlx::query(sqlx::AssertSqlSafe(sql))
                 .bind(conversation_id)
                 .bind(bound)
                 .bind(cleared_floor)
@@ -174,7 +174,7 @@ impl MessageReader for SqliteMessageRepo {
                     MESSAGE_SELECT_COLS
                 )
             };
-            let mut q = sqlx::query(&sql).bind(conversation_id).bind(bound);
+            let mut q = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(conversation_id).bind(bound);
             if cleared_floor > 0 {
                 q = q.bind(cleared_floor);
             }
@@ -205,7 +205,7 @@ impl MessageReader for SqliteMessageRepo {
                ORDER BY conversation_seq ASC LIMIT ?"#,
             MESSAGE_SELECT_COLS
         );
-        let rows = sqlx::query(&sql)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(conversation_id)
             .bind(low)
             .bind(i64::from(limit))

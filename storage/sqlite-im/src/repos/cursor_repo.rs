@@ -58,7 +58,7 @@ impl SyncCursorReader for SqliteSyncCursorRepo {
             }
             let placeholders = super::in_placeholders(chunk.len());
             let sql = format!("SELECT key, cursor FROM sync_cursors WHERE key IN ({placeholders})");
-            let mut query = sqlx::query_as::<_, (String, String)>(&sql);
+            let mut query = sqlx::query_as::<_, (String, String)>(sqlx::AssertSqlSafe(sql));
             for key in chunk {
                 query = query.bind(key);
             }
@@ -88,7 +88,9 @@ impl SyncCursorReader for SqliteSyncCursorRepo {
                  FROM sync_conversation_cursors
                  WHERE user_id = ? AND conversation_id IN ({placeholders})"
             );
-            let mut query = sqlx::query_as::<_, (String, String, i64, i64)>(&sql).bind(user_id);
+            let mut query =
+                sqlx::query_as::<_, (String, String, i64, i64)>(sqlx::AssertSqlSafe(sql))
+                    .bind(user_id);
             for conversation_id in chunk {
                 query = query.bind(conversation_id);
             }

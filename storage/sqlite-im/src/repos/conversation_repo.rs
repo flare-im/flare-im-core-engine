@@ -293,7 +293,7 @@ impl SqliteConversationRepo {
             } else {
                 format!("SELECT c.* FROM conversations c {where_clause}")
             };
-            let mut query = sqlx::query(&sql);
+            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
             for id in ids {
                 query = query.bind(*id);
             }
@@ -427,7 +427,7 @@ impl ConversationReader for SqliteConversationRepo {
             return Ok(None);
         }
         let sql = Self::select_with_latest_visible_message("WHERE c.conversation_id = ?");
-        let row = sqlx::query(&sql)
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(conversation_id)
             .fetch_optional(&self.pool)
             .await
@@ -461,7 +461,7 @@ impl ConversationReader for SqliteConversationRepo {
             "WHERE TRIM(COALESCE(c.conversation_id, '')) != ''
              ORDER BY c.is_archived ASC, c.is_pinned DESC, COALESCE(last_message_at, 0) DESC",
         );
-        let rows = sqlx::query(&sql)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .fetch_all(&self.pool)
             .await
             .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
@@ -598,7 +598,7 @@ impl ConversationWriter for SqliteConversationRepo {
             .await
             .map_err(sqlx_err)?;
         let sql = Self::select_with_latest_visible_message("WHERE c.conversation_id = ?");
-        let row = sqlx::query(&sql)
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(&expected.conversation_id)
             .fetch_optional(&mut *tx)
             .await
@@ -1146,7 +1146,7 @@ impl ConversationWriter for SqliteConversationRepo {
                  WHERE conversation_id IN ({placeholders})
                  GROUP BY conversation_id"
             );
-            let mut query = sqlx::query(&sql);
+            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
             for conversation_id in chunk {
                 query = query.bind(conversation_id);
             }

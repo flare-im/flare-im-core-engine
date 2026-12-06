@@ -38,7 +38,7 @@ prost = "0.14"
 prost-types = "0.14"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
-sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "sqlite", "chrono", "uuid"] }
+sqlx = { version = "0.9.1", features = ["runtime-tokio", "tls-rustls-ring-webpki", "sqlite", "chrono", "uuid"] }
 once_cell = "1.19"
 tauri = { version = "2", features = ["macos-private-api"] }
 uniffi = "0.28"
@@ -122,7 +122,7 @@ sha2 = "0.10"
 # E2EE 参考实现用：AEAD + X25519 ECDH + HKDF。
 # 放在可选 feature 后面 —— 不开 e2ee 的接入方不该为此背上密码学依赖。
 chacha20poly1305 = { version = "0.10", optional = true }
-x25519-dalek = { version = "2", optional = true, features = ["static_secrets"] }
+x25519-dalek = { version = "3.0.0", optional = true, features = ["static_secrets"] }
 hkdf = { version = "0.12", optional = true }
 rand = "0.8"
 hex = "0.4"
@@ -149,8 +149,8 @@ tonic = { workspace = true }
 dirs = "5.0"
 futures-util = "0.3"
 bytes = "1"
-scraper = { version = "0.20", optional = true }
-ego-tree = { version = "0.6", optional = true }
+scraper = { version = "0.29", optional = true }
+ego-tree = { version = "0.11", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 tokio = { version = "1", default-features = false, features = ["macros", "sync", "rt"] }

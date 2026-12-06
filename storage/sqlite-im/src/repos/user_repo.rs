@@ -55,7 +55,8 @@ impl UserReader for SqliteUserProfileRepo {
             let sql = format!(
                 "SELECT user_id, nickname, avatar_url, alias FROM user_profiles WHERE user_id IN ({placeholders})"
             );
-            let mut query = sqlx::query_as::<_, (String, String, String, String)>(&sql);
+            let mut query =
+                sqlx::query_as::<_, (String, String, String, String)>(sqlx::AssertSqlSafe(sql));
             for id in chunk {
                 query = query.bind(*id);
             }

@@ -179,9 +179,9 @@ impl RecordBackend for SqliteExtensionRecords {
             "extension_checkpoints",
             "extension_partitions",
         ] {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "DELETE FROM {table} WHERE substr(scope,1,length(?1))=?1"
-            ))
+            )))
             .bind(&prefix)
             .execute(&mut *tx)
             .await

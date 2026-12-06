@@ -56,8 +56,8 @@ allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 # 已知漏洞一律拒绝。若某条确实不影响本项目用法，
 # 在此列出 ID 并写明豁免理由，不要整体关掉检查。
 ignore = [
-    # RUSTSEC-2023-0071 rsa: Marvin Attack（5.9 medium，上游至今无修复版本）。
-    # 理由与撤销条件见同仓 .cargo/audit.toml（cargo-audit 与 cargo-deny 各读一份配置，
-    # 两处必须同步；只改一处会出现「一个门禁绿、另一个红」）。
-    "RUSTSEC-2023-0071",
+    # RUSTSEC-2026-0543：chrono 已停止维护。公告未列安全漏洞，所有版本均受影响。
+    # 来自Core Engine 的共享模型、SQLite 时间映射和对外错误 API。替换涉及公共类型和数据库映射的跨仓迁移。
+    # 撤销条件：完成迁移后，本仓 lockfile 不再包含 chrono。见工作区 open-items。
+    "RUSTSEC-2026-0543",
 ]
