@@ -21,6 +21,8 @@ jobs:
       # 单仓 checkout 后这些路径不存在，cargo 会直接解析失败，
       # 所以这里按开发时的布局把依赖仓拉到同级位置。
       - name: 拉取同级仓库
+        env:
+          FLARE_REPO_TOKEN: ${{ secrets.FLARE_REPO_TOKEN }}
         run: |
           BR="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-main}}"
           clone() {
@@ -34,7 +36,8 @@ jobs:
           clone https://github.com/flare-im/flare-im-core-protocol-grpc.git "../flare-im-core-protocol-grpc"
           # 架构边界测试会跨仓校验七端 SDK 的事件分发实现，需要它在场
           clone https://github.com/flare-im/flare-im-core-sdk.git "../flare-im-core-sdk"
-          clone https://github.com/flare-im/flare-im-core-examples.git "../flare-im-core-examples"
+          # 示例仓是私有仓，要用 FLARE_REPO_TOKEN（对 flare-im 有读权限的令牌）
+          clone "https://x-access-token:${FLARE_REPO_TOKEN}@github.com/flare-im/flare-im-core-examples.git" "../flare-im-core-examples"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -97,6 +100,8 @@ jobs:
       # 单仓 checkout 后这些路径不存在，cargo 会直接解析失败，
       # 所以这里按开发时的布局把依赖仓拉到同级位置。
       - name: 拉取同级仓库
+        env:
+          FLARE_REPO_TOKEN: ${{ secrets.FLARE_REPO_TOKEN }}
         run: |
           BR="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-main}}"
           clone() {
@@ -109,7 +114,8 @@ jobs:
           clone https://github.com/flare-im/flare-im-core-protocol-grpc.git "../flare-im-core-protocol-grpc"
           # 架构边界测试会跨仓校验七端 SDK 的事件分发实现，需要它在场
           clone https://github.com/flare-im/flare-im-core-sdk.git "../flare-im-core-sdk"
-          clone https://github.com/flare-im/flare-im-core-examples.git "../flare-im-core-examples"
+          # 示例仓是私有仓，要用 FLARE_REPO_TOKEN（对 flare-im 有读权限的令牌）
+          clone "https://x-access-token:${FLARE_REPO_TOKEN}@github.com/flare-im/flare-im-core-examples.git" "../flare-im-core-examples"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
@@ -359,6 +365,8 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: 拉取同级仓库
+        env:
+          FLARE_REPO_TOKEN: ${{ secrets.FLARE_REPO_TOKEN }}
         run: |
           BR="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-main}}"
           clone() {
@@ -373,7 +381,8 @@ jobs:
           # 判据要读客户端 SDK 的 packages / sdk-spec / examples；xtask 解析根目录时
           # 找不到它会直接 bail，不是跳过。
           clone https://github.com/flare-im/flare-im-core-sdk.git "../flare-im-core-sdk"
-          clone https://github.com/flare-im/flare-im-core-examples.git "../flare-im-core-examples"
+          # 示例仓是私有仓，要用 FLARE_REPO_TOKEN（对 flare-im 有读权限的令牌）
+          clone "https://x-access-token:${FLARE_REPO_TOKEN}@github.com/flare-im/flare-im-core-examples.git" "../flare-im-core-examples"
           # e2ee / 多端状态两道要读服务端源码（推送可见性、扇出实现）。
           clone https://github.com/flare-im/flare-im-core-server.git "../flare-im-core-server"
 
