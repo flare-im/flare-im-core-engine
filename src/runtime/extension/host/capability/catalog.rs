@@ -1,26 +1,29 @@
 use super::*;
+use crate::extension::capability::ui;
 
 impl CapabilityApi {
     /// Composer ("+" panel) entries of the plugins the current user may use on
-    /// `platform`, titles in `locale`, sorted by order then title. Reads a fresh
-    /// catalog each call; no further grant check, the server already trimmed it.
-    /// An entry declaring `availability` is listed only when its plugin says
-    /// it can be used now (see `capability_entry_availability.rs`).
+    /// `platform`, titles in `locale`, sorted by order then title. Reads the
+    /// account's local catalog and uses the last known availability answers.
+    /// Missing or stale data is checked in the background.
     pub async fn composer_actions(
         &self,
         platform: flare_im_plugin_protocol::manifest::ClientPlatform,
         locale: &str,
     ) -> Result<Vec<crate::extension::capability::ui::PluginComposerAction>> {
         self.session_guard
-            .run(async {
-                let (_, catalog) = self.fetch_plugin_ui_catalog().await?;
-                let actions = crate::extension::capability::ui::composer_actions(
+            .run_with_user(|user| async move {
+                let user = user.unwrap_or_default();
+                let Some(projection) = self.listing_catalog(&user) else {
+                    return Ok(Vec::new());
+                };
+                let actions = ui::composer_actions(
                     &self.default_app_id,
-                    &catalog,
+                    &projection.catalog,
                     platform,
                     locale,
                 );
-                self.admitted_composer_actions(actions).await
+                Ok(self.admitted_composer_actions(&user, projection, actions))
             })
             .await
     }
@@ -45,24 +48,28 @@ impl CapabilityApi {
     }
     /// "Me" (account) screen entries of the plugins the current user may use
     /// on `platform` (`account-entry` contributions), titles in `locale`,
-    /// sorted by order then title. Reads a fresh catalog each call; no further
-    /// grant check, the server already trimmed it. A `summary` is never called
-    /// here: the host dispatches its `query` operation (input `{}`) when it
+    /// sorted by order then title, from the account's local catalog.
+    /// `None` while the account has no local catalog yet (a background read
+    /// is started, and `CatalogChanged` follows when it lands).
+    /// The host dispatches a summary's `query` operation (input `{}`) when it
     /// shows the entry and reads the scalar at `summary.path`.
     pub async fn account_entries(
         &self,
         platform: flare_im_plugin_protocol::manifest::ClientPlatform,
         locale: &str,
-    ) -> Result<Vec<crate::extension::capability::ui::PluginAccountEntry>> {
+    ) -> Result<Option<Vec<crate::extension::capability::ui::PluginAccountEntry>>> {
         self.session_guard
-            .run(async {
-                let (_, catalog) = self.fetch_plugin_ui_catalog().await?;
-                Ok(crate::extension::capability::ui::account_entries(
-                    &self.default_app_id,
-                    &catalog,
-                    platform,
-                    locale,
-                ))
+            .run_with_user(|user| async move {
+                Ok(self
+                    .listing_catalog(&user.unwrap_or_default())
+                    .map(|projection| {
+                        ui::account_entries(
+                            &self.default_app_id,
+                            &projection.catalog,
+                            platform,
+                            locale,
+                        )
+                    }))
             })
             .await
     }
@@ -80,23 +87,29 @@ impl CapabilityApi {
         let request = crate::extension::capability::ui::parse_composer_actions(request)?;
         let entries = self
             .account_entries(request.platform, &request.locale)
-            .await?;
+            .await?
+            .unwrap_or_default();
         Ok(serde_json::json!({ "entries": entries }))
     }
 
+    /// Approved scan routes from the account's local catalog.
     pub async fn scan_handlers(
         &self,
         platform: flare_im_plugin_protocol::manifest::ClientPlatform,
         locale: &str,
     ) -> Result<Vec<crate::extension::capability::ui::PluginScanHandler>> {
         self.session_guard
-            .run(async {
-                let (_, catalog) = self.fetch_plugin_ui_catalog().await?;
-                Ok(crate::extension::capability::ui::scan_handlers(
-                    &self.default_app_id,
-                    &catalog,
-                    platform,
-                    locale,
+            .run_with_user(|user| async move {
+                Ok(self.listing_catalog(&user.unwrap_or_default()).map_or_else(
+                    Vec::new,
+                    |projection| {
+                        ui::scan_handlers(
+                            &self.default_app_id,
+                            &projection.catalog,
+                            platform,
+                            locale,
+                        )
+                    },
                 ))
             })
             .await
@@ -124,8 +137,8 @@ impl CapabilityApi {
     pub(super) async fn plugin_ui_catalog_now(&self) -> Result<Value> {
         Ok(self.fetch_plugin_ui_catalog().await?.0)
     }
-    /// A fresh catalog read; presentations waiting meanwhile share it
-    /// ([`crate::runtime::extension::host::CatalogFlight`]). The request carries the descriptor of the host's
+    /// A fresh catalog read; presentations waiting meanwhile share it.
+    /// The request carries the descriptor of the host's
     /// profile (`{"descriptor": ...}`, [`Self::plugin_client`]) and the catalog
     /// is read plugin by plugin with the same vocabulary
     /// ([`crate::extension::capability::ui::parse_catalog`]): a contribution
@@ -134,6 +147,20 @@ impl CapabilityApi {
     /// `sdk.plugin.catalog_unreachable`; a lapsed projection keeps its specific error.
     pub(super) async fn fetch_plugin_ui_catalog(
         &self,
+    ) -> Result<(Value, flare_im_plugin_protocol::ui::UiCatalog)> {
+        let generation = self.catalog_flight.generation();
+        let user = self.session_guard.capture_user().await?.unwrap_or_default();
+        let (raw, catalog) = self.request_plugin_ui_catalog(&user).await?;
+        self.catalog_flight
+            .completed(user, generation, catalog.clone());
+        // Open web bundle pages the fresh catalog no longer serves close here.
+        self.reconcile_bundle_sessions(&catalog);
+        Ok((raw, catalog))
+    }
+
+    pub(super) async fn request_plugin_ui_catalog(
+        &self,
+        user: &str,
     ) -> Result<(Value, flare_im_plugin_protocol::ui::UiCatalog)> {
         use crate::extension::capability::plugin_errors::{
             PLUGIN_CATALOG_UNREACHABLE_KEY, PLUGIN_PROJECTION_LAPSED_KEY,
@@ -144,8 +171,6 @@ impl CapabilityApi {
                 PLUGIN_CATALOG_UNREACHABLE_KEY,
             )
         };
-        let generation = self.catalog_flight.generation();
-        let user = self.session_guard.capture_user().await?.unwrap_or_default();
         // What this client renders: Core selects every contribution's variant
         // by it, and this read takes out what still does not fit.
         let client = self.plugin_client();
@@ -155,7 +180,7 @@ impl CapabilityApi {
                 serde_json::json!({ "descriptor": client.descriptor }),
                 None,
                 None,
-                None,
+                Some(user),
             )
             .await
             .map_err(|error| match &error {
@@ -177,10 +202,6 @@ impl CapabilityApi {
         if catalog.plugins.len() > 128 {
             return Err(CoreSdkError::system("plugin UI catalog limit"));
         }
-        self.catalog_flight
-            .completed(user, generation, catalog.clone());
-        // Open web bundle pages the catalog no longer serves close here.
-        self.reconcile_bundle_sessions(&catalog);
         Ok((result.data, catalog))
     }
 

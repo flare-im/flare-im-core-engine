@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 
 use super::*;
-use crate::events::{ExtensionEventType, PluginEventType, SdkEventType};
+use crate::events::{ExtensionEventType, SdkEventType};
 use crate::infrastructure::transport::http::http_client::HttpRequestContext;
 
 const SPREAD: u64 = 3_000;
@@ -101,9 +101,7 @@ fn notice(topic: &str, version: u64) -> AppNotice {
     }
 }
 
-/// The bus hands events to subscribers on a blocking thread and the catalog
-/// invalidation tries real HTTP; neither moves with the paused clock. Give
-/// them real time, bounded.
+/// Event callbacks run on a blocking thread outside the paused clock.
 async fn settle(done: impl Fn() -> bool) {
     for _ in 0..500 {
         if done() {
@@ -113,40 +111,6 @@ async fn settle(done: impl Fn() -> bool) {
             .await
             .unwrap();
     }
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_catalog_notice_invalidates_the_catalog_then_announces_once_after_the_jitter() {
-    let api = capability_api();
-    let bus = EventBus::new();
-    let announced = Arc::new(Mutex::new(Vec::<String>::new()));
-    let seen = announced.clone();
-    let _subscription = bus.on_event_type(
-        SdkEventType::Plugin(PluginEventType::CatalogChanged),
-        move |event| {
-            if let SdkEvent::Plugin(PluginEvent::CatalogChanged { version }) = event.as_ref() {
-                seen.lock().unwrap().push(version.clone());
-            }
-        },
-    );
-    let notices = AppNotices::with_jitter(api.clone(), bus.clone(), |_| 1_500);
-    let generation = api.catalog_flight.generation();
-
-    notices.notice(notice(PLUGIN_CATALOG_TOPIC, 7));
-    assert!(
-        api.catalog_flight.generation() > generation,
-        "the catalog is invalidated before the announcement"
-    );
-    notices.notice(notice(PLUGIN_CATALOG_TOPIC, 8));
-
-    tokio::time::sleep(Duration::from_millis(1_400)).await;
-    assert!(
-        announced.lock().unwrap().is_empty(),
-        "nothing before the jitter"
-    );
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    settle(|| !announced.lock().unwrap().is_empty()).await;
-    assert_eq!(*announced.lock().unwrap(), vec!["8".to_string()]);
 }
 
 #[tokio::test(start_paused = true)]

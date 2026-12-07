@@ -243,6 +243,7 @@ async fn scan_handler_listing_only_exposes_the_approved_platform_and_query() {
             "kitVocabulary": flare_im_plugin_protocol::ui::engine_vocabulary(),
         }))
         .unwrap();
+    api.refresh_catalog_for_test().await;
     let ios = json!({"platform": "ios", "locale": "zh-CN"});
     assert_eq!(
         api.plugin_scan_handlers(ios.clone()).await.unwrap(),
@@ -258,11 +259,12 @@ async fn scan_handler_listing_only_exposes_the_approved_platform_and_query() {
         json!({"handlers": []})
     );
     f.catalog.lock().unwrap()["plugins"][0]["queryOperations"] = json!([]);
+    api.refresh_catalog_for_test().await;
     assert_eq!(
         api.plugin_scan_handlers(ios).await.unwrap(),
         json!({"handlers": []})
     );
-    assert_eq!(f.calls_to(CATALOG).len(), 3);
+    assert_eq!(f.calls_to(CATALOG).len(), 2);
 }
 
 #[tokio::test]
@@ -426,7 +428,11 @@ async fn prepared_for_fixture(fixture: &Fixture) -> Value {
     let http = fixture.api.plugin_host.file_http().unwrap();
     let base = http.url_for("/").await.unwrap();
     let mut prepared = prepared_upload(false);
-    prepared["uploadUrl"] = json!(format!("{}{}", base.trim_end_matches('/'), signed_upload_path()));
+    prepared["uploadUrl"] = json!(format!(
+        "{}{}",
+        base.trim_end_matches('/'),
+        signed_upload_path()
+    ));
     prepared
 }
 
@@ -647,7 +653,10 @@ async fn file_upload_refuses_mismatched_metadata_and_external_or_expired_grants(
         ("sizeBytes", json!(5)),
         ("sha256", json!("wrong")),
         ("fileId", json!("https://host/file")),
-        ("uploadUrl", json!(format!("https://external.test{}", signed_upload_path()))),
+        (
+            "uploadUrl",
+            json!(format!("https://external.test{}", signed_upload_path())),
+        ),
         ("uploadUrl", json!("/private/../file?grant=x")),
         ("expiresAtMs", json!(1)),
     ] {

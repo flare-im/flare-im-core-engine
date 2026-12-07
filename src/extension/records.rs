@@ -8,6 +8,9 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+/// Reserved for the account's Core plugin catalog.
+pub(crate) const PLUGIN_CATALOG_NAMESPACE: &str = "flare.plugin";
+
 #[derive(Clone, Debug, Serialize)]
 pub struct RecordScope {
     pub app: String,

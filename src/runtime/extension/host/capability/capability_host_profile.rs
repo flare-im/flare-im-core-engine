@@ -2,6 +2,8 @@
 //! [`crate::runtime::extension::host::PluginHostProfile`].
 use serde_json::Value;
 
+use super::catalog_projection::RefreshCatalog;
+
 use crate::error::Result;
 use crate::runtime::extension::host::{AppIdentity, parse_profile};
 use crate::runtime::session::ClientRuntime;
@@ -12,7 +14,7 @@ impl ClientRuntime {
     /// the kit's `PLUGIN_UI_VOCABULARY`, the native capabilities the app
     /// allows and its web bundle runtime. Call it after `init`, before or
     /// after login; it lasts until the next call. A different profile drops
-    /// the catalog read in flight and announces the cards presented lately
+    /// the catalog read in flight, refreshes the local catalog, and announces the cards presented lately
     /// again, so hosts present them against what the new profile selects.
     /// Until a host calls it, plugin views are read with vocabulary version 1
     /// and no native capability.
@@ -34,6 +36,9 @@ impl ClientRuntime {
             && let Some(capability) = capability
         {
             capability.invalidate_plugin_catalog().await?;
+            capability
+                .refresh_invalidated_catalog(RefreshCatalog::Forced)
+                .await;
         }
         Ok(())
     }

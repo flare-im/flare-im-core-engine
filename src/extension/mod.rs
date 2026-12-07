@@ -142,6 +142,7 @@ impl ExtensionDescriptor {
     pub fn from_extension(extension: &impl SdkExtension) -> Result<Self> {
         let ns = extension.namespace();
         if ns.is_empty()
+            || ns == records::PLUGIN_CATALOG_NAMESPACE
             || ns.len() > 128
             || !ns.split('.').all(|part| {
                 !part.is_empty()

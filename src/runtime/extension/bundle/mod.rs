@@ -617,17 +617,6 @@ impl BundleBridge {
         }
     }
 
-    /// A catalog notice: with pages open, read the catalog now so a withdrawn
-    /// bundle's pages close without waiting for the host to read it.
-    pub(crate) async fn refresh(&self, host: &dyn BundleHost) {
-        if self.plugin_host.bundles.sessions.is_empty() {
-            return;
-        }
-        if let Err(error) = host.fresh_catalog().await {
-            tracing::debug!(target: "flare_sdk.plugin", %error, "bundle catalog refresh failed");
-        }
-    }
-
     /// Ends every page (signing out) and removes what bundles stored for
     /// `user`.
     pub(crate) async fn end(&self, user: Option<&str>) {

@@ -716,6 +716,7 @@ fn assemble_capability_api(
                 distribution: config.effective_distribution(),
             },
         )
+        .with_catalog_records(store_ref.extension_records.clone())
         .with_plugin_command_store(store_ref.plugin_commands.clone())
         .with_plugin_consent_store(store_ref.plugin_consents.clone())
         .with_plugin_bundle_storage(store_ref.plugin_bundle_storage.clone())

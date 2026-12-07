@@ -131,10 +131,6 @@ impl CapabilityApi {
         self.bundles().reconcile(catalog);
     }
 
-    pub(crate) async fn refresh_bundle_sessions(&self) {
-        self.bundles().refresh(self).await;
-    }
-
     /// The session ended: its bundle pages, what it learned about bundles
     /// and its pages' uploads go with it.
     pub(crate) async fn end_bundle_sessions(&self, user: Option<&str>) {

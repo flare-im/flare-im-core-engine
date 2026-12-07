@@ -369,8 +369,8 @@ impl<Access> EventBus<Access> {
         )
     }
 
-    /// The app's plugin catalog changed; the argument is the announced
-    /// version. The SDK has already invalidated its catalog.
+    /// The plugin entries a host lists changed. The callback receives the
+    /// catalog projection version, including when availability alone changed.
     pub fn on_plugin_catalog_changed<F>(&self, f: F) -> Subscription
     where
         F: Fn(&str) + Send + Sync + 'static,

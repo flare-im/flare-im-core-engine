@@ -167,7 +167,7 @@ impl CapabilityApi {
     }
     /// The catalog to present with: a read that completed while this
     /// presentation waited for it (a screen of cards shares one read), else
-    /// one read now. Nothing is kept after the reads ([`crate::runtime::extension::host::CatalogFlight`]).
+    /// one fresh authorization read while they are waiting.
     pub(super) async fn presentation_catalog(
         &self,
     ) -> Result<flare_im_plugin_protocol::ui::UiCatalog> {
@@ -182,6 +182,7 @@ impl CapabilityApi {
     /// Keep any catalog read in flight from being shared with later
     /// presentations.
     pub(crate) fn invalidate_catalog_reads(&self) {
+        let _projection = self.projection();
         self.catalog_flight.invalidate();
     }
     /// The plugin catalog changed (the app returned to the foreground, say):
@@ -193,7 +194,7 @@ impl CapabilityApi {
     /// one of its features), not installed, no permission or unsupported
     /// platform.
     pub async fn invalidate_plugin_catalog(&self) -> Result<()> {
-        self.catalog_flight.invalidate();
+        self.invalidate_catalog_reads();
         self.plugin_host.bundles.choices.forget();
         if let Some(driver) = &self.viewer_state {
             driver.announce_recent(None).await;
@@ -205,7 +206,7 @@ impl CapabilityApi {
     /// cards.
     pub(super) async fn after_plugin_error(&self, error: &CoreSdkError, plugin_id: &str) {
         if crate::extension::capability::plugin_errors::invalidates_catalog(error) {
-            self.catalog_flight.invalidate();
+            self.invalidate_catalog_reads();
             if let Some(driver) = &self.viewer_state {
                 driver.announce_recent(Some(plugin_id)).await;
             }

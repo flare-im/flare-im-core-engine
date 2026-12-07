@@ -922,6 +922,7 @@ async fn plugin_rejections_come_back_as_localized_keys() {
 #[tokio::test]
 async fn account_entries_list_the_catalog_entries_for_the_platform() {
     let f = Fixture::new(json!(["present"])).await;
+    f.api.refresh_catalog_for_test().await;
     let listed = f
         .api
         .plugin_account_entries(json!({"platform": "ios", "locale": "en-US"}))
@@ -946,12 +947,14 @@ async fn account_entries_list_the_catalog_entries_for_the_platform() {
             "zh-CN",
         )
         .await
+        .unwrap()
         .unwrap();
     assert_eq!(zh[0].title, "示例页");
     // Another platform the plugin does not list: nothing.
     let mut catalog = f.catalog.lock().unwrap().clone();
     catalog["plugins"][0]["extensions"]["platforms"] = json!(["web"]);
     *f.catalog.lock().unwrap() = catalog;
+    f.api.refresh_catalog_for_test().await;
     assert!(
         f.api
             .account_entries(
@@ -960,7 +963,8 @@ async fn account_entries_list_the_catalog_entries_for_the_platform() {
             )
             .await
             .unwrap()
-            .is_empty()
+            .is_some_and(|entries| entries.is_empty()),
+        "a loaded catalog with nothing for the platform lists an empty set"
     );
     assert!(
         f.api

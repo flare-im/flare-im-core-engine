@@ -270,8 +270,7 @@ impl SyncNotify {
 /// `event_type` is the topic, `payload` `{"version": "<decimal>", "appWide": bool}`.
 /// Published after the notice's spread; Core never interprets a topic.
 pub const APP_NOTICE_SOURCE: &str = "flare.app_notice";
-/// The topic of the app's plugin catalog, which the SDK handles itself
-/// (announced as `PluginEvent::CatalogChanged`).
+/// The topic that prompts the SDK to refresh the app's plugin catalog.
 pub const PLUGIN_CATALOG_TOPIC: &str = "flare.plugin.catalog";
 
 /// 扩展域事件：业务自定义推送
@@ -308,12 +307,10 @@ pub struct PluginRealtime {
 pub enum PluginEvent {
     /// A plugin realtime packet ([`PluginRealtime`]).
     Realtime(Box<PluginRealtime>),
-    /// The app's plugin catalog changed (a plugin enabled, disabled or
-    /// reconfigured). The SDK has already invalidated its catalog; hosts read
-    /// their plugin entries again. Emitted after a random 0-3 s delay, with the
-    /// notices of 3 s merged into one.
+    /// The plugin entries a host lists changed because the catalog content
+    /// or an entry's availability changed. Hosts can read the local lists again.
     CatalogChanged {
-        /// The authorization projection version Core announced.
+        /// The catalog projection version.
         version: String,
     },
     /// The engine asks the host to do its part of a plugin host capability

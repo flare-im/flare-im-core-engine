@@ -214,9 +214,11 @@ Events uniformly use `SdkEvent`:
 - Plugin realtime packets (`DataPacket.capability`, `im.realtime.deliver`)
   surface as `SdkEvent::Plugin(PluginEvent::Realtime)`: expired packets and
   payloads that are not JSON objects are dropped. The app's
-  `flare.plugin.catalog` / `changed` notice invalidates the plugin catalog and
-  surfaces as `PluginEvent::CatalogChanged` after a random 0-3 s delay, with
-  notices within 3 s merged. Bindings emit them as `plugin.realtime` (7001,
+  `flare.plugin.catalog` / `changed` notice invalidates in-flight catalog reads
+  and schedules a background refresh after a jittered delay. The account's
+  local catalog backs the composer, account and scan lists.
+  `PluginEvent::CatalogChanged` signals a change to the catalog content or
+  an entry's availability. Bindings emit these events as `plugin.realtime` (7001,
   `im://plugin_realtime`) and `plugin.catalog_changed` (7002,
   `im://plugin_catalog_changed`).
 - `bindings/contract/events.json` maintains cross-platform event ids, C codes,

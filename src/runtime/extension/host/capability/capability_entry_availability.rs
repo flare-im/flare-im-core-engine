@@ -1,186 +1,149 @@
-//! Composer entries whose plugin says whether they can be used now
-//! (`availability` on a composer-action, see
-//! [`flare_im_plugin_protocol::ui::UiEntryAvailability`]).
-//!
-//! The SDK asks each declared `query` (input `{}`) before listing the entry,
-//! concurrently and within [`AVAILABILITY_TIME_LIMIT`]; only a boolean `true`
-//! at the declared path lists it. An error, a refusal, a timeout or any other
-//! answer hides it. Answers are kept per (user, plugin, operation) for at most
-//! [`AVAILABILITY_TTL_MS`], and forgotten when the catalog is invalidated (a
-//! catalog notice, [`CapabilityApi::invalidate_plugin_catalog`], a plugin
-//! answering disabled or not installed), so opening the "+" panel again does
-//! not call the plugin each time. Presentation only: the plugin still refuses
-//! an invocation it cannot serve.
+//! Local availability answers for composer entries, scoped to one catalog generation.
 
-use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use flare_im_plugin_protocol::ui::UiEntryAvailability;
 use serde_json::Value;
 
-use crate::extension::capability::ui::PluginComposerAction;
-use crate::runtime::extension::host::capability::CapabilityApi;
+use super::{CapabilityApi, catalog_projection::CatalogSnapshot};
+use crate::extension::capability::ui::{PluginComposerAction, admitted_composer_paths};
+use crate::runtime::executor::{now_millis, spawn_background, timeout};
 
-/// Longest wait for all availability answers of one listing.
-pub(crate) const AVAILABILITY_TIME_LIMIT: Duration = Duration::from_millis(2000);
-/// How long one answer is reused.
-pub(crate) const AVAILABILITY_TTL_MS: i64 = 10_000;
-const MAX_AVAILABILITY_ANSWERS: usize = 512;
+const AVAILABILITY_TIME_LIMIT: Duration = Duration::from_secs(2);
+const AVAILABILITY_TTL_MS: u64 = 10_000;
 
-#[derive(Clone)]
+type Question = (String, String);
+
+#[derive(Default)]
 struct Answer {
-    data: Option<Value>,
-    generation: u64,
-    at_ms: i64,
+    admitted_paths: BTreeSet<String>,
+    checked_at_ms: Option<u64>,
+    checking: bool,
 }
 
 impl Answer {
-    fn current(&self, generation: u64, now: i64) -> bool {
-        self.generation == generation && now.saturating_sub(self.at_ms) < AVAILABILITY_TTL_MS
+    fn read(&mut self, path: &str, now: u64) -> (bool, bool) {
+        let recheck = !self.checking
+            && self
+                .checked_at_ms
+                .is_none_or(|at| now.saturating_sub(at) >= AVAILABILITY_TTL_MS);
+        self.checking |= recheck;
+        (self.admitted_paths.contains(path), recheck)
     }
 }
 
-/// Recent availability answers, keyed by (user, plugin, operation).
+/// One slot per offered query, containing only admitted paths from the catalog.
+/// Replacing the snapshot drops every answer from the previous generation.
 #[derive(Default)]
 pub(super) struct EntryAvailability {
-    answers: Mutex<HashMap<(String, String, String), Answer>>,
-}
-impl EntryAvailability {
-    fn answer(
-        &self,
-        key: &(String, String, String),
-        generation: u64,
-        now: i64,
-    ) -> Option<Option<Value>> {
-        self.answers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(key)
-            .filter(|answer| answer.current(generation, now))
-            .map(|answer| answer.data.clone())
-    }
-    fn remember(
-        &self,
-        key: (String, String, String),
-        data: Option<Value>,
-        generation: u64,
-        now: i64,
-    ) {
-        let mut answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
-        if answers.len() == MAX_AVAILABILITY_ANSWERS && !answers.contains_key(&key) {
-            answers.retain(|_, answer| answer.current(generation, now));
-            if answers.len() == MAX_AVAILABILITY_ANSWERS
-                && let Some(oldest) = answers
-                    .iter()
-                    .min_by_key(|(_key, answer)| answer.at_ms)
-                    .map(|(key, _)| key.clone())
-            {
-                answers.remove(&oldest);
-            }
-        }
-        answers.insert(
-            key,
-            Answer {
-                data,
-                generation,
-                at_ms: now,
-            },
-        );
-    }
+    answers: Mutex<HashMap<Question, Answer>>,
 }
 
-fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
+impl EntryAvailability {
+    fn complete(&self, question: Question, admitted_paths: BTreeSet<String>) -> bool {
+        let mut answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
+        let answer = answers.entry(question).or_default();
+        answer.checked_at_ms = Some(now_millis());
+        answer.checking = false;
+        std::mem::replace(&mut answer.admitted_paths, admitted_paths) != answer.admitted_paths
+    }
 }
 
 impl CapabilityApi {
-    /// `actions` without the entries their plugin does not admit now.
-    pub(super) async fn admitted_composer_actions(
+    pub(super) fn admitted_composer_actions(
         &self,
-        actions: Vec<PluginComposerAction>,
-    ) -> crate::error::Result<Vec<PluginComposerAction>> {
-        if actions.iter().all(|a| a.availability.is_none()) {
-            return Ok(actions);
+        user: &str,
+        snapshot: Arc<CatalogSnapshot>,
+        mut actions: Vec<PluginComposerAction>,
+    ) -> Vec<PluginComposerAction> {
+        let now = now_millis();
+        let mut questions = Vec::new();
+        {
+            let mut answers = snapshot
+                .availability
+                .answers
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            actions.retain(|action| {
+                let Some(availability) = &action.availability else {
+                    return true;
+                };
+                let question = (action.plugin_id.clone(), availability.operation.clone());
+                let (admitted, recheck) = answers
+                    .entry(question.clone())
+                    .or_default()
+                    .read(&availability.path, now);
+                if recheck {
+                    questions.push(question);
+                }
+                admitted
+            });
         }
-        let session = self.session_guard.capture_user().await?;
-        let user = session.clone().unwrap_or_default();
-        let generation = self.catalog_flight.generation();
-        let now = now_ms();
-        let mut asks: Vec<(String, UiEntryAvailability)> = Vec::new();
-        let mut known: HashMap<(String, String), Option<Value>> = HashMap::new();
-        for action in &actions {
-            let Some(availability) = &action.availability else {
-                continue;
-            };
-            let pair = (action.plugin_id.clone(), availability.operation.clone());
-            if known.contains_key(&pair)
-                || asks
-                    .iter()
-                    .any(|(plugin, a)| *plugin == pair.0 && a.operation == pair.1)
-            {
-                continue;
-            }
-            let key = (user.clone(), pair.0.clone(), pair.1.clone());
-            match self.entry_availability.answer(&key, generation, now) {
-                Some(admitted) => {
-                    known.insert(pair, admitted);
-                }
-                None => asks.push((action.plugin_id.clone(), availability.clone())),
-            }
-        }
-        let answers = futures::future::join_all(asks.iter().map(|(_, availability)| async move {
-            match crate::runtime::executor::timeout(
-                AVAILABILITY_TIME_LIMIT,
-                self.dispatch(
-                    &availability.operation,
-                    Value::Object(Default::default()),
-                    None,
-                    None,
-                    None,
-                ),
-            )
-            .await
-            {
-                Ok(Ok(result)) => result.success.then_some(result.data),
-                Ok(Err(error)) => {
-                    tracing::debug!(target: "flare_sdk.plugin", operation = %availability.operation, %error, "composer entry availability unavailable; entry hidden");
-                    None
-                }
-                Err(_) => {
-                    tracing::debug!(target: "flare_sdk.plugin", operation = %availability.operation, "composer entry availability timed out; entry hidden");
-                    None
-                }
-            }
-        }))
-        .await;
-        // A session that changed meanwhile answers nothing for the old one.
-        self.session_guard
-            .ensure_unchanged(session.as_deref())
-            .await?;
-        let catalog_current = self.catalog_flight.generation() == generation;
-        for ((plugin, availability), admitted) in asks.into_iter().zip(answers) {
-            if catalog_current {
-                self.entry_availability.remember(
-                    (user.clone(), plugin.clone(), availability.operation.clone()),
-                    admitted.clone(),
-                    generation,
-                    now_ms(),
+        if !questions.is_empty() {
+            let api = self.clone();
+            let user = user.to_owned();
+            spawn_background(async move {
+                let check = futures::future::join_all(
+                    questions
+                        .into_iter()
+                        .map(|question| api.check_entry_availability(&user, &snapshot, question)),
                 );
-            }
-            known.insert((plugin, availability.operation), admitted);
+                if let Some(bus) = &api.bus {
+                    bus.lifetime().until_retired(check).await;
+                } else {
+                    check.await;
+                }
+            });
         }
-        Ok(actions
-            .into_iter()
-            .filter(|action| {
-                action.availability.as_ref().is_none_or(|availability| {
-                    known
-                        .get(&(action.plugin_id.clone(), availability.operation.clone()))
-                        .and_then(Option::as_ref)
-                        .is_some_and(|data| availability.admits(data))
-                })
-            })
-            .collect())
+        actions
+    }
+
+    async fn check_entry_availability(
+        &self,
+        user: &str,
+        snapshot: &Arc<CatalogSnapshot>,
+        question: Question,
+    ) {
+        if !self.current_catalog(snapshot) {
+            return;
+        }
+        let result = timeout(
+            AVAILABILITY_TIME_LIMIT,
+            self.dispatch(
+                &question.1,
+                Value::Object(Default::default()),
+                None,
+                None,
+                Some(user),
+            ),
+        )
+        .await;
+        if self
+            .session_guard
+            .ensure_unchanged(Some(user))
+            .await
+            .is_err()
+        {
+            return;
+        }
+        let paths = match result {
+            Ok(Ok(result)) if result.success => {
+                admitted_composer_paths(&snapshot.catalog, &question.0, &question.1, &result.data)
+            }
+            Ok(Ok(_)) => BTreeSet::new(),
+            Ok(Err(error)) => {
+                tracing::debug!(target: "flare_sdk.plugin", operation = %question.1, %error, "composer entry availability unavailable");
+                BTreeSet::new()
+            }
+            Err(_) => {
+                tracing::debug!(target: "flare_sdk.plugin", operation = %question.1, "composer entry availability timed out");
+                BTreeSet::new()
+            }
+        };
+        if snapshot.availability.complete(question, paths) && self.current_catalog(snapshot) {
+            self.publish_catalog_changed(snapshot.catalog.version);
+        }
     }
 }
 

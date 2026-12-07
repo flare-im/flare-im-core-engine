@@ -9,10 +9,9 @@ struct CatalogRead {
     generation: u64,
     catalog: flare_im_plugin_protocol::ui::UiCatalog,
 }
-/// Catalog reads for presentation are coalesced, never cached: a
-/// presentation reuses a read only when that read completed after the
-/// presentation started waiting (a screen of cards shares one read), so no
-/// positive grant is kept between calls. An invalidation
+/// Concurrent presentations can share a fresh authorization read. A
+/// presentation only reuses a read completed after it started waiting,
+/// so a screen of cards can share one response. An invalidation
 /// (`CapabilityApi::invalidate_plugin_catalog`, or a plugin answering
 /// disabled, not installed, no permission or unsupported platform) keeps a
 /// read that started before it from being shared.

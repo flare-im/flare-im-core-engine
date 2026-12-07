@@ -25,7 +25,6 @@ use crate::infrastructure::transport::SocketHandler;
 use crate::infrastructure::transport::socket::PacketSender;
 use crate::infrastructure::transport::socket::SyncSocket;
 use crate::infrastructure::transport::socket::socket_client::connect_device_platform;
-use crate::runtime::AppNoticePort;
 use crate::runtime::LinkInbound;
 use crate::runtime::assembler::device_config::SocketTransport;
 use crate::runtime::executor::BackgroundTask;
@@ -33,6 +32,7 @@ use crate::runtime::executor::delay;
 use crate::runtime::executor::now_millis;
 use crate::runtime::executor::timeout;
 use crate::runtime::executor::{spawn_background, spawn_background_task};
+use crate::runtime::extension::host::capability::AppNotices;
 use crate::runtime::link::server_clock::ServerClock;
 use crate::runtime::link::{
     ConnectionRuntime, ConnectionStatus, DeviceReach, LinkDriver, LinkFuture, LinkHandle,
@@ -59,8 +59,9 @@ const PARK_OUTBOX_POLL: Duration = Duration::from_millis(100);
 const PARK_ACK_CAP: Duration = Duration::from_secs(1);
 /// 应答之后送出最后一批送达确认的时限。
 const PARK_LAST_ACKS_CAP: Duration = Duration::from_millis(500);
-/// 读角标（未读总数）的时限：读不出来就报 0，不为它拖住状态上报。
-const BADGE_READ_CAP: Duration = Duration::from_millis(300);
+#[path = "link/device_reports.rs"]
+mod device_reports;
+use device_reports::run_state_reports;
 
 pub struct SdkEngine {
     stores: StoreProvider,
@@ -76,7 +77,7 @@ pub struct SdkEngine {
     chain: Arc<MiddlewareChain>,
     reliable_queue: Option<Arc<ReliableSendQueue>>,
     /// Receives the app's config notices of every connection.
-    app_notices: Arc<OnceLock<Arc<dyn AppNoticePort>>>,
+    app_notices: Arc<OnceLock<Arc<AppNotices>>>,
     /// The server clock estimate, fed by the downlink frames of every connection.
     server_clock: ServerClock,
     /// 设备可达状态：前后台、后台展示方、托管进度，决定到达的消息由不由本进程确认。
@@ -300,7 +301,7 @@ impl SdkEngine {
 
     /// Hands the app config notices of every later connection to
     /// `notices`; set once while the client is built.
-    pub(crate) fn set_app_notices(&self, notices: Arc<dyn AppNoticePort>) {
+    pub(crate) fn set_app_notices(&self, notices: Arc<AppNotices>) {
         if self.app_notices.set(notices).is_err() {
             tracing::warn!("app notices already set; keeping the first");
         }
@@ -310,6 +311,9 @@ impl SdkEngine {
     /// `ensure_session_active`）在 connect 之前即可用。登出经 [`Self::deactivate_local_session`] 清空。
     pub(crate) async fn adopt_local_session_identity(&self, user_id: &str) {
         *self.current_user_id.write().await = user_id.to_string();
+        if let Some(notices) = self.app_notices.get() {
+            notices.capability.load_catalog_projection(user_id).await;
+        }
     }
 
     /// 开始会话的链路：上线（收到 CONNECT_ACK）即返回。首轮候选全部失败时返回错误，但链路状态机
@@ -338,6 +342,9 @@ impl SdkEngine {
             return;
         }
         self.bus.lifetime().retire();
+        if let Some(notices) = self.app_notices.get() {
+            notices.capability.drop_catalog_projection();
+        }
         self.link_driver.abort_anti_entropy_probe();
         self.sync_manager.stop_sync();
         if let Some(queue) = &self.reliable_queue {
@@ -457,7 +464,7 @@ pub(crate) struct EngineLinkDriver {
     event_deduper: EventDeduper,
     notification_pipeline: NotificationInboundPipeline,
     metrics: MetricsRecorder,
-    app_notices: Arc<OnceLock<Arc<dyn AppNoticePort>>>,
+    app_notices: Arc<OnceLock<Arc<AppNotices>>>,
     realtime_handlers: Option<Arc<crate::extension::realtime::RealtimeHandlers>>,
     server_clock: ServerClock,
     /// 设备可达状态：每条连接的监听器与分发器各带一份，托管交接的进度也记在这里。
@@ -605,58 +612,6 @@ async fn wait_until_synced(mut receiver: EventReceiver, run_id: String) {
     let _ = timeout(SYNC_READY_CAP, ready).await;
 }
 
-/// 设备状态上报的唯一出口：一次送一个，送的时候还没送出的只留最新的那个。
-///
-/// 发送要等连接的锁（同步请求等回包时一直占着），所以不放在链路状态机的执行线上。又必须有先后：
-/// 用户刚进后台又回来时，`PARKING` 若排到 `ACTIVE` 后面送出，服务端就会在用户看着屏幕时把提示交给
-/// 推送，链路上不再有新消息。发送端随引擎销毁，循环随之结束。
-async fn run_state_reports(
-    mut reports: watch::Receiver<Option<DeviceLinkState>>,
-    sender: Arc<PacketSender>,
-    stores: StoreProvider,
-    reach: Arc<DeviceReach>,
-) {
-    while reports.changed().await.is_ok() {
-        let latest = *reports.borrow_and_update();
-        let Some(state) = latest else {
-            continue;
-        };
-        // 已作废的托管（用户回来了、换了连接）不再送出；读角标期间作废的也一样。
-        if state == DeviceLinkState::Parking && !reach.parking_pending() {
-            continue;
-        }
-        let badge = unread_badge(&stores).await;
-        if state == DeviceLinkState::Parking && !reach.parking_pending() {
-            continue;
-        }
-        if let Err(error) = sender
-            .send_device_state(
-                state,
-                badge,
-                i64::try_from(now_millis()).unwrap_or(i64::MAX),
-            )
-            .await
-        {
-            // 没有连接时属正常：下一次建连会带上当时的状态。
-            tracing::debug!(%error, ?state, "device state report was not sent");
-        }
-    }
-}
-
-/// 角标：未读总数，口径与首页一致。读不出来或太慢就报 0。
-async fn unread_badge(stores: &StoreProvider) -> u32 {
-    match timeout(BADGE_READ_CAP, stores.conversations.list()).await {
-        Ok(Ok(conversations)) => {
-            u32::try_from(crate::domain::total_unread(&conversations)).unwrap_or(u32::MAX)
-        }
-        Ok(Err(error)) => {
-            tracing::debug!(%error, "reading the unread total for the badge failed");
-            0
-        }
-        Err(_) => 0,
-    }
-}
-
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
 impl LinkDriver for EngineLinkDriver {
@@ -681,7 +636,11 @@ impl LinkDriver for EngineLinkDriver {
                 self.notification_pipeline.clone(),
                 self.metrics.clone(),
             )
-            .with_app_notices(self.app_notices.get().cloned())
+            .with_app_notices(
+                self.app_notices
+                    .get()
+                    .map(|notices| Arc::clone(notices) as Arc<dyn crate::runtime::AppNoticePort>),
+            )
             .with_realtime_handlers(self.realtime_handlers.clone())
             .with_server_clock(self.server_clock.clone())
             .with_delivery_confirmation(self.reach.clone(), self.delivery_acks.clone())
@@ -785,6 +744,11 @@ impl LinkDriver for EngineLinkDriver {
             return boxed(async {});
         }
         self.notify.on_link_up(matches!(up, LinkUp::First));
+        if !matches!(up, LinkUp::Resumed)
+            && let Some(notices) = self.app_notices.get()
+        {
+            notices.capability.refresh_catalog_on_connection(&user_id);
+        }
         match up {
             LinkUp::First => {
                 // 启动分类：本地已有该用户数据 → 热启动（静默补齐，不阻塞首屏）；本地空 → 冷启动（用户可见 gate）。

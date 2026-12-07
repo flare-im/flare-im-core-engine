@@ -33,11 +33,14 @@ fn approved_scan_handlers_are_localized_and_serialized_at_the_core_boundary() {
 }
 
 #[test]
-fn app_expiry_platform_query_and_page_grants_fail_closed() {
+fn scan_routes_keep_their_app_platform_query_and_page_filters() {
     assert!(scan_handlers("other", &catalog(), ClientPlatform::Ios, "en").is_empty());
     let mut expired = catalog();
     expired.valid_until_ms = now_ms();
-    assert!(scan_handlers("app", &expired, ClientPlatform::Ios, "en").is_empty());
+    assert_eq!(
+        scan_handlers("app", &expired, ClientPlatform::Ios, "en").len(),
+        1
+    );
     assert!(scan_handlers("app", &catalog(), ClientPlatform::Android, "en").is_empty());
     let mut no_query = catalog();
     no_query.plugins[0].query_operations.clear();

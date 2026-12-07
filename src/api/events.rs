@@ -220,9 +220,8 @@ impl IMClient {
         Ok(self.bus_sync()?.on_plugin_realtime(f))
     }
 
-    /// The app's plugin catalog changed (after the SDK invalidated its
-    /// catalog, a random 0-3 s later, notices of 3 s merged); the argument is
-    /// the announced version.
+    /// The plugin entries a host lists changed. The callback receives the
+    /// catalog projection version, including when availability alone changed.
     pub fn on_plugin_catalog_changed<F>(&self, f: F) -> Result<Subscription>
     where
         F: Fn(&str) + Send + Sync + 'static,

@@ -607,6 +607,7 @@ async fn detail_runs_the_detail_operation_and_resolves_its_document() {
 async fn catalog_carries_audience_configuration_and_forwardability() {
     use flare_im_plugin_protocol::manifest::ClientPlatform;
     let f = Fixture::new().await;
+    f.api.refresh_catalog_for_test().await;
     let actions = f
         .api
         .plugin_composer_actions(json!({"platform": "ios", "locale": "en-US"}))
@@ -621,6 +622,7 @@ async fn catalog_carries_audience_configuration_and_forwardability() {
     for (declared, listed) in [("pollNow", json!("pollNow")), ("Poll-Now", Value::Null)] {
         contribution_mut(&mut f.catalog.lock().unwrap(), "example.poll.create").client_action =
             Some(declared.into());
+        f.api.refresh_catalog_for_test().await;
         let actions = f
             .api
             .plugin_composer_actions(json!({"platform": "ios", "locale": "en-US"}))
@@ -648,12 +650,14 @@ async fn catalog_carries_audience_configuration_and_forwardability() {
         .forwardable = true;
     assert!(f.api.plugin_card_forwardable(&message).await);
     f.catalog.lock().unwrap().valid_until_ms = 1;
-    assert!(
+    f.api.refresh_catalog_for_test().await;
+    assert_eq!(
         f.api
             .composer_actions(ClientPlatform::Ios, "")
             .await
             .unwrap()
-            .is_empty()
+            .len(),
+        1
     );
     f.catalog.lock().unwrap().app_id = "202".into();
     let mut other = message;

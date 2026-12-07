@@ -5,8 +5,8 @@
 //! app's clients do not all re-read in the same instant.
 //!
 //! The plugin catalog (`flare.plugin.catalog`) is the SDK's own topic: its
-//! notice invalidates the catalog at once and announces
-//! `PluginEvent::CatalogChanged` to hosts. Any other topic belongs to an extension and is announced as
+//! notice invalidates in-flight reads at once and schedules a projection refresh.
+//! Any other topic belongs to an extension and is announced as
 //! `SdkEvent::Extension` from [`APP_NOTICE_SOURCE`], named by the topic, with
 //! `{"version": "<decimal>", "appWide": bool}`. Core never interprets a topic.
 
@@ -17,14 +17,12 @@ use std::time::Duration;
 use flare_proto::common::AppNotice;
 use rand::Rng;
 
-use crate::events::{
-    APP_NOTICE_SOURCE, EventBus, ExtensionEvent, PLUGIN_CATALOG_TOPIC, PluginEvent, SdkEvent,
-};
+use super::{CapabilityApi, catalog_projection::RefreshCatalog};
+use crate::events::{APP_NOTICE_SOURCE, EventBus, ExtensionEvent, PLUGIN_CATALOG_TOPIC, SdkEvent};
 use crate::runtime::AppNoticePort;
 use crate::runtime::executor::delay;
 use crate::runtime::executor::now_millis;
 use crate::runtime::executor::spawn_background;
-use crate::runtime::extension::host::capability::CapabilityApi;
 
 /// The shortest and the longest spread honored, whatever a notice says.
 pub(super) const MIN_SPREAD_MS: u64 = 3_000;
@@ -100,7 +98,7 @@ fn random_jitter_ms(spread_ms: u64) -> u64 {
 /// the other topics to extensions on its event bus.
 #[derive(Clone)]
 pub(crate) struct AppNotices {
-    capability: CapabilityApi,
+    pub(crate) capability: CapabilityApi,
 
     bus: EventBus,
     windows: Arc<Mutex<HashMap<String, NoticeWindow>>>,
@@ -112,7 +110,11 @@ impl AppNotices {
         Self::with_jitter(capability, bus, random_jitter_ms)
     }
 
-    fn with_jitter(capability: CapabilityApi, bus: EventBus, jitter_ms: fn(u64) -> u64) -> Self {
+    pub(super) fn with_jitter(
+        capability: CapabilityApi,
+        bus: EventBus,
+        jitter_ms: fn(u64) -> u64,
+    ) -> Self {
         Self {
             capability,
             bus,
@@ -134,16 +136,13 @@ impl AppNotices {
             return;
         };
         if topic == PLUGIN_CATALOG_TOPIC {
-            // Re-announce the recent plugin cards against the fresh catalog, then tell hosts
-            // to read their plugin entries again.
+            // Re-announce recent cards and refresh the local entry projection.
             if let Err(error) = self.capability.invalidate_plugin_catalog().await {
                 tracing::debug!(target: "flare_sdk.plugin", %error, "plugin catalog invalidation failed");
             }
-            self.capability.refresh_bundle_sessions().await;
-            self.bus
-                .publish(SdkEvent::Plugin(PluginEvent::CatalogChanged {
-                    version: pending.version.to_string(),
-                }));
+            self.capability
+                .refresh_invalidated_catalog(RefreshCatalog::Notice)
+                .await;
             return;
         }
         let payload = serde_json::json!({

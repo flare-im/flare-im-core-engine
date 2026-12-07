@@ -72,6 +72,13 @@ pub(crate) use app_notices::AppNotices;
 #[path = "capability_viewer.rs"]
 mod viewer;
 
+#[cfg(test)]
+type DispatchDouble = Arc<
+    dyn Fn(&str, Value) -> futures::future::BoxFuture<'static, Result<CapabilityDispatchResult>>
+        + Send
+        + Sync,
+>;
+
 #[derive(Clone)]
 pub struct CapabilityApi {
     pub(super) plugin_commands:
@@ -96,14 +103,14 @@ pub struct CapabilityApi {
     /// Background reads of presented cards' viewer layers (`viewerState`).
     viewer_state: Option<Arc<viewer::ViewerStateDriver>>,
     catalog_flight: Arc<crate::runtime::extension::host::CatalogFlight>,
+    catalog_projection: Arc<std::sync::Mutex<catalog_projection::CatalogProjection>>,
+    catalog_records: Option<catalog_record::CatalogRecords>,
     /// The host's plugin UI profile, shared with the client across sessions:
     /// the vocabulary catalogs are read with, the descriptor sent with every
     /// catalog read and the native allowlist of every action.
     plugin_host: Arc<crate::runtime::extension::host::PluginHostSlot>,
     /// The application build and distribution the descriptor carries.
     app_identity: crate::runtime::extension::host::AppIdentity,
-    /// Recent answers of composer entries' availability queries.
-    entry_availability: Arc<entry_availability::EntryAvailability>,
     /// The server clock estimate: a catalog's `validUntilMs` is the server's clock.
     server_clock: crate::runtime::link::server_clock::ServerClock,
     http: Option<HttpClient>,
@@ -111,9 +118,13 @@ pub struct CapabilityApi {
     #[cfg(not(target_arch = "wasm32"))]
     grpc: Arc<CapabilityGrpc>,
     pub(super) default_app_id: String,
+    #[cfg(test)]
+    dispatch_double: Option<DispatchDouble>,
 }
 
 mod catalog;
+mod catalog_projection;
+mod catalog_record;
 mod presentation;
 
 impl CapabilityApi {
@@ -147,9 +158,12 @@ impl CapabilityApi {
             catalog_flight: Arc::new(crate::runtime::extension::host::CatalogFlight::default()),
             plugin_host: Arc::default(),
             app_identity: crate::runtime::extension::host::AppIdentity::default(),
-            entry_availability: Arc::default(),
+            catalog_projection: Arc::default(),
+            catalog_records: None,
             server_clock: crate::runtime::link::server_clock::ServerClock::new(),
             http: None,
+            #[cfg(test)]
+            dispatch_double: None,
             session_guard: SessionGuard::new(current_user_id, "capability"),
             #[cfg(not(target_arch = "wasm32"))]
             grpc: Arc::new(CapabilityGrpc::new(
@@ -368,6 +382,10 @@ impl CapabilityApi {
         app_id: Option<&str>,
         user_id: Option<&str>,
     ) -> Result<CapabilityDispatchResult> {
+        #[cfg(test)]
+        if let Some(double) = &self.dispatch_double {
+            return double(capability_id, payload).await;
+        }
         self.dispatch_with(
             capability_id,
             payload,

@@ -34,9 +34,15 @@ async fn composer_entries_share_query_but_evaluate_their_own_availability_path()
                 ));
         }
     }
+    f.api.refresh_catalog_for_test().await;
     for (audio, video) in [(false, true), (true, false), (false, false), (true, true)] {
         *f.availability.lock().unwrap() = json!({"audioEnabled": audio, "videoEnabled": video});
-        f.api.invalidate_plugin_catalog().await.unwrap();
+        f.api.age_composer_availability_for_test("u1");
+        f.api
+            .composer_actions(ClientPlatform::Ios, "")
+            .await
+            .unwrap();
+        f.api.wait_for_composer_availability_for_test("u1").await;
         for _ in 0..2 {
             let actions = f
                 .api
@@ -104,13 +110,12 @@ async fn composer_entries_with_availability_are_listed_only_when_their_plugin_ad
             .map(|a| a.contribution_id.clone())
             .collect::<Vec<_>>()
     };
-    let listed = f
-        .api
-        .composer_actions(ClientPlatform::Ios, "")
-        .await
-        .unwrap();
+    f.api.refresh_catalog_for_test().await;
+    let list = || f.api.composer_actions(ClientPlatform::Ios, "");
+    assert_eq!(ids(&list().await.unwrap()), ["example.poll.create"]);
+    f.api.wait_for_composer_availability_for_test("u1").await;
     assert_eq!(
-        ids(&listed),
+        ids(&list().await.unwrap()),
         [
             "example.poll.create",
             "example.poll.gated",
@@ -118,7 +123,6 @@ async fn composer_entries_with_availability_are_listed_only_when_their_plugin_ad
         ]
     );
     assert_eq!(asks(&f), 1, "one question per plugin operation");
-    // The binding form does not expose the declaration.
     let bound = f
         .api
         .plugin_composer_actions(json!({"platform": "ios"}))
@@ -126,62 +130,37 @@ async fn composer_entries_with_availability_are_listed_only_when_their_plugin_ad
         .unwrap();
     assert!(bound["actions"][1].get("availability").is_none());
     assert_eq!(asks(&f), 1, "a recent answer is reused");
-    // A refusal now: the catalog invalidation forgets the old answer.
-    *f.availability.lock().unwrap() = json!({"available": false});
-    f.api.invalidate_plugin_catalog().await.unwrap();
-    let listed = f
-        .api
-        .composer_actions(ClientPlatform::Ios, "")
-        .await
-        .unwrap();
-    assert_eq!(ids(&listed), ["example.poll.create"]);
-    assert_eq!(asks(&f), 2);
-    // Only a boolean true admits; errors hide too.
+
+    // Only boolean true admits. Refusals and timeouts hide entries once checked.
     for answer in [
+        json!({"available": false}),
         json!({"available": "true"}),
         json!({}),
         json!({"available": 1}),
+        json!("refuse"),
+        json!({"available": true}),
+        json!("slow"),
     ] {
         *f.availability.lock().unwrap() = answer.clone();
-        f.api.invalidate_plugin_catalog().await.unwrap();
-        let listed = f
-            .api
-            .composer_actions(ClientPlatform::Ios, "")
-            .await
-            .unwrap();
-        assert_eq!(ids(&listed), ["example.poll.create"], "{answer}");
+        f.api.age_composer_availability_for_test("u1");
+        let before = asks(&f);
+        let old = list().await.unwrap();
+        if answer == json!("slow") {
+            assert_eq!(
+                old.len(),
+                3,
+                "an unanswered refresh still lists the old state"
+            );
+        }
+        f.api.wait_for_composer_availability_for_test("u1").await;
+        let listed = list().await.unwrap();
+        if answer == json!({"available": true}) {
+            assert_eq!(listed.len(), 3);
+        } else {
+            assert_eq!(ids(&listed), ["example.poll.create"], "{answer}");
+        }
+        assert_eq!(asks(&f), before + 1, "{answer}");
     }
-    // The plugin refusing the question hides the entry too.
-    *f.availability.lock().unwrap() = json!("refuse");
-    f.api.invalidate_plugin_catalog().await.unwrap();
-    let listed = f
-        .api
-        .composer_actions(ClientPlatform::Ios, "")
-        .await
-        .unwrap();
-    assert_eq!(ids(&listed), ["example.poll.create"]);
-    // A hidden entry comes back once its plugin admits it again.
-    *f.availability.lock().unwrap() = json!({"available": true});
-    f.api.invalidate_plugin_catalog().await.unwrap();
-    let before = asks(&f);
-    let listed = f
-        .api
-        .composer_actions(ClientPlatform::Ios, "")
-        .await
-        .unwrap();
-    assert_eq!(ids(&listed).len(), 3);
-    assert_eq!(asks(&f), before + 1);
-    // A slow answer is not waited for: the listing finishes, the entry hides.
-    *f.availability.lock().unwrap() = json!("slow");
-    f.api.invalidate_plugin_catalog().await.unwrap();
-    let started = std::time::Instant::now();
-    let listed = f
-        .api
-        .composer_actions(ClientPlatform::Ios, "")
-        .await
-        .unwrap();
-    assert_eq!(ids(&listed), ["example.poll.create"]);
-    assert!(started.elapsed() < std::time::Duration::from_millis(4000));
 }
 #[tokio::test]
 async fn composer_actions_list_authorized_entries_for_the_platform_in_order() {
@@ -217,6 +196,7 @@ async fn composer_actions_list_authorized_entries_for_the_platform_in_order() {
         )];
         catalog.plugins.push(web_only);
     }
+    f.api.refresh_catalog_for_test().await;
     let ios = f
         .api
         .composer_actions(ClientPlatform::Ios, "zh-CN")
@@ -269,32 +249,34 @@ async fn composer_actions_list_authorized_entries_for_the_platform_in_order() {
     ] {
         assert!(f.api.plugin_composer_actions(bad).await.is_err());
     }
-    f.catalog.lock().unwrap().app_id = "202".into();
-    assert!(
-        f.api
-            .composer_actions(ClientPlatform::Ios, "")
-            .await
-            .unwrap()
-            .is_empty(),
-        "another app's catalog lists nothing"
-    );
-    let calls = f.calls.lock().unwrap();
-    assert!(
-        calls
-            .iter()
-            .all(|c| c["capabilityId"] == flare_im_plugin_protocol::ui::UI_CATALOG_OPERATION),
-        "listing reads the catalog only"
-    );
     assert_eq!(
-        calls.len(),
-        4,
-        "every listing fetches a fresh catalog; bad requests fetch none"
+        f.calls.lock().unwrap().len(),
+        1,
+        "the listings use the local projection"
+    );
+    let mut foreign = f.catalog.lock().unwrap().clone();
+    foreign.app_id = "202".into();
+    assert!(
+        crate::extension::capability::ui::composer_actions(
+            "201",
+            &foreign,
+            ClientPlatform::Ios,
+            ""
+        )
+        .is_empty()
+    );
+    *f.catalog.lock().unwrap() = foreign;
+    f.api.refresh_catalog_for_test().await;
+    assert_eq!(
+        f.api
+            .composer_actions(ClientPlatform::Ios, "zh-CN")
+            .await
+            .unwrap(),
+        ios
     );
 }
-/// Core issues the catalog valid for 30 s on its own clock. A device clock
-/// minutes ahead of the server must not expire it (no entries, no "+"), nor
-/// one minutes behind keep an expired one; the same holds for a catalog the
-/// host hands back to evaluate an action.
+/// The local listing survives expiry; host-supplied action catalogs use the
+/// server clock estimate to check authorization.
 #[tokio::test]
 async fn catalog_validity_is_judged_on_the_server_clock() {
     use flare_im_plugin_protocol::manifest::ClientPlatform;
@@ -313,6 +295,7 @@ async fn catalog_validity_is_judged_on_the_server_clock() {
             ));
 
         f.catalog.lock().unwrap().valid_until_ms = clock.now_ms() + 30_000;
+        f.api.refresh_catalog_for_test().await;
         let live = f
             .api
             .composer_actions(ClientPlatform::Ios, "")
@@ -343,10 +326,7 @@ async fn catalog_validity_is_judged_on_the_server_clock() {
             .composer_actions(ClientPlatform::Ios, "")
             .await
             .unwrap();
-        assert!(
-            expired.is_empty(),
-            "an expired catalog, device clock ahead by {ahead_ms} ms"
-        );
+        assert_eq!(expired, live, "the listing survives expiry");
         let mut stale = action;
         stale["catalog"]["validUntilMs"] = json!(clock.now_ms() - 1_000);
         assert!(
@@ -381,6 +361,7 @@ async fn composer_priority_comes_from_current_client_visible_plugin_configuratio
         )];
         catalog.plugins.push(earlier);
     }
+    f.api.refresh_catalog_for_test().await;
     let actions = f
         .api
         .composer_actions(ClientPlatform::Web, "en-US")
@@ -391,6 +372,7 @@ async fn composer_priority_comes_from_current_client_visible_plugin_configuratio
     f.catalog.lock().unwrap().plugins[0]
         .configuration
         .insert("composerOrder".into(), json!(-100));
+    f.api.refresh_catalog_for_test().await;
     let reordered = f
         .api
         .composer_actions(ClientPlatform::Web, "en-US")
@@ -401,6 +383,7 @@ async fn composer_priority_comes_from_current_client_visible_plugin_configuratio
     f.catalog.lock().unwrap().plugins[0]
         .configuration
         .insert("composerOrder".into(), json!("invalid"));
+    f.api.refresh_catalog_for_test().await;
     let fallback = f
         .api
         .composer_actions(ClientPlatform::Web, "en-US")
@@ -910,6 +893,7 @@ async fn composer_and_account_placeholders_are_listed_with_their_upgrade() {
             );
         }
     }
+    f.api.refresh_catalog_for_test().await;
     let composer = f
         .api
         .composer_actions(ClientPlatform::Ios, "")
@@ -930,6 +914,7 @@ async fn composer_and_account_placeholders_are_listed_with_their_upgrade() {
         .api
         .account_entries(ClientPlatform::Ios, "")
         .await
+        .unwrap()
         .unwrap();
     let entry = entries
         .iter()

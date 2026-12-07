@@ -174,7 +174,7 @@ Contract 源在 `bindings/contract/*.json`；修改后运行 `rtk cargo xtask co
 
 - `EventBus::subscribe()` 提供 typed Rust 事件流。
 - message mutation 事件来自 `event.proto` oneof payload；typing/presence 不占用 `conversation_seq`，走 DATA realtime。
-- 插件实时包（`DataPacket.capability`，`im.realtime.deliver`）以 `SdkEvent::Plugin(PluginEvent::Realtime)` 给出，过期包与 payload 不是 JSON 对象的包直接丢弃。应用的 `flare.plugin.catalog` / `changed` 通知先让插件目录失效，再在 0–3 秒随机延迟后以 `PluginEvent::CatalogChanged` 给出，3 秒内的通知合并为一次。绑定层事件为 `plugin.realtime`（7001，`im://plugin_realtime`）和 `plugin.catalog_changed`（7002，`im://plugin_catalog_changed`）。
+- 插件实时包（`DataPacket.capability`，`im.realtime.deliver`）以 `SdkEvent::Plugin(PluginEvent::Realtime)` 给出，过期包与 payload 不是 JSON 对象的包直接丢弃。应用的 `flare.plugin.catalog` / `changed` 通知先使进行中的目录读取失效，再经随机延迟触发后台刷新。入口列表读取账号本地目录，目录内容或入口可用性变化时发出 `PluginEvent::CatalogChanged`。绑定层事件为 `plugin.realtime`（7001，`im://plugin_realtime`）和 `plugin.catalog_changed`（7002，`im://plugin_catalog_changed`）。
 - `bindings/contract/events.json` 维护跨平台 event id、C code 和 `im://*` 名称。
 - 自定义业务事件走 `ExtensionEvent` 或 `MessageEvent::Custom`，payload bytes 对 core 不透明。
 
