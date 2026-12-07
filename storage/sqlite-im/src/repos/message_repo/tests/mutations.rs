@@ -649,7 +649,10 @@ async fn an_older_database_gains_the_upload_columns() {
     assert_eq!(stored.local_state.upload_progress, 0);
 }
 
-fn plugin_state(version: u64, status: &str) -> flare_im_plugin_protocol::ui::PluginMessageState {
+fn plugin_state(
+    version: u64,
+    status: &str,
+) -> flare_im_plugin_sdk_protocol::ui::PluginMessageState {
     serde_json::from_value(serde_json::json!({"version": version, "values": {"status": status}}))
         .unwrap()
 }
@@ -728,7 +731,7 @@ async fn plugin_message_state_is_monotonic_and_survives_ack_sync_and_edit() {
     let after = repo.get("server-plugin-1").await.unwrap().unwrap();
     assert_eq!(plugin_status(&after), Some((3, "completed".to_string())));
 
-    let invalid: flare_im_plugin_protocol::ui::PluginMessageState =
+    let invalid: flare_im_plugin_sdk_protocol::ui::PluginMessageState =
         serde_json::from_value(serde_json::json!({"version": 9, "values": {"nested": {"a": 1}}}))
             .unwrap();
     assert!(
@@ -738,7 +741,7 @@ async fn plugin_message_state_is_monotonic_and_survives_ack_sync_and_edit() {
     );
 }
 
-fn shared_state(version: u64, voters: u64) -> flare_im_plugin_protocol::state::SharedState {
+fn shared_state(version: u64, voters: u64) -> flare_im_plugin_sdk_protocol::state::SharedState {
     serde_json::from_value(serde_json::json!({
         "entity": "poll-1", "version": version, "values": {"voterCount": voters}
     }))

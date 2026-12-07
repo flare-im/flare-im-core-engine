@@ -31,7 +31,7 @@ async fn retention_hides_preview_tx(
         return Ok(false);
     };
     let state =
-        <flare_proto::common::MessageRetentionState as prost::Message>::decode(bytes.as_slice())
+        <flare_im_core_protocol_grpc_types::common::MessageRetentionState as prost::Message>::decode(bytes.as_slice())
             .map_err(|error| {
                 CoreSdkError::localized(ErrorCode::DatabaseError, error.to_string())
             })?;

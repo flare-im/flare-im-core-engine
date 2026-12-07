@@ -9,7 +9,7 @@ use crate::domain::content::{
 use crate::domain::message::model::IMMessage;
 use crate::domain::message::port::MessageIdentity;
 use crate::error::{CoreSdkError, ErrorCode, Result};
-use flare_proto::common::{ForwardItem, ForwardMode, ImageInfo};
+use flare_im_core_protocol_grpc_types::common::{ForwardItem, ForwardMode, ImageInfo};
 use std::collections::HashMap;
 
 use crate::domain::content::policy::message_builder::*;

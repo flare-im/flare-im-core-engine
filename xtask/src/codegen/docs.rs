@@ -64,7 +64,7 @@ fn doc_targets(root: &Path, spec: &Value) -> Vec<GeneratedTextTarget> {
         },
         // TypeScript 包的 README **刻意不生成**。
         //
-        // 其余五个平台包的 README 都是这里产出的 9 行 stub，唯独 `@flare-im/sdk` 这个
+        // 其余五个平台包的 README 都是这里产出的 9 行 stub，唯独 `@flare-im/core-sdk` 这个
         // 是真正发到 npm 的包（package.json 的 `files` 里就带着 README.md），它的
         // README 就是 npm 上的门面页。那份已经被写成 85 行的正式文档（安装、
         // 「本包发的是 TS 源码不是编译产物」的告警、按 runtime 选入口的表、

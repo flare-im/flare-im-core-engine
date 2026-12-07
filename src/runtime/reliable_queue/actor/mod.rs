@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_proto::common::SendAck;
+use flare_im_core_protocol_grpc_types::common::SendAck;
 use rand::Rng;
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{debug, warn};

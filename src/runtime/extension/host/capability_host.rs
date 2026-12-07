@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
-use flare_im_plugin_protocol::ui::{PaymentConfirmationOrder, UiPageTransition};
+use flare_im_plugin_sdk_protocol::ui::{PaymentConfirmationOrder, UiPageTransition};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -434,7 +434,7 @@ pub(crate) struct PageContinuationOrigin {
     /// The page (of `plugin_id`) the action is declared on: the one whose
     /// words a refusal of it comes back with.
     pub page: String,
-    pub platform: flare_im_plugin_protocol::manifest::ClientPlatform,
+    pub platform: flare_im_plugin_sdk_protocol::manifest::ClientPlatform,
     pub conversation_id: Option<String>,
     pub user_gesture: bool,
     /// The language the viewer asked the action in (`locale` of the request).

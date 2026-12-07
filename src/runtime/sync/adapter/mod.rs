@@ -1,5 +1,5 @@
 //! 同步协议处理：会话列表、单会话消息、已读上报及响应落库。
-//! 与 flare-proto 对齐：上行 Ack(ReadAck)、Sync；下行 SyncRes。
+//! 与 flare-im-core-protocol-grpc-types 对齐：上行 Ack(ReadAck)、Sync；下行 SyncRes。
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -562,7 +562,7 @@ fn critical_event_cursor_key(conversation_id: &str) -> String {
 
 fn max_applied_event_prefix_seq(
     known_seq: u64,
-    events: &[flare_proto::common::Event],
+    events: &[flare_im_core_protocol_grpc_types::common::Event],
     applied_seqs: &[u64],
 ) -> u64 {
     if events.is_empty() {

@@ -1,5 +1,5 @@
 use super::*;
-use flare_im_plugin_protocol::ui::{LocationOnceParams, RtcSessionParams, UiRtcMedia};
+use flare_im_plugin_sdk_protocol::ui::{LocationOnceParams, RtcSessionParams, UiRtcMedia};
 
 #[test]
 fn the_manifest_major_is_the_compatibility_class_of_the_version() {

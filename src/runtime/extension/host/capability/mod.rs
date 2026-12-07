@@ -511,7 +511,7 @@ fn card_view_value(
     Ok(view)
 }
 fn card_view(
-    view: flare_im_plugin_protocol::ui::ResolvedPluginView,
+    view: flare_im_plugin_sdk_protocol::ui::ResolvedPluginView,
     state: &crate::extension::capability::ui::CardState,
 ) -> Result<Value> {
     card_view_value(

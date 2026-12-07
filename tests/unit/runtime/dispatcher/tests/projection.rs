@@ -13,7 +13,7 @@ async fn projection_receipts_compact_interleaved_operations_at_the_proven_cursor
                 .record("compact", seq - 1)
                 .await;
         }
-        let message = IMMessage::try_from(flare_proto::common::Message {
+        let message = IMMessage::try_from(flare_im_core_protocol_grpc_types::common::Message {
             server_id: format!("m-{seq}"),
             client_msg_id: format!("c-{seq}"),
             conversation_id: "compact".into(),
@@ -64,9 +64,9 @@ async fn snapshot_projection_failure_does_not_return_a_cutover_watermark() {
         EventDeduper::new(Some(32)),
         test_notification_pipeline(bus),
     );
-    let row = flare_proto::common::SnapshotConversationRow {
+    let row = flare_im_core_protocol_grpc_types::common::SnapshotConversationRow {
         conversation_id: "snapshot-retry".into(),
-        messages: vec![flare_proto::common::Message {
+        messages: vec![flare_im_core_protocol_grpc_types::common::Message {
             server_id: "snapshot-message".into(),
             client_msg_id: "snapshot-client".into(),
             conversation_id: "snapshot-retry".into(),
@@ -140,13 +140,13 @@ async fn failed_read_and_conversation_delete_events_remain_replayable() {
     stores.conversations = Arc::new(SqliteConversationRepo::new(pool.clone()));
     let dispatcher =
         waterline_dispatcher(stores.clone(), Arc::new(RecordingSessionSyncRunner::new()));
-    let message = IMMessage::try_from(flare_proto::common::Message {
+    let message = IMMessage::try_from(flare_im_core_protocol_grpc_types::common::Message {
         server_id: "outgoing".into(),
         client_msg_id: "outgoing-client".into(),
         conversation_id: "event-retry".into(),
         sender_id: "u1".into(),
         conversation_seq: 1,
-        status: flare_proto::common::MessageStatus::Persisted as i32,
+        status: flare_im_core_protocol_grpc_types::common::MessageStatus::Persisted as i32,
         ..Default::default()
     })
     .unwrap();
@@ -154,11 +154,13 @@ async fn failed_read_and_conversation_delete_events_remain_replayable() {
     let events = [
         (
             "CREATE TRIGGER fail_event BEFORE UPDATE OF is_read ON messages BEGIN SELECT RAISE(ABORT, 'read failed'); END",
-            EventPayload::Read(flare_proto::common::ReadReceiptEvent {
-                user_id: "u2".into(),
-                read_seq: 1,
-                ..Default::default()
-            }),
+            EventPayload::Read(
+                flare_im_core_protocol_grpc_types::common::ReadReceiptEvent {
+                    user_id: "u2".into(),
+                    read_seq: 1,
+                    ..Default::default()
+                },
+            ),
         ),
         (
             "CREATE TRIGGER fail_event BEFORE DELETE ON conversations BEGIN SELECT RAISE(ABORT, 'delete failed'); END",
@@ -235,12 +237,13 @@ async fn stored_message_with_failed_projection_blocks_both_cursors_until_replay(
     let sync = Arc::new(RecordingSessionSyncRunner::new());
     let dispatcher = waterline_dispatcher(stores.clone(), sync.clone());
     let message = |seq| {
-        IMMessage::try_from(flare_proto::common::Message {
+        IMMessage::try_from(flare_im_core_protocol_grpc_types::common::Message {
             server_id: format!("server-{seq}"),
             client_msg_id: format!("client-{seq}"),
             conversation_id: "group-projection-gap".into(),
             channel_id: "group-projection-gap".into(),
-            conversation_type: flare_proto::common::ConversationType::Group as i32,
+            conversation_type: flare_im_core_protocol_grpc_types::common::ConversationType::Group
+                as i32,
             sender_id: "u2".into(),
             conversation_seq: seq,
             ..Default::default()
@@ -393,12 +396,13 @@ async fn persist_worker_counts_duplicate_queued_messages_and_mentions_once() {
         MetricsRecorder::disabled(),
     ));
     dispatcher.start_persist_worker();
-    let mut message = IMMessage::try_from(flare_proto::common::Message {
+    let mut message = IMMessage::try_from(flare_im_core_protocol_grpc_types::common::Message {
         server_id: "server-duplicate".into(),
         client_msg_id: "client-duplicate".into(),
         conversation_id: "group-duplicate".into(),
         channel_id: "group-duplicate".into(),
-        conversation_type: flare_proto::common::ConversationType::Group as i32,
+        conversation_type: flare_im_core_protocol_grpc_types::common::ConversationType::Group
+            as i32,
         sender_id: "u2".into(),
         conversation_seq: 5,
         ..Default::default()
@@ -552,10 +556,11 @@ async fn consecutive_realtime_messages_advance_without_loading_history() {
 }
 
 fn repair_message(conversation_id: &str, server_id: String, seq: u64) -> IMMessage {
-    IMMessage::try_from(flare_proto::common::Message {
+    IMMessage::try_from(flare_im_core_protocol_grpc_types::common::Message {
         conversation_id: conversation_id.into(),
         channel_id: conversation_id.into(),
-        conversation_type: flare_proto::common::ConversationType::Group as i32,
+        conversation_type: flare_im_core_protocol_grpc_types::common::ConversationType::Group
+            as i32,
         server_id,
         sender_id: "u2".into(),
         conversation_seq: seq,

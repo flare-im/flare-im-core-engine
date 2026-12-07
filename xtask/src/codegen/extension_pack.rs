@@ -274,7 +274,7 @@ fn platform_sources(pack: &Pack) -> [(&'static str, String, String); 4] {
 
 fn dart_pubspec(pack: &Pack) -> String {
     format!(
-        "# {HEADER}\nname: {}\ndescription: {}\nversion: {}\npublish_to: none\n\nenvironment:\n  sdk: \">=3.3.0 <4.0.0\"\n\ndependencies:\n  flare_core_flutter_sdk:\n    path: {}\n",
+        "# {HEADER}\nname: {}\ndescription: {}\nversion: {}\npublish_to: none\n\nenvironment:\n  sdk: \">=3.3.0 <4.0.0\"\n\ndependencies:\n  flare_im_core_sdk:\n    path: {}\n",
         pack.dart_name, pack.description, pack.version, pack.dart_core
     )
 }
@@ -337,7 +337,7 @@ fn dart(pack: &Pack) -> String {
             pack.namespace, pack.name, pack.version
         ),
         String::new(),
-        "import 'package:flare_core_flutter_sdk/flare_core_flutter_sdk.dart'".into(),
+        "import 'package:flare_im_core_sdk/flare_core_flutter_sdk.dart'".into(),
         "    show DefaultFlareImClient, NativeBridge, NativeCallDescriptor;".into(),
     ];
     l.extend(errors::dart(&pack.errors));
@@ -1298,7 +1298,7 @@ fn ts_package(pack: &Pack) -> String {
         "type": "module",
         "main": "src/index.ts",
         "types": "src/index.ts",
-        "peerDependencies": {"@flare-im/sdk": "*"},
+        "peerDependencies": {"@flare-im/core-sdk": "*"},
     });
     serde_json::to_string_pretty(&package).unwrap_or_default()
 }
@@ -1323,7 +1323,7 @@ fn typescript(pack: &Pack) -> String {
             "// Extension `{}` ({} {}). Models are the wire JSON: field names are wire names.",
             pack.namespace, pack.name, pack.version
         ),
-        "import type { NativeBridge, NativeCallDescriptor } from '@flare-im/sdk';".into(),
+        "import type { NativeBridge, NativeCallDescriptor } from '@flare-im/core-sdk';".into(),
     ];
     l.extend(errors::typescript(&pack.errors));
     emit_typescript_enums(&mut l, pack);

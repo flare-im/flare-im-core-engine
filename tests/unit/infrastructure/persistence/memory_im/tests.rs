@@ -5,7 +5,9 @@ use crate::domain::{
     OperationApplyResult,
 };
 use crate::error::ErrorCode;
-use flare_proto::common::{MessageRetentionPolicy, MessageRetentionState, MessageStatus};
+use flare_im_core_protocol_grpc_types::common::{
+    MessageRetentionPolicy, MessageRetentionState, MessageStatus,
+};
 
 fn local_message(server_id: &str, client_msg_id: &str) -> IMMessage {
     let mut message = IMMessage {
@@ -22,7 +24,9 @@ fn local_message(server_id: &str, client_msg_id: &str) -> IMMessage {
 
 #[tokio::test]
 async fn failed_content_conversion_leaves_the_edit_watermark_available_for_retry() {
-    use flare_proto::common::{ForwardContent, MessageContent, message_content::Content};
+    use flare_im_core_protocol_grpc_types::common::{
+        ForwardContent, MessageContent, message_content::Content,
+    };
     use prost::Message as _;
 
     let store = MemoryMessageStore::new();
@@ -458,7 +462,7 @@ async fn reaction_updates_are_visible_by_server_and_client_message_id() {
             "server-memory-reaction-1",
             "u2",
             "thumbsup",
-            flare_proto::common::ReactionAction::Add as i32,
+            flare_im_core_protocol_grpc_types::common::ReactionAction::Add as i32,
         )
         .await
         .unwrap();
@@ -486,7 +490,7 @@ async fn reaction_updates_are_visible_by_server_and_client_message_id() {
             "server-memory-reaction-1",
             "u2",
             "thumbsup",
-            flare_proto::common::ReactionAction::Remove as i32,
+            flare_im_core_protocol_grpc_types::common::ReactionAction::Remove as i32,
         )
         .await
         .unwrap();
@@ -768,7 +772,7 @@ async fn update_last_message_accepts_newer_time_when_summary_max_seq_is_ahead() 
 async fn plugin_message_state_is_monotonic_and_survives_ack_and_sync() {
     let state = |version: u64, status: &str| {
         crate::domain::content::policy::json::from_value::<
-            flare_im_plugin_protocol::ui::PluginMessageState,
+            flare_im_plugin_sdk_protocol::ui::PluginMessageState,
         >(serde_json::json!({"version": version, "values": {"status": status}}))
         .unwrap()
     };
@@ -827,7 +831,7 @@ async fn plugin_message_state_is_monotonic_and_survives_ack_and_sync() {
 
 #[tokio::test]
 async fn plugin_shared_state_moves_forward_only_and_survives_ack_and_sync() {
-    let shared = |version: u64, count: u64| flare_im_plugin_protocol::state::SharedState {
+    let shared = |version: u64, count: u64| flare_im_plugin_sdk_protocol::state::SharedState {
         entity: "poll-1".into(),
         version,
         values: serde_json::json!({"voterCount": count})

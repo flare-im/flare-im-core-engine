@@ -1,6 +1,6 @@
 use crate::domain::content::model::message_elem::{AudioInfoElem, ImageInfoElem, VideoInfoElem};
 use crate::domain::{Elem, MessageSearchKind};
-use flare_proto::common::MessageType;
+use flare_im_core_protocol_grpc_types::common::MessageType;
 
 fn push_search_part(out: &mut String, value: &str) {
     let value = value.trim();

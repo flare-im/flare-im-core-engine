@@ -43,7 +43,7 @@ fn account_guard(
 
 #[async_trait::async_trait]
 impl ForwardableCards for CapabilityApi {
-    async fn forwardable(&self, card: &flare_im_plugin_protocol::ui::PluginMessage) -> bool {
+    async fn forwardable(&self, card: &flare_im_plugin_sdk_protocol::ui::PluginMessage) -> bool {
         self.plugin_card_forwardable(card).await
     }
 }

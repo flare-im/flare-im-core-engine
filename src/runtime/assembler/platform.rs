@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use flare_access_contract::ParsedUrl;
+use flare_im_core_protocol_grpc_access::ParsedUrl;
 
 use crate::domain::IMMessage;
 use crate::domain::media::port::{MediaProcessor, MediaServiceAdapter, MediaUploader};

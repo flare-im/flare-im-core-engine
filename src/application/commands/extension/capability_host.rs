@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use flare_im_plugin_protocol::ui::{
+use flare_im_plugin_sdk_protocol::ui::{
     ClientPlugin, NativeCapability, NativeParams, PaymentConfirmationOrder, UiDocumentSide,
     UiLocationPrecision, UiLocationValue,
 };
@@ -99,7 +99,7 @@ pub struct PaymentConfirmationError {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
     /// The words the page that asked for the payment gives `code`
-    /// ([`flare_im_plugin_protocol::ui::UiDocument::errors`]), in the
+    /// ([`flare_im_plugin_sdk_protocol::ui::UiDocument::errors`]), in the
     /// confirmation's `locale`: hosts show them, else their own line.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,

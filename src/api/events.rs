@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     MessageRecallEvent, ReadReceiptEvent, SendAck, TypingAggregatePacket, TypingStatePacket,
 };
 
@@ -311,7 +311,10 @@ impl IMClient {
         f: F,
     ) -> Result<Subscription>
     where
-        F: Fn(&str, &flare_proto::common::CustomEvent) + Send + Sync + 'static,
+        F: Fn(&str, &flare_im_core_protocol_grpc_types::common::CustomEvent)
+            + Send
+            + Sync
+            + 'static,
     {
         Ok(self.bus_sync()?.on_custom_event(selector, f))
     }

@@ -314,7 +314,7 @@ impl BundleBridge {
             "data:{content_type};base64,{}",
             base64::engine::general_purpose::STANDARD.encode(&bytes)
         );
-        serde_json::to_value(flare_im_plugin_protocol::bridge::MediaReadResult {
+        serde_json::to_value(flare_im_plugin_sdk_protocol::bridge::MediaReadResult {
             url,
             content_type: Some(content_type),
             size: Some(bytes.len() as u64),
@@ -335,7 +335,8 @@ impl BundleBridge {
             plugin.plugin_id == context.plugin_id
                 && plugin.extensions.contributions.iter().any(|c| {
                     c.id == page
-                        && c.kind == flare_im_plugin_protocol::manifest::UiContributionKind::Page
+                        && c.kind
+                            == flare_im_plugin_sdk_protocol::manifest::UiContributionKind::Page
                 })
         })
     }

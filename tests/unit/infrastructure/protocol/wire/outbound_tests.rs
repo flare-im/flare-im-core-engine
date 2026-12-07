@@ -1,6 +1,6 @@
 use super::*;
 use crate::content::ContentBuilder;
-use flare_proto::common::Message;
+use flare_im_core_protocol_grpc_types::common::Message;
 
 fn message() -> IMMessage {
     IMMessage::try_from(Message {
@@ -66,9 +66,9 @@ fn rejects_nested_forward_unsafe_content() {
         .inner;
     let mut message = message();
     message.encoded_content = ContentBuilder::forward(
-        flare_proto::common::ForwardMode::Merged,
+        flare_im_core_protocol_grpc_types::common::ForwardMode::Merged,
         None,
-        vec![flare_proto::common::ForwardItem {
+        vec![flare_im_core_protocol_grpc_types::common::ForwardItem {
             content: Some(unsafe_content),
             ..Default::default()
         }],
@@ -83,7 +83,7 @@ fn rejects_nested_forward_unsafe_content() {
 
 #[test]
 fn rejects_invalid_outbound_rich_document_even_when_only_wire_bytes_are_present() {
-    use flare_proto::common::{MessageContent, RichTextContent};
+    use flare_im_core_protocol_grpc_types::common::{MessageContent, RichTextContent};
     use prost::Message as _;
 
     let mut message = message();

@@ -113,7 +113,7 @@ void warnCodecOnce(String key, String message, Object? details) {
   if (!_codecWarningKeys.add(key)) return;
   developer.log(
     message,
-    name: 'flare_core_flutter_sdk.codec',
+    name: 'flare_im_core_sdk.codec',
     level: 900,
     error: details,
   );

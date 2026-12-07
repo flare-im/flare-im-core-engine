@@ -33,7 +33,7 @@ pub(crate) enum ReplayMode {
 #[derive(Debug, Clone)]
 pub(crate) struct DecodedSingleConversationItems {
     pub messages: Vec<crate::domain::IMMessage>,
-    pub events: Vec<flare_proto::common::Event>,
+    pub events: Vec<flare_im_core_protocol_grpc_types::common::Event>,
     /// 与 `events` 一一对齐的 item seq；事件是否计入游标由 apply 结果决定，不在解码期预判。
     pub event_item_seqs: Vec<u64>,
     /// 落库可保证持久的 item seq（消息/skip/tombstone）：save_batch 失败会让整页出错、游标不动。

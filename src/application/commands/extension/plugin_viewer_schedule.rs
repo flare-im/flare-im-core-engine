@@ -16,8 +16,8 @@
 //! 据此让宿主重新呈现，[`ViewerSchedule::recent`]），只有可交互且声明了 `viewerState` 的才会读。
 use std::collections::{HashMap, VecDeque};
 
-use flare_im_plugin_protocol::manifest::UiContribution;
-use flare_im_plugin_protocol::ui::{
+use flare_im_plugin_sdk_protocol::manifest::UiContribution;
+use flare_im_plugin_sdk_protocol::ui::{
     PluginMessage, PluginMessageState, UiViewerRefresh, UiViewerState,
 };
 
@@ -229,7 +229,7 @@ impl ViewerSchedule {
             return false;
         };
         let interval = entry.card.viewer().map_or(
-            u64::from(flare_im_plugin_protocol::ui::MIN_VIEWER_STATE_INTERVAL_MS),
+            u64::from(flare_im_plugin_sdk_protocol::ui::MIN_VIEWER_STATE_INTERVAL_MS),
             |v| u64::from(v.min_interval_ms),
         );
         entry.in_flight = false;

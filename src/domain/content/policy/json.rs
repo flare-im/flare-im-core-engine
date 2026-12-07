@@ -41,7 +41,7 @@ pub fn from_slice<T: DeserializeOwned>(bytes: &[u8]) -> serde_json::Result<T> {
 }
 
 /// Read `T` from a JSON value, a struct from an object only
-/// ([`flare_im_plugin_protocol::json`], the one value reader of a client).
+/// ([`flare_im_plugin_sdk_protocol::json`], the one value reader of a client).
 pub fn from_value<T: DeserializeOwned>(value: serde_json::Value) -> serde_json::Result<T> {
-    flare_im_plugin_protocol::json::from_value(value)
+    flare_im_plugin_sdk_protocol::json::from_value(value)
 }

@@ -1,11 +1,11 @@
 use async_trait::async_trait;
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     ContentVisibility, MessageRetentionLifecycle, MessageRetentionPolicy, MessageRetentionState,
 };
 use std::collections::{BTreeSet, HashMap};
 
-use flare_im_plugin_protocol::state::{SharedState, SharedStateOrder};
-use flare_im_plugin_protocol::ui::PluginMessageState;
+use flare_im_plugin_sdk_protocol::state::{SharedState, SharedStateOrder};
+use flare_im_plugin_sdk_protocol::ui::PluginMessageState;
 
 use crate::domain::message::model::{
     MessageStatus, PLUGIN_SHARED_ENTITY_KEY, PLUGIN_SHARED_STATE_JSON_KEY,
@@ -134,7 +134,8 @@ fn clear_retained_content(message: &mut IMMessage) {
 }
 
 pub fn retention_hides_content(state: &MessageRetentionState) -> bool {
-    state.lifecycle == flare_proto::common::MessageRetentionLifecycle::Purged as i32
+    state.lifecycle
+        == flare_im_core_protocol_grpc_types::common::MessageRetentionLifecycle::Purged as i32
         || matches!(
             ContentVisibility::try_from(state.content_visibility).ok(),
             Some(
@@ -189,9 +190,9 @@ pub fn merge_message_event_state(incoming: &mut IMMessage, existing: &IMMessage)
                 &user,
                 &emoji,
                 if present {
-                    flare_proto::common::ReactionAction::Add
+                    flare_im_core_protocol_grpc_types::common::ReactionAction::Add
                 } else {
-                    flare_proto::common::ReactionAction::Remove
+                    flare_im_core_protocol_grpc_types::common::ReactionAction::Remove
                 } as i32,
             );
         }

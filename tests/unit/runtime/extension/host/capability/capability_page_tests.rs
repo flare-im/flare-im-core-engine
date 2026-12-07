@@ -2,13 +2,13 @@
 //! filters and paging, refresh, inert views for an unavailable plugin, and
 //! page actions without `messageId`, against a local dispatch endpoint.
 use super::*;
-use flare_im_plugin_protocol::PluginManifest;
+use flare_im_plugin_sdk_protocol::PluginManifest;
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Mutex as SyncMutex;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
-const CATALOG: &str = flare_im_plugin_protocol::ui::UI_CATALOG_OPERATION;
+const CATALOG: &str = flare_im_plugin_sdk_protocol::ui::UI_CATALOG_OPERATION;
 
 /// The protocol's v2 acceptance manifest plus a demo page and a paged
 /// ledger page with a rows block, as a catalog plugin.
@@ -240,7 +240,7 @@ async fn scan_handler_listing_only_exposes_the_approved_platform_and_query() {
         .clone()
         .with_plugin_host_profile(json!({
             "platform": "ios",
-            "kitVocabulary": flare_im_plugin_protocol::ui::engine_vocabulary(),
+            "kitVocabulary": flare_im_plugin_sdk_protocol::ui::engine_vocabulary(),
         }))
         .unwrap();
     api.refresh_catalog_for_test().await;
@@ -278,7 +278,7 @@ async fn host_profile_and_pending_request_use_the_same_slot() {
     f.api.plugin_host = client.runtime.plugin_host_slot().await;
     let profile = json!({
         "platform": "flutter",
-        "kitVocabulary": flare_im_plugin_protocol::ui::engine_vocabulary(),
+        "kitVocabulary": flare_im_plugin_sdk_protocol::ui::engine_vocabulary(),
         "nativeAllowlist": ["documentCapture", "unknownForThisEngine"]
     });
     client.set_plugin_host_profile(profile).await.unwrap();
@@ -1136,7 +1136,7 @@ async fn a_refused_page_action_comes_back_with_the_pages_words() {
 /// words; anything else goes back unchanged.
 #[test]
 fn only_a_worded_refusal_gets_words() {
-    let document: flare_im_plugin_protocol::ui::UiDocument = serde_json::from_value(json!({
+    let document: flare_im_plugin_sdk_protocol::ui::UiDocument = serde_json::from_value(json!({
         "title": "t", "errors": {"PLUGIN_EXAMPLE_LIMIT": "示例页数量已达上限"},
         "translations": {"en-US": {"title": "t", "fields": [], "texts": {"示例页数量已达上限": "Limit reached."}}}
     }))

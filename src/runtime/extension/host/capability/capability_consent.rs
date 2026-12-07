@@ -11,7 +11,7 @@
 //! sensitivity level it was given for. A newer plugin major, or parameters
 //! more sensitive than those granted (a fine location after a coarse one),
 //! ask again; so does every use after a refusal or a revoke.
-use flare_im_plugin_protocol::ui::{
+use flare_im_plugin_sdk_protocol::ui::{
     ClientPlugin, NativeCapability, NativeParams, UiLocationPrecision,
 };
 use serde::Deserialize;
@@ -71,9 +71,9 @@ pub(crate) fn consent_level(capability: NativeCapability, params: Option<&Native
             .media
             .iter()
             .map(|media| match media {
-                flare_im_plugin_protocol::ui::UiRtcMedia::Audio => 0,
-                flare_im_plugin_protocol::ui::UiRtcMedia::Video => 1,
-                flare_im_plugin_protocol::ui::UiRtcMedia::Screen => 2,
+                flare_im_plugin_sdk_protocol::ui::UiRtcMedia::Audio => 0,
+                flare_im_plugin_sdk_protocol::ui::UiRtcMedia::Video => 1,
+                flare_im_plugin_sdk_protocol::ui::UiRtcMedia::Screen => 2,
             })
             .max()
             .unwrap_or(0),

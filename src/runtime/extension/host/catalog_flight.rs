@@ -7,7 +7,7 @@ struct CatalogRead {
     /// [`CatalogFlight::reads`] when it completed.
     read: u64,
     generation: u64,
-    catalog: flare_im_plugin_protocol::ui::UiCatalog,
+    catalog: flare_im_plugin_sdk_protocol::ui::UiCatalog,
 }
 /// Concurrent presentations can share a fresh authorization read. A
 /// presentation only reuses a read completed after it started waiting,
@@ -36,7 +36,7 @@ impl CatalogFlight {
         &self,
         user: &str,
         started: u64,
-    ) -> Option<flare_im_plugin_protocol::ui::UiCatalog> {
+    ) -> Option<flare_im_plugin_sdk_protocol::ui::UiCatalog> {
         let last = self
             .last
             .lock()
@@ -51,7 +51,7 @@ impl CatalogFlight {
         &self,
         user: String,
         generation: u64,
-        catalog: flare_im_plugin_protocol::ui::UiCatalog,
+        catalog: flare_im_plugin_sdk_protocol::ui::UiCatalog,
     ) {
         let read = self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         *self

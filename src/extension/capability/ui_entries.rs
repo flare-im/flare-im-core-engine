@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use flare_im_plugin_protocol::{
+use flare_im_plugin_sdk_protocol::{
     manifest::{
         ClientPlatform, UiContribution, UiContributionKind, is_ui_client_action, is_ui_icon_name,
     },
@@ -156,7 +156,7 @@ pub struct PluginScanHandler {
     pub route_key: String,
     pub resolve: String,
     pub pages: Vec<String>,
-    pub sources: Vec<flare_im_plugin_protocol::manifest::UiScanSource>,
+    pub sources: Vec<flare_im_plugin_sdk_protocol::manifest::UiScanSource>,
 }
 
 pub(crate) fn scan_handlers(

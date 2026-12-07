@@ -1,5 +1,7 @@
 use super::*;
-use flare_grpc_proto::capability::{CapabilityDispatchResult, DispatchCapabilityResponse};
+use flare_im_core_protocol_grpc::capability::{
+    CapabilityDispatchResult, DispatchCapabilityResponse,
+};
 
 #[test]
 fn a_successful_rpc_requires_valid_json_when_result_is_present() {

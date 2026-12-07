@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use flare_im_plugin_protocol::bridge::BridgePresentation;
+use flare_im_plugin_sdk_protocol::bridge::BridgePresentation;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 

@@ -8,6 +8,11 @@ use serde_json::Value;
 
 use crate::error::{CoreSdkError, ErrorCode, Result};
 
+/// 插件 manifest 的 `minSdkVersion` 对照的插件接口版本。它与包版本分开：包版本按发布锁步统一
+/// （12-07 从 1.2.0 回到 1.0.0），已登记的插件写的是 1.2.0，接口没变就不该被拒。
+/// 插件能用的宿主能力有新增或破坏性变化时才升它。
+const PLUGIN_SDK_VERSION: &str = "1.2.0";
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SdkPluginManifest {
@@ -112,7 +117,7 @@ impl SdkPluginManifest {
             return invalid_manifest(plugin_id, "namespace_mismatch");
         }
         if let Some(min_sdk_version) = self.min_sdk_version.as_deref()
-            && !sdk_version_satisfies(env!("CARGO_PKG_VERSION"), min_sdk_version)
+            && !sdk_version_satisfies(PLUGIN_SDK_VERSION, min_sdk_version)
         {
             return invalid_manifest(plugin_id, "incompatible_min_sdk_version");
         }

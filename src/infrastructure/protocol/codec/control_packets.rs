@@ -1,6 +1,6 @@
 //! 上行控制包：已读回执（`Ack.Read`）与输入状态（`RealtimeControlPacket.Typing`）。
 
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     Ack, ReadAck, RealtimeControlPacket, TypingStatePacket, ack::Payload as AckPayload,
     realtime_control_packet::Payload as RealtimeControlPayload,
 };

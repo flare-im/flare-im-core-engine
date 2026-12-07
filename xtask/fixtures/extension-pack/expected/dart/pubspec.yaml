@@ -8,5 +8,5 @@ environment:
   sdk: ">=3.3.0 <4.0.0"
 
 dependencies:
-  flare_core_flutter_sdk:
+  flare_im_core_sdk:
     path: ../../flare-core-flutter-sdk

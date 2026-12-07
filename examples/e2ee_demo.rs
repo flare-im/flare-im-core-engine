@@ -154,7 +154,7 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
 /// 这里刻意走真正的 protobuf 解码而不是字节转字符串：前者拿到的就是原文，
 /// 后者永远要跟编码框架里的杂字节缠斗。
 fn decode_text(payload: &[u8]) -> Option<String> {
-    use flare_proto::common::{MessageContent, message_content::Content};
+    use flare_im_core_protocol_grpc_types::common::{MessageContent, message_content::Content};
     use prost::Message as _;
 
     match MessageContent::decode(payload).ok()?.content? {

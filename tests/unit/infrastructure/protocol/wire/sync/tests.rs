@@ -1,5 +1,5 @@
 use super::SyncPage;
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     Event, Message, SingleConversationSyncRes, SyncSkipItem, SyncSliceItem,
     event::Payload as EventPayload, sync_slice_item::Payload as SyncSliceItemPayload,
 };

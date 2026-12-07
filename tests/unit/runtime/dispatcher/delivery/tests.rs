@@ -1,5 +1,5 @@
 use crate::domain::link::model::DeviceLinkState;
-use flare_proto::common::{Message, MessagePush};
+use flare_im_core_protocol_grpc_types::common::{Message, MessagePush};
 use tokio::sync::RwLock;
 
 use super::*;
@@ -139,11 +139,13 @@ fn the_highest_seq_per_conversation_is_confirmed() {
 #[test]
 fn only_message_events_name_a_delivery() {
     let message = Event {
-        payload: Some(EventPayload::Message(flare_proto::common::Message {
-            conversation_id: "c1".into(),
-            conversation_seq: 12,
-            ..Default::default()
-        })),
+        payload: Some(EventPayload::Message(
+            flare_im_core_protocol_grpc_types::common::Message {
+                conversation_id: "c1".into(),
+                conversation_seq: 12,
+                ..Default::default()
+            },
+        )),
         ..Default::default()
     };
     assert_eq!(arrived_message(&message), Some(("c1", 12)));

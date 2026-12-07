@@ -1,7 +1,7 @@
 //! 同步页的领域形状：同步协议层把服务端回包换成这些类型，落库与收敛用例只认它们。
 //! 消息与事件本身是 Core 共享内核记录（coding §1.1 M2 例外），原样带着。
 
-use flare_proto::common::{Event, Message};
+use flare_im_core_protocol_grpc_types::common::{Event, Message};
 
 use crate::domain::Conversation;
 
@@ -53,7 +53,10 @@ impl SyncPage {
             let message = match entry.item {
                 SyncPageItem::Message(message) => message,
                 SyncPageItem::Event(Event {
-                    payload: Some(flare_proto::common::event::Payload::Message(message)),
+                    payload:
+                        Some(flare_im_core_protocol_grpc_types::common::event::Payload::Message(
+                            message,
+                        )),
                     ..
                 }) => message,
                 _ => return None,

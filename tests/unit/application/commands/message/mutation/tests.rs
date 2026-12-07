@@ -43,7 +43,7 @@ use std::sync::Arc;
 use tokio::sync::{Mutex, RwLock};
 
 fn resolved_message(conversation_id: &str) -> ResolvedMessage {
-    let proto = flare_proto::common::Message {
+    let proto = flare_im_core_protocol_grpc_types::common::Message {
         conversation_id: conversation_id.to_string(),
         server_id: "server-1".to_string(),
         ..Default::default()
@@ -58,7 +58,7 @@ fn text_message(
     text: &str,
 ) -> IMMessage {
     let content = ContentBuilder::text(text).build();
-    IMMessage::try_from(flare_proto::common::Message {
+    IMMessage::try_from(flare_im_core_protocol_grpc_types::common::Message {
         server_id: server_id.to_string(),
         client_msg_id: client_msg_id.to_string(),
         conversation_id: conversation_id.to_string(),

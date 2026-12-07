@@ -8,7 +8,7 @@ impl CapabilityApi {
     /// Missing or stale data is checked in the background.
     pub async fn composer_actions(
         &self,
-        platform: flare_im_plugin_protocol::manifest::ClientPlatform,
+        platform: flare_im_plugin_sdk_protocol::manifest::ClientPlatform,
         locale: &str,
     ) -> Result<Vec<crate::extension::capability::ui::PluginComposerAction>> {
         self.session_guard
@@ -55,7 +55,7 @@ impl CapabilityApi {
     /// shows the entry and reads the scalar at `summary.path`.
     pub async fn account_entries(
         &self,
-        platform: flare_im_plugin_protocol::manifest::ClientPlatform,
+        platform: flare_im_plugin_sdk_protocol::manifest::ClientPlatform,
         locale: &str,
     ) -> Result<Option<Vec<crate::extension::capability::ui::PluginAccountEntry>>> {
         self.session_guard
@@ -95,7 +95,7 @@ impl CapabilityApi {
     /// Approved scan routes from the account's local catalog.
     pub async fn scan_handlers(
         &self,
-        platform: flare_im_plugin_protocol::manifest::ClientPlatform,
+        platform: flare_im_plugin_sdk_protocol::manifest::ClientPlatform,
         locale: &str,
     ) -> Result<Vec<crate::extension::capability::ui::PluginScanHandler>> {
         self.session_guard
@@ -147,7 +147,7 @@ impl CapabilityApi {
     /// `sdk.plugin.catalog_unreachable`; a lapsed projection keeps its specific error.
     pub(super) async fn fetch_plugin_ui_catalog(
         &self,
-    ) -> Result<(Value, flare_im_plugin_protocol::ui::UiCatalog)> {
+    ) -> Result<(Value, flare_im_plugin_sdk_protocol::ui::UiCatalog)> {
         let generation = self.catalog_flight.generation();
         let user = self.session_guard.capture_user().await?.unwrap_or_default();
         let (raw, catalog) = self.request_plugin_ui_catalog(&user).await?;
@@ -161,7 +161,7 @@ impl CapabilityApi {
     pub(super) async fn request_plugin_ui_catalog(
         &self,
         user: &str,
-    ) -> Result<(Value, flare_im_plugin_protocol::ui::UiCatalog)> {
+    ) -> Result<(Value, flare_im_plugin_sdk_protocol::ui::UiCatalog)> {
         use crate::extension::capability::plugin_errors::{
             PLUGIN_CATALOG_UNREACHABLE_KEY, PLUGIN_PROJECTION_LAPSED_KEY,
         };
@@ -176,7 +176,7 @@ impl CapabilityApi {
         let client = self.plugin_client();
         let result = self
             .dispatch(
-                flare_im_plugin_protocol::ui::UI_CATALOG_OPERATION,
+                flare_im_plugin_sdk_protocol::ui::UI_CATALOG_OPERATION,
                 serde_json::json!({ "descriptor": client.descriptor }),
                 None,
                 None,

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use flare_grpc_proto::capability::capability_service_client::CapabilityServiceClient;
+use flare_im_core_protocol_grpc::capability::capability_service_client::CapabilityServiceClient;
 use tokio::sync::Mutex;
 use tonic::metadata::MetadataValue;
 use tonic::transport::{Channel, Endpoint};
@@ -82,8 +82,9 @@ impl CapabilityGrpc {
         call: CapabilityCall,
     ) -> Result<CapabilityReply> {
         let mut client = self.connect().await?;
-        let mut request: tonic::Request<flare_grpc_proto::capability::DispatchCapabilityRequest> =
-            tonic::Request::new(call.try_into()?);
+        let mut request: tonic::Request<
+            flare_im_core_protocol_grpc::capability::DispatchCapabilityRequest,
+        > = tonic::Request::new(call.try_into()?);
         let user = request.get_ref().user_id.clone();
         let app = request.get_ref().app_id.clone();
         self.enrich_metadata(&mut request, epoch, &user, &app)

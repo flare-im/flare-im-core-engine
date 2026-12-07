@@ -6,14 +6,14 @@
 //! worth fetching ahead on Wi-Fi.
 use std::collections::BTreeSet;
 
-use flare_im_plugin_protocol::bridge::{
+use flare_im_plugin_sdk_protocol::bridge::{
     BridgeEnvelope, BridgeEvent, BridgeTheme, EntityStatePayload, LocaleChangedPayload,
     RevokeReason, VisibilityChangedPayload,
 };
-use flare_im_plugin_protocol::bundle::WebBundleDecl;
-use flare_im_plugin_protocol::manifest::UiContributionKind;
-use flare_im_plugin_protocol::state::SharedState;
-use flare_im_plugin_protocol::ui::{UiActionTarget, UiCatalog};
+use flare_im_plugin_sdk_protocol::bundle::WebBundleDecl;
+use flare_im_plugin_sdk_protocol::manifest::UiContributionKind;
+use flare_im_plugin_sdk_protocol::state::SharedState;
+use flare_im_plugin_sdk_protocol::ui::{UiActionTarget, UiCatalog};
 use serde_json::{Value, json};
 
 use super::broker::SessionContext;

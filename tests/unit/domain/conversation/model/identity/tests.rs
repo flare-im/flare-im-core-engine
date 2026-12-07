@@ -129,8 +129,8 @@ fn canonicalizes_single_chat_conversation_id_from_channel() {
 
 #[test]
 fn sync_notification_keeps_its_internal_route_and_wire_recipient() {
-    use flare_proto::common::message_content::Content;
-    use flare_proto::common::{Message, MessageContent, NotificationContent};
+    use flare_im_core_protocol_grpc_types::common::message_content::Content;
+    use flare_im_core_protocol_grpc_types::common::{Message, MessageContent, NotificationContent};
 
     for route in ["inbox:me-1", "inbox:other-user", "inbox:", " inbox:me-1 "] {
         let mut message = IMMessage::try_from(Message {
@@ -214,7 +214,7 @@ fn single_chat_route_placeholders_do_not_rewrite_the_conversation() {
     );
     assert_eq!(conversation.conversation_id, cid);
 
-    let mut message = IMMessage::try_from(flare_proto::common::Message {
+    let mut message = IMMessage::try_from(flare_im_core_protocol_grpc_types::common::Message {
         conversation_id: cid.clone(),
         conversation_type: ConversationType::Single.to_proto_int(),
         sender_id: current_user_id.into(),
@@ -243,7 +243,7 @@ fn single_chat_route_placeholders_do_not_rewrite_the_conversation() {
 #[test]
 fn ordinary_single_message_still_canonicalizes_and_nearby_prefix_is_not_reserved() {
     for old_id in ["server-single-id", "sync-me-1", "synch:me-1"] {
-        let mut message = IMMessage::try_from(flare_proto::common::Message {
+        let mut message = IMMessage::try_from(flare_im_core_protocol_grpc_types::common::Message {
             conversation_id: old_id.into(),
             conversation_type: ConversationType::Single.to_proto_int(),
             sender_id: "peer-9".into(),
@@ -269,7 +269,7 @@ fn ordinary_group_and_system_messages_keep_existing_identity_semantics() {
         (group_id, ConversationType::Single),
         (system_id, ConversationType::System),
     ] {
-        let mut message = IMMessage::try_from(flare_proto::common::Message {
+        let mut message = IMMessage::try_from(flare_im_core_protocol_grpc_types::common::Message {
             conversation_id: id.clone(),
             conversation_type: message_type.to_proto_int(),
             sender_id: "peer-9".into(),

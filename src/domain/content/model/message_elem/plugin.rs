@@ -10,7 +10,7 @@ pub(crate) const MAX_PLUGIN_CARD_ENVELOPE_BYTES: usize = 65536;
 
 /// The plugin card envelope in `payload` when it is a valid one: at most
 /// [`MAX_PLUGIN_CARD_ENVELOPE_BYTES`] of JSON that reads as a
-/// [`PluginMessage`](flare_im_plugin_protocol::ui::PluginMessage) and passes its validation.
+/// [`PluginMessage`](flare_im_plugin_sdk_protocol::ui::PluginMessage) and passes its validation.
 ///
 /// Every other plugin message reaches the SDK as a `serde_json::Value` (a presentation request,
 /// an operation result), so the envelope is read into one too and only then into its type: the
@@ -19,16 +19,16 @@ pub(crate) const MAX_PLUGIN_CARD_ENVELOPE_BYTES: usize = 65536;
 /// like every value the SDK reads ([`crate::json`]) it reads the envelope from an object only.
 pub(crate) fn plugin_card_envelope(
     payload: &[u8],
-) -> Option<flare_im_plugin_protocol::ui::PluginMessage> {
+) -> Option<flare_im_plugin_sdk_protocol::ui::PluginMessage> {
     if payload.len() > MAX_PLUGIN_CARD_ENVELOPE_BYTES {
         return None;
     }
     let mut decoder = serde_json::Deserializer::from_slice(payload);
     let value = decoder.deserialize_map(EnvelopeObject).ok()?;
     decoder.end().ok()?;
-    crate::domain::content::policy::json::from_value::<flare_im_plugin_protocol::ui::PluginMessage>(
-        value,
-    )
+    crate::domain::content::policy::json::from_value::<
+        flare_im_plugin_sdk_protocol::ui::PluginMessage,
+    >(value)
     .ok()
     .filter(|message| message.validate().is_ok())
 }

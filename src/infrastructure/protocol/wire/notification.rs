@@ -1,6 +1,6 @@
 //! Wire ↔ 领域：用户级通知设置与「用户设置变了」信号。
 
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     MultiDeviceAlertPolicy as WirePolicy, NotificationPreview as WirePreview,
     QuietHours as WireQuietHours, UserNotificationSettings as WireSettings,
     UserNotificationSettingsSync, UserSettingsChanged,

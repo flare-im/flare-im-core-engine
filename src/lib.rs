@@ -81,7 +81,7 @@ pub mod content {
         pub use crate::domain::content::model::mention::*;
 
         pub fn mentions_from_content(
-            content: &flare_proto::common::MessageContent,
+            content: &flare_im_core_protocol_grpc_types::common::MessageContent,
         ) -> ParsedMentions {
             crate::infrastructure::protocol::wire::content::mentions_from_content(content)
         }
@@ -97,11 +97,15 @@ pub mod content {
             crate::infrastructure::protocol::wire::content::decoded_content_to_elem(decoded)
         }
 
-        pub fn elem_to_message_content(elem: &Elem) -> flare_proto::common::MessageContent {
+        pub fn elem_to_message_content(
+            elem: &Elem,
+        ) -> flare_im_core_protocol_grpc_types::common::MessageContent {
             crate::infrastructure::protocol::wire::content::elem_to_message_content(elem)
         }
 
-        pub fn proto_image_content_is_motion(image: &flare_proto::common::ImageContent) -> bool {
+        pub fn proto_image_content_is_motion(
+            image: &flare_im_core_protocol_grpc_types::common::ImageContent,
+        ) -> bool {
             crate::infrastructure::protocol::wire::content::proto_image_content_is_motion(image)
         }
     }
@@ -150,7 +154,7 @@ pub mod content {
     pub use configured::MESSAGE_BUILDER_SERVICE as MessageBuilderService;
 }
 
-/// Protocol models aligned with `flare_proto`; content construction lives in [`content`].
+/// Protocol models aligned with `flare_im_core_protocol_grpc_types`; content construction lives in [`content`].
 pub mod model {
     pub use crate::content::{BuiltContent, ContentBuilder, MessageBuilder};
     pub use crate::domain::conversation::model::user_settings as conversation_user_settings;
@@ -168,7 +172,7 @@ pub mod model {
     }
     pub mod message {
         pub use crate::domain::message::model::*;
-        pub use flare_proto::common::{SendAckDurability, send_ack};
+        pub use flare_im_core_protocol_grpc_types::common::{SendAckDurability, send_ack};
     }
     pub mod sync {
         pub use crate::domain::sync::model::*;
@@ -219,7 +223,7 @@ pub mod model {
         MediaSaveKind, MediaSavePlanItem, MediaSavePlanResponse, MediaSavedKeyRequest,
         MediaSavedKeyResponse, SaveMessageMediaRequest, SaveMessageMediaResponse, SavedMediaFile,
     };
-    pub use flare_proto::common::SendAckDurability;
+    pub use flare_im_core_protocol_grpc_types::common::SendAckDurability;
 }
 
 /// Stable extension SPI for business SDKs and optional plugins.
@@ -342,7 +346,7 @@ pub mod plugin {
     };
     /// Shared platform Manifest, permission/grant and lifecycle contract. Client
     /// composition manifests below remain build-time SDK package declarations.
-    pub use flare_im_plugin_protocol as platform;
+    pub use flare_im_plugin_sdk_protocol as platform;
 }
 
 /// Storage adapter facade for core-owned persistence implementations.
@@ -416,9 +420,11 @@ pub mod storage {
         };
     }
     pub use crate::extension::storage::snapshot::{StoredMessage, StoredPendingSend};
+    pub use flare_im_core_protocol_grpc_types::common::{
+        MessageRetentionPolicy, MessageRetentionState,
+    };
     /// A namespace's quota: keys and encoded values together.
-    pub use flare_im_plugin_protocol::bridge::MAX_BRIDGE_STORAGE_BYTES as MAX_PLUGIN_BUNDLE_STORAGE_BYTES;
-    pub use flare_proto::common::{MessageRetentionPolicy, MessageRetentionState};
+    pub use flare_im_plugin_sdk_protocol::bridge::MAX_BRIDGE_STORAGE_BYTES as MAX_PLUGIN_BUNDLE_STORAGE_BYTES;
 }
 
 pub use crate::domain::SdkState;

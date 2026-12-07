@@ -1,6 +1,6 @@
 use super::*;
 
-use flare_proto::common::Message as ProtoMessage;
+use flare_im_core_protocol_grpc_types::common::Message as ProtoMessage;
 
 use crate::events::{ConnectionEvent, EventBus};
 

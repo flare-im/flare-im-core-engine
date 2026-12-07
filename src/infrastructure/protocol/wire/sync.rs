@@ -1,6 +1,6 @@
 //! 同步请求、回包和共享记录的协议表示。
 
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     ConversationSyncSlice, SingleConversationSyncRes, SnapshotConversationRow, SyncRecoveryHint,
     SyncRes, SyncSessionHints, SyncSliceItem, SyncSnapshotSync, SyncSnapshotSyncRes,
     SyncStaleContext, sync_res, sync_slice_item::Payload,
@@ -286,7 +286,7 @@ pub(crate) fn notification_settings(
 }
 
 pub(crate) fn remote_error_retryable(code: i32) -> Option<bool> {
-    use flare_proto::common::ErrorCode as WireError;
+    use flare_im_core_protocol_grpc_types::common::ErrorCode as WireError;
     let code = WireError::try_from(code).ok()?;
     Some(matches!(
         code,

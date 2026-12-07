@@ -83,7 +83,7 @@ fn terminal_result(event: &SdkEvent, id: &str) -> Option<io::Result<SendAck>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_proto::common::{ErrorDetail, SendAccepted};
+    use flare_im_core_protocol_grpc_types::common::{ErrorDetail, SendAccepted};
 
     fn event(result: Option<send_ack::Result>) -> SdkEvent {
         SdkEvent::Message(MessageEvent::SendAck {

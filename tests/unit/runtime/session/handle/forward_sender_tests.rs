@@ -84,7 +84,7 @@ struct Declared(&'static [&'static str]);
 
 #[async_trait::async_trait]
 impl super::ForwardableCards for Declared {
-    async fn forwardable(&self, card: &flare_im_plugin_protocol::ui::PluginMessage) -> bool {
+    async fn forwardable(&self, card: &flare_im_plugin_sdk_protocol::ui::PluginMessage) -> bool {
         self.0.contains(&card.contribution_id.as_str())
     }
 }

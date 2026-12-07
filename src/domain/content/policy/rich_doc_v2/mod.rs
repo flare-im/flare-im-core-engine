@@ -1,7 +1,7 @@
 //! RichDoc v2：协议归一化、校验与派生字段（IM 富文本唯一结构化形态）。
 //!
 //! - 前端 **禁止** 自行拼装 doc JSON；应通过 Tauri command 调用本模块。
-//! - 与 `flare-proto` `RichTextContent` / `message_content.proto` 注释对齐。
+//! - 与 `flare-im-core-protocol-grpc-types` `RichTextContent` / `message_content.proto` 注释对齐。
 
 mod extract;
 mod from_html;

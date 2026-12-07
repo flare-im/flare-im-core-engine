@@ -24,7 +24,9 @@ use super::web_model::{
     content_text, conversation_to_json, conversations_to_json, message_to_json, messages_to_json,
 };
 use flare_im_core_engine_bindings_runtime::{message_build_catalog, normalize_operation};
-use flare_proto::common::{MentionType, MessageSource, MessageStatus, MessageType};
+use flare_im_core_protocol_grpc_types::common::{
+    MentionType, MessageSource, MessageStatus, MessageType,
+};
 
 use flare_im_core_engine_bindings_runtime::contract::BINDING_CONTRACT_VERSION as CONTRACT_VERSION;
 

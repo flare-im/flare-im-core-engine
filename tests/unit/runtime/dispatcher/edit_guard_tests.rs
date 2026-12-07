@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use async_trait::async_trait;
-use flare_proto::common::event::Payload;
-use flare_proto::common::message_content::Content;
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::event::Payload;
+use flare_im_core_protocol_grpc_types::common::message_content::Content;
+use flare_im_core_protocol_grpc_types::common::{
     AppCardContent, Event, EventType, MessageContent, MessageEditEvent, TextContent,
 };
 use prost::Message as _;
@@ -149,7 +149,7 @@ fn card() -> MessageContent {
 }
 
 fn stored(server_id: &str, seq: u64, content: MessageContent) -> IMMessage {
-    let mut message = IMMessage::try_from(flare_proto::common::Message {
+    let mut message = IMMessage::try_from(flare_im_core_protocol_grpc_types::common::Message {
         server_id: server_id.into(),
         client_msg_id: format!("client-{server_id}"),
         conversation_id: "group-1".into(),

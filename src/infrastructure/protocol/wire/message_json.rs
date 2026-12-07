@@ -3,7 +3,9 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use flare_proto::common::{MessageRetentionPolicy, MessageRetentionState, OfflinePushInfo};
+use flare_im_core_protocol_grpc_types::common::{
+    MessageRetentionPolicy, MessageRetentionState, OfflinePushInfo,
+};
 use schemars::JsonSchema;
 use serde::ser::{SerializeStruct, Serializer};
 use serde::{Deserialize, Deserializer, Serialize};

@@ -1,6 +1,6 @@
 use crate::domain::IMMessage;
 use crate::domain::{MessageStore, OperationApplyResult};
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     ContentVisibility, MessageRetentionLifecycle, MessageRetentionPolicy, MessageRetentionState,
 };
 
@@ -183,7 +183,7 @@ async fn sqlite_retention_and_application_partitions_survive_reopening() {
 async fn ordered_operations(store: &dyn MessageStore) {
     use crate::content::ContentBuilder;
     use crate::domain::EditApplyResult;
-    use flare_proto::common::ReactionAction;
+    use flare_im_core_protocol_grpc_types::common::ReactionAction;
     let mut m = message();
     m.server_id = "ops".into();
     m.client_msg_id = "ops-local".into();
@@ -534,7 +534,7 @@ async fn sqlite_terminal_snapshots_and_content_copies_survive_reopening() {
 }
 
 async fn snapshots_preserve_ordered_operations(store: &dyn MessageStore) {
-    use flare_proto::common::ReactionAction;
+    use flare_im_core_protocol_grpc_types::common::ReactionAction;
     let mut original = message();
     original.server_id = "reaction-snapshot".into();
     original.client_msg_id = "reaction-snapshot-local".into();
@@ -739,7 +739,10 @@ async fn canonical_ids_do_not_mutate_a_client_id_alias(store: &dyn MessageStore)
         .await
         .unwrap();
     store
-        .update_status(&first.server_id, flare_proto::common::MessageStatus::Sent)
+        .update_status(
+            &first.server_id,
+            flare_im_core_protocol_grpc_types::common::MessageStatus::Sent,
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -848,7 +851,7 @@ async fn sqlite_snapshot_operations_and_id_namespaces_survive_reopening() {
                 "reaction-snapshot",
                 "u",
                 "👍",
-                flare_proto::common::ReactionAction::Add as i32,
+                flare_im_core_protocol_grpc_types::common::ReactionAction::Add as i32,
                 Some(30)
             )
             .await
@@ -992,7 +995,7 @@ async fn authoritative_edit_snapshots(store: &dyn MessageStore) {
         )
         .await
         .unwrap();
-    let latest = IMMessage::try_from(flare_proto::common::Message {
+    let latest = IMMessage::try_from(flare_im_core_protocol_grpc_types::common::Message {
         server_id: "m".into(),
         client_msg_id: "local".into(),
         conversation_id: "c".into(),
@@ -1001,7 +1004,7 @@ async fn authoritative_edit_snapshots(store: &dyn MessageStore) {
         last_edit_seq: 20,
         content: Some({
             use prost::Message;
-            flare_proto::common::MessageContent::decode(
+            flare_im_core_protocol_grpc_types::common::MessageContent::decode(
                 crate::content::ContentBuilder::text("latest edit")
                     .build()
                     .encode()

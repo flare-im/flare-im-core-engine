@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use flare_proto::common::AppNotice;
+use flare_im_core_protocol_grpc_types::common::AppNotice;
 use rand::Rng;
 
 use super::{CapabilityApi, catalog_projection::RefreshCatalog};

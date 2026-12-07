@@ -19,6 +19,10 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use flare_im_core_engine::prelude::*;
 use flare_im_core_engine::storage::in_memory_im_provider;
+use flare_im_core_protocol_grpc_types::common::{
+    Ack, ErrorCode as ProtoErrorCode, ErrorDetail, Message, SendAccepted, SendAckDurability, ack,
+    send_ack,
+};
 use flare_im_transport::config_types::TransportProtocol;
 use flare_im_transport::device::DeviceDescriptor;
 use flare_im_transport::protocol::{
@@ -27,10 +31,6 @@ use flare_im_transport::protocol::{
 };
 use flare_im_transport::server::{
     AuthResult, Authenticator, FlareServer, FlareServerBuilder, ServerEventHandler,
-};
-use flare_proto::common::{
-    Ack, ErrorCode as ProtoErrorCode, ErrorDetail, Message, SendAccepted, SendAckDurability, ack,
-    send_ack,
 };
 use prost::Message as _;
 
@@ -116,12 +116,14 @@ impl ServerEventHandler for ScriptedIngest {
         let ack = Ack {
             ack_id: None,
             ack_at: None,
-            payload: Some(ack::Payload::Send(flare_proto::common::SendAck {
-                client_msg_id: message.client_msg_id,
-                conversation_id: message.conversation_id,
-                ack_id: None,
-                result: Some(result),
-            })),
+            payload: Some(ack::Payload::Send(
+                flare_im_core_protocol_grpc_types::common::SendAck {
+                    client_msg_id: message.client_msg_id,
+                    conversation_id: message.conversation_id,
+                    ack_id: None,
+                    result: Some(result),
+                },
+            )),
         };
         Ok(Some(frame_with_payload_command(
             PayloadCommand {

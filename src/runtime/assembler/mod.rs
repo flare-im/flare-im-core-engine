@@ -109,7 +109,7 @@ fn development_capability_grpc_url(config: &SdkConfig) -> String {
     if !core_api.starts_with("http://") {
         return String::new();
     }
-    match flare_access_contract::ParsedUrl::parse(core_api) {
+    match flare_im_core_protocol_grpc_access::ParsedUrl::parse(core_api) {
         Ok(parsed) => format!("{}://{}:50110", parsed.scheme(), parsed.host_str()),
         Err(_) => String::new(),
     }

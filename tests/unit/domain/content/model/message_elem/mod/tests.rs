@@ -4,7 +4,7 @@ use super::*;
 /// straight into the type did: the same envelopes pass, the same are refused.
 #[test]
 fn a_card_envelope_reads_as_its_bytes_read_straight_into_the_type() {
-    use flare_im_plugin_protocol::ui::PluginMessage;
+    use flare_im_plugin_sdk_protocol::ui::PluginMessage;
     // Straight into the type, except that the SDK reads a struct from an object only.
     let typed = |bytes: &[u8]| {
         serde_json::from_slice::<PluginMessage>(bytes)

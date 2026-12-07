@@ -180,12 +180,11 @@ fn valid_metadata(input: &PushTokenInput) -> bool {
         .is_none_or(|value| plain(value, 255, b"._-".as_slice()))
         && match input.environment.as_deref() {
             None => true,
-            Some("sandbox" | "production") => {
-                input.provider == "apns"
-                    || (input.provider == "jpush"
-                        && flare_proto::client_platform::normalize_device_platform(&input.platform)
-                            == Some("ios"))
-            }
+            Some("sandbox" | "production") => input.provider == "apns"
+                || (input.provider == "jpush"
+                    && flare_im_core_protocol_grpc_types::client_platform::normalize_device_platform(
+                        &input.platform,
+                    ) == Some("ios")),
             Some(_) => false,
         }
         && input
@@ -273,7 +272,7 @@ impl PushLifecycle {
         // 固定入口（测试替身）仍只接受 https 或本机 http。
         if !http.is_routed() {
             // 带 userinfo 的地址在解析时就被拒绝。
-            let endpoint = flare_access_contract::ParsedUrl::parse(http.base_url())
+            let endpoint = flare_im_core_protocol_grpc_access::ParsedUrl::parse(http.base_url())
                 .map_err(|_| failure(ErrorCode::ConfigurationError))?;
             let host = endpoint.host_str();
             let local = host == "localhost"

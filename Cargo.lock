@@ -1508,35 +1508,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175"
 
 [[package]]
-name = "flare-access-contract"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "ed25519-dalek",
- "schemars 1.2.3",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror 2.0.21",
- "time",
-]
-
-[[package]]
-name = "flare-grpc-proto"
-version = "2.4.0"
-dependencies = [
- "flare-proto",
- "prost",
- "prost-types",
- "serde",
- "tonic",
- "tonic-prost",
- "tonic-prost-build",
-]
-
-[[package]]
 name = "flare-im-core-engine"
-version = "1.2.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -1548,14 +1521,14 @@ dependencies = [
  "criterion",
  "dirs 5.0.1",
  "ego-tree",
- "flare-access-contract",
- "flare-grpc-proto",
  "flare-im-core-engine-storage-sqlite",
  "flare-im-core-engine-storage-sqlite-im",
+ "flare-im-core-protocol-grpc",
+ "flare-im-core-protocol-grpc-access",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-notify-rules",
- "flare-im-plugin-protocol",
+ "flare-im-plugin-sdk-protocol",
  "flare-im-transport",
- "flare-proto",
  "futures",
  "futures-util",
  "hex",
@@ -1594,7 +1567,7 @@ dependencies = [
 
 [[package]]
 name = "flare-im-core-engine-bindings-runtime"
-version = "1.0.3"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1613,7 +1586,7 @@ dependencies = [
  "async-trait",
  "flare-im-core-engine",
  "flare-im-core-engine-storage-sqlite-im",
- "flare-proto",
+ "flare-im-core-protocol-grpc-types",
  "serde_json",
  "sqlx",
  "tempfile",
@@ -1622,7 +1595,7 @@ dependencies = [
 
 [[package]]
 name = "flare-im-core-engine-ffi"
-version = "1.0.3"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "cbindgen",
@@ -1630,7 +1603,7 @@ dependencies = [
  "flare-im-core-engine",
  "flare-im-core-engine-bindings-runtime",
  "flare-im-core-engine-storage-sqlite-im",
- "flare-proto",
+ "flare-im-core-protocol-grpc-types",
  "lazy_static",
  "prost",
  "rustls",
@@ -1642,7 +1615,7 @@ dependencies = [
 
 [[package]]
 name = "flare-im-core-engine-storage-indexeddb"
-version = "1.0.3"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "flare-im-core-engine",
@@ -1658,7 +1631,7 @@ dependencies = [
 
 [[package]]
 name = "flare-im-core-engine-storage-sqlite"
-version = "1.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "log",
@@ -1678,8 +1651,8 @@ dependencies = [
  "chrono",
  "flare-im-core-engine",
  "flare-im-core-engine-storage-sqlite",
- "flare-im-plugin-protocol",
- "flare-proto",
+ "flare-im-core-protocol-grpc-types",
+ "flare-im-plugin-sdk-protocol",
  "hex",
  "prost",
  "rand 0.8.8",
@@ -1693,7 +1666,7 @@ dependencies = [
 
 [[package]]
 name = "flare-im-core-engine-tauri"
-version = "1.0.3"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1701,7 +1674,7 @@ dependencies = [
  "flare-im-core-engine",
  "flare-im-core-engine-bindings-runtime",
  "flare-im-core-engine-storage-sqlite-im",
- "flare-proto",
+ "flare-im-core-protocol-grpc-types",
  "serde",
  "serde_json",
  "tauri",
@@ -1712,15 +1685,15 @@ dependencies = [
 
 [[package]]
 name = "flare-im-core-engine-wasm"
-version = "1.0.3"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "console_error_panic_hook",
  "flare-im-core-engine",
  "flare-im-core-engine-bindings-runtime",
  "flare-im-core-engine-storage-indexeddb",
+ "flare-im-core-protocol-grpc-types",
  "flare-im-transport",
- "flare-proto",
  "futures-channel",
  "js-sys",
  "serde",
@@ -1733,12 +1706,49 @@ dependencies = [
 ]
 
 [[package]]
-name = "flare-im-notify-rules"
-version = "0.1.0"
+name = "flare-im-core-protocol-grpc"
+version = "1.0.0"
+dependencies = [
+ "flare-im-core-protocol-grpc-types",
+ "prost",
+ "prost-types",
+ "serde",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
+]
 
 [[package]]
-name = "flare-im-plugin-protocol"
-version = "0.3.0"
+name = "flare-im-core-protocol-grpc-access"
+version = "1.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "time",
+]
+
+[[package]]
+name = "flare-im-core-protocol-grpc-types"
+version = "1.0.0"
+dependencies = [
+ "prost",
+ "prost-build",
+ "prost-types",
+ "protoc-bin-vendored",
+]
+
+[[package]]
+name = "flare-im-notify-rules"
+version = "1.0.0"
+
+[[package]]
+name = "flare-im-plugin-sdk-protocol"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -1753,7 +1763,7 @@ dependencies = [
 
 [[package]]
 name = "flare-im-transport"
-version = "3.0.0"
+version = "1.0.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1793,16 +1803,6 @@ dependencies = [
  "web-time",
  "webpki-roots 0.26.11",
  "x509-parser 0.17.0",
-]
-
-[[package]]
-name = "flare-proto"
-version = "2.2.0"
-dependencies = [
- "prost",
- "prost-build",
- "prost-types",
- "protoc-bin-vendored",
 ]
 
 [[package]]
@@ -7392,11 +7392,11 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "1.0.3"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "flare-im-core-engine",
- "flare-proto",
+ "flare-im-core-protocol-grpc-types",
  "regex",
  "schemars 1.2.3",
  "serde",

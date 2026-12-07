@@ -4,7 +4,7 @@ use flare_im_core_engine::{
     model::{Conversation, IMMessage, MessageKey},
     storage::StoreProvider,
 };
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     Message as ProtoMessage, MessageContent, TextContent, message_content::Content,
 };
 

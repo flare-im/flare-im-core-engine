@@ -2,7 +2,7 @@ use super::{MessageLocalUpdate, MessageMutationService};
 use crate::domain::IMMessage;
 use crate::domain::message::model::{MarkType, ReactionAction};
 use crate::domain::{MessageActor, MessageTransportAction, ResolvedMessage};
-use flare_proto::common::Message;
+use flare_im_core_protocol_grpc_types::common::Message;
 
 fn resolved_message(sender_id: &str) -> ResolvedMessage {
     let message = IMMessage {

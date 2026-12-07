@@ -139,7 +139,7 @@ impl CapabilityApi {
         Box::pin(self.reconcile_plugin_command_now(request))
     }
     async fn reconcile_plugin_command_now(&self, request: Value) -> Result<Value> {
-        use flare_im_plugin_protocol::{
+        use flare_im_plugin_sdk_protocol::{
             command::{CommandObservation, CommandOutcome},
             runtime::configuration_digest,
         };

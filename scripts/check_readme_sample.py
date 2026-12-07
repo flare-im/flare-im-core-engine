@@ -22,8 +22,8 @@
   - 依赖示例里的版本号还是不是当前发布版 —— 编译**抓不到**这条，因为 cargo 的
     `^` 语义会把旧 pin 解析到新版本，新旧都编得过。
 
-本仓刻意不用 `#[cfg(doctest)] #[doc = include_str!]` 那套（flare-proto /
-flare-grpc-proto 用的是它）：那条路按**本地源码**编，而这里的样例需要
+本仓刻意不用 `#[cfg(doctest)] #[doc = include_str!]` 那套（flare-im-core-protocol-grpc-types /
+flare-im-core-protocol-grpc 用的是它）：那条路按**本地源码**编，而这里的样例需要
 `lifecycle-sqlite` 与 tokio，跟 `cargo test` 的默认 feature 对不上；
 按 registry 编还额外多验一件事——**已经发出去的那个版本**是不是真的能这么用。
 

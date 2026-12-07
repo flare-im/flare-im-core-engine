@@ -4,7 +4,7 @@
 //! 也不允许把别的消息编辑成它。SDK 应用入站编辑事件（同步回放与实时下发）时再拦一道：一条编辑
 //! 若改的是插件卡，或会把普通消息变成插件卡，就不落库、不发 `Edited`，事件按已处理计入游标
 //! （重放也只会得到同样的结论）。
-use flare_proto::common::MessageContent;
+use flare_im_core_protocol_grpc_types::common::MessageContent;
 
 use crate::domain::IMMessage;
 

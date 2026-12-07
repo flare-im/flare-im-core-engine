@@ -7,7 +7,7 @@ use crate::runtime::extension::host::PageContinuationOrigin;
 use crate::runtime::extension::host::capability::{
     CapabilityApi, CapabilityDispatchResult, PluginCallFuture,
 };
-use flare_im_plugin_protocol::{
+use flare_im_plugin_sdk_protocol::{
     manifest::{UiContribution, UiContributionKind},
     ui::{ResolvedPluginView, UiCatalog, UiRenderContext, UiUnavailableReason},
 };
@@ -16,7 +16,7 @@ struct PageOperation<'a> {
     request: &'a ui_page::PageActionRequest,
     catalog: &'a UiCatalog,
     declaration: &'a UiContribution,
-    action: &'a flare_im_plugin_protocol::ui::UiAction,
+    action: &'a flare_im_plugin_sdk_protocol::ui::UiAction,
     viewer: Option<&'a str>,
     operation: &'a str,
     payload: Value,
@@ -248,7 +248,7 @@ impl CapabilityApi {
     /// is the next page's `arguments`).
     pub(super) async fn invoke_page_action(&self, request: Value) -> Result<Value> {
         use crate::extension::capability::ui::PreparedAction;
-        use flare_im_plugin_protocol::ui::UiActionTarget;
+        use flare_im_plugin_sdk_protocol::ui::UiActionTarget;
         let request = ui_page::parse_page_action(request)?;
         self.session_guard
             .run_with_user(|user_id| async move {
@@ -273,7 +273,7 @@ impl CapabilityApi {
                     .ok_or_else(|| CoreSdkError::system("page action missing"))?;
                 let has_password = declaration.schema.inputs.iter().any(|i| {
                     action.form.contains(&i.id)
-                        && i.kind == flare_im_plugin_protocol::ui::UiInputKind::Password
+                        && i.kind == flare_im_plugin_sdk_protocol::ui::UiInputKind::Password
                 });
                 if has_password && action.command.is_some() {
                     return Err(CoreSdkError::system(
@@ -411,10 +411,11 @@ impl CapabilityApi {
         // operation succeeded (`plugin_capability_invoke`).
         if response.success
             && let Some(transition) = continuation.clone()
-            && let Some(order) = flare_im_plugin_protocol::ui::PaymentConfirmationOrder::from_result(
-                &request.page.plugin_id,
-                &response.data,
-            )
+            && let Some(order) =
+                flare_im_plugin_sdk_protocol::ui::PaymentConfirmationOrder::from_result(
+                    &request.page.plugin_id,
+                    &response.data,
+                )
         {
             self.plugin_host.capability_host.payments.hold(
                 crate::runtime::extension::host::HeldPaymentKey::new(
@@ -441,13 +442,13 @@ impl CapabilityApi {
 }
 
 /// `outcome` with the words `document` gives its refusal as `message`
-/// ([`flare_im_plugin_protocol::ui::UiDocument::errors`], in `locale`): an
+/// ([`flare_im_plugin_sdk_protocol::ui::UiDocument::errors`], in `locale`): an
 /// operation outcome whose response is a refusal (`success: false`) with
 /// the plugin's code at `data.errorCode`. Any other outcome, or a code the
 /// document does not word, goes back unchanged and the host says its own
 /// line (docs/plugin-experience.md R8).
 pub(crate) fn refusal_words(
-    document: &flare_im_plugin_protocol::ui::UiDocument,
+    document: &flare_im_plugin_sdk_protocol::ui::UiDocument,
     locale: &str,
     mut outcome: Value,
 ) -> Value {
@@ -468,11 +469,11 @@ impl CapabilityApi {
     /// operation behind a payment confirmation that action's order asked for.
     pub(super) async fn continue_page_action(
         &self,
-        catalog: &flare_im_plugin_protocol::ui::UiCatalog,
+        catalog: &flare_im_plugin_sdk_protocol::ui::UiCatalog,
         origin: &PageContinuationOrigin,
         viewer: Option<&str>,
         mut response: CapabilityDispatchResult,
-        mut continuation: Option<flare_im_plugin_protocol::ui::UiPageTransition>,
+        mut continuation: Option<flare_im_plugin_sdk_protocol::ui::UiPageTransition>,
     ) -> Result<Value> {
         let viewer = viewer.unwrap_or_default();
         let context = UiRenderContext {
@@ -540,12 +541,12 @@ impl CapabilityApi {
         catalog: &UiCatalog,
         origin: &PageContinuationOrigin,
         context: &UiRenderContext<'_>,
-        transition: &flare_im_plugin_protocol::ui::UiPageTransition,
+        transition: &flare_im_plugin_sdk_protocol::ui::UiPageTransition,
         action_id: &str,
         response: &CapabilityDispatchResult,
     ) -> Result<PageFollowup> {
         use crate::extension::capability::ui::PreparedAction;
-        use flare_im_plugin_protocol::ui::UiActionTarget;
+        use flare_im_plugin_sdk_protocol::ui::UiActionTarget;
         let viewer = context.viewer;
         let conversation = origin.conversation_id.as_deref();
         let next = transition
@@ -686,14 +687,14 @@ enum PageFollowup {
     Completed {
         plugin: String,
         result: CapabilityDispatchResult,
-        transition: Option<Box<flare_im_plugin_protocol::ui::UiPageTransition>>,
+        transition: Option<Box<flare_im_plugin_sdk_protocol::ui::UiPageTransition>>,
     },
     Navigate(Value),
 }
 
 struct ContinuationPage<'a> {
     plugin: &'a str,
-    transition: &'a flare_im_plugin_protocol::ui::UiPageTransition,
+    transition: &'a flare_im_plugin_sdk_protocol::ui::UiPageTransition,
     target: &'a UiContribution,
     origin: &'a PageContinuationOrigin,
     conversation: Option<&'a str>,
@@ -720,8 +721,8 @@ fn continuation_submit_policy<'a>(
     target: &'a UiContribution,
     action_id: &str,
 ) -> Result<(
-    &'a flare_im_plugin_protocol::ui::UiAction,
-    &'a flare_im_plugin_protocol::ui::UiPageCommand,
+    &'a flare_im_plugin_sdk_protocol::ui::UiAction,
+    &'a flare_im_plugin_sdk_protocol::ui::UiPageCommand,
 )> {
     let follow = target
         .schema
@@ -732,7 +733,7 @@ fn continuation_submit_policy<'a>(
     let Some(policy) = follow
         .command
         .as_ref()
-        .filter(|p| p.mode == flare_im_plugin_protocol::ui::UiPageCommandMode::Submit)
+        .filter(|p| p.mode == flare_im_plugin_sdk_protocol::ui::UiPageCommandMode::Submit)
     else {
         return Err(CoreSdkError::system(
             "continuation must be a durable submit",

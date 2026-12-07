@@ -9,7 +9,7 @@
 //! leaves the state as it is. The picked bytes stay here (never in the state)
 //! until the input is cleared or the session closes.
 
-use flare_im_plugin_protocol::ui::{UI_FILE_MAX_BYTES, UiFileReference};
+use flare_im_plugin_sdk_protocol::ui::{UI_FILE_MAX_BYTES, UiFileReference};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::HashMap;

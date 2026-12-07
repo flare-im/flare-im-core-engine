@@ -5,6 +5,8 @@ use std::sync::Arc;
 
 use crate::error::Result;
 use async_trait::async_trait;
+use flare_im_core_protocol_grpc_types::common::ack::Payload as AckPayload;
+use flare_im_core_protocol_grpc_types::common::{Ack, DeviceAppState, DeviceStateAck};
 use flare_im_transport::client::builder::flare::MessageListener;
 use flare_im_transport::client::link::DisconnectReason;
 use flare_im_transport::compression;
@@ -12,8 +14,6 @@ use flare_im_transport::protocol::Frame;
 use flare_im_transport::protocol::flare::core::commands::command::Type as CommandType;
 use flare_im_transport::protocol::flare::core::commands::payload_command::Type as PayloadType;
 use flare_im_transport::protocol::flare::core::commands::system_command::Type as SystemType;
-use flare_proto::common::ack::Payload as AckPayload;
-use flare_proto::common::{Ack, DeviceAppState, DeviceStateAck};
 use prost::Message;
 use tracing::{debug, warn};
 
@@ -85,11 +85,15 @@ impl SocketHandler {
         match ack.payload {
             Some(AckPayload::Send(send_ack)) => {
                 let accepted = send_ack.result.as_ref().and_then(|result| match result {
-                    flare_proto::common::send_ack::Result::Accepted(accepted) => Some(accepted),
+                    flare_im_core_protocol_grpc_types::common::send_ack::Result::Accepted(
+                        accepted,
+                    ) => Some(accepted),
                     _ => None,
                 });
                 let error = send_ack.result.as_ref().and_then(|result| match result {
-                    flare_proto::common::send_ack::Result::Error(error) => Some(error),
+                    flare_im_core_protocol_grpc_types::common::send_ack::Result::Error(error) => {
+                        Some(error)
+                    }
                     _ => None,
                 });
                 debug!(

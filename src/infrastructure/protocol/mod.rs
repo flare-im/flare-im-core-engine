@@ -1,6 +1,6 @@
 //! 协议编解码与 wire 映射
 //!
-//! 与 **flare-proto** 对齐：message.proto Message/MessagePush、event.proto Event、ack.proto Ack、data.proto `DataPacket`。
+//! 与 **flare-im-core-protocol-grpc-types** 对齐：message.proto Message/MessagePush、event.proto Event、ack.proto Ack、data.proto `DataPacket`。
 //! Pipeline：Decode → Dispatcher → EventBus。
 //!
 //! ## 上下行类型（PayloadCommand.type → payload 内容）

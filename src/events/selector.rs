@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use flare_proto::common::CustomEvent;
+use flare_im_core_protocol_grpc_types::common::CustomEvent;
 
 use crate::domain::IMMessage;
 use crate::domain::content::model::message_elem::Elem;

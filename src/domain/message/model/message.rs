@@ -3,7 +3,9 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use flare_proto::common::{MessageRetentionPolicy, MessageRetentionState, OfflinePushInfo};
+use flare_im_core_protocol_grpc_types::common::{
+    MessageRetentionPolicy, MessageRetentionState, OfflinePushInfo,
+};
 
 use crate::domain::content::model::message_elem::{
     Elem, elem_plain_summary, elem_preview_storage_payload,
@@ -307,12 +309,14 @@ impl IMMessage {
     }
 
     /// 本机保存的插件卡片状态；缺失、损坏或超出协议边界时为 `None`。
-    pub fn plugin_message_state(&self) -> Option<flare_im_plugin_protocol::ui::PluginMessageState> {
+    pub fn plugin_message_state(
+        &self,
+    ) -> Option<flare_im_plugin_sdk_protocol::ui::PluginMessageState> {
         let based_on_version = match self.attributes.get(PLUGIN_STATE_BASED_ON_KEY) {
             Some(raw) => Some(raw.parse().ok()?),
             None => None,
         };
-        let state = flare_im_plugin_protocol::ui::PluginMessageState {
+        let state = flare_im_plugin_sdk_protocol::ui::PluginMessageState {
             version: self
                 .attributes
                 .get(PLUGIN_STATE_VERSION_KEY)?
@@ -347,13 +351,13 @@ impl IMMessage {
     pub fn plugin_shared_state(
         &self,
         payload_entity: Option<&str>,
-    ) -> Option<flare_im_plugin_protocol::state::SharedState> {
+    ) -> Option<flare_im_plugin_sdk_protocol::state::SharedState> {
         let entity = self
             .attributes
             .get(PLUGIN_SHARED_ENTITY_KEY)
             .map(String::as_str)
             .or(payload_entity)?;
-        flare_im_plugin_protocol::state::SharedState::from_parts(
+        flare_im_plugin_sdk_protocol::state::SharedState::from_parts(
             entity,
             self.attributes
                 .get(PLUGIN_SHARED_STATE_VERSION_KEY)?
@@ -523,8 +527,8 @@ impl IMMessage {
 }
 
 // Re-export proto 消息相关类型（供上层使用）
-pub use flare_proto::common::MessageType;
-pub use flare_proto::common::{
+pub use flare_im_core_protocol_grpc_types::common::MessageType;
+pub use flare_im_core_protocol_grpc_types::common::{
     AudioInfo, ConversationType, DeleteScope, DeleteType, ImageFormat, ImageInfo, MarkType,
     Message, MessageSource, MessageStatus, ReactionAction, SendAck, VideoInfo,
 };

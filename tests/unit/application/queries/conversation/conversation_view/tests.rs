@@ -40,7 +40,9 @@ async fn account_preferences_are_reprojected_without_retaining_display_results()
 async fn list_projects_latest_message_mutations_without_replacing_summary_watermarks() {
     use crate::domain::MessageWriter;
     use crate::infrastructure::persistence::memory_im::MemoryMessageStore;
-    use flare_proto::common::{Message, MessageContent, TextContent, message_content::Content};
+    use flare_im_core_protocol_grpc_types::common::{
+        Message, MessageContent, TextContent, message_content::Content,
+    };
     let conversations = Arc::new(MemoryConversationStore::new());
     let messages = Arc::new(MemoryMessageStore::new());
     conversations
@@ -85,7 +87,7 @@ async fn list_projects_latest_message_mutations_without_replacing_summary_waterm
     assert_eq!(edited.max_seq, 99);
     assert_eq!(edited.unread_count, 3);
     message.is_recalled = true;
-    message.status = flare_proto::common::MessageStatus::Recalled;
+    message.status = flare_im_core_protocol_grpc_types::common::MessageStatus::Recalled;
     messages.save_batch(&[message]).await.unwrap();
     let recalled = assembler.list(false).await.unwrap().remove(0);
     let preview = recalled.last_message_preview.unwrap();

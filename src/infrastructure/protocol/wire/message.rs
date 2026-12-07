@@ -2,7 +2,9 @@
 
 use std::collections::HashMap;
 
-use flare_proto::common::{Message as ProtoMessage, MessageContent, ReactionAction};
+use flare_im_core_protocol_grpc_types::common::{
+    Message as ProtoMessage, MessageContent, ReactionAction,
+};
 use prost::Message as ProstMessage;
 
 use super::content::{elem_to_message_content, inbound_elem, mentions_from_content};
@@ -96,7 +98,7 @@ fn quote_fields(content: Option<&Elem>) -> (Option<String>, Option<String>) {
 
 fn apply_wire_reaction_states(
     view: &mut IMMessage,
-    states: Vec<flare_proto::common::MessageReactionState>,
+    states: Vec<flare_im_core_protocol_grpc_types::common::MessageReactionState>,
 ) {
     for state in states {
         if state.event_seq > 0 {
@@ -249,7 +251,7 @@ impl IMMessage {
                 .retention_state
                 .as_ref()
                 .is_some_and(crate::domain::retention_hides_content)
-            && let Some(content @ flare_proto::common::message_content::Content::AppCard(_)) =
+            && let Some(content @ flare_im_core_protocol_grpc_types::common::message_content::Content::AppCard(_)) =
                 super::content::decode_wire_content(&self.encoded_content)?
         {
             self.content = Some(inbound_elem(content)?);
@@ -304,7 +306,7 @@ impl IMMessage {
     /// 投影，只在消息还没有编码缓存时代表它（宿主经 JSON 交来、尚未编码的本地消息；编码时还原成
     /// APP_CARD）。有编码缓存时以缓存为准：wire 上同名的 Custom 不是插件卡（入口不拒收它、Core 不给它
     /// 绑定实体），解码时已投影成占位。
-    pub fn plugin_message(&self) -> Option<flare_im_plugin_protocol::ui::PluginMessage> {
+    pub fn plugin_message(&self) -> Option<flare_im_plugin_sdk_protocol::ui::PluginMessage> {
         let payload = match self.content.as_ref() {
             Some(Elem::Custom(custom)) if custom.r#type == PLUGIN_MESSAGE_CARD_TYPE => {
                 if self.encoded_content.is_empty() {
@@ -339,7 +341,7 @@ impl IMMessage {
     pub(crate) fn content_is_plugin_card(content: &MessageContent) -> bool {
         matches!(
             &content.content,
-            Some(flare_proto::common::message_content::Content::AppCard(card))
+            Some(flare_im_core_protocol_grpc_types::common::message_content::Content::AppCard(card))
                 if card.card_type == PLUGIN_MESSAGE_CARD_TYPE
         )
     }
@@ -347,7 +349,7 @@ impl IMMessage {
     /// 编码内容是顶层插件卡 APP_CARD 时它的载荷。
     fn wire_plugin_card_payload(encoded: &[u8]) -> Option<Vec<u8>> {
         match MessageContent::decode(encoded).ok()?.content? {
-            flare_proto::common::message_content::Content::AppCard(card)
+            flare_im_core_protocol_grpc_types::common::message_content::Content::AppCard(card)
                 if card.card_type == PLUGIN_MESSAGE_CARD_TYPE =>
             {
                 Some(card.payload)

@@ -3,8 +3,8 @@ use crate::domain::MessageKey;
 use crate::extension::storage::StoreProvider;
 use crate::extension::{generate_group_conversation_id, generate_single_chat_conversation_id};
 use crate::infrastructure::persistence::in_memory_im_provider;
-use flare_proto::common::message_content::Content;
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::message_content::Content;
+use flare_im_core_protocol_grpc_types::common::{
     ConversationType as ProtoConversationType, ForwardContent, ForwardItem,
     Message as ProtoMessage, MessageContent, QuoteContent, TextContent,
 };

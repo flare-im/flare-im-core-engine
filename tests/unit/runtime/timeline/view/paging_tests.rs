@@ -43,7 +43,7 @@ async fn a_realtime_push_writes_no_range() {
     );
     dispatcher
         .dispatch(DownlinkPayload::MessagePush(
-            flare_proto::common::MessagePush {
+            flare_im_core_protocol_grpc_types::common::MessagePush {
                 messages: vec![proto(1001)],
                 notifications: Vec::new(),
             },

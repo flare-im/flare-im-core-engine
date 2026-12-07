@@ -14,8 +14,8 @@
 use std::collections::BTreeSet;
 use std::sync::{PoisonError, RwLock};
 
-use flare_im_plugin_protocol::manifest::ClientPlatform;
-use flare_im_plugin_protocol::ui::{
+use flare_im_plugin_sdk_protocol::manifest::ClientPlatform;
+use flare_im_plugin_sdk_protocol::ui::{
     BundleRuntime, ClientUiDescriptor, NativeCapability, UiVocabulary, base_vocabulary,
     engine_vocabulary,
 };

@@ -9,7 +9,7 @@
 //! ([`UiPageSource`]), or against its arguments when it has none. A page
 //! belongs to no message and no entity: its calls carry no `messageId`.
 use crate::error::{CoreSdkError, ErrorCode, Result};
-use flare_im_plugin_protocol::{
+use flare_im_plugin_sdk_protocol::{
     manifest::{ClientPlatform, UiContribution, UiContributionKind},
     ui::{
         DETAIL_CURSOR_INPUT, MAX_UI_ACTION_INPUT_BYTES, NativeCapability, ResolvedPluginView,
@@ -58,7 +58,7 @@ pub(crate) fn upgrade_placeholder<'a>(
     catalog: &'a UiCatalog,
     plugin_id: &str,
     page: &str,
-) -> Option<&'a flare_im_plugin_protocol::manifest::UiContribution> {
+) -> Option<&'a flare_im_plugin_sdk_protocol::manifest::UiContribution> {
     catalog
         .plugins
         .iter()
@@ -68,7 +68,7 @@ pub(crate) fn upgrade_placeholder<'a>(
         .iter()
         .find(|c| {
             c.id == page
-                && c.kind == flare_im_plugin_protocol::manifest::UiContributionKind::Page
+                && c.kind == flare_im_plugin_sdk_protocol::manifest::UiContributionKind::Page
                 && c.upgrade.is_some()
         })
 }
@@ -141,7 +141,7 @@ pub(crate) fn parse_page(request: Value) -> Result<PageRequest> {
         let previous_conversation = match previous.get("conversationId") {
             None | Some(Value::Null) => None,
             Some(Value::String(id))
-                if flare_im_plugin_protocol::resource::valid_resource_id(id) =>
+                if flare_im_plugin_sdk_protocol::resource::valid_resource_id(id) =>
             {
                 Some(id)
             }
@@ -163,7 +163,7 @@ pub(crate) fn parse_page(request: Value) -> Result<PageRequest> {
         || parsed
             .conversation_id
             .as_ref()
-            .is_some_and(|id| !flare_im_plugin_protocol::resource::valid_resource_id(id))
+            .is_some_and(|id| !flare_im_plugin_sdk_protocol::resource::valid_resource_id(id))
         || parsed.locale.chars().any(char::is_control)
         || parsed.arguments.as_ref().is_some_and(|a| !a.is_object())
         || parsed.filters.as_ref().is_some_and(|f| !f.is_object())
@@ -192,7 +192,7 @@ pub(crate) fn split_previous(previous: Value) -> Result<(ShownPluginView, Value)
 
 /// A page ready to read page by page.
 pub(crate) struct PreparedPage {
-    pub source: Option<flare_im_plugin_protocol::ui::UiPageSource>,
+    pub source: Option<flare_im_plugin_sdk_protocol::ui::UiPageSource>,
     /// The first page's source input, or the arguments of a page without a source.
     first: Value,
 }
@@ -366,7 +366,7 @@ pub(crate) struct PageActionRequest {
     #[serde(default)]
     pub selection: Option<Vec<u32>>,
     /// The viewer's language, as for `plugin_page`: the words a refusal of
-    /// the action comes back with ([`flare_im_plugin_protocol::ui::UiDocument::errors`])
+    /// the action comes back with ([`flare_im_plugin_sdk_protocol::ui::UiDocument::errors`])
     /// are in it; without it, as the page declares them.
     #[serde(default)]
     pub locale: String,
@@ -389,7 +389,7 @@ pub(crate) fn parse_page_action(request: Value) -> Result<PageActionRequest> {
         || parsed
             .conversation_id
             .as_ref()
-            .is_some_and(|id| !flare_im_plugin_protocol::resource::valid_resource_id(id))
+            .is_some_and(|id| !flare_im_plugin_sdk_protocol::resource::valid_resource_id(id))
         || parsed
             .row
             .as_ref()
@@ -412,7 +412,7 @@ pub(crate) fn prepare_page_action(
     native: &BTreeSet<NativeCapability>,
 ) -> Result<PreparedAction> {
     let target = resolve_page_action_target(app, catalog, request, native)?;
-    let context = flare_im_plugin_protocol::ui::UiRenderContext {
+    let context = flare_im_plugin_sdk_protocol::ui::UiRenderContext {
         app,
         platform: request.platform,
         kind: UiContributionKind::Page,
@@ -483,7 +483,7 @@ pub(crate) fn prepare_page_action(
                 (None, None) => {}
                 _ => return Err(invalid()),
             }
-            flare_im_plugin_protocol::ui::bind_action_input_with(action, &data, extra)
+            flare_im_plugin_sdk_protocol::ui::bind_action_input_with(action, &data, extra)
                 .map_err(|_| invalid())?
         }
         // A row action needs its row; a row needs a row action.
@@ -502,7 +502,7 @@ fn resolve_page_action_target(
     catalog: &UiCatalog,
     request: &PageActionRequest,
     native: &BTreeSet<NativeCapability>,
-) -> Result<flare_im_plugin_protocol::ui::UiActionTarget> {
+) -> Result<flare_im_plugin_sdk_protocol::ui::UiActionTarget> {
     let action_now_ms = now_ms();
     catalog
         .action(
@@ -516,7 +516,7 @@ fn resolve_page_action_target(
             action_now_ms,
         )
         .map_err(|error| {
-            use flare_im_plugin_protocol::ProtocolError::Denied;
+            use flare_im_plugin_sdk_protocol::ProtocolError::Denied;
             let reason = match error {
                 Denied("UI action unavailable") if app != catalog.app_id => "app_mismatch",
                 Denied("UI action unavailable") if action_now_ms >= catalog.valid_until_ms => {

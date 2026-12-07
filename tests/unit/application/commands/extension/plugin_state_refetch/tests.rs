@@ -6,7 +6,7 @@ use crate::domain::message::port::RemoteMessage;
 use crate::domain::{MessageReader, MessageWriter};
 use crate::events::EventReceiver;
 use crate::infrastructure::persistence::memory_im::MemoryMessageStore;
-use flare_im_plugin_protocol::state::SharedState;
+use flare_im_plugin_sdk_protocol::state::SharedState;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use tokio::sync::{RwLock, Semaphore};

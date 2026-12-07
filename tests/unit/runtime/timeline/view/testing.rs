@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 
 use async_trait::async_trait;
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     Message as ProtoMessage, MessageDeleteEvent, MessageRecallEvent, SendAck,
     SingleConversationSyncRes, SyncSliceItem, sync_slice_item::Payload as ItemPayload,
 };

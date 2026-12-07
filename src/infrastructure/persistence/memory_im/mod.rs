@@ -25,9 +25,11 @@ use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::infrastructure::protocol::wire::content::{
     decode_content_bytes, decoded_content_to_elem,
 };
-use flare_im_plugin_protocol::state::{SharedState, SharedStateOrder};
-use flare_im_plugin_protocol::ui::PluginMessageState;
-use flare_proto::common::{MessageRetentionPolicy, MessageRetentionState, MessageStatus};
+use flare_im_core_protocol_grpc_types::common::{
+    MessageRetentionPolicy, MessageRetentionState, MessageStatus,
+};
+use flare_im_plugin_sdk_protocol::state::{SharedState, SharedStateOrder};
+use flare_im_plugin_sdk_protocol::ui::PluginMessageState;
 use memory_message_rows::MemoryMessageRows;
 
 mod convergence;

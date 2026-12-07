@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, MutexGuard, PoisonError};
 
-use flare_im_plugin_protocol::ui::UiCatalog;
+use flare_im_plugin_sdk_protocol::ui::UiCatalog;
 
 use super::CapabilityApi;
 use super::catalog_record::{CatalogRecord, CatalogRecords};

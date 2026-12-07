@@ -3,7 +3,7 @@
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     SingleConversationSyncRes, SyncSliceItem, SyncTombstoneItem,
     sync_slice_item::Payload as ItemPayload,
 };

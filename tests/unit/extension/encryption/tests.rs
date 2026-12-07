@@ -1,6 +1,6 @@
 use super::*;
 use crate::content::MessageBuilder;
-use flare_proto::common::Message as ProtoMessage;
+use flare_im_core_protocol_grpc_types::common::Message as ProtoMessage;
 
 struct StaticKeyManager {
     session: Option<E2eeSessionDescriptor>,

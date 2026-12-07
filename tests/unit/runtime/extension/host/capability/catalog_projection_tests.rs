@@ -7,7 +7,7 @@ use crate::infrastructure::persistence::in_memory_empty_im_provider;
 use crate::infrastructure::transport::http::http_client::HttpRequestContext;
 use crate::runtime::AppNoticePort;
 use crate::runtime::extension::host::capability::AppNotices;
-use flare_im_plugin_protocol::{manifest::ClientPlatform, ui::UI_CATALOG_OPERATION};
+use flare_im_plugin_sdk_protocol::{manifest::ClientPlatform, ui::UI_CATALOG_OPERATION};
 use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::sync::{RwLock, mpsc, oneshot};
@@ -160,7 +160,7 @@ async fn all_listings_read_the_expired_local_projection_without_dispatch() {
         .with_catalog_records(Some(backend))
         .with_plugin_host_profile(json!({
             "platform": "web",
-            "kitVocabulary": flare_im_plugin_protocol::ui::engine_vocabulary(),
+            "kitVocabulary": flare_im_plugin_sdk_protocol::ui::engine_vocabulary(),
         }))
         .unwrap();
     api.dispatch_double = Some(Arc::new(|operation, _| {
@@ -312,7 +312,7 @@ async fn a_notice_invalidates_immediately_and_refreshes_without_emitting_for_a_n
     let notices = AppNotices::with_jitter(fixture.api.clone(), fixture.bus.clone(), |_| 1_500);
     let generation = fixture.api.catalog_flight.generation();
     for version in [7, 8] {
-        notices.notice(flare_proto::common::AppNotice {
+        notices.notice(flare_im_core_protocol_grpc_types::common::AppNotice {
             topic: PLUGIN_CATALOG_TOPIC.into(),
             version,
             spread_ms: 3_000,

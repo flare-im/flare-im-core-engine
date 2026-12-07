@@ -14,7 +14,7 @@ pub mod events;
 pub mod provider;
 pub mod storage;
 
-use flare_im_plugin_protocol::manifest::ClientPlatform;
+use flare_im_plugin_sdk_protocol::manifest::ClientPlatform;
 use sha2::{Digest, Sha256};
 
 /// Bundle bridge sessions and the delivery configured by the native host.

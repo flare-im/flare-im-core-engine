@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use criterion::{Criterion, Throughput, black_box};
-use flare_proto::common::data_packet::Payload as DataPacketPayload;
-use flare_proto::common::{CustomData, DataPacket};
+use flare_im_core_protocol_grpc_types::common::data_packet::Payload as DataPacketPayload;
+use flare_im_core_protocol_grpc_types::common::{CustomData, DataPacket};
 use prost::Message as ProstMessage;
 
 use super::{DownlinkPayload, PayloadType, ProtobufCodec};

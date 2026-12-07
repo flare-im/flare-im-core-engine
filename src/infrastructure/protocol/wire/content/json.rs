@@ -13,7 +13,9 @@ use crate::domain::content::model::message_elem::{
 use crate::domain::content::policy::rich_doc_v2::from_markdown::{InlineMark, InlineNode};
 use std::collections::HashMap;
 
-use flare_proto::common::{ForwardMode, ImageFormat, MentionType, MessageType};
+use flare_im_core_protocol_grpc_types::common::{
+    ForwardMode, ImageFormat, MentionType, MessageType,
+};
 
 mod enum_code {
     use serde::{Deserialize, Deserializer, Serializer};

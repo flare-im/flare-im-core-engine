@@ -7,7 +7,9 @@ use std::future::Future;
 use std::path::Path;
 use std::time::Duration;
 
-use flare_proto::common::{SingleConversationSync, Sync, SyncRes, sync, sync_res, sync_slice_item};
+use flare_im_core_protocol_grpc_types::common::{
+    SingleConversationSync, Sync, SyncRes, sync, sync_res, sync_slice_item,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::time::Instant;
@@ -347,22 +349,24 @@ pub fn match_server_response(expected: &Expected, response: &SyncRes) -> State {
         || message.conversation_seq != expected.conversation_seq
         || message.message_type != expected.message_type
         || message.conversation_type != expected.conversation_type
-        || message.source != flare_proto::common::MessageSource::User as i32
+        || message.source != flare_im_core_protocol_grpc_types::common::MessageSource::User as i32
         || message.thread_id.is_some()
         || matches!(
-            flare_proto::common::MessageStatus::try_from(message.status),
-            Ok(flare_proto::common::MessageStatus::Failed
-                | flare_proto::common::MessageStatus::Recalled
-                | flare_proto::common::MessageStatus::Deleted)
-                | Err(_)
+            flare_im_core_protocol_grpc_types::common::MessageStatus::try_from(message.status),
+            Ok(
+                flare_im_core_protocol_grpc_types::common::MessageStatus::Failed
+                    | flare_im_core_protocol_grpc_types::common::MessageStatus::Recalled
+                    | flare_im_core_protocol_grpc_types::common::MessageStatus::Deleted
+            ) | Err(_)
         )
     {
         return State::Mismatch;
     }
-    let Some(flare_proto::common::message_content::Content::Custom(content)) = message
-        .content
-        .as_ref()
-        .and_then(|content| content.content.as_ref())
+    let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Custom(content)) =
+        message
+            .content
+            .as_ref()
+            .and_then(|content| content.content.as_ref())
     else {
         return State::Mismatch;
     };
@@ -417,7 +421,7 @@ pub async fn bounded<F: Future>(deadline: Instant, future: F) -> Result<F::Outpu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_proto::common::{
+    use flare_im_core_protocol_grpc_types::common::{
         CustomContent, Message, MessageContent, MessageSource, MessageStatus,
         SingleConversationSyncRes, SyncSkipItem, SyncSliceItem, SyncTombstoneItem,
     };
@@ -477,7 +481,7 @@ mod tests {
                             status: MessageStatus::Persisted as i32,
                             content: Some(MessageContent {
                                 content: Some(
-                                    flare_proto::common::message_content::Content::Custom(
+                                    flare_im_core_protocol_grpc_types::common::message_content::Content::Custom(
                                         CustomContent {
                                             r#type: "http.json".into(),
                                             payload: serde_json::json!({"text": "client-1"})
@@ -735,31 +739,37 @@ mod tests {
             None,
             Some(MessageContent::default()),
             Some(MessageContent {
-                content: Some(flare_proto::common::message_content::Content::Custom(
-                    CustomContent {
-                        r#type: "other".into(),
-                        payload: b"{\"text\":\"client-1\"}".to_vec(),
-                        ..Default::default()
-                    },
-                )),
+                content: Some(
+                    flare_im_core_protocol_grpc_types::common::message_content::Content::Custom(
+                        CustomContent {
+                            r#type: "other".into(),
+                            payload: b"{\"text\":\"client-1\"}".to_vec(),
+                            ..Default::default()
+                        },
+                    ),
+                ),
             }),
             Some(MessageContent {
-                content: Some(flare_proto::common::message_content::Content::Custom(
-                    CustomContent {
-                        r#type: "http.json".into(),
-                        payload: b"{\"text\":\"wrong\"}".to_vec(),
-                        ..Default::default()
-                    },
-                )),
+                content: Some(
+                    flare_im_core_protocol_grpc_types::common::message_content::Content::Custom(
+                        CustomContent {
+                            r#type: "http.json".into(),
+                            payload: b"{\"text\":\"wrong\"}".to_vec(),
+                            ..Default::default()
+                        },
+                    ),
+                ),
             }),
             Some(MessageContent {
-                content: Some(flare_proto::common::message_content::Content::Custom(
-                    CustomContent {
-                        r#type: "http.json".into(),
-                        payload: b"not-json".to_vec(),
-                        ..Default::default()
-                    },
-                )),
+                content: Some(
+                    flare_im_core_protocol_grpc_types::common::message_content::Content::Custom(
+                        CustomContent {
+                            r#type: "http.json".into(),
+                            payload: b"not-json".to_vec(),
+                            ..Default::default()
+                        },
+                    ),
+                ),
             }),
         ] {
             let mut server = response();
@@ -781,11 +791,14 @@ mod tests {
             let mut server = response();
             if let Some(sync_slice_item::Payload::Message(message)) =
                 &mut page(&mut server).items[0].payload
-                && let Some(flare_proto::common::message_content::Content::Custom(content)) =
-                    message
-                        .content
-                        .as_mut()
-                        .and_then(|body| body.content.as_mut())
+                && let Some(
+                    flare_im_core_protocol_grpc_types::common::message_content::Content::Custom(
+                        content,
+                    ),
+                ) = message
+                    .content
+                    .as_mut()
+                    .and_then(|body| body.content.as_mut())
             {
                 content.payload = payload.to_vec();
             }

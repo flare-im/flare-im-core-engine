@@ -5,7 +5,9 @@ mod cards;
 mod notices;
 mod rich_document;
 
-use flare_proto::common::{Mention, MentionType, MessageContent, MessageType, TextContent};
+use flare_im_core_protocol_grpc_types::common::{
+    Mention, MentionType, MessageContent, MessageType, TextContent,
+};
 
 use crate::domain::content::DEFAULT_STICKER_DISPLAY_SIDE;
 use crate::domain::content::model::draft::RawDraftContent;
@@ -51,12 +53,14 @@ impl ContentBuilder {
     pub fn text(text: impl Into<String>) -> Self {
         let text = text.into();
         let content = MessageContent {
-            content: Some(flare_proto::common::message_content::Content::Text(
-                TextContent {
-                    text: text.clone(),
-                    mentions: vec![],
-                },
-            )),
+            content: Some(
+                flare_im_core_protocol_grpc_types::common::message_content::Content::Text(
+                    TextContent {
+                        text: text.clone(),
+                        mentions: vec![],
+                    },
+                ),
+            ),
         };
         Self {
             message_type: MessageType::Text,
@@ -66,7 +70,9 @@ impl ContentBuilder {
 
     pub fn mention_all(mut self, start: i32, length: i32) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_proto::common::message_content::Content::Text(ref mut t)) = c.content
+            && let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Text(
+                ref mut t,
+            )) = c.content
         {
             t.mentions.push(Mention {
                 r#type: MentionType::All as i32,
@@ -82,7 +88,9 @@ impl ContentBuilder {
 
     pub fn mention_user(mut self, user_id: impl Into<String>, start: i32, length: i32) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_proto::common::message_content::Content::Text(ref mut t)) = c.content
+            && let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Text(
+                ref mut t,
+            )) = c.content
         {
             t.mentions.push(Mention {
                 r#type: MentionType::User as i32,

@@ -3,14 +3,18 @@ use crate::application::commands::message::inbound::event_application::{
     MessageEventApplication, MessageEventApplier,
 };
 use crate::infrastructure::protocol::wire::realtime::{RealtimeControl, RealtimePayload};
-use flare_proto::common::{CapabilityPacket, CustomData, EventEnvelope, MessagePush, SendAck};
+use flare_im_core_protocol_grpc_types::common::{
+    CapabilityPacket, CustomData, EventEnvelope, MessagePush, SendAck,
+};
 
 /// Inbound delivery lag above this is logged at warn so a slow-to-arrive message stands out in
 /// client logs; normal deliveries stay at debug.
 const SLOW_DELIVERY_LOG_THRESHOLD_MS: u64 = 1000;
 
 impl Dispatcher {
-    pub(super) fn event_conversation_id(event: &flare_proto::common::Event) -> &str {
+    pub(super) fn event_conversation_id(
+        event: &flare_im_core_protocol_grpc_types::common::Event,
+    ) -> &str {
         let outer = event.conversation_id.trim();
         if !outer.is_empty() {
             return outer;
@@ -423,7 +427,7 @@ impl Dispatcher {
     /// 送达确认（只有消息事件有），消息处理成功后发出。
     pub(super) async fn dispatch_single_event(
         &self,
-        ev: &flare_proto::common::Event,
+        ev: &flare_im_core_protocol_grpc_types::common::Event,
         delivery_due: Vec<(String, u64)>,
     ) {
         let reservation = match self.event_deduper.claim(ev) {
@@ -449,7 +453,10 @@ impl Dispatcher {
         }
     }
 
-    async fn apply_single_event(&self, ev: &flare_proto::common::Event) -> bool {
+    async fn apply_single_event(
+        &self,
+        ev: &flare_im_core_protocol_grpc_types::common::Event,
+    ) -> bool {
         let current_user_id = self.current_user_id.read().await.clone();
         if let Some(EventPayload::Message(message)) = &ev.payload {
             let message = match IMMessage::try_from(message.clone()) {
@@ -517,7 +524,7 @@ impl Dispatcher {
 
     async fn apply_conversation_event(
         &self,
-        ev: &flare_proto::common::Event,
+        ev: &flare_im_core_protocol_grpc_types::common::Event,
         conversation_id: &str,
         current_user_id: &str,
     ) -> bool {

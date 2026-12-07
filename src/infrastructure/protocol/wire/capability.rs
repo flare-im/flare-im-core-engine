@@ -18,7 +18,7 @@ pub struct CapabilityDescriptorDto {
 mod grpc {
     use super::CapabilityDescriptorDto;
     use crate::error::{CoreSdkError, Result};
-    use flare_grpc_proto::capability::{
+    use flare_im_core_protocol_grpc::capability::{
         CapabilityDescriptor, DispatchCapabilityRequest, DispatchCapabilityResponse,
     };
     use serde_json::Value;

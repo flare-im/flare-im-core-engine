@@ -13,7 +13,7 @@ use crate::infrastructure::persistence::sqlite::{
 };
 use crate::infrastructure::transport::socket::PacketSender;
 use crate::runtime::session::CurrentUserIdStore;
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     ErrorCode as ProtoErrorCode, ErrorDetail, SendAccepted, SendAck, SendAckDurability, send_ack,
 };
 use sqlx::SqlitePool;

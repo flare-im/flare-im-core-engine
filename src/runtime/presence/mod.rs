@@ -62,8 +62,10 @@ impl From<HttpDevicePresence> for DevicePresenceDto {
             last_active_time_ms: value
                 .last_active_time
                 .map_or(0, |time| time.timestamp_millis()),
-            priority: flare_proto::common::DevicePriority::from_str_name(&value.priority)
-                .map_or(0, |priority| priority as i32),
+            priority: flare_im_core_protocol_grpc_types::common::DevicePriority::from_str_name(
+                &value.priority,
+            )
+            .map_or(0, |priority| priority as i32),
             token_version: value.token_version.parse().unwrap_or_default(),
             connection_quality: value.connection_quality.map(Into::into),
             conversation_id: value.conversation_id,

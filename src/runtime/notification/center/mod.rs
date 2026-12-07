@@ -416,7 +416,7 @@ fn alertable(message: &IMMessage, user_id: &str) -> bool {
         && !message.conversation_id.trim().is_empty()
         && message.conversation_seq > 0
         && !message.is_recalled
-        && message.status != flare_proto::common::MessageStatus::Deleted
+        && message.status != flare_im_core_protocol_grpc_types::common::MessageStatus::Deleted
 }
 
 /// 提示等级，与服务端分类器相同：通知类内容要响铃的是普通消息，只计角标或只进列表的是静默更新，

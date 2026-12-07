@@ -27,7 +27,7 @@ use flare_im_core_engine::storage::{
     ConversationReader, ConversationWriter, MessageReader, MessageStore, MessageWriter,
     SyncCursorReader, SyncCursorWriter,
 };
-use flare_proto::common::MessageStatus;
+use flare_im_core_protocol_grpc_types::common::MessageStatus;
 
 /// 串行化集成测试，同一用户仅允许一个连接在线
 pub static SERIAL_LOCK: Lazy<tokio::sync::Mutex<()>> = Lazy::new(|| tokio::sync::Mutex::new(()));

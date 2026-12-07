@@ -3,7 +3,7 @@
 //! 内部仅通过 Event 通信；对外暴露类型化回调 API（on_*），
 //! 不暴露大 trait，便于 FFI / Swift / Kotlin / TypeScript 绑定。
 
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     CustomEvent, MarkEvent, MessageDeleteEvent, MessageRecallEvent, MessageRetentionExpiredEvent,
     MessageRetentionPurgedEvent, MessageRetentionScheduledEvent, PinEvent, PresenceHintPacket,
     ReadReceiptEvent, SendAck, TypingAggregatePacket, TypingStatePacket, UnmarkEvent, UnpinEvent,
@@ -195,7 +195,7 @@ pub enum ReadinessStage {
 
 /// 同步域事件：状态、阶段、进度、任务完成/失败
 ///
-/// 命名为 `SyncNotify`（非 `Sync`），避免与 Rust `std::marker::Sync` 及 wire 层 `flare_proto::common::Sync` 混淆。
+/// 命名为 `SyncNotify`（非 `Sync`），避免与 Rust `std::marker::Sync` 及 wire 层 `flare_im_core_protocol_grpc_types::common::Sync` 混淆。
 #[derive(Clone, Debug)]
 pub enum SyncNotify {
     /// Raw event subscriber queue overflowed. Consumers must refresh local

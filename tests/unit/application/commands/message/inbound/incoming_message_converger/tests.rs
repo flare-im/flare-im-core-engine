@@ -1,7 +1,9 @@
 use super::*;
 use std::sync::Arc;
 
-use flare_proto::common::{ConversationType as ProtoConversationType, Message as ProtoMessage};
+use flare_im_core_protocol_grpc_types::common::{
+    ConversationType as ProtoConversationType, Message as ProtoMessage,
+};
 
 use crate::domain::conversation::generate_single_chat_conversation_id;
 use crate::domain::conversation::model::ConversationType;
@@ -39,11 +41,13 @@ async fn terminal_snapshots_in_one_batch_reach_consumers_only_once() {
         .build()
         .encode();
     let mut purged = original.clone();
-    purged.retention_state = Some(flare_proto::common::MessageRetentionState {
-        lifecycle: 5,
-        content_visibility: 4,
-        ..Default::default()
-    });
+    purged.retention_state = Some(
+        flare_im_core_protocol_grpc_types::common::MessageRetentionState {
+            lifecycle: 5,
+            content_visibility: 4,
+            ..Default::default()
+        },
+    );
     let messages = Arc::new(MemoryMessageStore::new());
     let converger = IncomingMessageConverger::new(
         crate::infrastructure::protocol::wire::send_ack::synthetic_ack_from_incoming,
@@ -185,11 +189,15 @@ async fn projected_duplicate_applies_redaction_without_receiving_or_unreading_ag
     let mut snapshot = local.clone();
     snapshot.is_read = false;
     snapshot.encoded_content.clear();
-    snapshot.retention_state = Some(flare_proto::common::MessageRetentionState {
-        lifecycle: flare_proto::common::MessageRetentionLifecycle::Expired as i32,
-        content_visibility: flare_proto::common::ContentVisibility::Redacted as i32,
-        ..Default::default()
-    });
+    snapshot.retention_state = Some(
+        flare_im_core_protocol_grpc_types::common::MessageRetentionState {
+            lifecycle: flare_im_core_protocol_grpc_types::common::MessageRetentionLifecycle::Expired
+                as i32,
+            content_visibility:
+                flare_im_core_protocol_grpc_types::common::ContentVisibility::Redacted as i32,
+            ..Default::default()
+        },
+    );
     assert!(
         converger
             .converge_messages("me", vec![snapshot.clone()], InboundSource::SyncReplay)

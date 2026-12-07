@@ -173,9 +173,26 @@ fn empty_operations_do_not_grant_the_entire_namespace() {
 }
 
 #[test]
+fn register_accepts_min_sdk_version_of_registered_plugins() {
+    // 已登记的插件 manifest 写 1.2.0；包版本统一回 1.0.0 后它们仍要能注册。
+    let registry = SdkCapabilityRegistry::new();
+    let mut manifest = SdkPluginManifest::builtin("manifest.plugin", &["manifest"]);
+    manifest.operations = vec![SdkPluginOperationManifest::new("manifest.echo")];
+    manifest.min_sdk_version = Some("1.2.0".to_string());
+
+    registry
+        .register(Arc::new(ManifestPlugin {
+            manifest,
+            invoke_calls: Arc::new(AtomicUsize::new(0)),
+        }))
+        .expect("plugins targeting the current plugin SDK version must register");
+}
+
+#[test]
 fn register_rejects_incompatible_min_sdk_version() {
     let registry = SdkCapabilityRegistry::new();
     let mut manifest = SdkPluginManifest::builtin("manifest.plugin", &["manifest"]);
+    manifest.operations = vec![SdkPluginOperationManifest::new("manifest.echo")];
     manifest.min_sdk_version = Some("999.0.0".to_string());
 
     let err = registry
@@ -185,6 +202,10 @@ fn register_rejects_incompatible_min_sdk_version() {
         }))
         .expect_err("future min sdk version must reject registration");
     assert_eq!(err.code(), Some(ErrorCode::ConfigurationError));
+    assert!(
+        err.to_string().contains("incompatible_min_sdk_version"),
+        "rejected for another reason: {err}"
+    );
 }
 
 #[tokio::test]

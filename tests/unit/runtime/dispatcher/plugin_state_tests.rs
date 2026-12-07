@@ -11,8 +11,8 @@ use crate::events::{EventBus, EventReceiver, MessageEvent, SdkEvent};
 use crate::extension::metrics::MetricsRecorder;
 use crate::infrastructure::persistence::memory_im::in_memory_im_provider;
 use crate::infrastructure::protocol::DownlinkPayload;
-use flare_proto::common::event::Payload;
-use flare_proto::common::{Event, EventType, PluginStateEvent};
+use flare_im_core_protocol_grpc_types::common::event::Payload;
+use flare_im_core_protocol_grpc_types::common::{Event, EventType, PluginStateEvent};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 

@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use flare_im_plugin_protocol::bridge::{
+use flare_im_plugin_sdk_protocol::bridge::{
     BridgeError, BridgeErrorCode, BridgePerson, PeopleResolveResult,
 };
 use serde_json::Value;

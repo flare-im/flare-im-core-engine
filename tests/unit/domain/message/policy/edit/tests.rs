@@ -1,6 +1,6 @@
 use super::*;
-use flare_proto::common::message_content::Content;
-use flare_proto::common::{AppCardContent, Message, TextContent};
+use flare_im_core_protocol_grpc_types::common::message_content::Content;
+use flare_im_core_protocol_grpc_types::common::{AppCardContent, Message, TextContent};
 use prost::Message as _;
 
 fn card_content() -> MessageContent {
@@ -53,10 +53,13 @@ fn edits_never_make_or_unmake_a_plugin_card() {
     );
     // A same-named Custom is not a plugin card.
     let custom = MessageContent {
-        content: Some(Content::Custom(flare_proto::common::CustomContent {
-            r#type: crate::domain::content::model::message_elem::PLUGIN_MESSAGE_CARD_TYPE.into(),
-            ..Default::default()
-        })),
+        content: Some(Content::Custom(
+            flare_im_core_protocol_grpc_types::common::CustomContent {
+                r#type: crate::domain::content::model::message_elem::PLUGIN_MESSAGE_CARD_TYPE
+                    .into(),
+                ..Default::default()
+            },
+        )),
     };
     assert!(inbound_edit_allowed(&text, &custom));
 }

@@ -18,7 +18,7 @@ use flare_im_core_engine::model::{
 use flare_im_core_engine::schemars::schema_for;
 use flare_im_core_engine::serde::Deserialize;
 use flare_im_core_engine::serde_json::{self, Value};
-use flare_proto::common::ConversationType as ProtoConversationType;
+use flare_im_core_protocol_grpc_types::common::ConversationType as ProtoConversationType;
 
 mod abi;
 mod bindings;

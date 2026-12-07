@@ -34,7 +34,7 @@
 
 | 单元 | 源码中的执行职责与依赖 |
 | --- | --- |
-| `flare-im-core-sdk` | Rust 跨平台客户端。Cargo 默认 feature 为空，SQLite 仓储和登录组装分 feature，E2EE 参考 codec 可选。常规依赖包含传输 `flare-im-transport`、`flare-proto`、`flare-access-contract`、插件协议及通知规则。Native 还有 gRPC/HTTP 客户端，WASM 有浏览器适配。直接依赖中未出现业务层、钱包、红包或通话插件实现 crate。[根 Cargo](../Cargo.toml#L79) |
+| `flare-im-core-sdk` | Rust 跨平台客户端。Cargo 默认 feature 为空，SQLite 仓储和登录组装分 feature，E2EE 参考 codec 可选。常规依赖包含传输 `flare-im-transport`、`flare-im-core-protocol-grpc-types`、`flare-im-core-protocol-grpc-access`、插件协议及通知规则。Native 还有 gRPC/HTTP 客户端，WASM 有浏览器适配。直接依赖中未出现业务层、钱包、红包或通话插件实现 crate。[根 Cargo](../Cargo.toml#L79) |
 | `flare-im-core-engine-storage-sqlite` | SQLite/SQLCipher 的连接、初始化与 schema 注册底座，支持上层注册自己的 schema。IM SQL、投影和表仍在 Engine `infrastructure/persistence/sqlite`，登录 feature 使 Engine 依赖此底座。[storage/sqlite](../storage/sqlite/src/lib.rs) · [Engine SQLite](../src/infrastructure/persistence/sqlite/mod.rs) |
 | `flare-im-core-engine-storage-indexeddb` | WASM 端依赖 Engine，向 JS host 加载 scoped snapshot，使用内存实现提供查询、经 host 写入持久状态。有未配置 host 的内存路径，另有插件命令、授权和 Bundle 存储适配。浏览器 host 的事务与本轮实测边界见 §3.5 和 §9。[provider](../storage/indexeddb/src/provider.rs#L1528) · [host 函数](../storage/indexeddb/src/host.rs#L150) |
 | `flare-im-core-engine-bindings-runtime` | Engine 上的共享 ABI 实现。解析 operation、取得会话 facade、执行或转入生成分发表，统一 SDK 错误、事件序列化、任务槽和调用取消。[模块](../bindings/shared/src/lib.rs) · [invoke](../bindings/shared/src/invoke.rs#L19) |

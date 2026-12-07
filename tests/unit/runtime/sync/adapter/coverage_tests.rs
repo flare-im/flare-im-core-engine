@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     Event, EventType, Message as ProtoMessage, MessageRecallEvent, SingleConversationSyncRes,
     SnapshotConversationRow, SyncRes, SyncSliceItem, SyncTombstoneItem,
     sync_res::Payload as SyncResPayload, sync_slice_item::Payload as ItemPayload,
@@ -81,12 +81,14 @@ fn recall_item(target_seq: u64, event_seq: u64) -> SyncSliceItem {
             conversation_seq: event_seq,
             event_id: format!("recall-{event_seq}"),
             r#type: EventType::EventMessageRecall.into(),
-            payload: Some(flare_proto::common::event::Payload::Recall(
-                MessageRecallEvent {
-                    server_msg_id: format!("s{target_seq}"),
-                    ..Default::default()
-                },
-            )),
+            payload: Some(
+                flare_im_core_protocol_grpc_types::common::event::Payload::Recall(
+                    MessageRecallEvent {
+                        server_msg_id: format!("s{target_seq}"),
+                        ..Default::default()
+                    },
+                ),
+            ),
             ..Default::default()
         })),
     }

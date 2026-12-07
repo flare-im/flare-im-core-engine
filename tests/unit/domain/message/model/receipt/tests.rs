@@ -2,7 +2,7 @@ use super::*;
 use crate::domain::message::model::MessageLocalState;
 
 fn message(conversation_type: ConversationType, status: MessageStatus, seq: u64) -> IMMessage {
-    let mut message = IMMessage::try_from(flare_proto::common::Message {
+    let mut message = IMMessage::try_from(flare_im_core_protocol_grpc_types::common::Message {
         server_id: if seq > 0 {
             format!("s{seq}")
         } else {

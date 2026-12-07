@@ -7,14 +7,14 @@ use super::*;
 use crate::domain::{MessageReader, MessageStore, MessageWriter};
 use crate::events::{EventBus, EventReceiver, MessageEvent, SdkEvent};
 use crate::infrastructure::persistence::memory_im::MemoryMessageStore;
-use flare_im_plugin_protocol::{PluginManifest, state::SharedState};
+use flare_im_plugin_sdk_protocol::{PluginManifest, state::SharedState};
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Mutex as SyncMutex;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
-const CATALOG: &str = flare_im_plugin_protocol::ui::UI_CATALOG_OPERATION;
+const CATALOG: &str = flare_im_plugin_sdk_protocol::ui::UI_CATALOG_OPERATION;
 
 /// The protocol's v2 acceptance manifest plus a viewer query, a demo page
 /// with its account entry and query, as a catalog plugin (JSON, so tests can
@@ -226,7 +226,7 @@ impl Fixture {
     async fn local(
         &self,
         message_id: &str,
-    ) -> Option<flare_im_plugin_protocol::ui::PluginMessageState> {
+    ) -> Option<flare_im_plugin_sdk_protocol::ui::PluginMessageState> {
         self.store
             .get(message_id)
             .await
@@ -493,7 +493,7 @@ async fn a_stale_layer_never_hides_the_shared_value_of_its_keys() {
     f.store
         .apply_plugin_message_state(
             "server-1",
-            &flare_im_plugin_protocol::ui::PluginMessageState {
+            &flare_im_plugin_sdk_protocol::ui::PluginMessageState {
                 version: 1,
                 based_on_version: Some(2),
                 values: json!({"counts": [1, 0], "canClose": true})
@@ -943,7 +943,7 @@ async fn account_entries_list_the_catalog_entries_for_the_platform() {
     let zh = f
         .api
         .account_entries(
-            flare_im_plugin_protocol::manifest::ClientPlatform::Ios,
+            flare_im_plugin_sdk_protocol::manifest::ClientPlatform::Ios,
             "zh-CN",
         )
         .await
@@ -958,7 +958,7 @@ async fn account_entries_list_the_catalog_entries_for_the_platform() {
     assert!(
         f.api
             .account_entries(
-                flare_im_plugin_protocol::manifest::ClientPlatform::Ios,
+                flare_im_plugin_sdk_protocol::manifest::ClientPlatform::Ios,
                 "en"
             )
             .await

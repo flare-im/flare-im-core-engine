@@ -29,8 +29,8 @@ use crate::infrastructure::transport::socket::PacketSender;
 use crate::runtime::session::CurrentUserIdStore;
 use crate::runtime::{ReliableSendQueue, ReliableSendQueueConfig};
 use async_trait::async_trait;
-use flare_proto::common::event::Payload as ProtoEventPayload;
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::event::Payload as ProtoEventPayload;
+use flare_im_core_protocol_grpc_types::common::{
     ConversationUpdateEvent, Event, EventEnvelope, MessageDeleteEvent, MessageRecallEvent,
     SendAccepted, SendAck, SendAckDurability, send_ack,
 };

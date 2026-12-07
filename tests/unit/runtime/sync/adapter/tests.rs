@@ -3,12 +3,14 @@ use super::{
     is_cold_start_tail_snapshot, max_applied_event_prefix_seq, request_sync_page_with_retry,
 };
 use crate::error::{CoreSdkError, ErrorCode};
-use flare_proto::common::ack::Payload as AckPayload;
-use flare_proto::common::{ConversationSyncSlice, SyncSliceItem};
+use flare_im_core_protocol_grpc_types::common::ack::Payload as AckPayload;
+use flare_im_core_protocol_grpc_types::common::{ConversationSyncSlice, SyncSliceItem};
 
-fn remote_error_frame(code: flare_proto::common::ErrorCode) -> flare_im_transport::protocol::Frame {
+fn remote_error_frame(
+    code: flare_im_core_protocol_grpc_types::common::ErrorCode,
+) -> flare_im_transport::protocol::Frame {
+    use flare_im_core_protocol_grpc_types::common::{CustomData, DataPacket, data_packet};
     use flare_im_transport::protocol::{Reliability, builder};
-    use flare_proto::common::{CustomData, DataPacket, data_packet};
     use prost::Message;
     let packet = DataPacket {
         payload: Some(data_packet::Payload::UserCustom(CustomData {
@@ -154,7 +156,7 @@ async fn sync_page_denial_after_a_temporary_failure_stops_and_is_not_hidden() {
 #[tokio::test]
 async fn production_sync_parser_and_adapter_do_not_retry_numeric_auth_or_business_refusals() {
     use crate::infrastructure::transport::socket::PacketSender;
-    use flare_proto::common::ErrorCode as ProtoErrorCode;
+    use flare_im_core_protocol_grpc_types::common::ErrorCode as ProtoErrorCode;
     for (code, expected) in [
         (
             ProtoErrorCode::PermissionDenied,
@@ -197,7 +199,7 @@ async fn production_sync_parser_and_adapter_do_not_retry_numeric_auth_or_busines
 #[tokio::test]
 async fn production_sync_parser_and_adapter_keep_numeric_timeout_as_timeout() {
     use crate::infrastructure::transport::socket::PacketSender;
-    use flare_proto::common::ErrorCode as ProtoErrorCode;
+    use flare_im_core_protocol_grpc_types::common::ErrorCode as ProtoErrorCode;
     for (code, expected) in [
         (ProtoErrorCode::Timeout, ErrorCode::OperationTimeout),
         (ProtoErrorCode::Unavailable, ErrorCode::ServiceUnavailable),
@@ -220,8 +222,8 @@ async fn production_sync_parser_and_adapter_keep_numeric_timeout_as_timeout() {
     }
 }
 
-fn make_event(seq: u64) -> flare_proto::common::Event {
-    flare_proto::common::Event {
+fn make_event(seq: u64) -> flare_im_core_protocol_grpc_types::common::Event {
+    flare_im_core_protocol_grpc_types::common::Event {
         conversation_seq: seq,
         ..Default::default()
     }
@@ -320,7 +322,9 @@ fn critical_events_skip_requires_known_watermark_at_or_below_checkpoint() {
 #[test]
 fn snapshot_cutover_triggers_on_stale_or_hint_recovery() {
     use crate::infrastructure::protocol::wire::sync::snapshot_cutover_required;
-    use flare_proto::common::{SyncRecoveryHint, SyncSessionHints, SyncStaleContext};
+    use flare_im_core_protocol_grpc_types::common::{
+        SyncRecoveryHint, SyncSessionHints, SyncStaleContext,
+    };
 
     assert!(!snapshot_cutover_required(None, None));
 

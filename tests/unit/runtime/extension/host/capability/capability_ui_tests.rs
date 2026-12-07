@@ -1,5 +1,5 @@
 use super::*;
-use flare_im_plugin_protocol::{
+use flare_im_plugin_sdk_protocol::{
     PluginManifest,
     ui::{ClientPlugin, NativeCapability, UiActionTarget, UiCatalog},
 };
@@ -118,7 +118,7 @@ impl Fixture {
                 assert_eq!(body["expectedAppId"], "201");
                 assert_eq!(body["expectedUserId"], "u1");
                 q.lock().unwrap().push(body.clone());
-                if body["capabilityId"] != flare_im_plugin_protocol::ui::UI_CATALOG_OPERATION
+                if body["capabilityId"] != flare_im_plugin_sdk_protocol::ui::UI_CATALOG_OPERATION
                     && drop_response.swap(false, Ordering::SeqCst)
                 {
                     continue;
@@ -139,7 +139,7 @@ impl Fixture {
                     continue;
                 }
                 let data = if body["capabilityId"]
-                    == flare_im_plugin_protocol::ui::UI_CATALOG_OPERATION
+                    == flare_im_plugin_sdk_protocol::ui::UI_CATALOG_OPERATION
                 {
                     if h.load(Ordering::SeqCst) {
                         e.notify_one();
@@ -162,7 +162,7 @@ impl Fixture {
                 } else if body["capabilityId"] == "example.poll.lookup" {
                     observed.lock().unwrap().clone().unwrap_or_else(||json!({
                             "commandId":"stable-command","capabilityId":"example.poll.vote",
-                            "requestDigest":flare_im_plugin_protocol::runtime::configuration_digest(&body["payload"]).unwrap(),
+                            "requestDigest":flare_im_plugin_sdk_protocol::runtime::configuration_digest(&body["payload"]).unwrap(),
                             "outcome":"committed","result":{"status":"recorded"}
                         }))
                 } else if body["capabilityId"] == "example.poll.observe" {
@@ -173,7 +173,7 @@ impl Fixture {
                     observed.lock().unwrap().clone().unwrap_or_else(|| json!({
                         "commandId":body["payload"]["commandId"],
                         "capabilityId":body["payload"]["capabilityId"],
-                        "requestDigest":flare_im_plugin_protocol::runtime::configuration_digest(&body["payload"]["payload"]).unwrap(),
+                        "requestDigest":flare_im_plugin_sdk_protocol::runtime::configuration_digest(&body["payload"]["payload"]).unwrap(),
                         "outcome":"committed","result":{"success":true,"data":{"status":"recorded"}}
                     }))
                 } else {
@@ -248,7 +248,7 @@ mod page_observe;
 async fn page_acknowledging_a_known_refusal_succeeds_without_repeating_the_command() {
     use crate::infrastructure::persistence::sqlite::{SqlitePluginCommandRepo, init_schema};
     use crate::runtime::extension::host::page_command::PageCommandCall;
-    use flare_im_plugin_protocol::ui::UiPageCommand;
+    use flare_im_plugin_sdk_protocol::ui::UiPageCommand;
     let mut f = Fixture::new().await;
     let pool = sqlx::sqlite::SqlitePoolOptions::new()
         .max_connections(1)
@@ -494,7 +494,7 @@ fn invoke(platform: &str) -> Value {
 /// Declares a host that renders everything this engine knows and allows
 /// `native` ([`super::host_profile`]): the allowlist no request carries.
 fn host_allows(api: &CapabilityApi, native: &[&str]) {
-    let kit = serde_json::to_value(flare_im_plugin_protocol::ui::engine_vocabulary()).unwrap();
+    let kit = serde_json::to_value(flare_im_plugin_sdk_protocol::ui::engine_vocabulary()).unwrap();
     let profile = crate::runtime::extension::host::parse_profile(
         json!({"platform": "ios", "kitVocabulary": kit, "nativeAllowlist": native}),
         &crate::runtime::extension::host::AppIdentity::default(),
@@ -800,7 +800,7 @@ async fn plugin_command_query_observation_is_persisted_without_second_mutation()
             .is_err()
     );
     let digest =
-        flare_im_plugin_protocol::runtime::configuration_digest(&json!({"pollId":"poll-1"}))
+        flare_im_plugin_sdk_protocol::runtime::configuration_digest(&json!({"pollId":"poll-1"}))
             .unwrap();
     *f.observation.lock().unwrap() = Some(
         json!({"commandId":"stable-command","capabilityId":"example.poll.vote","requestDigest":digest,"outcome":"notFound","result":null}),

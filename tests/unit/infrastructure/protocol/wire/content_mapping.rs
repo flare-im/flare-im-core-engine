@@ -3,12 +3,14 @@ use super::encode::image_info_in;
 use super::mentions_from_content;
 use crate::domain::content::model::message_elem::*;
 use crate::domain::content::policy::preview_storage::keys;
-use flare_proto::common::{ImageFormat, message_content::Content as ProtoContent};
+use flare_im_core_protocol_grpc_types::common::{
+    ImageFormat, message_content::Content as ProtoContent,
+};
 use serde_json::json;
 
 #[test]
 fn extension_app_card_payload_stays_opaque() {
-    use flare_proto::common::{AppCardAction, AppCardContent, Message};
+    use flare_im_core_protocol_grpc_types::common::{AppCardAction, AppCardContent, Message};
 
     let payload = vec![0, 255, 12, 7];
     let app_card = AppCardContent {
@@ -29,7 +31,7 @@ fn extension_app_card_payload_stays_opaque() {
         }],
         attributes: [("version".into(), "2".into())].into(),
     };
-    let wire = flare_proto::common::MessageContent {
+    let wire = flare_im_core_protocol_grpc_types::common::MessageContent {
         content: Some(ProtoContent::AppCard(app_card)),
     };
     let message = crate::model::IMMessage::try_from(Message {
@@ -79,7 +81,7 @@ fn image_info_mapping_preserves_blurhash() {
 fn a_platform_posted_plugin_card_previews_as_its_name_and_summary() {
     let card = |envelope: serde_json::Value, summary: &str| {
         proto_content_to_out(&ProtoContent::AppCard(
-            flare_proto::common::AppCardContent {
+            flare_im_core_protocol_grpc_types::common::AppCardContent {
                 app_id: "plugin.example".into(),
                 card_type: PLUGIN_MESSAGE_CARD_TYPE.into(),
                 summary: summary.into(),
@@ -141,15 +143,17 @@ fn a_platform_posted_plugin_card_previews_as_its_name_and_summary() {
 }
 
 fn text_content_with(
-    mentions: Vec<flare_proto::common::Mention>,
-) -> flare_proto::common::MessageContent {
-    flare_proto::common::MessageContent {
-        content: Some(flare_proto::common::message_content::Content::Text(
-            flare_proto::common::TextContent {
-                text: "hi".to_string(),
-                mentions,
-            },
-        )),
+    mentions: Vec<flare_im_core_protocol_grpc_types::common::Mention>,
+) -> flare_im_core_protocol_grpc_types::common::MessageContent {
+    flare_im_core_protocol_grpc_types::common::MessageContent {
+        content: Some(
+            flare_im_core_protocol_grpc_types::common::message_content::Content::Text(
+                flare_im_core_protocol_grpc_types::common::TextContent {
+                    text: "hi".to_string(),
+                    mentions,
+                },
+            ),
+        ),
     }
 }
 
@@ -157,8 +161,8 @@ fn text_content_with(
 fn mention_all_survives_the_round_trip() {
     // 这条钉的是跨端那一段：发送侧把 @全员 写进 content，接收侧必须读回来。
     // 曾经只写不读，对端收到的 mentionAll 恒为 false。
-    let content = text_content_with(vec![flare_proto::common::Mention {
-        r#type: flare_proto::common::MentionType::All as i32,
+    let content = text_content_with(vec![flare_im_core_protocol_grpc_types::common::Mention {
+        r#type: flare_im_core_protocol_grpc_types::common::MentionType::All as i32,
         ..Default::default()
     }]);
     assert!(mentions_from_content(&content).mention_all);
@@ -167,13 +171,13 @@ fn mention_all_survives_the_round_trip() {
 #[test]
 fn user_mentions_survive_the_round_trip() {
     let content = text_content_with(vec![
-        flare_proto::common::Mention {
-            r#type: flare_proto::common::MentionType::User as i32,
+        flare_im_core_protocol_grpc_types::common::Mention {
+            r#type: flare_im_core_protocol_grpc_types::common::MentionType::User as i32,
             user_id: "u1".to_string(),
             ..Default::default()
         },
-        flare_proto::common::Mention {
-            r#type: flare_proto::common::MentionType::Multi as i32,
+        flare_im_core_protocol_grpc_types::common::Mention {
+            r#type: flare_im_core_protocol_grpc_types::common::MentionType::Multi as i32,
             user_ids: vec!["u2".to_string(), "u1".to_string()],
             ..Default::default()
         },

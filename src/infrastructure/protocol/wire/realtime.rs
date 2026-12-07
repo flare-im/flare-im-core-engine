@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     CustomData, PresenceHintPacket, RealtimeControlPacket, TypingAggregatePacket,
     TypingStatePacket, realtime_control_packet::Payload,
 };

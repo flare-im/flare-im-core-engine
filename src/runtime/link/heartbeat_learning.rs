@@ -21,7 +21,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use flare_access_contract::network::NetPrint;
+use flare_im_core_protocol_grpc_access::network::NetPrint;
 use serde::{Deserialize, Serialize};
 
 use crate::domain::link::model::LinkHeartbeat;

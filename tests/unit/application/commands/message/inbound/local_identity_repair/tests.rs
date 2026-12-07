@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
-use flare_proto::common::{ConversationType as ProtoConversationType, Message as ProtoMessage};
+use flare_im_core_protocol_grpc_types::common::{
+    ConversationType as ProtoConversationType, Message as ProtoMessage,
+};
 
 use super::LocalIdentityRepairService;
 use crate::domain::conversation::generate_single_chat_conversation_id;

@@ -3,7 +3,7 @@
   "main": "src/index.ts",
   "name": "@flare-im/example-pack",
   "peerDependencies": {
-    "@flare-im/sdk": "*"
+    "@flare-im/core-sdk": "*"
   },
   "private": true,
   "type": "module",

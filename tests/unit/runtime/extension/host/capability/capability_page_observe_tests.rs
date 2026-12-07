@@ -3,7 +3,7 @@ use super::*;
 use crate::extension::capability::port::{PluginCommand, PluginCommandScope, PluginCommandStore};
 use crate::infrastructure::persistence::sqlite::{SqlitePluginCommandRepo, init_schema};
 use crate::runtime::extension::host::page_command::PageCommandCall;
-use flare_im_plugin_protocol::{
+use flare_im_plugin_sdk_protocol::{
     runtime::configuration_digest,
     ui::{UiPageCommand, UiPageCommandMode},
 };
@@ -92,7 +92,7 @@ impl Pending {
         viewer: &str,
     ) -> Result<(
         CapabilityDispatchResult,
-        Option<flare_im_plugin_protocol::ui::UiPageTransition>,
+        Option<flare_im_plugin_sdk_protocol::ui::UiPageTransition>,
     )> {
         self.f
             .api
@@ -146,7 +146,7 @@ async fn observes_original_payload_through_current_declared_query_without_a_writ
             .lock()
             .unwrap()
             .iter()
-            .filter(|c| c["capabilityId"] != flare_im_plugin_protocol::ui::UI_CATALOG_OPERATION)
+            .filter(|c| c["capabilityId"] != flare_im_plugin_sdk_protocol::ui::UI_CATALOG_OPERATION)
             .cloned()
             .collect();
     assert_eq!(queries.len(), 1);
@@ -311,7 +311,7 @@ async fn removing_the_current_observe_declaration_prevents_any_query() {
             .lock()
             .unwrap()
             .iter()
-            .all(|c| c["capabilityId"] == flare_im_plugin_protocol::ui::UI_CATALOG_OPERATION)
+            .all(|c| c["capabilityId"] == flare_im_plugin_sdk_protocol::ui::UI_CATALOG_OPERATION)
     );
     p.assert_unknown().await;
 }

@@ -1,6 +1,6 @@
 //! Wire mapping for the device reachability and delivery signals.
 
-use flare_proto::common::{
+use flare_im_core_protocol_grpc_types::common::{
     Ack, AckBatch, ConversationAck, DeviceAppState, DeviceAttention, DeviceStateReport, ack,
 };
 

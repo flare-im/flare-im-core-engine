@@ -8,8 +8,8 @@
 
 use std::collections::HashMap;
 
-use flare_proto::common::Ack;
-use flare_proto::common::ack::Payload as AckPayload;
+use flare_im_core_protocol_grpc_types::common::Ack;
+use flare_im_core_protocol_grpc_types::common::ack::Payload as AckPayload;
 
 /// 记录上限（会话数 × 回执种类）。
 pub const MAX_ENTRIES: usize = 256;

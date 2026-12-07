@@ -34,7 +34,7 @@ async fn message_actions_send_the_canonical_identity_scope_and_read_watermark() 
     use flare_im_core_engine::model::{
         Conversation, ConversationType, IMMessage, MarkType, MessageStatus,
     };
-    use flare_proto::common::{
+    use flare_im_core_protocol_grpc_types::common::{
         EventType, MarkEvent, PinEvent, UnmarkEvent, UnpinEvent, event::Payload,
     };
 
@@ -55,17 +55,19 @@ async fn message_actions_send_the_canonical_identity_scope_and_read_watermark() 
         .unwrap();
     stores
         .messages
-        .save_batch(&[IMMessage::try_from(flare_proto::common::Message {
-            conversation_id: CONVERSATION_ID.into(),
-            conversation_type: ConversationType::Group as i32,
-            client_msg_id: id.into(),
-            server_id: server_id.clone(),
-            sender_id: "bob".into(),
-            conversation_seq: 7,
-            status: MessageStatus::Persisted as i32,
-            ..Default::default()
-        })
-        .unwrap()])
+        .save_batch(&[
+            IMMessage::try_from(flare_im_core_protocol_grpc_types::common::Message {
+                conversation_id: CONVERSATION_ID.into(),
+                conversation_type: ConversationType::Group as i32,
+                client_msg_id: id.into(),
+                server_id: server_id.clone(),
+                sender_id: "bob".into(),
+                conversation_seq: 7,
+                status: MessageStatus::Persisted as i32,
+                ..Default::default()
+            })
+            .unwrap(),
+        ])
         .await
         .unwrap();
     let client =

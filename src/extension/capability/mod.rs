@@ -21,7 +21,7 @@ mod registry;
 pub mod ui;
 /// Plugin pages: request parsing, source paging and page actions.
 pub(crate) mod ui_page;
-pub use flare_im_plugin_protocol::ui as ui_contract;
+pub use flare_im_plugin_sdk_protocol::ui as ui_contract;
 
 pub use dispatch_result::CapabilityDispatchResult;
 pub use manifest::{

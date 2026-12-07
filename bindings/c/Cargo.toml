@@ -1,10 +1,11 @@
 [package]
 name = "flare-im-core-engine-ffi"
-version = "1.0.3"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.94.0"
 authors = ["Flare Team"]
 license = "Apache-2.0"
+repository.workspace = true
 description = "Flare IM Core SDK - C FFI Bindings"
 
 [lib]
@@ -14,10 +15,10 @@ name = "flare_im_core_sdk_ffi"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
-flare-im-core-engine-bindings-runtime = { version = "1.0.3", path = "../shared" }
+flare-im-core-engine-bindings-runtime = { version = "1.0.0", path = "../shared" }
 flare-im-core-engine-storage-sqlite-im = { version = "1.0", path = "../../storage/sqlite-im" }
-flare-im-core-engine = { version = "1.0.3", path = "../.." }
-flare-proto = { version = "2.2.0", path = "../../../flare-im-core-protocol-grpc/crates/flare-proto" }
+flare-im-core-engine = { version = "1.0.0", path = "../.." }
+flare-im-core-protocol-grpc-types = { version = "1.0.0", path = "../../../flare-im-core-protocol-grpc/crates/flare-proto" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["raw_value"] }

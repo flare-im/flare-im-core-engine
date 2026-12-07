@@ -36,8 +36,8 @@
 //! `lifecycle.revoked` (with `close`), and `close: "evicted"` when a newer
 //! page took the place of the oldest.
 
-use flare_im_plugin_protocol::bridge::{BridgeError, BridgeErrorCode, PluginOperationResult};
-use flare_im_plugin_protocol::ui::{UiCatalog, UiPageCommand, UiPageCommandMode};
+use flare_im_plugin_sdk_protocol::bridge::{BridgeError, BridgeErrorCode, PluginOperationResult};
+use flare_im_plugin_sdk_protocol::ui::{UiCatalog, UiPageCommand, UiPageCommandMode};
 use serde_json::Value;
 
 use crate::error::Result;

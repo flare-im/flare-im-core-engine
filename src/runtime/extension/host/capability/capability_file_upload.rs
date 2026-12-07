@@ -2,8 +2,8 @@
 //! durable plugin command journal; business ownership remains with the plugin.
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::runtime::extension::host::capability::{CapabilityApi, PluginCallFuture};
-use flare_im_plugin_protocol::manifest::{ClientPlatform, UiContribution, UiContributionKind};
-use flare_im_plugin_protocol::ui::{UiFileInput, UiFileReference, UiInput, UiRenderContext};
+use flare_im_plugin_sdk_protocol::manifest::{ClientPlatform, UiContribution, UiContributionKind};
+use flare_im_plugin_sdk_protocol::ui::{UiFileInput, UiFileReference, UiInput, UiRenderContext};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -72,7 +72,7 @@ fn signed_put(value: &str) -> bool {
     if value.len() > 8192 {
         return false;
     }
-    let Ok(url) = flare_access_contract::ParsedUrl::parse(value) else {
+    let Ok(url) = flare_im_core_protocol_grpc_access::ParsedUrl::parse(value) else {
         return false;
     };
     let Some(query) = url.query() else {
@@ -97,8 +97,8 @@ fn signed_put(value: &str) -> bool {
 
 fn same_private_upload_origin(base: &str, target: &str) -> bool {
     let (Ok(base), Ok(target)) = (
-        flare_access_contract::ParsedUrl::parse(base),
-        flare_access_contract::ParsedUrl::parse(target),
+        flare_im_core_protocol_grpc_access::ParsedUrl::parse(base),
+        flare_im_core_protocol_grpc_access::ParsedUrl::parse(target),
     ) else {
         return false;
     };
@@ -123,7 +123,7 @@ fn validate_upload_request(request: &PluginFileUploadRequest) -> Result<()> {
             .chars()
             .any(|c| c.is_control() || matches!(c, '/' | '\\'))
         || request.bytes.is_empty()
-        || request.bytes.len() > flare_im_plugin_protocol::ui::UI_FILE_MAX_BYTES as usize
+        || request.bytes.len() > flare_im_plugin_sdk_protocol::ui::UI_FILE_MAX_BYTES as usize
         || !object(&request.arguments)
         || !object(&request.data)
         || !object(&request.form_values)
@@ -139,7 +139,7 @@ fn validate_upload_request(request: &PluginFileUploadRequest) -> Result<()> {
 
 fn declared_upload<'a>(
     contribution: &'a UiContribution,
-    plugin: &flare_im_plugin_protocol::ui::ClientPlugin,
+    plugin: &flare_im_plugin_sdk_protocol::ui::ClientPlugin,
     request: &PluginFileUploadRequest,
 ) -> Result<&'a UiFileInput> {
     let declaration = contribution
@@ -271,13 +271,13 @@ impl CapabilityApi {
                 .collect();
             offered
                 && scope.len() == action.form.len()
-                && flare_im_plugin_protocol::ui::validate_input_conditions(&scope).is_ok()
+                && flare_im_plugin_sdk_protocol::ui::validate_input_conditions(&scope).is_ok()
                 && scope
                     .iter()
                     .find(|input| input.id == request.input_id)
                     .is_some_and(|input| {
                         input.file.as_ref() == Some(file)
-                            && flare_im_plugin_protocol::ui::form_input_is_visible(
+                            && flare_im_plugin_sdk_protocol::ui::form_input_is_visible(
                                 input,
                                 &scope,
                                 form_values,

@@ -1,10 +1,11 @@
 [package]
 name = "flare-im-core-engine-storage-indexeddb"
-version = "1.0.3"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.94.0"
 authors = ["Flare Team"]
 license = "Apache-2.0"
+repository.workspace = true
 description = "Flare IM Core SDK - browser IndexedDB-backed WASM storage adapter"
 
 [lib]
@@ -13,7 +14,7 @@ path = "src/lib.rs"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 async-trait = "0.1"
-flare-im-core-engine = { version = "1.0.3", path = "../.." }
+flare-im-core-engine = { version = "1.0.0", path = "../.." }
 js-sys = "0.3"
 serde = { workspace = true }
 serde_json = { workspace = true }

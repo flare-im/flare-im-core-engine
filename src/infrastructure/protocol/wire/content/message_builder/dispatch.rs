@@ -5,7 +5,7 @@ use crate::domain::content::port::DraftRequest;
 use crate::domain::message::port::MessageIdentity;
 use crate::error::CoreSdkError;
 use crate::error::Result;
-use flare_proto::common::MessageContent;
+use flare_im_core_protocol_grpc_types::common::MessageContent;
 use prost::Message as _;
 
 pub(crate) fn build_draft<C: MessageIdentity>(

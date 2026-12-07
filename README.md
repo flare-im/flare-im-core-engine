@@ -4,7 +4,7 @@ English · [Simplified Chinese](README.zh-CN.md)
 
 > ## ⚠ Clone this next to its sibling repos
 
-This crate depends on `flare-im-transport`, `flare-proto` and `flare-grpc-proto` by **path**
+This crate depends on `flare-im-transport`, `flare-im-core-protocol-grpc-types` and `flare-im-core-protocol-grpc` by **path**
 (`../flare-im-transport`, …). Cloning this repository on its own does not build — the failure
 happens in `cargo metadata`, before it ever reaches your code, so the error names an
 internal workspace member and says nothing about the real cause.
@@ -56,7 +56,7 @@ ABI / IPC / language boundary.
 | Layer | Responsibility |
 | --- | --- |
 | `flare-im-transport` | Transport, connection, framing, negotiation, heartbeat, and other base communication primitives |
-| `flare-proto` | The single wire contract — `DataPacket`, `Message`, `SyncRes`, `CapabilityPacket`, etc. |
+| `flare-im-core-protocol-grpc-types` | The single wire contract — `DataPacket`, `Message`, `SyncRes`, `CapabilityPacket`, etc. |
 | `flare-im-core-engine` | Client IM behavior, offline local state, projection, the outbound queue, event routing, extension-capability entry points |
 | bindings | Boundary adapters for C/Tauri/Wasm — they never re-implement core semantics |
 
@@ -102,7 +102,7 @@ The installation and quick start below target the published 1.2 API. For a sourc
 ```toml
 [dependencies]
 # Enable lifecycle-sqlite to use LoginDbKind::Sqlite in the example below.
-flare-im-core-engine = { version = "1.2", features = ["lifecycle-sqlite"] }
+flare-im-core-engine = { version = "1.0", features = ["lifecycle-sqlite"] }
 tokio = { version = "1", features = ["full"] }
 ```
 
@@ -326,7 +326,7 @@ its repository.
 | **Run it in five minutes** | [QUICKSTART](https://github.com/flare-im/flare-im-core-server/blob/main/docs/QUICKSTART.md) — start the server, hand-sign a token, get a call through, **no self-built user system required** |
 | Wire in your own user system | Verify the user session in the backend and exchange it for a Core application token |
 | Add your own business rules | The 9 `flare-im-hooks` extension points: PreSend / PostSend / Delivery / Recall / MessageRead / MessageReaction / ConversationLifecycle / ConversationMember / GetConversationParticipants |
-| Build a UI | [`@flare-im/vue-ui`](https://www.npmjs.com/package/@flare-im/vue-ui) — 107 components, one contract consistent across four platforms |
+| Build a UI | [`@flare-im/design-vue`](https://www.npmjs.com/package/@flare-im/design-vue) — 107 components, one contract consistent across four platforms |
 | Report a security issue | [SECURITY.md](.github/SECURITY.md) — **please do not open a public issue** |
 
 ## When you need an account system and IM business features

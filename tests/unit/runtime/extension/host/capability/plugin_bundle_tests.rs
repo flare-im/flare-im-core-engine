@@ -4,7 +4,9 @@
 //! host-drawn requests, gestures), withdrawal closing the page, and rollback.
 use super::page_tests::Fixture;
 use super::*;
-use flare_im_plugin_protocol::bundle::{BundleManifest, WebBundleDecl, sha256_hex, write_archive};
+use flare_im_plugin_sdk_protocol::bundle::{
+    BundleManifest, WebBundleDecl, sha256_hex, write_archive,
+};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -35,7 +37,7 @@ impl BundleDelivery for FixtureDelivery {
         &self,
         decl: &WebBundleDecl,
     ) -> std::result::Result<DeliveredBundle, BundleDeliveryError> {
-        use flare_im_plugin_protocol::bundle::unpack_archive;
+        use flare_im_plugin_sdk_protocol::bundle::unpack_archive;
         let archives = self.archives.lock().unwrap();
         let bytes = archives
             .get(&decl.sha256)
@@ -165,7 +167,7 @@ async fn fixture_with_delivery(
     served: WebBundleDecl,
 ) -> (Fixture, PathBuf, Arc<FixtureDelivery>) {
     let f = Fixture::new().await;
-    let kit = serde_json::to_value(flare_im_plugin_protocol::ui::engine_vocabulary()).unwrap();
+    let kit = serde_json::to_value(flare_im_plugin_sdk_protocol::ui::engine_vocabulary()).unwrap();
     let profile = crate::runtime::extension::host::parse_profile(
         json!({"platform": "web", "kitVocabulary": kit,
                "nativeAllowlist": ["paymentConfirmation"],
@@ -659,7 +661,7 @@ async fn a_host_capability_needs_the_hosts_gesture_and_a_transient_operation_nee
 #[tokio::test]
 async fn qr_scanning_uses_the_grant_gesture_and_host_and_discards_late_results() {
     use crate::events::{EventBus, PluginEvent, SdkEvent};
-    use flare_im_plugin_protocol::ui::NativeCapability;
+    use flare_im_plugin_sdk_protocol::ui::NativeCapability;
     let mut manifest = bundle_json();
     manifest.capabilities.insert(NativeCapability::ScanCode);
     let bytes = archive_with(16, &manifest);
@@ -670,7 +672,7 @@ async fn qr_scanning_uses_the_grant_gesture_and_host_and_discards_late_results()
     *f.catalog.lock().unwrap() = declared;
     let profile = crate::runtime::extension::host::parse_profile(
         json!({"platform": "web", "nativeAllowlist": ["scanCode"],
-               "kitVocabulary": flare_im_plugin_protocol::ui::engine_vocabulary(),
+               "kitVocabulary": flare_im_plugin_sdk_protocol::ui::engine_vocabulary(),
                "bundleRuntime": {"bridge": 1, "engine": "browser", "engineMajor": 120}}),
         &crate::runtime::extension::host::AppIdentity::default(),
     )

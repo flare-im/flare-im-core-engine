@@ -1,4 +1,4 @@
-use flare_proto::common::event::Payload as DomainEventPayload;
+use flare_im_core_protocol_grpc_types::common::event::Payload as DomainEventPayload;
 
 use crate::application::commands::{EventClaim, EventDeduper};
 use crate::domain::sync::port::SyncRecordCodec;
@@ -40,7 +40,7 @@ impl SyncEventApplier {
     pub(crate) async fn apply_events(
         &self,
         user_id: &str,
-        events: &[flare_proto::common::Event],
+        events: &[flare_im_core_protocol_grpc_types::common::Event],
         mode: ReplayMode,
     ) -> Vec<bool> {
         let mut outcomes = Vec::with_capacity(events.len());
@@ -88,7 +88,7 @@ impl SyncEventApplier {
     async fn apply_event(
         &self,
         user_id: &str,
-        event: &flare_proto::common::Event,
+        event: &flare_im_core_protocol_grpc_types::common::Event,
         mode: ReplayMode,
     ) -> Result<bool> {
         use MessageEventApplication::*;
@@ -136,7 +136,10 @@ impl SyncEventApplier {
         }
     }
 
-    async fn apply_conversation_event(&self, event: &flare_proto::common::Event) -> Result<()> {
+    async fn apply_conversation_event(
+        &self,
+        event: &flare_im_core_protocol_grpc_types::common::Event,
+    ) -> Result<()> {
         let conversation_id = event.conversation_id.clone();
         match event.payload.as_ref() {
             Some(DomainEventPayload::ConversationDelete(_)) => {
@@ -160,7 +163,7 @@ impl SyncEventApplier {
     async fn missing_target_is_already_covered(
         &self,
         user_id: &str,
-        event: &flare_proto::common::Event,
+        event: &flare_im_core_protocol_grpc_types::common::Event,
     ) -> Result<bool> {
         if user_id.is_empty()
             || event.conversation_id.trim().is_empty()
@@ -183,7 +186,7 @@ impl SyncEventApplier {
 
     fn publish_extension_if_needed(
         &self,
-        event: &flare_proto::common::Event,
+        event: &flare_im_core_protocol_grpc_types::common::Event,
         mode: ReplayMode,
         is_delete: bool,
     ) {

@@ -1,4 +1,4 @@
-//! Router：下行载荷 → EventBus。与 flare-proto 对齐：消息=MessagePush，事件=Event/EventEnvelope，回执=SendAck；同步=`DataPacket.sync_response`→`SyncRes`，扩展=`DataPacket.user_custom`/`CustomData`。
+//! Router：下行载荷 → EventBus。与 flare-im-core-protocol-grpc-types 对齐：消息=MessagePush，事件=Event/EventEnvelope，回执=SendAck；同步=`DataPacket.sync_response`→`SyncRes`，扩展=`DataPacket.user_custom`/`CustomData`。
 
 use crate::application::InboundSource;
 use std::collections::HashMap;
@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use crate::infrastructure::protocol::wire::sync::SYNC_RECORD_CODEC;
-use flare_proto::common::event::Payload as EventPayload;
+use flare_im_core_protocol_grpc_types::common::event::Payload as EventPayload;
 use tokio::sync::{Mutex as AsyncMutex, RwLock, mpsc};
 use tracing::warn;
 
@@ -36,7 +36,7 @@ use crate::runtime::link::DeviceReach;
 use crate::runtime::link::server_clock::ServerClock;
 use crate::runtime::notification::AlertLedger;
 use crate::runtime::notification::delivery_acks::DeliveryAcks;
-use flare_proto::common::TypingAggregatePacket;
+use flare_im_core_protocol_grpc_types::common::TypingAggregatePacket;
 
 const SEQ_REPAIR_BASE_BACKOFF_MS: u64 = 1_000;
 const SEQ_REPAIR_MAX_BACKOFF_MS: u64 = 60_000;

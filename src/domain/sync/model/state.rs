@@ -15,7 +15,7 @@ pub enum SyncState {
     Error,
 }
 
-/// 触发同步状态转移的事件（与 wire 层 `flare_proto::common::Sync` 区分）
+/// 触发同步状态转移的事件（与 wire 层 `flare_im_core_protocol_grpc_types::common::Sync` 区分）
 #[derive(Clone, Debug)]
 pub enum SyncTransition {
     /// 发起同步

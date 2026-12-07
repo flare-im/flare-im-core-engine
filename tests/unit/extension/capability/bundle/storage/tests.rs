@@ -1,6 +1,6 @@
 use super::*;
 use crate::infrastructure::persistence::MemoryPluginBundleStorage;
-use flare_im_plugin_protocol::bridge::{StorageKeyParams, StorageKeysParams, StorageSetParams};
+use flare_im_plugin_sdk_protocol::bridge::{StorageKeyParams, StorageKeysParams, StorageSetParams};
 
 fn scope(plugin: &str) -> PluginBundleStorageScope {
     PluginBundleStorageScope {
