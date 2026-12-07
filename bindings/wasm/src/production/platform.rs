@@ -8,9 +8,6 @@ use flare_im_transport::platform::{
 };
 use wasm_bindgen::prelude::*;
 
-/// Demo key matching `flare_chat_server` when no runtime key is injected.
-const DEMO_ENCRYPTION_KEY: &[u8; AES256_KEY_LEN] = b"01234567890123456789012345678901";
-
 fn map_err(err: TransportError) -> JsValue {
     flare_im_core_engine_bindings_runtime::sdk_error_js(&err.into(), None)
 }
@@ -24,14 +21,14 @@ pub fn flare_encryption_key_len() -> u32 {
 pub fn flare_set_encryption_key(key: String) -> Result<(), JsValue> {
     let bytes = parse_encryption_key_utf8(&key).map_err(map_err)?;
     set_runtime_encryption_key(bytes).map_err(map_err)?;
-    register_aes256_encryption(Some(DEMO_ENCRYPTION_KEY)).map_err(map_err)
+    register_aes256_encryption().map_err(map_err)
 }
 
 #[wasm_bindgen(js_name = flareSetEncryptionKeyHex)]
 pub fn flare_set_encryption_key_hex(hex: String) -> Result<(), JsValue> {
     let bytes = parse_encryption_key_hex(&hex).map_err(map_err)?;
     set_runtime_encryption_key(bytes).map_err(map_err)?;
-    register_aes256_encryption(Some(DEMO_ENCRYPTION_KEY)).map_err(map_err)
+    register_aes256_encryption().map_err(map_err)
 }
 
 #[wasm_bindgen(js_name = flareClearEncryptionKey)]
