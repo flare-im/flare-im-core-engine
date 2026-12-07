@@ -95,8 +95,6 @@ rich-doc-html = ["dep:scraper", "dep:ego-tree"]
 # 端到端加密的**参考实现**（XChaCha20-Poly1305 + X25519 + HKDF）。
 # 不开时 E2EE 管线仍在，只是需要接入方自带 ContentCodec。
 e2ee = ["dep:chacha20poly1305", "dep:x25519-dalek", "dep:hkdf"]
-# 兼容任务/产品层命名：链接预览同样依赖 HTML 解析能力。
-link-preview = ["rich-doc-html"]
 
 [dependencies]
 flare-im-transport = { workspace = true, default-features = false, features = ["client", "websocket", "compression-gzip", "encryption-aes-gcm"] }
