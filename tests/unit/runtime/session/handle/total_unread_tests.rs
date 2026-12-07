@@ -55,6 +55,7 @@ async fn api_with(
             user,
             None,
             None,
+            &crate::runtime::executor::PlatformTasks,
         )),
         view.clone(),
         EventBus::new(),

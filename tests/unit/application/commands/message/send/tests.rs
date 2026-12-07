@@ -17,7 +17,9 @@ use crate::domain::media::port::{
     MediaServiceAdapter, ProcessedMedia, UploadInputKind, UploadProgressSink,
 };
 use crate::domain::message::model::{IMMessage, MessageStatus, SendAck};
-use crate::domain::session::port::CurrentUser;
+use crate::domain::session::port::{
+    BoxFutureResult, CurrentUser, TaskFuture, TaskHandle, TaskSpawner,
+};
 use crate::domain::{ConversationStore, MessageStore};
 use crate::domain::{
     MediaAccessUrl, MediaCacheEntryVo, MediaResolvedAccess, UploadOptions, UploadedMedia,
@@ -28,11 +30,46 @@ use crate::extension::middleware::MiddlewareChain;
 use crate::infrastructure::persistence::memory_im::{MemoryConversationStore, MemoryMessageStore};
 
 struct TestHarness {
-    usecase: MessageSendUseCase,
+    usecase: Arc<MessageSendUseCase>,
     messages: Arc<dyn MessageStore>,
     _conversations: Arc<dyn ConversationStore>,
     queue: Arc<CapturingReliableQueue>,
     media: Arc<ControlledMediaService>,
+    tasks: &'static JoinedTasks,
+}
+
+/// Runs the tasks a send starts after it returns, and lets a test wait for them.
+#[derive(Default)]
+struct JoinedTasks(std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>);
+
+impl JoinedTasks {
+    async fn settle(&self) {
+        loop {
+            let running = std::mem::take(&mut *self.0.lock().expect("tasks"));
+            if running.is_empty() {
+                return;
+            }
+            for task in running {
+                task.await.expect("send task");
+            }
+        }
+    }
+}
+
+impl TaskSpawner for JoinedTasks {
+    fn spawn(&self, _name: &'static str, task: BoxFutureResult) {
+        self.detach(Box::pin(async move {
+            let _ = task.await;
+        }));
+    }
+
+    fn detach(&self, task: TaskFuture) {
+        self.0.lock().expect("tasks").push(tokio::spawn(task));
+    }
+
+    fn track(&self, task: TaskFuture) -> Box<dyn TaskHandle> {
+        Box::new(crate::runtime::executor::spawn_background_task(task))
+    }
 }
 
 impl TestHarness {
@@ -53,10 +90,12 @@ impl TestHarness {
         let media = Arc::new(ControlledMediaService::new(media_result));
         let current_user_id: Arc<dyn CurrentUser> = Arc::new(RwLock::new("hugo".to_string()));
         let bus = EventBus::new();
-        let usecase = MessageSendUseCase::new(
+        let tasks: &'static JoinedTasks = Box::leak(Box::default());
+        let usecase = Arc::new(MessageSendUseCase::new(
             &crate::runtime::executor::PlatformClock,
             <crate::runtime::executor::PlatformClock as crate::domain::message::port::MessageIdentity>::next_client_id,
             Arc::new(crate::runtime::media::upload_progress::ProgressWorker(bus.clone())),
+            tasks,
             crate::runtime::assembler::platform::prepare_local_media_preview,
         crate::infrastructure::protocol::wire::outbound::validate_outbound_message,
             messages.clone(),
@@ -66,13 +105,14 @@ impl TestHarness {
             Some((queue.clone(), SendDurability::Volatile)),
             media.clone(),
             bus,
-        );
+        ));
         Self {
             usecase,
             messages,
             _conversations: conversations,
             queue,
             media,
+            tasks,
         }
     }
 }
@@ -80,7 +120,9 @@ impl TestHarness {
 #[tokio::test]
 async fn submission_without_an_outbox_fails_before_materializing_a_message() {
     let mut harness = TestHarness::new(MediaResult::Failed);
-    harness.usecase.outbox = None;
+    Arc::get_mut(&mut harness.usecase)
+        .expect("unshared use case")
+        .outbox = None;
     let message = local_file_message(MediaSource::Path("/tmp/unavailable-file".into()));
     let client_msg_id = message.client_msg_id.clone();
     let error = harness
@@ -98,6 +140,50 @@ async fn submission_without_an_outbox_fails_before_materializing_a_message() {
             .is_none()
     );
     assert!(harness.queue.enqueued().await.is_empty());
+}
+
+/// A slow upload must not hold the caller: a browser runs one call at a time, so a send that
+/// waited for its upload kept every other call (a draft save, a text send) waiting behind it and
+/// was cut off by the call's deadline. The send returns with the upload still running, a text
+/// sent meanwhile goes to the outbox at once, and the file follows when its upload lands.
+#[tokio::test]
+async fn a_media_send_returns_while_its_upload_runs_and_a_text_goes_out_meanwhile() {
+    let harness = TestHarness::new(MediaResult::Uploaded(UploadedMedia {
+        file_id: "remote-zip".into(),
+        file_name: "demo.zip".into(),
+        mime_type: "application/zip".into(),
+        size: 100,
+        url: None,
+        cdn_url: None,
+    }));
+    let file = local_file_message(MediaSource::Path("/tmp/demo.zip".into()));
+    let text = bare_message(ContentBuilder::text("while the file uploads").build());
+
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        harness
+            .usecase
+            .submit(file.clone().into(), SendMedia::UploadIfNeeded(None)),
+    )
+    .await
+    .expect("the send returns before the upload ends")
+    .expect("media send accepted");
+    harness.media.wait_until_upload_started().await;
+    harness
+        .usecase
+        .submit(text.clone().into(), SendMedia::UploadIfNeeded(None))
+        .await
+        .expect("text send");
+    let queued = harness.queue.enqueued().await;
+    assert_eq!(queued.len(), 1, "only the text is queued while the file uploads");
+    assert_eq!(queued[0].client_msg_id, text.client_msg_id);
+
+    harness.media.finish_upload().await;
+    harness.tasks.settle().await;
+    let queued = harness.queue.enqueued().await;
+    assert_eq!(queued.len(), 2);
+    assert_eq!(queued[1].client_msg_id, file.client_msg_id);
+    assert_eq!(file_of(&queued[1]).file_id, "remote-zip");
 }
 
 /// An uploaded id that looks like a path goes out as it is: only declared local sources upload.
@@ -526,14 +612,12 @@ async fn a_local_mp4_video_built_without_duration_goes_out_with_its_container_du
         cdn_url: None,
     }));
 
-    let send_task = harness
+    harness
         .usecase
-        .submit(message.into(), SendMedia::UploadIfNeeded(None));
-    tokio::pin!(send_task);
-    tokio::select! {
-        _ = harness.media.wait_until_upload_started() => {}
-        result = &mut send_task => panic!("send finished before upload could be inspected: {result:?}"),
-    }
+        .submit(message.into(), SendMedia::UploadIfNeeded(None))
+        .await
+        .expect("a media send returns before its upload");
+    harness.media.wait_until_upload_started().await;
     let optimistic = harness
         .messages
         .get_by_client_msg_id(&client_msg_id)
@@ -547,7 +631,7 @@ async fn a_local_mp4_video_built_without_duration_goes_out_with_its_container_du
     assert_eq!(source.duration_ms, 4000, "uploading bubble shows 0:04");
 
     harness.media.finish_upload().await;
-    send_task.await.expect("send");
+    harness.tasks.settle().await;
     let queued = harness.queue.enqueued().await;
     assert_eq!(queued.len(), 1);
     let video = video_of(&queued[0]);
@@ -627,14 +711,12 @@ async fn a_local_wav_voice_built_without_duration_goes_out_with_its_duration() {
         cdn_url: None,
     }));
 
-    let send_task = harness
+    harness
         .usecase
-        .submit(message.into(), SendMedia::UploadIfNeeded(None));
-    tokio::pin!(send_task);
-    tokio::select! {
-        _ = harness.media.wait_until_upload_started() => {}
-        result = &mut send_task => panic!("send finished before upload could be inspected: {result:?}"),
-    }
+        .submit(message.into(), SendMedia::UploadIfNeeded(None))
+        .await
+        .expect("a media send returns before its upload");
+    harness.media.wait_until_upload_started().await;
     let optimistic = harness
         .messages
         .get_by_client_msg_id(&client_msg_id)
@@ -648,7 +730,7 @@ async fn a_local_wav_voice_built_without_duration_goes_out_with_its_duration() {
     );
 
     harness.media.finish_upload().await;
-    send_task.await.expect("send");
+    harness.tasks.settle().await;
     let queued = harness.queue.enqueued().await;
     assert_eq!(queued.len(), 1);
     let audio = audio_of(&queued[0]);
@@ -936,14 +1018,12 @@ async fn upload_progress_is_written_back_to_the_stored_message() {
                 .push(progress.uploaded_bytes);
         });
 
-    let send_task = harness
+    harness
         .usecase
-        .submit(message.into(), SendMedia::UploadIfNeeded(Some(external)));
-    tokio::pin!(send_task);
-    tokio::select! {
-        _ = harness.media.wait_until_upload_started() => {}
-        result = &mut send_task => panic!("upload 尚未开始 send 就返回了: {result:?}"),
-    }
+        .submit(message.into(), SendMedia::UploadIfNeeded(Some(external)))
+        .await
+        .expect("a media send returns before its upload");
+    harness.media.wait_until_upload_started().await;
 
     // 进度写回发生在后台任务里，轮询等待而不是硬 sleep
     let mut mid_progress = 0;
@@ -966,7 +1046,7 @@ async fn upload_progress_is_written_back_to_the_stored_message() {
     );
 
     harness.media.finish_upload().await;
-    send_task.await.expect("send");
+    harness.tasks.settle().await;
 
     let stored = harness
         .messages
@@ -1006,14 +1086,12 @@ async fn send_with_media_persists_uploading_message_before_upload_finishes() {
     let client_msg_id = message.client_msg_id.clone();
     let mut events = harness.usecase.bus.subscribe();
 
-    let send_task = harness
+    let ack = harness
         .usecase
-        .submit(message.into(), SendMedia::UploadIfNeeded(None));
-    tokio::pin!(send_task);
-    tokio::select! {
-        _ = harness.media.wait_until_upload_started() => {}
-        result = &mut send_task => panic!("send finished before upload could be inspected: {result:?}"),
-    }
+        .submit(message.into(), SendMedia::UploadIfNeeded(None))
+        .await
+        .expect("a media send returns before its upload");
+    harness.media.wait_until_upload_started().await;
 
     let stored = harness
         .messages
@@ -1034,7 +1112,7 @@ async fn send_with_media_persists_uploading_message_before_upload_finishes() {
     assert_eq!(file.url, "/tmp/demo.png");
 
     harness.media.finish_upload().await;
-    let ack = send_task.await.expect("send");
+    harness.tasks.settle().await;
     assert_eq!(ack.key.client_msg_id, client_msg_id);
     assert_eq!(ack.durability, SendDurability::Volatile);
 
@@ -1083,19 +1161,33 @@ async fn send_with_media_retries_the_same_message_after_upload_fails() {
     let harness = TestHarness::new(MediaResult::Failed);
     let message = local_file_message(MediaSource::Path("/tmp/fail.png".into()));
     let client_msg_id = message.client_msg_id.clone();
+    let mut events = harness.usecase.bus.subscribe();
 
-    let send_task = harness
+    harness
         .usecase
-        .submit(message.into(), SendMedia::UploadIfNeeded(None));
-    tokio::pin!(send_task);
-    tokio::select! {
-        _ = harness.media.wait_until_upload_started() => {}
-        result = &mut send_task => panic!("send finished before upload could be inspected: {result:?}"),
-    }
+        .submit(message.into(), SendMedia::UploadIfNeeded(None))
+        .await
+        .expect("a media send returns before its upload");
+    harness.media.wait_until_upload_started().await;
     harness.media.finish_upload().await;
+    harness.tasks.settle().await;
 
-    let err = send_task.await.expect_err("upload should fail");
-    assert!(err.to_string().contains("controlled upload failed"));
+    let mut failure = None;
+    while let Ok(event) = events.try_recv() {
+        if let SdkEvent::Message(MessageEvent::SendFailed {
+            client_msg_id: failed,
+            reason,
+            ..
+        }) = event
+            && failed == client_msg_id
+        {
+            failure = Some(reason);
+        }
+    }
+    assert!(
+        failure.is_some_and(|reason| reason.contains("controlled upload failed")),
+        "the failed upload reaches hosts as SendFailed"
+    );
     assert!(harness.queue.enqueued().await.is_empty());
 
     let stored = harness
@@ -1130,6 +1222,7 @@ async fn send_with_media_retries_the_same_message_after_upload_fails() {
         .await
         .unwrap();
     assert_eq!(ack.key.client_msg_id, client_msg_id);
+    harness.tasks.settle().await;
     let [sent] = harness
         .queue
         .enqueued()
@@ -1173,12 +1266,12 @@ async fn failed_uploads_survive_sqlite_reopen_and_retry_the_original_row() {
     let second_key = format!("client:{}", second.client_msg_id);
     harness.media.finish_upload().await;
     for message in [first.clone(), second] {
-        let error = harness
+        harness
             .usecase
             .submit(message.into(), SendMedia::UploadIfNeeded(None))
             .await
-            .unwrap_err();
-        assert!(error.to_string().contains("controlled upload failed"));
+            .expect("a media send returns before its upload");
+        harness.tasks.settle().await;
     }
     let failed_ids: Vec<String> =
         sqlx::query_scalar("SELECT client_msg_id FROM messages WHERE is_local = 1 AND failed = 1")
@@ -1232,17 +1325,15 @@ async fn failed_uploads_survive_sqlite_reopen_and_retry_the_original_row() {
     );
     let progress = Arc::new(AtomicU32::new(0));
     let callback = progress.clone();
-    let send = harness.usecase.submit(
-        recovered.into(),
+    let ack = harness
+        .usecase
+        .submit(recovered.into(),
         SendMedia::UploadIfNeeded(Some(Arc::new(move |update| {
             callback.store(upload_progress_percent(&update), Ordering::Relaxed);
-        }))),
-    );
-    tokio::pin!(send);
-    tokio::select! {
-        _ = harness.media.wait_until_upload_started() => {}
-        result = &mut send => panic!("retry finished before upload could be inspected: {result:?}"),
-    }
+        }))),)
+        .await
+        .expect("a media send returns before its upload");
+    harness.media.wait_until_upload_started().await;
     let uploading = messages
         .get_by_client_msg_id(&first.client_msg_id)
         .await
@@ -1253,7 +1344,7 @@ async fn failed_uploads_survive_sqlite_reopen_and_retry_the_original_row() {
     assert!(!uploading.local_state.failed);
     assert_eq!(progress.load(Ordering::Relaxed), 50);
     harness.media.finish_upload().await;
-    let ack = send.await.unwrap();
+    harness.tasks.settle().await;
     assert_eq!(ack.key.client_msg_id, first.client_msg_id);
     let rows = messages
         .get_by_conversation(&conversation_id, 0, 10)

@@ -7,7 +7,7 @@ use crate::application::commands::sync::tasks::conversation_settings_sync::{
 use crate::domain::conversation::model::ConversationType;
 use crate::domain::conversation::model::LocalConversationVisibility;
 use crate::domain::link::port::Clock;
-use crate::domain::session::port::CurrentUser;
+use crate::domain::session::port::{CurrentUser, TaskSpawner};
 use crate::domain::sync::port::SessionSyncRunner;
 use crate::domain::{
     Conversation, ConversationParticipant, mark_settings_dirty, notify_all, user_settings_version,
@@ -29,6 +29,7 @@ pub struct ConversationCommandUseCase {
     read_service: ConversationReadService,
     settings_sync: Option<Arc<dyn ConversationSettingsSync>>,
     read_ack_sync: Option<Arc<dyn SessionSyncRunner>>,
+    drafts: super::draft_push::DraftPushes,
 }
 
 impl ConversationCommandUseCase {
@@ -38,8 +39,14 @@ impl ConversationCommandUseCase {
         current_user_id: Arc<dyn CurrentUser>,
         settings_sync: Option<Arc<dyn ConversationSettingsSync>>,
         cursors: Option<Arc<dyn SyncCursorStore>>,
+        tasks: &'static dyn TaskSpawner,
     ) -> Self {
         Self {
+            drafts: super::draft_push::DraftPushes::new(
+                tasks,
+                Arc::clone(&store),
+                settings_sync.clone(),
+            ),
             clock,
             store,
             messages: None,
@@ -132,6 +139,7 @@ impl ConversationCommandUseCase {
         conversation_id: &str,
         patch: ConversationUserSettingsPatch,
     ) -> Result<()> {
+        let _turn = self.drafts.turn.lock().await;
         let Some(mut conversation) = self.store.get(conversation_id).await? else {
             return Ok(());
         };
@@ -477,17 +485,19 @@ impl ConversationCommandUseCase {
         self.store.mark_unread(conversation_id).await
     }
 
+    /// Returns once the row holds the draft; the push to the server follows in the background
+    /// (see `draft_push`), and one that does not land leaves the row dirty for settings sync.
     pub async fn update_draft(&self, conversation_id: &str, draft: Option<&str>) -> Result<()> {
         self.current_user_id().await?;
         self.store.update_draft(conversation_id, draft).await?;
-        self.after_user_settings_write(
-            conversation_id,
-            ConversationUserSettingsPatch {
-                draft: Some(draft.unwrap_or("").to_string()),
-                ..Default::default()
-            },
-        )
-        .await
+        let Some(mut conversation) = self.store.get(conversation_id).await? else {
+            return Ok(());
+        };
+        mark_settings_dirty(&mut conversation);
+        self.store.save_batch(&[conversation]).await?;
+        self.drafts
+            .schedule(conversation_id, draft.unwrap_or_default());
+        Ok(())
     }
 
     /// Clear the acknowledged timeline through the current snapshot on all of this user's devices.

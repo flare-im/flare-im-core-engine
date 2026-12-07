@@ -21,11 +21,15 @@ impl MessageSendUseCase {
         self.conversation_store.save_batch(&[conversation]).await
     }
 
+    /// Stores the uploading message and returns: the upload and the hand-off to the outbox run in
+    /// a session task. A browser runs one call at a time, so an upload held by the call blocked every
+    /// other operation and was cancelled by the call's deadline. Progress, the uploaded message and a
+    /// failure (`SendFailed` plus the failed row) reach hosts as events.
     pub(super) async fn upload_and_enqueue(
-        &self,
+        self: &Arc<Self>,
         mut message: IMMessage,
         on_progress: Option<UploadProgressCallback>,
-        queue: &dyn ReliableSendQueuePort,
+        queue: Arc<dyn ReliableSendQueuePort>,
         durability: SendDurability,
     ) -> Result<SendReceipt> {
         let key = message.message_key().ok_or_else(|| {
@@ -59,6 +63,34 @@ impl MessageSendUseCase {
         persist_local_message_update(&self.store, &self.conversation_store, &self.bus, &message)
             .await?;
 
+        let this = Arc::clone(self);
+        let lifetime = self.bus.lifetime().clone();
+        let upload_key = key.clone();
+        self.tasks.detach(Box::pin(async move {
+            let upload = this.upload_then_enqueue(
+                message,
+                upload_key,
+                sort_ts,
+                on_progress,
+                queue.as_ref(),
+                durability,
+            );
+            if let Some(Err(error)) = lifetime.until_retired(upload).await {
+                tracing::warn!(%error, "media send failed");
+            }
+        }));
+        Ok(SendReceipt { key, durability })
+    }
+
+    async fn upload_then_enqueue(
+        &self,
+        message: IMMessage,
+        key: MessageKey,
+        sort_ts: u64,
+        on_progress: Option<UploadProgressCallback>,
+        queue: &dyn ReliableSendQueuePort,
+        durability: SendDurability,
+    ) -> Result<()> {
         let work = self
             .progress_worker
             .start(self.upload_progress_commit(key.clone()));
@@ -118,14 +150,12 @@ impl MessageSendUseCase {
             }
         };
 
-        match self.enqueue(normalized.clone(), queue, durability).await {
-            Ok(ack) => Ok(ack),
-            Err(error) => {
-                self.publish_upload_failure(normalized, sort_ts, &error)
-                    .await?;
-                Err(error)
-            }
+        if let Err(error) = self.enqueue(normalized.clone(), queue, durability).await {
+            self.publish_upload_failure(normalized, sort_ts, &error)
+                .await?;
+            return Err(error);
         }
+        Ok(())
     }
 
     async fn publish_upload_failure(

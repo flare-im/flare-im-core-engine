@@ -70,8 +70,9 @@ impl MessageApi {
 
     /// 默认发送：若检测到本地媒体路径则先上传 OSS，再发送消息。
     ///
-    /// 返回表示消息与待发队列已在本机提交（`result` 为空）。服务端确认使用
-    /// [`Self::await_confirmation`]，或订阅 `SendAck` / `SendFailed`。
+    /// 返回表示消息与待发队列已在本机提交（`result` 为空）。带本地媒体时返回只表示「上传中」的消息
+    /// 已在本机落库：上传和入队在会话后台任务里继续，进度、结果与失败（`SendFailed`）经事件下发。
+    /// 服务端确认使用 [`Self::await_confirmation`]，或订阅 `SendAck` / `SendFailed`。
     pub async fn send(&self, message: IMMessage) -> Result<SendAck> {
         self.commands.send(message).await
     }

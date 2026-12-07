@@ -11,7 +11,7 @@ use crate::domain::media::port::{
     UploadProgressCommit, UploadProgressSink, UploadProgressWorker,
 };
 use crate::domain::message::model::{IMMessage, MessageLocalState, MessageStatus, SendAck};
-use crate::domain::session::port::CurrentUser;
+use crate::domain::session::port::{CurrentUser, TaskSpawner};
 use crate::domain::{
     ConversationIdentityService, ConversationStore, MessageActor, MessageDraftService, MessageStore,
 };
@@ -60,6 +60,8 @@ pub struct MessageSendUseCase {
     clock: &'static dyn Clock,
     new_client_id: fn() -> String,
     progress_worker: Arc<dyn UploadProgressWorker>,
+    /// Runs a media send's upload after `submit` returns.
+    tasks: &'static dyn TaskSpawner,
     prepare_media_preview: PrepareLocalMediaPreview,
     store: Arc<dyn MessageStore>,
     conversation_store: Arc<dyn ConversationStore>,
@@ -84,6 +86,7 @@ impl MessageSendUseCase {
         clock: &'static dyn Clock,
         new_client_id: fn() -> String,
         progress_worker: Arc<dyn UploadProgressWorker>,
+        tasks: &'static dyn TaskSpawner,
         prepare_media_preview: PrepareLocalMediaPreview,
         validate_content: fn(&IMMessage) -> Result<()>,
         store: Arc<dyn MessageStore>,
@@ -98,6 +101,7 @@ impl MessageSendUseCase {
             clock,
             new_client_id,
             progress_worker,
+            tasks,
             prepare_media_preview,
             store,
             conversation_store,
@@ -124,7 +128,7 @@ impl MessageSendUseCase {
     }
 
     pub(crate) async fn submit(
-        &self,
+        self: &Arc<Self>,
         command: SendMessageCommand,
         media: SendMedia,
     ) -> Result<SendReceipt> {
@@ -136,7 +140,7 @@ impl MessageSendUseCase {
             && !message.local_state.pending_uploads.is_empty()
         {
             return self
-                .upload_and_enqueue(message, on_progress, queue.as_ref(), *durability)
+                .upload_and_enqueue(message, on_progress, queue.clone(), *durability)
                 .await;
         }
         self.enqueue(message, queue.as_ref(), *durability).await

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use tokio::sync::{Mutex, RwLock};
 
 use super::*;
-use crate::domain::Conversation;
+use crate::domain::{Conversation, apply_remote_settings_version};
 use crate::domain::{ConversationReader, ConversationWriter};
 use crate::infrastructure::persistence::memory_im::MemoryConversationStore;
 
@@ -13,6 +13,12 @@ use crate::infrastructure::persistence::memory_im::MemoryConversationStore;
 struct FakeSessionSyncRunner {
     fail_read_ack: bool,
     settings: Mutex<Vec<(String, u64, ConversationUserSettingsPatch)>>,
+    /// Holds each settings push until a permit is added.
+    gate: Option<tokio::sync::Semaphore>,
+    /// Answers a settings push the way the server does: writes its draft back and marks the row clean.
+    server: Option<Arc<MemoryConversationStore>>,
+    /// Another device's older draft: the push answers with it, then reports the push as failed.
+    answer_older_then_fail: Option<&'static str>,
 }
 
 impl ConversationSettingsSync for FakeSessionSyncRunner {
@@ -23,12 +29,33 @@ impl ConversationSettingsSync for FakeSessionSyncRunner {
         patch: ConversationUserSettingsPatch,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async move {
+            let draft = patch.draft.clone();
             self.settings.lock().await.push((
                 conversation_id.to_owned(),
                 base_settings_version,
                 patch,
             ));
-            Ok(())
+            if let Some(gate) = &self.gate {
+                gate.acquire().await.expect("gate").forget();
+            }
+            let Some(server) = &self.server else {
+                return Ok(());
+            };
+            let mut row = server.get(conversation_id).await?.expect("conversation");
+            row.draft = self
+                .answer_older_then_fail
+                .map(str::to_owned)
+                .or(draft)
+                .filter(|draft| !draft.is_empty());
+            apply_remote_settings_version(&mut row, base_settings_version + 1);
+            server.save_batch(&[row]).await?;
+            match self.answer_older_then_fail {
+                Some(_) => Err(CoreSdkError::localized(
+                    ErrorCode::NetworkConnectionLost,
+                    "settings push lost",
+                )),
+                None => Ok(()),
+            }
         })
     }
 
@@ -92,7 +119,7 @@ fn command_use_case(
 ) -> ConversationCommandUseCase {
     ConversationCommandUseCase {
         clock: &crate::runtime::executor::PlatformClock,
-        store,
+        store: store.clone(),
         messages: None,
         cursors: None,
         timeline_coverage: None,
@@ -101,7 +128,115 @@ fn command_use_case(
         read_service: ConversationReadService,
         settings_sync: None,
         read_ack_sync: Some(read_ack_sync),
+        drafts: super::super::draft_push::DraftPushes::new(
+            &crate::runtime::executor::PlatformTasks,
+            store,
+            None,
+        ),
     }
+}
+
+/// A use case that pushes drafts through `sync`.
+fn drafting_use_case(
+    store: Arc<MemoryConversationStore>,
+    sync: Arc<FakeSessionSyncRunner>,
+) -> ConversationCommandUseCase {
+    let mut use_case = command_use_case(Arc::clone(&store), sync.clone());
+    use_case.settings_sync = Some(sync.clone());
+    use_case.drafts = super::super::draft_push::DraftPushes::new(
+        &crate::runtime::executor::PlatformTasks,
+        store,
+        Some(sync),
+    );
+    use_case
+}
+
+async fn eventually(mut done: impl AsyncFnMut() -> bool) {
+    for _ in 0..400 {
+        if done().await {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    panic!("condition not reached");
+}
+
+/// Draft saves come in on every pause in typing and right before every send. Waiting for the
+/// server inside the call held the browser's single call slot: on a slow uplink each save timed
+/// out and the send behind it waited. The save returns once the row holds the draft; pushes go
+/// one at a time, each on the version the previous answer left, and only the newest draft
+/// waiting goes up.
+#[tokio::test]
+async fn a_draft_save_returns_before_its_push_and_the_newest_draft_goes_up() {
+    let store = Arc::new(MemoryConversationStore::new());
+    save_unread_conversation(&store).await;
+    let sync = Arc::new(FakeSessionSyncRunner {
+        gate: Some(tokio::sync::Semaphore::new(0)),
+        server: Some(Arc::clone(&store)),
+        ..Default::default()
+    });
+    let use_case = drafting_use_case(Arc::clone(&store), sync.clone());
+    let save = async |draft| {
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            use_case.update_draft("conv-read", Some(draft)),
+        )
+        .await
+        .expect("a draft save does not wait for the server")
+        .expect("draft saved");
+    };
+
+    save("a").await;
+    eventually(async || sync.settings.lock().await.len() == 1).await;
+    save("ab").await;
+    save("abc").await;
+    let stored = store.get("conv-read").await.unwrap().unwrap();
+    assert_eq!(stored.draft.as_deref(), Some("abc"));
+
+    sync.gate.as_ref().unwrap().add_permits(8);
+    eventually(async || {
+        user_settings_version(&store.get("conv-read").await.unwrap().unwrap()) == 2
+    })
+    .await;
+    let pushed: Vec<_> = sync
+        .settings
+        .lock()
+        .await
+        .iter()
+        .map(|(_, base, patch)| (*base, patch.draft.clone().unwrap_or_default()))
+        .collect();
+    assert_eq!(pushed, [(0, "a".to_owned()), (1, "abc".to_owned())]);
+    let stored = store.get("conv-read").await.unwrap().unwrap();
+    assert_eq!(stored.draft.as_deref(), Some("abc"));
+    assert_eq!(user_settings_version(&stored), 2);
+}
+
+/// A push that does not land must not lose the draft, even when another answer meanwhile wrote
+/// an older draft over it: the user's draft goes back into the row.
+#[tokio::test]
+async fn a_draft_whose_push_fails_is_kept_over_an_older_answer() {
+    let store = Arc::new(MemoryConversationStore::new());
+    save_unread_conversation(&store).await;
+    let sync = Arc::new(FakeSessionSyncRunner {
+        gate: Some(tokio::sync::Semaphore::new(0)),
+        server: Some(Arc::clone(&store)),
+        answer_older_then_fail: Some("older"),
+        ..Default::default()
+    });
+    let use_case = drafting_use_case(Arc::clone(&store), sync.clone());
+
+    use_case
+        .update_draft("conv-read", Some("typed"))
+        .await
+        .unwrap();
+    eventually(async || sync.settings.lock().await.len() == 1).await;
+    sync.gate.as_ref().unwrap().add_permits(1);
+    // Version 1 is the failed push's answer; the draft on top of it is the one put back.
+    eventually(async || {
+        let stored = store.get("conv-read").await.unwrap().unwrap();
+        user_settings_version(&stored) == 1 && stored.draft.as_deref() == Some("typed")
+    })
+    .await;
 }
 
 async fn save_unread_conversation(store: &MemoryConversationStore) {

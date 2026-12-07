@@ -558,6 +558,7 @@ fn assemble_message_send(
         &crate::runtime::executor::PlatformClock,
             <crate::runtime::executor::PlatformClock as crate::domain::message::port::MessageIdentity>::next_client_id,
         Arc::new(crate::runtime::media::upload_progress::ProgressWorker(bus.clone())),
+        &crate::runtime::executor::PlatformTasks,
         platform::prepare_local_media_preview,
         crate::infrastructure::protocol::wire::outbound::validate_outbound_message,
         store_ref.messages.clone(),
@@ -649,6 +650,7 @@ fn assemble_conversation_views(
             current_user_id.clone(),
             Some(wired.sync_handler.clone()),
             Some(store_ref.cursors.clone()),
+            &crate::runtime::executor::PlatformTasks,
         )
         .with_message_store(store_ref.messages.clone())
         .with_timeline_coverage(store_ref.timeline_coverage.clone()),
