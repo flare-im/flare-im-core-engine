@@ -35,28 +35,35 @@ ContentCodec                   ← 你实现这个
 ## 实现 ContentCodec
 
 ```rust
-use flare_im_core_engine::{ContentCodec, MessageContent};
+use flare_im_core_engine::Result;
+use flare_im_core_engine::spi::{ContentCodec, ExtensionContent};
 
 struct MyCodec { /* 你的密钥材料 */ }
 
 impl ContentCodec for MyCodec {
+    fn namespace(&self) -> &str { "myorg.e2ee" }
     fn content_type(&self) -> &str { "myorg.e2ee.v1" }
 
-    fn encode(&self, plain: &MessageContent) -> Result<Vec<u8>, CodecError> {
-        // 用你的算法加密。核心不关心你怎么做。
+    fn encode(&self, plain: &ExtensionContent) -> Result<Vec<u8>> {
+        // plain.content_type 是 PLAINTEXT_CONTENT_TYPE，plain.payload 是 protobuf 编码的
+        // 明文 MessageContent。用你的算法加密；返回空密文会被管线拒绝。
     }
 
-    fn decode(&self, cipher: &[u8]) -> Result<MessageContent, CodecError> {
-        // 解密失败**必须返回 Err**，不要返回可疑明文 ——
-        // 管线会据此产出 decrypt_failed 占位符而不是展示垃圾内容。
+    fn decode(&self, cipher: &[u8]) -> Result<ExtensionContent> {
+        // 解密失败**必须返回 Err**，不要返回可疑明文。
     }
 }
 ```
 
+收端核心不自动解密：消息以 `Placeholder` 到达，宿主用
+`encrypted_content_envelope(&message)` 取出密文与信封属性（codec namespace、suite、
+key id 等），调用自己 codec 的 `decode`；`decode` 返回 `Err` 时由宿主展示解密失败，
+不要回退成展示密文或可疑明文。
+
 装配：
 
 ```rust
-let client = FlareImClient::builder()
+let client = IMClient::builder()
     .conversation_encryption(
         Arc::new(MyPolicyResolver),   // 决定哪些会话走 E2e
         Arc::new(MyCodec::new(keys)),
@@ -69,8 +76,9 @@ let client = FlareImClient::builder()
 **发送管线 fail-closed**：`E2e` 档位下 codec 返回错误时，消息**不会以明文发出**。
 这条是最容易写错的地方 —— 很多实现在加密失败时降级成明文发送，等于没有加密。
 
-**协议侧占位符**：`PlaceholderContent` 已定义 `e2e_placeholder`、`decrypt_failed`
-等 reason 与 `fallback_text`，各端 UI 已能渲染「[加密消息]」「[解密失败]」。
+**协议侧占位符**：`E2e` 档位发出的消息是 `PlaceholderContent`，reason 为
+`E2EE_PLACEHOLDER_REASON`（`e2e_ciphertext`），`fallback_text` 为 `E2EE_FALLBACK_TEXT`
+（`[Encrypted message]`），会话预览也只显示这段文案。
 
 **推送侧不泄露**：离线推送识别 E2EE 占位符后改用通用文案，
 **不会把密文或原文推到通知栏**（`flare-push/worker` 的 `push_display`）。
@@ -113,7 +121,8 @@ let client = FlareImClient::builder()
 
 ## 现状说明
 
-**核心目前不附带任何生产级 `ContentCodec` 实现** —— 仓库里唯一的
-`PrefixCodec` 位于测试模块，只做前缀标记，不是密码学实现，**不要用于生产**。
+**核心目前不附带任何生产级 `ContentCodec` 实现。** 开启 `e2ee` feature 可得到参考实现
+`X25519AeadCodec`（X25519 → HKDF → XChaCha20-Poly1305），它没有前向保密、多设备同步
+和密钥分发，只用于评估与自建模板；测试模块里的 `PrefixCodec` 只做前缀标记，不是密码学实现。
 
 未完成项（持久密钥、分发、指纹、MLS）见知识库 `flare-im-engineering` 的 `roadmap/roadmap.md`「安全与加密」。
