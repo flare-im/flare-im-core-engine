@@ -116,4 +116,4 @@ let client = FlareImClient::builder()
 **核心目前不附带任何生产级 `ContentCodec` 实现** —— 仓库里唯一的
 `PrefixCodec` 位于测试模块，只做前缀标记，不是密码学实现，**不要用于生产**。
 
-详细评估见工作区 `docs/roadmap/e2ee-assessment.md`。
+未完成项（持久密钥、分发、指纹、MLS）见知识库 `flare-im-engineering` 的 `roadmap/roadmap.md`「安全与加密」。
