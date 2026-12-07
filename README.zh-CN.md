@@ -42,7 +42,7 @@ cd flare-im-core-engine && cargo check
 [![Rust](https://img.shields.io/badge/rust-1.94+-orange.svg)](https://www.rust-lang.org/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-`flare-im-core-sdk` 是 Flare IM 的统一客户端核心。Rust core 负责 SDK 生命周期、消息/会话本地投影、同步任务入口、事件体系、媒体记录、能力包与扩展事件；C、Tauri、UniFFI、Wasm bindings 只做 ABI/IPC/语言边界转换。
+`flare-im-core-engine` 是 Flare IM 的统一客户端核心。Rust core 负责 SDK 生命周期、消息/会话本地投影、同步任务入口、事件体系、媒体记录、能力包与扩展事件；C、Tauri、UniFFI、Wasm bindings 只做 ABI/IPC/语言边界转换。
 
 ## 核心边界
 
@@ -50,7 +50,7 @@ cd flare-im-core-engine && cargo check
 | --- | --- |
 | `flare-im-transport` | 传输、连接、帧、协商、心跳等基础通信能力 |
 | `flare-proto` | 唯一 wire contract，包含 `DataPacket`、`Message`、`SyncRes`、`CapabilityPacket` 等 |
-| `flare-im-core-sdk` | 客户端 IM 行为、离线本地状态、投影、outbound queue、事件路由、扩展能力入口 |
+| `flare-im-core-engine` | 客户端 IM 行为、离线本地状态、投影、outbound queue、事件路由、扩展能力入口 |
 | bindings | C/Tauri/UniFFI/Wasm 的边界适配，不复制核心语义 |
 
 ### 目标引擎边界
@@ -93,7 +93,7 @@ Flare IM SDK、插件宿主、商业 runtime 与应用都在 Engine 之外，不
 ```toml
 [dependencies]
 # `LoginDbKind::Sqlite` 由 lifecycle-sqlite 提供；不开这个 feature，下面的样例编不过。
-flare-im-core-sdk = { version = "1.2", features = ["lifecycle-sqlite"] }
+flare-im-core-engine = { version = "1.2", features = ["lifecycle-sqlite"] }
 tokio = { version = "1", features = ["full"] }
 ```
 
@@ -111,7 +111,7 @@ brew install protobuf
 将后端为 `user_a` 取得的应用令牌写入 `FLARE_CORE_ACCESS_TOKEN`。
 
 ```rust
-use flare_im_core_sdk::prelude::*;
+use flare_im_core_engine::prelude::*;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -132,7 +132,7 @@ async fn main() -> Result<()> {
 
     let conversation = apis
         .conversation_api
-        .get_one("peer_b", &flare_im_core_sdk::model::conversation::ConversationType::Single)
+        .get_one("peer_b", &flare_im_core_engine::model::conversation::ConversationType::Single)
         .await?;
     let message = apis
         .message_build_api

@@ -45,7 +45,7 @@ cd flare-im-core-engine && cargo check
 [![Rust](https://img.shields.io/badge/rust-1.94+-orange.svg)](https://www.rust-lang.org/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-`flare-im-core-sdk` is Flare IM's unified client core. The Rust core owns the
+`flare-im-core-engine` is Flare IM's unified client core. The Rust core owns the
 SDK lifecycle, local message/conversation projection, the sync-task entry
 points, the event system, media records, capability packs, and extension
 events; the C, Tauri, and Wasm bindings only translate the
@@ -102,7 +102,7 @@ The installation and quick start below target the published 1.2 API. For a sourc
 ```toml
 [dependencies]
 # Enable lifecycle-sqlite to use LoginDbKind::Sqlite in the example below.
-flare-im-core-sdk = { version = "1.2", features = ["lifecycle-sqlite"] }
+flare-im-core-engine = { version = "1.2", features = ["lifecycle-sqlite"] }
 tokio = { version = "1", features = ["full"] }
 ```
 
@@ -120,7 +120,7 @@ brew install protobuf
 Set `FLARE_CORE_ACCESS_TOKEN` to an application token your backend obtained for `user_a`.
 
 ```rust
-use flare_im_core_sdk::prelude::*;
+use flare_im_core_engine::prelude::*;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -141,7 +141,7 @@ async fn main() -> Result<()> {
 
     let conversation = apis
         .conversation_api
-        .get_one("peer_b", &flare_im_core_sdk::model::conversation::ConversationType::Single)
+        .get_one("peer_b", &flare_im_core_engine::model::conversation::ConversationType::Single)
         .await?;
     let message = apis
         .message_build_api
