@@ -168,7 +168,7 @@ int32_t flare_message_recall(...);
 int32_t flare_message_delete(...);
 
 // 会话
-int32_t flare_conversation_dispatch_json(...);
+int32_t flare_sdk_invoke_json(...);
 
 // 媒体
 int32_t flare_media_dispatch_json(...);
@@ -183,12 +183,10 @@ int32_t flare_media_download_file_to_downloads(...);
 
 ```c
 // 消息
-int32_t flare_message_get(...);
 int32_t flare_message_list(...);
-int32_t flare_message_search(...);
 
 // 会话
-int32_t flare_conversation_dispatch_json(...);
+int32_t flare_sdk_invoke_json(...);
 ```
 
 ### 4. 监听 API

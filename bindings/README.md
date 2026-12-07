@@ -89,7 +89,7 @@ L3 typed platform SDK
   -> L0 flare-im-core-engine/src
 ```
 
-Legacy channel symbols (`flare_message_dispatch_json`, `flare_conversation_dispatch_json`, …)
+Legacy channel symbols (`flare_message_dispatch_json`, `flare_media_dispatch_json`, …)
 are **codegen’d** from `contract/apis.json` into `c/src/generated/json_dispatch.rs`.
 Tauri no longer registers per-domain `sdk_*_dispatch_json` commands; use `sdk_invoke_json` instead.
 

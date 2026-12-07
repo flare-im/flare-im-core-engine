@@ -92,7 +92,7 @@ void flare_error_free(FlareError e);
 大型或快速演进的会话、媒体控制、消息构建、消息 mutation 使用 JSON dispatch：
 
 ```c
-int32_t flare_conversation_dispatch_json(FlareHandle handle, const char* op, const char* params_json, void* context, FlareResultCallback callback);
+int32_t flare_sdk_invoke_json(FlareHandle handle, const char* api_id, const char* params_json, void* context, FlareResultCallback callback);
 int32_t flare_media_dispatch_json(FlareHandle handle, const char* op, const char* params_json, void* context, FlareResultCallback callback);
 int32_t flare_message_build_json(FlareHandle handle, const char* request_json, void* context, FlareResultCallback callback);
 int32_t flare_message_dispatch_json(FlareHandle handle, const char* op, const char* params_json, void* context, FlareResultCallback callback);

@@ -94,7 +94,7 @@ Large or fast-evolving conversation, media-control, message-build, and message
 mutation operations use JSON dispatch:
 
 ```c
-int32_t flare_conversation_dispatch_json(FlareHandle handle, const char* op, const char* params_json, void* context, FlareResultCallback callback);
+int32_t flare_sdk_invoke_json(FlareHandle handle, const char* api_id, const char* params_json, void* context, FlareResultCallback callback);
 int32_t flare_media_dispatch_json(FlareHandle handle, const char* op, const char* params_json, void* context, FlareResultCallback callback);
 int32_t flare_message_build_json(FlareHandle handle, const char* request_json, void* context, FlareResultCallback callback);
 int32_t flare_message_dispatch_json(FlareHandle handle, const char* op, const char* params_json, void* context, FlareResultCallback callback);
