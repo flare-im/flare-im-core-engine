@@ -150,7 +150,8 @@ fn message_interaction_payload(event: &MessageEvent) -> Option<(&'static str, Va
             (
                 "message.presence_changed",
                 json!({
-                    "conversationId": conversation_id,
+                    // A snapshot (a presence read) belongs to no conversation: absent, not "".
+                    "conversationId": (!conversation_id.is_empty()).then_some(conversation_id),
                     "userId": event.user_id,
                     "display": display,
                     "status": event.status,
@@ -504,7 +505,7 @@ mod tests {
     use flare_im_core_engine::model::message::send_ack;
 
     #[test]
-    fn an_unknown_presence_snapshot_keeps_the_display_absent() {
+    fn an_unknown_presence_snapshot_keeps_its_conversation_and_display_absent() {
         let mut change = MessageEvent::PresenceChanged {
             conversation_id: String::new(),
             event: Default::default(),
@@ -520,6 +521,8 @@ mod tests {
         let (name, payload) = sdk_event_payload(&SdkEvent::Message(change)).unwrap();
         assert_eq!(name, "message.presence_changed");
         assert_eq!(payload["userId"], "peer");
+        // A snapshot belongs to no conversation: the decoders take an absent optional as null, never "".
+        assert!(payload["conversationId"].is_null());
         assert!(payload["display"].is_null());
     }
 
