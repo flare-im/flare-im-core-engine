@@ -97,12 +97,9 @@ Get account-scoped capability handles from `IMClient` or its session snapshot. T
 
 ## Installation
 
-The installation and quick start below target the published 1.2 API. For a source checkout of this branch, use the account opener from the [SQLite IM adapter](storage/README.md).
-
 ```toml
 [dependencies]
-# Enable lifecycle-sqlite to use LoginDbKind::Sqlite in the example below.
-flare-im-core-engine = { version = "1.0", features = ["lifecycle-sqlite"] }
+flare-im-core-engine = "1.0"
 tokio = { version = "1", features = ["full"] }
 ```
 
@@ -117,10 +114,11 @@ brew install protobuf
 
 ## Quick start
 
-Set `FLARE_CORE_ACCESS_TOKEN` to an application token your backend obtained for `user_a`.
+Set `FLARE_CORE_ACCESS_TOKEN` to an application token your backend obtained for `user_a`. The example keeps the account in memory; to keep history across restarts, open it with the [SQLite adapter](storage/README.md).
 
 ```rust
 use flare_im_core_engine::prelude::*;
+use flare_im_core_engine::storage::in_memory_im_provider;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -129,19 +127,24 @@ async fn main() -> Result<()> {
     let client = IMClient::new();
     client
         .init(None, Some(SdkConfigOverlay {
-            http_url: Some("https://im.example.com".into()),
-            ws_url: Some("wss://im.example.com/ws".into()),
+            endpoints: Some(CoreEndpoints {
+                base_url: "https://im.example.com".into(),
+                websocket_url: "wss://im.example.com/ws".into(),
+                quic_url: None,
+                media_base_url: None,
+                service_base_urls: Default::default(),
+            }),
             ..Default::default()
         }))
         .await?;
 
     let apis = client
-        .login("user_a", Some(&token), LoginDbKind::Sqlite, |_, _| {})
+        .login("user_a", Some(&token), LoginDbKind::provided(in_memory_im_provider()), |_, _| {})
         .await?;
 
     let conversation = apis
         .conversation_api
-        .get_one("peer_b", &flare_im_core_engine::model::conversation::ConversationType::Single)
+        .get_or_create("peer_b", &flare_im_core_engine::model::conversation::ConversationType::Single)
         .await?;
     let message = apis
         .message_build_api

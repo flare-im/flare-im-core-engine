@@ -88,12 +88,9 @@ Flare IM SDK、插件宿主、商业 runtime 与应用都在 Engine 之外，不
 
 ## 安装
 
-以下安装方式与快速开始对应已发布的 1.2 API。本分支源码的账号开库用法见 [SQLite IM 适配器](storage/README.md)。
-
 ```toml
 [dependencies]
-# `LoginDbKind::Sqlite` 由 lifecycle-sqlite 提供；不开这个 feature，下面的样例编不过。
-flare-im-core-engine = { version = "1.0", features = ["lifecycle-sqlite"] }
+flare-im-core-engine = "1.0"
 tokio = { version = "1", features = ["full"] }
 ```
 
@@ -108,10 +105,11 @@ brew install protobuf
 
 ## 快速开始
 
-将后端为 `user_a` 取得的应用令牌写入 `FLARE_CORE_ACCESS_TOKEN`。
+将后端为 `user_a` 取得的应用令牌写入 `FLARE_CORE_ACCESS_TOKEN`。样例把账号数据放在内存里；要在重启后保留历史，改用 [SQLite 适配器](storage/README.md) 打开账号库。
 
 ```rust
 use flare_im_core_engine::prelude::*;
+use flare_im_core_engine::storage::in_memory_im_provider;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -120,19 +118,24 @@ async fn main() -> Result<()> {
     let client = IMClient::new();
     client
         .init(None, Some(SdkConfigOverlay {
-            http_url: Some("https://im.example.com".into()),
-            ws_url: Some("wss://im.example.com/ws".into()),
+            endpoints: Some(CoreEndpoints {
+                base_url: "https://im.example.com".into(),
+                websocket_url: "wss://im.example.com/ws".into(),
+                quic_url: None,
+                media_base_url: None,
+                service_base_urls: Default::default(),
+            }),
             ..Default::default()
         }))
         .await?;
 
     let apis = client
-        .login("user_a", Some(&token), LoginDbKind::Sqlite, |_, _| {})
+        .login("user_a", Some(&token), LoginDbKind::provided(in_memory_im_provider()), |_, _| {})
         .await?;
 
     let conversation = apis
         .conversation_api
-        .get_one("peer_b", &flare_im_core_engine::model::conversation::ConversationType::Single)
+        .get_or_create("peer_b", &flare_im_core_engine::model::conversation::ConversationType::Single)
         .await?;
     let message = apis
         .message_build_api

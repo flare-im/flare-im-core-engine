@@ -24,7 +24,7 @@
 
 本仓刻意不用 `#[cfg(doctest)] #[doc = include_str!]` 那套（flare-im-core-protocol /
 flare-im-core-protocol-grpc 用的是它）：那条路按**本地源码**编，而这里的样例需要
-`lifecycle-sqlite` 与 tokio，跟 `cargo test` 的默认 feature 对不上；
+SQLite 存储包与 tokio，跟 `cargo test` 的依赖对不上；
 按 registry 编还额外多验一件事——**已经发出去的那个版本**是不是真的能这么用。
 
 用法：
@@ -74,7 +74,7 @@ def extract_pair(text):
     return prior_toml[2], blocks[first_rust][2]
 
 
-CRATE = "flare-im-core-sdk"
+CRATE = "flare-im-core-engine"
 UA = "flare-core-readme-gate (https://github.com/flare-im/flare-im-core-engine)"
 
 
