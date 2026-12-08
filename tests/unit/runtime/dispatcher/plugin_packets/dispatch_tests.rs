@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use flare_im_core_protocol_grpc_types::common::{AppNotice, CapabilityPacket};
+use flare_im_core_protocol::common::{AppNotice, CapabilityPacket};
 use tokio::sync::RwLock;
 
 use super::super::Dispatcher;

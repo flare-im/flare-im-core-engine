@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use crate::error::Result;
 use async_trait::async_trait;
-use flare_im_core_protocol_grpc_types::common::ack::Payload as AckPayload;
-use flare_im_core_protocol_grpc_types::common::{Ack, DeviceAppState, DeviceStateAck};
+use flare_im_core_protocol::common::ack::Payload as AckPayload;
+use flare_im_core_protocol::common::{Ack, DeviceAppState, DeviceStateAck};
 use flare_im_transport::client::builder::flare::MessageListener;
 use flare_im_transport::client::link::DisconnectReason;
 use flare_im_transport::compression;
@@ -85,13 +85,13 @@ impl SocketHandler {
         match ack.payload {
             Some(AckPayload::Send(send_ack)) => {
                 let accepted = send_ack.result.as_ref().and_then(|result| match result {
-                    flare_im_core_protocol_grpc_types::common::send_ack::Result::Accepted(
+                    flare_im_core_protocol::common::send_ack::Result::Accepted(
                         accepted,
                     ) => Some(accepted),
                     _ => None,
                 });
                 let error = send_ack.result.as_ref().and_then(|result| match result {
-                    flare_im_core_protocol_grpc_types::common::send_ack::Result::Error(error) => {
+                    flare_im_core_protocol::common::send_ack::Result::Error(error) => {
                         Some(error)
                     }
                     _ => None,

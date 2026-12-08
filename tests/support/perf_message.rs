@@ -1,5 +1,5 @@
-use flare_im_core_protocol_grpc_types::common::message_content::Content as MessageContentPayload;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::message_content::Content as MessageContentPayload;
+use flare_im_core_protocol::common::{
     Message, MessageContent, MessageType, TextContent,
 };
 
@@ -9,10 +9,10 @@ pub(super) fn sample_proto_message(seq: u64) -> Message {
         conversation_id: "c1".to_string(),
         client_msg_id: format!("cli-{seq}"),
         sender_id: "u1".to_string(),
-        source: flare_im_core_protocol_grpc_types::common::MessageSource::User as i32,
+        source: flare_im_core_protocol::common::MessageSource::User as i32,
         created_at: seq as i64,
         conversation_seq: seq,
-        conversation_type: flare_im_core_protocol_grpc_types::common::ConversationType::Single
+        conversation_type: flare_im_core_protocol::common::ConversationType::Single
             as i32,
         message_type: MessageType::Text as i32,
         channel_id: "u2".to_string(),

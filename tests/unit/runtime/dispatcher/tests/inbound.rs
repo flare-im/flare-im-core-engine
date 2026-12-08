@@ -44,8 +44,8 @@ async fn message_push_does_not_publish_a_failed_commit() {
 
     dispatcher
         .dispatch(DownlinkPayload::MessagePush(
-            flare_im_core_protocol_grpc_types::common::MessagePush {
-                messages: vec![flare_im_core_protocol_grpc_types::common::Message {
+            flare_im_core_protocol::common::MessagePush {
+                messages: vec![flare_im_core_protocol::common::Message {
                     server_id: "server-fail-1".to_string(),
                     client_msg_id: "client-fail-1".to_string(),
                     conversation_id: "conv-1".to_string(),
@@ -122,20 +122,20 @@ async fn concurrent_message_push_dispatch_is_lossless_for_slow_subscriber() {
             let mut messages = Vec::with_capacity(PER_TASK);
             for index in 0..PER_TASK {
                 let seq = (task_id * PER_TASK + index + 1) as u64;
-                messages.push(flare_im_core_protocol_grpc_types::common::Message {
+                messages.push(flare_im_core_protocol::common::Message {
                     server_id: format!("server-{seq}"),
                     client_msg_id: format!("client-{seq}"),
                     conversation_id: format!("conv-{}", task_id % 4),
                     sender_id: "u2".to_string(),
                     conversation_seq: seq,
-                    message_type: flare_im_core_protocol_grpc_types::common::MessageType::Text
+                    message_type: flare_im_core_protocol::common::MessageType::Text
                         as i32,
                     ..Default::default()
                 });
             }
             dispatcher
                 .dispatch(DownlinkPayload::MessagePush(
-                    flare_im_core_protocol_grpc_types::common::MessagePush {
+                    flare_im_core_protocol::common::MessagePush {
                         messages,
                         notifications: Vec::new(),
                     },
@@ -236,8 +236,8 @@ async fn persist_worker_publishes_after_message_and_conversation_commit() {
 
     dispatcher
         .dispatch(DownlinkPayload::MessagePush(
-            flare_im_core_protocol_grpc_types::common::MessagePush {
-                messages: vec![flare_im_core_protocol_grpc_types::common::Message {
+            flare_im_core_protocol::common::MessagePush {
+                messages: vec![flare_im_core_protocol::common::Message {
                     server_id: "server-worker-1".to_string(),
                     client_msg_id: "client-worker-1".to_string(),
                     conversation_id: "conv-1".to_string(),
@@ -331,8 +331,8 @@ async fn persist_worker_under_concurrent_dispatch_loses_nothing() {
         handles.push(tokio::spawn(async move {
             for i in 0..PER_TASK {
                 d.dispatch(DownlinkPayload::MessagePush(
-                    flare_im_core_protocol_grpc_types::common::MessagePush {
-                        messages: vec![flare_im_core_protocol_grpc_types::common::Message {
+                    flare_im_core_protocol::common::MessagePush {
+                        messages: vec![flare_im_core_protocol::common::Message {
                             server_id: format!("srv-{t}-{i}"),
                             client_msg_id: format!("cli-{t}-{i}"),
                             conversation_id: format!("conv-{t}"),

@@ -1,4 +1,4 @@
-use flare_im_core_protocol_grpc_types::common::{Message as ProtoMessage, SendAck};
+use flare_im_core_protocol::common::{Message as ProtoMessage, SendAck};
 
 use super::{
     ForegroundPullGuard, MessageRef, TimelineViewRegistration, TimelineWindow, ViewRefreshTarget,

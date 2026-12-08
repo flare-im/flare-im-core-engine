@@ -20,7 +20,7 @@ mod tests {
         },
         storage::{AccountStoreOpener, OutgoingSendStore, PendingSendVo, StoreProvider},
     };
-    use flare_im_core_engine_storage_sqlite_im::{
+    use flare_im_core_engine_storage_sqlite::{
         extension_records::SqliteExtensionRecords, provider::open_sqlite_store_for_user,
     };
     use serde_json::{Value, json};
@@ -100,7 +100,7 @@ mod tests {
                 if custom {
                     LoginDbKind::Open(Arc::new(CustomerStore(commits.clone())))
                 } else {
-                    flare_im_core_engine_storage_sqlite_im::sqlite()
+                    flare_im_core_engine_storage_sqlite::sqlite()
                 }
             };
             let client = open(root.path(), backend(), user).await;
@@ -174,7 +174,7 @@ mod tests {
         pool.close().await;
         let original = std::fs::read(&old_db).unwrap();
 
-        let backend = || flare_im_core_engine_storage_sqlite_im::sqlite();
+        let backend = || flare_im_core_engine_storage_sqlite::sqlite();
         let client = open(root.path(), backend(), user).await;
         let conversation = fixture["conversationId"].as_str().unwrap();
         let draft = client
@@ -188,7 +188,7 @@ mod tests {
         client.logout().await.unwrap();
         drop(client);
 
-        let scoped_db = flare_im_core_engine_storage_sqlite_im::provider::resolve_user_db_path(
+        let scoped_db = flare_im_core_engine_storage_sqlite::provider::resolve_user_db_path(
             root.path(),
             "flare-im-core-sdk",
             app,
@@ -220,7 +220,7 @@ mod tests {
         let cid = fixture["conversationId"].as_str().unwrap();
         let client = open(
             root.path(),
-            flare_im_core_engine_storage_sqlite_im::sqlite(),
+            flare_im_core_engine_storage_sqlite::sqlite(),
             user,
         )
         .await;
@@ -253,7 +253,7 @@ mod tests {
         )
         .await
         .unwrap();
-        bare.prepare(user, flare_im_core_engine_storage_sqlite_im::sqlite())
+        bare.prepare(user, flare_im_core_engine_storage_sqlite::sqlite())
             .await
             .unwrap();
         let stored = bare
@@ -278,7 +278,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let client = open(
             root.path(),
-            flare_im_core_engine_storage_sqlite_im::sqlite(),
+            flare_im_core_engine_storage_sqlite::sqlite(),
             "viewer",
         )
         .await;

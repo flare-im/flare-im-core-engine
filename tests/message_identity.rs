@@ -22,7 +22,7 @@ async fn backends(case: &str) -> Vec<(&'static str, StoreProvider, Option<std::p
             "message-identity-{case}-sqlite-{}",
             std::process::id()
         ));
-        let stores = flare_im_core_engine_storage_sqlite_im::SqliteAccountStore::open_with_config(
+        let stores = flare_im_core_engine_storage_sqlite::SqliteAccountStore::open_with_config(
             &StorageConfig {
                 kind: StorageKind::Sqlite,
                 namespace: "identity-test".into(),
@@ -159,7 +159,7 @@ async fn trusted_reaction_snapshots_recover_missed_events_without_regressing_new
             .attributes
             .insert("reactionsJson".into(), "[]".into());
         snapshot.reaction_states = vec![
-            flare_im_core_protocol_grpc_types::common::MessageReactionState {
+            flare_im_core_protocol::common::MessageReactionState {
                 user_id: "me".into(),
                 emoji: "👍".into(),
                 event_seq: 20,

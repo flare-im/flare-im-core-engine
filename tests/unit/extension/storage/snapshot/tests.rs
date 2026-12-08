@@ -50,7 +50,7 @@ fn storage_roundtrip_keeps_raw_content_and_retention_without_changing_app_json()
 #[test]
 fn older_app_card_snapshots_restore_the_complete_projection_from_wire() {
     use crate::domain::{Elem, MessageType};
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::{
         AppCardContent, MessageContent, message_content::Content,
     };
 

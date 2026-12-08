@@ -404,7 +404,7 @@ async fn login_client(
     let db_kind = if env_bool("FLARE_GROUP_E2E_INMEM", false) {
         LoginDbKind::provided(in_memory_im_provider())
     } else {
-        flare_im_core_engine_storage_sqlite_im::sqlite()
+        flare_im_core_engine_storage_sqlite::sqlite()
     };
     let apis = client
         .login(user_id, Some(&token), db_kind, |_, _| {})

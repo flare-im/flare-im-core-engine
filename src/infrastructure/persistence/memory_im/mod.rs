@@ -25,7 +25,7 @@ use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::infrastructure::protocol::wire::content::{
     decode_content_bytes, decoded_content_to_elem,
 };
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     MessageRetentionPolicy, MessageRetentionState, MessageStatus,
 };
 use flare_im_plugin_sdk_protocol::state::{SharedState, SharedStateOrder};

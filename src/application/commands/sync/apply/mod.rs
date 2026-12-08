@@ -285,7 +285,7 @@ impl SyncApplyUseCase {
     pub async fn apply_critical_events(
         &self,
         user_id: &str,
-        events: &[flare_im_core_protocol_grpc_types::common::Event],
+        events: &[flare_im_core_protocol::common::Event],
     ) -> Vec<u64> {
         let outcomes = self
             .event_applier

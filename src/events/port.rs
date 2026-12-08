@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     CustomEvent, MessageRecallEvent, ReadReceiptEvent, SendAck, TypingAggregatePacket,
     TypingStatePacket,
 };

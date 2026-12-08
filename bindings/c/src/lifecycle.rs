@@ -184,7 +184,7 @@ pub extern "C" fn flare_sdk_login(
                 .login(
                     &user_id,
                     Some(token.as_str()),
-                    flare_im_core_engine_storage_sqlite_im::sqlite(),
+                    flare_im_core_engine_storage_sqlite::sqlite(),
                     |_, _| {},
                 )
                 .await?;
@@ -239,7 +239,7 @@ pub extern "C" fn flare_sdk_prepare(
                 inst.client.init(None, Some(config)).await?;
             }
             inst.client
-                .prepare(&user_id, flare_im_core_engine_storage_sqlite_im::sqlite())
+                .prepare(&user_id, flare_im_core_engine_storage_sqlite::sqlite())
                 .await
         });
 

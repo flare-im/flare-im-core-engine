@@ -838,7 +838,6 @@ fn sdk_crates_do_not_enable_tokio_full() {
     let files = [
         manifest.join("Cargo.toml"),
         manifest.join("storage/sqlite/Cargo.toml"),
-        manifest.join("storage/sqlite-im/Cargo.toml"),
         manifest.join("bindings/shared/Cargo.toml"),
         manifest.join("bindings/wasm/Cargo.toml"),
         manifest.join("bindings/c/Cargo.toml"),
@@ -1208,7 +1207,6 @@ fn engine_normal_dependency_closure_is_database_independent() {
         "sqlx-sqlite",
         "libsqlite3-sys",
         "flare-im-core-engine-storage-sqlite",
-        "flare-im-core-engine-storage-sqlite-im",
         "flare-im-core-engine-storage-indexeddb",
     ] {
         assert!(!packages.contains(concrete), "Engine depends on {concrete}");

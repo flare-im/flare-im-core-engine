@@ -1,7 +1,7 @@
 //! Downlink `DataPacket.capability`: plugin realtime packets (the only
 //! capability packets Core sends; app notices have their own payload).
 
-use flare_im_core_protocol_grpc_types::common::CapabilityPacket;
+use flare_im_core_protocol::common::CapabilityPacket;
 use serde_json::Value;
 
 use crate::events::PluginRealtime;

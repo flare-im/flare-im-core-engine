@@ -21,7 +21,7 @@
 | 0.2 历史数据样本 | SQLite v1 schema、旧 reaction 表、磁盘重开后的撤回状态、可信卡的 wire 类型及未注册 Custom 的原始字节均有回归用例。新进程重开后，64 条离线消息的顺序和客户端 ID 全部匹配。生产 IndexedDB host 的 16 个 Vitest 用例通过，覆盖旧 pending 键迁移及升级中止重试，使用 fake-indexeddb。另在 Chrome 158.0.8127.37 实测 v7 → v8 和刷新，校验了 pending、分页及账号隔离。多 tab 与真实配额场景见阶段 4。 |
 | 1.1 发件箱 | 并发回归在旧实现复现同一待发记录返回两次。SQLite `pop` 改为在单事务内删除、取回并解码，解码失败保留原记录。可靠队列移除了每次入队仅为日志读取并解码最多 100 条消息的查询。后续批次的跨记录事务与验收结果见下方 1.1 实施记录。 |
 
-[SQLite 旧库](../storage/sqlite-im/src/repos/schema.rs#L875) · [历史消息重开样本](../storage/sqlite-im/src/repos/message_repo/tests.rs#L93) · [Web 升级样本](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.test.ts#L227) · [并发取出与回滚测试](../storage/sqlite-im/src/repos/pending_send_repo.rs#L187)
+[SQLite 旧库](../storage/sqlite/src/repos/schema.rs#L875) · [历史消息重开样本](../storage/sqlite/src/repos/message_repo/tests.rs#L93) · [Web 升级样本](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.test.ts#L227) · [并发取出与回滚测试](../storage/sqlite/src/repos/pending_send_repo.rs#L187)
 
 **本地验收。** `storage-sqlite,e2ee` 通过 1,285 项，`lifecycle-sqlite,e2ee` 通过 1,297 项，两组覆盖有重叠。架构检查通过 18 项。Core 生成物检查、shared/C/Tauri 构建检查、wasm32 构建检查及 IM SDK 原生编译全部通过。WASM 编译仍有 3 条推送回执 stub 的未使用告警。远端工作流尚未运行。Engine 工作流的 actionlint ShellCheck 在分支基点与本批均报告相同的 SC2018、SC2019、SC1087，业务层工作流的 actionlint 通过。
 
@@ -36,11 +36,11 @@
 | 终态 | 服务端持久确认和终态失败均先提交消息、更新摘要、移除待发，再对外发布。服务端暂时接受会保留待发记录。持久确认遇到本地写盘失败时，队列保留确认，在本地重试期间排除对应的网络重发。此时若进程退出，旧 outbox 用原客户端消息 ID 恢复。已确认消息可抵御迟到的失败结果。 |
 | Electron | SQLite OPFS worker 串行处理同一连接上的请求，在一个事务内提交三类数据。首次打开旧库时修复随机键的待发记录，优先保留已有规范键，再按账号和客户端消息 ID 完成确认。 |
 
-[提交契约](../src/domain/repository/pending_send_repository.rs) · [可靠队列](../src/runtime/reliable_queue/actor.rs) · [SQLite](../storage/sqlite-im/src/repos/message_repo/writer.rs) · [Memory](../src/infrastructure/persistence/memory_im.rs) · [Web 存储适配器](../storage/indexeddb/src/provider.rs) · [IndexedDB 宿主](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.ts) · [OPFS worker](../../flare-im-core-examples/apps/flare-core-electron-app/src/storage/sqliteOpfsWorker.ts)
+[提交契约](../src/domain/repository/pending_send_repository.rs) · [可靠队列](../src/runtime/reliable_queue/actor.rs) · [SQLite](../storage/sqlite/src/repos/message_repo/writer.rs) · [Memory](../src/infrastructure/persistence/memory_im.rs) · [Web 存储适配器](../storage/indexeddb/src/provider.rs) · [IndexedDB 宿主](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.ts) · [OPFS worker](../../flare-im-core-examples/apps/flare-core-electron-app/src/storage/sqliteOpfsWorker.ts)
 
 | 验收路径 | 结果及证据 |
 | --- | --- |
-| SQLite 故障与重开 | 分别在入队、确认的消息、摘要、outbox 写入处中止事务，共六个断点。每次关闭连接并重开文件库，检查三类记录全部回到旧态。重试、自身消息回放及两次确认最终得到一条服务端消息和空 outbox。另经公共 `MessageApi::send` 验证首条文本入队失败后，三张表均为空。[文件库和公开入口回归](../storage/sqlite-im/src/repos/message_repo/tests.rs) |
+| SQLite 故障与重开 | 分别在入队、确认的消息、摘要、outbox 写入处中止事务，共六个断点。每次关闭连接并重开文件库，检查三类记录全部回到旧态。重试、自身消息回放及两次确认最终得到一条服务端消息和空 outbox。另经公共 `MessageApi::send` 验证首条文本入队失败后，三张表均为空。[文件库和公开入口回归](../storage/sqlite/src/repos/message_repo/tests.rs) |
 | 队列事件与缓存 | 持久 ACK 到达后阻断 outbox 删除，观察到消息维持待发、终态事件未发布。解除故障后仅靠本地定时重试即可发布 ACK。Memory 的缓存故障测试覆盖了持久回调失败时三类旧记录的可见性。[队列回归](../src/runtime/reliable_queue/actor.rs) · [缓存回归](../src/infrastructure/persistence/memory_im.rs) |
 | Web 事务与公共 API | 生产 IndexedDB 宿主在 fake-indexeddb 上通过 19 项测试，含六个写入断点和失败时零通知。Chrome 158.0.8127.37 实测生产 WASM 的 `sdk.prepare → message.create_text → message.send`，IndexedDB 和 OPFS 都通过首次拒写、重新发送和刷新后按 ID 读取。另在真实 IndexedDB 中断确认时的 outbox 删除，并在两种宿主回放自己的消息、重复提交确认、刷新核对。OPFS 旧随机键和规范键并存的文件亦通过迁移与清理。[Web 回归](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.test.ts) |
 | 验证范围 | 宿主注入的写入异常代表事务失败。实际磁盘耗尽、多标签页交错写入和真实网关回执分别留给阶段 4 和 1.3。Electron 存储模块单独通过类型检查，完整示例的类型检查仍报告既有更新页面引用的三个缺失导出，分别是 `UpdateProgress`、`UpdateResourcePack`、`UpdateStatus`。Chrome 使用了示例的真实 OPFS worker，打包版 Electron 的验收仍待执行。 |
@@ -49,7 +49,7 @@
 
 ### 阶段 1.2 实施记录
 
-- C 和 Tauri 绑定在账号准备时选择 SQLite。Engine 通过账号开库器接收按数据根、应用、用户打开的仓储，并校验原子发信端口与 outbox 读写端口。SQLite IM 适配器拥有 SQL、schema 迁移、队列事务及密钥装配，SQLite 连接底座仍可独立复用。业务层沿用 Native 的账号分区。 [账号契约](../src/api/lifecycle.rs) · [SQLite IM 适配器](../storage/sqlite-im/src/lib.rs)
+- C 和 Tauri 绑定在账号准备时选择 SQLite。Engine 通过账号开库器接收按数据根、应用、用户打开的仓储，并校验原子发信端口与 outbox 读写端口。SQLite IM 适配器拥有 SQL、schema 迁移、队列事务及密钥装配，SQLite 连接底座仍可独立复用。业务层沿用 Native 的账号分区。 [账号契约](../src/api/lifecycle.rs) · [SQLite IM 适配器](../storage/sqlite/src/lib.rs)
 - 同一份样本固定两条消息的正文、发送者、会话、客户端 ID 和逻辑时间。C 退出进程后重新装配 SQLite，生产 WASM 关闭并重新启动 Chrome 后打开同一 IndexedDB。两端完整消息和会话 DTO 逐字段相等，待发身份和顺序与样本一致。测试同时断言发送态、未读数、摘要与时间，覆盖首次创建会话及第二条消息推进摘要。[样本及驱动](../tests/storage_parity/run.mjs) · [复跑命令](../storage/README.md#重开发信对测)
 - 对测发现并修正了新会话默认业务类型、创建和更新时间的端间差异。热缓存与 SQLite 共用默认类型规则，IndexedDB 在已有摘要上合并单调更新时间。[内存事务](../src/infrastructure/persistence/memory_im.rs) · [生产宿主](../../flare-im-core-sdk/packages/flare-core-typescript-sdk/src/adapters/web/idbWasmStorageHost.ts)
 - 依赖守卫使用 Cargo 普通依赖闭包覆盖所有 feature 和 target。Engine 的 SQLite 测试 feature 仅选择本仓的原生回归样本。真实网关 ACK、断网重连及服务端补偿列入 1.3。[依赖守卫](../tests/architecture_boundary_test.rs) · [缺失端口回归](../tests/prepare_local_first_test.rs)
@@ -79,7 +79,7 @@ SQLite schema 版本仍为 v6，迁移 SQL 与拆分前一致。既有插件表�
 
 **对照口径。** 跨端比较映射独立会话生成的身份和运行时钟；消息创建时刻逐条与数据库核对，排序时间与消息和摘要的关系另有断言。实测中两端恢复后的 `clientCreatedAt` 随服务端消息时刻。私有投影收据的 `summarySeq` 记录本设备最后一次从远端摘要计入的进度。复跑曾观察到 C 为 1、WASM 为 2；两端已应用区间均为 [1, 3]、物化位点均为 3，未读均为 1。驱动输出这个数值、检查其范围，并在本端冷重开时要求原值相同。[收据合并语义](../src/domain/conversation/message_projection.rs)
 
-**联测推动的修正。** 缺字段的摘要曾清空 WASM 单聊类型和排序时间，SQLite 会话读取曾固定返回成员版本 0。共享摘要合并现在保留已知分类和排序时刻，部分更新沿用已有成员预览，过期预览无法覆盖较新的版本。SQLite v7 单独持久化摘要宣告的成员版本，v6 旧行以 0 表示未知，后续同步填充。服务端历史读取现在保留字符串属性原文，实时发布由已校验的请求应用填入与存储一致的属性。联测同时核对消息属性内的会话标识、请求上下文和应用。[共享摘要](../src/domain/conversation/summary_merge.rs) · [SQLite 迁移](../storage/sqlite-im/src/repos/schema.rs) · [消息接入](../../flare-im-core-server/flare-message-ingest/src/application/handlers/command/message_ingest.rs) · [历史读取](../../flare-im-core-server/flare-storage/reader/src/infrastructure/postgres_read/base.rs)
+**联测推动的修正。** 缺字段的摘要曾清空 WASM 单聊类型和排序时间，SQLite 会话读取曾固定返回成员版本 0。共享摘要合并现在保留已知分类和排序时刻，部分更新沿用已有成员预览，过期预览无法覆盖较新的版本。SQLite v7 单独持久化摘要宣告的成员版本，v6 旧行以 0 表示未知，后续同步填充。服务端历史读取现在保留字符串属性原文，实时发布由已校验的请求应用填入与存储一致的属性。联测同时核对消息属性内的会话标识、请求上下文和应用。[共享摘要](../src/domain/conversation/summary_merge.rs) · [SQLite 迁移](../storage/sqlite/src/repos/schema.rs) · [消息接入](../../flare-im-core-server/flare-message-ingest/src/application/handlers/command/message_ingest.rs) · [历史读取](../../flare-im-core-server/flare-storage/reader/src/infrastructure/postgres_read/base.rs)
 
 最终版联测连续两轮更换账号通过，阶段 1.2 的离线重开样本也通过。Rust 默认配置 Engine 单测 1,142 项、SQLite IM 适配器 93 项通过。Server 的 Ingest 单测 73 项、Reader 单测 45 项通过，两套分别有 1 项和 3 项已标记忽略。生产 WASM 的 raw 4,973,867 B、gzip 1,769,301 B 均在仓库预算内。
 
@@ -111,7 +111,7 @@ WASM 场景的原生推送绑定在同账号另一台 C 测试设备上，浏览
 
 **如何识别故障窗口。** 第一组在目标会话即将提交 `materializedSeq=2` 的投影写入时中断；第二组在当前账号、当前会话即将提交 `last_seq=2` 的游标写入时中断。SQLite 临时库用定点触发器和可观察的未提交 WAL 帧锁定写入位置，随后向该 C 驱动发送 `SIGKILL`。浏览器在目标对象仓库的真实 `put` 成功后保持事务活动，再使渲染进程崩溃。新进程在 `sdk.prepare` 之前分别使用只读 SQLite 或 IndexedDB 事务读取消息行、会话行、游标和发件箱，随后在断网状态读取公开 SDK 接口。[SQLite 注入](../tests/storage_parity/crash_sqlite.py) · [绑定与 IndexedDB 注入](../tests/storage_parity/clients.mjs)
 
-**修复前第一个窗口的差异。** SQLite 的消息批写在同一事务内更新末条消息快照，未读数和投影完成记录在下一笔投影提交时更新。WASM 中两条消息行已持久化，新的会话摘要仍待提交。断网时两端公开查询都能列出两条消息，此时预览的差异对调用方可见。连续同步游标取自独立的游标存储，两端均为 1。[SQLite 消息批写](../storage/sqlite-im/src/repos/message_repo/writer.rs) · [IndexedDB 消息与会话写入](../storage/indexeddb/src/provider.rs) · [连续游标校验](../src/runtime/dispatcher/seq_repair.rs)
+**修复前第一个窗口的差异。** SQLite 的消息批写在同一事务内更新末条消息快照，未读数和投影完成记录在下一笔投影提交时更新。WASM 中两条消息行已持久化，新的会话摘要仍待提交。断网时两端公开查询都能列出两条消息，此时预览的差异对调用方可见。连续同步游标取自独立的游标存储，两端均为 1。[SQLite 消息批写](../storage/sqlite/src/repos/message_repo/writer.rs) · [IndexedDB 消息与会话写入](../storage/indexeddb/src/provider.rs) · [连续游标校验](../src/runtime/dispatcher/seq_repair.rs)
 
 恢复连接后等待登录同步报告 `Converged`，用服务端行校验完整消息、时间线顺序及摘要正文、发送者和时间，再核对未读数、投影区间、持久化游标和空发件箱。跨端比较归一化各自账号、会话、服务端 ID 和时钟。私有 `summarySeq` 沿用前述范围校验，同端冷重开保留原值。同步游标序号要求精确相等，每端还验证游标时间单调，并在再次断网冷重开时原值相等。更换账号复跑，C 和生产 WASM 的两个窗口均通过。原有的丢 ACK、事务中崩溃、推送接管、自动重连和纯离线重开回归也通过。本组改动集中在验收驱动与观测，所有操作事件统一接入 `ApplyInbound` 仍待实施。
 
@@ -279,7 +279,7 @@ Server Writer 已将新写入台账的归档状态和时间合入 INSERT。单�
 | 0.1 构建与契约 | Engine 与绑定维护方记录 Engine、协议、Core SDK、IM SDK 的验证版本。复核审计 R1、R6，修复仍存在的 SQLite 测试 feature 门控及业务层对内部配置入口的直接依赖。 | 下列基线命令通过。独立开启 `storage-sqlite` 可以运行对应测试。生成器检查无漂移，业务层通过公开 SPI 编译并通过边界检查。 |
 | 0.2 数据与性能样本 | Engine 与平台适配方固定一组 SQLite 旧库、IndexedDB 旧库、未完成 outbox、已撤回消息、可信卡与未知内容。记录测试机、数据量、冷启 p95、批提交 p95、队列峰值及 WASM 体积。 | 样本可重复加载。预先记录允许的性能变化和测量方法，作为阶段 4 的比较基准。 |
 
-0.1 可从 Engine 根目录运行下列检查。跨仓 SPI 验收在公开契约与消费方同批迁移时执行。[SQLite 旧库测试](../storage/sqlite-im/src/repos/message_repo/tests.rs#L1747) · [公开契约实施顺序](API-BOUNDARY-DESIGN.md#7-实施顺序与验收)
+0.1 可从 Engine 根目录运行下列检查。跨仓 SPI 验收在公开契约与消费方同批迁移时执行。[SQLite 旧库测试](../storage/sqlite/src/repos/message_repo/tests.rs#L1747) · [公开契约实施顺序](API-BOUNDARY-DESIGN.md#7-实施顺序与验收)
 
 ```bash
 rtk cargo test --locked --lib --features storage-sqlite,e2ee
@@ -335,7 +335,7 @@ Native 与生产浏览器均由 prepare 选择应用和账号。开库前记录�
 | 2.3 绑定一致性 | 新增 [三端一致性样本](../tests/storage_parity/bindings.mjs)：C ABI、生产 WASM 与 Tauri 命令路径执行同一组离线命令，比对结构化错误、超过 2^53 的 u64、字节数组、视图 revision、取消与超时结果。Tauri 经 [无窗口驱动](../bindings/tauri/examples/parity_driver.rs) 走与命令相同的 `invoke_api_id_json`。C 驱动出错时输出结构化错误行并继续，不再退出进程；harness 三端统一提供原始 JSON 进出的 `raw`。存储层新增 [契约样本](../tests/external-consumer/src/storage_contract.rs)，内存与 SQLite 两个独立实现跑同一组分页、按键查找、重放收敛与未读/读位。[运行方法](../storage/README.md#c--wasm--tauri-绑定一致性) | 三端结果全等；WASM 的 `serde_wasm_bindgen` JSON 兼容模式对超过 2^53 的 u64 可能报错或丢精度，若样本失败按结果修正序列化；新契约入口须先重新生成分发 |
 | 3.1 授权与生命周期 | `extension_context_for(namespace)` 返回带授权的上下文，会话、消息、资料和成员昵称写入前检查撤销，并在写入期间持有排空锁。Builder 拒绝互为前缀的 namespace，扩展注册的 codec、迁移和生命周期必须落在自己的 namespace 下。出站消息收到持久 ACK 并提交后，同样经 `CommitSubscription` 通知观察者。[上下文](../src/extension/mod.rs) · [注册校验](../src/api/builder.rs) · [出站提交](../src/runtime/reliable_queue/actor.rs) | 停用期间旧上下文写入失败；`a` 与 `a.b` 注册冲突；出站与入站各一条已提交通知 |
 | 3.1 迁移 | 登录准备完成后，按 namespace 依次执行高于已记录版本的 `ExtensionMigration`，版本记在账号游标存储，每步 30 秒超时并捕获 panic。失败停在已完成版本，下次登录续跑，其他 namespace 和 IM 会话不受影响。[执行](../src/extension/mod.rs) · [调用点](../src/api/im_client/session_lifecycle.rs) | 中途失败后重登只执行剩余版本；停用的 namespace 不执行 |
-| 3.2 外部 schema | `RecordBackend` 新增分区安装状态、按 namespace 清除。以更高 schema 打开会安装新版本并开启重写；旧版本句柄的写入在同一事务内被拒。`migrate_step` 分批重写旧行并推进独立书签，不占用扩展自己的同步 checkpoint。`purge_extension_records` 先撤权排空，再清除记录、索引、checkpoint 和安装状态。SQLite 与 IndexedDB 两端对等实现，IndexedDB 升至库版本 2，处理多标签页阻塞与配额错误。[分区](../src/extension/records.rs) · [SQLite](../storage/sqlite-im/src/extension_records.rs) · [IndexedDB](../storage/indexeddb/src/extension_records.mjs) · [外部用例](../tests/external-consumer/src/lib.rs) | 外部用例：v1 句柄升级后写入失败、重写后新索引可查、checkpoint 保持、卸载后重装为空；IndexedDB 端补同一组用例 |
+| 3.2 外部 schema | `RecordBackend` 新增分区安装状态、按 namespace 清除。以更高 schema 打开会安装新版本并开启重写；旧版本句柄的写入在同一事务内被拒。`migrate_step` 分批重写旧行并推进独立书签，不占用扩展自己的同步 checkpoint。`purge_extension_records` 先撤权排空，再清除记录、索引、checkpoint 和安装状态。SQLite 与 IndexedDB 两端对等实现，IndexedDB 升至库版本 2，处理多标签页阻塞与配额错误。[分区](../src/extension/records.rs) · [SQLite](../storage/sqlite/src/extension_records.rs) · [IndexedDB](../storage/indexeddb/src/extension_records.mjs) · [外部用例](../tests/external-consumer/src/lib.rs) | 外部用例：v1 句柄升级后写入失败、重写后新索引可查、checkpoint 保持、卸载后重装为空；IndexedDB 端补同一组用例 |
 
 ### 2026-11-25 · core 各仓统一验证
 

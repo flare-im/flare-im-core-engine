@@ -127,7 +127,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .login(
             &alice_user,
             Some(&alice_token),
-            flare_im_core_engine_storage_sqlite_im::sqlite(),
+            flare_im_core_engine_storage_sqlite::sqlite(),
             |_, _| {},
         )
         .await?;
@@ -135,7 +135,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .login(
             &bob_user,
             Some(&bob_token),
-            flare_im_core_engine_storage_sqlite_im::sqlite(),
+            flare_im_core_engine_storage_sqlite::sqlite(),
             |_, _| {},
         )
         .await?;

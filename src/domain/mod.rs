@@ -1,4 +1,4 @@
-//! 领域层：消息、会话、用户展示模型；协议模型（与 flare_im_core_protocol_grpc_types 对齐）、内容构建与解码、
+//! 领域层：消息、会话、用户展示模型；协议模型（与 flare_im_core_protocol 对齐）、内容构建与解码、
 //! 状态机、错误契约与领域端口也在这里。
 //!
 //! 所有模型均包含展示用**显示名称（display_name）**与**头像（avatar_url）**，
@@ -73,7 +73,7 @@ pub use message::*;
 pub use sync::*;
 pub use timeline::{SeqRange, TimelineCoverage};
 
-// 协议模型（与 flare_im_core_protocol_grpc_types 对齐），对外经 `lib.rs` 的 `model` 门面。
+// 协议模型（与 flare_im_core_protocol 对齐），对外经 `lib.rs` 的 `model` 门面。
 pub use crate::domain::conversation::model::user_settings::{
     EXT_NOTIFY_ALL, EXT_SETTINGS_DIRTY, EXT_USER_SETTINGS_VERSION, apply_remote_settings_version,
     is_settings_dirty, mark_settings_dirty, notify_all, set_notify_all, set_notify_all_in,

@@ -39,8 +39,8 @@ use flare_im_core_engine::model::timeline::OpenTimelineViewRequest;
 use flare_im_core_engine::model::{MessageSearchQuery, TimelineApply, TimelineViewState};
 use flare_im_core_engine::prelude::*;
 use flare_im_core_engine::storage::in_memory_im_provider;
-use flare_im_core_protocol_grpc_types::PushTaskEnvelope;
-use flare_im_core_protocol_grpc_types::common::{AlertClass, PushDisposition};
+use flare_im_core_protocol::PushTaskEnvelope;
+use flare_im_core_protocol::common::{AlertClass, PushDisposition};
 use prost::Message as _;
 use serde_json::{Value, json};
 

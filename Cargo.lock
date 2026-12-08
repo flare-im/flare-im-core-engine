@@ -1522,10 +1522,8 @@ dependencies = [
  "dirs 5.0.1",
  "ego-tree",
  "flare-im-core-engine-storage-sqlite",
- "flare-im-core-engine-storage-sqlite-im",
+ "flare-im-core-protocol",
  "flare-im-core-protocol-grpc",
- "flare-im-core-protocol-grpc-access",
- "flare-im-core-protocol-grpc-types",
  "flare-im-notify-rules",
  "flare-im-plugin-sdk-protocol",
  "flare-im-transport",
@@ -1536,6 +1534,7 @@ dependencies = [
  "hmac 0.12.1",
  "js-sys",
  "jsonwebtoken",
+ "log",
  "once_cell",
  "prost",
  "prost-types",
@@ -1585,8 +1584,8 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "flare-im-core-engine",
- "flare-im-core-engine-storage-sqlite-im",
- "flare-im-core-protocol-grpc-types",
+ "flare-im-core-engine-storage-sqlite",
+ "flare-im-core-protocol",
  "serde_json",
  "sqlx",
  "tempfile",
@@ -1602,8 +1601,8 @@ dependencies = [
  "dashmap",
  "flare-im-core-engine",
  "flare-im-core-engine-bindings-runtime",
- "flare-im-core-engine-storage-sqlite-im",
- "flare-im-core-protocol-grpc-types",
+ "flare-im-core-engine-storage-sqlite",
+ "flare-im-core-protocol",
  "lazy_static",
  "prost",
  "rustls",
@@ -1634,26 +1633,15 @@ name = "flare-im-core-engine-storage-sqlite"
 version = "1.0.0"
 dependencies = [
  "anyhow",
- "log",
- "once_cell",
- "sqlx",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "flare-im-core-engine-storage-sqlite-im"
-version = "1.0.0"
-dependencies = [
- "anyhow",
  "async-trait",
  "base64 0.22.1",
  "chrono",
  "flare-im-core-engine",
- "flare-im-core-engine-storage-sqlite",
- "flare-im-core-protocol-grpc-types",
+ "flare-im-core-protocol",
  "flare-im-plugin-sdk-protocol",
  "hex",
+ "log",
+ "once_cell",
  "prost",
  "rand 0.8.8",
  "serde_json",
@@ -1661,6 +1649,7 @@ dependencies = [
  "sqlx",
  "tokio",
  "tracing",
+ "url",
  "uuid",
 ]
 
@@ -1673,8 +1662,8 @@ dependencies = [
  "base64 0.22.1",
  "flare-im-core-engine",
  "flare-im-core-engine-bindings-runtime",
- "flare-im-core-engine-storage-sqlite-im",
- "flare-im-core-protocol-grpc-types",
+ "flare-im-core-engine-storage-sqlite",
+ "flare-im-core-protocol",
  "serde",
  "serde_json",
  "tauri",
@@ -1692,7 +1681,7 @@ dependencies = [
  "flare-im-core-engine",
  "flare-im-core-engine-bindings-runtime",
  "flare-im-core-engine-storage-indexeddb",
- "flare-im-core-protocol-grpc-types",
+ "flare-im-core-protocol",
  "flare-im-transport",
  "futures-channel",
  "js-sys",
@@ -1706,24 +1695,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "flare-im-core-protocol-grpc"
-version = "1.0.0"
-dependencies = [
- "flare-im-core-protocol-grpc-types",
- "prost",
- "prost-types",
- "serde",
- "tonic",
- "tonic-prost",
- "tonic-prost-build",
-]
-
-[[package]]
-name = "flare-im-core-protocol-grpc-access"
+name = "flare-im-core-protocol"
 version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
+ "prost",
+ "prost-build",
+ "prost-types",
+ "protoc-bin-vendored",
  "schemars 1.2.3",
  "serde",
  "serde_json",
@@ -1733,13 +1713,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "flare-im-core-protocol-grpc-types"
+name = "flare-im-core-protocol-grpc"
 version = "1.0.0"
 dependencies = [
+ "flare-im-core-protocol",
  "prost",
- "prost-build",
  "prost-types",
- "protoc-bin-vendored",
+ "serde",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
 ]
 
 [[package]]
@@ -7396,7 +7379,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "flare-im-core-engine",
- "flare-im-core-protocol-grpc-types",
+ "flare-im-core-protocol",
  "regex",
  "schemars 1.2.3",
  "serde",

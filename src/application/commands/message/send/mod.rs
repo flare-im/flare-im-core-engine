@@ -22,7 +22,7 @@ use crate::events::port::EventPublisher;
 use crate::events::{EventBus, MessageEvent, SdkEvent};
 use crate::extension::middleware::{MessageMiddlewareContext, MessageOperation, MiddlewareChain};
 use base64::Engine as _;
-use flare_im_core_protocol_grpc_types::common::ImageFormat;
+use flare_im_core_protocol::common::ImageFormat;
 
 pub(crate) enum SendMedia {
     Ready,

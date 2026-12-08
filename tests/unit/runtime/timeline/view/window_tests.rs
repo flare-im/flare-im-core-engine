@@ -4,7 +4,7 @@
 //! 这里的每个用例同时验证「核心产出的增量应用到上一版本后等于新快照」。最后一个用例重放
 //! 一组场景，与 sdk-spec 的 `golden/view/timeline-delta.json` 逐条比对：那份向量就是核心的产出。
 
-use flare_im_core_protocol_grpc_types::common::{Message as ProtoMessage, MessageDeleteEvent};
+use flare_im_core_protocol::common::{Message as ProtoMessage, MessageDeleteEvent};
 use serde_json::{Value, json};
 
 use super::harness::{

@@ -9,7 +9,7 @@ pub struct ImageInfoElem {
     pub width: i32,
     pub height: i32,
     /// 与 proto `ImageInfo.format` 一致（`ImageFormat` 枚举整型）
-    pub format: flare_im_core_protocol_grpc_types::common::ImageFormat,
+    pub format: flare_im_core_protocol::common::ImageFormat,
     pub animated: bool,
     pub blurhash: String,
 }
@@ -104,8 +104,8 @@ pub fn image_info_elem_is_motion(s: &ImageInfoElem) -> bool {
     if s.animated {
         return true;
     }
-    if s.format == flare_im_core_protocol_grpc_types::common::ImageFormat::Gif
-        || s.format == flare_im_core_protocol_grpc_types::common::ImageFormat::Apng
+    if s.format == flare_im_core_protocol::common::ImageFormat::Gif
+        || s.format == flare_im_core_protocol::common::ImageFormat::Apng
     {
         return true;
     }

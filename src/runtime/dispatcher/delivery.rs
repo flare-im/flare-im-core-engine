@@ -9,8 +9,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use flare_im_core_protocol_grpc_types::common::Event;
-use flare_im_core_protocol_grpc_types::common::event::Payload as EventPayload;
+use flare_im_core_protocol::common::Event;
+use flare_im_core_protocol::common::event::Payload as EventPayload;
 
 use super::Dispatcher;
 use crate::runtime::link::DeviceReach;

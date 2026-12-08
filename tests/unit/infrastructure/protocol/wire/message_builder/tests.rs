@@ -2,7 +2,7 @@ use super::*;
 use crate::content::MessageBuilderService;
 use crate::domain::content::model::message_elem::Elem;
 use crate::domain::content::policy::rich_doc_v2::pipeline::CONTENT_SCHEMA_RICH_DOC;
-use flare_im_core_protocol_grpc_types::common::{ImageFormat, MessageType};
+use flare_im_core_protocol::common::{ImageFormat, MessageType};
 
 fn location_at(latitude: f64, longitude: f64) -> Result<IMMessage> {
     MessageBuilderService::build_location(BuildLocationRequest {
@@ -311,9 +311,9 @@ fn build_all_supported_message_types_to_strong_elem_contracts() {
                 "sender-1",
                 BuiltContent::new(
                     MessageType::AppCard,
-                    flare_im_core_protocol_grpc_types::common::MessageContent {
-                        content: Some(flare_im_core_protocol_grpc_types::common::message_content::Content::AppCard(
-                            flare_im_core_protocol_grpc_types::common::AppCardContent {
+                    flare_im_core_protocol::common::MessageContent {
+                        content: Some(flare_im_core_protocol::common::message_content::Content::AppCard(
+                            flare_im_core_protocol::common::AppCardContent {
                                 card_type: "example.content".into(),
                                 payload_schema: "example.content.v1".into(),
                                 payload: vec![0, 255, 128],

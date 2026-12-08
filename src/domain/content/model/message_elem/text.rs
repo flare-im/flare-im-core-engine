@@ -1,5 +1,5 @@
 use super::Elem;
-use flare_im_core_protocol_grpc_types::common::{ForwardMode, MentionType, MessageType};
+use flare_im_core_protocol::common::{ForwardMode, MentionType, MessageType};
 
 #[derive(Debug, Clone)]
 pub struct MentionElem {

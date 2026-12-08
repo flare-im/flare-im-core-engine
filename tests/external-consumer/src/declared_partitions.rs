@@ -106,7 +106,7 @@ impl Account {
         match self.store {
             Store::Sqlite => {
                 let (db, observed) = super::observed_store::ObservedStore::wrap(
-                    flare_im_core_engine_storage_sqlite_im::sqlite(),
+                    flare_im_core_engine_storage_sqlite::sqlite(),
                 );
                 client.prepare(USER, db).await.unwrap();
                 *self.sqlite_backend.lock().unwrap() = observed.opened().extension_records;

@@ -85,8 +85,8 @@ where
 /// # 示例（直接使用 core-sdk 的 init_schema）
 ///
 /// ```ignore
-/// use flare_im_core_engine_storage_sqlite::register_schema_init_with;
-/// use flare_im_core_engine_storage_sqlite_im::repos::init_schema;
+/// use flare_im_core_engine_storage_sqlite::pool::register_schema_init_with;
+/// use flare_im_core_engine_storage_sqlite::repos::init_schema;
 ///
 /// register_schema_init_with("core", |pool| init_schema(pool));
 /// ```

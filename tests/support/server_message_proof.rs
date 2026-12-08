@@ -7,7 +7,7 @@ use std::future::Future;
 use std::path::Path;
 use std::time::Duration;
 
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     SingleConversationSync, Sync, SyncRes, sync, sync_res, sync_slice_item,
 };
 use serde::{Deserialize, Serialize};
@@ -349,20 +349,20 @@ pub fn match_server_response(expected: &Expected, response: &SyncRes) -> State {
         || message.conversation_seq != expected.conversation_seq
         || message.message_type != expected.message_type
         || message.conversation_type != expected.conversation_type
-        || message.source != flare_im_core_protocol_grpc_types::common::MessageSource::User as i32
+        || message.source != flare_im_core_protocol::common::MessageSource::User as i32
         || message.thread_id.is_some()
         || matches!(
-            flare_im_core_protocol_grpc_types::common::MessageStatus::try_from(message.status),
+            flare_im_core_protocol::common::MessageStatus::try_from(message.status),
             Ok(
-                flare_im_core_protocol_grpc_types::common::MessageStatus::Failed
-                    | flare_im_core_protocol_grpc_types::common::MessageStatus::Recalled
-                    | flare_im_core_protocol_grpc_types::common::MessageStatus::Deleted
+                flare_im_core_protocol::common::MessageStatus::Failed
+                    | flare_im_core_protocol::common::MessageStatus::Recalled
+                    | flare_im_core_protocol::common::MessageStatus::Deleted
             ) | Err(_)
         )
     {
         return State::Mismatch;
     }
-    let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Custom(content)) =
+    let Some(flare_im_core_protocol::common::message_content::Content::Custom(content)) =
         message
             .content
             .as_ref()
@@ -421,7 +421,7 @@ pub async fn bounded<F: Future>(deadline: Instant, future: F) -> Result<F::Outpu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::{
         CustomContent, Message, MessageContent, MessageSource, MessageStatus,
         SingleConversationSyncRes, SyncSkipItem, SyncSliceItem, SyncTombstoneItem,
     };
@@ -481,7 +481,7 @@ mod tests {
                             status: MessageStatus::Persisted as i32,
                             content: Some(MessageContent {
                                 content: Some(
-                                    flare_im_core_protocol_grpc_types::common::message_content::Content::Custom(
+                                    flare_im_core_protocol::common::message_content::Content::Custom(
                                         CustomContent {
                                             r#type: "http.json".into(),
                                             payload: serde_json::json!({"text": "client-1"})
@@ -740,7 +740,7 @@ mod tests {
             Some(MessageContent::default()),
             Some(MessageContent {
                 content: Some(
-                    flare_im_core_protocol_grpc_types::common::message_content::Content::Custom(
+                    flare_im_core_protocol::common::message_content::Content::Custom(
                         CustomContent {
                             r#type: "other".into(),
                             payload: b"{\"text\":\"client-1\"}".to_vec(),
@@ -751,7 +751,7 @@ mod tests {
             }),
             Some(MessageContent {
                 content: Some(
-                    flare_im_core_protocol_grpc_types::common::message_content::Content::Custom(
+                    flare_im_core_protocol::common::message_content::Content::Custom(
                         CustomContent {
                             r#type: "http.json".into(),
                             payload: b"{\"text\":\"wrong\"}".to_vec(),
@@ -762,7 +762,7 @@ mod tests {
             }),
             Some(MessageContent {
                 content: Some(
-                    flare_im_core_protocol_grpc_types::common::message_content::Content::Custom(
+                    flare_im_core_protocol::common::message_content::Content::Custom(
                         CustomContent {
                             r#type: "http.json".into(),
                             payload: b"not-json".to_vec(),
@@ -792,7 +792,7 @@ mod tests {
             if let Some(sync_slice_item::Payload::Message(message)) =
                 &mut page(&mut server).items[0].payload
                 && let Some(
-                    flare_im_core_protocol_grpc_types::common::message_content::Content::Custom(
+                    flare_im_core_protocol::common::message_content::Content::Custom(
                         content,
                     ),
                 ) = message

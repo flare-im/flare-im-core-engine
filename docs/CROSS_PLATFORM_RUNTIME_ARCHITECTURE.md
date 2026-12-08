@@ -10,7 +10,7 @@
 
 | 宿主能力 | 契约 |
 | --- | --- |
-| 原生 SQLite | `storage/sqlite-im` 提供 `sqlite()`、`encrypted_sqlite` 与 `SqliteAccountStore::open_with_config`。加密密钥通过宿主的 `SecureKeyStore` 获取。 |
+| 原生 SQLite | `storage/sqlite` 提供 `sqlite()`、`encrypted_sqlite` 与 `SqliteAccountStore::open_with_config`。加密密钥通过宿主的 `SecureKeyStore` 获取。 |
 | Web IndexedDB | `storage/indexeddb` 通过宿主绑定完成事务。`storage::cache` 提供共享热缓存、恢复接口和事务成功后的投影更新。 |
 | 自定义存储 | 实现 `storage` 中的仓储端口，并通过 `StoreProvider` 和 `AccountStoreOpener` 接入。 |
 | 自定义媒体 | 实现 `spi` 中的媒体上传或处理契约，或者注入完整媒体服务。绑定可注入 `MediaHost` 处理宿主文件与 UI 交互。 |

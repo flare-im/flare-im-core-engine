@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use flare_im_core_engine::prelude::*;
 use flare_im_core_engine::storage::in_memory_im_provider;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     Ack, ErrorCode as ProtoErrorCode, ErrorDetail, Message, SendAccepted, SendAckDurability, ack,
     send_ack,
 };
@@ -117,7 +117,7 @@ impl ServerEventHandler for ScriptedIngest {
             ack_id: None,
             ack_at: None,
             payload: Some(ack::Payload::Send(
-                flare_im_core_protocol_grpc_types::common::SendAck {
+                flare_im_core_protocol::common::SendAck {
                     client_msg_id: message.client_msg_id,
                     conversation_id: message.conversation_id,
                     ack_id: None,

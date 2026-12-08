@@ -79,7 +79,7 @@ jobs:
 
       - name: SQLite feature 组合与生成契约
         run: |
-          cargo test --locked -p flare-im-core-engine-storage-sqlite-im --lib
+          cargo test --locked -p flare-im-core-engine-storage-sqlite --lib
           cargo test --locked --lib --features storage-sqlite,e2ee
           cargo test --locked --lib --features lifecycle-sqlite,e2ee
           cargo run --locked -p xtask -- core-codegen-check
@@ -111,6 +111,7 @@ jobs:
           clone https://github.com/flare-im/flare-im-transport.git "../flare-im-transport"
           clone https://github.com/flare-im/flare-im-plugin-sdk.git "../flare-im-plugin-sdk"
           clone https://github.com/flare-im/flare-im-notify-rules.git "../flare-im-notify-rules"
+          clone https://github.com/flare-im/flare-im-core-protocol.git "../flare-im-core-protocol"
           clone https://github.com/flare-im/flare-im-core-protocol-grpc.git "../flare-im-core-protocol-grpc"
           # 架构边界测试会跨仓校验七端 SDK 的事件分发实现，需要它在场
           clone https://github.com/flare-im/flare-im-core-sdk.git "../flare-im-core-sdk"
@@ -165,6 +166,7 @@ jobs:
           clone https://github.com/flare-im/flare-im-transport.git "../flare-im-transport"
           clone https://github.com/flare-im/flare-im-plugin-sdk.git "../flare-im-plugin-sdk"
           clone https://github.com/flare-im/flare-im-notify-rules.git "../flare-im-notify-rules"
+          clone https://github.com/flare-im/flare-im-core-protocol.git "../flare-im-core-protocol"
           clone https://github.com/flare-im/flare-im-core-protocol-grpc.git "../flare-im-core-protocol-grpc"
 
       - uses: dtolnay/rust-toolchain@stable
@@ -335,6 +337,7 @@ jobs:
           clone https://github.com/flare-im/flare-im-transport.git "../flare-im-transport"
           clone https://github.com/flare-im/flare-im-plugin-sdk.git "../flare-im-plugin-sdk"
           clone https://github.com/flare-im/flare-im-notify-rules.git "../flare-im-notify-rules"
+          clone https://github.com/flare-im/flare-im-core-protocol.git "../flare-im-core-protocol"
           clone https://github.com/flare-im/flare-im-core-protocol-grpc.git "../flare-im-core-protocol-grpc"
 
       - uses: dtolnay/rust-toolchain@stable

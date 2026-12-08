@@ -2,7 +2,7 @@ use super::{EventClaim, EventDeduper};
 
 fn record(
     deduper: &EventDeduper,
-    event: &flare_im_core_protocol_grpc_types::common::Event,
+    event: &flare_im_core_protocol::common::Event,
 ) -> bool {
     match deduper.claim(event) {
         EventClaim::New(reservation) => {
@@ -16,7 +16,7 @@ fn record(
 #[tokio::test]
 async fn duplicate_event_id_is_deduped() {
     let deduper = EventDeduper::new(Some(16));
-    let event = flare_im_core_protocol_grpc_types::common::Event {
+    let event = flare_im_core_protocol::common::Event {
         event_id: "evt-1".to_string(),
         ..Default::default()
     };
@@ -25,8 +25,8 @@ async fn duplicate_event_id_is_deduped() {
     assert!(!record(&deduper, &event));
 }
 
-fn evt(id: u64) -> flare_im_core_protocol_grpc_types::common::Event {
-    flare_im_core_protocol_grpc_types::common::Event {
+fn evt(id: u64) -> flare_im_core_protocol::common::Event {
+    flare_im_core_protocol::common::Event {
         event_id: format!("e{id}"),
         ..Default::default()
     }

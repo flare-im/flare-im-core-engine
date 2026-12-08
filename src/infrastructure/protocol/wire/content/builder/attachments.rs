@@ -1,5 +1,5 @@
 use super::{ContentBuilder, DEFAULT_STICKER_DISPLAY_SIDE};
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     AudioContent, AudioInfo, CardContent, EmojiContent, FileContent, ImageContent, ImageFormat,
     ImageGroupContent, ImageInfo, LocationContent, MessageContent, MessageType, StickerContent,
     VideoContent, VideoInfo,
@@ -23,7 +23,7 @@ impl ContentBuilder {
         };
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Image(
+                flare_im_core_protocol::common::message_content::Content::Image(
                     ImageContent {
                         source: Some(source),
                         thumbnail: None,
@@ -72,7 +72,7 @@ impl ContentBuilder {
         };
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Image(
+                flare_im_core_protocol::common::message_content::Content::Image(
                     ImageContent {
                         source: Some(source),
                         thumbnail: Some(thumbnail),
@@ -90,7 +90,7 @@ impl ContentBuilder {
 
     pub fn source(mut self, info: ImageInfo) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Image(
+            && let Some(flare_im_core_protocol::common::message_content::Content::Image(
                 ref mut i,
             )) = c.content
         {
@@ -101,7 +101,7 @@ impl ContentBuilder {
 
     pub fn image_thumbnail(mut self, info: ImageInfo) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Image(
+            && let Some(flare_im_core_protocol::common::message_content::Content::Image(
                 ref mut i,
             )) = c.content
         {
@@ -112,7 +112,7 @@ impl ContentBuilder {
 
     pub fn video_source(mut self, info: VideoInfo) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Video(
+            && let Some(flare_im_core_protocol::common::message_content::Content::Video(
                 ref mut v,
             )) = c.content
         {
@@ -123,7 +123,7 @@ impl ContentBuilder {
 
     pub fn audio_source(mut self, info: AudioInfo) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Audio(
+            && let Some(flare_im_core_protocol::common::message_content::Content::Audio(
                 ref mut a,
             )) = c.content
         {
@@ -136,35 +136,35 @@ impl ContentBuilder {
         if let Some(ref mut c) = self.content {
             match c.content {
                 Some(
-                    flare_im_core_protocol_grpc_types::common::message_content::Content::Image(
+                    flare_im_core_protocol::common::message_content::Content::Image(
                         ref mut i,
                     ),
                 ) => {
                     i.description = d.into();
                 }
                 Some(
-                    flare_im_core_protocol_grpc_types::common::message_content::Content::Video(
+                    flare_im_core_protocol::common::message_content::Content::Video(
                         ref mut v,
                     ),
                 ) => {
                     v.description = d.into();
                 }
                 Some(
-                    flare_im_core_protocol_grpc_types::common::message_content::Content::Audio(
+                    flare_im_core_protocol::common::message_content::Content::Audio(
                         ref mut a,
                     ),
                 ) => {
                     a.description = d.into();
                 }
                 Some(
-                    flare_im_core_protocol_grpc_types::common::message_content::Content::LinkCard(
+                    flare_im_core_protocol::common::message_content::Content::LinkCard(
                         ref mut l,
                     ),
                 ) => {
                     l.description = d.into();
                 }
                 Some(
-                    flare_im_core_protocol_grpc_types::common::message_content::Content::Custom(
+                    flare_im_core_protocol::common::message_content::Content::Custom(
                         ref mut cu,
                     ),
                 ) => {
@@ -179,7 +179,7 @@ impl ContentBuilder {
     pub fn video(video_id: impl Into<String>) -> Self {
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Video(
+                flare_im_core_protocol::common::message_content::Content::Video(
                     VideoContent {
                         video_id: video_id.into(),
                         source: None,
@@ -198,7 +198,7 @@ impl ContentBuilder {
     pub fn audio(audio_id: impl Into<String>) -> Self {
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Audio(
+                flare_im_core_protocol::common::message_content::Content::Audio(
                     AudioContent {
                         audio_id: audio_id.into(),
                         source: None,
@@ -216,7 +216,7 @@ impl ContentBuilder {
     pub fn file(file_id: impl Into<String>) -> Self {
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::File(
+                flare_im_core_protocol::common::message_content::Content::File(
                     FileContent {
                         file_id: file_id.into(),
                         file_name: String::new(),
@@ -236,7 +236,7 @@ impl ContentBuilder {
 
     pub fn file_name(mut self, n: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::File(
+            && let Some(flare_im_core_protocol::common::message_content::Content::File(
                 ref mut f,
             )) = c.content
         {
@@ -247,7 +247,7 @@ impl ContentBuilder {
 
     pub fn mime_type(mut self, m: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::File(
+            && let Some(flare_im_core_protocol::common::message_content::Content::File(
                 ref mut f,
             )) = c.content
         {
@@ -258,7 +258,7 @@ impl ContentBuilder {
 
     pub fn file_size(mut self, s: i64) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::File(
+            && let Some(flare_im_core_protocol::common::message_content::Content::File(
                 ref mut f,
             )) = c.content
         {
@@ -271,21 +271,21 @@ impl ContentBuilder {
         if let Some(ref mut c) = self.content {
             match c.content {
                 Some(
-                    flare_im_core_protocol_grpc_types::common::message_content::Content::File(
+                    flare_im_core_protocol::common::message_content::Content::File(
                         ref mut f,
                     ),
                 ) => {
                     f.url = u.into();
                 }
                 Some(
-                    flare_im_core_protocol_grpc_types::common::message_content::Content::Sticker(
+                    flare_im_core_protocol::common::message_content::Content::Sticker(
                         ref mut s,
                     ),
                 ) => {
                     s.url = u.into();
                 }
                 Some(
-                    flare_im_core_protocol_grpc_types::common::message_content::Content::Image(
+                    flare_im_core_protocol::common::message_content::Content::Image(
                         ref mut img,
                     ),
                 ) => {
@@ -302,7 +302,7 @@ impl ContentBuilder {
     pub fn location(latitude: f64, longitude: f64) -> Self {
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Location(
+                flare_im_core_protocol::common::message_content::Content::Location(
                     LocationContent {
                         longitude,
                         latitude,
@@ -324,7 +324,7 @@ impl ContentBuilder {
     pub fn address(mut self, a: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
             && let Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Location(
+                flare_im_core_protocol::common::message_content::Content::Location(
                     ref mut l,
                 ),
             ) = c.content
@@ -337,7 +337,7 @@ impl ContentBuilder {
     pub fn location_zoom(mut self, zoom: Option<u8>) -> Self {
         if let Some(ref mut c) = self.content
             && let Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Location(
+                flare_im_core_protocol::common::message_content::Content::Location(
                     ref mut l,
                 ),
             ) = c.content
@@ -350,7 +350,7 @@ impl ContentBuilder {
     pub fn location_snapshot_url(mut self, url: Option<String>) -> Self {
         if let Some(ref mut c) = self.content
             && let Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Location(
+                flare_im_core_protocol::common::message_content::Content::Location(
                     ref mut l,
                 ),
             ) = c.content
@@ -363,7 +363,7 @@ impl ContentBuilder {
     pub fn location_snapshot_local_path(mut self, path: Option<String>) -> Self {
         if let Some(ref mut c) = self.content
             && let Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Location(
+                flare_im_core_protocol::common::message_content::Content::Location(
                     ref mut l,
                 ),
             ) = c.content
@@ -376,7 +376,7 @@ impl ContentBuilder {
     pub fn card(id: impl Into<String>) -> Self {
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Card(
+                flare_im_core_protocol::common::message_content::Content::Card(
                     CardContent {
                         id: id.into(),
                         title: String::new(),
@@ -396,7 +396,7 @@ impl ContentBuilder {
 
     pub fn card_type(mut self, t: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Card(
+            && let Some(flare_im_core_protocol::common::message_content::Content::Card(
                 ref mut card,
             )) = c.content
         {
@@ -411,7 +411,7 @@ impl ContentBuilder {
         entries: std::collections::HashMap<String, String>,
     ) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Card(
+            && let Some(flare_im_core_protocol::common::message_content::Content::Card(
                 ref mut card,
             )) = c.content
         {
@@ -427,7 +427,7 @@ impl ContentBuilder {
 
     pub fn subtitle(mut self, s: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Card(
+            && let Some(flare_im_core_protocol::common::message_content::Content::Card(
                 ref mut card,
             )) = c.content
         {
@@ -438,7 +438,7 @@ impl ContentBuilder {
 
     pub fn avatar(mut self, u: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Card(
+            && let Some(flare_im_core_protocol::common::message_content::Content::Card(
                 ref mut card,
             )) = c.content
         {
@@ -450,7 +450,7 @@ impl ContentBuilder {
     pub fn sticker(sticker_id: impl Into<String>) -> Self {
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Sticker(
+                flare_im_core_protocol::common::message_content::Content::Sticker(
                     StickerContent {
                         sticker_id: sticker_id.into(),
                         url: String::new(),
@@ -473,7 +473,7 @@ impl ContentBuilder {
         if let Some(ref mut c) = self.content {
             match c.content {
                 Some(
-                    flare_im_core_protocol_grpc_types::common::message_content::Content::Sticker(
+                    flare_im_core_protocol::common::message_content::Content::Sticker(
                         ref mut s,
                     ),
                 ) => {
@@ -481,7 +481,7 @@ impl ContentBuilder {
                     s.height = h;
                 }
                 Some(
-                    flare_im_core_protocol_grpc_types::common::message_content::Content::Image(
+                    flare_im_core_protocol::common::message_content::Content::Image(
                         ref mut img,
                     ),
                 ) => {
@@ -499,7 +499,7 @@ impl ContentBuilder {
     pub fn package_id(mut self, p: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
             && let Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Sticker(
+                flare_im_core_protocol::common::message_content::Content::Sticker(
                     ref mut s,
                 ),
             ) = c.content
@@ -513,7 +513,7 @@ impl ContentBuilder {
     pub fn sticker_format(mut self, f: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
             && let Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Sticker(
+                flare_im_core_protocol::common::message_content::Content::Sticker(
                     ref mut s,
                 ),
             ) = c.content
@@ -526,7 +526,7 @@ impl ContentBuilder {
     pub fn emoji(emoji: impl Into<String>) -> Self {
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Emoji(
+                flare_im_core_protocol::common::message_content::Content::Emoji(
                     EmojiContent {
                         emoji: emoji.into(),
                         description: String::new(),
@@ -558,7 +558,7 @@ impl ContentBuilder {
         };
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Image(
+                flare_im_core_protocol::common::message_content::Content::Image(
                     ImageContent {
                         source: Some(source),
                         thumbnail: None,
@@ -577,7 +577,7 @@ impl ContentBuilder {
     /// 动图时长（毫秒），写入 `ImageContent.duration_ms`
     pub fn image_duration_ms(mut self, ms: i64) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Image(
+            && let Some(flare_im_core_protocol::common::message_content::Content::Image(
                 ref mut i,
             )) = c.content
         {
@@ -597,7 +597,7 @@ impl ContentBuilder {
     ) -> Self {
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::ImageGroup(
+                flare_im_core_protocol::common::message_content::Content::ImageGroup(
                     ImageGroupContent {
                         images,
                         description: description.into(),

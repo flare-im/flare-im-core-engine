@@ -1,5 +1,5 @@
 use super::*;
-use flare_im_core_protocol_grpc_types::common::{AckBatch, ConversationAck, PushAck, ReadAck};
+use flare_im_core_protocol::common::{AckBatch, ConversationAck, PushAck, ReadAck};
 
 fn delivered(conversation: &str, seq: u64) -> ConversationAck {
     ConversationAck {

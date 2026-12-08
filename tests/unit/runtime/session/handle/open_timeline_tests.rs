@@ -12,7 +12,7 @@ use crate::domain::{
 use crate::events::EventBus;
 use crate::infrastructure::persistence::memory_im::{MemoryConversationStore, MemoryMessageStore};
 use crate::infrastructure::persistence::{MemoryTimelineCoverageStore, MemoryUserProfileStore};
-use flare_im_core_protocol_grpc_types::common::Message as ProtoMessage;
+use flare_im_core_protocol::common::Message as ProtoMessage;
 
 struct Fixture {
     api: ConversationQueries,

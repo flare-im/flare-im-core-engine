@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use base64::prelude::*;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     MessageRetentionPolicy, MessageRetentionState, ReactionAction,
 };
 use prost::Message as ProstMessage;
@@ -34,7 +34,7 @@ use flare_im_core_engine::storage::{
     write_plugin_message_state, write_plugin_shared_state,
 };
 use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
-use flare_im_core_protocol_grpc_types::common::{MessageStatus, MessageType};
+use flare_im_core_protocol::common::{MessageStatus, MessageType};
 use flare_im_plugin_sdk_protocol::state::{SharedState, SharedStateOrder};
 use flare_im_plugin_sdk_protocol::ui::PluginMessageState;
 

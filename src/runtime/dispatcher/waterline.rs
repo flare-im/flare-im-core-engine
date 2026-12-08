@@ -144,7 +144,7 @@ impl Dispatcher {
 
     pub(super) async fn maybe_trigger_event_envelope_waterline(
         &self,
-        envelope: &flare_im_core_protocol_grpc_types::common::EventEnvelope,
+        envelope: &flare_im_core_protocol::common::EventEnvelope,
     ) {
         let conversation_id = envelope.conversation_id.trim();
         let target_seq = envelope.max_conversation_seq;
@@ -164,7 +164,7 @@ impl Dispatcher {
 
     pub(super) async fn maybe_trigger_event_waterline(
         &self,
-        event: &flare_im_core_protocol_grpc_types::common::Event,
+        event: &flare_im_core_protocol::common::Event,
     ) {
         let conversation_id = Self::event_conversation_id(event);
         let target_seq = event.conversation_seq;

@@ -1,6 +1,6 @@
 //! SQLite 仓储实现 — 实现 domain Reader/Writer，需启用 feature `storage-sqlite`。
 //!
-//! 仅负责 CRUD 与表结构；连接池由调用方创建（见 [storage/sqlite] 的 `create_pool`）。
+//! 仅负责 CRUD 与表结构；连接池由调用方创建（见 `pool::create_pool`）。
 
 /// IN 批量查询的统一分块大小（SQLite 默认绑定变量上限 999，留余量）。
 pub(crate) const SQLITE_IN_CHUNK: usize = 500;

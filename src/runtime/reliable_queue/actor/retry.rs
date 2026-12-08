@@ -333,7 +333,7 @@ pub(super) fn schedule_retry_after_backoff(
         rand::thread_rng().gen_range(min_ms..=max_ms)
     };
     let error_code = match ack.result.as_ref() {
-        Some(flare_im_core_protocol_grpc_types::common::send_ack::Result::Error(error)) => {
+        Some(flare_im_core_protocol::common::send_ack::Result::Error(error)) => {
             error.code
         }
         _ => 0,

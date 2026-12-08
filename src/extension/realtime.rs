@@ -85,7 +85,7 @@ impl RealtimeHandlers {
     /// expired at `server_now_ms`. Returns how many handlers took it.
     pub(crate) fn deliver(
         &self,
-        packet: flare_im_core_protocol_grpc_types::common::CapabilityPacket,
+        packet: flare_im_core_protocol::common::CapabilityPacket,
         server_now_ms: u64,
     ) -> usize {
         let Some(tasks) = self.tasks else { return 0 };

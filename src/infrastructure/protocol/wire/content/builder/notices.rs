@@ -1,5 +1,5 @@
 use super::ContentBuilder;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     CustomContent, MessageContent, MessageType, NotificationContent, PlaceholderContent,
     SystemContent,
 };
@@ -8,7 +8,7 @@ impl ContentBuilder {
     pub fn system(event_kind: impl Into<String>, body: impl Into<String>) -> Self {
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::System(
+                flare_im_core_protocol::common::message_content::Content::System(
                     SystemContent {
                         event_kind: event_kind.into(),
                         body: body.into(),
@@ -27,7 +27,7 @@ impl ContentBuilder {
     pub fn data(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
             && let Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::System(
+                flare_im_core_protocol::common::message_content::Content::System(
                     ref mut s,
                 ),
             ) = c.content
@@ -40,7 +40,7 @@ impl ContentBuilder {
     pub fn notification(title: impl Into<String>, body: impl Into<String>) -> Self {
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Notification(
+                flare_im_core_protocol::common::message_content::Content::Notification(
                     NotificationContent {
                         title: title.into(),
                         body: body.into(),
@@ -66,7 +66,7 @@ impl ContentBuilder {
     pub fn notification_type(mut self, t: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
             && let Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Notification(
+                flare_im_core_protocol::common::message_content::Content::Notification(
                     ref mut n,
                 ),
             ) = c.content
@@ -79,7 +79,7 @@ impl ContentBuilder {
     pub fn persistent(mut self, v: bool) -> Self {
         if let Some(ref mut c) = self.content
             && let Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Notification(
+                flare_im_core_protocol::common::message_content::Content::Notification(
                     ref mut n,
                 ),
             ) = c.content
@@ -92,7 +92,7 @@ impl ContentBuilder {
     pub fn show_badge(mut self, v: bool) -> Self {
         if let Some(ref mut c) = self.content
             && let Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Notification(
+                flare_im_core_protocol::common::message_content::Content::Notification(
                     ref mut n,
                 ),
             ) = c.content
@@ -105,7 +105,7 @@ impl ContentBuilder {
     pub fn placeholder(reason: impl Into<String>) -> Self {
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Placeholder(
+                flare_im_core_protocol::common::message_content::Content::Placeholder(
                     PlaceholderContent {
                         reason: reason.into(),
                         payload: vec![],
@@ -124,7 +124,7 @@ impl ContentBuilder {
     pub fn fallback_text(mut self, s: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
             && let Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Placeholder(
+                flare_im_core_protocol::common::message_content::Content::Placeholder(
                     ref mut p,
                 ),
             ) = c.content
@@ -137,7 +137,7 @@ impl ContentBuilder {
     pub fn custom(r#type: impl Into<String>) -> Self {
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Custom(
+                flare_im_core_protocol::common::message_content::Content::Custom(
                     CustomContent {
                         r#type: r#type.into(),
                         payload: vec![],
@@ -156,10 +156,10 @@ impl ContentBuilder {
     pub fn payload(mut self, p: Vec<u8>) -> Self {
         if let Some(ref mut c) = self.content {
             match c.content {
-                Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Custom(ref mut cu)) => {
+                Some(flare_im_core_protocol::common::message_content::Content::Custom(ref mut cu)) => {
                     cu.payload = p;
                 }
-                Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Placeholder(ref mut ph)) => {
+                Some(flare_im_core_protocol::common::message_content::Content::Placeholder(ref mut ph)) => {
                     ph.payload = p;
                 }
                 _ => {}
@@ -171,7 +171,7 @@ impl ContentBuilder {
     pub fn metadata(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
             && let Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Custom(
+                flare_im_core_protocol::common::message_content::Content::Custom(
                     ref mut cu,
                 ),
             ) = c.content

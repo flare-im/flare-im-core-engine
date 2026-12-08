@@ -1,5 +1,5 @@
 use super::*;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     EventEnvelopeDeliveryMode, EventType, Message, event::Payload as EventPayload,
 };
 use prost::Message as _;
@@ -7,7 +7,7 @@ use prost::Message as _;
 #[test]
 fn realtime_settings_are_classified_as_an_internal_signal() {
     use crate::infrastructure::protocol::wire::realtime::RealtimePayload;
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::{
         RealtimeControlPacket, UserSettingsChanged, realtime_control_packet,
     };
 

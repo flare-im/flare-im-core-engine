@@ -18,7 +18,7 @@ fn error_ack() -> SendAck {
         client_msg_id: "client-1".to_string(),
         conversation_id: "conv-1".to_string(),
         result: Some(send_ack::Result::Error(
-            flare_im_core_protocol_grpc_types::common::ErrorDetail {
+            flare_im_core_protocol::common::ErrorDetail {
                 code: 13,
                 reason: "MESSAGE_SEND_FAILED".to_string(),
                 message: "pre_send rejected: EXAMPLE_BLOCKED".to_string(),
@@ -33,7 +33,7 @@ fn error_ack_with(code: i32, reason: &str, message: &str) -> SendAck {
         client_msg_id: "client-1".to_string(),
         conversation_id: "conv-1".to_string(),
         result: Some(send_ack::Result::Error(
-            flare_im_core_protocol_grpc_types::common::ErrorDetail {
+            flare_im_core_protocol::common::ErrorDetail {
                 code,
                 reason: reason.to_string(),
                 message: message.to_string(),
@@ -60,7 +60,7 @@ fn transient_or_unspecified_ack_is_not_durable() {
 /// 它们稍后用同一个 client_msg_id 重发即可。拒发、无权限、应用不可用、内部错误等不重发。
 #[test]
 fn only_transient_ack_errors_are_retryable() {
-    use flare_im_core_protocol_grpc_types::common::ErrorCode;
+    use flare_im_core_protocol::common::ErrorCode;
     for code in [
         ErrorCode::Unavailable,
         ErrorCode::Timeout,
@@ -94,7 +94,7 @@ fn only_transient_ack_errors_are_retryable() {
 /// 应用停用是终态：即使某一层把它包成了可重试的码，也不重发。
 #[test]
 fn app_unavailable_is_never_retried() {
-    use flare_im_core_protocol_grpc_types::common::ErrorCode;
+    use flare_im_core_protocol::common::ErrorCode;
     for (reason, message) in [
         ("APP_UNAVAILABLE", "app suspended"),
         ("MESSAGE_SEND_FAILED", "APP_UNAVAILABLE"),

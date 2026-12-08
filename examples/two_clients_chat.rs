@@ -329,7 +329,7 @@ async fn main() -> Result<()> {
         .login(
             &user,
             Some(&token),
-            flare_im_core_engine_storage_sqlite_im::sqlite(),
+            flare_im_core_engine_storage_sqlite::sqlite(),
             |_, _| {},
         )
         .await?;

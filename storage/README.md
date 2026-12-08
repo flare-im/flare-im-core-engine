@@ -1,24 +1,25 @@
 # Flare IM Core SDK - 存储
 
-Native 绑定依赖 `sqlite-im` 选择 IM 仓储，Web 绑定依赖 `indexeddb` 接入生产宿主。Engine 提供账号开库契约、仓储端口和内存实现。
+Native 绑定依赖 `sqlite` 选择 IM 仓储，Web 绑定依赖 `indexeddb` 接入生产宿主。Engine 提供账号开库契约、仓储端口和内存实现。
 
 | 路径 | 所有者与职责 |
 | --- | --- |
-| [sqlite](sqlite/) | 独立连接底座，负责 pool、SQLCipher 配置和 schema 注册。 |
-| [sqlite-im](sqlite-im/) | 实现 Engine 存储端口，负责 IM DDL、迁移、SQL 查询和发件箱事务。 |
+| [sqlite](sqlite/) | 实现 Engine 存储端口，负责 IM DDL、迁移、SQL 查询和发件箱事务；`pool` 模块是连接底座，负责 pool、SQLCipher 配置和 schema 注册。 |
 | [indexeddb](indexeddb/) | 把 Web 的消息、会话和发件箱提交给生产 JS 存储宿主，并在成功后更新热缓存。 |
 
 ## SQLite 存储（`flare-im-core-engine-storage-sqlite`）
 
 ### 职责
 
-- **连接池**：`create_pool` / `open_pool` 创建并返回 `SqlitePool`；`*_with_security` 入口应用 SQLCipher 安全配置。
+- **连接池**（`pool` 模块）：`create_pool` / `open_pool` 创建并返回 `SqlitePool`；`*_with_security` 入口应用 SQLCipher 安全配置。
 - **运行时**：`SqliteRuntime::open` / `open_with_security` 持有 pool，供应用与扩展统一使用。
 - **Schema 注册**：`register_schema_init` / `register_schema_init_with` 在创建 pool 后统一执行建表逻辑；`register_schema_init_with` 可直接传入 IM 适配器的 `repos::init_schema`，与扩展共用同一 DB。
 
-本 crate **不实现**消息/会话等仓储，也不建 core 表；core 表与仓储由 **flare-im-core-sdk**（`storage-sqlite` feature）在拿到 pool 后自行 `init_schema` 与构建。
+IM 仓储（`repos`）和账号开库（`provider`、`sqlite()`、`encrypted_sqlite`）在 crate 根；`pool` 模块只管连接与 schema 注册，不建 core 表。
 
 ### API
+
+`pool` 模块的 API：
 
 | API | 说明 |
 |-----|------|
@@ -42,7 +43,7 @@ Native 绑定依赖 `sqlite-im` 选择 IM 仓储，Web 绑定依赖 `indexeddb` 
 #### 1. 仅用本 crate：拿池 + 自定义 schema
 
 ```rust
-use flare_im_core_engine_storage_sqlite::{open_pool, register_schema_init, SqliteRuntime};
+use flare_im_core_engine_storage_sqlite::pool::{open_pool, register_schema_init, SqliteRuntime};
 
 // 可选：注册扩展表
 register_schema_init("my_extension", |pool| async move {
@@ -66,7 +67,7 @@ let pool = rt.pool();
 
 ```rust
 use flare_im_core_engine::prelude::IMClient;
-use flare_im_core_engine_storage_sqlite_im::sqlite;
+use flare_im_core_engine_storage_sqlite::sqlite;
 
 let client = IMClient::new();
 client.init(None, None).await?;

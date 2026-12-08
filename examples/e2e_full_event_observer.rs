@@ -24,7 +24,7 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .login(
             "full_event_observer",
             Some(&token),
-            flare_im_core_engine_storage_sqlite_im::sqlite(),
+            flare_im_core_engine_storage_sqlite::sqlite(),
             |_, _| {},
         )
         .await?;

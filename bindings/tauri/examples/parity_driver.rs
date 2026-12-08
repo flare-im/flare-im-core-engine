@@ -39,7 +39,7 @@ async fn handle(state: &SdkState, operation: &str, body: &str) -> Result<Value, 
         "sdk.prepare" => {
             state
                 .client()
-                .prepare(body, flare_im_core_engine_storage_sqlite_im::sqlite())
+                .prepare(body, flare_im_core_engine_storage_sqlite::sqlite())
                 .await
                 .map_err(|e| fail(&e))?;
             Ok(Value::Null)

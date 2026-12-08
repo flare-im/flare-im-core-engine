@@ -621,7 +621,7 @@ fn verify_server_presence_routes(errors: &mut Vec<String>, monorepo_root: &Path)
 fn verify_conversation_state_storage(errors: &mut Vec<String>, sdk_root: &Path) {
     require_contains_all(
         errors,
-        &sdk_root.join("storage/sqlite-im/src/repos/conversation_repo.rs"),
+        &sdk_root.join("storage/sqlite/src/repos/conversation_repo.rs"),
         "sqlite conversation state persistence",
         &[
             "async fn update_unread",

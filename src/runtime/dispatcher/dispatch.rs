@@ -3,7 +3,7 @@ use crate::application::commands::message::inbound::event_application::{
     MessageEventApplication, MessageEventApplier,
 };
 use crate::infrastructure::protocol::wire::realtime::{RealtimeControl, RealtimePayload};
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     CapabilityPacket, CustomData, EventEnvelope, MessagePush, SendAck,
 };
 
@@ -13,7 +13,7 @@ const SLOW_DELIVERY_LOG_THRESHOLD_MS: u64 = 1000;
 
 impl Dispatcher {
     pub(super) fn event_conversation_id(
-        event: &flare_im_core_protocol_grpc_types::common::Event,
+        event: &flare_im_core_protocol::common::Event,
     ) -> &str {
         let outer = event.conversation_id.trim();
         if !outer.is_empty() {
@@ -427,7 +427,7 @@ impl Dispatcher {
     /// 送达确认（只有消息事件有），消息处理成功后发出。
     pub(super) async fn dispatch_single_event(
         &self,
-        ev: &flare_im_core_protocol_grpc_types::common::Event,
+        ev: &flare_im_core_protocol::common::Event,
         delivery_due: Vec<(String, u64)>,
     ) {
         let reservation = match self.event_deduper.claim(ev) {
@@ -455,7 +455,7 @@ impl Dispatcher {
 
     async fn apply_single_event(
         &self,
-        ev: &flare_im_core_protocol_grpc_types::common::Event,
+        ev: &flare_im_core_protocol::common::Event,
     ) -> bool {
         let current_user_id = self.current_user_id.read().await.clone();
         if let Some(EventPayload::Message(message)) = &ev.payload {
@@ -524,7 +524,7 @@ impl Dispatcher {
 
     async fn apply_conversation_event(
         &self,
-        ev: &flare_im_core_protocol_grpc_types::common::Event,
+        ev: &flare_im_core_protocol::common::Event,
         conversation_id: &str,
         current_user_id: &str,
     ) -> bool {

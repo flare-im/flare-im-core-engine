@@ -214,10 +214,10 @@ impl MessageStore for MemoryMessageStore {
         if user_id.is_empty()
             || emoji.is_empty()
             || !matches!(
-                flare_im_core_protocol_grpc_types::common::ReactionAction::try_from(action).ok(),
+                flare_im_core_protocol::common::ReactionAction::try_from(action).ok(),
                 Some(
-                    flare_im_core_protocol_grpc_types::common::ReactionAction::Add
-                        | flare_im_core_protocol_grpc_types::common::ReactionAction::Remove
+                    flare_im_core_protocol::common::ReactionAction::Add
+                        | flare_im_core_protocol::common::ReactionAction::Remove
                 )
             )
         {

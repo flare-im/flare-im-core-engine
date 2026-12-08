@@ -48,11 +48,11 @@ async fn realtime_and_sync_replay_share_event_deduper() {
         test_notification_pipeline(bus.clone()),
     );
 
-    let mut event = flare_im_core_protocol_grpc_types::common::Event::default();
+    let mut event = flare_im_core_protocol::common::Event::default();
     event.event_id = "evt-delete-1".to_string();
     event.conversation_id = "conv-1".to_string();
     event.payload = Some(
-        flare_im_core_protocol_grpc_types::common::event::Payload::Delete(MessageDeleteEvent {
+        flare_im_core_protocol::common::event::Payload::Delete(MessageDeleteEvent {
             server_msg_id: "server-1".to_string(),
             scope: Some(2),
             ..Default::default()
@@ -134,7 +134,7 @@ async fn realtime_and_sync_message_replay_share_message_deduper() {
         notification_pipeline,
     );
 
-    let proto_message = flare_im_core_protocol_grpc_types::common::Message {
+    let proto_message = flare_im_core_protocol::common::Message {
         server_id: "server-msg-1".to_string(),
         client_msg_id: "client-msg-1".to_string(),
         conversation_id: "conv-1".to_string(),
@@ -145,7 +145,7 @@ async fn realtime_and_sync_message_replay_share_message_deduper() {
 
     dispatcher
         .dispatch(DownlinkPayload::MessagePush(
-            flare_im_core_protocol_grpc_types::common::MessagePush {
+            flare_im_core_protocol::common::MessagePush {
                 messages: vec![proto_message.clone()],
                 notifications: Vec::new(),
             },
@@ -158,12 +158,12 @@ async fn realtime_and_sync_message_replay_share_message_deduper() {
             "conv-1",
             "u1",
             0,
-            &crate::domain::sync::SyncPage::from(&flare_im_core_protocol_grpc_types::common::SingleConversationSyncRes {
+            &crate::domain::sync::SyncPage::from(&flare_im_core_protocol::common::SingleConversationSyncRes {
                 conversation_id: "conv-1".to_string(),
-                items: vec![flare_im_core_protocol_grpc_types::common::SyncSliceItem {
+                items: vec![flare_im_core_protocol::common::SyncSliceItem {
                     conversation_seq: 10,
                     created_at: 0,
-                    payload: Some(flare_im_core_protocol_grpc_types::common::sync_slice_item::Payload::Message(
+                    payload: Some(flare_im_core_protocol::common::sync_slice_item::Payload::Message(
                         proto_message.clone(),
                     )),
                 }],
@@ -244,7 +244,7 @@ async fn sync_page_cursor_stops_before_failed_event_seq() {
         notification_pipeline,
     );
 
-    let message_at = |seq: u64| flare_im_core_protocol_grpc_types::common::Message {
+    let message_at = |seq: u64| flare_im_core_protocol::common::Message {
         server_id: format!("server-msg-{seq}"),
         client_msg_id: format!("client-msg-{seq}"),
         conversation_id: "conv-1".to_string(),
@@ -258,7 +258,7 @@ async fn sync_page_cursor_stops_before_failed_event_seq() {
         conversation_seq: 2,
         r#type: 3, // EVENT_MESSAGE_EDIT
         payload: Some(ProtoEventPayload::Edit(
-            flare_im_core_protocol_grpc_types::common::MessageEditEvent {
+            flare_im_core_protocol::common::MessageEditEvent {
                 server_msg_id: "missing-msg".to_string(),
                 new_content: None,
                 ..Default::default()
@@ -267,8 +267,8 @@ async fn sync_page_cursor_stops_before_failed_event_seq() {
         ..Default::default()
     };
     let item =
-        |seq: u64, payload: flare_im_core_protocol_grpc_types::common::sync_slice_item::Payload| {
-            flare_im_core_protocol_grpc_types::common::SyncSliceItem {
+        |seq: u64, payload: flare_im_core_protocol::common::sync_slice_item::Payload| {
+            flare_im_core_protocol::common::SyncSliceItem {
                 conversation_seq: seq,
                 created_at: 0,
                 payload: Some(payload),
@@ -280,20 +280,20 @@ async fn sync_page_cursor_stops_before_failed_event_seq() {
             "conv-1",
             "u1",
             0,
-            &crate::domain::sync::SyncPage::from(&flare_im_core_protocol_grpc_types::common::SingleConversationSyncRes {
+            &crate::domain::sync::SyncPage::from(&flare_im_core_protocol::common::SingleConversationSyncRes {
                 conversation_id: "conv-1".to_string(),
                 items: vec![
                     item(
                         1,
-                        flare_im_core_protocol_grpc_types::common::sync_slice_item::Payload::Message(message_at(1)),
+                        flare_im_core_protocol::common::sync_slice_item::Payload::Message(message_at(1)),
                     ),
                     item(
                         2,
-                        flare_im_core_protocol_grpc_types::common::sync_slice_item::Payload::Event(failing_edit),
+                        flare_im_core_protocol::common::sync_slice_item::Payload::Event(failing_edit),
                     ),
                     item(
                         3,
-                        flare_im_core_protocol_grpc_types::common::sync_slice_item::Payload::Message(message_at(3)),
+                        flare_im_core_protocol::common::sync_slice_item::Payload::Message(message_at(3)),
                     ),
                 ],
                 max_conversation_seq: 3,
@@ -375,7 +375,7 @@ async fn clamped_cursor_save_proves_only_window_above_prior_cursor() {
         .await
         .unwrap();
     for seq in 6..=8u64 {
-        let mut message = IMMessage::try_from(flare_im_core_protocol_grpc_types::common::Message {
+        let mut message = IMMessage::try_from(flare_im_core_protocol::common::Message {
             server_id: format!("m-{seq}"),
             client_msg_id: format!("c-{seq}"),
             conversation_id: "conv-w".to_string(),
@@ -468,7 +468,7 @@ async fn cursor_advances_past_seqs_the_server_proved_have_no_message() {
         .await
         .unwrap();
     // 真实现场：seq 13..=21 全被非消息事件吃掉，只有 22 是消息。
-    let mut message = IMMessage::try_from(flare_im_core_protocol_grpc_types::common::Message {
+    let mut message = IMMessage::try_from(flare_im_core_protocol::common::Message {
         server_id: "m-22".to_string(),
         client_msg_id: "c-22".to_string(),
         conversation_id: "conv-gap".to_string(),
@@ -556,7 +556,7 @@ async fn cursor_still_stops_at_messages_that_failed_to_persist() {
         })
         .await
         .unwrap();
-    let mut message = IMMessage::try_from(flare_im_core_protocol_grpc_types::common::Message {
+    let mut message = IMMessage::try_from(flare_im_core_protocol::common::Message {
         server_id: "m-15".to_string(),
         client_msg_id: "c-15".to_string(),
         conversation_id: "conv-hole".to_string(),
@@ -695,9 +695,9 @@ async fn snapshot_row_apply_persists_messages_and_returns_cutover_seq() {
         notification_pipeline,
     );
 
-    let row = flare_im_core_protocol_grpc_types::common::SnapshotConversationRow {
+    let row = flare_im_core_protocol::common::SnapshotConversationRow {
         conversation_id: "conv-1".to_string(),
-        messages: vec![flare_im_core_protocol_grpc_types::common::Message {
+        messages: vec![flare_im_core_protocol::common::Message {
             server_id: "snap-msg-9".to_string(),
             client_msg_id: "snap-client-9".to_string(),
             conversation_id: "conv-1".to_string(),

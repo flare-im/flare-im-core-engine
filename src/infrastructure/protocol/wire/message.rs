@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     Message as ProtoMessage, MessageContent, ReactionAction,
 };
 use prost::Message as ProstMessage;
@@ -98,7 +98,7 @@ fn quote_fields(content: Option<&Elem>) -> (Option<String>, Option<String>) {
 
 fn apply_wire_reaction_states(
     view: &mut IMMessage,
-    states: Vec<flare_im_core_protocol_grpc_types::common::MessageReactionState>,
+    states: Vec<flare_im_core_protocol::common::MessageReactionState>,
 ) {
     for state in states {
         if state.event_seq > 0 {
@@ -251,7 +251,7 @@ impl IMMessage {
                 .retention_state
                 .as_ref()
                 .is_some_and(crate::domain::retention_hides_content)
-            && let Some(content @ flare_im_core_protocol_grpc_types::common::message_content::Content::AppCard(_)) =
+            && let Some(content @ flare_im_core_protocol::common::message_content::Content::AppCard(_)) =
                 super::content::decode_wire_content(&self.encoded_content)?
         {
             self.content = Some(inbound_elem(content)?);
@@ -341,7 +341,7 @@ impl IMMessage {
     pub(crate) fn content_is_plugin_card(content: &MessageContent) -> bool {
         matches!(
             &content.content,
-            Some(flare_im_core_protocol_grpc_types::common::message_content::Content::AppCard(card))
+            Some(flare_im_core_protocol::common::message_content::Content::AppCard(card))
                 if card.card_type == PLUGIN_MESSAGE_CARD_TYPE
         )
     }
@@ -349,7 +349,7 @@ impl IMMessage {
     /// 编码内容是顶层插件卡 APP_CARD 时它的载荷。
     fn wire_plugin_card_payload(encoded: &[u8]) -> Option<Vec<u8>> {
         match MessageContent::decode(encoded).ok()?.content? {
-            flare_im_core_protocol_grpc_types::common::message_content::Content::AppCard(card)
+            flare_im_core_protocol::common::message_content::Content::AppCard(card)
                 if card.card_type == PLUGIN_MESSAGE_CARD_TYPE =>
             {
                 Some(card.payload)

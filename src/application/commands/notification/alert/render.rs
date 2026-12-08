@@ -265,7 +265,7 @@ fn generic_body(lang: Lang, kind: CopyKind) -> &'static str {
 
 /// 内容不能露出：保留期把内容隐藏、抹掉或清除了，或者是还没解开的 E2EE 密文。
 fn withheld(message: &IMMessage) -> bool {
-    use flare_im_core_protocol_grpc_types::common::ContentVisibility;
+    use flare_im_core_protocol::common::ContentVisibility;
 
     let hidden = message
         .retention_state

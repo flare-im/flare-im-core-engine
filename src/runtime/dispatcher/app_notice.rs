@@ -6,5 +6,5 @@
 /// instant, then refreshes what depends on the topic (the plugin catalog) or
 /// announces the topic to extensions.
 pub trait AppNoticePort: Send + Sync {
-    fn notice(&self, notice: flare_im_core_protocol_grpc_types::common::AppNotice);
+    fn notice(&self, notice: flare_im_core_protocol::common::AppNotice);
 }

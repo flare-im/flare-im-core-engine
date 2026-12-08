@@ -62,7 +62,7 @@ impl From<HttpDevicePresence> for DevicePresenceDto {
             last_active_time_ms: value
                 .last_active_time
                 .map_or(0, |time| time.timestamp_millis()),
-            priority: flare_im_core_protocol_grpc_types::common::DevicePriority::from_str_name(
+            priority: flare_im_core_protocol::common::DevicePriority::from_str_name(
                 &value.priority,
             )
             .map_or(0, |priority| priority as i32),

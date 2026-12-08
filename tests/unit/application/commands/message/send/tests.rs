@@ -4,7 +4,7 @@ use super::{
     uploaded_media_to_image_descriptor,
 };
 use async_trait::async_trait;
-use flare_im_core_protocol_grpc_types::common::ImageInfo;
+use flare_im_core_protocol::common::ImageInfo;
 use std::sync::Arc;
 use tokio::sync::{Mutex, RwLock, oneshot, watch};
 
@@ -752,7 +752,7 @@ fn a_declared_duration_is_kept_and_an_unreadable_file_leaves_zero() {
     let mut declared = with_upload(
         bare_message(
             ContentBuilder::video(mp4.to_str().unwrap())
-                .video_source(flare_im_core_protocol_grpc_types::common::VideoInfo {
+                .video_source(flare_im_core_protocol::common::VideoInfo {
                     uuid: mp4.to_str().unwrap().to_string(),
                     duration_ms: 1234,
                     ..Default::default()

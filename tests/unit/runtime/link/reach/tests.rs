@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::infrastructure::protocol::wire::reachability::device_state_report;
-use flare_im_core_protocol_grpc_types::common::{DeviceAppState, DeviceAttention};
+use flare_im_core_protocol::common::{DeviceAppState, DeviceAttention};
 
 fn reach(platform: &str) -> DeviceReach {
     DeviceReach::new(ReachProfile::for_platform(platform))

@@ -34,7 +34,7 @@ async fn message_actions_send_the_canonical_identity_scope_and_read_watermark() 
     use flare_im_core_engine::model::{
         Conversation, ConversationType, IMMessage, MarkType, MessageStatus,
     };
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::{
         EventType, MarkEvent, PinEvent, UnmarkEvent, UnpinEvent, event::Payload,
     };
 
@@ -56,7 +56,7 @@ async fn message_actions_send_the_canonical_identity_scope_and_read_watermark() 
     stores
         .messages
         .save_batch(&[
-            IMMessage::try_from(flare_im_core_protocol_grpc_types::common::Message {
+            IMMessage::try_from(flare_im_core_protocol::common::Message {
                 conversation_id: CONVERSATION_ID.into(),
                 conversation_type: ConversationType::Group as i32,
                 client_msg_id: id.into(),
@@ -245,7 +245,7 @@ async fn prepared_handle_confirms_the_same_sqlite_outbox_message_after_reconnect
         .await
         .unwrap();
     let (db, observed) =
-        observed_store::ObservedStore::wrap(flare_im_core_engine_storage_sqlite_im::sqlite());
+        observed_store::ObservedStore::wrap(flare_im_core_engine_storage_sqlite::sqlite());
     client.prepare(USER_ID, db).await.unwrap();
     let session = client.connected_apis().await.unwrap();
     let generation = session.session_generation();
@@ -358,7 +358,7 @@ async fn explicit_disconnect_keeps_local_session_and_confirmations_until_logout(
         .await
         .unwrap();
     let (db, observed) =
-        observed_store::ObservedStore::wrap(flare_im_core_engine_storage_sqlite_im::sqlite());
+        observed_store::ObservedStore::wrap(flare_im_core_engine_storage_sqlite::sqlite());
     client.prepare(USER_ID, db).await.unwrap();
     let session = client.connected_apis().await.unwrap();
     let bus = client.bus().await.unwrap();

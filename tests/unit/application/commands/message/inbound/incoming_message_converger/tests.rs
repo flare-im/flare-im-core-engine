@@ -1,7 +1,7 @@
 use super::*;
 use std::sync::Arc;
 
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     ConversationType as ProtoConversationType, Message as ProtoMessage,
 };
 
@@ -42,7 +42,7 @@ async fn terminal_snapshots_in_one_batch_reach_consumers_only_once() {
         .encode();
     let mut purged = original.clone();
     purged.retention_state = Some(
-        flare_im_core_protocol_grpc_types::common::MessageRetentionState {
+        flare_im_core_protocol::common::MessageRetentionState {
             lifecycle: 5,
             content_visibility: 4,
             ..Default::default()
@@ -190,11 +190,11 @@ async fn projected_duplicate_applies_redaction_without_receiving_or_unreading_ag
     snapshot.is_read = false;
     snapshot.encoded_content.clear();
     snapshot.retention_state = Some(
-        flare_im_core_protocol_grpc_types::common::MessageRetentionState {
-            lifecycle: flare_im_core_protocol_grpc_types::common::MessageRetentionLifecycle::Expired
+        flare_im_core_protocol::common::MessageRetentionState {
+            lifecycle: flare_im_core_protocol::common::MessageRetentionLifecycle::Expired
                 as i32,
             content_visibility:
-                flare_im_core_protocol_grpc_types::common::ContentVisibility::Redacted as i32,
+                flare_im_core_protocol::common::ContentVisibility::Redacted as i32,
             ..Default::default()
         },
     );

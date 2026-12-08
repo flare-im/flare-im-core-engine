@@ -167,7 +167,7 @@ async fn pending_send_requires_a_matching_receipt_or_storage_backed_sync() {
 
     tokio::time::sleep(Duration::from_millis(20)).await;
 
-    let proto_message = flare_im_core_protocol_grpc_types::common::Message {
+    let proto_message = flare_im_core_protocol::common::Message {
         server_id: "server-self-1".to_string(),
         client_msg_id: "client-self-1".to_string(),
         conversation_id: "conv-1".to_string(),
@@ -178,7 +178,7 @@ async fn pending_send_requires_a_matching_receipt_or_storage_backed_sync() {
 
     dispatcher
         .dispatch(DownlinkPayload::MessagePush(
-            flare_im_core_protocol_grpc_types::common::MessagePush {
+            flare_im_core_protocol::common::MessagePush {
                 messages: vec![proto_message.clone()],
                 notifications: Vec::new(),
             },

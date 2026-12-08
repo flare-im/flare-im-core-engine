@@ -2,7 +2,7 @@ use super::history_backfill_boundary;
 use crate::domain::SeqRange;
 use crate::domain::{Conversation, IMMessage};
 use crate::infrastructure::persistence::{StoreProvider, in_memory_im_provider};
-use flare_im_core_protocol_grpc_types::common::Message as ProtoMessage;
+use flare_im_core_protocol::common::Message as ProtoMessage;
 
 async fn stores(max_seq: u64, visible_after_seq: u64, rows: &[u64]) -> StoreProvider {
     let stores = in_memory_im_provider();

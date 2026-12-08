@@ -72,7 +72,7 @@ fn signed_put(value: &str) -> bool {
     if value.len() > 8192 {
         return false;
     }
-    let Ok(url) = flare_im_core_protocol_grpc_access::ParsedUrl::parse(value) else {
+    let Ok(url) = flare_im_core_protocol::access::ParsedUrl::parse(value) else {
         return false;
     };
     let Some(query) = url.query() else {
@@ -97,8 +97,8 @@ fn signed_put(value: &str) -> bool {
 
 fn same_private_upload_origin(base: &str, target: &str) -> bool {
     let (Ok(base), Ok(target)) = (
-        flare_im_core_protocol_grpc_access::ParsedUrl::parse(base),
-        flare_im_core_protocol_grpc_access::ParsedUrl::parse(target),
+        flare_im_core_protocol::access::ParsedUrl::parse(base),
+        flare_im_core_protocol::access::ParsedUrl::parse(target),
     ) else {
         return false;
     };

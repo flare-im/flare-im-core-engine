@@ -5,8 +5,8 @@ use crate::domain::content::model::message_elem::{
 use crate::domain::content::model::message_elem::{
     MAX_PLUGIN_CARD_ENVELOPE_BYTES, PLUGIN_MESSAGE_CARD_TYPE, plugin_card_envelope,
 };
-use flare_im_core_protocol_grpc_types::common;
-use flare_im_core_protocol_grpc_types::common::message_content::Content as ProtoContent;
+use flare_im_core_protocol::common;
+use flare_im_core_protocol::common::message_content::Content as ProtoContent;
 use serde_json::Value;
 
 fn mention_in(m: &MentionElem) -> common::Mention {

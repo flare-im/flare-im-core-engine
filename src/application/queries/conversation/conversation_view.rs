@@ -284,7 +284,7 @@ impl ConversationViewAssembler {
             // Project only the referenced message, without writing an older summary over concurrent arrivals.
             let preview = if message.is_recalled
                 || message.status
-                    == flare_im_core_protocol_grpc_types::common::MessageStatus::Recalled
+                    == flare_im_core_protocol::common::MessageStatus::Recalled
             {
                 Some(
                     serde_json::json!({"k":"im.preview.system","a":{"ek":"message.recalled"}})

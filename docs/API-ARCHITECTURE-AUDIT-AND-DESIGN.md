@@ -49,7 +49,7 @@ flowchart LR
 | Domain | 消息标识、编辑策略、发送状态、会话拓扑与读位点、可见性、覆盖区间、纯内容构建和投影规则有可复用实现。部分领域类型同时负责协议映射、存储字段和公开 JSON。 [消息模型](../src/domain/message/model.rs#L157) · [草稿规则](../src/domain/message/draft.rs#L6) · [会话模型](../src/domain/conversation/model.rs#L408) · [时间线覆盖](../src/domain/timeline/coverage.rs) |
 | Application | 发消息、消息操作、会话命令、去重、入站合并、事件重放有既有用例。会话与消息读模型、时间线读状态和名称投影已单独实现。同步调度部分在 application，编解码、分页及部分 checkpoint 在 runtime。 [发送](../src/application/commands/message/send.rs#L38) · [会话命令](../src/application/commands/conversation/command.rs#L17) · [入站合并](../src/application/commands/incoming_message_converger.rs) · [同步调度](../src/application/commands/sync_engine/orchestrator.rs#L23) · [消息读模型](../src/application/queries/message_view.rs#L23) |
 | Runtime | `SdkEngine` 汇合连接、入站 dispatch、发送队列及同步。Link supervisor 维护链路状态和 epoch，包含重连、探活、停车和切换。队列与持久化 worker 有界，View runtime 持有窗口。 [Engine](../src/runtime/engine.rs#L57) · [Supervisor](../src/runtime/link/supervisor.rs) · [发件箱](../src/runtime/reliable_queue/actor.rs#L325) · [View](../src/runtime/view/mod.rs) |
-| Infrastructure / Storage | 协议 `downlink/codec/PacketSender`、Socket、原生/Browser HTTP、Scoped credentials 和媒体适配器。SQLite 基础设施与 IM 仓储拆在现有两个适配 crate，IndexedDB 使用宿主事务与 Rust 内存投影，内存适配适用于测试和显式易失模式。 [协议](../src/infrastructure/protocol/downlink.rs) · [HTTP](../src/infrastructure/transport/http/credential_scope.rs) · [仓储集合](../src/infrastructure/persistence/db.rs#L9) · [SQLite adapter](../storage/sqlite-im/src/provider.rs#L72) · [IndexedDB host](../storage/indexeddb/src/host.rs#L290) |
+| Infrastructure / Storage | 协议 `downlink/codec/PacketSender`、Socket、原生/Browser HTTP、Scoped credentials 和媒体适配器。SQLite 基础设施与 IM 仓储拆在现有两个适配 crate，IndexedDB 使用宿主事务与 Rust 内存投影，内存适配适用于测试和显式易失模式。 [协议](../src/infrastructure/protocol/downlink.rs) · [HTTP](../src/infrastructure/transport/http/credential_scope.rs) · [仓储集合](../src/infrastructure/persistence/db.rs#L9) · [SQLite adapter](../storage/sqlite/src/provider.rs#L72) · [IndexedDB host](../storage/indexeddb/src/host.rs#L290) |
 | Events / Extension | EventBus 有类型化与 raw 订阅、过滤、lag 标记、已提交消息 tap 与会话寿命。扩展有 namespace、partition、迁移、provider、middleware、codec 和插件 bundle broker。两组职责从入口到 runtime 均有实现。 [EventBus](../src/events/event_bus.rs#L321) · [Committed tap](../src/events/event_bus.rs#L706) · [ExtensionContext](../src/extension/mod.rs#L631) · [Bundle broker](../src/extension/capability/bundle/broker.rs) |
 | L1 / 构建 | Cargo workspace 共 10 个成员，UniFFI 排除在外。C、WASM、Tauri 复用 shared dispatch 和会话缓存。契约真源 `bindings/contract` 与 `xtask` 生成 Rust/L1 及平台适配所需产物，`tests/external-consumer` 模拟仓外使用。 [Cargo](../Cargo.toml#L1) · [L1 契约](../bindings/contract/README.md) · [共享入口](../bindings/shared/src/invoke.rs#L38) · [消费者测试](../tests/external-consumer/src/lib.rs) |
 
@@ -172,7 +172,7 @@ src/
   events/                    event contract, filter, dispatch, subscription
   extension/                 registration, records, codecs, hooks, committed contracts
 bindings/contract → xtask → bindings/{shared,c,wasm,tauri} → 平台 Core SDK
-storage/{sqlite,sqlite-im,indexeddb}
+storage/{sqlite,indexeddb}
 插件宿主与商业组合 → Core SPI
 ```
 
@@ -191,12 +191,12 @@ storage/{sqlite,sqlite-im,indexeddb}
 
 ### 6.2 提交、持久化与订阅
 
-- **消息发送**。稳定 `ClientMessageId` 与已提交的 message + conversation projection + pending 属同一账号事务。保留 SQLite/IndexedDB/Memory 已有的原子 admit 和 complete，重试复用 ID。快 ACK 可以更新进度，只有契约认可的 durable ACK 或可证明同一事实的同步/回推才能完成持久态。取消上传与取消发件箱等待相互独立，等待超时保留已提交的本地命令。未知远端结果通过状态或同步查证。 [发送端口](../src/domain/repository/pending_send_repository.rs#L73) · [SQLite 原子写](../storage/sqlite-im/src/repos/message_repo/writer.rs#L320) · [IndexedDB 原子写](../storage/indexeddb/src/host.rs#L290)
+- **消息发送**。稳定 `ClientMessageId` 与已提交的 message + conversation projection + pending 属同一账号事务。保留 SQLite/IndexedDB/Memory 已有的原子 admit 和 complete，重试复用 ID。快 ACK 可以更新进度，只有契约认可的 durable ACK 或可证明同一事实的同步/回推才能完成持久态。取消上传与取消发件箱等待相互独立，等待超时保留已提交的本地命令。未知远端结果通过状态或同步查证。 [发送端口](../src/domain/repository/pending_send_repository.rs#L73) · [SQLite 原子写](../storage/sqlite/src/repos/message_repo/writer.rs#L320) · [IndexedDB 原子写](../storage/indexeddb/src/host.rs#L290)
 - **消息与事件同步**。已持久化消息、应用完成的领域事件、会话游标和全局游标的更新规则分别定义。按 scope 与 id/version/seq 去重，区分消息序号、关键事件序号和扩展流 offset。投影及 coverage 可原子提交时一起提交，必须分事务的 cursor 只在前置事实耐久后推进，允许掉电重放同页。保留 gap、visibility floor、墓碑、撤回/编辑的覆盖证明与快照回退。多设备读位点只单调推进，最终未读由服务器水位和本地 pending 合并。 [Sync adapter](../src/runtime/sync/adapter.rs#L1030) · [核心事件应用](../src/application/commands/sync/event_applier.rs#L35) · [覆盖](../src/application/commands/sync/coverage.rs)
 - **在线消息操作**。撤回、编辑和对全员删除按远端授权执行。定义幂等键和已确认版本，分类远端明确拒绝、网络未送达、结果未知和本地投影失败。保留现有校验、同步重放与重新计算摘要。能证明事务语义时原子应用本地消息与摘要，其他场景使用可重放的修复意图。结果未知通过同步/查询确认。 [现有 mutation](../src/application/commands/message/mutation.rs#L143)
 - **读位点**。现有 CAS 投影持久化 unread + intent，抬升成功要求是本地事务。由 session worker 合并同会话 read intent、重试发送，服务器 confirmed 达到目标方清除意图。网络失败继续保留同步。刷新读状态既遵守本地可见性也处理远端更高水位。 [现有读命令](../src/application/commands/conversation/command.rs#L332) · [读回执适配](../src/runtime/sync/adapter.rs#L612)
 - **订阅**。统一 `subscribe(EventFilter, delivery)` 与可撤销 `Subscription`。事件 envelope 携带 scope、session generation、local revision 和 facts，聊天视图用 `view_id/revision` 支持 snapshot + diff。lag 发 `ResyncRequired`，老 revision 作废，调用者重新取快照。避免单个监听器阻塞其他订阅。收件人有序事实、latest-only 状态和媒体进度分别使用有界 batch、watch 或 coalesce 策略，使用 `Arc<[T]>` 兼容 Rust 内部共享。可选 `PreviewBatch` 带临时 key，commit 后替换，失败/退休/失步即回滚或重读。原 `ReceivedBatch` 的时间合同在同一迁移明确改为已提交。扩展消费者若要求跨进程漏读可补，从自身 checkpoint 和提交数据拉取，进程内订阅只负责唤醒。 [事件接收器](../src/events/event_bus/receivers.rs) · [已提交投影通知](../src/events/event_bus.rs#L706) · [视图应用状态](../src/application/queries/timeline_view_state.rs#L76)
-- **账户存储**。公开 adapter 接口提供 `open(AccountScope)`，支持 `Durable` 与显式 `Volatile`。启动校验所需的事务和读写对，明确 search/index 或 media cache 选配。保留 SQLite 账号路径、现有 SQL 事务和加密开库。IndexedDB 宿主同样原子提交，异步取消后允许正在提交的作用域内事务完成。多标签页若支持同 scope 写要求共同事务 CAS、缓存版本与失步重读，否则由 host 只允许单 writer，其余明确只读或返回占用状态。 [SQLite account opener](../storage/sqlite-im/src/lib.rs#L52) · [IndexedDB commit projection](../storage/indexeddb/src/provider.rs#L1279)
+- **账户存储**。公开 adapter 接口提供 `open(AccountScope)`，支持 `Durable` 与显式 `Volatile`。启动校验所需的事务和读写对，明确 search/index 或 media cache 选配。保留 SQLite 账号路径、现有 SQL 事务和加密开库。IndexedDB 宿主同样原子提交，异步取消后允许正在提交的作用域内事务完成。多标签页若支持同 scope 写要求共同事务 CAS、缓存版本与失步重读，否则由 host 只允许单 writer，其余明确只读或返回占用状态。 [SQLite account opener](../storage/sqlite/src/lib.rs#L52) · [IndexedDB commit projection](../storage/indexeddb/src/provider.rs#L1279)
 
 ## 7. 推荐 API 与扩展合同
 

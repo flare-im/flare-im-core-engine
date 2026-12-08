@@ -81,7 +81,7 @@ pub mod content {
         pub use crate::domain::content::model::mention::*;
 
         pub fn mentions_from_content(
-            content: &flare_im_core_protocol_grpc_types::common::MessageContent,
+            content: &flare_im_core_protocol::common::MessageContent,
         ) -> ParsedMentions {
             crate::infrastructure::protocol::wire::content::mentions_from_content(content)
         }
@@ -99,12 +99,12 @@ pub mod content {
 
         pub fn elem_to_message_content(
             elem: &Elem,
-        ) -> flare_im_core_protocol_grpc_types::common::MessageContent {
+        ) -> flare_im_core_protocol::common::MessageContent {
             crate::infrastructure::protocol::wire::content::elem_to_message_content(elem)
         }
 
         pub fn proto_image_content_is_motion(
-            image: &flare_im_core_protocol_grpc_types::common::ImageContent,
+            image: &flare_im_core_protocol::common::ImageContent,
         ) -> bool {
             crate::infrastructure::protocol::wire::content::proto_image_content_is_motion(image)
         }
@@ -154,7 +154,7 @@ pub mod content {
     pub use configured::MESSAGE_BUILDER_SERVICE as MessageBuilderService;
 }
 
-/// Protocol models aligned with `flare_im_core_protocol_grpc_types`; content construction lives in [`content`].
+/// Protocol models aligned with `flare_im_core_protocol`; content construction lives in [`content`].
 pub mod model {
     pub use crate::content::{BuiltContent, ContentBuilder, MessageBuilder};
     pub use crate::domain::conversation::model::user_settings as conversation_user_settings;
@@ -172,7 +172,7 @@ pub mod model {
     }
     pub mod message {
         pub use crate::domain::message::model::*;
-        pub use flare_im_core_protocol_grpc_types::common::{SendAckDurability, send_ack};
+        pub use flare_im_core_protocol::common::{SendAckDurability, send_ack};
     }
     pub mod sync {
         pub use crate::domain::sync::model::*;
@@ -223,7 +223,7 @@ pub mod model {
         MediaSaveKind, MediaSavePlanItem, MediaSavePlanResponse, MediaSavedKeyRequest,
         MediaSavedKeyResponse, SaveMessageMediaRequest, SaveMessageMediaResponse, SavedMediaFile,
     };
-    pub use flare_im_core_protocol_grpc_types::common::SendAckDurability;
+    pub use flare_im_core_protocol::common::SendAckDurability;
 }
 
 /// Stable extension SPI for business SDKs and optional plugins.
@@ -420,7 +420,7 @@ pub mod storage {
         };
     }
     pub use crate::extension::storage::snapshot::{StoredMessage, StoredPendingSend};
-    pub use flare_im_core_protocol_grpc_types::common::{
+    pub use flare_im_core_protocol::common::{
         MessageRetentionPolicy, MessageRetentionState,
     };
     /// A namespace's quota: keys and encoded values together.
@@ -540,10 +540,10 @@ pub mod prelude {
 #[cfg(test)]
 extern crate self as flare_im_core_engine;
 #[cfg(all(test, feature = "storage-sqlite", not(target_arch = "wasm32")))]
-#[path = "../storage/sqlite-im/src/lib.rs"]
+#[path = "../storage/sqlite/src/lib.rs"]
 // A test copy: adapter entry points the Engine tests do not call are expected, and the
 // shared contract cases load here and in the Engine's own stores.
-#[allow(dead_code, clippy::duplicate_mod)]
+#[allow(dead_code, unused_imports, clippy::duplicate_mod)]
 mod sqlite_test_adapter;
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use flare_im_core_protocol_grpc_access::network::NetPrint;
+use flare_im_core_protocol::access::network::NetPrint;
 
 use crate::domain::config::port::ServiceHttp;
 use crate::domain::config::{CoreEndpoints, EndpointUpdate};

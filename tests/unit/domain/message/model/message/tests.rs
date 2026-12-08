@@ -1,6 +1,6 @@
 use super::{IMMessage, MessageLocalState, MessageStatus};
 use crate::domain::content::model::message_elem::{Elem, LinkCardElem, TextElem};
-use flare_im_core_protocol_grpc_types::common::Message as ProtoMessage;
+use flare_im_core_protocol::common::Message as ProtoMessage;
 use std::collections::HashMap;
 
 #[test]
@@ -188,10 +188,10 @@ fn plugin_card_state_never_crosses_the_wire() {
     let inbound = IMMessage::try_from(ProtoMessage {
         server_id: "server-1".to_string(),
         attributes,
-        content: Some(flare_im_core_protocol_grpc_types::common::MessageContent {
+        content: Some(flare_im_core_protocol::common::MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::AppCard(
-                    flare_im_core_protocol_grpc_types::common::AppCardContent {
+                flare_im_core_protocol::common::message_content::Content::AppCard(
+                    flare_im_core_protocol::common::AppCardContent {
                         app_id: "example.poll".to_string(),
                         card_type: "flare.plugin.message.v1".to_string(),
                         payload: serde_json::to_vec(&envelope).unwrap(),
@@ -241,7 +241,7 @@ fn plugin_card_state_never_crosses_the_wire() {
 
 #[test]
 fn only_an_app_card_is_a_plugin_card_never_a_custom_of_the_same_type() {
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::{
         AppCardContent, CustomContent, ForwardContent, ForwardItem, MessageContent,
         message_content::Content,
     };

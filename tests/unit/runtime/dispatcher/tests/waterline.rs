@@ -10,7 +10,7 @@ fn seq_helpers_ignore_duplicates_and_find_contiguous_tail() {
 }
 
 fn message_with(sender: &str, seq: u64) -> IMMessage {
-    IMMessage::try_from(flare_im_core_protocol_grpc_types::common::Message {
+    IMMessage::try_from(flare_im_core_protocol::common::Message {
         sender_id: sender.to_string(),
         conversation_seq: seq,
         ..Default::default()
@@ -268,7 +268,7 @@ async fn event_envelope_messages_publish_one_batch() {
                     conversation_id: "conversation-1".to_string(),
                     conversation_seq: 1,
                     payload: Some(ProtoEventPayload::Message(
-                        flare_im_core_protocol_grpc_types::common::Message {
+                        flare_im_core_protocol::common::Message {
                             server_id: "server-1".to_string(),
                             client_msg_id: "client-1".to_string(),
                             conversation_id: "conversation-1".to_string(),
@@ -284,7 +284,7 @@ async fn event_envelope_messages_publish_one_batch() {
                     conversation_id: "conversation-1".to_string(),
                     conversation_seq: 2,
                     payload: Some(ProtoEventPayload::Message(
-                        flare_im_core_protocol_grpc_types::common::Message {
+                        flare_im_core_protocol::common::Message {
                             server_id: "server-2".to_string(),
                             client_msg_id: "client-2".to_string(),
                             conversation_id: "conversation-1".to_string(),
@@ -393,7 +393,7 @@ async fn seed_waterline_conversation(
     local_max: u64,
 ) {
     for seq in 1..=local_max {
-        let mut message = IMMessage::try_from(flare_im_core_protocol_grpc_types::common::Message {
+        let mut message = IMMessage::try_from(flare_im_core_protocol::common::Message {
             server_id: format!("m-{seq}"),
             client_msg_id: format!("c-{seq}"),
             conversation_id: conversation_id.to_string(),
@@ -448,7 +448,7 @@ async fn applied_operation_event_seq_does_not_trigger_message_sync() {
             conversation_id: "conv-op".to_string(),
             conversation_seq: 11,
             payload: Some(EventPayload::Read(
-                flare_im_core_protocol_grpc_types::common::ReadReceiptEvent {
+                flare_im_core_protocol::common::ReadReceiptEvent {
                     conversation_id: "conv-op".to_string(),
                     ..Default::default()
                 },
@@ -489,7 +489,7 @@ async fn event_seq_delivered_via_envelope_counts_toward_continuity() {
                 conversation_id: "conv-env".to_string(),
                 conversation_seq: 117,
                 payload: Some(EventPayload::Read(
-                    flare_im_core_protocol_grpc_types::common::ReadReceiptEvent {
+                    flare_im_core_protocol::common::ReadReceiptEvent {
                         conversation_id: "conv-env".to_string(),
                         ..Default::default()
                     },
@@ -504,14 +504,14 @@ async fn event_seq_delivered_via_envelope_counts_toward_continuity() {
     // ② 下一条消息落在 118：116→117(事件)→118(消息) 是连续的，不该判成缺口。
     dispatcher
         .dispatch(DownlinkPayload::MessagePush(
-            flare_im_core_protocol_grpc_types::common::MessagePush {
-                messages: vec![flare_im_core_protocol_grpc_types::common::Message {
+            flare_im_core_protocol::common::MessagePush {
+                messages: vec![flare_im_core_protocol::common::Message {
                     server_id: "m-118".to_string(),
                     client_msg_id: "c-118".to_string(),
                     conversation_id: "conv-env".to_string(),
                     sender_id: "u2".to_string(),
                     conversation_seq: 118,
-                    message_type: flare_im_core_protocol_grpc_types::common::MessageType::Text
+                    message_type: flare_im_core_protocol::common::MessageType::Text
                         as i32,
                     ..Default::default()
                 }],
@@ -543,7 +543,7 @@ async fn genuine_seq_gap_still_triggers_message_sync() {
             // 11..=19 从未到达 → 真缺口
             conversation_seq: 20,
             payload: Some(EventPayload::Read(
-                flare_im_core_protocol_grpc_types::common::ReadReceiptEvent {
+                flare_im_core_protocol::common::ReadReceiptEvent {
                     conversation_id: "conv-gap".to_string(),
                     ..Default::default()
                 },
@@ -577,7 +577,7 @@ async fn interleaved_operation_events_keep_waterline_contiguous() {
                 conversation_seq: seq,
                 event_id: format!("e-{seq}"),
                 payload: Some(EventPayload::Read(
-                    flare_im_core_protocol_grpc_types::common::ReadReceiptEvent {
+                    flare_im_core_protocol::common::ReadReceiptEvent {
                         conversation_id: "conv-mix".to_string(),
                         ..Default::default()
                     },

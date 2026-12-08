@@ -7,7 +7,7 @@ use crate::events::EventBus;
 use crate::extension::metrics::MetricsRecorder;
 use crate::runtime::link::{ConnectionEpoch, DeviceReach, LinkSignals, ReachProfile};
 use crate::runtime::{Dispatcher, LinkInbound};
-use flare_im_core_protocol_grpc_types::common::DeviceAppState;
+use flare_im_core_protocol::common::DeviceAppState;
 use flare_im_transport::protocol::{Reliability, builder, frame_with_system_command};
 use tokio::sync::RwLock;
 

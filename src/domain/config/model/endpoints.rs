@@ -88,7 +88,7 @@ pub(super) fn endpoint(field: &str, value: &str, schemes: &[&str]) -> Result<Str
         )
     };
     let parsed =
-        flare_im_core_protocol_grpc_access::ParsedUrl::parse(value.trim()).map_err(|_| error())?;
+        flare_im_core_protocol::access::ParsedUrl::parse(value.trim()).map_err(|_| error())?;
     if !schemes.contains(&parsed.scheme())
         || parsed.query().is_some()
         || parsed.fragment().is_some()

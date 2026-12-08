@@ -52,7 +52,7 @@ impl EventDeduper {
 
     pub(crate) fn claim(
         &self,
-        event: &flare_im_core_protocol_grpc_types::common::Event,
+        event: &flare_im_core_protocol::common::Event,
     ) -> EventClaim {
         let key = dedupe_key_for_event(event);
         if let Some(key) = &key {
@@ -112,7 +112,7 @@ impl Drop for EventReservation {
 }
 
 fn dedupe_key_for_event(
-    event: &flare_im_core_protocol_grpc_types::common::Event,
+    event: &flare_im_core_protocol::common::Event,
 ) -> Option<EventDedupeKey> {
     if !event.event_id.trim().is_empty() {
         return Some(EventDedupeKey::EventId(event.event_id.clone()));

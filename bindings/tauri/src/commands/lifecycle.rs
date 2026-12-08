@@ -135,7 +135,7 @@ pub async fn sdk_login(
         .login(
             &user_id,
             token.as_deref(),
-            flare_im_core_engine_storage_sqlite_im::sqlite(),
+            flare_im_core_engine_storage_sqlite::sqlite(),
             move |bus, _msg_store| {
                 let rx = bus.subscribe_shared_raw();
                 let app = app.clone();
@@ -161,7 +161,7 @@ pub async fn sdk_prepare(
     let client = state.client();
     let event_bridge = state.event_bridge();
     let rx = client
-        .prepare_with_event_receiver(&user_id, flare_im_core_engine_storage_sqlite_im::sqlite())
+        .prepare_with_event_receiver(&user_id, flare_im_core_engine_storage_sqlite::sqlite())
         .await
         .map_err(super::map_sdk_err)?;
     spawn_event_bridge(app, rx, event_bridge);

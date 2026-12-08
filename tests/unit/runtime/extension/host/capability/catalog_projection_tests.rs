@@ -312,7 +312,7 @@ async fn a_notice_invalidates_immediately_and_refreshes_without_emitting_for_a_n
     let notices = AppNotices::with_jitter(fixture.api.clone(), fixture.bus.clone(), |_| 1_500);
     let generation = fixture.api.catalog_flight.generation();
     for version in [7, 8] {
-        notices.notice(flare_im_core_protocol_grpc_types::common::AppNotice {
+        notices.notice(flare_im_core_protocol::common::AppNotice {
             topic: PLUGIN_CATALOG_TOPIC.into(),
             version,
             spread_ms: 3_000,

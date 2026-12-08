@@ -7,8 +7,8 @@ publish = false
 [dev-dependencies]
 async-trait = "0.1"
 flare-im-core-engine = { path = "../.." }
-flare-im-core-protocol-grpc-types.workspace = true
-flare-im-core-engine-storage-sqlite-im = { path = "../../storage/sqlite-im" }
+flare-im-core-protocol.workspace = true
+flare-im-core-engine-storage-sqlite = { path = "../../storage/sqlite" }
 serde_json.workspace = true
 sqlx.workspace = true
 tempfile = "3"

@@ -174,7 +174,7 @@ async fn opening_account_storage_restores_missing_conversations_from_local_messa
         .unwrap();
     assert_eq!(loaded.last_message_preview.as_deref(), Some("latest"));
     drop(stores);
-    flare_im_core_engine_storage_sqlite::open_pool(&url)
+    super::super::super::pool::open_pool(&url)
         .await
         .unwrap()
         .close()

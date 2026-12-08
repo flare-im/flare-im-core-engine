@@ -1,6 +1,6 @@
 use super::{MessageActor, MessageDraftService};
 use crate::domain::IMMessage;
-use flare_im_core_protocol_grpc_types::common::Message;
+use flare_im_core_protocol::common::Message;
 
 #[test]
 fn draft_service_fills_required_identity_fields() {

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_im_core_protocol_grpc_types::common::{SyncRes, sync::Payload};
+use flare_im_core_protocol::common::{SyncRes, sync::Payload};
 
 use crate::domain::conversation::model::user_settings::{
     ConfirmedConversationSettings, ConversationUserSettingsPatch,

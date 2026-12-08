@@ -281,7 +281,7 @@ async fn update_status_reports_missing_target_and_applies_when_present() {
 
 #[tokio::test]
 async fn reopened_history_preserves_recall_card_origin_and_unknown_payload() {
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::{
         AppCardContent, CustomContent, Message, MessageContent, message_content::Content,
     };
 

@@ -3,8 +3,8 @@ pub(crate) mod downlink;
 
 use crate::error::{CoreSdkError, Result};
 use crate::infrastructure::protocol::DownlinkPayload;
-use flare_im_core_protocol_grpc_types::common::data_packet::Payload as DataPacketPayload;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::data_packet::Payload as DataPacketPayload;
+use flare_im_core_protocol::common::{
     CustomData, DataPacket, Event, EventEnvelope, MessagePush, SyncRes,
 };
 use flare_im_transport::protocol::flare::core::commands::payload_command::Type as PayloadType;

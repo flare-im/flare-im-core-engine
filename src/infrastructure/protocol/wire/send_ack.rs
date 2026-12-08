@@ -1,7 +1,7 @@
 //! 读写 `SendAck`：服务端对一次发送的回执（受理、落库、拒发）。本地消息怎么随之变化在
 //! [`MessageDeliveryService`]，这里只解释与合成回执这个 wire 包。
 
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     ErrorCode as ProtoErrorCode, SendAccepted, SendAck, SendAckDurability, send_ack,
 };
 

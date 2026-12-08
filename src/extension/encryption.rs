@@ -10,8 +10,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use flare_im_core_protocol_grpc_types::common::message_content::Content as ProtoContent;
-use flare_im_core_protocol_grpc_types::common::{MessageContent, MessageType, PlaceholderContent};
+use flare_im_core_protocol::common::message_content::Content as ProtoContent;
+use flare_im_core_protocol::common::{MessageContent, MessageType, PlaceholderContent};
 use prost::Message as ProstMessage;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

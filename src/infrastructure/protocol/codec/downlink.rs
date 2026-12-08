@@ -1,7 +1,7 @@
 //! 下行载荷：与 flare-im-core-protocol-grpc-types 对齐；DATA 经 `data.proto` `DataPacket.payload` oneof 解码。
 
 use crate::infrastructure::protocol::wire::realtime::RealtimeControl;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     AppNotice, CapabilityPacket, CustomData, Event, EventEnvelope, MessagePush, SendAck,
 };
 

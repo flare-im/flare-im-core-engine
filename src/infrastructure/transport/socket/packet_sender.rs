@@ -4,9 +4,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use flare_im_core_protocol_grpc_types::common::ack::Payload as AckPayload;
-use flare_im_core_protocol_grpc_types::common::data_packet::Payload as DataPacketPayload;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::ack::Payload as AckPayload;
+use flare_im_core_protocol::common::data_packet::Payload as DataPacketPayload;
+use flare_im_core_protocol::common::{
     Ack, ConversationAck, CustomData, DataPacket, ErrorCode as ProtoErrorCode, Event,
     Message as ProtoMessage, RealtimeControlPacket, SyncRes,
 };
@@ -369,7 +369,7 @@ impl PacketSender {
     /// 发送同步请求并等待 DATA 回包（网关对 DATA 为 request-response，须 `send_frame_and_wait`）。
     pub async fn send_sync_and_wait(
         &self,
-        sync: &flare_im_core_protocol_grpc_types::common::Sync,
+        sync: &flare_im_core_protocol::common::Sync,
         timeout: Duration,
     ) -> Result<SyncRes> {
         let packet = DataPacket {
@@ -396,7 +396,7 @@ impl PacketSender {
     /// 发送同步请求（仅发不等；遗留路径，新代码请用 [`Self::send_sync_and_wait`]）。
     pub async fn send_sync(
         &self,
-        sync: &flare_im_core_protocol_grpc_types::common::Sync,
+        sync: &flare_im_core_protocol::common::Sync,
     ) -> Result<()> {
         let packet = DataPacket {
             payload: Some(DataPacketPayload::SyncRequest(sync.clone())),

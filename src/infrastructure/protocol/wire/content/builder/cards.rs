@@ -1,5 +1,5 @@
 use super::{BuiltContent, ContentBuilder};
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     ForwardContent, ForwardItem, ForwardMode, LinkCardContent, MessageContent, MessageType,
     QuoteContent, TextContent, ThreadContent,
 };
@@ -8,7 +8,7 @@ impl ContentBuilder {
     pub fn quote(quoted_message_id: impl Into<String>) -> Self {
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Quote(
+                flare_im_core_protocol::common::message_content::Content::Quote(
                     std::boxed::Box::new(QuoteContent {
                         quoted_message_id: quoted_message_id.into(),
                         quoted_sender_id: String::new(),
@@ -27,7 +27,7 @@ impl ContentBuilder {
 
     pub fn quoted_sender_id(mut self, s: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Quote(
+            && let Some(flare_im_core_protocol::common::message_content::Content::Quote(
                 ref mut q,
             )) = c.content
         {
@@ -38,7 +38,7 @@ impl ContentBuilder {
 
     pub fn quoted_text_preview(mut self, s: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Quote(
+            && let Some(flare_im_core_protocol::common::message_content::Content::Quote(
                 ref mut q,
             )) = c.content
         {
@@ -49,7 +49,7 @@ impl ContentBuilder {
 
     pub fn quoted_content(mut self, content: MessageContent) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Quote(
+            && let Some(flare_im_core_protocol::common::message_content::Content::Quote(
                 ref mut q,
             )) = c.content
         {
@@ -65,14 +65,14 @@ impl ContentBuilder {
 
     pub fn current_text(mut self, s: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Quote(
+            && let Some(flare_im_core_protocol::common::message_content::Content::Quote(
                 ref mut q,
             )) = c.content
         {
             q.current_content = Some(Box::new(MessageContent {
                 content: Some(
-                    flare_im_core_protocol_grpc_types::common::message_content::Content::Text(
-                        flare_im_core_protocol_grpc_types::common::TextContent {
+                    flare_im_core_protocol::common::message_content::Content::Text(
+                        flare_im_core_protocol::common::TextContent {
                             text: s.into(),
                             mentions: Vec::new(),
                         },
@@ -85,14 +85,14 @@ impl ContentBuilder {
 
     pub fn current_content(mut self, content: MessageContent) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Quote(
+            && let Some(flare_im_core_protocol::common::message_content::Content::Quote(
                 ref mut q,
             )) = c.content
         {
             // 防止出现 Quote 套 Quote，避免展示与摘要链路歧义。
             let is_quote = matches!(
                 content.content,
-                Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Quote(_))
+                Some(flare_im_core_protocol::common::message_content::Content::Quote(_))
             );
             q.current_content = if is_quote {
                 None
@@ -114,7 +114,7 @@ impl ContentBuilder {
     pub fn thread(thread_id: impl Into<String>) -> Self {
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Thread(
+                flare_im_core_protocol::common::message_content::Content::Thread(
                     std::boxed::Box::new(ThreadContent {
                         thread_id: thread_id.into(),
                         thread_title: String::new(),
@@ -133,7 +133,7 @@ impl ContentBuilder {
     pub fn thread_title(mut self, s: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
             && let Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Thread(
+                flare_im_core_protocol::common::message_content::Content::Thread(
                     ref mut t,
                 ),
             ) = c.content
@@ -146,7 +146,7 @@ impl ContentBuilder {
     pub fn forward(mode: ForwardMode, title: Option<String>, items: Vec<ForwardItem>) -> Self {
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Forward(
+                flare_im_core_protocol::common::message_content::Content::Forward(
                     ForwardContent {
                         mode: mode as i32,
                         title,
@@ -164,7 +164,7 @@ impl ContentBuilder {
     pub fn forward_title(mut self, s: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
             && let Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Forward(
+                flare_im_core_protocol::common::message_content::Content::Forward(
                     ref mut f,
                 ),
             ) = c.content
@@ -178,7 +178,7 @@ impl ContentBuilder {
     pub fn link_card(url: impl Into<String>) -> Self {
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::LinkCard(
+                flare_im_core_protocol::common::message_content::Content::LinkCard(
                     LinkCardContent {
                         url: url.into(),
                         title: String::new(),
@@ -198,7 +198,7 @@ impl ContentBuilder {
     pub fn link_card_thumbnail_url(mut self, u: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
             && let Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::LinkCard(
+                flare_im_core_protocol::common::message_content::Content::LinkCard(
                     ref mut l,
                 ),
             ) = c.content
@@ -211,7 +211,7 @@ impl ContentBuilder {
     pub fn link_card_site_name(mut self, s: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
             && let Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::LinkCard(
+                flare_im_core_protocol::common::message_content::Content::LinkCard(
                     ref mut l,
                 ),
             ) = c.content
@@ -225,21 +225,21 @@ impl ContentBuilder {
         if let Some(ref mut c) = self.content {
             match c.content {
                 Some(
-                    flare_im_core_protocol_grpc_types::common::message_content::Content::LinkCard(
+                    flare_im_core_protocol::common::message_content::Content::LinkCard(
                         ref mut l,
                     ),
                 ) => {
                     l.title = t.into();
                 }
                 Some(
-                    flare_im_core_protocol_grpc_types::common::message_content::Content::Location(
+                    flare_im_core_protocol::common::message_content::Content::Location(
                         ref mut loc,
                     ),
                 ) => {
                     loc.title = t.into();
                 }
                 Some(
-                    flare_im_core_protocol_grpc_types::common::message_content::Content::Card(
+                    flare_im_core_protocol::common::message_content::Content::Card(
                         ref mut card,
                     ),
                 ) => {

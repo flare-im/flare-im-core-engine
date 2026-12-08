@@ -16,7 +16,7 @@
 
 - **发送** `MessageSendUseCase::submit` 准备消息，再交给可靠队列。队列调用 `OutgoingSendStore::enqueue_send` 提交乐观消息、会话摘要和待发记录。确认处理用 `complete_send` 提交消息终态及待发清理，随后发布发送确认事件。实现见 [发送用例](../application/commands/message/send/mod.rs)、[可靠队列](../runtime/reliable_queue/actor/mod.rs)及[确认处理](../runtime/reliable_queue/actor/confirmation.rs)。
 - **同步** 会话调度经协议适配器发请求。入站数据经过 wire 转换后由同步用例应用到本地仓储。游标推进和事件发布由应用用例按提交结果决定。实现见 [同步适配器](../runtime/sync/adapter/mod.rs)和[事件应用](../application/commands/sync/apply/event_applier.rs)。
-- **持久化** 领域声明消息、会话和原子提交端口，`StoreProvider` 是宿主接入的公开契约。原生 SQLite 和浏览器 IndexedDB 在各自适配器实现提交。内存实现与浏览器热状态共享消息和会话更新逻辑。实现见 [内存仓储](persistence/memory_im/mod.rs)、[SQLite](../../storage/sqlite-im/)和 [IndexedDB](../../storage/indexeddb/)。
+- **持久化** 领域声明消息、会话和原子提交端口，`StoreProvider` 是宿主接入的公开契约。原生 SQLite 和浏览器 IndexedDB 在各自适配器实现提交。内存实现与浏览器热状态共享消息和会话更新逻辑。实现见 [内存仓储](persistence/memory_im/mod.rs)、[SQLite](../../storage/sqlite/)和 [IndexedDB](../../storage/indexeddb/)。
 
 ## 协议解码基准
 

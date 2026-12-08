@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use crate::infrastructure::protocol::wire::sync::SYNC_RECORD_CODEC;
-use flare_im_core_protocol_grpc_types::common::event::Payload as EventPayload;
+use flare_im_core_protocol::common::event::Payload as EventPayload;
 use tokio::sync::{Mutex as AsyncMutex, RwLock, mpsc};
 use tracing::warn;
 
@@ -36,7 +36,7 @@ use crate::runtime::link::DeviceReach;
 use crate::runtime::link::server_clock::ServerClock;
 use crate::runtime::notification::AlertLedger;
 use crate::runtime::notification::delivery_acks::DeliveryAcks;
-use flare_im_core_protocol_grpc_types::common::TypingAggregatePacket;
+use flare_im_core_protocol::common::TypingAggregatePacket;
 
 const SEQ_REPAIR_BASE_BACKOFF_MS: u64 = 1_000;
 const SEQ_REPAIR_MAX_BACKOFF_MS: u64 = 60_000;

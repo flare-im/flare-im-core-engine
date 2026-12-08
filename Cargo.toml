@@ -5,7 +5,6 @@ members = [
     "xtask",
     "tests/external-consumer",
     "storage/sqlite",
-    "storage/sqlite-im",
     "storage/indexeddb",
     "bindings/shared",
     "bindings/c",
@@ -24,7 +23,7 @@ authors = ["Flare Team"]
 license = "Apache-2.0"
 
 [workspace.dependencies]
-flare-im-core-protocol-grpc-types = { version = "1.0.0", path = "../flare-im-core-protocol-grpc/crates/flare-proto" }
+flare-im-core-protocol = { version = "1.0.0", path = "../flare-im-core-protocol" }
 flare-im-core-protocol-grpc = { version = "1.0.0", path = "../flare-im-core-protocol-grpc" }
 flare-im-transport = { version = "1.0.0", path = "../flare-im-transport", default-features = false }
 tonic = "0.14"
@@ -99,8 +98,7 @@ e2ee = ["dep:chacha20poly1305", "dep:x25519-dalek", "dep:hkdf"]
 
 [dependencies]
 flare-im-transport = { workspace = true, default-features = false, features = ["client", "websocket", "compression-gzip", "encryption-aes-gcm"] }
-flare-im-core-protocol-grpc-types = { workspace = true }
-flare-im-core-protocol-grpc-access = { version = "1.0.0", path = "../flare-im-core-protocol-grpc/crates/flare-access-contract" }
+flare-im-core-protocol = { workspace = true, features = ["access"] }
 chrono = { workspace = true }
 
 serde = { workspace = true }
@@ -136,7 +134,7 @@ pulldown-cmark = "0.12"
 # The browser cannot capture a backtrace, and anyhow's `std` feature would still link the
 # backtrace printer and symbol demangler into the WASM bundle; native builds keep it.
 anyhow = { workspace = true }
-# wasm 走浏览器的 `String.prototype.normalize`，共用路径的 URL 判定走 `flare_im_core_protocol_grpc_access::ParsedUrl`。
+# wasm 走浏览器的 `String.prototype.normalize`，共用路径的 URL 判定走 `flare_im_core_protocol::access::ParsedUrl`。
 # 这里的 `url` 只留给原生专属代码：`file:` 转路径，以及必须和 reqwest 同样解析的钉扎。
 unicode-normalization = "0.1"
 url = "2.5"
@@ -198,9 +196,10 @@ criterion = "0.5"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 sqlx = { workspace = true }
-# 只写 path：sqlite-im 依赖本 crate，带 version 会在发布图里成环；无 version 的 dev 依赖发布时会被剥掉
+# The SQLite adapter compiles into the unit tests as a copy (src/lib.rs), and its pool logs through `log`.
+log = "0.4"
+# 只写 path：SQLite 存储依赖本 crate，带 version 会在发布图里成环；无 version 的 dev 依赖发布时会被剥掉
 flare-im-core-engine-storage-sqlite = { path = "storage/sqlite" }
-flare-im-core-engine-storage-sqlite-im = { path = "storage/sqlite-im" }
 
 [[bench]]
 name = "perf_baseline"

@@ -8,8 +8,8 @@ pub(crate) fn snapshot_hint(
     user_id: String,
     status: String,
     occurred_at: i64,
-) -> flare_im_core_protocol_grpc_types::common::PresenceHintPacket {
-    flare_im_core_protocol_grpc_types::common::PresenceHintPacket {
+) -> flare_im_core_protocol::common::PresenceHintPacket {
+    flare_im_core_protocol::common::PresenceHintPacket {
         user_id,
         status,
         occurred_at: Some(occurred_at),

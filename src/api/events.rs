@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     MessageRecallEvent, ReadReceiptEvent, SendAck, TypingAggregatePacket, TypingStatePacket,
 };
 
@@ -311,7 +311,7 @@ impl IMClient {
         f: F,
     ) -> Result<Subscription>
     where
-        F: Fn(&str, &flare_im_core_protocol_grpc_types::common::CustomEvent)
+        F: Fn(&str, &flare_im_core_protocol::common::CustomEvent)
             + Send
             + Sync
             + 'static,

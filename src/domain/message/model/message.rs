@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     MessageRetentionPolicy, MessageRetentionState, OfflinePushInfo,
 };
 
@@ -527,8 +527,8 @@ impl IMMessage {
 }
 
 // Re-export proto 消息相关类型（供上层使用）
-pub use flare_im_core_protocol_grpc_types::common::MessageType;
-pub use flare_im_core_protocol_grpc_types::common::{
+pub use flare_im_core_protocol::common::MessageType;
+pub use flare_im_core_protocol::common::{
     AudioInfo, ConversationType, DeleteScope, DeleteType, ImageFormat, ImageInfo, MarkType,
     Message, MessageSource, MessageStatus, ReactionAction, SendAck, VideoInfo,
 };

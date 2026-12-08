@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use flare_im_core_protocol_grpc_types::common::CapabilityPacket;
+use flare_im_core_protocol::common::CapabilityPacket;
 
 use super::*;
 use crate::extension::ExtensionDescriptor;

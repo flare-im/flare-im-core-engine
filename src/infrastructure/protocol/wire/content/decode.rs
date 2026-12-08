@@ -8,14 +8,14 @@ use crate::domain::content::model::message_elem::{
     UNSUPPORTED_CONTENT_REASON, VideoElem, VideoInfoElem,
 };
 use crate::error::{CoreSdkError, Result};
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     ImageFormat, message_content::Content as ProtoContent,
 };
 use serde_json::Value;
 
 /// 解码前 proto `ImageContent` 是否视为动图（与 [crate::content::message_elem::image_elem_is_motion] 语义一致）
 pub fn proto_image_content_is_motion(
-    i: &flare_im_core_protocol_grpc_types::common::ImageContent,
+    i: &flare_im_core_protocol::common::ImageContent,
 ) -> bool {
     i.source.as_ref().is_some_and(|s| {
         if s.animated {
@@ -39,7 +39,7 @@ pub(super) fn elem_ms_to_i64(ms: u64) -> i64 {
     i64::try_from(ms).unwrap_or(i64::MAX)
 }
 
-fn app_card_to_elem(card: &flare_im_core_protocol_grpc_types::common::AppCardContent) -> Elem {
+fn app_card_to_elem(card: &flare_im_core_protocol::common::AppCardContent) -> Elem {
     match card.card_type.as_str() {
         PLUGIN_MESSAGE_CARD_TYPE => Elem::Custom(CustomElem {
             r#type: card.card_type.clone(),
@@ -55,8 +55,8 @@ fn app_card_to_elem(card: &flare_im_core_protocol_grpc_types::common::AppCardCon
     }
 }
 
-impl From<&flare_im_core_protocol_grpc_types::common::AppCardContent> for AppCardElem {
-    fn from(card: &flare_im_core_protocol_grpc_types::common::AppCardContent) -> Self {
+impl From<&flare_im_core_protocol::common::AppCardContent> for AppCardElem {
+    fn from(card: &flare_im_core_protocol::common::AppCardContent) -> Self {
         Self {
             app_id: card.app_id.clone(),
             card_type: card.card_type.clone(),
@@ -86,8 +86,8 @@ pub(super) fn app_card_content(
     app_id: impl Into<String>,
     card_type: impl Into<String>,
     title: impl Into<String>,
-) -> flare_im_core_protocol_grpc_types::common::AppCardContent {
-    flare_im_core_protocol_grpc_types::common::AppCardContent {
+) -> flare_im_core_protocol::common::AppCardContent {
+    flare_im_core_protocol::common::AppCardContent {
         app_id: app_id.into(),
         card_type: card_type.into(),
         title: title.into(),
@@ -102,13 +102,13 @@ pub(super) fn app_card_content(
 }
 
 pub(super) fn image_info_out(
-    info: Option<&flare_im_core_protocol_grpc_types::common::ImageInfo>,
+    info: Option<&flare_im_core_protocol::common::ImageInfo>,
 ) -> Result<Option<ImageInfoElem>> {
     info.cloned().map(image_info_from_wire).transpose()
 }
 
 pub(crate) fn image_info_from_wire(
-    image: flare_im_core_protocol_grpc_types::common::ImageInfo,
+    image: flare_im_core_protocol::common::ImageInfo,
 ) -> Result<ImageInfoElem> {
     Ok(ImageInfoElem {
         uuid: image.uuid,
@@ -125,7 +125,7 @@ pub(crate) fn image_info_from_wire(
 }
 
 fn video_info_out(
-    o: Option<&flare_im_core_protocol_grpc_types::common::VideoInfo>,
+    o: Option<&flare_im_core_protocol::common::VideoInfo>,
 ) -> Option<VideoInfoElem> {
     let v = o?;
     Some(VideoInfoElem {
@@ -140,7 +140,7 @@ fn video_info_out(
 }
 
 fn audio_info_out(
-    o: Option<&flare_im_core_protocol_grpc_types::common::AudioInfo>,
+    o: Option<&flare_im_core_protocol::common::AudioInfo>,
 ) -> Option<AudioInfoElem> {
     let a = o?;
     Some(AudioInfoElem {
@@ -152,7 +152,7 @@ fn audio_info_out(
     })
 }
 
-fn mention_out(m: &flare_im_core_protocol_grpc_types::common::Mention) -> Result<MentionElem> {
+fn mention_out(m: &flare_im_core_protocol::common::Mention) -> Result<MentionElem> {
     Ok(MentionElem {
         r#type: decode_message_enum("mentions.type", m.r#type)?,
         user_id: m.user_id.clone(),
@@ -164,7 +164,7 @@ fn mention_out(m: &flare_im_core_protocol_grpc_types::common::Mention) -> Result
 }
 
 fn nested_content(
-    mc: Option<&flare_im_core_protocol_grpc_types::common::MessageContent>,
+    mc: Option<&flare_im_core_protocol::common::MessageContent>,
 ) -> Result<Option<Box<Elem>>> {
     mc.and_then(|message| message.content.as_ref())
         .map(|content| proto_content_to_out(content).map(Box::new))
@@ -280,10 +280,10 @@ pub(super) fn proto_content_to_out(c: &ProtoContent) -> Result<Elem> {
     })
 }
 
-impl TryFrom<&flare_im_core_protocol_grpc_types::common::QuoteContent> for Elem {
+impl TryFrom<&flare_im_core_protocol::common::QuoteContent> for Elem {
     type Error = CoreSdkError;
 
-    fn try_from(q: &flare_im_core_protocol_grpc_types::common::QuoteContent) -> Result<Self> {
+    fn try_from(q: &flare_im_core_protocol::common::QuoteContent) -> Result<Self> {
         Ok(Elem::Quote(QuoteElem {
             quoted_message_id: q.quoted_message_id.clone(),
             quoted_sender_id: q.quoted_sender_id.clone(),
@@ -294,10 +294,10 @@ impl TryFrom<&flare_im_core_protocol_grpc_types::common::QuoteContent> for Elem 
     }
 }
 
-impl TryFrom<&flare_im_core_protocol_grpc_types::common::ForwardContent> for Elem {
+impl TryFrom<&flare_im_core_protocol::common::ForwardContent> for Elem {
     type Error = CoreSdkError;
 
-    fn try_from(f: &flare_im_core_protocol_grpc_types::common::ForwardContent) -> Result<Self> {
+    fn try_from(f: &flare_im_core_protocol::common::ForwardContent) -> Result<Self> {
         Ok(Elem::Forward(ForwardElem {
             mode: decode_message_enum("forward.mode", f.mode)?,
             title: f.title.clone(),
@@ -329,10 +329,10 @@ impl TryFrom<&flare_im_core_protocol_grpc_types::common::ForwardContent> for Ele
     }
 }
 
-impl TryFrom<&flare_im_core_protocol_grpc_types::common::ThreadContent> for Elem {
+impl TryFrom<&flare_im_core_protocol::common::ThreadContent> for Elem {
     type Error = CoreSdkError;
 
-    fn try_from(t: &flare_im_core_protocol_grpc_types::common::ThreadContent) -> Result<Self> {
+    fn try_from(t: &flare_im_core_protocol::common::ThreadContent) -> Result<Self> {
         Ok(Elem::Thread(ThreadElem {
             thread_id: t.thread_id.clone(),
             thread_title: t.thread_title.clone(),
@@ -342,8 +342,8 @@ impl TryFrom<&flare_im_core_protocol_grpc_types::common::ThreadContent> for Elem
     }
 }
 
-impl From<&flare_im_core_protocol_grpc_types::common::RichTextContent> for Elem {
-    fn from(r: &flare_im_core_protocol_grpc_types::common::RichTextContent) -> Self {
+impl From<&flare_im_core_protocol::common::RichTextContent> for Elem {
+    fn from(r: &flare_im_core_protocol::common::RichTextContent) -> Self {
         Elem::RichText(RichTextElem {
             doc_json: r.doc_json.clone(),
             content_schema: r.content_schema.clone(),
@@ -358,10 +358,10 @@ impl From<&flare_im_core_protocol_grpc_types::common::RichTextContent> for Elem 
     }
 }
 
-impl TryFrom<&flare_im_core_protocol_grpc_types::common::ImageGroupContent> for Elem {
+impl TryFrom<&flare_im_core_protocol::common::ImageGroupContent> for Elem {
     type Error = CoreSdkError;
 
-    fn try_from(ig: &flare_im_core_protocol_grpc_types::common::ImageGroupContent) -> Result<Self> {
+    fn try_from(ig: &flare_im_core_protocol::common::ImageGroupContent) -> Result<Self> {
         Ok(Elem::ImageGroup(ImageGroupElem {
             images: ig
                 .images
@@ -375,8 +375,8 @@ impl TryFrom<&flare_im_core_protocol_grpc_types::common::ImageGroupContent> for 
     }
 }
 
-impl From<&flare_im_core_protocol_grpc_types::common::NotificationContent> for Elem {
-    fn from(n: &flare_im_core_protocol_grpc_types::common::NotificationContent) -> Self {
+impl From<&flare_im_core_protocol::common::NotificationContent> for Elem {
+    fn from(n: &flare_im_core_protocol::common::NotificationContent) -> Self {
         Elem::Notification(NotificationElem {
             title: n.title.clone(),
             body: n.body.clone(),

@@ -908,7 +908,7 @@ async fn failed_projection_is_replayed_after_message_storage_and_survives_a_new_
     use crate::infrastructure::persistence::{
         SqliteConversationRepo, SqliteMessageRepo, in_memory_im_provider, sqlite_init_schema,
     };
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::{
         Message, MessageContent, TextContent, message_content::Content,
     };
     let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
@@ -942,14 +942,14 @@ async fn failed_projection_is_replayed_after_message_storage_and_survives_a_new_
                 conversation_id: "conv-1".into(),
                 channel_id: "group-1".into(),
                 conversation_type:
-                    flare_im_core_protocol_grpc_types::common::ConversationType::Group as i32,
+                    flare_im_core_protocol::common::ConversationType::Group as i32,
                 sender_id: "u2".into(),
                 conversation_seq: 1,
                 content: Some(MessageContent {
                     content: Some(Content::Text(TextContent {
                         text: "hello".into(),
-                        mentions: vec![flare_im_core_protocol_grpc_types::common::Mention {
-                            r#type: flare_im_core_protocol_grpc_types::common::MentionType::User
+                        mentions: vec![flare_im_core_protocol::common::Mention {
+                            r#type: flare_im_core_protocol::common::MentionType::User
                                 as i32,
                             user_id: "u1".into(),
                             ..Default::default()

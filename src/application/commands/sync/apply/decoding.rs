@@ -1,4 +1,4 @@
-use flare_im_core_protocol_grpc_types::common::event::Payload as DomainEventPayload;
+use flare_im_core_protocol::common::event::Payload as DomainEventPayload;
 
 use crate::domain::sync::{SyncPage, SyncPageItem};
 
@@ -92,11 +92,11 @@ fn sync_item_seq(item_seq: u64, payload_seq: u64) -> u64 {
     if item_seq > 0 { item_seq } else { payload_seq }
 }
 
-fn is_valid_sync_event(event: &flare_im_core_protocol_grpc_types::common::Event) -> bool {
+fn is_valid_sync_event(event: &flare_im_core_protocol::common::Event) -> bool {
     event.payload.is_some() && event.r#type != 0
 }
 
-fn is_valid_sync_message(message: &flare_im_core_protocol_grpc_types::common::Message) -> bool {
+fn is_valid_sync_message(message: &flare_im_core_protocol::common::Message) -> bool {
     message.conversation_seq > 0
         || !message.server_id.trim().is_empty()
         || !message.client_msg_id.trim().is_empty()

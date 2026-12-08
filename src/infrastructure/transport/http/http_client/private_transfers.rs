@@ -82,7 +82,7 @@ impl HttpClient {
             })?;
         }
         // 带 userinfo 的地址在解析时就被拒绝。
-        let target = flare_im_core_protocol_grpc_access::ParsedUrl::parse(url).map_err(|_| {
+        let target = flare_im_core_protocol::access::ParsedUrl::parse(url).map_err(|_| {
             CoreSdkError::localized(
                 crate::error::ErrorCode::InvalidParameter,
                 "invalid private upload URL",

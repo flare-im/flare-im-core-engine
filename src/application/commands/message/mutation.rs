@@ -16,7 +16,7 @@ use crate::domain::{
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::port::EventPublisher;
 use crate::events::{EventBus, MessageEvent, SdkEvent};
-use flare_im_core_protocol_grpc_types::common::{MessageDeleteEvent, PinEvent, UnpinEvent};
+use flare_im_core_protocol::common::{MessageDeleteEvent, PinEvent, UnpinEvent};
 
 const REQUEST_TIMEOUT_SECS: u64 = 15;
 const RESOLVE_WAIT_STEP_MS: u64 = 100;
@@ -157,7 +157,7 @@ impl MessageMutationUseCase {
         self.store
             .update_status(
                 resolved.server_id(),
-                flare_im_core_protocol_grpc_types::common::MessageStatus::Recalled,
+                flare_im_core_protocol::common::MessageStatus::Recalled,
             )
             .await?;
         // 只改存储是不够的：可观测视图靠总线事件刷新。
@@ -169,7 +169,7 @@ impl MessageMutationUseCase {
         if let Some(bus) = &self.bus {
             bus.emit(SdkEvent::Message(MessageEvent::Recalled {
                 conversation_id,
-                event: flare_im_core_protocol_grpc_types::common::MessageRecallEvent {
+                event: flare_im_core_protocol::common::MessageRecallEvent {
                     server_msg_id,
                     ..Default::default()
                 },

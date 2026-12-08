@@ -14,7 +14,7 @@ use crate::domain::message::model::IMMessage;
 use crate::domain::message::port::ForwardableCards;
 use crate::domain::{ConversationStore, UserReader};
 use crate::error::{CoreSdkError, ErrorCode, Result};
-use flare_im_core_protocol_grpc_types::common::ImageFormat;
+use flare_im_core_protocol::common::ImageFormat;
 
 #[derive(Clone, Debug)]
 pub struct CreateLocationRequest {

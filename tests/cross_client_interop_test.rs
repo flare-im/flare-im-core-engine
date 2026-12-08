@@ -69,7 +69,7 @@ async fn login(ws_url: &str, user_id: &str, token: &str) -> (Session, UnboundedR
         .login(
             user_id,
             Some(token),
-            flare_im_core_engine_storage_sqlite_im::sqlite(),
+            flare_im_core_engine_storage_sqlite::sqlite(),
             move |bus, _| {
                 let mut raw = bus.subscribe_shared_raw();
                 tokio::spawn(async move {

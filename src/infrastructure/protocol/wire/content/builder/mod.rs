@@ -5,7 +5,7 @@ mod cards;
 mod notices;
 mod rich_document;
 
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     Mention, MentionType, MessageContent, MessageType, TextContent,
 };
 
@@ -54,7 +54,7 @@ impl ContentBuilder {
         let text = text.into();
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol_grpc_types::common::message_content::Content::Text(
+                flare_im_core_protocol::common::message_content::Content::Text(
                     TextContent {
                         text: text.clone(),
                         mentions: vec![],
@@ -70,7 +70,7 @@ impl ContentBuilder {
 
     pub fn mention_all(mut self, start: i32, length: i32) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Text(
+            && let Some(flare_im_core_protocol::common::message_content::Content::Text(
                 ref mut t,
             )) = c.content
         {
@@ -88,7 +88,7 @@ impl ContentBuilder {
 
     pub fn mention_user(mut self, user_id: impl Into<String>, start: i32, length: i32) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol_grpc_types::common::message_content::Content::Text(
+            && let Some(flare_im_core_protocol::common::message_content::Content::Text(
                 ref mut t,
             )) = c.content
         {

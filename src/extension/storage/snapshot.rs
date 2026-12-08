@@ -1,6 +1,6 @@
 use crate::domain::{IMMessage, PendingSendVo};
 use crate::{CoreSdkError, ErrorCode, Result};
-use flare_im_core_protocol_grpc_types::common::{MessageRetentionPolicy, MessageRetentionState};
+use flare_im_core_protocol::common::{MessageRetentionPolicy, MessageRetentionState};
 use prost::Message;
 use serde::{Deserialize, Serialize};
 

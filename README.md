@@ -4,7 +4,7 @@ English · [Simplified Chinese](README.zh-CN.md)
 
 > ## ⚠ Clone this next to its sibling repos
 
-This crate depends on `flare-im-transport`, `flare-im-core-protocol-grpc-types` and `flare-im-core-protocol-grpc` by **path**
+This crate depends on `flare-im-transport`, `flare-im-core-protocol` and `flare-im-core-protocol-grpc` by **path**
 (`../flare-im-transport`, …). Cloning this repository on its own does not build — the failure
 happens in `cargo metadata`, before it ever reaches your code, so the error names an
 internal workspace member and says nothing about the real cause.
@@ -56,7 +56,7 @@ ABI / IPC / language boundary.
 | Layer | Responsibility |
 | --- | --- |
 | `flare-im-transport` | Transport, connection, framing, negotiation, heartbeat, and other base communication primitives |
-| `flare-im-core-protocol-grpc-types` | The single wire contract — `DataPacket`, `Message`, `SyncRes`, `CapabilityPacket`, etc. |
+| `flare-im-core-protocol` | The single wire contract — `DataPacket`, `Message`, `SyncRes`, `CapabilityPacket`, etc. |
 | `flare-im-core-engine` | Client IM behavior, offline local state, projection, the outbound queue, event routing, extension-capability entry points |
 | bindings | Boundary adapters for C/Tauri/Wasm — they never re-implement core semantics |
 

@@ -21,7 +21,7 @@ use async_trait::async_trait;
 use flare_im_core_engine::event::{ConnectionEvent, MessageEvent, SdkEvent, SdkEventKind};
 use flare_im_core_engine::prelude::*;
 use flare_im_core_engine::storage::in_memory_im_provider;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     Ack, Event, Message, ReadAck, SendAccepted, SendAckDurability, ack, send_ack,
 };
 use flare_im_transport::config_types::TransportProtocol;
@@ -118,7 +118,7 @@ impl ServerEventHandler for Ingest {
             ack_id: None,
             ack_at: None,
             payload: Some(ack::Payload::Send(
-                flare_im_core_protocol_grpc_types::common::SendAck {
+                flare_im_core_protocol::common::SendAck {
                     client_msg_id: message.client_msg_id.clone(),
                     conversation_id: message.conversation_id,
                     ack_id: None,

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     ConversationType as ProtoConversationType, Message as ProtoMessage,
 };
 

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::net::IpAddr;
 use std::sync::{Arc, PoisonError, RwLock};
 
-use flare_im_core_protocol_grpc_access::ParsedUrl;
+use flare_im_core_protocol::access::ParsedUrl;
 
 use super::HttpClient;
 use super::router::{CoreHttpService, HttpRouter};

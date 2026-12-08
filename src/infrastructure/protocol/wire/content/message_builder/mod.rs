@@ -5,7 +5,7 @@ use crate::domain::content::model::draft::{DraftEnvelope, DraftOfflinePush};
 use crate::domain::conversation::model::ConversationType;
 use crate::domain::message::port::MessageIdentity;
 use crate::error::{CoreSdkError, ErrorCode, Result};
-use flare_im_core_protocol_grpc_types::common::{Message, MessageSource, OfflinePushInfo};
+use flare_im_core_protocol::common::{Message, MessageSource, OfflinePushInfo};
 
 mod dispatch;
 mod service;

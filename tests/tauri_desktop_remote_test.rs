@@ -1,5 +1,5 @@
 //! Tauri 使用的 Rust Core 链路联调，走 `IMClient::login` +
-//! `flare_im_core_engine_storage_sqlite_im::sqlite()`（`sdk_login` 命令就是这两行的透传），连真实网关，
+//! `flare_im_core_engine_storage_sqlite::sqlite()`（`sdk_login` 命令就是这两行的透传），连真实网关，
 //! 断言登录 → 会话同步 → **实时推送到达**。
 //!
 //! 覆盖核心、SQLite 仓储及传输。Tauri 窗口、IPC 和设备行为由对应端的测试验证。
@@ -101,7 +101,7 @@ async fn desktop_stack_logs_in_and_receives_realtime_push() {
         .login(
             &user_id,
             token.as_deref(),
-            flare_im_core_engine_storage_sqlite_im::sqlite(),
+            flare_im_core_engine_storage_sqlite::sqlite(),
             move |bus, _| {
                 let mut raw = bus.subscribe_shared_raw();
                 tokio::spawn(async move {

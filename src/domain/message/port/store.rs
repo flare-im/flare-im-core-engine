@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     ContentVisibility, MessageRetentionLifecycle, MessageRetentionPolicy, MessageRetentionState,
 };
 use std::collections::{BTreeSet, HashMap};
@@ -135,7 +135,7 @@ fn clear_retained_content(message: &mut IMMessage) {
 
 pub fn retention_hides_content(state: &MessageRetentionState) -> bool {
     state.lifecycle
-        == flare_im_core_protocol_grpc_types::common::MessageRetentionLifecycle::Purged as i32
+        == flare_im_core_protocol::common::MessageRetentionLifecycle::Purged as i32
         || matches!(
             ContentVisibility::try_from(state.content_visibility).ok(),
             Some(
@@ -190,9 +190,9 @@ pub fn merge_message_event_state(incoming: &mut IMMessage, existing: &IMMessage)
                 &user,
                 &emoji,
                 if present {
-                    flare_im_core_protocol_grpc_types::common::ReactionAction::Add
+                    flare_im_core_protocol::common::ReactionAction::Add
                 } else {
-                    flare_im_core_protocol_grpc_types::common::ReactionAction::Remove
+                    flare_im_core_protocol::common::ReactionAction::Remove
                 } as i32,
             );
         }

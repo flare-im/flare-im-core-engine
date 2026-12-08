@@ -99,7 +99,7 @@ fn cold_start_once() {
         &runtime,
         client.prepare(
             "cold-start-user",
-            flare_im_core_engine_storage_sqlite_im::sqlite(),
+            flare_im_core_engine_storage_sqlite::sqlite(),
         ),
     );
     prepare.expect("prepare");
@@ -146,7 +146,7 @@ async fn open_storage_client(
         .await
         .unwrap();
     let (db, observed) =
-        observed_store::ObservedStore::wrap(flare_im_core_engine_storage_sqlite_im::sqlite());
+        observed_store::ObservedStore::wrap(flare_im_core_engine_storage_sqlite::sqlite());
     client.prepare("baseline-user", db).await.unwrap();
     (client, observed.opened())
 }

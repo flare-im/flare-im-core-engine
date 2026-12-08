@@ -181,6 +181,12 @@
 
 ### 变更
 
+- SQLite 存储收成一个包：`flare-im-core-engine-storage-sqlite-im` 并进 `flare-im-core-engine-storage-sqlite`（目录
+  `storage/sqlite`），不再单独发布。IM 仓储与账号开库（`sqlite()`、`encrypted_sqlite`、`repos`、`provider`）在包根，原来的
+  连接池与 schema 注册移到 `pool` 模块：`flare_im_core_engine_storage_sqlite_im::` 改为 `flare_im_core_engine_storage_sqlite::`，
+  `flare_im_core_engine_storage_sqlite::{open_pool, register_schema_init, ..}` 改为 `flare_im_core_engine_storage_sqlite::pool::{..}`。
+- `flare-im-core-engine-ffi`（`bindings/c`）与 `flare-im-core-engine-wasm`（`bindings/wasm`）设 `publish = false`，不再发到
+  crates.io；它们是各平台包的构建输入，构建方式不变。
 - 媒体消息改由调用方声明来源（破坏性）：`create_image` / `create_image_with_thumbnail` / `create_video` /
   `create_audio` / `create_file` 收 `MediaSource`（`Uploaded { id }` / `Path` / `Uri` / `Blob`），
   `create_image_group` 收 `Vec<ImageGroupBuildItem>`；绑定参数 `imageId` / `videoId` / `audioId` / `fileId` →

@@ -49,7 +49,7 @@ cd flare-im-core-engine && cargo check
 | 层 | 职责 |
 | --- | --- |
 | `flare-im-transport` | 传输、连接、帧、协商、心跳等基础通信能力 |
-| `flare-im-core-protocol-grpc-types` | 唯一 wire contract，包含 `DataPacket`、`Message`、`SyncRes`、`CapabilityPacket` 等 |
+| `flare-im-core-protocol` | 唯一 wire contract，包含 `DataPacket`、`Message`、`SyncRes`、`CapabilityPacket` 等 |
 | `flare-im-core-engine` | 客户端 IM 行为、离线本地状态、投影、outbound queue、事件路由、扩展能力入口 |
 | bindings | C/Tauri/UniFFI/Wasm 的边界适配，不复制核心语义 |
 

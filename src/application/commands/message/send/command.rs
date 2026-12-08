@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use flare_im_core_protocol_grpc_types::common::OfflinePushInfo;
+use flare_im_core_protocol::common::OfflinePushInfo;
 
 use crate::domain::content::model::message_elem::Elem;
 use crate::domain::conversation::model::ConversationType;

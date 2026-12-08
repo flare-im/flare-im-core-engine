@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     MessageRetentionPolicy, MessageRetentionState, OfflinePushInfo,
 };
 use schemars::JsonSchema;

@@ -2,7 +2,7 @@ use flare_im_core_engine::storage::{AccountStoreResources, OpenedAccountStore, S
 
 use std::sync::{Arc, OnceLock};
 
-use flare_im_core_engine_storage_sqlite::{
+use super::pool::{
     SqliteSecurityConfig, create_pool_with_security, database_url_from_path, open_pool,
     open_pool_with_security, register_schema_init_with, run_registered_schema_inits,
 };

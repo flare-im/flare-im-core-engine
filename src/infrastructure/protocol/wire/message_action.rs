@@ -1,7 +1,7 @@
 use crate::domain::MessageTransportAction;
 use crate::domain::sync::model::event::{Event, EventType};
-use flare_im_core_protocol_grpc_types::common::event::Payload as EventPayload;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::event::Payload as EventPayload;
+use flare_im_core_protocol::common::{
     MarkEvent, MessageDeleteEvent, MessageEditEvent, MessageRecallEvent, PinEvent, ReactionEvent,
     UnmarkEvent, UnpinEvent,
 };
@@ -38,7 +38,7 @@ fn action_payload(action: &MessageTransportAction) -> (EventType, EventPayload) 
             EventType::EventMessageEdit,
             EventPayload::Edit(MessageEditEvent {
                 server_msg_id: server_msg_id.clone(),
-                new_content: flare_im_core_protocol_grpc_types::common::MessageContent::decode(
+                new_content: flare_im_core_protocol::common::MessageContent::decode(
                     new_content.as_slice(),
                 )
                 .ok(),

@@ -5,7 +5,7 @@ use crate::domain::{
     OperationApplyResult,
 };
 use crate::error::ErrorCode;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     MessageRetentionPolicy, MessageRetentionState, MessageStatus,
 };
 
@@ -24,7 +24,7 @@ fn local_message(server_id: &str, client_msg_id: &str) -> IMMessage {
 
 #[tokio::test]
 async fn failed_content_conversion_leaves_the_edit_watermark_available_for_retry() {
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::{
         ForwardContent, MessageContent, message_content::Content,
     };
     use prost::Message as _;
@@ -462,7 +462,7 @@ async fn reaction_updates_are_visible_by_server_and_client_message_id() {
             "server-memory-reaction-1",
             "u2",
             "thumbsup",
-            flare_im_core_protocol_grpc_types::common::ReactionAction::Add as i32,
+            flare_im_core_protocol::common::ReactionAction::Add as i32,
         )
         .await
         .unwrap();
@@ -490,7 +490,7 @@ async fn reaction_updates_are_visible_by_server_and_client_message_id() {
             "server-memory-reaction-1",
             "u2",
             "thumbsup",
-            flare_im_core_protocol_grpc_types::common::ReactionAction::Remove as i32,
+            flare_im_core_protocol::common::ReactionAction::Remove as i32,
         )
         .await
         .unwrap();

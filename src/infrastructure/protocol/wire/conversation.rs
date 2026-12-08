@@ -1,7 +1,7 @@
-//! Wire ↔ 领域：会话摘要、成员与最后一条消息预览（`flare_im_core_protocol_grpc_types` 的 ConversationSummary 一族）。
+//! Wire ↔ 领域：会话摘要、成员与最后一条消息预览（`flare_im_core_protocol` 的 ConversationSummary 一族）。
 //! 网络与持久化层拿到 proto 后即在这里转成 [`Conversation`]，domain 与 application 只见领域模型。
 
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     ConversationParticipant as WireParticipant, ConversationSummary, MessagePreview,
 };
 

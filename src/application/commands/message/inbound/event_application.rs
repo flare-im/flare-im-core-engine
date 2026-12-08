@@ -1,6 +1,6 @@
 //! Apply the same message events from realtime delivery and synchronization replay.
 
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     Event, MessageDeleteEvent, MessageEditEvent, MessageRecallEvent, ReadReceiptEvent,
     event::Payload,
 };

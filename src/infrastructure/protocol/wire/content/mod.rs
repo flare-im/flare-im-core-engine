@@ -18,9 +18,9 @@ use crate::error::Result;
 pub(crate) use decode::image_info_from_wire;
 pub use decode::{decoded_content_to_elem, proto_image_content_is_motion};
 pub use encode::elem_to_message_content;
-use flare_im_core_protocol_grpc_types::MessageContentExt;
-use flare_im_core_protocol_grpc_types::common::MessageType;
-use flare_im_core_protocol_grpc_types::common::message_content::Content as ProtoContent;
+use flare_im_core_protocol::MessageContentExt;
+use flare_im_core_protocol::common::MessageType;
+use flare_im_core_protocol::common::message_content::Content as ProtoContent;
 
 impl DecodedContent {
     /// 列表/搜索用短文案：与 [`crate::domain::content::model::message_elem::elem_plain_summary`] 一致（JSON 载荷，稳定 `k` + `a`）。
@@ -107,7 +107,7 @@ pub(super) fn decode_wire_content(bytes: &[u8]) -> Result<Option<ProtoContent>> 
     if bytes.is_empty() {
         return Ok(None);
     }
-    let mc = flare_im_core_protocol_grpc_types::common::MessageContent::decode_from_bytes(bytes)
+    let mc = flare_im_core_protocol::common::MessageContent::decode_from_bytes(bytes)
         .map_err(|e| {
             crate::error::CoreSdkError::deserialization_error(format!(
                 "decode MessageContent: {}",
@@ -132,9 +132,9 @@ pub(super) fn inbound_elem(content: ProtoContent) -> Result<crate::domain::Elem>
 /// 这里不丢弃消息（丢弃等于让攻击者能让别人的消息凭空消失），
 /// 而是把不合规的富文本降级成纯文本占位：渲染器永远见不到那棵树。
 fn sanitize_inbound_content(
-    content: flare_im_core_protocol_grpc_types::common::message_content::Content,
-) -> flare_im_core_protocol_grpc_types::common::message_content::Content {
-    use flare_im_core_protocol_grpc_types::common::message_content::Content;
+    content: flare_im_core_protocol::common::message_content::Content,
+) -> flare_im_core_protocol::common::message_content::Content {
+    use flare_im_core_protocol::common::message_content::Content;
     let Content::RichText(ref rich) = content else {
         return content;
     };
@@ -151,7 +151,7 @@ fn sanitize_inbound_content(
                 doc_json_bytes = rich.doc_json.len(),
                 "入站富文本未通过校验，降级为纯文本占位"
             );
-            Content::Text(flare_im_core_protocol_grpc_types::common::TextContent {
+            Content::Text(flare_im_core_protocol::common::TextContent {
                 text: rich.plain_text.clone(),
                 mentions: Vec::new(),
             })
@@ -171,9 +171,9 @@ mod inbound_hardening_tests;
 /// 「只接收@我」也无从判断。跨端判据必须看**对端收到的那条**，
 /// 只断言本地构建结果会漏掉这一整段。
 pub fn mentions_from_content(
-    content: &flare_im_core_protocol_grpc_types::common::MessageContent,
+    content: &flare_im_core_protocol::common::MessageContent,
 ) -> ParsedMentions {
-    use flare_im_core_protocol_grpc_types::common::{MentionType, message_content::Content};
+    use flare_im_core_protocol::common::{MentionType, message_content::Content};
     let Some(Content::Text(text)) = content.content.as_ref() else {
         return ParsedMentions::default();
     };

@@ -10,7 +10,7 @@ fn info(image_id: &str, uuid: &str, url: &str) -> ImageInfoElem {
         size: 0,
         width: 0,
         height: 0,
-        format: flare_im_core_protocol_grpc_types::common::ImageFormat::Unspecified,
+        format: flare_im_core_protocol::common::ImageFormat::Unspecified,
         animated: false,
         blurhash: String::new(),
     }

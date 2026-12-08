@@ -166,13 +166,13 @@ async fn an_in_flight_recall_stays_outside_the_sync_cursor_and_can_retry_after_f
         EventBus::new(),
         deduper.clone(),
     );
-    let event = flare_im_core_protocol_grpc_types::common::Event {
+    let event = flare_im_core_protocol::common::Event {
         event_id: "recall-in-flight".into(),
         conversation_id: "conv-1".into(),
         conversation_seq: 2,
         payload: Some(
-            flare_im_core_protocol_grpc_types::common::event::Payload::Recall(
-                flare_im_core_protocol_grpc_types::common::MessageRecallEvent {
+            flare_im_core_protocol::common::event::Payload::Recall(
+                flare_im_core_protocol::common::MessageRecallEvent {
                     server_msg_id: "server-1".into(),
                     ..Default::default()
                 },
@@ -206,7 +206,7 @@ async fn an_in_flight_recall_stays_outside_the_sync_cursor_and_can_retry_after_f
         [false]
     );
     let message =
-        crate::domain::IMMessage::try_from(flare_im_core_protocol_grpc_types::common::Message {
+        crate::domain::IMMessage::try_from(flare_im_core_protocol::common::Message {
             server_id: "server-1".into(),
             client_msg_id: "client-1".into(),
             conversation_id: "conv-1".into(),
@@ -227,7 +227,7 @@ async fn an_in_flight_recall_stays_outside_the_sync_cursor_and_can_retry_after_f
     );
     assert_eq!(
         message_repo.get("server-1").await.unwrap().unwrap().status,
-        flare_im_core_protocol_grpc_types::common::MessageStatus::Recalled
+        flare_im_core_protocol::common::MessageStatus::Recalled
     );
     assert_eq!(
         applier
@@ -278,16 +278,16 @@ async fn replay_read_receipt_marks_outgoing_messages_as_read() {
         conversation_id: "conv-1".to_string(),
         sender_id: "u1".to_string(),
         conversation_seq: 5,
-        status: flare_im_core_protocol_grpc_types::common::MessageStatus::Sent,
+        status: flare_im_core_protocol::common::MessageStatus::Sent,
         ..Default::default()
     };
     message_repo.save_batch(&[message]).await.unwrap();
 
-    let event = flare_im_core_protocol_grpc_types::common::Event {
+    let event = flare_im_core_protocol::common::Event {
         conversation_id: "conv-1".to_string(),
         payload: Some(
-            flare_im_core_protocol_grpc_types::common::event::Payload::Read(
-                flare_im_core_protocol_grpc_types::common::ReadReceiptEvent {
+            flare_im_core_protocol::common::event::Payload::Read(
+                flare_im_core_protocol::common::ReadReceiptEvent {
                     conversation_id: "conv-1".to_string(),
                     read_seq: 5,
                     user_id: "u2".to_string(),
@@ -309,15 +309,15 @@ async fn replay_read_receipt_marks_outgoing_messages_as_read() {
         .unwrap();
     assert_eq!(
         updated.status,
-        flare_im_core_protocol_grpc_types::common::MessageStatus::Sent
+        flare_im_core_protocol::common::MessageStatus::Sent
     );
     assert!(updated.is_read);
 }
 
 #[tokio::test]
 async fn replay_edits_never_make_or_unmake_a_plugin_card() {
-    use flare_im_core_protocol_grpc_types::common::message_content::Content;
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::message_content::Content;
+    use flare_im_core_protocol::common::{
         AppCardContent, MessageContent, MessageEditEvent, TextContent, event::Payload,
     };
     use prost::Message as _;
@@ -367,7 +367,7 @@ async fn replay_edits_never_make_or_unmake_a_plugin_card() {
         };
     let stored = |server_id: &str, seq: u64, content: &MessageContent| {
         let mut message = crate::domain::IMMessage::try_from(
-            flare_im_core_protocol_grpc_types::common::Message {
+            flare_im_core_protocol::common::Message {
                 server_id: server_id.into(),
                 client_msg_id: format!("c-{server_id}"),
                 conversation_id: "conv-1".into(),
@@ -390,7 +390,7 @@ async fn replay_edits_never_make_or_unmake_a_plugin_card() {
         .await
         .unwrap();
     let edit = |server_msg_id: &str, seq: u64, content: MessageContent| {
-        flare_im_core_protocol_grpc_types::common::Event {
+        flare_im_core_protocol::common::Event {
             conversation_id: "conv-1".into(),
             conversation_seq: seq,
             payload: Some(Payload::Edit(MessageEditEvent {
@@ -429,7 +429,7 @@ async fn replay_edits_never_make_or_unmake_a_plugin_card() {
 #[tokio::test]
 async fn replay_plugin_state_waits_for_its_card_then_applies_newer_versions_only() {
     use crate::events::{MessageEvent, SdkEvent};
-    use flare_im_core_protocol_grpc_types::common::event::Payload;
+    use flare_im_core_protocol::common::event::Payload;
     let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
     sqlite_init_schema(&pool).await.unwrap();
     let message_repo = Arc::new(SqliteMessageRepo::new(pool));
@@ -464,14 +464,14 @@ async fn replay_plugin_state_waits_for_its_card_then_applies_newer_versions_only
         EventDeduper::new(Some(32)),
     );
     let event = |id: &str, seq: u64, version: u64, values: &str| {
-        flare_im_core_protocol_grpc_types::common::Event {
+        flare_im_core_protocol::common::Event {
             event_id: id.to_string(),
             conversation_id: "conv-1".to_string(),
             conversation_seq: seq,
-            r#type: flare_im_core_protocol_grpc_types::common::EventType::EventMessagePluginState
+            r#type: flare_im_core_protocol::common::EventType::EventMessagePluginState
                 as i32,
             payload: Some(Payload::PluginState(
-                flare_im_core_protocol_grpc_types::common::PluginStateEvent {
+                flare_im_core_protocol::common::PluginStateEvent {
                     server_msg_id: "server-card-1".to_string(),
                     plugin_id: "example.poll".to_string(),
                     entity: "poll-1".to_string(),

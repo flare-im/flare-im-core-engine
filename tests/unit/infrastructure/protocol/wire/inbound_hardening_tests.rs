@@ -1,5 +1,5 @@
 use super::*;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::{
     MessageContent, RichTextContent, message_content::Content,
 };
 use prost::Message as _;
@@ -13,7 +13,7 @@ fn encoded(content: Content) -> Vec<u8> {
 
 #[test]
 fn nested_content_rejects_unknown_enum_codes_at_the_message_boundary() {
-    use flare_im_core_protocol_grpc_types::common::{
+    use flare_im_core_protocol::common::{
         ForwardContent, ForwardItem, Mention, TextContent,
     };
 
@@ -123,7 +123,7 @@ fn well_formed_inbound_rich_doc_passes_through() {
 #[test]
 fn plain_text_content_is_untouched() {
     let ok = encoded(Content::Text(
-        flare_im_core_protocol_grpc_types::common::TextContent {
+        flare_im_core_protocol::common::TextContent {
             text: "hello".to_string(),
             mentions: Vec::new(),
         },

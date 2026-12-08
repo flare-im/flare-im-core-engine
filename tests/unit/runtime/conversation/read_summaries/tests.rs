@@ -65,7 +65,7 @@ impl ReadReceiptTransport for FakeTransport {
 }
 
 fn group_message(server_id: &str, sender: &str, seq: u64) -> IMMessage {
-    let mut message = IMMessage::try_from(flare_im_core_protocol_grpc_types::common::Message {
+    let mut message = IMMessage::try_from(flare_im_core_protocol::common::Message {
         server_id: server_id.into(),
         client_msg_id: format!("c-{server_id}"),
         conversation_id: "group-1".into(),
@@ -219,7 +219,7 @@ async fn read_receipts_refresh_only_older_unread_own_messages_after_a_debounce()
     // Another member read up to seq 3, through the bus.
     bus.publish(SdkEvent::Message(MessageEvent::ReadReceipt {
         conversation_id: "group-1".into(),
-        event: flare_im_core_protocol_grpc_types::common::ReadReceiptEvent {
+        event: flare_im_core_protocol::common::ReadReceiptEvent {
             conversation_id: "group-1".into(),
             user_id: "u2".into(),
             read_seq: 3,

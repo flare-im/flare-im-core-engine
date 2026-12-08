@@ -51,7 +51,7 @@ fn message_with_an_invalid_enum_does_not_cover_its_sequence() {
                 SyncPageEntry {
                     conversation_seq: 42,
                     item: SyncPageItem::Message(
-                        flare_im_core_protocol_grpc_types::common::Message {
+                        flare_im_core_protocol::common::Message {
                             conversation_seq: 42,
                             source: 99,
                             ..Default::default()

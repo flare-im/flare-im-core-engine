@@ -5,8 +5,8 @@ use crate::domain::content::policy::rich_doc_v2::validate_doc_json;
 use crate::domain::content::policy::url_safety::is_safe_remote_url;
 use crate::domain::message::model::IMMessage;
 use crate::error::{CoreSdkError, ErrorCode, Result};
-use flare_im_core_protocol_grpc_types::common::message_content::Content as ProtoContent;
-use flare_im_core_protocol_grpc_types::common::{
+use flare_im_core_protocol::common::message_content::Content as ProtoContent;
+use flare_im_core_protocol::common::{
     AudioInfo, ImageInfo, MessageContent, QuoteContent, VideoInfo,
 };
 
@@ -22,7 +22,7 @@ pub(crate) fn validate_outbound_message(message: &IMMessage) -> Result<()> {
     }
 
     let is_quote_message =
-        message.message_type == flare_im_core_protocol_grpc_types::common::MessageType::Quote;
+        message.message_type == flare_im_core_protocol::common::MessageType::Quote;
     if let Some(elem) = message.content.as_ref() {
         let content = elem_to_message_content(elem);
         validate_content_contract(&content, is_quote_message)?;
