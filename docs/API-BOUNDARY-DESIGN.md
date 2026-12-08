@@ -16,7 +16,7 @@
 | P1 | `prepare` 返回 `()`，`connect` 和带 `before_connect` 的 `login` 返回具有八个公开字段的 `ConnectedApis`，设备对象另有可取当前消息、会话和视图的访问器。 | 本地已准备与链路已认证的概念混在同一类型。登录回调把消息仓储和总线交给上层，IM SDK 实际依赖此路径。[生命周期](../src/api/im_client.rs#L285) · [账号快照](../src/runtime/session/handle.rs#L16) · [IM SDK 会话集成](../../flare-im-sdk/src/runtime/app/connect.rs#L235) |
 | P1 | `extension_context_for` 已能发放 scoped context，`ExtensionContext` 及生命周期上下文仍公开 `bus()`、`store()`。 | 收窄根 `lib.rs` 仍可能从扩展路径取得过宽权限。订阅、投影和写分区都需要各自的授权边界。[授予路径](../src/runtime/session/client/extension_lifecycle.rs#L218) · [扩展上下文](../src/extension/mod.rs#L795) · [生命周期上下文](../src/extension/mod.rs#L862) |
 | P1 | 消息有四种发送入口，可靠入队和缺队列时的直接发送都返回 `SendAck`。普通事件分支在持久化之前发出 `ReceivedBatch`。 | 调用者无法从签名判断成功代表本地提交、传输结果还是服务端确认。在入站写失败时，读模型可能查不到刚收到的事件。[消息入口](../src/runtime/session/message.rs#L168) · [发件实现](../src/application/commands/message/send.rs#L174) · [入站时序](../src/runtime/dispatcher/dispatch.rs#L95) |
-| P1 | 插件能力实现已离开 `src/api`，`CapabilityApi` 和目录、页面、命令恢复等仍可从账号快照、Rust 导出和 L1 获取。 | 业务宿主的发布节奏及通用 Engine 的契约仍耦合。宿主已有 bundle 与确认驱动的商业装配入口，可用于承接迁移。[API 转导](../src/api/mod.rs#L39) · [L1 插件操作](../bindings/contract/apis.json#L1038) · [商业装配](../../flare-im-client-runtime/rust/composition/src/lib.rs#L60) |
+| P1 | 插件能力实现已离开 `src/api`，`CapabilityApi` 和目录、页面、命令恢复等仍可从账号快照、Rust 导出和 L1 获取。 | 业务宿主的发布节奏及通用 Engine 的契约仍耦合。宿主已有 bundle 与确认驱动的商业装配入口，可用于承接迁移。[API 转导](../src/api/mod.rs#L39) · [L1 插件操作](../bindings/contract/apis.json#L1038) · [商业装配](../../flare-im-client-runtime/src/composition/mod.rs#L60) |
 
 ## 2. 接口分组与权限
 

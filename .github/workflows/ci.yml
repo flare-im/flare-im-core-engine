@@ -403,7 +403,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo tree --locked -p flare-im-core-engine --edges normal --prefix none > "$RUNNER_TEMP/core-deps"
-          if grep -E '^(sqlx|rusqlite|flare-im-core-sdk-(sqlite-im|storage-indexeddb)|flare-im-sdk|flare-im-client-runtime-composition) v' "$RUNNER_TEMP/core-deps"; then
+          if grep -E '^(sqlx|rusqlite|flare-im-core-sdk-(sqlite-im|storage-indexeddb)|flare-im-sdk|flare-im-client-runtime) v' "$RUNNER_TEMP/core-deps"; then
             exit 1
           fi
 
