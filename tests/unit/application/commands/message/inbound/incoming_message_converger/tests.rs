@@ -41,13 +41,11 @@ async fn terminal_snapshots_in_one_batch_reach_consumers_only_once() {
         .build()
         .encode();
     let mut purged = original.clone();
-    purged.retention_state = Some(
-        flare_im_core_protocol::common::MessageRetentionState {
-            lifecycle: 5,
-            content_visibility: 4,
-            ..Default::default()
-        },
-    );
+    purged.retention_state = Some(flare_im_core_protocol::common::MessageRetentionState {
+        lifecycle: 5,
+        content_visibility: 4,
+        ..Default::default()
+    });
     let messages = Arc::new(MemoryMessageStore::new());
     let converger = IncomingMessageConverger::new(
         crate::infrastructure::protocol::wire::send_ack::synthetic_ack_from_incoming,
@@ -189,15 +187,11 @@ async fn projected_duplicate_applies_redaction_without_receiving_or_unreading_ag
     let mut snapshot = local.clone();
     snapshot.is_read = false;
     snapshot.encoded_content.clear();
-    snapshot.retention_state = Some(
-        flare_im_core_protocol::common::MessageRetentionState {
-            lifecycle: flare_im_core_protocol::common::MessageRetentionLifecycle::Expired
-                as i32,
-            content_visibility:
-                flare_im_core_protocol::common::ContentVisibility::Redacted as i32,
-            ..Default::default()
-        },
-    );
+    snapshot.retention_state = Some(flare_im_core_protocol::common::MessageRetentionState {
+        lifecycle: flare_im_core_protocol::common::MessageRetentionLifecycle::Expired as i32,
+        content_visibility: flare_im_core_protocol::common::ContentVisibility::Redacted as i32,
+        ..Default::default()
+    });
     assert!(
         converger
             .converge_messages("me", vec![snapshot.clone()], InboundSource::SyncReplay)

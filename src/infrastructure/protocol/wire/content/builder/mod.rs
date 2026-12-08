@@ -54,12 +54,10 @@ impl ContentBuilder {
         let text = text.into();
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol::common::message_content::Content::Text(
-                    TextContent {
-                        text: text.clone(),
-                        mentions: vec![],
-                    },
-                ),
+                flare_im_core_protocol::common::message_content::Content::Text(TextContent {
+                    text: text.clone(),
+                    mentions: vec![],
+                }),
             ),
         };
         Self {
@@ -70,9 +68,8 @@ impl ContentBuilder {
 
     pub fn mention_all(mut self, start: i32, length: i32) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol::common::message_content::Content::Text(
-                ref mut t,
-            )) = c.content
+            && let Some(flare_im_core_protocol::common::message_content::Content::Text(ref mut t)) =
+                c.content
         {
             t.mentions.push(Mention {
                 r#type: MentionType::All as i32,
@@ -88,9 +85,8 @@ impl ContentBuilder {
 
     pub fn mention_user(mut self, user_id: impl Into<String>, start: i32, length: i32) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol::common::message_content::Content::Text(
-                ref mut t,
-            )) = c.content
+            && let Some(flare_im_core_protocol::common::message_content::Content::Text(ref mut t)) =
+                c.content
         {
             t.mentions.push(Mention {
                 r#type: MentionType::User as i32,

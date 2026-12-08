@@ -12,9 +12,7 @@ use flare_im_core_protocol::common::{
 const SLOW_DELIVERY_LOG_THRESHOLD_MS: u64 = 1000;
 
 impl Dispatcher {
-    pub(super) fn event_conversation_id(
-        event: &flare_im_core_protocol::common::Event,
-    ) -> &str {
+    pub(super) fn event_conversation_id(event: &flare_im_core_protocol::common::Event) -> &str {
         let outer = event.conversation_id.trim();
         if !outer.is_empty() {
             return outer;
@@ -453,10 +451,7 @@ impl Dispatcher {
         }
     }
 
-    async fn apply_single_event(
-        &self,
-        ev: &flare_im_core_protocol::common::Event,
-    ) -> bool {
+    async fn apply_single_event(&self, ev: &flare_im_core_protocol::common::Event) -> bool {
         let current_user_id = self.current_user_id.read().await.clone();
         if let Some(EventPayload::Message(message)) = &ev.payload {
             let message = match IMMessage::try_from(message.clone()) {

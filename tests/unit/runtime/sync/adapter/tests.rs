@@ -322,9 +322,7 @@ fn critical_events_skip_requires_known_watermark_at_or_below_checkpoint() {
 #[test]
 fn snapshot_cutover_triggers_on_stale_or_hint_recovery() {
     use crate::infrastructure::protocol::wire::sync::snapshot_cutover_required;
-    use flare_im_core_protocol::common::{
-        SyncRecoveryHint, SyncSessionHints, SyncStaleContext,
-    };
+    use flare_im_core_protocol::common::{SyncRecoveryHint, SyncSessionHints, SyncStaleContext};
 
     assert!(!snapshot_cutover_required(None, None));
 

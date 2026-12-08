@@ -1,9 +1,6 @@
 use super::{EventClaim, EventDeduper};
 
-fn record(
-    deduper: &EventDeduper,
-    event: &flare_im_core_protocol::common::Event,
-) -> bool {
+fn record(deduper: &EventDeduper, event: &flare_im_core_protocol::common::Event) -> bool {
     match deduper.claim(event) {
         EventClaim::New(reservation) => {
             reservation.complete();

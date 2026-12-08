@@ -128,8 +128,7 @@ async fn concurrent_message_push_dispatch_is_lossless_for_slow_subscriber() {
                     conversation_id: format!("conv-{}", task_id % 4),
                     sender_id: "u2".to_string(),
                     conversation_seq: seq,
-                    message_type: flare_im_core_protocol::common::MessageType::Text
-                        as i32,
+                    message_type: flare_im_core_protocol::common::MessageType::Text as i32,
                     ..Default::default()
                 });
             }

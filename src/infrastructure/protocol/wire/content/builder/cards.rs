@@ -27,9 +27,8 @@ impl ContentBuilder {
 
     pub fn quoted_sender_id(mut self, s: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol::common::message_content::Content::Quote(
-                ref mut q,
-            )) = c.content
+            && let Some(flare_im_core_protocol::common::message_content::Content::Quote(ref mut q)) =
+                c.content
         {
             q.quoted_sender_id = s.into();
         }
@@ -38,9 +37,8 @@ impl ContentBuilder {
 
     pub fn quoted_text_preview(mut self, s: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol::common::message_content::Content::Quote(
-                ref mut q,
-            )) = c.content
+            && let Some(flare_im_core_protocol::common::message_content::Content::Quote(ref mut q)) =
+                c.content
         {
             q.quoted_text_preview = s.into();
         }
@@ -49,9 +47,8 @@ impl ContentBuilder {
 
     pub fn quoted_content(mut self, content: MessageContent) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol::common::message_content::Content::Quote(
-                ref mut q,
-            )) = c.content
+            && let Some(flare_im_core_protocol::common::message_content::Content::Quote(ref mut q)) =
+                c.content
         {
             q.quoted_content = Some(Box::new(content));
         }
@@ -65,9 +62,8 @@ impl ContentBuilder {
 
     pub fn current_text(mut self, s: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol::common::message_content::Content::Quote(
-                ref mut q,
-            )) = c.content
+            && let Some(flare_im_core_protocol::common::message_content::Content::Quote(ref mut q)) =
+                c.content
         {
             q.current_content = Some(Box::new(MessageContent {
                 content: Some(
@@ -85,9 +81,8 @@ impl ContentBuilder {
 
     pub fn current_content(mut self, content: MessageContent) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(flare_im_core_protocol::common::message_content::Content::Quote(
-                ref mut q,
-            )) = c.content
+            && let Some(flare_im_core_protocol::common::message_content::Content::Quote(ref mut q)) =
+                c.content
         {
             // 防止出现 Quote 套 Quote，避免展示与摘要链路歧义。
             let is_quote = matches!(
@@ -132,11 +127,8 @@ impl ContentBuilder {
 
     pub fn thread_title(mut self, s: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(
-                flare_im_core_protocol::common::message_content::Content::Thread(
-                    ref mut t,
-                ),
-            ) = c.content
+            && let Some(flare_im_core_protocol::common::message_content::Content::Thread(ref mut t)) =
+                c.content
         {
             t.thread_title = s.into();
         }
@@ -146,13 +138,11 @@ impl ContentBuilder {
     pub fn forward(mode: ForwardMode, title: Option<String>, items: Vec<ForwardItem>) -> Self {
         let content = MessageContent {
             content: Some(
-                flare_im_core_protocol::common::message_content::Content::Forward(
-                    ForwardContent {
-                        mode: mode as i32,
-                        title,
-                        items,
-                    },
-                ),
+                flare_im_core_protocol::common::message_content::Content::Forward(ForwardContent {
+                    mode: mode as i32,
+                    title,
+                    items,
+                }),
             ),
         };
         Self {
@@ -163,11 +153,9 @@ impl ContentBuilder {
 
     pub fn forward_title(mut self, s: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(
-                flare_im_core_protocol::common::message_content::Content::Forward(
-                    ref mut f,
-                ),
-            ) = c.content
+            && let Some(flare_im_core_protocol::common::message_content::Content::Forward(
+                ref mut f,
+            )) = c.content
         {
             let t = s.into();
             f.title = if t.trim().is_empty() { None } else { Some(t) };
@@ -197,11 +185,9 @@ impl ContentBuilder {
 
     pub fn link_card_thumbnail_url(mut self, u: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(
-                flare_im_core_protocol::common::message_content::Content::LinkCard(
-                    ref mut l,
-                ),
-            ) = c.content
+            && let Some(flare_im_core_protocol::common::message_content::Content::LinkCard(
+                ref mut l,
+            )) = c.content
         {
             l.thumbnail_url = u.into();
         }
@@ -210,11 +196,9 @@ impl ContentBuilder {
 
     pub fn link_card_site_name(mut self, s: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(
-                flare_im_core_protocol::common::message_content::Content::LinkCard(
-                    ref mut l,
-                ),
-            ) = c.content
+            && let Some(flare_im_core_protocol::common::message_content::Content::LinkCard(
+                ref mut l,
+            )) = c.content
         {
             l.site_name = s.into();
         }
@@ -224,25 +208,19 @@ impl ContentBuilder {
     pub fn title(mut self, t: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content {
             match c.content {
-                Some(
-                    flare_im_core_protocol::common::message_content::Content::LinkCard(
-                        ref mut l,
-                    ),
-                ) => {
+                Some(flare_im_core_protocol::common::message_content::Content::LinkCard(
+                    ref mut l,
+                )) => {
                     l.title = t.into();
                 }
-                Some(
-                    flare_im_core_protocol::common::message_content::Content::Location(
-                        ref mut loc,
-                    ),
-                ) => {
+                Some(flare_im_core_protocol::common::message_content::Content::Location(
+                    ref mut loc,
+                )) => {
                     loc.title = t.into();
                 }
-                Some(
-                    flare_im_core_protocol::common::message_content::Content::Card(
-                        ref mut card,
-                    ),
-                ) => {
+                Some(flare_im_core_protocol::common::message_content::Content::Card(
+                    ref mut card,
+                )) => {
                     card.title = t.into();
                 }
                 _ => {}

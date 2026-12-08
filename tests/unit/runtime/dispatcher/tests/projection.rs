@@ -154,13 +154,11 @@ async fn failed_read_and_conversation_delete_events_remain_replayable() {
     let events = [
         (
             "CREATE TRIGGER fail_event BEFORE UPDATE OF is_read ON messages BEGIN SELECT RAISE(ABORT, 'read failed'); END",
-            EventPayload::Read(
-                flare_im_core_protocol::common::ReadReceiptEvent {
-                    user_id: "u2".into(),
-                    read_seq: 1,
-                    ..Default::default()
-                },
-            ),
+            EventPayload::Read(flare_im_core_protocol::common::ReadReceiptEvent {
+                user_id: "u2".into(),
+                read_seq: 1,
+                ..Default::default()
+            }),
         ),
         (
             "CREATE TRIGGER fail_event BEFORE DELETE ON conversations BEGIN SELECT RAISE(ABORT, 'delete failed'); END",
@@ -242,8 +240,7 @@ async fn stored_message_with_failed_projection_blocks_both_cursors_until_replay(
             client_msg_id: format!("client-{seq}"),
             conversation_id: "group-projection-gap".into(),
             channel_id: "group-projection-gap".into(),
-            conversation_type: flare_im_core_protocol::common::ConversationType::Group
-                as i32,
+            conversation_type: flare_im_core_protocol::common::ConversationType::Group as i32,
             sender_id: "u2".into(),
             conversation_seq: seq,
             ..Default::default()
@@ -401,8 +398,7 @@ async fn persist_worker_counts_duplicate_queued_messages_and_mentions_once() {
         client_msg_id: "client-duplicate".into(),
         conversation_id: "group-duplicate".into(),
         channel_id: "group-duplicate".into(),
-        conversation_type: flare_im_core_protocol::common::ConversationType::Group
-            as i32,
+        conversation_type: flare_im_core_protocol::common::ConversationType::Group as i32,
         sender_id: "u2".into(),
         conversation_seq: 5,
         ..Default::default()
@@ -559,8 +555,7 @@ fn repair_message(conversation_id: &str, server_id: String, seq: u64) -> IMMessa
     IMMessage::try_from(flare_im_core_protocol::common::Message {
         conversation_id: conversation_id.into(),
         channel_id: conversation_id.into(),
-        conversation_type: flare_im_core_protocol::common::ConversationType::Group
-            as i32,
+        conversation_type: flare_im_core_protocol::common::ConversationType::Group as i32,
         server_id,
         sender_id: "u2".into(),
         conversation_seq: seq,

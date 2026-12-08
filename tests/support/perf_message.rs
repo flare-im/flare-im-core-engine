@@ -1,7 +1,5 @@
 use flare_im_core_protocol::common::message_content::Content as MessageContentPayload;
-use flare_im_core_protocol::common::{
-    Message, MessageContent, MessageType, TextContent,
-};
+use flare_im_core_protocol::common::{Message, MessageContent, MessageType, TextContent};
 
 pub(super) fn sample_proto_message(seq: u64) -> Message {
     Message {
@@ -12,8 +10,7 @@ pub(super) fn sample_proto_message(seq: u64) -> Message {
         source: flare_im_core_protocol::common::MessageSource::User as i32,
         created_at: seq as i64,
         conversation_seq: seq,
-        conversation_type: flare_im_core_protocol::common::ConversationType::Single
-            as i32,
+        conversation_type: flare_im_core_protocol::common::ConversationType::Single as i32,
         message_type: MessageType::Text as i32,
         channel_id: "u2".to_string(),
         content: Some(MessageContent {

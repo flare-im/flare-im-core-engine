@@ -53,10 +53,7 @@ impl SyncPage {
             let message = match entry.item {
                 SyncPageItem::Message(message) => message,
                 SyncPageItem::Event(Event {
-                    payload:
-                        Some(flare_im_core_protocol::common::event::Payload::Message(
-                            message,
-                        )),
+                    payload: Some(flare_im_core_protocol::common::event::Payload::Message(message)),
                     ..
                 }) => message,
                 _ => return None,

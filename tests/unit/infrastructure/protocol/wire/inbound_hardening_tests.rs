@@ -1,7 +1,5 @@
 use super::*;
-use flare_im_core_protocol::common::{
-    MessageContent, RichTextContent, message_content::Content,
-};
+use flare_im_core_protocol::common::{MessageContent, RichTextContent, message_content::Content};
 use prost::Message as _;
 
 fn encoded(content: Content) -> Vec<u8> {
@@ -13,9 +11,7 @@ fn encoded(content: Content) -> Vec<u8> {
 
 #[test]
 fn nested_content_rejects_unknown_enum_codes_at_the_message_boundary() {
-    use flare_im_core_protocol::common::{
-        ForwardContent, ForwardItem, Mention, TextContent,
-    };
+    use flare_im_core_protocol::common::{ForwardContent, ForwardItem, Mention, TextContent};
 
     let contents = [
         (
@@ -122,12 +118,10 @@ fn well_formed_inbound_rich_doc_passes_through() {
 /// 非富文本内容不走这条路，零额外开销。
 #[test]
 fn plain_text_content_is_untouched() {
-    let ok = encoded(Content::Text(
-        flare_im_core_protocol::common::TextContent {
-            text: "hello".to_string(),
-            mentions: Vec::new(),
-        },
-    ));
+    let ok = encoded(Content::Text(flare_im_core_protocol::common::TextContent {
+        text: "hello".to_string(),
+        mentions: Vec::new(),
+    }));
     let decoded = decode_content_bytes(&ok).expect("解码");
     let DecodedContent::Content(content) = decoded else {
         panic!("应当解出内容");

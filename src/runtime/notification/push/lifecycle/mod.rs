@@ -180,11 +180,13 @@ fn valid_metadata(input: &PushTokenInput) -> bool {
         .is_none_or(|value| plain(value, 255, b"._-".as_slice()))
         && match input.environment.as_deref() {
             None => true,
-            Some("sandbox" | "production") => input.provider == "apns"
-                || (input.provider == "jpush"
-                    && flare_im_core_protocol::client_platform::normalize_device_platform(
-                        &input.platform,
-                    ) == Some("ios")),
+            Some("sandbox" | "production") => {
+                input.provider == "apns"
+                    || (input.provider == "jpush"
+                        && flare_im_core_protocol::client_platform::normalize_device_platform(
+                            &input.platform,
+                        ) == Some("ios"))
+            }
             Some(_) => false,
         }
         && input

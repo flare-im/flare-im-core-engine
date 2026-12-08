@@ -41,11 +41,9 @@ impl ContentBuilder {
 
     pub fn rich_text_input_format(mut self, v: impl Into<String>) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(
-                flare_im_core_protocol::common::message_content::Content::RichText(
-                    ref mut r,
-                ),
-            ) = c.content
+            && let Some(flare_im_core_protocol::common::message_content::Content::RichText(
+                ref mut r,
+            )) = c.content
         {
             r.input_format = Some(v.into());
         }
@@ -54,11 +52,9 @@ impl ContentBuilder {
 
     pub fn rich_text_input_format_version(mut self, v: i32) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(
-                flare_im_core_protocol::common::message_content::Content::RichText(
-                    ref mut r,
-                ),
-            ) = c.content
+            && let Some(flare_im_core_protocol::common::message_content::Content::RichText(
+                ref mut r,
+            )) = c.content
         {
             r.input_format_version = Some(v);
         }
@@ -71,11 +67,9 @@ impl ContentBuilder {
         value: impl Into<String>,
     ) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(
-                flare_im_core_protocol::common::message_content::Content::RichText(
-                    ref mut r,
-                ),
-            ) = c.content
+            && let Some(flare_im_core_protocol::common::message_content::Content::RichText(
+                ref mut r,
+            )) = c.content
         {
             r.source_attributes.insert(key.into(), value.into());
         }
@@ -85,11 +79,9 @@ impl ContentBuilder {
     /// 长文标题（`RichTextContent.title`）；`None` 或空串会写入 `None`。
     pub fn rich_text_title(mut self, title: Option<String>) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(
-                flare_im_core_protocol::common::message_content::Content::RichText(
-                    ref mut r,
-                ),
-            ) = c.content
+            && let Some(flare_im_core_protocol::common::message_content::Content::RichText(
+                ref mut r,
+            )) = c.content
         {
             r.title = title
                 .map(|s| s.trim().to_string())
@@ -101,11 +93,9 @@ impl ContentBuilder {
     /// SDK 派生检索串（`RichTextContent.search_text`）。
     pub fn rich_text_search_text(mut self, search_text: Option<String>) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(
-                flare_im_core_protocol::common::message_content::Content::RichText(
-                    ref mut r,
-                ),
-            ) = c.content
+            && let Some(flare_im_core_protocol::common::message_content::Content::RichText(
+                ref mut r,
+            )) = c.content
         {
             r.search_text = search_text
                 .map(|s| s.trim().to_string())
@@ -117,11 +107,9 @@ impl ContentBuilder {
     /// 渲染提示 JSON 字符串（`RichTextContent.render_hints_json`）。
     pub fn rich_text_render_hints_json(mut self, render_hints_json: Option<String>) -> Self {
         if let Some(ref mut c) = self.content
-            && let Some(
-                flare_im_core_protocol::common::message_content::Content::RichText(
-                    ref mut r,
-                ),
-            ) = c.content
+            && let Some(flare_im_core_protocol::common::message_content::Content::RichText(
+                ref mut r,
+            )) = c.content
         {
             r.render_hints_json = render_hints_json
                 .map(|s| s.trim().to_string())

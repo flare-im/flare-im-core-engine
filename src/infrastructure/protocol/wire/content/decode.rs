@@ -8,15 +8,11 @@ use crate::domain::content::model::message_elem::{
     UNSUPPORTED_CONTENT_REASON, VideoElem, VideoInfoElem,
 };
 use crate::error::{CoreSdkError, Result};
-use flare_im_core_protocol::common::{
-    ImageFormat, message_content::Content as ProtoContent,
-};
+use flare_im_core_protocol::common::{ImageFormat, message_content::Content as ProtoContent};
 use serde_json::Value;
 
 /// 解码前 proto `ImageContent` 是否视为动图（与 [crate::content::message_elem::image_elem_is_motion] 语义一致）
-pub fn proto_image_content_is_motion(
-    i: &flare_im_core_protocol::common::ImageContent,
-) -> bool {
+pub fn proto_image_content_is_motion(i: &flare_im_core_protocol::common::ImageContent) -> bool {
     i.source.as_ref().is_some_and(|s| {
         if s.animated {
             return true;
@@ -124,9 +120,7 @@ pub(crate) fn image_info_from_wire(
     })
 }
 
-fn video_info_out(
-    o: Option<&flare_im_core_protocol::common::VideoInfo>,
-) -> Option<VideoInfoElem> {
+fn video_info_out(o: Option<&flare_im_core_protocol::common::VideoInfo>) -> Option<VideoInfoElem> {
     let v = o?;
     Some(VideoInfoElem {
         uuid: v.uuid.clone(),
@@ -139,9 +133,7 @@ fn video_info_out(
     })
 }
 
-fn audio_info_out(
-    o: Option<&flare_im_core_protocol::common::AudioInfo>,
-) -> Option<AudioInfoElem> {
+fn audio_info_out(o: Option<&flare_im_core_protocol::common::AudioInfo>) -> Option<AudioInfoElem> {
     let a = o?;
     Some(AudioInfoElem {
         uuid: a.uuid.clone(),

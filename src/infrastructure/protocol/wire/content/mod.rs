@@ -107,8 +107,8 @@ pub(super) fn decode_wire_content(bytes: &[u8]) -> Result<Option<ProtoContent>> 
     if bytes.is_empty() {
         return Ok(None);
     }
-    let mc = flare_im_core_protocol::common::MessageContent::decode_from_bytes(bytes)
-        .map_err(|e| {
+    let mc =
+        flare_im_core_protocol::common::MessageContent::decode_from_bytes(bytes).map_err(|e| {
             crate::error::CoreSdkError::deserialization_error(format!(
                 "decode MessageContent: {}",
                 e

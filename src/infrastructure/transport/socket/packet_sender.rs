@@ -394,10 +394,7 @@ impl PacketSender {
     }
 
     /// 发送同步请求（仅发不等；遗留路径，新代码请用 [`Self::send_sync_and_wait`]）。
-    pub async fn send_sync(
-        &self,
-        sync: &flare_im_core_protocol::common::Sync,
-    ) -> Result<()> {
+    pub async fn send_sync(&self, sync: &flare_im_core_protocol::common::Sync) -> Result<()> {
         let packet = DataPacket {
             payload: Some(DataPacketPayload::SyncRequest(sync.clone())),
         };

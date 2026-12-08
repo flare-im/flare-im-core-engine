@@ -353,20 +353,18 @@ pub fn match_server_response(expected: &Expected, response: &SyncRes) -> State {
         || message.thread_id.is_some()
         || matches!(
             flare_im_core_protocol::common::MessageStatus::try_from(message.status),
-            Ok(
-                flare_im_core_protocol::common::MessageStatus::Failed
-                    | flare_im_core_protocol::common::MessageStatus::Recalled
-                    | flare_im_core_protocol::common::MessageStatus::Deleted
-            ) | Err(_)
+            Ok(flare_im_core_protocol::common::MessageStatus::Failed
+                | flare_im_core_protocol::common::MessageStatus::Recalled
+                | flare_im_core_protocol::common::MessageStatus::Deleted)
+                | Err(_)
         )
     {
         return State::Mismatch;
     }
-    let Some(flare_im_core_protocol::common::message_content::Content::Custom(content)) =
-        message
-            .content
-            .as_ref()
-            .and_then(|content| content.content.as_ref())
+    let Some(flare_im_core_protocol::common::message_content::Content::Custom(content)) = message
+        .content
+        .as_ref()
+        .and_then(|content| content.content.as_ref())
     else {
         return State::Mismatch;
     };
@@ -791,11 +789,9 @@ mod tests {
             let mut server = response();
             if let Some(sync_slice_item::Payload::Message(message)) =
                 &mut page(&mut server).items[0].payload
-                && let Some(
-                    flare_im_core_protocol::common::message_content::Content::Custom(
-                        content,
-                    ),
-                ) = message
+                && let Some(flare_im_core_protocol::common::message_content::Content::Custom(
+                    content,
+                )) = message
                     .content
                     .as_mut()
                     .and_then(|body| body.content.as_mut())

@@ -158,14 +158,12 @@ async fn trusted_reaction_snapshots_recover_missed_events_without_regressing_new
         snapshot
             .attributes
             .insert("reactionsJson".into(), "[]".into());
-        snapshot.reaction_states = vec![
-            flare_im_core_protocol::common::MessageReactionState {
-                user_id: "me".into(),
-                emoji: "👍".into(),
-                event_seq: 20,
-                active: false,
-            },
-        ];
+        snapshot.reaction_states = vec![flare_im_core_protocol::common::MessageReactionState {
+            user_id: "me".into(),
+            emoji: "👍".into(),
+            event_seq: 20,
+            active: false,
+        }];
         let snapshot = IMMessage::try_from(snapshot).unwrap();
         assert_eq!(
             snapshot

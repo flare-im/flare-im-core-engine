@@ -941,16 +941,14 @@ async fn failed_projection_is_replayed_after_message_storage_and_survives_a_new_
                 client_msg_id: "client-1".into(),
                 conversation_id: "conv-1".into(),
                 channel_id: "group-1".into(),
-                conversation_type:
-                    flare_im_core_protocol::common::ConversationType::Group as i32,
+                conversation_type: flare_im_core_protocol::common::ConversationType::Group as i32,
                 sender_id: "u2".into(),
                 conversation_seq: 1,
                 content: Some(MessageContent {
                     content: Some(Content::Text(TextContent {
                         text: "hello".into(),
                         mentions: vec![flare_im_core_protocol::common::Mention {
-                            r#type: flare_im_core_protocol::common::MentionType::User
-                                as i32,
+                            r#type: flare_im_core_protocol::common::MentionType::User as i32,
                             user_id: "u1".into(),
                             ..Default::default()
                         }],

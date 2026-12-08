@@ -51,13 +51,13 @@ async fn realtime_and_sync_replay_share_event_deduper() {
     let mut event = flare_im_core_protocol::common::Event::default();
     event.event_id = "evt-delete-1".to_string();
     event.conversation_id = "conv-1".to_string();
-    event.payload = Some(
-        flare_im_core_protocol::common::event::Payload::Delete(MessageDeleteEvent {
+    event.payload = Some(flare_im_core_protocol::common::event::Payload::Delete(
+        MessageDeleteEvent {
             server_msg_id: "server-1".to_string(),
             scope: Some(2),
             ..Default::default()
-        }),
-    );
+        },
+    ));
 
     dispatcher
         .dispatch(DownlinkPayload::Event(event.clone()))
@@ -158,21 +158,25 @@ async fn realtime_and_sync_message_replay_share_message_deduper() {
             "conv-1",
             "u1",
             0,
-            &crate::domain::sync::SyncPage::from(&flare_im_core_protocol::common::SingleConversationSyncRes {
-                conversation_id: "conv-1".to_string(),
-                items: vec![flare_im_core_protocol::common::SyncSliceItem {
-                    conversation_seq: 10,
-                    created_at: 0,
-                    payload: Some(flare_im_core_protocol::common::sync_slice_item::Payload::Message(
-                        proto_message.clone(),
-                    )),
-                }],
-                max_conversation_seq: 10,
-                next_cursor: String::new(),
-                has_more: false,
-                hints: None,
-                stale: None,
-            }),
+            &crate::domain::sync::SyncPage::from(
+                &flare_im_core_protocol::common::SingleConversationSyncRes {
+                    conversation_id: "conv-1".to_string(),
+                    items: vec![flare_im_core_protocol::common::SyncSliceItem {
+                        conversation_seq: 10,
+                        created_at: 0,
+                        payload: Some(
+                            flare_im_core_protocol::common::sync_slice_item::Payload::Message(
+                                proto_message.clone(),
+                            ),
+                        ),
+                    }],
+                    max_conversation_seq: 10,
+                    next_cursor: String::new(),
+                    has_more: false,
+                    hints: None,
+                    stale: None,
+                },
+            ),
             crate::domain::notification::port::InboundDelivery::CatchUp,
         )
         .await
@@ -266,42 +270,49 @@ async fn sync_page_cursor_stops_before_failed_event_seq() {
         )),
         ..Default::default()
     };
-    let item =
-        |seq: u64, payload: flare_im_core_protocol::common::sync_slice_item::Payload| {
-            flare_im_core_protocol::common::SyncSliceItem {
-                conversation_seq: seq,
-                created_at: 0,
-                payload: Some(payload),
-            }
-        };
+    let item = |seq: u64, payload: flare_im_core_protocol::common::sync_slice_item::Payload| {
+        flare_im_core_protocol::common::SyncSliceItem {
+            conversation_seq: seq,
+            created_at: 0,
+            payload: Some(payload),
+        }
+    };
 
     let applied = sync_apply
         .apply_single_conversation_page(
             "conv-1",
             "u1",
             0,
-            &crate::domain::sync::SyncPage::from(&flare_im_core_protocol::common::SingleConversationSyncRes {
-                conversation_id: "conv-1".to_string(),
-                items: vec![
-                    item(
-                        1,
-                        flare_im_core_protocol::common::sync_slice_item::Payload::Message(message_at(1)),
-                    ),
-                    item(
-                        2,
-                        flare_im_core_protocol::common::sync_slice_item::Payload::Event(failing_edit),
-                    ),
-                    item(
-                        3,
-                        flare_im_core_protocol::common::sync_slice_item::Payload::Message(message_at(3)),
-                    ),
-                ],
-                max_conversation_seq: 3,
-                next_cursor: String::new(),
-                has_more: false,
-                hints: None,
-                stale: None,
-            }),
+            &crate::domain::sync::SyncPage::from(
+                &flare_im_core_protocol::common::SingleConversationSyncRes {
+                    conversation_id: "conv-1".to_string(),
+                    items: vec![
+                        item(
+                            1,
+                            flare_im_core_protocol::common::sync_slice_item::Payload::Message(
+                                message_at(1),
+                            ),
+                        ),
+                        item(
+                            2,
+                            flare_im_core_protocol::common::sync_slice_item::Payload::Event(
+                                failing_edit,
+                            ),
+                        ),
+                        item(
+                            3,
+                            flare_im_core_protocol::common::sync_slice_item::Payload::Message(
+                                message_at(3),
+                            ),
+                        ),
+                    ],
+                    max_conversation_seq: 3,
+                    next_cursor: String::new(),
+                    has_more: false,
+                    hints: None,
+                    stale: None,
+                },
+            ),
             crate::domain::notification::port::InboundDelivery::CatchUp,
         )
         .await

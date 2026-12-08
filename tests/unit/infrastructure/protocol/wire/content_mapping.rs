@@ -3,9 +3,7 @@ use super::encode::image_info_in;
 use super::mentions_from_content;
 use crate::domain::content::model::message_elem::*;
 use crate::domain::content::policy::preview_storage::keys;
-use flare_im_core_protocol::common::{
-    ImageFormat, message_content::Content as ProtoContent,
-};
+use flare_im_core_protocol::common::{ImageFormat, message_content::Content as ProtoContent};
 use serde_json::json;
 
 #[test]

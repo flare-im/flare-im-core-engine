@@ -30,11 +30,10 @@ async fn retention_hides_preview_tx(
     let Some(bytes) = state.filter(|bytes| !bytes.is_empty()) else {
         return Ok(false);
     };
-    let state =
-        <flare_im_core_protocol::common::MessageRetentionState as prost::Message>::decode(bytes.as_slice())
-            .map_err(|error| {
-                CoreSdkError::localized(ErrorCode::DatabaseError, error.to_string())
-            })?;
+    let state = <flare_im_core_protocol::common::MessageRetentionState as prost::Message>::decode(
+        bytes.as_slice(),
+    )
+    .map_err(|error| CoreSdkError::localized(ErrorCode::DatabaseError, error.to_string()))?;
     Ok(flare_im_core_engine::storage::retention_hides_content(
         &state,
     ))

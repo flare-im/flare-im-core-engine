@@ -170,14 +170,12 @@ async fn an_in_flight_recall_stays_outside_the_sync_cursor_and_can_retry_after_f
         event_id: "recall-in-flight".into(),
         conversation_id: "conv-1".into(),
         conversation_seq: 2,
-        payload: Some(
-            flare_im_core_protocol::common::event::Payload::Recall(
-                flare_im_core_protocol::common::MessageRecallEvent {
-                    server_msg_id: "server-1".into(),
-                    ..Default::default()
-                },
-            ),
-        ),
+        payload: Some(flare_im_core_protocol::common::event::Payload::Recall(
+            flare_im_core_protocol::common::MessageRecallEvent {
+                server_msg_id: "server-1".into(),
+                ..Default::default()
+            },
+        )),
         ..Default::default()
     };
     let EventClaim::New(owner) = deduper.claim(&event) else {
@@ -205,15 +203,14 @@ async fn an_in_flight_recall_stays_outside_the_sync_cursor_and_can_retry_after_f
             .await,
         [false]
     );
-    let message =
-        crate::domain::IMMessage::try_from(flare_im_core_protocol::common::Message {
-            server_id: "server-1".into(),
-            client_msg_id: "client-1".into(),
-            conversation_id: "conv-1".into(),
-            conversation_seq: 1,
-            ..Default::default()
-        })
-        .unwrap();
+    let message = crate::domain::IMMessage::try_from(flare_im_core_protocol::common::Message {
+        server_id: "server-1".into(),
+        client_msg_id: "client-1".into(),
+        conversation_id: "conv-1".into(),
+        conversation_seq: 1,
+        ..Default::default()
+    })
+    .unwrap();
     message_repo.save_one(&message).await.unwrap();
     assert_eq!(
         applier
@@ -285,16 +282,14 @@ async fn replay_read_receipt_marks_outgoing_messages_as_read() {
 
     let event = flare_im_core_protocol::common::Event {
         conversation_id: "conv-1".to_string(),
-        payload: Some(
-            flare_im_core_protocol::common::event::Payload::Read(
-                flare_im_core_protocol::common::ReadReceiptEvent {
-                    conversation_id: "conv-1".to_string(),
-                    read_seq: 5,
-                    user_id: "u2".to_string(),
-                    ..Default::default()
-                },
-            ),
-        ),
+        payload: Some(flare_im_core_protocol::common::event::Payload::Read(
+            flare_im_core_protocol::common::ReadReceiptEvent {
+                conversation_id: "conv-1".to_string(),
+                read_seq: 5,
+                user_id: "u2".to_string(),
+                ..Default::default()
+            },
+        )),
         ..Default::default()
     };
 
@@ -366,8 +361,8 @@ async fn replay_edits_never_make_or_unmake_a_plugin_card() {
             })),
         };
     let stored = |server_id: &str, seq: u64, content: &MessageContent| {
-        let mut message = crate::domain::IMMessage::try_from(
-            flare_im_core_protocol::common::Message {
+        let mut message =
+            crate::domain::IMMessage::try_from(flare_im_core_protocol::common::Message {
                 server_id: server_id.into(),
                 client_msg_id: format!("c-{server_id}"),
                 conversation_id: "conv-1".into(),
@@ -375,9 +370,8 @@ async fn replay_edits_never_make_or_unmake_a_plugin_card() {
                 conversation_seq: seq,
                 content: Some(content.clone()),
                 ..Default::default()
-            },
-        )
-        .unwrap();
+            })
+            .unwrap();
         message.encoded_content = content.encode_to_vec();
         message
     };
@@ -463,13 +457,12 @@ async fn replay_plugin_state_waits_for_its_card_then_applies_newer_versions_only
         bus,
         EventDeduper::new(Some(32)),
     );
-    let event = |id: &str, seq: u64, version: u64, values: &str| {
-        flare_im_core_protocol::common::Event {
+    let event =
+        |id: &str, seq: u64, version: u64, values: &str| flare_im_core_protocol::common::Event {
             event_id: id.to_string(),
             conversation_id: "conv-1".to_string(),
             conversation_seq: seq,
-            r#type: flare_im_core_protocol::common::EventType::EventMessagePluginState
-                as i32,
+            r#type: flare_im_core_protocol::common::EventType::EventMessagePluginState as i32,
             payload: Some(Payload::PluginState(
                 flare_im_core_protocol::common::PluginStateEvent {
                     server_msg_id: "server-card-1".to_string(),
@@ -480,8 +473,7 @@ async fn replay_plugin_state_waits_for_its_card_then_applies_newer_versions_only
                 },
             )),
             ..Default::default()
-        }
-    };
+        };
     let newer = event("e-2", 9, 2, r#"{"counts":[1,0]}"#);
     assert_eq!(
         applier

@@ -511,8 +511,7 @@ async fn event_seq_delivered_via_envelope_counts_toward_continuity() {
                     conversation_id: "conv-env".to_string(),
                     sender_id: "u2".to_string(),
                     conversation_seq: 118,
-                    message_type: flare_im_core_protocol::common::MessageType::Text
-                        as i32,
+                    message_type: flare_im_core_protocol::common::MessageType::Text as i32,
                     ..Default::default()
                 }],
                 notifications: Vec::new(),

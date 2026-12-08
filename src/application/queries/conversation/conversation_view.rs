@@ -283,8 +283,7 @@ impl ConversationViewAssembler {
             // The summary owns ordering and read watermarks; the materialized message owns edits and recall.
             // Project only the referenced message, without writing an older summary over concurrent arrivals.
             let preview = if message.is_recalled
-                || message.status
-                    == flare_im_core_protocol::common::MessageStatus::Recalled
+                || message.status == flare_im_core_protocol::common::MessageStatus::Recalled
             {
                 Some(
                     serde_json::json!({"k":"im.preview.system","a":{"ek":"message.recalled"}})

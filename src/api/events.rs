@@ -311,10 +311,7 @@ impl IMClient {
         f: F,
     ) -> Result<Subscription>
     where
-        F: Fn(&str, &flare_im_core_protocol::common::CustomEvent)
-            + Send
-            + Sync
-            + 'static,
+        F: Fn(&str, &flare_im_core_protocol::common::CustomEvent) + Send + Sync + 'static,
     {
         Ok(self.bus_sync()?.on_custom_event(selector, f))
     }

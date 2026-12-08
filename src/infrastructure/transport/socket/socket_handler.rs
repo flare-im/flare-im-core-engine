@@ -85,15 +85,13 @@ impl SocketHandler {
         match ack.payload {
             Some(AckPayload::Send(send_ack)) => {
                 let accepted = send_ack.result.as_ref().and_then(|result| match result {
-                    flare_im_core_protocol::common::send_ack::Result::Accepted(
-                        accepted,
-                    ) => Some(accepted),
+                    flare_im_core_protocol::common::send_ack::Result::Accepted(accepted) => {
+                        Some(accepted)
+                    }
                     _ => None,
                 });
                 let error = send_ack.result.as_ref().and_then(|result| match result {
-                    flare_im_core_protocol::common::send_ack::Result::Error(error) => {
-                        Some(error)
-                    }
+                    flare_im_core_protocol::common::send_ack::Result::Error(error) => Some(error),
                     _ => None,
                 });
                 debug!(

@@ -420,9 +420,7 @@ pub mod storage {
         };
     }
     pub use crate::extension::storage::snapshot::{StoredMessage, StoredPendingSend};
-    pub use flare_im_core_protocol::common::{
-        MessageRetentionPolicy, MessageRetentionState,
-    };
+    pub use flare_im_core_protocol::common::{MessageRetentionPolicy, MessageRetentionState};
     /// A namespace's quota: keys and encoded values together.
     pub use flare_im_plugin_sdk_protocol::bridge::MAX_BRIDGE_STORAGE_BYTES as MAX_PLUGIN_BUNDLE_STORAGE_BYTES;
 }

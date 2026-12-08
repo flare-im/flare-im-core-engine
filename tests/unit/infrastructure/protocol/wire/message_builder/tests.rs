@@ -312,14 +312,16 @@ fn build_all_supported_message_types_to_strong_elem_contracts() {
                 BuiltContent::new(
                     MessageType::AppCard,
                     flare_im_core_protocol::common::MessageContent {
-                        content: Some(flare_im_core_protocol::common::message_content::Content::AppCard(
-                            flare_im_core_protocol::common::AppCardContent {
-                                card_type: "example.content".into(),
-                                payload_schema: "example.content.v1".into(),
-                                payload: vec![0, 255, 128],
-                                ..Default::default()
-                            },
-                        )),
+                        content: Some(
+                            flare_im_core_protocol::common::message_content::Content::AppCard(
+                                flare_im_core_protocol::common::AppCardContent {
+                                    card_type: "example.content".into(),
+                                    payload_schema: "example.content.v1".into(),
+                                    payload: vec![0, 255, 128],
+                                    ..Default::default()
+                                },
+                            ),
+                        ),
                     },
                 ),
                 None,

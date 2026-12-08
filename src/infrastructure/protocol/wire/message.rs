@@ -2,9 +2,7 @@
 
 use std::collections::HashMap;
 
-use flare_im_core_protocol::common::{
-    Message as ProtoMessage, MessageContent, ReactionAction,
-};
+use flare_im_core_protocol::common::{Message as ProtoMessage, MessageContent, ReactionAction};
 use prost::Message as ProstMessage;
 
 use super::content::{elem_to_message_content, inbound_elem, mentions_from_content};
@@ -251,8 +249,9 @@ impl IMMessage {
                 .retention_state
                 .as_ref()
                 .is_some_and(crate::domain::retention_hides_content)
-            && let Some(content @ flare_im_core_protocol::common::message_content::Content::AppCard(_)) =
-                super::content::decode_wire_content(&self.encoded_content)?
+            && let Some(
+                content @ flare_im_core_protocol::common::message_content::Content::AppCard(_),
+            ) = super::content::decode_wire_content(&self.encoded_content)?
         {
             self.content = Some(inbound_elem(content)?);
         }

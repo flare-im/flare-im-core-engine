@@ -134,8 +134,7 @@ fn clear_retained_content(message: &mut IMMessage) {
 }
 
 pub fn retention_hides_content(state: &MessageRetentionState) -> bool {
-    state.lifecycle
-        == flare_im_core_protocol::common::MessageRetentionLifecycle::Purged as i32
+    state.lifecycle == flare_im_core_protocol::common::MessageRetentionLifecycle::Purged as i32
         || matches!(
             ContentVisibility::try_from(state.content_visibility).ok(),
             Some(

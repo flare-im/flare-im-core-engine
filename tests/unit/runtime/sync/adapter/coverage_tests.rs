@@ -81,14 +81,12 @@ fn recall_item(target_seq: u64, event_seq: u64) -> SyncSliceItem {
             conversation_seq: event_seq,
             event_id: format!("recall-{event_seq}"),
             r#type: EventType::EventMessageRecall.into(),
-            payload: Some(
-                flare_im_core_protocol::common::event::Payload::Recall(
-                    MessageRecallEvent {
-                        server_msg_id: format!("s{target_seq}"),
-                        ..Default::default()
-                    },
-                ),
-            ),
+            payload: Some(flare_im_core_protocol::common::event::Payload::Recall(
+                MessageRecallEvent {
+                    server_msg_id: format!("s{target_seq}"),
+                    ..Default::default()
+                },
+            )),
             ..Default::default()
         })),
     }
