@@ -92,12 +92,15 @@ final class DefaultFlareImClient implements FlareImClient {
   /// [PlatformLifecycle] reports the device network and foreground state to
   /// it. [installPlatformLifecycle] `false` keeps that off (tests only). A
   /// second `init` replaces the installed lifecycle; a failed one installs
-  /// none.
+  /// none. [initializer] replaces the native `sdk.init` call with one that
+  /// initializes the core another way (a commercial runtime selecting an
+  /// access point) and receives the configuration `sdk.init` would have.
   @override
   Future<void> init(
     Map<String, Object?> request, {
     bool installPlatformLifecycle = true,
     PlatformLifecycleSource? platform,
+    NativeInitializer? initializer,
   }) async {
     events.emitLifecycle(
       const LifecycleEvent(
@@ -112,7 +115,11 @@ final class DefaultFlareImClient implements FlareImClient {
         request,
         source == null ? null : await source.appInfo(),
       );
-      await _bridge.invoke<void>(NativeCallMap.sdkInit, config);
+      if (initializer != null) {
+        await initializer(config);
+      } else {
+        await _bridge.invoke<void>(NativeCallMap.sdkInit, config);
+      }
       await _uninstallPlatformLifecycle();
       if (installPlatformLifecycle && source != null) {
         _platformLifecycle = PlatformLifecycle(
