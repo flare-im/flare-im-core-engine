@@ -214,14 +214,19 @@ impl MediaServiceAdapter for MediaService {
         let Some(reference) = reference else {
             return MediaService::resolve_media_access(self, file_id, expires_in).await;
         };
-        // Authorize the exact visible attachment before using a file-id cache hit.
-        let remote = MediaServiceAdapter::get_file_url_with_reference(
+        // Authorize the exact visible attachment before using a file-id cache hit. Only a gateway
+        // that cannot be reached lets the copy this device already holds stand in; a refusal wins.
+        let remote = match MediaServiceAdapter::get_file_url_with_reference(
             self,
             file_id,
             expires_in,
             Some(reference),
         )
-        .await?;
+        .await
+        {
+            Err(error) if !gateway_unreachable(&error) => return Err(error),
+            answer => answer,
+        };
         if let Some(cache) = &self.media_cache_store
             && let Some(hit) = cache.get_cached(file_id).await?
         {
@@ -234,7 +239,21 @@ impl MediaServiceAdapter for MediaService {
         Ok(MediaResolvedAccess {
             source: "remote".into(),
             local_path: None,
-            remote: Some(remote),
+            remote: Some(remote?),
         })
     }
+}
+
+/// The gateway was not asked or did not answer (no link, a timeout, the service down): not a
+/// decision about the attachment.
+fn gateway_unreachable(error: &CoreSdkError) -> bool {
+    matches!(error, CoreSdkError::Io(_))
+        || error.is_retryable()
+        || error.code().is_some_and(|code| {
+            matches!(
+                code.category(),
+                flare_im_transport::error::ErrorCategory::Connection
+                    | flare_im_transport::error::ErrorCategory::Network
+            )
+        })
 }
