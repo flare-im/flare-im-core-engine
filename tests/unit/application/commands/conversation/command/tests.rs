@@ -5,7 +5,7 @@ use std::sync::Arc;
 use tokio::sync::{Mutex, RwLock};
 
 use super::*;
-use crate::domain::{Conversation, apply_remote_settings_version};
+use crate::domain::{Conversation, apply_remote_settings_version, user_settings_version};
 use crate::domain::{ConversationReader, ConversationWriter};
 use crate::infrastructure::persistence::memory_im::MemoryConversationStore;
 
@@ -329,6 +329,29 @@ async fn notify_all_is_written_to_the_local_conversation() {
 
     use_case.set_notify_all("conv-read", false).await.unwrap();
     assert!(!notify_all(&store.get("conv-read").await.unwrap().unwrap()));
+}
+
+/// Another writer (group do-not-disturb from the IM server, another device) moves the server's
+/// settings version without telling this device. A toggle carries only its own setting and no
+/// version, so it still lands instead of coming back as a conflict.
+#[tokio::test]
+async fn a_toggle_sends_only_its_setting_without_a_version_check() {
+    let store = Arc::new(MemoryConversationStore::new());
+    save_unread_conversation(&store).await;
+    let mut row = store.get("conv-read").await.unwrap().unwrap();
+    apply_remote_settings_version(&mut row, 7);
+    store.save_batch(&[row]).await.unwrap();
+    let sync = Arc::new(FakeSessionSyncRunner::default());
+    let use_case = drafting_use_case(Arc::clone(&store), Arc::clone(&sync));
+
+    use_case.set_pinned("conv-read", true).await.unwrap();
+
+    let settings = sync.settings.lock().await;
+    let (conversation_id, base, patch) = &settings[0];
+    assert_eq!(conversation_id, "conv-read");
+    assert_eq!(*base, 0);
+    assert_eq!(patch.is_pinned, Some(true));
+    assert!(patch.is_muted.is_none() && patch.is_archived.is_none() && patch.draft.is_none());
 }
 
 #[tokio::test]

@@ -9,9 +9,7 @@ use crate::domain::conversation::model::LocalConversationVisibility;
 use crate::domain::link::port::Clock;
 use crate::domain::session::port::{CurrentUser, TaskSpawner};
 use crate::domain::sync::port::SessionSyncRunner;
-use crate::domain::{
-    Conversation, ConversationParticipant, mark_settings_dirty, notify_all, user_settings_version,
-};
+use crate::domain::{Conversation, ConversationParticipant, mark_settings_dirty, notify_all};
 use crate::domain::{
     ConversationIdentityService, ConversationReadService, ConversationStore, SyncCursorStore,
     TimelineCoverageStore,
@@ -144,10 +142,13 @@ impl ConversationCommandUseCase {
             return Ok(());
         };
         mark_settings_dirty(&mut conversation);
-        self.store.save_batch(&[conversation.clone()]).await?;
+        self.store.save_batch(&[conversation]).await?;
         if let Some(sync) = &self.settings_sync {
-            let base = user_settings_version(&conversation);
-            sync.push_conversation_user_settings(conversation_id, base, patch)
+            // The patch holds only the setting the user just changed, so it overwrites nothing
+            // else and goes without a version check (0). With one, any other write to the row
+            // (group do-not-disturb from the IM server, another device) left this device's
+            // version behind and every toggle came back as a conflict until the next summary.
+            sync.push_conversation_user_settings(conversation_id, 0, patch)
                 .await?;
         }
         Ok(())
