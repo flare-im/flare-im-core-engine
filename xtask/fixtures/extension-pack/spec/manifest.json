@@ -7,7 +7,7 @@
     "dart": { "name": "example_pack", "corePath": "../../flare-core-flutter-sdk" },
     "kotlin": { "package": "com.flare.im.ext.example" },
     "swift": { "module": "ExamplePack", "corePath": "../../flare-core-apple-sdk" },
-    "typescript": { "name": "@flare-im/example-pack" }
+    "typescript": { "name": "@flareim/example-pack" }
   },
   "include": {
     "events": "shared/events.json",

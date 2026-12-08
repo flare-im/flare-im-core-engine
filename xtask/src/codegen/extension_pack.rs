@@ -1298,7 +1298,7 @@ fn ts_package(pack: &Pack) -> String {
         "type": "module",
         "main": "src/index.ts",
         "types": "src/index.ts",
-        "peerDependencies": {"@flare-im/core-sdk": "*"},
+        "peerDependencies": {"@flareim/core-sdk": "*"},
     });
     serde_json::to_string_pretty(&package).unwrap_or_default()
 }
@@ -1323,7 +1323,7 @@ fn typescript(pack: &Pack) -> String {
             "// Extension `{}` ({} {}). Models are the wire JSON: field names are wire names.",
             pack.namespace, pack.name, pack.version
         ),
-        "import type { NativeBridge, NativeCallDescriptor } from '@flare-im/core-sdk';".into(),
+        "import type { NativeBridge, NativeCallDescriptor } from '@flareim/core-sdk';".into(),
     ];
     l.extend(errors::typescript(&pack.errors));
     emit_typescript_enums(&mut l, pack);

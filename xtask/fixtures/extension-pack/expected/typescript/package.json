@@ -1,9 +1,9 @@
 {
   "description": "A minimal extension pack the extension codegen tests run on.",
   "main": "src/index.ts",
-  "name": "@flare-im/example-pack",
+  "name": "@flareim/example-pack",
   "peerDependencies": {
-    "@flare-im/core-sdk": "*"
+    "@flareim/core-sdk": "*"
   },
   "private": true,
   "type": "module",

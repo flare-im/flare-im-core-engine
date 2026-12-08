@@ -244,7 +244,7 @@ Apache License 2.0，与底层 `flare-im-transport` 一致，见对应仓库许�
 | **五分钟跑起来** | [QUICKSTART](https://github.com/flare-im/flare-im-core-server/blob/main/docs/QUICKSTART.zh-CN.md) —— 起服务、交换应用令牌、调通接口，**不需要自建用户体系** |
 | 接入自己的用户系统 | 后端校验用户会话并交换 Core 应用令牌 |
 | 加自己的业务规则 | `flare-im-hooks` 的 9 个扩展点：PreSend / PostSend / Delivery / Recall / MessageRead / MessageReaction / ConversationLifecycle / ConversationMember / GetConversationParticipants |
-| 做界面 | [`@flare-im/design-vue`](https://www.npmjs.com/package/@flare-im/design-vue) —— 107 个组件，四端一致的契约 |
+| 做界面 | [`@flareim/design-vue`](https://www.npmjs.com/package/@flareim/design-vue) —— 107 个组件，四端一致的契约 |
 | 报安全问题 | [SECURITY.md](.github/SECURITY.md)，**请勿开公开 issue** |
 
 ## 需要账号体系与 IM 业务能力时

@@ -81,7 +81,7 @@ leave private cache files, so this is not a persistent transfer journal.
 For generated PNGs, keep rendering in the UI kit and use the reusable TypeScript adapter:
 
 ```ts
-import { createTauriGeneratedFileSaver } from '@flare-im/core-sdk/tauri';
+import { createTauriGeneratedFileSaver } from '@flareim/core-sdk/tauri';
 
 // Supply the current SDK's existing typed save operation, for example
 // request => sdk.media.saveToDevice(request).

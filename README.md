@@ -326,7 +326,7 @@ its repository.
 | **Run it in five minutes** | [QUICKSTART](https://github.com/flare-im/flare-im-core-server/blob/main/docs/QUICKSTART.md) — start the server, hand-sign a token, get a call through, **no self-built user system required** |
 | Wire in your own user system | Verify the user session in the backend and exchange it for a Core application token |
 | Add your own business rules | The 9 `flare-im-hooks` extension points: PreSend / PostSend / Delivery / Recall / MessageRead / MessageReaction / ConversationLifecycle / ConversationMember / GetConversationParticipants |
-| Build a UI | [`@flare-im/design-vue`](https://www.npmjs.com/package/@flare-im/design-vue) — 107 components, one contract consistent across four platforms |
+| Build a UI | [`@flareim/design-vue`](https://www.npmjs.com/package/@flareim/design-vue) — 107 components, one contract consistent across four platforms |
 | Report a security issue | [SECURITY.md](.github/SECURITY.md) — **please do not open a public issue** |
 
 ## When you need an account system and IM business features
