@@ -1,4 +1,4 @@
-//! 同步任务业务实现：会话列表、消息、已读状态（结合 flare-im-core-protocol-grpc-types / 服务端协议）。
+//! 同步任务业务实现：会话列表、消息、已读状态（结合 flare-im-core-protocol / 服务端协议）。
 //!
 //! 同步引擎在 [crate::runtime::sync]；本模块提供可注册的 [SyncTask] 实现。
 

@@ -1,4 +1,4 @@
-//! Router：下行载荷 → EventBus。与 flare-im-core-protocol-grpc-types 对齐：消息=MessagePush，事件=Event/EventEnvelope，回执=SendAck；同步=`DataPacket.sync_response`→`SyncRes`，扩展=`DataPacket.user_custom`/`CustomData`。
+//! Router：下行载荷 → EventBus。与 flare-im-core-protocol 对齐：消息=MessagePush，事件=Event/EventEnvelope，回执=SendAck；同步=`DataPacket.sync_response`→`SyncRes`，扩展=`DataPacket.user_custom`/`CustomData`。
 
 use crate::application::InboundSource;
 use std::collections::HashMap;

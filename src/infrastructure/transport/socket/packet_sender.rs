@@ -1,4 +1,4 @@
-//! 上行发送：与 flare-im-core-protocol-grpc-types 对齐 — 消息=Message，事件=Event，回执=Ack；DATA 载荷=`DataPacket`（`common/data.proto`）。
+//! 上行发送：与 flare-im-core-protocol 对齐 — 消息=Message，事件=Event，回执=Ack；DATA 载荷=`DataPacket`（`common/data.proto`）。
 
 use std::collections::HashMap;
 use std::sync::Arc;

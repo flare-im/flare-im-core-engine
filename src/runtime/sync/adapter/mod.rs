@@ -1,5 +1,5 @@
 //! 同步协议处理：会话列表、单会话消息、已读上报及响应落库。
-//! 与 flare-im-core-protocol-grpc-types 对齐：上行 Ack(ReadAck)、Sync；下行 SyncRes。
+//! 与 flare-im-core-protocol 对齐：上行 Ack(ReadAck)、Sync；下行 SyncRes。
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
