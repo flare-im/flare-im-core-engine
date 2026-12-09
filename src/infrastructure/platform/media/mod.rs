@@ -7,6 +7,7 @@
 #[cfg(any(target_arch = "wasm32", test))]
 mod browser_uploads;
 pub(crate) mod duration;
+pub(crate) mod image_size;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_download;
 #[cfg(not(target_arch = "wasm32"))]

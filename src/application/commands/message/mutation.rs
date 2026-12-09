@@ -78,40 +78,60 @@ impl MessageMutationUseCase {
         MessageActor::require(self.current_user_id().await?)
     }
 
-    async fn resolve_message(&self, message_id: &str) -> Result<ResolvedMessage> {
+    /// The row once its send has settled: stored by the server, or failed. A queued row carries its
+    /// client id as a placeholder server id, so only its local state tells it from a stored message.
+    async fn settled_message(&self, message_id: &str) -> Result<IMMessage> {
+        let pending = |message: &IMMessage| {
+            !message.local_state.failed
+                && (message.server_id.is_empty() || message.local_state.is_local)
+        };
         let mut message = self
             .locator_service
             .require_by_any_id(self.store.as_ref(), message_id)
             .await?;
-        if message.server_id.is_empty() {
-            let mut waited_ms = 0;
-            while waited_ms < RESOLVE_WAIT_TOTAL_MS {
-                self.clock
-                    .sleep(Duration::from_millis(RESOLVE_WAIT_STEP_MS))
-                    .await;
-                waited_ms += RESOLVE_WAIT_STEP_MS;
-                if let Some(updated) = self
-                    .locator_service
-                    .find_by_any_id(self.store.as_ref(), message_id)
-                    .await?
-                {
-                    message = updated;
-                    if !message.server_id.is_empty() {
-                        break;
-                    }
-                }
+        let mut waited_ms = 0;
+        while pending(&message) && waited_ms < RESOLVE_WAIT_TOTAL_MS {
+            self.clock
+                .sleep(Duration::from_millis(RESOLVE_WAIT_STEP_MS))
+                .await;
+            waited_ms += RESOLVE_WAIT_STEP_MS;
+            if let Some(updated) = self
+                .locator_service
+                .find_by_any_id(self.store.as_ref(), message_id)
+                .await?
+            {
+                message = updated;
             }
         }
-        if message.server_id.is_empty() {
+        if pending(&message) {
             return Err(CoreSdkError::localized(
                 ErrorCode::OperationTimeout,
-                format!(
-                    "message server id not ready yet: {} (try again shortly)",
-                    message_id
-                ),
+                format!("message is still sending: {message_id} (try again once it is sent)"),
+            ));
+        }
+        Ok(message)
+    }
+
+    async fn resolve_message(&self, message_id: &str) -> Result<ResolvedMessage> {
+        let message = self.settled_message(message_id).await?;
+        if message.local_state.failed {
+            return Err(CoreSdkError::localized(
+                ErrorCode::InvalidParameter,
+                format!("message was never sent: {message_id} (resend or delete it)"),
             ));
         }
         Ok(ResolvedMessage::new(message))
+    }
+
+    /// The target of a delete, and whether the server holds it. A failed send never reached the
+    /// server, so deleting it only removes the local row, which answers to its client id.
+    async fn resolve_for_delete(&self, message_id: &str) -> Result<(ResolvedMessage, bool)> {
+        let mut message = self.settled_message(message_id).await?;
+        let stored = !message.local_state.failed;
+        if !stored {
+            message.server_id = message.client_msg_id.clone();
+        }
+        Ok((ResolvedMessage::new(message), stored))
     }
 
     fn require_resolved_conversation<'a>(
@@ -208,15 +228,17 @@ impl MessageMutationUseCase {
 
     pub async fn delete_for_self(&self, message_id: &str, reason: Option<String>) -> Result<()> {
         let actor = self.actor().await?;
-        let resolved = self.resolve_message(message_id).await?;
+        let (resolved, stored) = self.resolve_for_delete(message_id).await?;
         let conversation_id = resolved.conversation_id().to_string();
         let server_msg_id = resolved.server_id().to_string();
         let reason_for_event = reason.clone();
         let plan = self
             .mutation_service
             .plan_delete_for_self(&actor, &resolved, reason);
-        self.dispatch_transport_action(&plan.transport_action)
-            .await?;
+        if stored {
+            self.dispatch_transport_action(&plan.transport_action)
+                .await?;
+        }
         self.apply_local_update(plan.local_update).await?;
         self.recompute_conversation_latest(&conversation_id).await?;
         if let Some(bus) = &self.bus {
@@ -241,15 +263,17 @@ impl MessageMutationUseCase {
         reason: Option<String>,
     ) -> Result<()> {
         let actor = self.actor().await?;
-        let resolved = self.resolve_message(message_id).await?;
+        let (resolved, stored) = self.resolve_for_delete(message_id).await?;
         let conversation_id = resolved.conversation_id().to_string();
         let server_msg_id = resolved.server_id().to_string();
         let reason_for_event = reason.clone();
         let plan = self
             .mutation_service
             .plan_delete_for_everyone(&actor, &resolved, reason)?;
-        self.dispatch_transport_action(&plan.transport_action)
-            .await?;
+        if stored {
+            self.dispatch_transport_action(&plan.transport_action)
+                .await?;
+        }
         self.apply_local_update(plan.local_update).await?;
         self.recompute_conversation_latest(&conversation_id).await?;
         if let Some(bus) = &self.bus {

@@ -285,3 +285,45 @@ async fn local_edit_refreshes_message_preview_and_conversation_latest() {
         "conversation preview should contain edited text: {latest_preview}"
     );
 }
+
+/// A queued row as the send queue stores it: its client id doubles as a placeholder server id.
+fn unsent(failed: bool) -> IMMessage {
+    let mut message = text_message("conv-q", "client-q", "client-q", "queued");
+    message.conversation_seq = 0;
+    message.local_state.is_local = true;
+    message.local_state.sending = !failed;
+    message.local_state.failed = failed;
+    message
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_still_sending_is_refused_instead_of_silently_dropped() {
+    let messages = Arc::new(MemoryMessageStore::new());
+    messages.save_batch(&[unsent(false)]).await.unwrap();
+    let case = usecase(messages.clone(), Arc::new(MemoryConversationStore::new()));
+    let sending = Some(ErrorCode::OperationTimeout);
+    assert_eq!(case.recall("client-q").await.unwrap_err().code(), sending);
+    let edit = case.edit("conv-q", "client-q", encoded_text("changed"));
+    assert_eq!(edit.await.unwrap_err().code(), sending);
+    let delete = case.delete_for_self("client-q", None);
+    assert_eq!(delete.await.unwrap_err().code(), sending);
+    let stored = messages
+        .get_by_client_msg_id("client-q")
+        .await
+        .unwrap()
+        .expect("the queued row stays");
+    assert!(!stored.is_recalled && !stored.is_edited);
+}
+
+#[tokio::test]
+async fn a_failed_send_refuses_recall_and_is_deleted_only_locally() {
+    let messages = Arc::new(MemoryMessageStore::new());
+    messages.save_batch(&[unsent(true)]).await.unwrap();
+    let case = usecase(messages.clone(), Arc::new(MemoryConversationStore::new()));
+    let recall = case.recall("client-q").await.unwrap_err();
+    assert_eq!(recall.code(), Some(ErrorCode::InvalidParameter));
+    // The use case has no connection: a delete that asked the server would fail.
+    case.delete_for_self("client-q", None).await.unwrap();
+    let stored = messages.get_by_client_msg_id("client-q").await.unwrap();
+    assert!(stored.is_none());
+}

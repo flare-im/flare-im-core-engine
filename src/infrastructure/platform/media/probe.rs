@@ -29,4 +29,15 @@ impl MediaProbe for PlatformMediaProbe {
             None
         }
     }
+
+    fn image_size(&self, _path: &Path) -> Option<(u32, u32)> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            crate::infrastructure::platform::media::image_size::file_pixel_size(_path)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            None
+        }
+    }
 }

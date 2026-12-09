@@ -17,6 +17,7 @@ pub(crate) fn attach_local_media_preview(probe: &dyn MediaProbe, message: &mut I
                     &mut source.mime_type,
                     &mut source.size,
                 );
+                fill_local_image_size(probe, pending, source);
             }
             if let Some(thumbnail) = image.thumbnail.as_mut() {
                 attach_image_preview(pending, thumbnail);
@@ -36,6 +37,7 @@ pub(crate) fn attach_local_media_preview(probe: &dyn MediaProbe, message: &mut I
                     &mut image.mime_type,
                     &mut image.size,
                 );
+                fill_local_image_size(probe, pending, image);
             }
         }
         Elem::Video(video) => {
@@ -189,6 +191,29 @@ pub(super) fn fill_local_facts(
         if *size <= 0 {
             *size = facts.size;
         }
+    }
+}
+
+/// 图片没带宽高（0）时从本地文件头读出来；读不出就维持 0。
+fn fill_local_image_size(
+    probe: &dyn MediaProbe,
+    pending: &[MediaSource],
+    info: &mut ImageInfoElem,
+) {
+    if info.width > 0 && info.height > 0 {
+        return;
+    }
+    let Some(source) = pending_input(pending, &info.image_id) else {
+        return;
+    };
+    if !matches!(source.kind, UploadInputKind::Path) {
+        return;
+    }
+    if let Some((width, height)) = probe.image_size(std::path::Path::new(&source.locator))
+        && let (Ok(width), Ok(height)) = (i32::try_from(width), i32::try_from(height))
+    {
+        info.width = width;
+        info.height = height;
     }
 }
 

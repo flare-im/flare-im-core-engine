@@ -213,7 +213,7 @@ mod media_upload;
 use media_upload::{
     decode_data_media_source, default_file_name_for_mime, hex_value, image_info_upload_input,
     pending_input, percent_decode, processed_media_from_source, same_media_source, upload_input,
-    uploaded_media_display_url, uploaded_media_to_audio_descriptor,
+    uploaded_image, uploaded_media_display_url, uploaded_media_to_audio_descriptor,
     uploaded_media_to_image_descriptor, uploaded_media_to_video_descriptor,
 };
 

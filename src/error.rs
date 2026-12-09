@@ -249,6 +249,19 @@ impl CoreSdkError {
     pub fn is_retryable(&self) -> bool {
         self.code().map(|code| code.is_retryable()).unwrap_or(false)
     }
+
+    /// The server was not reached or did not answer (no link, the link dropped, a timeout): the error
+    /// says nothing about the request itself.
+    pub fn is_link_failure(&self) -> bool {
+        matches!(self, Self::Io(_))
+            || self.code().is_some_and(|code| {
+                matches!(
+                    code.category(),
+                    flare_im_transport::error::ErrorCategory::Connection
+                        | flare_im_transport::error::ErrorCategory::Network
+                )
+            })
+    }
 }
 
 impl From<TransportError> for CoreSdkError {

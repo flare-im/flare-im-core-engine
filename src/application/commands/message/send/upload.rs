@@ -263,14 +263,14 @@ impl MessageSendUseCase {
                         let uploaded = self
                             .upload_media_source(source.clone(), on_progress.clone())
                             .await?;
-                        let desc = uploaded_media_to_image_descriptor(&uploaded);
+                        let desc = uploaded_image(&uploaded, image.source.as_ref());
                         image.source = desc.clone();
                         match thumb_media {
                             Some(thumb) if !same_media_source(&thumb, &source) => {
                                 let uploaded_thumb =
                                     self.upload_media_source(thumb, on_progress.clone()).await?;
                                 image.thumbnail =
-                                    uploaded_media_to_image_descriptor(&uploaded_thumb);
+                                    uploaded_image(&uploaded_thumb, image.thumbnail.as_ref());
                             }
                             _ => {
                                 image.thumbnail = image.source.clone();
@@ -279,7 +279,7 @@ impl MessageSendUseCase {
                         touched = true;
                     } else if let Some(thumb) = thumb_media {
                         let uploaded = self.upload_media_source(thumb, on_progress.clone()).await?;
-                        let desc = uploaded_media_to_image_descriptor(&uploaded);
+                        let desc = uploaded_image(&uploaded, image.thumbnail.as_ref());
                         image.source = desc.clone();
                         image.thumbnail = desc;
                         touched = true;
@@ -343,7 +343,7 @@ impl MessageSendUseCase {
                     .clone()
                     .map(|callback| image_group_progress(callback, index, count));
                 let uploaded = self.upload_media_source(source, progress).await?;
-                if let Some(desc) = uploaded_media_to_image_descriptor(&uploaded) {
+                if let Some(desc) = uploaded_image(&uploaded, Some(&*image)) {
                     *image = desc;
                     touched = true;
                 }

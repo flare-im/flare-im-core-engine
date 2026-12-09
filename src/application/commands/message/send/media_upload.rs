@@ -74,6 +74,34 @@ pub(super) fn uploaded_media_to_image_descriptor(
     })
 }
 
+/// An uploaded picture's descriptor. The upload answers with no pixel size, so the one read from the
+/// local file before it (`local`) stays.
+pub(super) fn uploaded_image(
+    uploaded: &UploadedMedia,
+    local: Option<&ImageInfoElem>,
+) -> Option<ImageInfoElem> {
+    let mut image = uploaded_media_to_image_descriptor(uploaded)?;
+    if let Some(local) = local {
+        image.width = local.width;
+        image.height = local.height;
+    }
+    Some(image)
+}
+
+/// What the upload says the file is, unless it says only "bytes": then what the local file said.
+fn uploaded_mime(uploaded: &UploadedMedia, local: Option<&str>) -> String {
+    let generic = |mime: &str| {
+        matches!(
+            mime.trim(),
+            "" | "application/octet-stream" | "binary/octet-stream"
+        )
+    };
+    match local {
+        Some(local) if generic(&uploaded.mime_type) && !generic(local) => local.to_string(),
+        _ => uploaded.mime_type.clone(),
+    }
+}
+
 /// 上传结果只有 id/名字/类型/大小；时长和宽高是上传前从本地文件读出（或宿主给）的，
 /// 换成上传后的描述时要从 `local` 带过来，否则发出去的视频时长又回到 0。
 pub(super) fn uploaded_media_to_video_descriptor(
@@ -86,7 +114,7 @@ pub(super) fn uploaded_media_to_video_descriptor(
     Some(VideoInfoElem {
         uuid: uploaded.file_id.clone(),
         url: uploaded_media_display_url(uploaded),
-        mime_type: uploaded.mime_type.clone(),
+        mime_type: uploaded_mime(uploaded, local.map(|local| local.mime_type.as_str())),
         size: uploaded.size,
         duration_ms: local.map_or(0, |local| local.duration_ms),
         width: local.map_or(0, |local| local.width),
@@ -104,7 +132,7 @@ pub(super) fn uploaded_media_to_audio_descriptor(
     Some(AudioInfoElem {
         uuid: uploaded.file_id.clone(),
         url: uploaded_media_display_url(uploaded),
-        mime_type: uploaded.mime_type.clone(),
+        mime_type: uploaded_mime(uploaded, local.map(|local| local.mime_type.as_str())),
         size: uploaded.size,
         duration_ms: local.map_or(0, |local| local.duration_ms),
     })
@@ -257,3 +285,7 @@ pub(super) fn default_file_name_for_mime(mime_type: &str) -> &'static str {
         "file-upload"
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../tests/unit/application/commands/message/send/media_upload/tests.rs"]
+mod tests;

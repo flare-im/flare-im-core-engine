@@ -247,13 +247,5 @@ impl MediaServiceAdapter for MediaService {
 /// The gateway was not asked or did not answer (no link, a timeout, the service down): not a
 /// decision about the attachment.
 fn gateway_unreachable(error: &CoreSdkError) -> bool {
-    matches!(error, CoreSdkError::Io(_))
-        || error.is_retryable()
-        || error.code().is_some_and(|code| {
-            matches!(
-                code.category(),
-                flare_im_transport::error::ErrorCategory::Connection
-                    | flare_im_transport::error::ErrorCategory::Network
-            )
-        })
+    error.is_link_failure() || error.is_retryable()
 }
