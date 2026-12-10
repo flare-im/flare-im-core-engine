@@ -210,8 +210,10 @@ impl CapabilityApi {
                 .snapshot
                 .as_ref()
                 .is_none_or(|old| old.record.digest != record.digest);
-            // Expiry belongs to authorization reads. It does not change the listing projection.
+            // A lease renewal (new version and expiry, same content) belongs to authorization
+            // reads. It keeps the listing projection and its availability answers.
             if !digest_changed && let Some(old) = &projection.snapshot {
+                catalog.version = old.catalog.version;
                 catalog.valid_until_ms = old.catalog.valid_until_ms;
             }
             let updated = if digest_changed

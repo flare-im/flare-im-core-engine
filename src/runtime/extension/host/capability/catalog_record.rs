@@ -21,14 +21,16 @@ pub(super) struct CatalogRecord {
 
 impl CatalogRecord {
     pub(super) fn new(mut raw: Value, read_at_ms: u64) -> Self {
-        // The JSON object is serialized in key order. The rolling deadline is
-        // excluded from the digest and kept intact in the stored raw response.
-        let deadline = raw
-            .as_object_mut()
-            .and_then(|object| object.remove("validUntilMs"));
+        // The JSON object is serialized in key order. The lease fields roll on every
+        // renewal (a financial route renews every ten seconds with a new version), so
+        // they are excluded from the digest and kept intact in the stored raw response.
+        let lease: Vec<_> = ["version", "validUntilMs"]
+            .into_iter()
+            .filter_map(|key| Some((key, raw.as_object_mut()?.remove(key)?)))
+            .collect();
         let digest = format!("{:x}", Sha256::digest(raw.to_string()));
-        if let Some(deadline) = deadline {
-            raw["validUntilMs"] = deadline;
+        for (key, value) in lease {
+            raw[key] = value;
         }
         Self {
             raw,

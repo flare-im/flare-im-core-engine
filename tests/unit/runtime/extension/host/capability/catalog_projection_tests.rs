@@ -295,7 +295,7 @@ async fn the_raw_row_survives_reopening_and_stays_in_its_account() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_notice_invalidates_immediately_and_refreshes_without_emitting_for_a_new_deadline() {
+async fn a_notice_invalidates_immediately_and_refreshes_without_emitting_for_a_lease_renewal() {
     let mut fixture = Fixture::new();
     let backend = in_memory_empty_im_provider().extension_records.unwrap();
     fixture.api = fixture.api.with_catalog_records(Some(backend.clone()));
@@ -324,6 +324,7 @@ async fn a_notice_invalidates_immediately_and_refreshes_without_emitting_for_a_n
     assert!(fixture.calls.try_recv().is_err());
     assert!(fixture.events.try_recv().is_err());
     let mut renewed = raw.clone();
+    renewed["version"] = json!(24);
     renewed["validUntilMs"] = json!(2);
     fixture
         .recv_call(UI_CATALOG_OPERATION)
@@ -338,7 +339,7 @@ async fn a_notice_invalidates_immediately_and_refreshes_without_emitting_for_a_n
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(stored.raw, raw, "deadline-only updates keep the stored row");
+    assert_eq!(stored.raw, raw, "lease renewals keep the stored row");
 }
 
 #[tokio::test]
@@ -407,6 +408,44 @@ async fn availability_reuses_old_answers_and_signals_visibility_changes() {
 }
 
 #[tokio::test]
+async fn a_lease_renewal_keeps_the_availability_answers() {
+    let mut fixture = Fixture::new();
+    let mut raw = raw_catalog();
+    raw["plugins"][0]["extensions"]["contributions"][0]["availability"] = json!({
+        "operation": STATUS, "path": "/enabled"
+    });
+    assert!(fixture.composer_titles().await.is_empty());
+    fixture
+        .recv_call(UI_CATALOG_OPERATION)
+        .await
+        .answer(raw.clone());
+    fixture.event("23").await;
+    assert!(fixture.composer_titles().await.is_empty());
+    fixture
+        .recv_call(STATUS)
+        .await
+        .answer(json!({"enabled": true}));
+    fixture.event("23").await;
+    assert_eq!(fixture.composer_titles().await, ["Compose"]);
+
+    // What the control plane sends every ten seconds for an app with a financial route.
+    raw["version"] = json!(24);
+    raw["validUntilMs"] = json!(2);
+    fixture.api.refresh_catalog_on_connection(USER);
+    fixture.recv_call(UI_CATALOG_OPERATION).await.answer(raw);
+    fixture.api.wait_for_catalog_refresh_for_test().await;
+    assert!(
+        fixture.events.try_recv().is_err(),
+        "a renewal is not a catalog change"
+    );
+    assert_eq!(fixture.composer_titles().await, ["Compose"]);
+    assert!(
+        fixture.calls.try_recv().is_err(),
+        "the answer is still fresh"
+    );
+}
+
+#[tokio::test]
 async fn a_catalog_change_drops_answers_and_a_retired_session_cannot_repopulate_the_projection() {
     let mut fixture = Fixture::new();
     let mut raw = raw_catalog();
@@ -428,6 +467,7 @@ async fn a_catalog_change_drops_answers_and_a_retired_session_cannot_repopulate_
     assert_eq!(fixture.composer_titles().await, ["Compose"]);
 
     raw["version"] = json!(24);
+    raw["plugins"][0]["grantRevision"] = json!(2);
     fixture.api.refresh_catalog_on_connection(USER);
     fixture.recv_call(UI_CATALOG_OPERATION).await.answer(raw);
     fixture.event("24").await;
