@@ -52,7 +52,7 @@ fn catalog_plugin(refresh_on: Value) -> Value {
     }));
     contributions.push(json!({
         "kind": "account-entry", "id": "example.poll.demo-entry", "schemaVersion": 1,
-        "requiredPermissions": [], "icon": "demo", "order": 100,
+        "requiredPermissions": [], "icon": "info", "order": 100,
         "schema": {"title": "示例页", "translations": {"en": {"title": "Demo"}},
                    "actions": [{"id": "open", "label": "示例页",
                                 "target": {"kind": "page", "page": "example.poll.demo"}}]},
@@ -932,7 +932,7 @@ async fn account_entries_list_the_catalog_entries_for_the_platform() {
         listed,
         json!({"entries": [{
             "pluginId": "example.poll", "contributionId": "example.poll.demo-entry",
-            "title": "Demo", "icon": "demo", "order": 100, "page": "example.poll.demo",
+            "title": "Demo", "icon": "info", "order": 100, "page": "example.poll.demo",
             "summary": {"operation": "example.poll.demo", "path": "/balanceText"}
         }]})
     );

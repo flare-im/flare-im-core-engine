@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use flare_im_plugin_sdk_protocol::{
     manifest::{
-        ClientPlatform, UiContribution, UiContributionKind, is_ui_client_action, is_ui_icon_name,
+        ClientPlatform, UiContribution, UiContributionKind, is_kit_icon, is_ui_client_action,
     },
     ui::{
         ClientPlugin, UiActionTarget, UiAudience, UiCatalog, UiEntryAvailability, UiEntrySummary,
@@ -98,7 +98,7 @@ pub(crate) fn composer_actions(
                     plugin_id: plugin.plugin_id.clone(),
                     contribution_id: c.id.clone(),
                     title: c.schema.localized_title(locale).to_owned(),
-                    icon: c.icon.clone().filter(|icon| is_ui_icon_name(icon)),
+                    icon: c.icon.clone().filter(|icon| is_kit_icon(icon)),
                     order: plugin
                         .configuration
                         .get("composerOrder")
@@ -253,7 +253,7 @@ pub(crate) fn account_entries(
                             plugin_id: plugin.plugin_id.clone(),
                             contribution_id: c.id.clone(),
                             title: c.schema.localized_title(locale).to_owned(),
-                            icon: c.icon.clone().filter(|icon| is_ui_icon_name(icon)),
+                            icon: c.icon.clone().filter(|icon| is_kit_icon(icon)),
                             order: c.order,
                             page: String::new(),
                             summary: None,
@@ -279,7 +279,7 @@ pub(crate) fn account_entries(
                         plugin_id: plugin.plugin_id.clone(),
                         contribution_id: c.id.clone(),
                         title: c.schema.localized_title(locale).to_owned(),
-                        icon: c.icon.clone().filter(|icon| is_ui_icon_name(icon)),
+                        icon: c.icon.clone().filter(|icon| is_kit_icon(icon)),
                         order: c.order,
                         page: page.clone(),
                         summary: c.summary.clone().filter(|summary| {

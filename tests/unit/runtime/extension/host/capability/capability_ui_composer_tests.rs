@@ -181,7 +181,7 @@ async fn composer_actions_list_authorized_entries_for_the_platform_in_order() {
         ));
         // Older catalogs or a hand-made projection: the bad icon is dropped, not the entry.
         let mut odd = composer_contribution("example.poll.odd", "问卷", json!({"order": 100}));
-        odd.icon = Some("Not An Icon".into());
+        odd.icon = Some("rocket".into());
         contributions.push(odd);
         let mut future = composer_contribution("example.poll.v2", "新版", json!({}));
         future.schema_version = 2;
@@ -192,7 +192,7 @@ async fn composer_actions_list_authorized_entries_for_the_platform_in_order() {
         web_only.extensions.contributions = vec![composer_contribution(
             "example.webonly.open",
             "网页",
-            json!({"icon": "globe", "order": 1}),
+            json!({"icon": "language", "order": 1}),
         )];
         catalog.plugins.push(web_only);
     }
