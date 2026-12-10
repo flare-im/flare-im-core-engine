@@ -392,8 +392,10 @@ impl CapabilityApi {
     /// with `sdk.plugin.card_unbound`. Failures come back as `sdk.plugin.*`
     /// keys (see [`crate::extension::capability::plugin_errors`]); one meaning
     /// the plugin is no longer available invalidates the catalog and
-    /// re-announces the plugin's recent cards. A create result's `data.posted`
-    /// (the card Core posted) is returned as it is.
+    /// re-announces the plugin's recent cards. A plugin refusal whose code the
+    /// card or form words (its document's `errors`) comes back instead as a
+    /// refused operation with those words as `message`, as a page's does. A
+    /// create result's `data.posted` (the card Core posted) is returned as it is.
     ///
     /// A successful operation whose `data.confirmation` is a valid payment
     /// order of the same plugin comes back with it as `confirmation`, and the
@@ -470,7 +472,7 @@ impl CapabilityApi {
                             Err(error) => {
                                 self.after_plugin_error(&error, &request.message.plugin_id)
                                     .await;
-                                return Err(error);
+                                worded_refusal(&catalog, &request.message, &operation, error)?
                             }
                         };
                         if let Some(message_id) = request.message_id.as_deref() {
@@ -482,12 +484,13 @@ impl CapabilityApi {
                             )
                             .await;
                         }
-                        Ok(self.operation_outcome(
+                        let outcome = self.operation_outcome(
                             user_id.as_deref(),
                             &request.message.plugin_id,
                             None,
                             &response,
-                        ))
+                        );
+                        Ok(worded(&catalog, &request.message, outcome))
                     }
                     ui::PreparedAction::Ready {
                         target, payload, ..
@@ -663,5 +666,54 @@ impl CapabilityApi {
                 false
             }
         }
+    }
+}
+
+/// The document of `message`'s card or form, which words its refusals
+/// ([`flare_im_plugin_sdk_protocol::ui::UiDocument::errors`]).
+fn card_document<'a>(
+    catalog: &'a flare_im_plugin_sdk_protocol::ui::UiCatalog,
+    message: &flare_im_plugin_sdk_protocol::ui::PluginMessage,
+) -> Option<&'a flare_im_plugin_sdk_protocol::ui::UiDocument> {
+    crate::extension::capability::ui::plugin_contribution_of(catalog, message, None)
+        .map(|(_, contribution)| &contribution.schema)
+}
+
+/// A plugin refusal whose code `message`'s card or form words, as the refused
+/// result it stands for; any other failure as it is.
+// shortcut: card and form calls carry no locale, so the words come as declared;
+// pass the host's locale once the request has one.
+fn worded_refusal(
+    catalog: &flare_im_plugin_sdk_protocol::ui::UiCatalog,
+    message: &flare_im_plugin_sdk_protocol::ui::PluginMessage,
+    operation: &str,
+    error: CoreSdkError,
+) -> Result<CapabilityDispatchResult> {
+    let document = card_document(catalog, message);
+    let worded = crate::extension::capability::plugin_errors::plugin_rejection_code(&error)
+        .filter(|code| document.is_some_and(|d| d.refusal_text(code, "").is_some()));
+    let Some(code) = worded else {
+        return Err(error);
+    };
+    Ok(CapabilityDispatchResult {
+        request_id: String::new(),
+        success: false,
+        plugin_id: message.plugin_id.clone(),
+        capability_id: operation.to_owned(),
+        data: serde_json::json!({"errorCode": code}),
+        error: None,
+    })
+}
+
+/// `outcome` with the words `message`'s card or form gives its refusal, as a
+/// page's ([`super::page::refusal_words`]).
+fn worded(
+    catalog: &flare_im_plugin_sdk_protocol::ui::UiCatalog,
+    message: &flare_im_plugin_sdk_protocol::ui::PluginMessage,
+    outcome: Value,
+) -> Value {
+    match card_document(catalog, message) {
+        Some(document) => super::page::refusal_words(document, "", outcome),
+        None => outcome,
     }
 }

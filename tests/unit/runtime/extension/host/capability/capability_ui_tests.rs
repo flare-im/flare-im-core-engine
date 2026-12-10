@@ -27,8 +27,7 @@ struct Fixture {
     observation: Arc<SyncMutex<Option<Value>>>,
     #[cfg_attr(not(feature = "storage-sqlite"), allow(dead_code))]
     observation_identity: Arc<SyncMutex<Option<(String, String)>>>,
-    /// The next call is refused by the plugin: Core answers HTTP 422 with this code.
-    #[cfg_attr(not(feature = "storage-sqlite"), allow(dead_code))]
+    /// The next plugin call is refused: Core answers HTTP 422 with this code.
     rejection: Arc<SyncMutex<Option<String>>>,
     vote_result: Arc<SyncMutex<Value>>,
     /// The answer of `example.poll.available`; `"slow"` answers after 5 s.
@@ -123,7 +122,10 @@ impl Fixture {
                 {
                     continue;
                 }
-                let refusal = refused.lock().unwrap().take();
+                let refusal = (body["capabilityId"]
+                    != flare_im_plugin_sdk_protocol::ui::UI_CATALOG_OPERATION)
+                    .then(|| refused.lock().unwrap().take())
+                    .flatten();
                 if let Some(code) = refusal {
                     let raw = serde_json::to_vec(
                         &json!({"code": 42200, "reason": code, "message": "refused by the plugin"}),
@@ -1020,6 +1022,33 @@ async fn plugin_message_state_is_written_from_card_actions_and_overlaid_on_prese
     assert_eq!(unavailable["available"], false);
     assert!(unavailable.get("data").is_none());
     assert_eq!(unavailable["stateVersion"], 2);
+}
+
+#[tokio::test]
+async fn a_refusal_the_card_words_comes_back_with_those_words() {
+    let f = Fixture::new().await;
+    f.catalog.lock().unwrap().plugins[0]
+        .extensions
+        .contributions
+        .iter_mut()
+        .find(|c| c.id == "example.poll.card")
+        .unwrap()
+        .schema
+        .errors
+        .insert("POLL_CLOSED".into(), "投票已结束".into());
+    *f.rejection.lock().unwrap() = Some("POLL_CLOSED".into());
+    let refused = f.api.invoke_plugin_action(invoke("ios")).await.unwrap();
+    assert_eq!(refused["kind"], "operation");
+    assert_eq!(refused["response"]["success"], false);
+    assert_eq!(refused["response"]["data"]["errorCode"], "POLL_CLOSED");
+    assert_eq!(refused["message"], "投票已结束");
+    // A code the card does not word stays an error the host words itself.
+    *f.rejection.lock().unwrap() = Some("POLL_LOCKED".into());
+    let error = f.api.invoke_plugin_action(invoke("ios")).await.unwrap_err();
+    assert_eq!(
+        crate::extension::capability::plugin_errors::plugin_rejection_code(&error),
+        Some("POLL_LOCKED")
+    );
 }
 
 #[path = "capability_ui_composer_tests.rs"]
