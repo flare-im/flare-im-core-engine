@@ -69,25 +69,70 @@ async fn a_host_answer_reaches_the_waiting_request_once() {
     };
     let answer = json!({"location": {"latitude": 1.0, "longitude": 2.0}});
     assert!(requests.complete(request_id, answer.clone()));
-    assert_eq!(waiting.await.unwrap(), Some(answer));
+    assert_eq!(
+        waiting.await.unwrap().as_ref().map(|reply| &reply.0),
+        Some(&answer)
+    );
     assert!(!requests.complete(request_id, json!({})), "answered once");
 }
 
 #[tokio::test]
 async fn without_a_listener_the_request_is_unavailable_at_once() {
     let requests = Arc::new(CapabilityHostRequests::default());
-    assert_eq!(
-        requests.ask(&EventBus::new(), "consent", json!({})).await,
-        None
+    assert!(
+        requests
+            .ask(&EventBus::new(), "consent", json!({}))
+            .await
+            .is_none()
     );
     assert!(requests.pending.lock().unwrap().is_empty());
 }
 
-impl PaymentContinuations {
-    pub fn len(&self) -> usize {
-        self.held
+#[tokio::test]
+async fn protected_file_requests_expire_even_before_waiting_future_is_polled() {
+    let bus = EventBus::new();
+    let mut events = bus.subscribe();
+    let requests = Arc::new(CapabilityHostRequests::default());
+    let ask = requests.ask_scoped(
+        &bus,
+        "viewProtected",
+        json!({"fileId":"file:one"}),
+        Some(ProtectedRead {
+            session_id: "session".into(),
+            image: Arc::new(ProtectedImage {
+                bytes: zeroize::Zeroizing::new(vec![255, 216, 255, 217]),
+                content_type: "image/jpeg",
+            }),
+            context: crate::extension::capability::bundle::broker::SessionContext {
+                app_id: "app".into(),
+                viewer: "user".into(),
+                plugin_id: "example.docs".into(),
+                plugin_version: "1.0.0".into(),
+                contribution_id: "example.docs.page".into(),
+                route: "/".into(),
+                bundle_id: "docs".into(),
+                sha256: String::new(),
+                conversation_id: None,
+                message_id: None,
+            },
+        }),
+    );
+    let host = async {
+        let SdkEvent::Plugin(PluginEvent::CapabilityRequest { request_id, .. }) =
+            events.recv().await.unwrap()
+        else {
+            panic!("expected capability request");
+        };
+        assert!(requests.protected_read(request_id).is_some());
+        requests
+            .pending
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .len()
-    }
+            .unwrap()
+            .get_mut(&request_id)
+            .unwrap()
+            .expires_at_ms = 0;
+        assert!(requests.protected_read(request_id).is_none());
+        assert!(requests.complete(request_id, json!({"unavailable":true})));
+    };
+    let (_, ()) = tokio::join!(ask, host);
 }

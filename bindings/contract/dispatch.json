@@ -1735,17 +1735,6 @@
           "result": "json"
         },
         {
-          "op": "plugin_native_invoke",
-          "method": "plugin_native_invoke",
-          "args": [
-            [
-              "request",
-              "json_null_default"
-            ]
-          ],
-          "result": "json"
-        },
-        {
           "op": "plugin_capability_invoke",
           "method": "plugin_capability_invoke",
           "args": [

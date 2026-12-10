@@ -206,6 +206,10 @@ impl LinkHandle {
         (**self.status.load()).clone()
     }
 
+    pub(crate) fn status_snapshot(&self) -> Arc<ArcSwap<ConnectionStatus>> {
+        self.status.clone()
+    }
+
     pub fn sdk_state(&self) -> SdkState {
         self.status.load().sdk_state()
     }

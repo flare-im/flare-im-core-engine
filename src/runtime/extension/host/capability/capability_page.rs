@@ -1,20 +1,34 @@
 //! Plugin pages: `CapabilityApi::plugin_page` and page actions.
 use serde_json::Value;
 
+use super::presentation::operation_outcome;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::extension::capability::ui_page;
-use crate::runtime::extension::host::PageContinuationOrigin;
 use crate::runtime::extension::host::capability::{
     CapabilityApi, CapabilityDispatchResult, PluginCallFuture,
 };
 use flare_im_plugin_sdk_protocol::{
     manifest::{UiContribution, UiContributionKind},
-    ui::{ResolvedPluginView, UiCatalog, UiRenderContext, UiUnavailableReason},
+    ui::{
+        ResolvedPluginView, UiActionContinuation, UiCatalog, UiRenderContext, UiUnavailableReason,
+    },
 };
+
+/// The page and route an explicit action started from.
+pub(super) struct PageContinuationOrigin {
+    pub plugin_id: String,
+    pub page: String,
+    pub platform: flare_im_plugin_sdk_protocol::manifest::ClientPlatform,
+    pub conversation_id: Option<String>,
+    pub user_gesture: bool,
+    pub locale: String,
+    pub flow_id: Option<String>,
+}
 
 struct PageOperation<'a> {
     request: &'a ui_page::PageActionRequest,
     catalog: &'a UiCatalog,
+    plugin: &'a flare_im_plugin_sdk_protocol::ui::ClientPlugin,
     declaration: &'a UiContribution,
     action: &'a flare_im_plugin_sdk_protocol::ui::UiAction,
     viewer: Option<&'a str>,
@@ -72,6 +86,7 @@ impl CapabilityApi {
         self.session_guard
             .run_with_user(|viewer| async move {
                 let viewer = viewer.unwrap_or_default();
+                self.bind_flow_page(&mut request, &viewer)?;
                 let inert = |reason| {
                     ui_page::page_view(
                         &ResolvedPluginView::unavailable_page(reason),
@@ -252,7 +267,17 @@ impl CapabilityApi {
         let request = ui_page::parse_page_action(request)?;
         self.session_guard
             .run_with_user(|user_id| async move {
-                let (_, catalog) = self.fetch_plugin_ui_catalog().await?;
+                let (_, catalog) = self.fetch_plugin_ui_catalog().await.map_err(|error| {
+                    if request.user_gesture
+                        && self.link_status.is_some()
+                        && !self.link_is_online()
+                        && matches!(error.code(), Some(ErrorCode::NotConnected | ErrorCode::ServiceUnavailable))
+                    {
+                        CoreSdkError::localized(ErrorCode::NotConnected, "sdk.plugin.offline")
+                    } else {
+                        error
+                    }
+                })?;
                 let context = UiRenderContext {
                     app: &self.default_app_id,
                     platform: request.platform,
@@ -261,7 +286,7 @@ impl CapabilityApi {
                     viewer: user_id.as_deref().unwrap_or_default(),
                     now_ms: ui_page::now_ms(),
                 };
-                let (_, declaration) = catalog
+                let (plugin, declaration) = catalog
                     .page(&request.page.plugin_id, &request.page.page, &context)
                     .map_err(ui_page::page_admission_unavailable)?;
                 let action = declaration
@@ -300,6 +325,22 @@ impl CapabilityApi {
                     PreparedAction::FormErrors(errors) => {
                         Ok(serde_json::json!({"kind":"formErrors","errors":errors}))
                     }
+                    PreparedAction::Reauthenticate(payload) => {
+                        self.run_declared_reauthentication(
+                            &catalog,
+                            super::sensitive::DeclaredReauthentication {
+                                plugin_id: &request.page.plugin_id,
+                                contribution_id: &request.page.page,
+                                action_id: &request.action_id,
+                                platform: request.platform,
+                                locale: &request.locale,
+                                viewer: user_id.as_deref(),
+                                conversation: request.conversation_id.as_deref(),
+                                message: None,
+                            },
+                            crate::runtime::extension::host::capability_host::HostReply(payload),
+                        ).await
+                    }
                     PreparedAction::Ready {
                         target: UiActionTarget::Operation { operation },
                         payload,
@@ -308,6 +349,7 @@ impl CapabilityApi {
                         self.invoke_page_operation(PageOperation {
                             request: &request,
                             catalog: &catalog,
+                            plugin,
                             declaration,
                             action: &action,
                             viewer: user_id.as_deref(),
@@ -315,6 +357,9 @@ impl CapabilityApi {
                             payload,
                         })
                         .await
+                    }
+                    PreparedAction::Ready { target: target @ (UiActionTarget::Flow { .. } | UiActionTarget::Complete { .. }), payload, .. } => {
+                        self.invoke_flow_action(&request, &action, target, payload, user_id.as_deref().unwrap_or_default()).await
                     }
                     PreparedAction::Ready {
                         target, payload, ..
@@ -331,14 +376,52 @@ impl CapabilityApi {
         let PageOperation {
             request,
             catalog,
+            plugin,
             declaration,
             action,
             viewer,
             operation,
             payload,
         } = call;
+        if plugin.transient_operations.contains(operation) || plugin.user_http_route(operation).is_none() {
+            return Err(CoreSdkError::localized(
+                ErrorCode::PermissionDenied,
+                "sdk.plugin.ui_action_unavailable",
+            ));
+        }
         let conversation = request.conversation_id.as_deref();
-        let (response, continuation) = if let Some(policy) = &action.command {
+        let (response, continuation) = if let Some(sealed) = plugin.sealed_operations.get(operation)
+        {
+            if action.command.is_some() {
+                return Err(crate::extension::capability::ui::invalid());
+            }
+            let command_id = uuid::Uuid::new_v4().to_string();
+            let response = self
+                .run_declared_sealed(
+                    super::sensitive::SensitiveCall {
+                        plugin_id: &plugin.plugin_id,
+                        operation,
+                        viewer: viewer.ok_or_else(|| {
+                            CoreSdkError::localized(
+                                ErrorCode::NotConnected,
+                                "sdk.capability.session_required",
+                            )
+                        })?,
+                        conversation,
+                        message: None,
+                    },
+                    &plugin.version,
+                    sealed,
+                    &request.locale,
+                    payload,
+                    &command_id,
+                )
+                .await;
+            match response {
+                Ok(response) => (response, action.continuation.clone()),
+                Err(error) => return super::sensitive::declared_sealed_error(error, &command_id),
+            }
+        } else if let Some(policy) = &action.command {
             self.page_command(
                 crate::runtime::extension::host::page_command::PageCommandCall {
                     plugin: &request.page.plugin_id,
@@ -389,7 +472,7 @@ impl CapabilityApi {
                         return Ok(refusal_words(
                             &declaration.schema,
                             &request.locale,
-                            self.operation_outcome(viewer, &request.page.plugin_id, None, &refused),
+                            operation_outcome(&refused),
                         ));
                     }
                     return Err(error);
@@ -404,38 +487,8 @@ impl CapabilityApi {
             conversation_id: request.conversation_id.clone(),
             user_gesture: request.user_gesture,
             locale: request.locale.clone(),
+            flow_id: request.flow_id.clone(),
         };
-        // An operation that answers with a payment order runs nothing
-        // further yet: its continuation is held for the order and runs
-        // only after the viewer confirmed and the order's transient
-        // operation succeeded (`plugin_capability_invoke`).
-        if response.success
-            && let Some(transition) = continuation.clone()
-            && let Some(order) =
-                flare_im_plugin_sdk_protocol::ui::PaymentConfirmationOrder::from_result(
-                    &request.page.plugin_id,
-                    &response.data,
-                )
-        {
-            self.plugin_host.capability_host.payments.hold(
-                crate::runtime::extension::host::HeldPaymentKey::new(
-                    &self.default_app_id,
-                    viewer.unwrap_or_default(),
-                    &request.page.plugin_id,
-                    &order.order_id,
-                ),
-                origin,
-                transition,
-                order.expires_at_ms,
-                self.server_clock.now_ms(),
-            );
-            return Ok(self.operation_outcome(
-                viewer,
-                &request.page.plugin_id,
-                Some(&request.page.page),
-                &response,
-            ));
-        }
         self.continue_page_action(catalog, &origin, viewer, response, continuation)
             .await
     }
@@ -463,33 +516,38 @@ pub(crate) fn refusal_words(
 }
 
 impl CapabilityApi {
-    /// What a successful page operation leads to: its declared continuation
-    /// (a durable follow-up action, then the page it opens), else the
-    /// operation outcome. Shared by a page action and by the transient
-    /// operation behind a payment confirmation that action's order asked for.
-    pub(super) async fn continue_page_action(
+    async fn continue_page_action(
         &self,
         catalog: &flare_im_plugin_sdk_protocol::ui::UiCatalog,
         origin: &PageContinuationOrigin,
         viewer: Option<&str>,
         mut response: CapabilityDispatchResult,
-        mut continuation: Option<flare_im_plugin_sdk_protocol::ui::UiPageTransition>,
+        continuation: Option<UiActionContinuation>,
     ) -> Result<Value> {
         let viewer = viewer.unwrap_or_default();
         let context = UiRenderContext {
             app: &self.default_app_id,
             platform: origin.platform,
             kind: UiContributionKind::Page,
-            locale: "",
+            locale: &origin.locale,
             viewer,
             now_ms: ui_page::now_ms(),
+        };
+        let mut continuation = match continuation {
+            Some(UiActionContinuation::Page(next)) => Some(next),
+            Some(UiActionContinuation::Flow(next)) if response.success => {
+                return self
+                    .continue_through_flow(origin, viewer, &next, &response.data)
+                    .await;
+            }
+            _ => None,
         };
         let conversation = origin.conversation_id.as_deref();
         // The page whose action `response` answers: its words go with a refusal.
         let mut answered = (origin.plugin_id.clone(), origin.page.clone());
         // A successful explicit operation may continue through one declared
         // durable action. Read fresh target truth, recheck its current grant,
-        // and persist the financial command before dispatch. Secrets remain
+        // and persist the command before dispatch. Secrets remain
         // solely in the initiating non-journalled request.
         if response.success
             && let Some(transition) = continuation.as_ref()
@@ -524,16 +582,23 @@ impl CapabilityApi {
                 return Ok(ui_page::page_navigation(next, conversation));
             }
         }
-        let outcome = self.operation_outcome(
-            Some(viewer),
-            &origin.plugin_id,
-            Some(&answered.1),
-            &response,
-        );
-        Ok(match catalog.page(&answered.0, &answered.1, &context) {
-            Ok((_, page)) => refusal_words(&page.schema, &origin.locale, outcome),
-            Err(_) => outcome,
-        })
+        let outcome = operation_outcome(&response);
+        let Ok((plugin, page)) = catalog.page(&answered.0, &answered.1, &context) else {
+            return Ok(outcome);
+        };
+        let mut outcome = refusal_words(&page.schema, &origin.locale, outcome);
+        if !response.success
+            && outcome.get("message").is_none()
+            && let Some(code) = response.data["errorCode"].as_str()
+            && let Some(message) = plugin
+                .errors
+                .iter()
+                .find(|error| error.code == code)
+                .and_then(|error| error.message(&origin.locale))
+        {
+            outcome["message"] = Value::String(message.to_owned());
+        }
+        Ok(outcome)
     }
 
     async fn follow_page_action(
@@ -596,7 +661,7 @@ impl CapabilityApi {
             return Err(CoreSdkError::system("invalid continuation action"));
         };
         // A declared continuation may carry the stable identity of
-        // its accepted source result. Repeated password submissions
+        // its accepted source result. Repeated submissions
         // then prepare the same durable command, including when two
         // calls race before either observes a pending journal row.
         if let Some(command) = next["payload"].get("commandId") {
@@ -624,19 +689,21 @@ impl CapabilityApi {
             )
             .await;
         match followed {
-            Ok((result, mut next)) => {
-                if let Some(next) = next.as_mut() {
-                    next.plugin_id.get_or_insert_with(|| plugin.to_owned());
-                }
+            Ok((result, next)) => {
+                let transition = next.and_then(|next| match next {
+                    UiActionContinuation::Page(mut next) => {
+                        next.plugin_id.get_or_insert_with(|| plugin.to_owned());
+                        Some(Box::new(next))
+                    }
+                    UiActionContinuation::Flow(_) => None,
+                });
                 Ok(PageFollowup::Completed {
                     plugin: plugin.to_owned(),
                     result,
-                    transition: next.map(Box::new),
+                    transition,
                 })
             }
-            // The financial submit may have committed. Show its own
-            // journal/recovery UI; never leave a password retry on the
-            // initiating page after an unknown follow-up.
+            // The submit may have committed. Open its own journal and recovery page.
             Err(_) => Ok(PageFollowup::Navigate(ui_page::page_navigation(
                 serde_json::json!({"kind":"host","target":{"kind":"page","pluginId":plugin,"page":transition.page},"payload":next["payload"]}),
                 conversation,
@@ -741,10 +808,9 @@ fn continuation_submit_policy<'a>(
     };
     if !follow.form.is_empty()
         || follow.confirm.is_some()
-        || follow
-            .continuation
-            .as_ref()
-            .is_some_and(|t| t.action_id.is_some())
+        || follow.continuation.as_ref().is_some_and(
+            |t| !matches!(t, UiActionContinuation::Page(page) if page.action_id.is_none()),
+        )
     {
         return Err(CoreSdkError::system(
             "continuation cannot collect consent or chain",

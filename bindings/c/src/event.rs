@@ -15,7 +15,7 @@ use crate::types::{
 use dashmap::DashMap;
 use flare_im_core_engine::{RawSdkEvent, SharedEventReceiver};
 use flare_im_core_engine_bindings_runtime::{sdk_event_batch_json, sdk_event_code, sdk_event_json};
-use tokio::sync::{mpsc::error::TryRecvError, oneshot};
+use tokio::sync::{Notify, mpsc::error::TryRecvError, oneshot};
 use tokio::time::{Duration, sleep};
 
 const EVENT_BATCH_MAX_EVENTS: usize = 128;
@@ -44,6 +44,35 @@ struct EventSubscriptionState {
 
 struct EventCallbackGuard {
     state: Arc<EventSubscriptionState>,
+}
+
+#[derive(Default)]
+struct PendingAccount {
+    receiver: Mutex<Option<SharedEventReceiver>>,
+    ready: Notify,
+}
+
+impl PendingAccount {
+    fn replace(&self, receiver: SharedEventReceiver) {
+        *self.receiver.lock().expect("pending account poisoned") = Some(receiver);
+        self.ready.notify_one();
+    }
+
+    fn take(&self) -> Option<SharedEventReceiver> {
+        self.receiver
+            .lock()
+            .expect("pending account poisoned")
+            .take()
+    }
+
+    async fn recv(&self) -> SharedEventReceiver {
+        loop {
+            if let Some(receiver) = self.take() {
+                return receiver;
+            }
+            self.ready.notified().await;
+        }
+    }
 }
 
 struct CallbackThreadScope {
@@ -238,10 +267,11 @@ fn spawn_event_forwarder(
     let generation = client.session_active_sync().then_some(generation);
     // Subscribed with no account signed in: follow every account this handle signs in, from
     // the moment it is published, instead of ending with the bus that existed at subscription.
-    let (next_tx, mut next_accounts) = tokio::sync::mpsc::unbounded_channel();
+    let pending_account = Arc::new(PendingAccount::default());
     let follow = generation.is_none().then(|| {
+        let pending_account = pending_account.clone();
         client.follow_account_events(move |bus| {
-            let _ = next_tx.send(bus.subscribe_shared_raw());
+            pending_account.replace(bus.subscribe_shared_raw());
         })
     });
 
@@ -272,14 +302,14 @@ fn spawn_event_forwarder(
                             EVENT_SUBSCRIPTIONS.remove(&subscription_id);
                             return;
                         }
-                        Some(next) = next_accounts.recv(), if following => break next,
+                        next = pending_account.recv(), if following => break next,
                         _ = sleep(Duration::from_millis(200)) => {}
                     }
                 }
             }
         };
         // An account published while subscribing: its receiver saw the account from the start.
-        while let Ok(newer) = next_accounts.try_recv() {
+        if let Some(newer) = pending_account.take() {
             rx = newer;
         }
 
@@ -298,7 +328,7 @@ fn spawn_event_forwarder(
                             // The account ended: a follower waits for the next one.
                             if following
                                 && let Some(next) =
-                                    next_account(&mut next_accounts, &mut cancel_rx).await
+                                    next_account(&pending_account, &mut cancel_rx).await
                             {
                                 rx = next;
                                 continue;
@@ -343,18 +373,14 @@ fn spawn_event_forwarder(
 
 /// The next live account's receiver; `None` when the subscription is cancelled.
 async fn next_account(
-    accounts: &mut tokio::sync::mpsc::UnboundedReceiver<SharedEventReceiver>,
+    pending_account: &PendingAccount,
     cancel_rx: &mut oneshot::Receiver<()>,
 ) -> Option<SharedEventReceiver> {
     loop {
-        let mut rx = tokio::select! {
+        let rx = tokio::select! {
             _ = &mut *cancel_rx => return None,
-            next = accounts.recv() => next?,
+            next = pending_account.recv() => next,
         };
-        // Accounts replaced while this one was queued are already retired.
-        while let Ok(newer) = accounts.try_recv() {
-            rx = newer;
-        }
         if !rx.is_retired() {
             return Some(rx);
         }
@@ -458,6 +484,29 @@ mod tests {
     use std::sync::mpsc;
     use std::thread;
     use std::time::Duration;
+
+    #[tokio::test]
+    async fn pending_account_keeps_the_latest_receiver_and_its_first_event() {
+        let pending = PendingAccount::default();
+        let old = EventBus::new();
+        let current = EventBus::new();
+        pending.replace(old.subscribe_shared_raw());
+        pending.replace(current.subscribe_shared_raw());
+        current.publish(SdkEvent::Conversation(ConversationEvent::Created {
+            conversation_id: "current".into(),
+        }));
+
+        let mut receiver = tokio::time::timeout(Duration::from_secs(1), pending.recv())
+            .await
+            .expect("latest receiver is pending");
+        let event = receiver.try_recv().expect("first event was buffered");
+        assert!(
+            matches!(event.event(), SdkEvent::Conversation(ConversationEvent::Created {
+            conversation_id
+        }) if conversation_id == "current")
+        );
+        assert!(pending.take().is_none());
+    }
 
     #[test]
     fn drain_event_batch_caps_immediate_burst() {

@@ -32,7 +32,7 @@ fn catalog_plugin(refresh_on: Value) -> Value {
         operations.push(json!({
             "id": id, "idempotent": true, "inputSchema": {"type": "object"},
             "outputSchema": {"type": "object"}, "permissionIds": ["example.poll.read"],
-            "timeoutMs": 5000, "mode": "query"
+            "timeoutMs": 5000, "http": {"method": "GET", "path": format!("/{id}")}
         }));
     }
     let contributions = manifest["clientExtensions"]["contributions"]
@@ -154,7 +154,7 @@ impl Fixture {
                             data,
                             error: None,
                         };
-                        (200, capability_http_fixture_reply(result))
+                        (200, capability_http_fixture_reply(result, &body))
                     }
                 };
                 let mut socket = reader.into_inner();

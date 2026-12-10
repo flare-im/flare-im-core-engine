@@ -286,11 +286,9 @@ impl CapabilityApi {
                     .await
                 {
                     Ok(response) => response,
-                    // Core answers a plugin's own refusal with HTTP 422 and the plugin's
-                    // code. A code the command declares terminal committed nothing: it is
-                    // recorded as that rejection, as an answer with `success: false` would
-                    // be. Any other refusal comes back as it is (`sdk.plugin.rejected` with
-                    // the code in `machineReason`) and the intent stays.
+                    // Core returns a declared business refusal with the plugin's own code.
+                    // Only a code listed as terminal settles the intent, just as an
+                    // answer with `success: false` would. Other errors leave it pending.
                     Err(error) => match plugin_rejection_code(&error) {
                         Some(code) if c.terminal_error_codes.iter().any(|known| known == code) => {
                             CapabilityDispatchResult {

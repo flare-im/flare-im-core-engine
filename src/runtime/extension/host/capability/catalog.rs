@@ -1,5 +1,16 @@
 use super::*;
 use crate::extension::capability::ui;
+use flare_im_plugin_sdk_protocol::ui::{
+    ClientUiDescriptor, UiCatalog, UiCatalogRequest, UiCatalogUnchanged,
+};
+
+pub(super) struct CatalogBody {
+    user: String,
+    descriptor: ClientUiDescriptor,
+    digest: String,
+    raw: Value,
+    catalog: UiCatalog,
+}
 
 impl CapabilityApi {
     /// Composer ("+" panel) entries of the plugins the current user may use on
@@ -139,7 +150,7 @@ impl CapabilityApi {
     }
     /// A fresh catalog read; presentations waiting meanwhile share it.
     /// The request carries the descriptor of the host's
-    /// profile (`{"descriptor": ...}`, [`Self::plugin_client`]) and the catalog
+    /// profile and the last digest for that account and profile. The catalog
     /// is read plugin by plugin with the same vocabulary
     /// ([`crate::extension::capability::ui::parse_catalog`]): a contribution
     /// this client cannot read becomes an upgrade placeholder, a plugin it
@@ -174,35 +185,50 @@ impl CapabilityApi {
         // What this client renders: Core selects every contribution's variant
         // by it, and this read takes out what still does not fit.
         let client = self.plugin_client();
-        let result = self
-            .dispatch(
+        let mut body = self.catalog_body.lock().await;
+        let cached = body
+            .as_ref()
+            .filter(|entry| entry.user == user && entry.descriptor == client.descriptor);
+        let request = UiCatalogRequest {
+            descriptor: client.descriptor,
+            digest: cached.map(|entry| entry.digest.clone()),
+        };
+        let dispatch = || async {
+            self.dispatch(
                 flare_im_plugin_sdk_protocol::ui::UI_CATALOG_OPERATION,
-                serde_json::json!({ "descriptor": client.descriptor }),
-                None,
-                None,
-                Some(user),
-            )
-            .await
-            .map_err(|error| match &error {
+                serde_json::json!(&request), None, None, Some(user),
+            ).await.map_err(|error| match &error {
                 _ if error.code() == Some(ErrorCode::NotConnected) => error,
                 CoreSdkError::Localized { reason, .. } if reason == PLUGIN_PROJECTION_LAPSED_KEY => error,
                 _ => {
                     tracing::debug!(target: "flare_sdk.plugin", %error, "plugin catalog read failed");
                     unreachable()
                 }
-            })?;
+            })
+        };
+        let mut result = dispatch().await?;
+        if result.success && cached.is_none() && result.data["unchanged"] == true {
+            result = dispatch().await?;
+        }
+        self.session_guard.ensure_unchanged(Some(user)).await?;
         if !result.success {
             return Err(unreachable());
         }
-        let mut catalog =
-            crate::extension::capability::ui::parse_catalog(&result.data, &client.vocabulary)
-                .ok_or_else(unreachable)?;
+        let (digest, raw, mut catalog) =
+            read_catalog_body(result.data, cached, &client.vocabulary).ok_or_else(unreachable)?;
+        if catalog.app_id != self.default_app_id || catalog.plugins.len() > 128 {
+            return Err(unreachable());
+        }
+        *body = Some(CatalogBody {
+            user: user.to_owned(),
+            descriptor: request.descriptor,
+            digest,
+            raw: raw.clone(),
+            catalog: catalog.clone(),
+        });
         // Evaluated against the device clock from here on: move the server's deadline onto it.
         crate::extension::capability::ui::localize_validity(&mut catalog, &self.server_clock);
-        if catalog.plugins.len() > 128 {
-            return Err(CoreSdkError::system("plugin UI catalog limit"));
-        }
-        Ok((result.data, catalog))
+        Ok((raw, catalog))
     }
 
     pub async fn list_capabilities(&self) -> Result<Vec<CapabilityDescriptorDto>> {
@@ -223,4 +249,30 @@ impl CapabilityApi {
             })
             .await
     }
+}
+
+fn read_catalog_body(
+    mut data: Value,
+    cached: Option<&CatalogBody>,
+    vocabulary: &flare_im_plugin_sdk_protocol::ui::UiVocabulary,
+) -> Option<(String, Value, UiCatalog)> {
+    if data.get("unchanged").is_some() {
+        let lease: UiCatalogUnchanged = serde_json::from_value(data).ok()?;
+        let cached = cached?;
+        let mut raw = cached.raw.clone();
+        raw["version"] = Value::from(lease.version);
+        raw["validUntilMs"] = Value::from(lease.valid_until_ms);
+        let mut catalog = cached.catalog.clone();
+        catalog.version = lease.version;
+        catalog.valid_until_ms = lease.valid_until_ms;
+        return Some((cached.digest.clone(), raw, catalog));
+    }
+    let envelope = data.as_object_mut()?;
+    let digest = envelope.remove("digest")?.as_str()?.to_owned();
+    let raw = envelope.remove("catalog")?;
+    if !envelope.is_empty() || !flare_im_plugin_sdk_protocol::manifest::is_sha256_digest(&digest) {
+        return None;
+    }
+    let catalog = ui::parse_catalog(&raw, vocabulary)?;
+    Some((digest, raw, catalog))
 }

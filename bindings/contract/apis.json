@@ -155,6 +155,12 @@
           "tauri": "sdk_invoke_json"
         },
         {
+          "id": "plugin.protected_file_read",
+          "core": "IMClient::read_plugin_protected_file",
+          "c": "flare_sdk_invoke_json",
+          "tauri": "sdk_invoke_json"
+        },
+        {
           "id": "diagnostics.sdk_version",
           "core": "crate version",
           "c": "flare_sdk_version",
@@ -1080,12 +1086,6 @@
           "tauri": "sdk_message_dispatch_json"
         },
         {
-          "id": "capability.plugin_native_invoke",
-          "core": "CapabilityApi::plugin_native_invoke",
-          "c": "flare_capability_dispatch_json:plugin_native_invoke",
-          "tauri": "sdk_message_dispatch_json"
-        },
-        {
           "id": "capability.plugin_capability_invoke",
           "core": "CapabilityApi::plugin_capability_invoke",
           "c": "flare_capability_dispatch_json:plugin_capability_invoke",
@@ -1111,6 +1111,7 @@
         },
         {
           "id": "capability.plugin_bundle_bridge",
+          "description": "Carry plugin.http and plugin.batch envelopes through the authorized capability broker. HTTP commands require the page's commandId. A batch takes one bridge admission and returns one result per GET.",
           "core": "CapabilityApi::plugin_bundle_bridge",
           "c": "flare_capability_dispatch_json:plugin_bundle_bridge",
           "tauri": "sdk_message_dispatch_json"

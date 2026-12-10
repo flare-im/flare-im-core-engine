@@ -16,8 +16,9 @@ impl ViewEngine {
         &self,
         request: LoadOlderTimelineViewRequest,
     ) -> Result<TimelineViewPageResponse> {
+        // Keep the page future out of the session guard and callers' poll frames.
         self.session_guard
-            .run(self.load_older_timeline_inner(request))
+            .run(Box::pin(self.load_older_timeline_inner(request)))
             .await
     }
 
@@ -199,7 +200,7 @@ impl ViewEngine {
         request: LoadNewerTimelineViewRequest,
     ) -> Result<TimelineViewPageResponse> {
         self.session_guard
-            .run(self.load_newer_timeline_inner(request))
+            .run(Box::pin(self.load_newer_timeline_inner(request)))
             .await
     }
 
@@ -363,7 +364,7 @@ impl ViewEngine {
         request: TimelineViewRequest,
     ) -> Result<TimelineViewPageResponse> {
         self.session_guard
-            .run(self.jump_to_latest_timeline_inner(request))
+            .run(Box::pin(self.jump_to_latest_timeline_inner(request)))
             .await
     }
 

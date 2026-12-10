@@ -1,6 +1,7 @@
 //! Durable intent for explicitly replayable, server-idempotent plugin commands.
 //! No business interpretation, credentials, authority or automatic retry.
 use async_trait::async_trait;
+use flare_im_plugin_sdk_protocol::ui::UiActionContinuation;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -26,7 +27,7 @@ pub struct PluginCommand {
     pub terminal_error_codes: Vec<String>,
     /// Frozen navigation after this explicitly submitted page command.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub continuation: Option<flare_im_plugin_sdk_protocol::ui::UiPageTransition>,
+    pub continuation: Option<UiActionContinuation>,
 }
 /// Bound on a command's declared terminal codes: room for a plugin's whole
 /// rejection table (each code at most 128 bytes), well inside the 32 KiB
@@ -58,10 +59,10 @@ impl PluginCommand {
             || !self.payload.is_object()
             || self.terminal_error_codes.len() > MAX_TERMINAL_ERROR_CODES
             || self.terminal_error_codes.iter().any(|s| !valid_key(s))
-            || self
-                .continuation
-                .as_ref()
-                .is_some_and(|t| t.validate().is_err())
+            || self.continuation.as_ref().is_some_and(|t| match t {
+                UiActionContinuation::Page(next) => next.validate().is_err(),
+                UiActionContinuation::Flow(next) => next.validate().is_err(),
+            })
             || serde_json::to_vec(self).map_or(true, |v| v.len() > 32768)
         {
             return Err(command_error("invalid_command"));

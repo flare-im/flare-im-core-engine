@@ -2,15 +2,17 @@
 
 use std::sync::Arc;
 
+use flare_im_core_engine_bindings_runtime::request::InvokeRequestJson;
 use flare_im_core_engine_bindings_runtime::{
-    binding_response_to_value, boundary_error_js, invoke_api_id_json, sdk_error_js,
+    binding_response_to_value, boundary_error_js, invoke_api_id_json,
+    is_extension_lifecycle_operation, sdk_error_js,
 };
 use flare_im_transport::client::wasm_tokio::run_async;
 use js_sys::Function;
 use serde::Serialize;
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_futures::future_to_promise;
+use wasm_bindgen_futures::{JsFuture, future_to_promise};
 
 use super::events::set_event_callback;
 use super::session::{WasmSdkState, WasmSessionHost};
@@ -148,15 +150,35 @@ impl FlareImWasmRuntime {
         self.state.host.storage.host_configured()
     }
 
-    /// Sync export returning a JS Promise — avoids nested `block_on` inside wasm-bindgen `async fn`.
+    /// The cancellation promise belongs to this submission only. Resolving it
+    /// abandons a cancellable local waiter, without undoing a remote write.
     #[wasm_bindgen]
-    pub fn invoke(&self, operation: &str, request_json: &str) -> js_sys::Promise {
+    pub fn invoke(
+        &self,
+        operation: &str,
+        request_json: String,
+        cancellation: Option<js_sys::Promise>,
+    ) -> js_sys::Promise {
         let operation = operation.to_string();
-        let request_json = request_json.to_string();
+        let request_json = InvokeRequestJson::new(&operation, request_json);
         let state = self.state.clone();
         let client = state.client();
         let slots = client.extension_slots();
         let mut invocation = state.invocations.begin(&slots, &operation);
+        let cancellable = invocation.is_cancellable();
+        // Only transitions that change the account or its active link exclude
+        // other transitions. Reads and host-dependent tasks take no such lock.
+        let lifecycle = matches!(
+            operation.as_str(),
+            "sdk.init"
+                | "sdk.prepare"
+                | "sdk.login"
+                | "sdk.connect"
+                | "sdk.logout"
+                | "sdk.uninit"
+                | "connection.disconnect"
+                | "connection.reconnect_now"
+        ) || is_extension_lifecycle_operation(&slots, &operation);
         let generation = client.session_generation_snapshot();
         let scoped =
             flare_im_core_engine_bindings_runtime::is_session_scoped_operation(&slots, &operation)
@@ -164,30 +186,42 @@ impl FlareImWasmRuntime {
                     operation.as_str(),
                     "sdk.connect" | "sdk.logout" | "sdk.uninit"
                 );
-        future_to_promise(async move {
-            run_async(async move {
-                if state.host.storage.is_closed() {
-                    return Err(js_error("wasm.disposed", &operation, "runtime disposed"));
+        future_to_promise(run_async(async move {
+            let _transition = if lifecycle && !state.host.storage.is_closed() {
+                Some(state.lifecycle.lock().await)
+            } else {
+                None
+            };
+            if state.host.storage.is_closed() {
+                return Err(js_error("wasm.disposed", &operation, "runtime disposed"));
+            }
+            if scoped && state.client().session_generation_snapshot() != generation {
+                let error = flare_im_core_engine::CoreSdkError::localized(
+                    flare_im_core_engine::ErrorCode::NotConnected,
+                    "Session changed before operation started",
+                );
+                return Err(map_sdk_err(&operation, error));
+            }
+            let browser_cancelled = async move {
+                if let Some(signal) = cancellation {
+                    let _ = JsFuture::from(signal).await;
+                } else {
+                    std::future::pending::<()>().await;
                 }
-                if scoped && state.client().session_generation_snapshot() != generation {
-                    let error = flare_im_core_engine::CoreSdkError::localized(
-                        flare_im_core_engine::ErrorCode::NotConnected,
-                        "Session changed before operation started",
-                    );
-                    return Err(map_sdk_err(&operation, error));
-                }
-                tokio::select! {
-                    biased;
-                    _ = invocation.cancelled() => Err(js_error(
-                        "wasm.operation_cancelled", &operation,
-                        "Local operation cancelled; remote writes may already have committed",
-                    )),
-                    // Keep the dispatch future off the browser's Wasm stack when scheduling it.
-                    result = Box::pin(invoke_impl(state, &operation, &request_json)) => result,
-                }
-            })
-            .await
-        })
+            };
+            tokio::select! {
+                biased;
+                _ = async { tokio::select! {
+                    _ = invocation.cancelled() => {},
+                    _ = browser_cancelled => {},
+                } }, if cancellable => Err(js_error(
+                    "wasm.operation_cancelled", &operation,
+                    "Local operation cancelled; remote writes may already have committed",
+                )),
+                // Keep the dispatch future off the browser's Wasm stack when scheduling it.
+                result = Box::pin(invoke_impl(&state, &operation, request_json.as_str())) => result,
+            }
+        }))
     }
 
     #[wasm_bindgen(js_name = cancelPendingInvocations)]
@@ -200,6 +234,7 @@ impl FlareImWasmRuntime {
         let state = self.state.clone();
         future_to_promise(async move {
             run_async(async move {
+                let _transition = state.lifecycle.lock().await;
                 state
                     .logout()
                     .await
@@ -212,7 +247,7 @@ impl FlareImWasmRuntime {
 }
 
 async fn invoke_impl(
-    state: Arc<WasmSdkState>,
+    state: &WasmSdkState,
     operation: &str,
     request_json: &str,
 ) -> Result<JsValue, JsValue> {
@@ -290,7 +325,7 @@ async fn invoke_impl(
         }
         "event.subscribe" => Ok(json!({ "id": 1 })),
         "event.unsubscribe" | "event.unsubscribe_all" => Ok(Value::Null),
-        operation => invoke_api_id_json(&*state, operation, request_json)
+        operation => invoke_api_id_json(state, operation, request_json)
             .await
             .map(binding_response_to_value)
             .map_err(|e| map_sdk_err(operation, e)),

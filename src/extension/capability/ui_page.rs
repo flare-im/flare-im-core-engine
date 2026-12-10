@@ -101,6 +101,7 @@ pub(crate) struct PageRequest {
     pub plugin_id: String,
     pub page: String,
     pub platform: ClientPlatform,
+    pub flow_id: Option<String>,
     /// Host route context, independent of the source operation's business DTO.
     #[serde(default)]
     pub conversation_id: Option<String>,
@@ -159,6 +160,10 @@ pub(crate) fn parse_page(request: Value) -> Result<PageRequest> {
             &parsed.page,
             &parsed.plugin_id,
         )
+        || parsed
+            .flow_id
+            .as_deref()
+            .is_some_and(|id| uuid::Uuid::parse_str(id).is_err())
         || parsed.locale.len() > 32
         || parsed
             .conversation_id
@@ -355,6 +360,7 @@ pub(crate) struct PageActionRequest {
     pub platform: ClientPlatform,
     pub action_id: String,
     pub user_gesture: bool,
+    pub flow_id: Option<String>,
     #[serde(default)]
     pub conversation_id: Option<String>,
     #[serde(default)]
@@ -383,6 +389,10 @@ pub(crate) fn parse_page_action(request: Value) -> Result<PageActionRequest> {
         crate::domain::content::policy::json::from_value(request).map_err(|_| invalid())?;
     if !valid_id(&parsed.page.plugin_id)
         || !valid_id(&parsed.page.page)
+        || parsed
+            .flow_id
+            .as_deref()
+            .is_some_and(|id| uuid::Uuid::parse_str(id).is_err())
         || parsed.locale.len() > 32
         || parsed.locale.chars().any(char::is_control)
         || parsed.data.as_ref().is_some_and(|d| !d.is_object())
@@ -444,7 +454,7 @@ pub(crate) fn prepare_page_action(
     let row_action = document
         .rows()
         .is_some_and(|rows| rows.actions.contains(&action.id));
-    let mut payload = match (row_action, &request.row) {
+    let payload = match (row_action, &request.row) {
         (true, Some(row)) => {
             if request.selection.is_some() {
                 return Err(invalid());
@@ -489,12 +499,7 @@ pub(crate) fn prepare_page_action(
         // A row action needs its row; a row needs a row action.
         _ => return Err(invalid()),
     };
-    super::ui::strip_native_form_inputs(&target, action, &mut payload);
-    Ok(PreparedAction::Ready {
-        target,
-        payload,
-        entity: None,
-    })
+    PreparedAction::bind_target(target, action, payload, None)
 }
 
 fn resolve_page_action_target(

@@ -267,7 +267,7 @@ impl Contracts {
              pub async fn dispatch_direct(\n\
              \x20   session: &impl InvokeSession,\n\
              \x20   route: &str,\n\
-             \x20   request: &Value,\n\
+             \x20   request: &mut Value,\n\
              ) -> Result<BindingResponse> {{\n\
              \x20   match route {{\n\
              {arms}\n\
@@ -293,8 +293,8 @@ impl Contracts {
              \x20           dispatch_support::json(response)\n\
              \x20       }}\n\
              \x20       _ => {{\n\
-             \x20           let request = dispatch_support::dispatch_params_from_json(request_json)?;\n\
-             \x20           dispatch_direct(session, route, &request).await\n\
+             \x20           let mut request = dispatch_support::dispatch_params_from_json(request_json)?;\n\
+             \x20           dispatch_direct(session, route, &mut request).await\n\
              \x20       }},\n\
              \x20   }}\n\
              }}\n",

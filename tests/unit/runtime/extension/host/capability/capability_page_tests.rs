@@ -21,11 +21,11 @@ fn catalog_plugin() -> Value {
     let operations = manifest["capabilities"][0]["operations"]
         .as_array_mut()
         .unwrap();
-    for (id, mode) in [("demo", "query"), ("history", "query"), ("hide", "command")] {
+    for (id, method) in [("demo", "GET"), ("history", "GET"), ("hide", "POST")] {
         operations.push(json!({
             "id": id, "idempotent": true, "inputSchema": {"type": "object"},
             "outputSchema": {"type": "object"}, "permissionIds": ["example.poll.read"],
-            "timeoutMs": 5000, "mode": mode
+            "timeoutMs": 5000, "http": {"method": method, "path": format!("/{id}")}
         }));
     }
     let contributions = manifest["clientExtensions"]["contributions"]
@@ -82,6 +82,7 @@ pub(super) struct Fixture {
     pub(super) answers: Answers,
     pub(super) errors: Arc<SyncMutex<HashMap<String, (u16, String)>>>,
     pub(super) uploads: Uploads,
+    pub(super) context: Arc<HttpRequestContext>,
     server: tokio::task::JoinHandle<()>,
 }
 impl Drop for Fixture {
@@ -127,6 +128,28 @@ impl Fixture {
                 }
                 let mut bytes = vec![0; len];
                 reader.read_exact(&mut bytes).await.unwrap();
+                if line.starts_with("GET /private-staging/pdf?grant=fixture ") {
+                    let pdf = b"%PDF-1.7\n%%EOF";
+                    let mut socket = reader.into_inner();
+                    let header = format!("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", pdf.len());
+                    socket.write_all(header.as_bytes()).await.unwrap();
+                    socket.write_all(pdf).await.unwrap();
+                    continue;
+                }
+                if line.starts_with("GET /private-staging/sample?grant=fixture ") {
+                    assert!(
+                        headers
+                            .iter()
+                            .any(|(key, value)| key == "cache-control" && value == "no-store")
+                    );
+                    assert!(!headers.iter().any(|(key, _)| matches!(
+                        key.as_str(),
+                        "authorization" | "cookie" | "x-user-id" | "x-app-id"
+                    )));
+                    let mut socket = reader.into_inner();
+                    socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: 4\r\nConnection: close\r\n\r\n\xff\xd8\xff\xd9").await.unwrap();
+                    continue;
+                }
                 if line.starts_with("PUT ") {
                     u.lock()
                         .unwrap()
@@ -165,9 +188,12 @@ impl Fixture {
                             data,
                             error: None,
                         };
-                        (200, capability_http_fixture_reply(result))
+                        (200, capability_http_fixture_reply(result, &body))
                     }
                 };
+                if status == 0 {
+                    continue;
+                }
                 let mut socket = reader.into_inner();
                 let header = format!(
                     "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -178,13 +204,14 @@ impl Fixture {
             }
         });
         let user = Arc::new(RwLock::new("u1".to_string()));
+        let context = Arc::new(HttpRequestContext::new());
         let api = CapabilityApi::new(
             "http://127.0.0.1:1",
             user,
             "201",
-            Arc::new(HttpRequestContext::new()),
+            context.clone(),
         )
-        .with_http_transport(HttpClient::new(base.clone()));
+        .with_http_transport(HttpClient::with_context(base.clone(), context.clone()));
         api.plugin_host.set_file_http(Some(HttpClient::new(base)));
         Self {
             api,
@@ -193,6 +220,7 @@ impl Fixture {
             answers,
             errors,
             uploads,
+            context,
             server,
         }
     }

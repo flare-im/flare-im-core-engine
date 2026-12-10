@@ -80,17 +80,17 @@ pub(crate) const HTTP_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration
 
 /// 请求超过总时限被放弃时的错误（wasm 用；原生由 reqwest 报超时，经 `send_failure` 得到同一类）。
 ///
-/// 与原生一致归为系统错误、不带 `NetworkUnreachable`：超时分不清服务端是否已经处理，调用方
-/// 不能把它当成「肯定没发出去」去重发一次性请求（刷新令牌重放会吊销该用户全部会话）。
+/// 两端都使用 `NetworkTimeout`。调用方无法据此判断服务端是否已处理请求。
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn request_timed_out(
     method: &str,
     url: &str,
     after: std::time::Duration,
 ) -> CoreSdkError {
-    CoreSdkError::system(format!(
-        "http request failed: {method} {url}: timed out after {after:?}"
-    ))
+    CoreSdkError::localized(
+        crate::error::ErrorCode::NetworkTimeout,
+        format!("http request failed: {method} {url}: timed out after {after:?}"),
+    )
 }
 
 /// SDK 统一 HTTP 包装响应（与 gateway ApiResponse 对齐）
@@ -124,6 +124,14 @@ pub fn http_error_from_response_status(status: u16, body: &str) -> CoreSdkError 
         let reason = parsed.reason.unwrap_or_default();
         if is_machine_reason(&reason) {
             metadata.insert("machineReason".to_string(), reason.clone());
+        }
+        if reason.contains('.')
+            && reason.len() <= 192
+            && reason
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
+        {
+            metadata.insert("pluginReason".to_owned(), reason.clone());
         }
         let message = parsed.message.unwrap_or_default();
         match (reason.is_empty(), message.is_empty()) {

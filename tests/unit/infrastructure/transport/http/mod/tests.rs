@@ -73,8 +73,7 @@ fn optional_response_preserves_present_data() {
     );
 }
 
-/// wasm 端的请求超时与原生超时归为同一类错误：同为系统错误、没有错误码，
-/// 尤其不是 `NetworkUnreachable`（那表示「肯定没发出去」，调用方会放心重发）。
+/// wasm 和原生端都用 `NetworkTimeout` 标记发出请求后的响应超时。
 ///
 /// 原生一侧用真实的 reqwest 超时：本机监听但从不应答的端口（内核完成握手，请求发出后
 /// 永远等不到响应），客户端总时限 200 ms。
@@ -83,7 +82,6 @@ fn optional_response_preserves_present_data() {
 async fn wasm_request_timeout_maps_like_a_native_timeout() {
     use super::http_client::send_failure;
     use super::{HTTP_REQUEST_TIMEOUT, request_timed_out};
-    use crate::error::CoreSdkError;
 
     let silent = std::net::TcpListener::bind("127.0.0.1:0").expect("bind silent listener");
     let url = format!("http://{}/api/v1/ping", silent.local_addr().unwrap());
@@ -98,10 +96,8 @@ async fn wasm_request_timeout_maps_like_a_native_timeout() {
 
     let wasm = request_timed_out("GET", &url, HTTP_REQUEST_TIMEOUT);
 
-    assert!(matches!(native, CoreSdkError::System(_)), "{native:?}");
-    assert!(matches!(wasm, CoreSdkError::System(_)), "{wasm:?}");
+    assert_eq!(native.code(), Some(ErrorCode::NetworkTimeout));
     assert_eq!(wasm.code(), native.code());
-    assert_ne!(wasm.code(), Some(ErrorCode::NetworkUnreachable));
     assert!(wasm.reason().contains("timed out"), "{}", wasm.reason());
     drop(silent);
 }

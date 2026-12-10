@@ -103,6 +103,8 @@ chrono = { workspace = true }
 
 serde = { workspace = true }
 serde_json = "1.0"
+zeroize = "1.8"
+jsonschema = { version = "=0.59.0", default-features = false }
 schemars = { workspace = true }
 flare-im-plugin-sdk-protocol = { version = "1.0.0", path = "../flare-im-plugin-sdk/flare-im-plugin-protocol" }
 # 提示规则（决策、会话槽位与设备预算、通知文案）：与推送服务端同一份实现，无 IO、可编进 wasm。
@@ -116,6 +118,7 @@ prost = "0.14"
 prost-types = { workspace = true }
 tracing = "0.1"
 sha2 = "0.10"
+infer = "0.22"
 # E2EE 参考实现用：AEAD + X25519 ECDH + HKDF。
 # 放在可选 feature 后面 —— 不开 e2ee 的接入方不该为此背上密码学依赖。
 chacha20poly1305 = { version = "0.10", optional = true }

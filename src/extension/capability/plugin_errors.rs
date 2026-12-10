@@ -139,11 +139,13 @@ pub fn machine_reason(error: &CoreSdkError) -> Option<&str> {
     }
 }
 
-/// The plugin's own code of a business rejection: `sdk.plugin.rejected` with
-/// the plugin's code in `machineReason`. `None` for anything else, including a
-/// rejection Core rewrote to `PLUGIN_REJECTED` (a code in the platform's
-/// namespace).
+/// The plugin's own code of a business rejection. Core sends declared
+/// errors with their declared HTTP status. Generic refusals carry no
+/// plugin-owned error code.
 pub fn plugin_rejection_code(error: &CoreSdkError) -> Option<&str> {
+    if let Some(code) = declared_reason(error).filter(|code| code.starts_with("plugin.")) {
+        return Some(code);
+    }
     match error {
         CoreSdkError::Localized { reason, .. } if reason == PLUGIN_REJECTED_KEY => {
             machine_reason(error).filter(|code| *code != PLUGIN_REJECTED)
@@ -152,12 +154,22 @@ pub fn plugin_rejection_code(error: &CoreSdkError) -> Option<&str> {
     }
 }
 
-fn http_status(error: &CoreSdkError) -> Option<u16> {
+pub(crate) fn http_status(error: &CoreSdkError) -> Option<u16> {
     match error {
         CoreSdkError::Localized {
             params: Some(params),
             ..
         } => params.get("httpStatus").and_then(|s| s.parse().ok()),
+        _ => None,
+    }
+}
+
+pub(crate) fn declared_reason(error: &CoreSdkError) -> Option<&str> {
+    match error {
+        CoreSdkError::Localized {
+            params: Some(params),
+            ..
+        } => params.get("pluginReason").map(String::as_str),
         _ => None,
     }
 }

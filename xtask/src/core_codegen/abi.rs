@@ -410,7 +410,7 @@ pub(super) fn render_tauri_invoke() -> String {
          use tauri::State;\n\n\
          use crate::state::SdkState;\n\
          use flare_im_core_engine_bindings_runtime::{{\n\
-         \x20   binding_response_to_value, invoke_api_id_json, sdk_error_value,\n\
+         \x20   binding_response_to_value, invoke_api_id_json, request::InvokeRequestJson, sdk_error_value,\n\
          }};\n\n\
          /// Rejects with the structured error (`sdk_error_value`), never its text.\n\
          #[tauri::command(rename_all = \"camelCase\")]\n\
@@ -419,7 +419,8 @@ pub(super) fn render_tauri_invoke() -> String {
          \x20   api_id: String,\n\
          \x20   request_json: String,\n\
          ) -> Result<Value, Value> {{\n\
-         \x20   invoke_api_id_json(&*state, &api_id, &request_json)\n\
+         \x20   let request_json = InvokeRequestJson::new(&api_id, request_json);\n\
+         \x20   invoke_api_id_json(&*state, &api_id, request_json.as_str())\n\
          \x20       .await\n\
          \x20       .map(binding_response_to_value)\n\
          \x20       .map_err(|e| sdk_error_value(&e, Some(&api_id)))\n\

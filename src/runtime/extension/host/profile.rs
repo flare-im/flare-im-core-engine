@@ -14,7 +14,7 @@
 use std::collections::BTreeSet;
 use std::sync::{PoisonError, RwLock};
 
-use flare_im_plugin_sdk_protocol::manifest::ClientPlatform;
+use flare_im_plugin_sdk_protocol::manifest::{ClientPlatform, SealedKind};
 use flare_im_plugin_sdk_protocol::ui::{
     BundleRuntime, ClientUiDescriptor, NativeCapability, UiVocabulary, base_vocabulary,
     engine_vocabulary,
@@ -37,6 +37,12 @@ pub(crate) struct PluginHostProfile {
     /// does not know are ignored: it could not run them anyway.
     #[serde(default)]
     pub native_allowlist: BTreeSet<String>,
+    #[serde(default)]
+    pub sealed_kinds: BTreeSet<SealedKind>,
+    #[serde(default)]
+    pub protected_viewer: bool,
+    #[serde(default)]
+    pub flow_modal_stack: bool,
     /// The web bundle runtime, when the host has one.
     #[serde(default)]
     pub bundle_runtime: Option<BundleRuntime>,

@@ -147,9 +147,7 @@ pub(super) fn render_dispatch_group(group: &DispatchGroup) -> Result<String> {
     };
     lines.push(format!("    match {match_expr} {{"));
     for op in common_ops {
-        lines.push(format!("        {} => {{", op_patterns(op)));
-        lines.extend(render_operation_body(op, group)?);
-        lines.push("        }".to_string());
+        append_dispatch_arm(&mut lines, group, op, render_operation_body(op, group)?);
     }
     lines.push("        _ => Err(binding_operation_not_supported(operation)),".to_string());
     lines.push("    }".to_string());
@@ -196,9 +194,7 @@ pub(super) fn render_dispatch_group_json_fn(group: &DispatchGroup) -> Result<Vec
     // A cfg-gated op takes the generic path below, which honours its cfg.
     for op in group.operations.iter().filter(|op| op.cfg.is_none()) {
         if let Some(body) = render_operation_body_json(op, group)? {
-            json_arms.push(format!("        {} => {{", op_patterns(op)));
-            json_arms.extend(body);
-            json_arms.push("        }".to_string());
+            append_dispatch_arm(&mut json_arms, group, op, body);
         }
     }
     if json_arms.is_empty() {
@@ -242,6 +238,24 @@ pub(super) fn render_dispatch_group_json_fn(group: &DispatchGroup) -> Result<Vec
     lines.push("}".to_string());
     lines.push(String::new());
     Ok(lines)
+}
+
+fn append_dispatch_arm(
+    lines: &mut Vec<String>,
+    group: &DispatchGroup,
+    operation: &DispatchOperation,
+    body: Vec<String>,
+) {
+    // Message builds, sends and edits have large futures. Keep them off the
+    // common dispatcher frame even when this call chooses a small operation.
+    let (open, close) = if matches!(group.id.as_str(), "message" | "message_build") {
+        ("pin_dispatch(|| async move {", "        }).await,")
+    } else {
+        ("{", "        }")
+    };
+    lines.push(format!("        {} => {open}", op_patterns(operation)));
+    lines.extend(body);
+    lines.push(close.to_string());
 }
 
 pub(super) fn dispatch_group_imports(group_id: &str) -> Vec<&'static str> {

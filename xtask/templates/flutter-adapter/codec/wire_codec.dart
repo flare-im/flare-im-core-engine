@@ -164,8 +164,24 @@ Map<String, Object?> pluginHostProfileToMap(PluginHostProfile request) {
     'kitVocabulary': request.kitVocabulary,
     if (request.nativeAllowlist != null)
       'nativeAllowlist': request.nativeAllowlist,
+    if (request.sealedKinds != null) 'sealedKinds': request.sealedKinds,
+    if (request.protectedViewer != null)
+      'protectedViewer': request.protectedViewer,
+    if (request.flowModalStack != null) 'flowModalStack': request.flowModalStack,
     if (request.bundleRuntime != null) 'bundleRuntime': request.bundleRuntime,
   };
+}
+
+PluginProtectedFile pluginProtectedFileFromJson(Map<String, Object?> json) {
+  final bytes = json['bytes'];
+  if (bytes is! List ||
+      bytes.any((byte) => byte is! int || byte < 0 || byte > 255)) {
+    throw ArgumentError('PluginProtectedFile.bytes must be an array of bytes');
+  }
+  return PluginProtectedFile(
+    contentType: requiredStringField(json, 'contentType', 'PluginProtectedFile'),
+    bytes: List<int>.from(bytes),
+  );
 }
 
 Map<String, Object?> pluginCapabilityCompletionToMap(

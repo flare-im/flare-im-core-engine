@@ -1,5 +1,6 @@
 // GENERATED. Do not edit by hand.
 export * from './CoreResponses';
+export * from './WirePlugins';
 import {
   MessageKey,
   MessageLookupResponse,

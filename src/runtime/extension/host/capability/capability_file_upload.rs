@@ -1,9 +1,13 @@
 //! Private plugin form uploads. Grants stay in memory and never enter the
 //! durable plugin command journal; business ownership remains with the plugin.
 use crate::error::{CoreSdkError, ErrorCode, Result};
+use crate::extension::capability::bundle::broker::SessionContext;
+use flare_im_plugin_sdk_protocol::bundle::BundleUploadSlot;
 use crate::runtime::extension::host::capability::{CapabilityApi, PluginCallFuture};
 use flare_im_plugin_sdk_protocol::manifest::{ClientPlatform, UiContribution, UiContributionKind};
-use flare_im_plugin_sdk_protocol::ui::{UiFileInput, UiFileReference, UiInput, UiRenderContext};
+use flare_im_plugin_sdk_protocol::ui::{
+    UiFileInput, UiFileReference, UiFileUpload, UiInput, UiInputKind, UiRenderContext,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -45,6 +49,25 @@ struct PreparedFile {
     size_bytes: u64,
     sha256: String,
     ready: bool,
+}
+
+pub(super) struct PrivateFileTransfer<'a> {
+    pub plugin_id: &'a str,
+    pub viewer: &'a str,
+    pub conversation_id: Option<&'a str>,
+    pub command_id: &'a str,
+    pub file_name: &'a str,
+    pub content_type: &'a str,
+    pub bytes: &'a [u8],
+    pub max_bytes: u64,
+    pub upload: &'a UiFileUpload,
+    pub bundle: Option<BundleTransferScope<'a>>,
+}
+
+pub(super) struct BundleTransferScope<'a> {
+    pub context: &'a SessionContext,
+    pub session_id: &'a str,
+    pub slot: &'a BundleUploadSlot,
 }
 
 fn invalid() -> CoreSdkError {
@@ -95,7 +118,7 @@ fn signed_put(value: &str) -> bool {
             .is_some_and(|value| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-fn same_private_upload_origin(base: &str, target: &str) -> bool {
+pub(super) fn same_private_file_origin(base: &str, target: &str) -> bool {
     let (Ok(base), Ok(target)) = (
         flare_im_core_protocol::access::ParsedUrl::parse(base),
         flare_im_core_protocol::access::ParsedUrl::parse(target),
@@ -141,7 +164,7 @@ fn declared_upload<'a>(
     contribution: &'a UiContribution,
     plugin: &flare_im_plugin_sdk_protocol::ui::ClientPlugin,
     request: &PluginFileUploadRequest,
-) -> Result<&'a UiFileInput> {
+) -> Result<(&'a UiFileInput, bool)> {
     let declaration = contribution
         .schema
         .inputs
@@ -167,7 +190,7 @@ fn declared_upload<'a>(
     if !file.accept.contains(&request.content_type) || request.bytes.len() as u64 > file.max_bytes {
         return Err(invalid());
     }
-    Ok(file)
+    Ok((file, declaration.kind == UiInputKind::Document))
 }
 
 impl CapabilityApi {
@@ -209,10 +232,26 @@ impl CapabilityApi {
                 let (plugin, contribution) = catalog
                     .page(&request.page.plugin_id, &request.page.page, &context)
                     .map_err(|_| unavailable())?;
-                let file = declared_upload(contribution, plugin, &request)?;
+                let (file, protected) = declared_upload(contribution, plugin, &request)?;
                 self.check_upload_visibility(&request, contribution, file, &session)
                     .await?;
-                self.transfer_private_file(&request, file, &viewer).await
+                let reference = self.transfer_private_file(PrivateFileTransfer {
+                    plugin_id: &request.page.plugin_id,
+                    viewer: &viewer,
+                    conversation_id: request.conversation_id.as_deref(),
+                    command_id: &request.command_id,
+                    file_name: &request.file_name,
+                    content_type: &request.content_type,
+                    bytes: &request.bytes,
+                    max_bytes: file.max_bytes,
+                    upload: &file.upload,
+                    bundle: None,
+                }).await?;
+                self.plugin_host.uploads.record(
+                    &self.default_app_id, &viewer, &request.page.plugin_id,
+                    &reference.file_id, protected,
+                );
+                serde_json::to_value(reference).map_err(|_| invalid())
             })
             .await
     }
@@ -290,27 +329,36 @@ impl CapabilityApi {
         Ok(())
     }
 
-    async fn transfer_private_file(
+    async fn check_transfer_scope(&self, scope: Option<&BundleTransferScope<'_>>) -> Result<()> {
+        if let Some(scope) = scope {
+            self.ensure_upload_owner(scope.context, scope.session_id, scope.slot).await?;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn transfer_private_file(
         &self,
-        request: &PluginFileUploadRequest,
-        file: &UiFileInput,
-        viewer: &str,
-    ) -> Result<Value> {
-        let sha256 = hex::encode(Sha256::digest(&request.bytes));
+        request: PrivateFileTransfer<'_>,
+    ) -> Result<UiFileReference> {
+        self.check_transfer_scope(request.bundle.as_ref()).await?;
+        let sha256 = hex::encode(Sha256::digest(request.bytes));
         let prepared = self
             .dispatch(
-                &file.upload.prepare_operation,
+                &request.upload.prepare_operation,
                 json!({
-                    "commandId": request.command_id, "purpose": file.upload.purpose,
+                    "commandId": request.command_id, "purpose": request.upload.purpose,
                     "fileName": request.file_name, "contentType": request.content_type,
                     "sizeBytes": request.bytes.len(), "sha256": sha256,
                 }),
-                request.conversation_id.as_deref(),
+                request.conversation_id,
                 Some(&self.default_app_id),
-                Some(viewer),
+                Some(request.viewer),
             )
             .await?;
-        if !prepared.success {
+        if !prepared.success
+            || (request.bundle.is_some() && (prepared.plugin_id != request.plugin_id
+                || prepared.capability_id != request.upload.prepare_operation))
+        {
             return Err(unavailable());
         }
         let prepared: PreparedFile =
@@ -326,15 +374,9 @@ impl CapabilityApi {
         {
             return Err(invalid());
         }
-        let uploads = &self.plugin_host.uploads;
+        self.check_transfer_scope(request.bundle.as_ref()).await?;
         if prepared.ready {
-            uploads.record(
-                &self.default_app_id,
-                viewer,
-                &request.page.plugin_id,
-                &reference.file_id,
-            );
-            return serde_json::to_value(reference).map_err(|_| invalid());
+            return Ok(reference);
         }
         if prepared
             .expires_at_ms
@@ -349,28 +391,32 @@ impl CapabilityApi {
             .ok_or_else(invalid)?;
         let http = self.plugin_host.file_http().ok_or_else(unavailable)?;
         let base = http.url_for("/").await?;
-        if !same_private_upload_origin(&base, target) {
+        if !same_private_file_origin(&base, target) {
             return Err(invalid());
         }
         http.put_private_bytes_full_url(
             target,
-            &request.bytes,
-            &request.content_type,
-            file.max_bytes as usize,
+            request.bytes,
+            request.content_type,
+            request.max_bytes as usize,
         )
         .await?;
+        self.check_transfer_scope(request.bundle.as_ref()).await?;
         let complete = self
             .dispatch(
-                &file.upload.complete_operation,
+                &request.upload.complete_operation,
                 json!({
                     "commandId": request.command_id, "fileId": reference.file_id,
                 }),
-                request.conversation_id.as_deref(),
+                request.conversation_id,
                 Some(&self.default_app_id),
-                Some(viewer),
+                Some(request.viewer),
             )
             .await?;
-        if !complete.success {
+        if !complete.success
+            || (request.bundle.is_some() && (complete.plugin_id != request.plugin_id
+                || complete.capability_id != request.upload.complete_operation))
+        {
             return Err(unavailable());
         }
         let completed: UiFileReference =
@@ -379,13 +425,8 @@ impl CapabilityApi {
         if completed != reference || !completed.is_valid() {
             return Err(invalid());
         }
-        uploads.record(
-            &self.default_app_id,
-            viewer,
-            &request.page.plugin_id,
-            &completed.file_id,
-        );
-        serde_json::to_value(completed).map_err(|_| invalid())
+        self.check_transfer_scope(request.bundle.as_ref()).await?;
+        Ok(completed)
     }
 }
 

@@ -1,6 +1,57 @@
 use super::*;
 
 impl HttpClient {
+    /// One owner-scoped attempt for a body holding transient credentials.
+    /// Transport failures and unrecognized replies leave the outcome unknown.
+    pub(crate) async fn post_sensitive_json<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        body: zeroize::Zeroizing<Vec<u8>>,
+    ) -> Result<T> {
+        let epoch = self.core_request_epoch().await;
+        let resolved = self.resolve(&RequestTarget::path(path), &[], None).await?;
+        let headers = self.context_headers(epoch).await?;
+        self.ensure_request_scope(epoch).await?;
+        let failed = || CoreSdkError::system("sensitive HTTP request outcome unknown");
+
+        #[cfg(not(target_arch = "wasm32"))]
+        let bytes = {
+            let mut request = self
+                .private_client_for_url(&resolved.url)?
+                .post(&resolved.url);
+            for (name, value) in headers {
+                request = request.header(name, value);
+            }
+            let len = body.len();
+            let stream = futures::stream::once(async move {
+                Ok::<_, std::io::Error>(bytes::Bytes::from_owner(body))
+            });
+            let response = request
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .header(reqwest::header::CONTENT_LENGTH, len)
+                .body(reqwest::Body::wrap_stream(stream))
+                .send()
+                .await
+                .map_err(|_| failed())?;
+            if !response.status().is_success() {
+                return Err(failed());
+            }
+            response.bytes().await.map_err(|_| failed())?
+        };
+        #[cfg(target_arch = "wasm32")]
+        let bytes = crate::infrastructure::transport::http::http_client_wasm::post_sensitive_json(
+            self.local_tasks,
+            resolved.url,
+            body,
+            headers,
+        )
+        .await
+        .map_err(|_| failed())?;
+
+        self.ensure_request_scope(epoch).await?;
+        crate::domain::content::policy::json::from_slice(&bytes).map_err(|_| failed())
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn private_client_for_url(&self, _url: &str) -> Result<reqwest::Client> {
         self.ensure_tls_ready()?;

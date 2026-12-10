@@ -50,7 +50,13 @@ impl Fixture {
             valid_until_ms: chrono::Utc::now().timestamp_millis() + 60000,
             plugins: vec![ClientPlugin {
                 query_operations: Default::default(),
+                http_routes: Default::default(),
+                errors: Vec::new(),
                 transient_operations: Default::default(),
+                sealed_operations: Default::default(),
+                flow_targets: Default::default(),
+                navigation_targets: Default::default(),
+                dependency_aliases: Default::default(),
                 plugin_id: manifest.plugin_id,
                 version: manifest.version,
                 manifest_digest: format!("sha256:{}", "b".repeat(64)),
@@ -71,7 +77,6 @@ impl Fixture {
                     .clone(),
             }],
             unavailable: vec![],
-            payment_provider: None,
         }));
         let calls = Arc::new(SyncMutex::new(Vec::new()));
         let results = Arc::new(SyncMutex::new(HashMap::<String, Value>::new()));
@@ -136,7 +141,7 @@ impl Fixture {
                     data,
                     error: None,
                 };
-                let raw = capability_http_fixture_reply(result);
+                let raw = capability_http_fixture_reply(result, &body);
                 let mut socket = reader.into_inner();
                 let header = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",

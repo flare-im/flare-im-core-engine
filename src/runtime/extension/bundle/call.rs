@@ -1,5 +1,21 @@
 use super::*;
 
+struct RunningRequest<'a> {
+    sessions: &'a bundle::broker::BundleSessions,
+    id: &'a str,
+    session_id: &'a str,
+    transferred: bool,
+}
+
+impl Drop for RunningRequest<'_> {
+    fn drop(&mut self) {
+        if !self.transferred {
+            self.sessions
+                .with(self.session_id, |session| session.finish(self.id));
+        }
+    }
+}
+
 impl BundleBridge {
     pub(crate) async fn bridge(&self, host: &dyn BundleHost, request: Value) -> Result<Value> {
         let call = BridgeCall::read(request).ok_or_else(invalid)?;
@@ -22,62 +38,85 @@ impl BundleBridge {
                 BridgeErrorCode::Revoked,
             )));
         };
-        let (id, request) = match admission {
-            Admission::Answer(envelope) => return Ok(answered(&envelope)),
-            Admission::Run { id, request } => (id, request),
+        let (id, request, command_id) = match admission {
+            Admission::Answer(envelope) => {
+                self.recover_flows(&call.session_id).await;
+                return Ok(answered(&envelope));
+            }
+            Admission::Run {
+                id,
+                request,
+                command_id,
+            } => (id, request, command_id),
+        };
+        let mut running = RunningRequest {
+            sessions,
+            id: &id,
+            session_id: &call.session_id,
+            transferred: false,
         };
         let Some((context, hello)) =
             sessions.with(&call.session_id, |s| (s.context.clone(), s.hello().clone()))
         else {
             return Ok(answered(&bundle::broker::failure(
-                Some(id),
+                Some(id.clone()),
                 BridgeErrorCode::Revoked,
             )));
         };
-        let outcome = self
-            .run_bridge_request(
-                host,
-                &context,
-                &call.session_id,
-                &hello,
-                request,
-                call.user_gesture,
-            )
-            .await;
-        match outcome {
+        let outcome = match request {
+            BridgeRequest::PluginHttp(params) => Outcome::Http(
+                self.http(host, &context, &call.session_id, params, command_id)
+                    .await
+                    .map(|result| json!(result))
+                    .map_err(BridgeFailure::from),
+            ),
+            BridgeRequest::PluginBatch(params) => Outcome::Http(Ok(json!(
+                self.batch(host, &context, &call.session_id, params).await
+            ))),
+            request => {
+                self.run_bridge_request(
+                    host,
+                    &context,
+                    &call.session_id,
+                    &hello,
+                    request,
+                    call.user_gesture,
+                )
+                .await
+            }
+        };
+        let result = match outcome {
             Outcome::Host { method, params } => {
                 let handed = sessions
                     .with(&call.session_id, |s| s.hand_to_host(&id, method))
                     .unwrap_or(false);
                 if !handed {
-                    sessions.with(&call.session_id, |s| s.finish(&id));
                     return Ok(answered(&bundle::broker::failure(
-                        Some(id),
+                        Some(id.clone()),
                         BridgeErrorCode::RateLimited,
                     )));
                 }
-                Ok(json!({"host": {"id": id, "method": method.name(), "params": params}}))
+                running.transferred = true;
+                return Ok(json!({"host": {"id": id, "method": method.name(), "params": params}}));
             }
-            Outcome::Done(result) => {
-                let live = sessions
-                    .with(&call.session_id, |s| {
-                        s.finish(&id);
-                        s.revoked().is_none()
-                    })
-                    .unwrap_or(false);
-                if !live {
-                    return Ok(answered(&bundle::broker::failure(
-                        Some(id),
-                        BridgeErrorCode::Revoked,
-                    )));
-                }
-                let envelope = match result {
-                    Ok(value) => BridgeEnvelope::success(id, value),
-                    Err(error) => BridgeEnvelope::failure(Some(id), error),
-                };
-                Ok(answered(&envelope))
-            }
+            Outcome::Done(result) => result.map_err(BridgeFailure::from),
+            Outcome::Http(result) => result,
+        };
+        let live = sessions
+            .with(&call.session_id, |s| s.revoked().is_none())
+            .unwrap_or(false);
+        drop(running);
+        if !live {
+            return Ok(answered(&bundle::broker::failure(
+                Some(id),
+                BridgeErrorCode::Revoked,
+            )));
         }
+        let envelope = match result {
+            Ok(value) => BridgeEnvelope::success(id, value),
+            Err(error) => BridgeEnvelope::failure(Some(id), error),
+        };
+        Ok(answered(&envelope))
     }
 
     /// Runs a request that passed the broker's checks. Each kind of request
@@ -94,26 +133,24 @@ impl BundleBridge {
     ) -> Running<'a> {
         let now = |outcome: Outcome| -> Running<'a> { Box::pin(std::future::ready(outcome)) };
         let fixed = |code: BridgeErrorCode| now(Outcome::Done(Err(BridgeError::new(code))));
+        // The host's record of a recent touch is independent of the bundle.
+        if !user_gesture
+            && matches!(
+                request,
+                BridgeRequest::ClipboardWrite(_)
+                    | BridgeRequest::HostCapability(_)
+                    | BridgeRequest::SealedRun(_)
+            )
+        {
+            return fixed(BridgeErrorCode::GestureRequired);
+        }
         match request {
-            BridgeRequest::PluginQuery(params) => Box::pin(async move {
-                Outcome::Done(host.query(context, &params.operation, params.input).await)
-            }),
-            BridgeRequest::PluginCommand(params) => Box::pin(async move {
-                Outcome::Done(
-                    host.command(context, &params.operation, params.input, params.command_id)
-                        .await,
-                )
-            }),
-            BridgeRequest::UiNavigate(params) => match params.page.clone() {
-                Some(page) => Box::pin(async move {
-                    if self.offers_page(host, context, &page).await {
-                        to_host(BridgeMethod::UiNavigate, &params)
-                    } else {
-                        Outcome::Done(Err(BridgeError::new(BridgeErrorCode::NotFound)))
-                    }
-                }),
-                None => now(to_host(BridgeMethod::UiNavigate, &params)),
-            },
+            BridgeRequest::PluginHttp(_) | BridgeRequest::PluginBatch(_) => {
+                fixed(BridgeErrorCode::Internal)
+            }
+            BridgeRequest::UiNavigate(params) => {
+                Box::pin(self.navigate(host, context, session_id, params))
+            }
             BridgeRequest::UiClose(params) => now(to_host(BridgeMethod::UiClose, &params)),
             BridgeRequest::UiSetTitle(params) => now(to_host(BridgeMethod::UiSetTitle, &params)),
             BridgeRequest::UiToast(params) => now(to_host(BridgeMethod::UiToast, &params)),
@@ -123,10 +160,6 @@ impl BundleBridge {
                 now(to_host(BridgeMethod::UiOpenExternal, &params))
             }
             BridgeRequest::ClipboardWrite(params) => {
-                // The host's own record of a touch; the bundle cannot claim one.
-                if !user_gesture {
-                    return fixed(BridgeErrorCode::GestureRequired);
-                }
                 now(to_host(BridgeMethod::ClipboardWrite, &params))
             }
             BridgeRequest::UiSaveState(params) => {
@@ -136,29 +169,42 @@ impl BundleBridge {
                     .save_state(context, params.state);
                 now(Outcome::Done(Ok(json!({}))))
             }
-            BridgeRequest::HostCapability(params) => {
-                if !user_gesture {
-                    return fixed(BridgeErrorCode::GestureRequired);
+            BridgeRequest::HostCapability(params) => Box::pin(async move {
+                Outcome::Done(
+                    self.bundle_capability(host, context, session_id, hello, params)
+                        .await,
+                )
+            }),
+            BridgeRequest::SealedRun(params) => Box::pin(async move {
+                Outcome::Done(self.sealed(host, context, session_id, hello, params).await)
+            }),
+            BridgeRequest::UiViewProtected(params) => {
+                if !hello.methods.contains(&BridgeMethod::UiViewProtected) {
+                    return fixed(BridgeErrorCode::Unavailable);
                 }
                 Box::pin(async move {
-                    Outcome::Done(
-                        self.bundle_capability(
-                            host,
-                            context,
-                            session_id,
-                            hello,
-                            params.name,
-                            params.params,
-                        )
-                        .await,
-                    )
+                    Outcome::Done(host.view_protected(context, session_id, params).await)
                 })
             }
+            BridgeRequest::FlowStart(params) => Box::pin(async move {
+                Outcome::Done(
+                    self.start_flow(host, context, session_id, hello, params)
+                        .await,
+                )
+            }),
+            BridgeRequest::FlowComplete(params) => now(Outcome::Done(self.complete_flow(
+                context,
+                session_id,
+                params.output,
+            ))),
             BridgeRequest::PeopleResolve(params) => Box::pin(async move {
                 Outcome::Done(self.bundle_people(context, &params.user_ids).await)
             }),
             BridgeRequest::MediaRead(params) => Box::pin(async move {
-                Outcome::Done(self.bundle_media_read(host, context, &params.file_id).await)
+                Outcome::Done(
+                    self.bundle_media_read(host, context, session_id, &params.file_id)
+                        .await,
+                )
             }),
             request @ (BridgeRequest::StorageGet(_)
             | BridgeRequest::StorageSet(_)
@@ -182,21 +228,99 @@ impl BundleBridge {
         }
     }
 
-    /// `host.capability`: a payment confirmation (the only way to a transient
-    /// operation) of an order a `plugin.command` of this plugin returned,
-    /// named by `{orderId}`, or a location fix (`{precision}`), through the
-    /// capability dispatch with its allowlists and consent. A confirmed
-    /// payment answers with the order operation's `data`, a fix with
-    /// `{location}`.
+    async fn navigate(
+        &self,
+        host: &dyn BundleHost,
+        context: &SessionContext,
+        session_id: &str,
+        mut params: flare_im_plugin_sdk_protocol::bridge::UiNavigateParams,
+    ) -> Outcome {
+        let Some(page) = params.page.as_deref() else {
+            return to_host(BridgeMethod::UiNavigate, &params);
+        };
+        let target = self
+            .plugin_host
+            .bundles
+            .sessions
+            .with(session_id, |session| {
+                session
+                    .grant
+                    .resolve_navigation_plugin_id(params.plugin_id.as_deref())
+                    .map(str::to_owned)
+            })
+            .flatten();
+        if let Some(target) = target {
+            let page = if params
+                .plugin_id
+                .as_deref()
+                .is_some_and(|id| id.starts_with('@'))
+            {
+                format!("{target}.{page}")
+            } else {
+                page.to_owned()
+            };
+            if self
+                .offers_page(host, context, params.plugin_id.as_deref(), &target, &page)
+                .await
+            {
+                params.plugin_id = Some(target);
+                params.page = Some(page);
+                return to_host(BridgeMethod::UiNavigate, &params);
+            }
+        }
+        Outcome::Done(Err(BridgeError::new(BridgeErrorCode::NotFound)))
+    }
+
+    async fn sealed(
+        &self,
+        host: &dyn BundleHost,
+        context: &SessionContext,
+        session_id: &str,
+        hello: &HelloResult,
+        params: flare_im_plugin_sdk_protocol::bridge::SealedRunParams,
+    ) -> std::result::Result<Value, BridgeError> {
+        let sealed = self
+            .plugin_host
+            .bundles
+            .sessions
+            .with(session_id, |session| {
+                session
+                    .grant
+                    .sealed_operations
+                    .get(&params.operation)
+                    .cloned()
+            })
+            .flatten()
+            .ok_or_else(|| BridgeError::new(BridgeErrorCode::PermissionDenied))?;
+        if !hello.sealed_kinds.contains(&sealed.kind) {
+            return Err(BridgeError::new(BridgeErrorCode::Unavailable));
+        }
+        host.sealed_command(context, session_id, params, sealed, &hello.locale)
+            .await
+    }
+
     pub(super) async fn bundle_capability(
         &self,
         host: &dyn BundleHost,
         context: &SessionContext,
         session_id: &str,
         hello: &HelloResult,
-        name: NativeCapability,
-        params: Option<Value>,
+        params: flare_im_plugin_sdk_protocol::bridge::HostCapabilityParams,
     ) -> std::result::Result<Value, BridgeError> {
+        if let Some(params) = params.reauthenticate() {
+            return host.reauthenticate(context, session_id, params).await;
+        }
+        let name = params.name;
+        if super::page_capability(name) {
+            if hello.presentation != BridgePresentation::Page {
+                return Err(BridgeError::new(BridgeErrorCode::PermissionDenied));
+            }
+            let params = params
+                .upload()
+                .ok_or_else(|| BridgeError::new(BridgeErrorCode::InvalidParams))?;
+            return host.upload_slot(context, session_id, name, params).await;
+        }
+        let params = params.params;
         let platform = host.plugin_client().descriptor.platform;
         let mut request = json!({
             "pluginId": context.plugin_id,
@@ -205,38 +329,10 @@ impl BundleBridge {
             "userGesture": true,
         });
         match name {
-            NativeCapability::PaymentConfirmation => {
-                let order_id = params
-                    .as_ref()
-                    .and_then(|p| p.get("orderId"))
-                    .filter(|id| id.is_string())
-                    .cloned()
-                    .ok_or_else(|| BridgeError::new(BridgeErrorCode::InvalidParams))?;
-                request["orderId"] = order_id;
-            }
             NativeCapability::LocationOnce => {
                 if let Some(params) = params {
                     request["params"] = params;
                 }
-            }
-            NativeCapability::Camera
-            | NativeCapability::Microphone
-            | NativeCapability::SelectImage
-            | NativeCapability::SelectFile => {
-                if hello.presentation != BridgePresentation::Page {
-                    return Err(BridgeError::new(BridgeErrorCode::Unavailable));
-                }
-                let mut params = Fields::new(params.unwrap_or(Value::Null), &["into"])
-                    .ok_or_else(|| BridgeError::new(BridgeErrorCode::InvalidParams))?;
-                let into = params
-                    .string("into")
-                    .filter(|id| valid_id(id))
-                    .ok_or_else(|| BridgeError::new(BridgeErrorCode::InvalidParams))?;
-                request["page"] =
-                    json!({"pluginId": context.plugin_id, "page": context.contribution_id});
-                request["into"] = json!(into);
-                request["locale"] = json!(hello.locale);
-                request["arguments"] = json!(hello.arguments);
             }
             NativeCapability::ScanCode if params.is_none() => {}
             NativeCapability::ScanCode => {
@@ -284,25 +380,37 @@ impl BundleBridge {
         &self,
         host: &dyn BundleHost,
         context: &SessionContext,
+        session_id: &str,
         file_id: &str,
     ) -> std::result::Result<Value, BridgeError> {
         use base64::Engine as _;
-        if !self.plugin_host.uploads.owns(
-            &context.app_id,
-            &context.viewer,
-            &context.plugin_id,
-            file_id,
-        ) {
+        if !self.plugin_host.uploads.owns_readable(context, file_id) {
             return Err(BridgeError::new(BridgeErrorCode::NotFound));
         }
-        let MediaBytes::Read(bytes, stored_type) = host
-            .media_bytes(file_id)
-            .await
-            .ok_or_else(|| BridgeError::new(BridgeErrorCode::Unavailable))?
-            .map_err(|e| bundle::broker::bridge_error_of(&e))?
-        else {
-            return Err(BridgeError::new(BridgeErrorCode::PayloadTooLarge));
-        };
+        let (bytes, stored_type) =
+            if let Some(slot) = self.plugin_host.uploads.readable_slot(context, file_id) {
+                let (bytes, content_type) = host
+                    .slot_media_bytes(context, session_id, file_id, &slot)
+                    .await
+                    .map_err(|error| {
+                        if error.code() == Some(ErrorCode::ResourceExhausted) {
+                            BridgeError::new(BridgeErrorCode::PayloadTooLarge)
+                        } else {
+                            bundle::broker::bridge_error_of(&error)
+                        }
+                    })?;
+                (bytes, Some(content_type))
+            } else {
+                let MediaBytes::Read(bytes, stored_type) = host
+                    .media_bytes(file_id)
+                    .await
+                    .ok_or_else(|| BridgeError::new(BridgeErrorCode::Unavailable))?
+                    .map_err(|e| bundle::broker::bridge_error_of(&e))?
+                else {
+                    return Err(BridgeError::new(BridgeErrorCode::PayloadTooLarge));
+                };
+                (bytes, stored_type)
+            };
         if bytes.is_empty() {
             return Err(BridgeError::new(BridgeErrorCode::NotFound));
         }
@@ -326,18 +434,42 @@ impl BundleBridge {
         &self,
         host: &dyn BundleHost,
         context: &SessionContext,
+        requested: Option<&str>,
+        target: &str,
         page: &str,
     ) -> bool {
         let Ok(catalog) = host.catalog().await else {
             return false;
         };
-        catalog.plugins.iter().any(|plugin| {
-            plugin.plugin_id == context.plugin_id
-                && plugin.extensions.contributions.iter().any(|c| {
-                    c.id == page
-                        && c.kind
-                            == flare_im_plugin_sdk_protocol::manifest::UiContributionKind::Page
-                })
-        })
+        if requested.is_some_and(|id| id != context.plugin_id)
+            && !catalog.plugins.iter().any(|plugin| {
+                plugin.plugin_id == context.plugin_id
+                    && requested.is_some_and(|id| {
+                        plugin.navigation_targets.contains(id)
+                            && id.strip_prefix('@').map_or(id == target, |alias| {
+                                plugin
+                                    .dependency_aliases
+                                    .get(alias)
+                                    .is_some_and(|id| id == target)
+                            })
+                    })
+            })
+        {
+            return false;
+        }
+        catalog
+            .page(
+                target,
+                page,
+                &flare_im_plugin_sdk_protocol::ui::UiRenderContext {
+                    app: &context.app_id,
+                    platform: host.plugin_client().descriptor.platform,
+                    kind: flare_im_plugin_sdk_protocol::manifest::UiContributionKind::Page,
+                    locale: "",
+                    viewer: &context.viewer,
+                    now_ms: crate::extension::capability::ui_page::now_ms(),
+                },
+            )
+            .is_ok()
     }
 }

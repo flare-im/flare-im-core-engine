@@ -7,9 +7,9 @@ impl ViewEngine {
         &self,
         request: OpenTimelineViewRequest,
     ) -> Result<ViewOpenResponse> {
-        self.session_guard
-            .run(self.open_timeline_inner(request))
-            .await
+        // Keep the timeline-open future out of the nested session guard poll frames.
+        let open = Box::pin(self.open_timeline_inner(request));
+        self.session_guard.run(open).await
     }
 
     pub(super) async fn open_timeline_inner(

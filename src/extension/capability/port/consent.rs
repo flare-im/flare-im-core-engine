@@ -1,5 +1,5 @@
 //! The viewer's consent to a plugin using a host capability (camera for an
-//! identity document, a location fix, a payment confirmation), kept on this
+//! identity document, a location fix), kept on this
 //! device in the user's store.
 //!
 //! One record per `(app, user, plugin, capability)`. It counts only for

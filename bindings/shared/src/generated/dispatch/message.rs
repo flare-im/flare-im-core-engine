@@ -55,204 +55,299 @@ pub async fn dispatch_message(
 ) -> Result<BindingResponse> {
     match operation {
         "get" => {
-            let message_id_s = json_string(&params, "messageId")?;
-            json_local_read(api.get(&message_id_s).await?, "message")
+            pin_dispatch(|| async move {
+                let message_id_s = json_string(&params, "messageId")?;
+                json_local_read(api.get(&message_id_s).await?, "message")
+            })
+            .await
         }
         "get_by_key" => {
-            let bound_value: flare_im_core_engine::model::MessageKey =
-                from_value(params.clone(), "flare_im_core_engine::model::MessageKey")?;
-            json_local_read(api.get_by_key(bound_value).await?, "message")
+            pin_dispatch(|| async move {
+                let bound_value: flare_im_core_engine::model::MessageKey =
+                    from_value(params.clone(), "flare_im_core_engine::model::MessageKey")?;
+                json_local_read(api.get_by_key(bound_value).await?, "message")
+            })
+            .await
         }
         "await_confirmation" => {
-            let bound_value: flare_im_core_engine::model::ConfirmationRequest = from_value(
-                params.clone(),
-                "flare_im_core_engine::model::ConfirmationRequest",
-            )?;
-            json(api.await_confirmation(bound_value).await?)
+            pin_dispatch(|| async move {
+                let bound_value: flare_im_core_engine::model::ConfirmationRequest = from_value(
+                    params.clone(),
+                    "flare_im_core_engine::model::ConfirmationRequest",
+                )?;
+                json(api.await_confirmation(bound_value).await?)
+            })
+            .await
         }
         "get_raw" => {
-            let message_id_s = json_string(&params, "messageId")?;
-            json_local_read(api.get_raw(&message_id_s).await?, "message")
+            pin_dispatch(|| async move {
+                let message_id_s = json_string(&params, "messageId")?;
+                json_local_read(api.get_raw(&message_id_s).await?, "message")
+            })
+            .await
         }
         "search_by_query" => {
-            let bound_value: MessageSearchQuery = from_value(params.clone(), "MessageSearchQuery")?;
-            json_local_read(api.search_by_query(bound_value).await?, "messages")
+            pin_dispatch(|| async move {
+                let bound_value: MessageSearchQuery =
+                    from_value(params.clone(), "MessageSearchQuery")?;
+                json_local_read(api.search_by_query(bound_value).await?, "messages")
+            })
+            .await
         }
         "list" => {
-            let conversation_id_s = json_string(&params, "conversationId")?;
-            let before_seq_v = json_u64(&params, "beforeSeq")?;
-            let limit_v = optional_i32(&params, "limit")?.unwrap_or(50).max(1) as u32;
-            json_local_read(
-                api.list(&conversation_id_s, before_seq_v, limit_v).await?,
-                "messages",
-            )
+            pin_dispatch(|| async move {
+                let conversation_id_s = json_string(&params, "conversationId")?;
+                let before_seq_v = json_u64(&params, "beforeSeq")?;
+                let limit_v = optional_i32(&params, "limit")?.unwrap_or(50).max(1) as u32;
+                json_local_read(
+                    api.list(&conversation_id_s, before_seq_v, limit_v).await?,
+                    "messages",
+                )
+            })
+            .await
         }
         "send" => {
-            let expected_user_id_o = optional_string(&params, "expectedUserId");
-            json_send_ack(
-                api.send_bound(message_from_params(&params)?, expected_user_id_o.as_deref())
-                    .await?,
-            )
+            pin_dispatch(|| async move {
+                let expected_user_id_o = optional_string(&params, "expectedUserId");
+                json_send_ack(
+                    api.send_bound(message_from_params(&params)?, expected_user_id_o.as_deref())
+                        .await?,
+                )
+            })
+            .await
         }
-        "send_no_oss" => json_send_ack(api.send_no_oss(message_from_params(&params)?).await?),
+        "send_no_oss" => {
+            pin_dispatch(|| async move {
+                json_send_ack(api.send_no_oss(message_from_params(&params)?).await?)
+            })
+            .await
+        }
         "recall" => {
-            let message_id_s = json_string(&params, "messageId")?;
-            api.recall(&message_id_s).await?;
-            Ok(BindingResponse::unit())
+            pin_dispatch(|| async move {
+                let message_id_s = json_string(&params, "messageId")?;
+                api.recall(&message_id_s).await?;
+                Ok(BindingResponse::unit())
+            })
+            .await
         }
         "delete" => {
-            let message_id_s = json_string(&params, "messageId")?;
-            api.delete(&message_id_s).await?;
-            Ok(BindingResponse::unit())
+            pin_dispatch(|| async move {
+                let message_id_s = json_string(&params, "messageId")?;
+                api.delete(&message_id_s).await?;
+                Ok(BindingResponse::unit())
+            })
+            .await
         }
         "delete_for_self" => {
-            let message_id_s = json_string(&params, "messageId")?;
-            let reason_o = optional_string(&params, "reason");
-            api.delete_for_self(&message_id_s, reason_o).await?;
-            Ok(BindingResponse::unit())
+            pin_dispatch(|| async move {
+                let message_id_s = json_string(&params, "messageId")?;
+                let reason_o = optional_string(&params, "reason");
+                api.delete_for_self(&message_id_s, reason_o).await?;
+                Ok(BindingResponse::unit())
+            })
+            .await
         }
         "delete_for_everyone" => {
-            let message_id_s = json_string(&params, "messageId")?;
-            let reason_o = optional_string(&params, "reason");
-            api.delete_for_everyone(&message_id_s, reason_o).await?;
-            Ok(BindingResponse::unit())
+            pin_dispatch(|| async move {
+                let message_id_s = json_string(&params, "messageId")?;
+                let reason_o = optional_string(&params, "reason");
+                api.delete_for_everyone(&message_id_s, reason_o).await?;
+                Ok(BindingResponse::unit())
+            })
+            .await
         }
         "edit_text_by_message_id" => {
-            let message_id_s = json_string(&params, "messageId")?;
-            let text_s = json_string(&params, "text")?;
-            api.edit_text_by_message_id(&message_id_s, &text_s).await?;
-            Ok(BindingResponse::unit())
+            pin_dispatch(|| async move {
+                let message_id_s = json_string(&params, "messageId")?;
+                let text_s = json_string(&params, "text")?;
+                api.edit_text_by_message_id(&message_id_s, &text_s).await?;
+                Ok(BindingResponse::unit())
+            })
+            .await
         }
         "edit_rich_doc_by_message_id" => {
-            api.edit_rich_doc_by_message_id(
-                from_value::<EditRichDocJson>(params.clone(), "rich doc edit")?.into(),
-            )
-            .await?;
-            Ok(BindingResponse::unit())
+            pin_dispatch(|| async move {
+                api.edit_rich_doc_by_message_id(
+                    from_value::<EditRichDocJson>(params.clone(), "rich doc edit")?.into(),
+                )
+                .await?;
+                Ok(BindingResponse::unit())
+            })
+            .await
         }
         "mark_read_and_burn" => {
-            let message_id_s = json_string(&params, "messageId")?;
-            api.mark_read_and_burn(&message_id_s).await?;
-            Ok(BindingResponse::unit())
+            pin_dispatch(|| async move {
+                let message_id_s = json_string(&params, "messageId")?;
+                api.mark_read_and_burn(&message_id_s).await?;
+                Ok(BindingResponse::unit())
+            })
+            .await
         }
         "typing" => {
-            let conversation_id_s = json_string(&params, "conversationId")?;
-            let typing_v = json_bool(&params, "typing")?;
-            api.typing(&conversation_id_s, typing_v).await?;
-            Ok(BindingResponse::unit())
+            pin_dispatch(|| async move {
+                let conversation_id_s = json_string(&params, "conversationId")?;
+                let typing_v = json_bool(&params, "typing")?;
+                api.typing(&conversation_id_s, typing_v).await?;
+                Ok(BindingResponse::unit())
+            })
+            .await
         }
         "add_reaction" => {
-            let message_id_s = json_string(&params, "messageId")?;
-            let emoji_s = json_string(&params, "emoji")?;
-            api.add_reaction(&message_id_s, &emoji_s).await?;
-            Ok(BindingResponse::unit())
+            pin_dispatch(|| async move {
+                let message_id_s = json_string(&params, "messageId")?;
+                let emoji_s = json_string(&params, "emoji")?;
+                api.add_reaction(&message_id_s, &emoji_s).await?;
+                Ok(BindingResponse::unit())
+            })
+            .await
         }
         "remove_reaction" => {
-            let message_id_s = json_string(&params, "messageId")?;
-            let emoji_s = json_string(&params, "emoji")?;
-            api.remove_reaction(&message_id_s, &emoji_s).await?;
-            Ok(BindingResponse::unit())
+            pin_dispatch(|| async move {
+                let message_id_s = json_string(&params, "messageId")?;
+                let emoji_s = json_string(&params, "emoji")?;
+                api.remove_reaction(&message_id_s, &emoji_s).await?;
+                Ok(BindingResponse::unit())
+            })
+            .await
         }
         "pin" => {
-            let conversation_id_s = json_string(&params, "conversationId")?;
-            let message_id_s = json_string(&params, "messageId")?;
-            let scope_v = json_i32(&params, "scope")?;
-            api.pin(&conversation_id_s, &message_id_s, scope_v).await?;
-            Ok(BindingResponse::unit())
+            pin_dispatch(|| async move {
+                let conversation_id_s = json_string(&params, "conversationId")?;
+                let message_id_s = json_string(&params, "messageId")?;
+                let scope_v = json_i32(&params, "scope")?;
+                api.pin(&conversation_id_s, &message_id_s, scope_v).await?;
+                Ok(BindingResponse::unit())
+            })
+            .await
         }
         "unpin" => {
-            let conversation_id_s = json_string(&params, "conversationId")?;
-            let message_id_s = json_string(&params, "messageId")?;
-            let scope_v = json_i32(&params, "scope")?;
-            api.unpin(&conversation_id_s, &message_id_s, scope_v)
-                .await?;
-            Ok(BindingResponse::unit())
+            pin_dispatch(|| async move {
+                let conversation_id_s = json_string(&params, "conversationId")?;
+                let message_id_s = json_string(&params, "messageId")?;
+                let scope_v = json_i32(&params, "scope")?;
+                api.unpin(&conversation_id_s, &message_id_s, scope_v)
+                    .await?;
+                Ok(BindingResponse::unit())
+            })
+            .await
         }
         "pin_by_message_id" => {
-            let message_id_s = json_string(&params, "messageId")?;
-            let scope_v = json_i32(&params, "scope")?;
-            api.pin_by_message_id(&message_id_s, scope_v).await?;
-            Ok(BindingResponse::unit())
+            pin_dispatch(|| async move {
+                let message_id_s = json_string(&params, "messageId")?;
+                let scope_v = json_i32(&params, "scope")?;
+                api.pin_by_message_id(&message_id_s, scope_v).await?;
+                Ok(BindingResponse::unit())
+            })
+            .await
         }
         "unpin_by_message_id" => {
-            let message_id_s = json_string(&params, "messageId")?;
-            let scope_v = json_i32(&params, "scope")?;
-            api.unpin_by_message_id(&message_id_s, scope_v).await?;
-            Ok(BindingResponse::unit())
+            pin_dispatch(|| async move {
+                let message_id_s = json_string(&params, "messageId")?;
+                let scope_v = json_i32(&params, "scope")?;
+                api.unpin_by_message_id(&message_id_s, scope_v).await?;
+                Ok(BindingResponse::unit())
+            })
+            .await
         }
         "mark" => {
-            let conversation_id_s = json_string(&params, "conversationId")?;
-            let message_id_s = json_string(&params, "messageId")?;
-            let mark_type_v = parse_mark_type(json_i32(&params, "markType")?);
-            api.mark(&conversation_id_s, &message_id_s, mark_type_v)
-                .await?;
-            Ok(BindingResponse::unit())
+            pin_dispatch(|| async move {
+                let conversation_id_s = json_string(&params, "conversationId")?;
+                let message_id_s = json_string(&params, "messageId")?;
+                let mark_type_v = parse_mark_type(json_i32(&params, "markType")?);
+                api.mark(&conversation_id_s, &message_id_s, mark_type_v)
+                    .await?;
+                Ok(BindingResponse::unit())
+            })
+            .await
         }
         "mark_with_color" => {
-            let conversation_id_s = json_string(&params, "conversationId")?;
-            let message_id_s = json_string(&params, "messageId")?;
-            let mark_type_v = parse_mark_type(json_i32(&params, "markType")?);
-            let color_s = json_string(&params, "color")?;
-            api.mark_with_color(&conversation_id_s, &message_id_s, mark_type_v, &color_s)
-                .await?;
-            Ok(BindingResponse::unit())
+            pin_dispatch(|| async move {
+                let conversation_id_s = json_string(&params, "conversationId")?;
+                let message_id_s = json_string(&params, "messageId")?;
+                let mark_type_v = parse_mark_type(json_i32(&params, "markType")?);
+                let color_s = json_string(&params, "color")?;
+                api.mark_with_color(&conversation_id_s, &message_id_s, mark_type_v, &color_s)
+                    .await?;
+                Ok(BindingResponse::unit())
+            })
+            .await
         }
         "unmark" => {
-            let conversation_id_s = json_string(&params, "conversationId")?;
-            let message_id_s = json_string(&params, "messageId")?;
-            let mark_type_v = parse_mark_type(json_i32(&params, "markType")?);
-            api.unmark(&conversation_id_s, &message_id_s, mark_type_v)
-                .await?;
-            Ok(BindingResponse::unit())
+            pin_dispatch(|| async move {
+                let conversation_id_s = json_string(&params, "conversationId")?;
+                let message_id_s = json_string(&params, "messageId")?;
+                let mark_type_v = parse_mark_type(json_i32(&params, "markType")?);
+                api.unmark(&conversation_id_s, &message_id_s, mark_type_v)
+                    .await?;
+                Ok(BindingResponse::unit())
+            })
+            .await
         }
         "mark_by_message_id" => {
-            let message_id_s = json_string(&params, "messageId")?;
-            let mark_type_v = parse_mark_type(json_i32(&params, "markType")?);
-            let color_s = json_string(&params, "color")?;
-            api.mark_by_message_id(&message_id_s, mark_type_v, &color_s)
-                .await?;
-            Ok(BindingResponse::unit())
+            pin_dispatch(|| async move {
+                let message_id_s = json_string(&params, "messageId")?;
+                let mark_type_v = parse_mark_type(json_i32(&params, "markType")?);
+                let color_s = json_string(&params, "color")?;
+                api.mark_by_message_id(&message_id_s, mark_type_v, &color_s)
+                    .await?;
+                Ok(BindingResponse::unit())
+            })
+            .await
         }
         "unmark_by_message_id" => {
-            let message_id_s = json_string(&params, "messageId")?;
-            let mark_type_v = parse_mark_type(json_i32(&params, "markType")?);
-            api.unmark_by_message_id(&message_id_s, mark_type_v).await?;
-            Ok(BindingResponse::unit())
+            pin_dispatch(|| async move {
+                let message_id_s = json_string(&params, "messageId")?;
+                let mark_type_v = parse_mark_type(json_i32(&params, "markType")?);
+                api.unmark_by_message_id(&message_id_s, mark_type_v).await?;
+                Ok(BindingResponse::unit())
+            })
+            .await
         }
         "action_availability" => {
-            let message_id_s = json_string(&params, "messageId")?;
-            let multi_select_mode_v = json_bool(&params, "multiSelectMode")?;
-            let is_pending_v = json_bool(&params, "isPending")?;
-            let is_failed_v = json_bool(&params, "isFailed")?;
-            let is_pinned_v = json_bool(&params, "isPinned")?;
-            let is_connected_v = json_bool(&params, "isConnected")?;
-            json(
-                api.action_availability(
-                    &message_id_s,
-                    multi_select_mode_v,
-                    is_pending_v,
-                    is_failed_v,
-                    is_pinned_v,
-                    is_connected_v,
+            pin_dispatch(|| async move {
+                let message_id_s = json_string(&params, "messageId")?;
+                let multi_select_mode_v = json_bool(&params, "multiSelectMode")?;
+                let is_pending_v = json_bool(&params, "isPending")?;
+                let is_failed_v = json_bool(&params, "isFailed")?;
+                let is_pinned_v = json_bool(&params, "isPinned")?;
+                let is_connected_v = json_bool(&params, "isConnected")?;
+                json(
+                    api.action_availability(
+                        &message_id_s,
+                        multi_select_mode_v,
+                        is_pending_v,
+                        is_failed_v,
+                        is_pinned_v,
+                        is_connected_v,
+                    )
+                    .await?,
                 )
-                .await?,
-            )
+            })
+            .await
         }
-        "read_receipt_members" => json(
-            api.read_receipt_members(
-                params
-                    .get("payload")
-                    .cloned()
-                    .unwrap_or(serde_json::Value::Null),
-            )
-            .await?,
-        ),
+        "read_receipt_members" => {
+            pin_dispatch(|| async move {
+                json(
+                    api.read_receipt_members(
+                        params
+                            .get("payload")
+                            .cloned()
+                            .unwrap_or(serde_json::Value::Null),
+                    )
+                    .await?,
+                )
+            })
+            .await
+        }
         "forward" => {
-            let bound_value: flare_im_core_engine::model::ForwardMessagesRequest = from_value(
-                params.clone(),
-                "flare_im_core_engine::model::ForwardMessagesRequest",
-            )?;
-            json(api.forward(bound_value).await?)
+            pin_dispatch(|| async move {
+                let bound_value: flare_im_core_engine::model::ForwardMessagesRequest = from_value(
+                    params.clone(),
+                    "flare_im_core_engine::model::ForwardMessagesRequest",
+                )?;
+                json(api.forward(bound_value).await?)
+            })
+            .await
         }
         _ => Err(binding_operation_not_supported(operation)),
     }
@@ -265,35 +360,57 @@ pub async fn dispatch_message_json(
 ) -> Result<BindingResponse> {
     match operation {
         "get_by_key" => {
-            let bound_value: flare_im_core_engine::model::MessageKey =
-                from_json_str(params_json, "flare_im_core_engine::model::MessageKey")?;
-            json_local_read(api.get_by_key(bound_value).await?, "message")
+            pin_dispatch(|| async move {
+                let bound_value: flare_im_core_engine::model::MessageKey =
+                    from_json_str(params_json, "flare_im_core_engine::model::MessageKey")?;
+                json_local_read(api.get_by_key(bound_value).await?, "message")
+            })
+            .await
         }
         "await_confirmation" => {
-            let bound_value: flare_im_core_engine::model::ConfirmationRequest = from_json_str(
-                params_json,
-                "flare_im_core_engine::model::ConfirmationRequest",
-            )?;
-            json(api.await_confirmation(bound_value).await?)
+            pin_dispatch(|| async move {
+                let bound_value: flare_im_core_engine::model::ConfirmationRequest = from_json_str(
+                    params_json,
+                    "flare_im_core_engine::model::ConfirmationRequest",
+                )?;
+                json(api.await_confirmation(bound_value).await?)
+            })
+            .await
         }
         "search_by_query" => {
-            let bound_value: MessageSearchQuery = from_json_str(params_json, "MessageSearchQuery")?;
-            json_local_read(api.search_by_query(bound_value).await?, "messages")
+            pin_dispatch(|| async move {
+                let bound_value: MessageSearchQuery =
+                    from_json_str(params_json, "MessageSearchQuery")?;
+                json_local_read(api.search_by_query(bound_value).await?, "messages")
+            })
+            .await
         }
-        "send_no_oss" => json_send_ack(api.send_no_oss(message_from_json_str(params_json)?).await?),
+        "send_no_oss" => {
+            pin_dispatch(|| async move {
+                json_send_ack(api.send_no_oss(message_from_json_str(params_json)?).await?)
+            })
+            .await
+        }
         "edit_rich_doc_by_message_id" => {
-            api.edit_rich_doc_by_message_id(
-                from_json_str::<EditRichDocJson>(params_json, "rich doc edit")?.into(),
-            )
-            .await?;
-            Ok(BindingResponse::unit())
+            pin_dispatch(|| async move {
+                api.edit_rich_doc_by_message_id(
+                    from_json_str::<EditRichDocJson>(params_json, "rich doc edit")?.into(),
+                )
+                .await?;
+                Ok(BindingResponse::unit())
+            })
+            .await
         }
         "forward" => {
-            let bound_value: flare_im_core_engine::model::ForwardMessagesRequest = from_json_str(
-                params_json,
-                "flare_im_core_engine::model::ForwardMessagesRequest",
-            )?;
-            json(api.forward(bound_value).await?)
+            pin_dispatch(|| async move {
+                let bound_value: flare_im_core_engine::model::ForwardMessagesRequest =
+                    from_json_str(
+                        params_json,
+                        "flare_im_core_engine::model::ForwardMessagesRequest",
+                    )?;
+                json(api.forward(bound_value).await?)
+            })
+            .await
         }
         _ => {
             let params = dispatch_params_from_json(params_json)?;

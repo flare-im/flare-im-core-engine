@@ -30,6 +30,7 @@ mod consent;
 #[path = "capability_entry_availability.rs"]
 mod entry_availability;
 pub use consent::manifest_major;
+mod bundle_upload;
 #[path = "capability_file_upload.rs"]
 mod file_upload;
 #[path = "capability_host_profile.rs"]
@@ -37,10 +38,8 @@ pub(crate) mod host_profile;
 #[path = "capability_native.rs"]
 pub(crate) mod native;
 pub use crate::application::commands::extension::capability_host::{
-    CapabilityConsentPrompt, CapabilityHostAnswer, CapturedFile, ConfirmationDriver,
-    ConfirmationExchange, ConfirmationStep, ConsentDecision, DocumentCapturePrompt, FilePickPrompt,
-    LocationFix, LocationPrompt, PaymentConfirmationError, PaymentConfirmationPrompt,
-    PaymentSettled, PluginCapabilityHost,
+    CapabilityConsentPrompt, CapabilityHostAnswer, CapturedFile, ConsentDecision,
+    DocumentCapturePrompt, FilePickPrompt, LocationFix, LocationPrompt, PluginCapabilityHost,
 };
 pub use crate::runtime::extension::host::CapabilityHostRequests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -51,6 +50,7 @@ mod page;
 pub use file_upload::{PluginFileUploadPage, PluginFileUploadRequest};
 #[path = "capability_app_notices.rs"]
 mod app_notices;
+mod flow;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "../../../../../tests/unit/runtime/extension/host/capability/capability_page_tests.rs"]
 mod page_tests;
@@ -62,6 +62,8 @@ mod plugin_bundle;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "../../../../../tests/unit/runtime/extension/host/capability/plugin_bundle_tests.rs"]
 mod plugin_bundle_tests;
+mod protected_file;
+mod sensitive;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "../../../../../tests/unit/runtime/extension/host/capability/capability_ui_tests.rs"]
 mod ui_tests;
@@ -103,8 +105,12 @@ pub struct CapabilityApi {
     /// Background reads of presented cards' viewer layers (`viewerState`).
     viewer_state: Option<Arc<viewer::ViewerStateDriver>>,
     catalog_flight: Arc<crate::runtime::extension::host::CatalogFlight>,
+    catalog_body: Arc<tokio::sync::Mutex<Option<catalog::CatalogBody>>>,
+    bundle_session_recovery: Arc<bundle_http::SessionRecovery>,
     catalog_projection: Arc<std::sync::Mutex<catalog_projection::CatalogProjection>>,
     catalog_records: Option<catalog_record::CatalogRecords>,
+    flows: crate::runtime::extension::bundle::flows::FlowSessions,
+    flow_records: Option<crate::runtime::extension::bundle::flows::FlowRecords>,
     /// The host's plugin UI profile, shared with the client across sessions:
     /// the vocabulary catalogs are read with, the descriptor sent with every
     /// catalog read and the native allowlist of every action.
@@ -114,6 +120,7 @@ pub struct CapabilityApi {
     /// The server clock estimate: a catalog's `validUntilMs` is the server's clock.
     server_clock: crate::runtime::link::server_clock::ServerClock,
     http: Option<HttpClient>,
+    link_status: Option<Arc<arc_swap::ArcSwap<crate::events::ConnectionStatus>>>,
     pub(super) session_guard: SessionGuard,
     #[cfg(not(target_arch = "wasm32"))]
     grpc: Arc<CapabilityGrpc>,
@@ -122,6 +129,7 @@ pub struct CapabilityApi {
     dispatch_double: Option<DispatchDouble>,
 }
 
+mod bundle_http;
 mod catalog;
 mod catalog_projection;
 mod catalog_record;
@@ -156,12 +164,17 @@ impl CapabilityApi {
             plugin_state_refetch: None,
             viewer_state: None,
             catalog_flight: Arc::new(crate::runtime::extension::host::CatalogFlight::default()),
+            catalog_body: Arc::default(),
+            bundle_session_recovery: Arc::default(),
             plugin_host: Arc::default(),
             app_identity: crate::runtime::extension::host::AppIdentity::default(),
             catalog_projection: Arc::default(),
             catalog_records: None,
+            flows: Default::default(),
+            flow_records: None,
             server_clock: crate::runtime::link::server_clock::ServerClock::new(),
             http: None,
+            link_status: None,
             #[cfg(test)]
             dispatch_double: None,
             session_guard: SessionGuard::new(current_user_id, "capability"),
@@ -215,7 +228,7 @@ impl CapabilityApi {
         Ok(self)
     }
     /// The host's part of plugin capabilities (consent, document capture,
-    /// payment confirmation, location) for an embedder that drives this API
+    /// location) for an embedder that drives this API
     /// without an [`crate::runtime::session::ClientRuntime`] (acceptance harnesses); like
     /// `ClientRuntime::set_plugin_capability_host`.
     pub(crate) fn with_plugin_capability_host(
@@ -313,6 +326,14 @@ impl CapabilityApi {
     }
     pub(crate) fn with_http_transport(mut self, http: HttpClient) -> Self {
         self.http = Some(http.with_core_bearer());
+        self
+    }
+
+    pub(crate) fn with_link_status(
+        mut self,
+        status: Arc<arc_swap::ArcSwap<crate::events::ConnectionStatus>>,
+    ) -> Self {
+        self.link_status = Some(status);
         self
     }
     async fn dispatch_http(
@@ -521,13 +542,63 @@ fn card_view(
 }
 
 #[cfg(test)]
-fn capability_http_fixture_reply(result: CapabilityDispatchResult) -> Vec<u8> {
+fn catalog_fixture_response(data: Value, digest: &Value) -> Value {
+    use sha2::{Digest, Sha256};
+    let mut content = data.clone();
+    if let Some(fields) = content.as_object_mut() {
+        fields.remove("version");
+        fields.remove("validUntilMs");
+    }
+    let sha = format!("sha256:{:x}", Sha256::digest(content.to_string()));
+    if digest == &Value::String(sha.clone()) {
+        return serde_json::json!({"unchanged":true,"version":data["version"],"validUntilMs":data["validUntilMs"]});
+    }
+    serde_json::json!({"digest":sha,"catalog":data})
+}
+
+#[cfg(test)]
+fn capability_http_fixture_reply(result: CapabilityDispatchResult, request: &Value) -> Vec<u8> {
+    let data = if result.capability_id == flare_im_plugin_sdk_protocol::ui::UI_CATALOG_OPERATION {
+        let mut data = result.data;
+        if let Some(plugins) = data["plugins"].as_array_mut() {
+            for plugin in plugins {
+                if !plugin["httpRoutes"].is_null() {
+                    continue;
+                }
+                let routes: serde_json::Map<String, Value> = plugin["operations"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .enumerate()
+                    .map(|(index, operation)| {
+                        let read = plugin["queryOperations"]
+                            .as_array()
+                            .is_some_and(|queries| queries.iter().any(|query| query == operation));
+                        (
+                            operation.to_owned(),
+                            serde_json::json!({
+                                "method": if read { "GET" } else { "POST" },
+                                "path": format!("/fixture/{index}"), "audience": "user"
+                            }),
+                        )
+                    })
+                    .collect();
+                if !routes.is_empty() {
+                    plugin["httpRoutes"] = Value::Object(routes);
+                }
+            }
+        }
+        catalog_fixture_response(data, &request["payload"]["digest"])
+    } else {
+        result.data
+    };
     serde_json::to_vec(&serde_json::json!({"code": 0, "data": {
         "request_id": result.request_id,
         "success": result.success,
         "plugin_id": result.plugin_id,
         "capability_id": result.capability_id,
-        "data": result.data,
+        "data": data,
         "error": result.error,
     }}))
     .unwrap()

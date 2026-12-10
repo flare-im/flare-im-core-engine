@@ -121,6 +121,17 @@ pub fn execute_async<T, F, G>(
             || cancellable;
     let generation = instance.client.session_generation_snapshot();
     let runtime = instance.runtime.clone();
+    let timeout = std::time::Duration::from_secs(
+        if matches!(
+            operation,
+            "plugin_bundle_bridge" | "capability.plugin_bundle_bridge"
+        ) {
+            // The engine bounds same-account sign-in and can revalidate and replay after it.
+            300
+        } else {
+            120
+        },
+    );
     runtime.spawn(async move {
         let op = async {
             if scoped {
@@ -135,7 +146,7 @@ pub fn execute_async<T, F, G>(
                 _ = invocation.cancelled() => Err(flare_im_core_engine::CoreSdkError::localized(
                     flare_im_core_engine::ErrorCode::NotConnected, "SDK instance released; operation cancelled",
                 )),
-                result = tokio::time::timeout(std::time::Duration::from_secs(120), op) => {
+                result = tokio::time::timeout(timeout, op) => {
                     result.unwrap_or_else(|_| Err(flare_im_core_engine::CoreSdkError::localized(
                         flare_im_core_engine::ErrorCode::OperationTimeout,
                         "Native operation timed out; remote writes may already have committed",

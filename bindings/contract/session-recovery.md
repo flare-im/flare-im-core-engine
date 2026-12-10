@@ -33,25 +33,29 @@ An event bridge for a retired account cannot replace a newer bridge.
 
 ## Web/WASM
 
-The TypeScript adapter serializes invocations and reports the existing operation
-deadline to the caller. It retains the queue slot until the underlying invocation
-settles. After a five-second grace period it requests cooperative cancellation
-through `cancelPendingInvocations`, then waits another five seconds. If the
-invocation still has not settled, subsequent operations fail with
+The TypeScript adapter admits interactive calls immediately and defers background
+admission by a browser turn. Both can continue while earlier invocations await
+I/O. The caller receives the existing operation deadline. After a five-second
+grace period the adapter resolves that invocation's optional cancellation promise,
+then waits another five seconds. If the invocation still has not settled, subsequent operations fail with
 `wasm.recovery_pending` until it settles. No timeout silently replaces a runtime,
 replays login, or invents a connected state. Session predicates return the core's
 boolean without overriding it using cached connection events.
 
-Cancellation is scoped to the runtime. `sdk.*` and `connection.*` operations are
-excluded because their futures can temporarily own an engine during lifecycle
-transitions. Cancelling other invocations releases their local waiter; remote
-writes may already have committed and must not be replayed automatically.
+Deadline cancellation is scoped to one invocation. Explicit handle shutdown
+cancels pending ordinary invocations for that handle. `sdk.*`, `connection.*`
+and extension lifecycle operations are excluded from cancellation because
+their futures can temporarily own an engine. Cancelling an ordinary invocation
+releases its local waiter. Remote writes may already have committed and must not
+be replayed automatically.
 
 Event callbacks are registered per runtime. Explicit disposal removes that
 runtime's callback and event bridge, cancels ordinary pending invocations, and
 awaits logout. Logout alone retains the event callback for subsequent login.
 
-The WASM executor remains cooperative and shares a module-level driver. A blocked
+The WASM executor is cooperative. A single browser-local driver polls independent
+invocation tasks. A per-handle lock orders account and link transitions while
+ordinary work continues with the core's session-generation fences. A blocked
 JavaScript thread or non-yielding WASM code cannot be recovered by a JavaScript
 timer. Worker termination/isolation is outside this implementation. Disposing a
 runtime is not a promise of recovery from a permanently stuck lifecycle future.
@@ -81,6 +85,7 @@ they do not imply a new timeout policy for every other native binding.
 - Runtime cancellation does not affect another runtime or future invocations.
 - Lifecycle futures are not cancelled while owning the engine.
 - Web timeout retains the authenticated instance and permits queries after cancellation.
+- A timed-out call receives targeted cancellation. Other in-flight calls continue.
 - Unacknowledged cancellation blocks new calls until the original invocation settles.
 - A cached Ready event never changes a core false session predicate to true.
 - Native timeout and release complete waiting queries once; hard reset suppresses callbacks.

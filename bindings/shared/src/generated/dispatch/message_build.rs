@@ -45,195 +45,261 @@ pub async fn dispatch_message_build(
     let operation = json_string(&request, "op")?;
     match operation.as_str() {
         "create_text" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let text_s = json_string(&request, "text")?;
-            let mention_all_v = optional_bool(&request, "mentionAll")?.unwrap_or(false);
-            let mention_users_v =
-                optional_value::<Vec<String>>(&request, "mentionUsers")?.unwrap_or_default();
-            json(
-                api.create_text(&conversation_id_s, &text_s, mention_all_v, &mention_users_v)
-                    .await?,
-            )
+            pin_dispatch(|| async move {
+                let conversation_id_s = conversation_id(&request)?;
+                let text_s = json_string(&request, "text")?;
+                let mention_all_v = optional_bool(&request, "mentionAll")?.unwrap_or(false);
+                let mention_users_v =
+                    optional_value::<Vec<String>>(&request, "mentionUsers")?.unwrap_or_default();
+                json(
+                    api.create_text(&conversation_id_s, &text_s, mention_all_v, &mention_users_v)
+                        .await?,
+                )
+            })
+            .await
         }
         "create_quote" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let quoted_message_id_s = json_string(&request, "quotedMessageId")?;
-            let text_s = json_string(&request, "text")?;
-            let quoted_sender_id_o = optional_string(&request, "quotedSenderId");
-            let quoted_text_preview_o = optional_string(&request, "quotedTextPreview");
-            let quoted_content_v = match &request.get("quotedContent") {
-                Some(v) => Some(built_content_from_value(v)?),
-                None => None,
-            };
-            json(
-                api.create_quote(
-                    &conversation_id_s,
-                    &quoted_message_id_s,
-                    &text_s,
-                    quoted_sender_id_o.as_deref(),
-                    quoted_text_preview_o.as_deref(),
-                    quoted_content_v,
+            pin_dispatch(|| async move {
+                let conversation_id_s = conversation_id(&request)?;
+                let quoted_message_id_s = json_string(&request, "quotedMessageId")?;
+                let text_s = json_string(&request, "text")?;
+                let quoted_sender_id_o = optional_string(&request, "quotedSenderId");
+                let quoted_text_preview_o = optional_string(&request, "quotedTextPreview");
+                let quoted_content_v = match &request.get("quotedContent") {
+                    Some(v) => Some(built_content_from_value(v)?),
+                    None => None,
+                };
+                json(
+                    api.create_quote(
+                        &conversation_id_s,
+                        &quoted_message_id_s,
+                        &text_s,
+                        quoted_sender_id_o.as_deref(),
+                        quoted_text_preview_o.as_deref(),
+                        quoted_content_v,
+                    )
+                    .await?,
                 )
-                .await?,
-            )
+            })
+            .await
         }
         "create_thread_reply" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let thread_id_s = json_string(&request, "threadId")?;
-            let text_s = json_string(&request, "text")?;
-            json(
-                api.create_thread_reply(&conversation_id_s, &thread_id_s, &text_s)
-                    .await?,
-            )
+            pin_dispatch(|| async move {
+                let conversation_id_s = conversation_id(&request)?;
+                let thread_id_s = json_string(&request, "threadId")?;
+                let text_s = json_string(&request, "text")?;
+                json(
+                    api.create_thread_reply(&conversation_id_s, &thread_id_s, &text_s)
+                        .await?,
+                )
+            })
+            .await
         }
         "create_forward" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let merge_v = optional_bool(&request, "merge")?.unwrap_or(false);
-            let forward_title_s = json_string(&request, "forwardTitle")
-                .or_else(|_| json_string(&request, "title"))?;
-            let source_messages_v = json_vec_message(&request, "sourceMessages")?;
-            json(
-                api.create_forward(
-                    &conversation_id_s,
-                    merge_v,
-                    &forward_title_s,
-                    source_messages_v,
+            pin_dispatch(|| async move {
+                let conversation_id_s = conversation_id(&request)?;
+                let merge_v = optional_bool(&request, "merge")?.unwrap_or(false);
+                let forward_title_s = json_string(&request, "forwardTitle")
+                    .or_else(|_| json_string(&request, "title"))?;
+                let source_messages_v = json_vec_message(&request, "sourceMessages")?;
+                json(
+                    api.create_forward(
+                        &conversation_id_s,
+                        merge_v,
+                        &forward_title_s,
+                        source_messages_v,
+                    )
+                    .await?,
                 )
-                .await?,
-            )
+            })
+            .await
         }
         "create_image" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let source_v = media_source(&request, "source")?;
-            json(api.create_image(&conversation_id_s, source_v).await?)
+            pin_dispatch(|| async move {
+                let conversation_id_s = conversation_id(&request)?;
+                let source_v = media_source(&request, "source")?;
+                json(api.create_image(&conversation_id_s, source_v).await?)
+            })
+            .await
         }
         "create_image_group" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let images_v = image_group_images(&request)?;
-            let description_v = image_group_description(&request);
-            let metadata_v = image_group_metadata(&request)?;
-            json(
-                api.create_image_group(&conversation_id_s, images_v, description_v, metadata_v)
-                    .await?,
-            )
+            pin_dispatch(|| async move {
+                let conversation_id_s = conversation_id(&request)?;
+                let images_v = image_group_images(&request)?;
+                let description_v = image_group_description(&request);
+                let metadata_v = image_group_metadata(&request)?;
+                json(
+                    api.create_image_group(&conversation_id_s, images_v, description_v, metadata_v)
+                        .await?,
+                )
+            })
+            .await
         }
         "create_video" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let source_v = media_source(&request, "source")?;
-            json(api.create_video(&conversation_id_s, source_v).await?)
+            pin_dispatch(|| async move {
+                let conversation_id_s = conversation_id(&request)?;
+                let source_v = media_source(&request, "source")?;
+                json(api.create_video(&conversation_id_s, source_v).await?)
+            })
+            .await
         }
         "create_audio" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let source_v = media_source(&request, "source")?;
-            json(api.create_audio(&conversation_id_s, source_v).await?)
+            pin_dispatch(|| async move {
+                let conversation_id_s = conversation_id(&request)?;
+                let source_v = media_source(&request, "source")?;
+                json(api.create_audio(&conversation_id_s, source_v).await?)
+            })
+            .await
         }
         "create_file" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let source_v = media_source(&request, "source")?;
-            json(api.create_file(&conversation_id_s, source_v).await?)
+            pin_dispatch(|| async move {
+                let conversation_id_s = conversation_id(&request)?;
+                let source_v = media_source(&request, "source")?;
+                json(api.create_file(&conversation_id_s, source_v).await?)
+            })
+            .await
         }
         "create_emoji" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let emoji_s = json_string(&request, "emoji")?;
-            json(api.create_emoji(&conversation_id_s, &emoji_s).await?)
+            pin_dispatch(|| async move {
+                let conversation_id_s = conversation_id(&request)?;
+                let emoji_s = json_string(&request, "emoji")?;
+                json(api.create_emoji(&conversation_id_s, &emoji_s).await?)
+            })
+            .await
         }
-        "create_location" => json(
-            api.create_location(build_create_location_request(request.clone())?)
-                .await?,
-        ),
-        "create_sticker" => json(
-            api.create_sticker(build_create_sticker_request(request.clone())?)
-                .await?,
-        ),
-        "create_link_card" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let url_s = json_string(&request, "url")?;
-            let title_o = optional_string(&request, "title");
-            let description_o = optional_string(&request, "description");
-            let thumbnail_url_o = optional_string(&request, "thumbnailUrl");
-            let site_name_o = optional_string(&request, "siteName");
-            json(
-                api.create_link_card(
-                    &conversation_id_s,
-                    &url_s,
-                    title_o.as_deref(),
-                    description_o.as_deref(),
-                    thumbnail_url_o.as_deref(),
-                    site_name_o.as_deref(),
+        "create_location" => {
+            pin_dispatch(|| async move {
+                json(
+                    api.create_location(build_create_location_request(request.clone())?)
+                        .await?,
                 )
-                .await?,
-            )
+            })
+            .await
+        }
+        "create_sticker" => {
+            pin_dispatch(|| async move {
+                json(
+                    api.create_sticker(build_create_sticker_request(request.clone())?)
+                        .await?,
+                )
+            })
+            .await
+        }
+        "create_link_card" => {
+            pin_dispatch(|| async move {
+                let conversation_id_s = conversation_id(&request)?;
+                let url_s = json_string(&request, "url")?;
+                let title_o = optional_string(&request, "title");
+                let description_o = optional_string(&request, "description");
+                let thumbnail_url_o = optional_string(&request, "thumbnailUrl");
+                let site_name_o = optional_string(&request, "siteName");
+                json(
+                    api.create_link_card(
+                        &conversation_id_s,
+                        &url_s,
+                        title_o.as_deref(),
+                        description_o.as_deref(),
+                        thumbnail_url_o.as_deref(),
+                        site_name_o.as_deref(),
+                    )
+                    .await?,
+                )
+            })
+            .await
         }
         "create_card" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let id_s = json_string(&request, "id")?;
-            let card_type_o = optional_string(&request, "cardType");
-            let title_o = optional_string(&request, "title");
-            let subtitle_o = optional_string(&request, "subtitle");
-            let avatar_o = optional_string(&request, "avatar");
-            let attributes_v = optional_value::<std::collections::HashMap<String, String>>(
-                &request,
-                "attributes",
-            )?;
-            json(
-                api.create_card(
-                    &conversation_id_s,
-                    &id_s,
-                    card_type_o.as_deref(),
-                    title_o.as_deref(),
-                    subtitle_o.as_deref(),
-                    avatar_o.as_deref(),
-                    attributes_v,
-                )
-                .await?,
-            )
-        }
-        "create_rich_doc" => json(
-            api.create_rich_doc(
-                from_value::<CreateRichDocJson>(request.clone(), "rich doc create")?.into(),
-            )
-            .await?,
-        ),
-        "create_system" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let event_kind_s = json_string(&request, "eventKind")?;
-            let body_s = json_string(&request, "body")?;
-            json(
-                api.create_system(&conversation_id_s, &event_kind_s, &body_s)
+            pin_dispatch(|| async move {
+                let conversation_id_s = conversation_id(&request)?;
+                let id_s = json_string(&request, "id")?;
+                let card_type_o = optional_string(&request, "cardType");
+                let title_o = optional_string(&request, "title");
+                let subtitle_o = optional_string(&request, "subtitle");
+                let avatar_o = optional_string(&request, "avatar");
+                let attributes_v = optional_value::<std::collections::HashMap<String, String>>(
+                    &request,
+                    "attributes",
+                )?;
+                json(
+                    api.create_card(
+                        &conversation_id_s,
+                        &id_s,
+                        card_type_o.as_deref(),
+                        title_o.as_deref(),
+                        subtitle_o.as_deref(),
+                        avatar_o.as_deref(),
+                        attributes_v,
+                    )
                     .await?,
-            )
+                )
+            })
+            .await
+        }
+        "create_rich_doc" => {
+            pin_dispatch(|| async move {
+                json(
+                    api.create_rich_doc(
+                        from_value::<CreateRichDocJson>(request.clone(), "rich doc create")?.into(),
+                    )
+                    .await?,
+                )
+            })
+            .await
+        }
+        "create_system" => {
+            pin_dispatch(|| async move {
+                let conversation_id_s = conversation_id(&request)?;
+                let event_kind_s = json_string(&request, "eventKind")?;
+                let body_s = json_string(&request, "body")?;
+                json(
+                    api.create_system(&conversation_id_s, &event_kind_s, &body_s)
+                        .await?,
+                )
+            })
+            .await
         }
         "create_notification" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let title_s = json_string(&request, "title")?;
-            let body_s = json_string(&request, "body")?;
-            json(
-                api.create_notification(&conversation_id_s, &title_s, &body_s)
-                    .await?,
-            )
+            pin_dispatch(|| async move {
+                let conversation_id_s = conversation_id(&request)?;
+                let title_s = json_string(&request, "title")?;
+                let body_s = json_string(&request, "body")?;
+                json(
+                    api.create_notification(&conversation_id_s, &title_s, &body_s)
+                        .await?,
+                )
+            })
+            .await
         }
         "create_custom" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let type_s = json_string(&request, "type")?;
-            json(api.create_custom(&conversation_id_s, &type_s).await?)
+            pin_dispatch(|| async move {
+                let conversation_id_s = conversation_id(&request)?;
+                let type_s = json_string(&request, "type")?;
+                json(api.create_custom(&conversation_id_s, &type_s).await?)
+            })
+            .await
         }
         "create_placeholder" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let reason_s = json_string(&request, "reason")?;
-            json(
-                api.create_placeholder(&conversation_id_s, &reason_s)
-                    .await?,
-            )
+            pin_dispatch(|| async move {
+                let conversation_id_s = conversation_id(&request)?;
+                let reason_s = json_string(&request, "reason")?;
+                json(
+                    api.create_placeholder(&conversation_id_s, &reason_s)
+                        .await?,
+                )
+            })
+            .await
         }
         "create_with_content" => {
-            let conversation_id_s = conversation_id(&request)?;
-            let content = &request
-                .get("content")
-                .ok_or_else(|| crate::binding_invalid_parameter("missing content"))?;
-            json(
-                api.create_with_content(&conversation_id_s, built_content_from_value(content)?)
-                    .await?,
-            )
+            pin_dispatch(|| async move {
+                let conversation_id_s = conversation_id(&request)?;
+                let content = &request
+                    .get("content")
+                    .ok_or_else(|| crate::binding_invalid_parameter("missing content"))?;
+                json(
+                    api.create_with_content(&conversation_id_s, built_content_from_value(content)?)
+                        .await?,
+                )
+            })
+            .await
         }
         _ => Err(binding_operation_not_supported(operation)),
     }
@@ -245,12 +311,17 @@ pub async fn dispatch_message_build_json(
 ) -> Result<BindingResponse> {
     let operation = dispatch_operation_from_json(request_json)?;
     match operation.as_str() {
-        "create_rich_doc" => json(
-            api.create_rich_doc(
-                from_json_str::<CreateRichDocJson>(request_json, "rich doc create")?.into(),
-            )
-            .await?,
-        ),
+        "create_rich_doc" => {
+            pin_dispatch(|| async move {
+                json(
+                    api.create_rich_doc(
+                        from_json_str::<CreateRichDocJson>(request_json, "rich doc create")?.into(),
+                    )
+                    .await?,
+                )
+            })
+            .await
+        }
         _ => {
             let request = dispatch_params_from_json(request_json)?;
             dispatch_message_build(api, request).await

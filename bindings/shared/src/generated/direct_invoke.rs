@@ -28,6 +28,7 @@ pub const DIRECT_INVOKE_ROUTES: &[&str] = &[
     "connection.set_protocol_mode",
     "plugin.set_host_profile",
     "plugin.capability_complete",
+    "plugin.protected_file_read",
     "connection.server_clock",
     "connection.disconnect",
     "sdk.is_connected",
@@ -88,6 +89,7 @@ pub fn is_direct_invoke_route(route: &str) -> bool {
         "connection.set_protocol_mode" => true,
         "plugin.set_host_profile" => true,
         "plugin.capability_complete" => true,
+        "plugin.protected_file_read" => true,
         "connection.server_clock" => true,
         "connection.disconnect" => true,
         "sdk.is_connected" => true,
@@ -153,7 +155,7 @@ struct SyncMessagesDirectRequest {
 pub async fn dispatch_direct(
     session: &impl InvokeSession,
     route: &str,
-    request: &Value,
+    request: &mut Value,
 ) -> Result<BindingResponse> {
     match route {
         "sdk.init" => {
@@ -273,9 +275,14 @@ pub async fn dispatch_direct(
         "plugin.capability_complete" => {
             let client = session.client();
             client
-                .complete_plugin_capability_request(request.clone())
+                .complete_plugin_capability_request(request.take())
                 .await?;
             Ok(BindingResponse::unit())
+        }
+        "plugin.protected_file_read" => {
+            let client = session.client();
+            let response = client.read_plugin_protected_file(request.clone()).await?;
+            dispatch_support::json(response)
         }
         "connection.server_clock" => {
             let client = session.client();
@@ -632,8 +639,8 @@ pub async fn dispatch_direct_json(
             dispatch_support::json(response)
         }
         _ => {
-            let request = dispatch_support::dispatch_params_from_json(request_json)?;
-            dispatch_direct(session, route, &request).await
+            let mut request = dispatch_support::dispatch_params_from_json(request_json)?;
+            dispatch_direct(session, route, &mut request).await
         }
     }
 }

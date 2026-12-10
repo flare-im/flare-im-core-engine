@@ -27,7 +27,6 @@ pub const CAPABILITY_DISPATCH_OPERATIONS: &[&str] = &[
     "plugin_detail",
     "plugin_page",
     "plugin_file_upload",
-    "plugin_native_invoke",
     "plugin_capability_invoke",
     "plugin_capability_consents",
     "plugin_capability_consent_revoke",
@@ -175,15 +174,6 @@ pub async fn dispatch_capability(
         ),
         "plugin_file_upload" => json(
             api.plugin_file_upload(
-                params
-                    .get("payload")
-                    .cloned()
-                    .unwrap_or(serde_json::Value::Null),
-            )
-            .await?,
-        ),
-        "plugin_native_invoke" => json(
-            api.plugin_native_invoke(
                 params
                     .get("payload")
                     .cloned()

@@ -133,7 +133,6 @@ pub const C_DISPATCH_OPS: &[(&str, &str)] = &[
         "plugin_file_session_open",
     ),
     ("capability.plugin_file_upload", "plugin_file_upload"),
-    ("capability.plugin_native_invoke", "plugin_native_invoke"),
     ("capability.plugin_page", "plugin_page"),
     ("capability.plugin_scan_handlers", "plugin_scan_handlers"),
     ("capability.plugin_ui_action", "plugin_ui_action"),

@@ -192,10 +192,11 @@ impl CapabilityApi {
         self.session_guard
             .run_with_user(|user| async move {
                 let user = user.ok_or_else(session_required)?;
-                let consents = self
+                let mut consents = self
                     .plugin_consents
                     .list(&self.consent_scope(&user), request.plugin_id.as_deref())
                     .await?;
+                consents.retain(|consent| NativeCapability::parse(&consent.capability).is_some());
                 Ok(json!({ "consents": consents }))
             })
             .await
@@ -239,7 +240,7 @@ impl CapabilityApi {
     /// the `plugin.capability_request`s still waiting for this host, oldest
     /// first. The host shows the first and answers it with
     /// `plugin.capability_complete`, which takes each request once. Notices
-    /// (`paymentSettled`) never wait, so they are not listed.
+    /// (`closeFlow`) never wait, so they are not listed.
     pub fn plugin_capability_requests(&self, request: Value) -> PluginCallFuture<'_> {
         Box::pin(async move {
             #[derive(serde::Deserialize)]

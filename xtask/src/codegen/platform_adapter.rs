@@ -406,6 +406,18 @@ fn platform_wire_codec_targets(root: &Path) -> Vec<GeneratedTextTarget> {
             body: include_str!("../../templates/android-adapter/codec/CoreResponses.kt").to_string(),
         },
         GeneratedTextTarget {
+            path: root.join("packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/codec/WirePlugins.kt"),
+            body: include_str!("../../templates/android-adapter/codec/WirePlugins.kt").to_string(),
+        },
+        GeneratedTextTarget {
+            path: root.join("packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/adapter/codec/WirePlugins.ets"),
+            body: include_str!("../../templates/harmony-arkts-adapter/codec/WirePlugins.ets").to_string(),
+        },
+        GeneratedTextTarget {
+            path: root.join("packages/flare-core-harmony-cangjie-sdk/src/generated/adapter/codec/WirePlugins.cj"),
+            body: include_str!("../../templates/harmony-cangjie-adapter/codec/WirePlugins.cj").to_string(),
+        },
+        GeneratedTextTarget {
             path: root.join("packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Adapter/Codec/CoreResponses.swift"),
             body: include_str!("../../templates/apple-adapter/codec/CoreResponses.swift").to_string(),
         },

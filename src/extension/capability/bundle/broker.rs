@@ -9,20 +9,20 @@
 //! 4. the method and its parameters (`method_not_found`, `invalid_params`,
 //!    `payload_too_large`; operation input within 16 KiB);
 //! 5. the bridge permission: in `bundle.json` and approved by the app;
-//! 6. the operation: in `bundle.json` and authorized by the catalog, a query
-//!    for `plugin.query`, never a transient one ([`BridgeGrant::authorize`]);
+//! 6. the operation: in `bundle.json` and authorized by the catalog, never
+//!    a transient one ([`BridgeGrant::authorize`]);
 //! 7. the rate: 20 requests a second, 4 operations at once (`rate_limited`);
 //! 8. the call.
 //!
 //! Every failure is a fixed [`BridgeErrorCode`]; no text of Core, the plugin
 //! or the engine reaches the bundle ([`bridge_error_of`]).
 use std::collections::{BTreeSet, VecDeque};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use flare_im_plugin_sdk_protocol::bridge::{
     BRIDGE_CONCURRENT_OPERATIONS, BRIDGE_REQUESTS_PER_SECOND, BridgeEnvelope, BridgeError,
-    BridgeErrorCode, BridgeEvent, BridgeGrant, BridgeMethod, BridgeRequest, HelloResult,
-    LifecycleRevokedPayload, RevokeReason,
+    BridgeErrorCode, BridgeEvent, BridgeGrant, BridgeMethod, BridgePermission, BridgeRequest,
+    HelloResult, LifecycleRevokedPayload, PluginHttpError, RevokeReason,
 };
 use serde_json::{Value, json};
 
@@ -57,7 +57,11 @@ pub enum Admission {
     /// Answer with this envelope now.
     Answer(BridgeEnvelope),
     /// Passed every check: run it, answer, then [`BridgeSession::finish`].
-    Run { id: String, request: BridgeRequest },
+    Run {
+        id: String,
+        request: BridgeRequest,
+        command_id: Option<String>,
+    },
 }
 
 /// One opened bundle page.
@@ -66,8 +70,12 @@ pub struct BridgeSession {
     pub id: String,
     pub context: SessionContext,
     pub grant: BridgeGrant,
+    pub(crate) manifest: Option<flare_im_plugin_sdk_protocol::bundle::BundleManifest>,
+    pub errors: Arc<[flare_im_plugin_sdk_protocol::manifest::PluginErrorDeclaration]>,
+    pub(crate) flow_id: Option<String>,
     hello: HelloResult,
     greeted: bool,
+    flow_recovery_started: bool,
     topics: BTreeSet<BridgeEvent>,
     /// Admission times within the last second.
     window: VecDeque<i64>,
@@ -78,6 +86,7 @@ pub struct BridgeSession {
     /// method; at most [`MAX_HOST_CALLS`].
     host_calls: Vec<(String, BridgeMethod)>,
     revoked: Option<RevokeReason>,
+    open: tokio::sync::watch::Sender<()>,
     #[cfg(not(target_arch = "wasm32"))]
     file_lease: Option<super::provider::BundleLease>,
 }
@@ -93,13 +102,18 @@ impl BridgeSession {
             id,
             context,
             grant,
+            manifest: None,
+            errors: Arc::default(),
+            flow_id: None,
             hello,
             greeted: false,
+            flow_recovery_started: false,
             topics: BTreeSet::new(),
             window: VecDeque::new(),
             running: Vec::new(),
             host_calls: Vec::new(),
             revoked: None,
+            open: tokio::sync::watch::channel(()).0,
             #[cfg(not(target_arch = "wasm32"))]
             file_lease: None,
         }
@@ -114,8 +128,42 @@ impl BridgeSession {
         &self.hello
     }
 
+    pub fn set_locale(&mut self, locale: &str) {
+        self.hello.locale.clear();
+        self.hello.locale.push_str(locale);
+    }
+
     pub fn revoked(&self) -> Option<RevokeReason> {
         self.revoked
+    }
+
+    pub(crate) fn closed(&self) -> tokio::sync::watch::Receiver<()> {
+        self.open.subscribe()
+    }
+
+    pub(crate) fn replace_http_grant(&mut self, grant: BridgeGrant) {
+        let permission = BridgePermission::PluginHttp;
+        if grant.permissions.contains(&permission) {
+            self.grant.permissions.insert(permission);
+        } else {
+            self.grant.permissions.remove(&permission);
+        }
+        self.grant.http_routes = grant.http_routes;
+        self.grant.operations = grant.operations;
+        self.grant.sealed_operations = grant.sealed_operations;
+        self.hello.permissions.clone_from(&self.grant.permissions);
+        let methods = BTreeSet::from([
+            BridgeMethod::PluginHttp,
+            BridgeMethod::PluginBatch,
+            BridgeMethod::SealedRun,
+        ]);
+        self.hello
+            .methods
+            .retain(|method| !methods.contains(method));
+        self.hello.methods.extend(
+            self.grant
+                .available_methods(&methods, &self.hello.sealed_kinds),
+        );
     }
 
     /// Runs the checks of the module header on one message from the bundle.
@@ -125,23 +173,35 @@ impl BridgeSession {
             Err((id, code)) => return Admission::Answer(failure(id, code)),
         };
         let id = envelope.id.clone().unwrap_or_default();
+        let refuse = |code| {
+            let id = Some(id.clone());
+            let error = if matches!(
+                envelope.method.as_deref(),
+                Some("plugin.http" | "plugin.batch")
+            ) {
+                BridgeEnvelope::failure(id, http_error(code, &self.hello.locale))
+            } else {
+                failure(id, code)
+            };
+            Admission::Answer(error)
+        };
         if self.revoked.is_some() {
-            return Admission::Answer(failure(Some(id), BridgeErrorCode::Revoked));
+            return refuse(BridgeErrorCode::Revoked);
         }
         if self.running.iter().any(|(running, _)| *running == id)
             || self.host_calls.iter().any(|(call, _)| *call == id)
         {
-            return Admission::Answer(failure(Some(id), BridgeErrorCode::InvalidEnvelope));
+            return refuse(BridgeErrorCode::InvalidEnvelope);
         }
         if !self.greeted && envelope.method.as_deref() != Some(BridgeMethod::HostHello.name()) {
-            return Admission::Answer(failure(Some(id), BridgeErrorCode::NotReady));
+            return refuse(BridgeErrorCode::NotReady);
         }
         let request = match envelope.request_body() {
             Ok(request) => request,
-            Err(code) => return Admission::Answer(failure(Some(id), code)),
+            Err(code) => return refuse(code),
         };
         if let Err(code) = self.grant.authorize(&request) {
-            return Admission::Answer(failure(Some(id), code));
+            return refuse(code);
         }
         let method = request.method();
         while self
@@ -156,7 +216,7 @@ impl BridgeSession {
                 && self.running.iter().filter(|(_, op)| *op).count()
                     >= BRIDGE_CONCURRENT_OPERATIONS as usize)
         {
-            return Admission::Answer(failure(Some(id), BridgeErrorCode::RateLimited));
+            return refuse(BridgeErrorCode::RateLimited);
         }
         self.window.push_back(now_ms);
         match request {
@@ -186,7 +246,11 @@ impl BridgeSession {
             }
             request => {
                 self.running.push((id.clone(), method.is_operation()));
-                Admission::Run { id, request }
+                Admission::Run {
+                    id,
+                    request,
+                    command_id: envelope.command_id,
+                }
             }
         }
     }
@@ -219,6 +283,14 @@ impl BridgeSession {
         self.greeted && self.revoked.is_none() && self.topics.contains(&topic)
     }
 
+    pub(crate) fn begin_flow_recovery(&mut self) -> bool {
+        if !self.flow_recovery_started && self.subscribed(BridgeEvent::FlowResult) {
+            self.flow_recovery_started = true;
+            return true;
+        }
+        false
+    }
+
     /// End the session for `reason`: every later request is `revoked`. The
     /// `lifecycle.revoked` event goes to the bundle whether or not it
     /// subscribed; the host closes the page.
@@ -239,6 +311,46 @@ impl BridgeSession {
 /// A failed response.
 pub fn failure(id: Option<String>, code: BridgeErrorCode) -> BridgeEnvelope {
     BridgeEnvelope::failure(id, BridgeError::new(code))
+}
+
+pub(crate) fn http_error(code: BridgeErrorCode, locale: &str) -> PluginHttpError {
+    use BridgeErrorCode as C;
+    let (status, en, zh) = match code {
+        C::NotReady => (503, "Plugin bridge is not ready", "插件尚未就绪"),
+        C::InvalidEnvelope | C::InvalidParams => (400, "Invalid plugin request", "插件请求无效"),
+        C::NotFound | C::MethodNotFound => (404, "Plugin route not found", "找不到插件接口"),
+        C::PayloadTooLarge => (413, "Plugin payload too large", "插件数据超出大小限制"),
+        C::PermissionDenied | C::Revoked => (
+            403,
+            "Plugin access is no longer available",
+            "插件访问权限已撤销",
+        ),
+        C::RateLimited => (429, "Too many plugin requests", "插件请求过于频繁"),
+        C::Unauthenticated => (401, "Sign in to continue", "请登录后继续"),
+        C::Timeout | C::OutcomeUnknown => (504, "Plugin request timed out", "插件请求超时"),
+        C::Offline => (503, "Network unavailable", "网络不可用"),
+        C::Unavailable => (503, "Plugin temporarily unavailable", "插件暂时不可用"),
+        C::OperationFailed => (502, "Plugin rejected the request", "插件拒绝了请求"),
+        _ => (500, "Plugin request failed", "插件请求失败"),
+    };
+    PluginHttpError {
+        status,
+        code: code.code().to_owned(),
+        message: if locale.eq_ignore_ascii_case("zh")
+            || locale
+                .get(..3)
+                .is_some_and(|s| s.eq_ignore_ascii_case("zh-"))
+        {
+            zh
+        } else {
+            en
+        }
+        .into(),
+        retryable: matches!(
+            code,
+            C::Offline | C::Timeout | C::RateLimited | C::Unavailable
+        ),
+    }
 }
 
 /// The fixed bridge error of an engine error: the plugin's own rejection code

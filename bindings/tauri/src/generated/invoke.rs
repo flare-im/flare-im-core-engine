@@ -5,7 +5,7 @@ use tauri::State;
 
 use crate::state::SdkState;
 use flare_im_core_engine_bindings_runtime::{
-    binding_response_to_value, invoke_api_id_json, sdk_error_value,
+    binding_response_to_value, invoke_api_id_json, request::InvokeRequestJson, sdk_error_value,
 };
 
 /// Rejects with the structured error (`sdk_error_value`), never its text.
@@ -15,7 +15,8 @@ pub async fn sdk_invoke_json(
     api_id: String,
     request_json: String,
 ) -> Result<Value, Value> {
-    invoke_api_id_json(&*state, &api_id, &request_json)
+    let request_json = InvokeRequestJson::new(&api_id, request_json);
+    invoke_api_id_json(&*state, &api_id, request_json.as_str())
         .await
         .map(binding_response_to_value)
         .map_err(|e| sdk_error_value(&e, Some(&api_id)))

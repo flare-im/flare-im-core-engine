@@ -9,11 +9,13 @@ use std::sync::Arc;
 
 use flare_im_plugin_sdk_protocol::bridge::{
     BRIDGE_VERSION, BridgeConversation, BridgeEnvelope, BridgeError, BridgeErrorCode, BridgeEvent,
-    BridgeGrant, BridgeMethod, BridgePresentation, BridgeRequest, BridgeTheme, HelloResult,
+    BridgeFailure, BridgeGrant, BridgeMethod, BridgePresentation, BridgeRequest, BridgeTheme,
+    FlowResult, FlowStartParams, FlowStatus, HelloResult, PluginHttpError, ReauthenticateParams,
     RevokeReason, UiConfirmResult,
 };
 use flare_im_plugin_sdk_protocol::bundle::{BundleManifest, WebBundleDecl};
 use flare_im_plugin_sdk_protocol::fields::Fields;
+use flare_im_plugin_sdk_protocol::manifest::{SealedField, SealedKind};
 use flare_im_plugin_sdk_protocol::ui::{NativeCapability, UiCatalog, valid_bundle_route};
 use serde_json::{Map, Value, json};
 
@@ -40,23 +42,55 @@ pub(crate) trait BundleHost: Send + Sync {
     async fn catalog(&self) -> Result<UiCatalog>;
     /// The catalog read again from the server.
     async fn fresh_catalog(&self) -> Result<UiCatalog>;
-    /// `plugin.query`: the same dispatch as a declarative page's query.
-    async fn query(
+    /// Dispatch an authorized bundle HTTP call with its original command identity.
+    async fn http(
         &self,
-        context: &SessionContext,
+        call: &http::HttpCall<'_>,
         operation: &str,
         input: Value,
-    ) -> std::result::Result<Value, BridgeError>;
-    /// `plugin.command`, journaled under its own `commandId` slot.
-    async fn command(
-        &self,
-        context: &SessionContext,
-        operation: &str,
-        input: Value,
-        command_id: Option<String>,
-    ) -> std::result::Result<Value, BridgeError>;
+    ) -> std::result::Result<Value, PluginHttpError>;
     /// A host capability through the capability dispatch.
     async fn capability(&self, request: Value, session_id: &str) -> Result<Value>;
+    async fn upload_slot(
+        &self,
+        context: &SessionContext,
+        session_id: &str,
+        capability: NativeCapability,
+        params: flare_im_plugin_sdk_protocol::bridge::BridgeDocumentCaptureParams,
+    ) -> std::result::Result<Value, BridgeError>;
+    async fn slot_media_bytes(
+        &self,
+        context: &SessionContext,
+        session_id: &str,
+        file_id: &str,
+        slot: &str,
+    ) -> Result<(Vec<u8>, String)>;
+    async fn reauthenticate(
+        &self,
+        context: &SessionContext,
+        session_id: &str,
+        params: ReauthenticateParams,
+    ) -> std::result::Result<Value, BridgeError>;
+    async fn sealed_command(
+        &self,
+        context: &SessionContext,
+        session_id: &str,
+        params: flare_im_plugin_sdk_protocol::bridge::SealedRunParams,
+        sealed: SealedField,
+        locale: &str,
+    ) -> std::result::Result<Value, BridgeError>;
+    async fn view_protected(
+        &self,
+        context: &SessionContext,
+        session_id: &str,
+        params: flare_im_plugin_sdk_protocol::bridge::UiViewProtectedParams,
+    ) -> std::result::Result<Value, BridgeError>;
+    async fn flow_start(
+        &self,
+        caller: flows::FlowCaller,
+        params: FlowStartParams,
+        provider: String,
+    ) -> std::result::Result<FlowResult, BridgeError>;
     /// A private file's bytes; `None` when this client reads no media.
     async fn media_bytes(&self, file_id: &str) -> Option<Result<MediaBytes>>;
 }
@@ -74,6 +108,8 @@ pub(crate) struct BundleBridge {
     pub session_guard: SessionGuard,
     pub app_id: String,
     pub http: Option<crate::infrastructure::transport::http::HttpClient>,
+    pub flows: flows::FlowSessions,
+    pub flow_records: Option<flows::FlowRecords>,
 }
 
 pub(crate) fn bundle_error(reason: &str) -> CoreSdkError {
@@ -112,6 +148,7 @@ struct OpenRequest {
     theme: BridgeTheme,
     /// Web: the app's origin, for the policy's `frame-ancestors`.
     host_origin: Option<String>,
+    flow_id: Option<String>,
 }
 
 impl OpenRequest {
@@ -128,6 +165,7 @@ impl OpenRequest {
                 "locale",
                 "theme",
                 "hostOrigin",
+                "flowId",
             ],
         )?;
         Some(Self {
@@ -147,6 +185,7 @@ impl OpenRequest {
             locale: f.string_or_empty("locale")?,
             theme: BridgeTheme::read(f.take("theme")?)?,
             host_origin: f.opt_string("hostOrigin")?,
+            flow_id: f.opt_string("flowId")?,
         })
     }
 }
@@ -234,7 +273,7 @@ struct Located {
 /// The plugin, the bundle reference of its selected contribution
 /// `contribution_id` and the served bundle that reference names, when the
 /// catalog offers one (`not_offered` otherwise).
-fn offered_entry<'a>(
+pub(crate) fn offered_entry<'a>(
     catalog: &'a UiCatalog,
     plugin_id: &str,
     contribution_id: &str,
@@ -258,15 +297,6 @@ fn offered_entry<'a>(
     Some((plugin, reference, entry))
 }
 
-/// The slot a bundle command is logged under: one per command, so the four
-/// operations a page may run at once never share one, and a retry with the
-/// same `commandId` finds its record.
-pub(crate) fn command_slot(plugin_id: &str, bundle_id: &str, command_id: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let digest = Sha256::digest([bundle_id, ":", command_id].concat().as_bytes());
-    [plugin_id, ".bundle.", &hex::encode(digest)[..24]].concat()
-}
-
 /// Whether `plugin_bundle_open` would find a web bundle for
 /// `contribution_id` in `catalog`: the host reported a bundle runtime, the
 /// selected contribution opens a bundle the catalog serves, and the
@@ -286,14 +316,82 @@ pub(crate) fn offered(
 }
 
 mod call;
+pub(crate) mod flows;
+pub(crate) mod http;
 mod subscription;
+
+fn page_capability(capability: NativeCapability) -> bool {
+    matches!(
+        capability,
+        NativeCapability::Camera
+            | NativeCapability::SelectImage
+            | NativeCapability::SelectFile
+            | NativeCapability::DocumentCapture
+    )
+}
+
+fn bundle_capabilities(grant: &mut BridgeGrant, presentation: BridgePresentation) {
+    grant.capabilities.retain(|&capability| {
+        (page_capability(capability) && presentation == BridgePresentation::Page)
+            || matches!(
+                capability,
+                NativeCapability::LocationOnce
+                    | NativeCapability::ScanCode
+                    | NativeCapability::Reauthenticate
+            )
+    });
+}
+
+fn discovery(
+    grant: &BridgeGrant,
+    profile: Option<&crate::runtime::extension::host::PluginHostProfile>,
+) -> (BTreeSet<BridgeMethod>, BTreeSet<SealedKind>) {
+    let sealed_kinds = profile.map(|p| p.sealed_kinds.clone()).unwrap_or_default();
+    let host_methods = BridgeMethod::ALL
+        .iter()
+        .copied()
+        .filter(|method| match method {
+            BridgeMethod::FlowStart | BridgeMethod::FlowComplete => {
+                profile.is_some_and(|p| p.flow_modal_stack)
+            }
+            BridgeMethod::UiViewProtected => profile.is_some_and(|p| p.protected_viewer),
+            _ => true,
+        })
+        .collect();
+    (
+        grant.available_methods(&host_methods, &sealed_kinds),
+        sealed_kinds,
+    )
+}
+
+fn document_policy(
+    located: &Located,
+    entry: &WebBundleDecl,
+    origin: &str,
+    host_origin: Option<&str>,
+) -> String {
+    let frame_ancestors = host_origin
+        .and_then(bundle::https_origin_of)
+        .unwrap_or_else(|| "'none'".to_owned());
+    // An opaque web page loads its files from the sandbox domain.
+    let source = located
+        .source
+        .clone()
+        .or_else(|| {
+            (origin == "null")
+                .then(|| entry.files.as_deref().and_then(bundle::https_origin_of))
+                .flatten()
+        })
+        .unwrap_or_else(|| origin.to_owned());
+    bundle::content_security_policy(&source, &frame_ancestors)
+}
 
 impl BundleBridge {
     pub(crate) async fn open(&self, host: &dyn BundleHost, request: Value) -> Result<Value> {
         if !self.plugin_host.bundles.can_open() {
             return Err(bundle_error("unsupported"));
         }
-        let request = OpenRequest::read(request).ok_or_else(invalid)?;
+        let mut request = OpenRequest::read(request).ok_or_else(invalid)?;
         Self::validate_open_request(&request)?;
         let viewer = self.session_guard.capture_user().await?.ok_or_else(|| {
             CoreSdkError::localized(ErrorCode::NotConnected, "sdk.capability.session_required")
@@ -313,7 +411,10 @@ impl BundleBridge {
         }
         let route = request.route.clone().unwrap_or(reference.route.clone());
         let located = self.locate_bundle(entry).await?;
-        if located.manifest.id != entry.id || located.manifest.bridge != entry.bridge {
+        if located.manifest.id != entry.id
+            || located.manifest.bridge != entry.bridge
+            || located.manifest.uploads != entry.uploads
+        {
             return Err(bundle_error("rejected"));
         }
         let host_native: BTreeSet<String> = client
@@ -321,7 +422,12 @@ impl BundleBridge {
             .iter()
             .map(|capability| capability.name().to_owned())
             .collect();
-        let grant = BridgeGrant::new(&located.manifest, entry, plugin, &host_native);
+        let flow_open = self.prepare_flow_open(&mut request, &viewer)?;
+        let mut grant = BridgeGrant::new(&located.manifest, entry, plugin, &host_native);
+        grant.flow_entry = flow_open.is_some();
+        let mut available = grant.clone();
+        bundle_capabilities(&mut available, request.presentation);
+        let (methods, sealed_kinds) = discovery(&available, self.plugin_host.profile().as_ref());
         // Capture card provenance from the host at open, never from a frame's bridge calls.
         let message_id = (request.presentation == BridgePresentation::Detail)
             .then(|| request.arguments.get("messageId").and_then(Value::as_str))
@@ -353,36 +459,27 @@ impl BundleBridge {
             presentation: request.presentation,
             conversation: request.conversation,
             permissions: grant.permissions.clone(),
-            capabilities: grant.capabilities.clone(),
+            capabilities: available.capabilities,
+            methods,
+            sealed_kinds,
             saved_state: sessions.take_saved_state(&context),
         };
         let key = bundle::plugin_key(&context.app_id, &context.plugin_id);
         let origin = bundle::bundle_origin(client.descriptor.platform, &key);
-        let frame_ancestors = request
-            .host_origin
-            .as_deref()
-            .and_then(bundle::https_origin_of)
-            .unwrap_or_else(|| "'none'".to_owned());
-        // An opaque web page loads its files from the sandbox domain, so the
-        // policy names that domain; every other host serves its own origin.
-        let source = located
-            .source
-            .clone()
-            .or_else(|| {
-                (origin == "null")
-                    .then(|| entry.files.as_deref().and_then(bundle::https_origin_of))
-                    .flatten()
-            })
-            .unwrap_or_else(|| origin.clone());
-        let csp = bundle::content_security_policy(&source, &frame_ancestors);
+        let csp = document_policy(&located, entry, &origin, request.host_origin.as_deref());
         let session_id = uuid::Uuid::new_v4().to_string();
-        let session = BridgeSession::new(session_id.clone(), context, grant, hello.clone());
+        let mut session = BridgeSession::new(session_id.clone(), context, grant, hello.clone());
+        session.errors = plugin.errors.clone().into();
+        let entry_file = located.manifest.entry.clone();
+        session.manifest = Some(located.manifest);
+        if let Some((id, flow_page)) = flow_open {
+            if !self.flows.bind_bundle(&id, &flow_page, &session_id) {
+                return Err(invalid());
+            }
+            session.flow_id = Some(id);
+        }
         #[cfg(not(target_arch = "wasm32"))]
-        let session = {
-            let mut session = session;
-            session.hold_files(located.lease);
-            session
-        };
+        session.hold_files(located.lease);
         let evicted = sessions.insert(session);
         for session in evicted {
             self.ended(&session, None, "evicted");
@@ -392,7 +489,7 @@ impl BundleBridge {
             "sessionId": session_id,
             "origin": origin,
             "root": located.root,
-            "entry": located.manifest.entry,
+            "entry": entry_file,
             "csp": csp,
             "hello": hello,
         });
@@ -410,6 +507,10 @@ impl BundleBridge {
                 .route
                 .as_deref()
                 .is_some_and(|r| !valid_bundle_route(r))
+            || request
+                .flow_id
+                .as_ref()
+                .is_some_and(|id| uuid::Uuid::parse_str(id).is_err())
             || request
                 .conversation
                 .as_ref()
@@ -520,6 +621,9 @@ impl BundleBridge {
         let event = HostEvent::read(request).ok_or_else(invalid)?;
         let (topic, payload) =
             events::host_event(&event.event, &event.payload).ok_or_else(invalid)?;
+        let locale = (topic == BridgeEvent::LocaleChanged)
+            .then(|| payload["locale"].as_str().map(str::to_owned))
+            .flatten();
         let envelope =
             serde_json::to_string(&events::envelope(topic, payload)).map_err(|_| invalid())?;
         let deliveries: Vec<Value> = self
@@ -527,12 +631,17 @@ impl BundleBridge {
             .bundles
             .sessions
             .each(|session| {
-                (event
+                if event
                     .session_id
                     .as_deref()
-                    .is_none_or(|id| id == session.id)
-                    && session.subscribed(topic))
-                .then_some(())
+                    .is_some_and(|id| id != session.id)
+                {
+                    return None;
+                }
+                if let Some(locale) = locale.as_deref() {
+                    session.set_locale(locale);
+                }
+                session.subscribed(topic).then_some(())
             })
             .into_iter()
             .map(|(session_id, ())| json!({"sessionId": session_id, "envelope": envelope}))
@@ -549,6 +658,7 @@ impl BundleBridge {
             .sessions
             .remove(&session_id)
             .is_some();
+        self.flows.close_bundle(&session_id, FlowStatus::Cancelled);
         if self.plugin_host.bundles.sessions.is_empty() {
             self.unwatch_entity_state();
         }
@@ -588,6 +698,7 @@ impl BundleBridge {
     /// tell the others the catalog changed, and let the cache know which
     /// bundles are still named.
     pub(crate) fn reconcile(&self, catalog: &UiCatalog) {
+        self.flows.reconcile(catalog);
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(delivery) = self.plugin_host.bundles.delivery() {
             delivery.mark_referenced(&events::referenced_digests(catalog));
@@ -597,7 +708,22 @@ impl BundleBridge {
             return;
         }
         let revoked = sessions.each(|session| {
-            events::revocation(&session.context, catalog).map(|reason| {
+            let revoke = events::revocation(&session.context, catalog);
+            if revoke.is_none()
+                && let Some((plugin, _, entry)) = offered_entry(
+                    catalog,
+                    &session.context.plugin_id,
+                    &session.context.contribution_id,
+                )
+                && let Some(manifest) = &session.manifest
+            {
+                if session.errors.as_ref() != plugin.errors.as_slice() {
+                    session.errors = plugin.errors.clone().into();
+                }
+                let grant = BridgeGrant::new(manifest, entry, plugin, &BTreeSet::new());
+                session.replace_http_grant(grant);
+            }
+            revoke.map(|reason| {
                 let envelope = session.revoke(reason);
                 (reason, envelope)
             })
@@ -620,6 +746,7 @@ impl BundleBridge {
     /// Ends every page (signing out) and removes what bundles stored for
     /// `user`.
     pub(crate) async fn end(&self, user: Option<&str>) {
+        self.flows.end();
         for session in self.plugin_host.bundles.sessions.drain() {
             self.ended(&session, None, "signedOut");
         }
@@ -633,6 +760,14 @@ impl BundleBridge {
 
     /// Tell the host a page ended (`close`), with the bundle's last event.
     fn ended(&self, session: &BridgeSession, envelope: Option<&BridgeEnvelope>, close: &str) {
+        self.flows.close_bundle(
+            &session.id,
+            if envelope.is_some() {
+                FlowStatus::Failed
+            } else {
+                FlowStatus::Cancelled
+            },
+        );
         let envelope = envelope.and_then(|e| serde_json::to_string(e).ok());
         self.emit_bundle(&session.id, envelope, Some(close.to_owned()));
     }
@@ -699,10 +834,14 @@ type Running<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Outcome> +
 
 /// What running a request produced.
 enum Outcome {
+    Http(std::result::Result<Value, BridgeFailure>),
     /// The answer.
     Done(std::result::Result<Value, BridgeError>),
     /// The host draws it and answers with `plugin_bundle_host_result`.
-    Host { method: BridgeMethod, params: Value },
+    Host {
+        method: BridgeMethod,
+        params: Value,
+    },
 }
 
 fn to_host(method: BridgeMethod, params: &impl serde::Serialize) -> Outcome {

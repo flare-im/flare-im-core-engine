@@ -6,7 +6,8 @@ import { FlareSdkException } from './flareSdkException';
 
 /** Expected wasm-bindgen surface from `flare-im-core-engine/bindings/wasm`. */
 export interface FlareWasmRuntime {
-  invoke(operation: string, requestJson: string): Promise<unknown> | unknown;
+  /** Settling cancellation stops only this invocation's local waiter, if cancellable. */
+  invoke(operation: string, requestJson: string, cancellation?: Promise<void>): Promise<unknown> | unknown;
   flareBindingContractVersion(): string;
   dispose?(): Promise<void> | void;
   /** Cancel local operations without replacing the authenticated runtime. */

@@ -93,6 +93,8 @@ pub(crate) fn send_failure(error: reqwest::Error) -> CoreSdkError {
     let reason = format!("http request failed: {error}");
     if error.is_connect() {
         CoreSdkError::localized(crate::error::ErrorCode::NetworkUnreachable, reason)
+    } else if error.is_timeout() {
+        CoreSdkError::localized(crate::error::ErrorCode::NetworkTimeout, reason)
     } else {
         CoreSdkError::system(reason)
     }

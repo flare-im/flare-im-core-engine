@@ -11,6 +11,7 @@ use crate::helpers::{c_str_to_string, to_json_string};
 use crate::registry::SdkInstance;
 use crate::registry::require_instance;
 use crate::types::{FlareHandle, FlareResultCallback};
+use flare_im_core_engine_bindings_runtime::request::InvokeRequestJson;
 use flare_im_core_engine_bindings_runtime::{BindingResponse, InvokeSession, invoke_api_id_json};
 use std::sync::Arc;
 
@@ -18,7 +19,7 @@ type DispatchFut =
     Pin<Box<dyn Future<Output = flare_im_core_engine::Result<BindingResponse>> + Send>>;
 
 fn validate_json_str(json: &str) -> Result<(), i32> {
-    serde_json::from_str::<Box<serde_json::value::RawValue>>(json)
+    serde_json::from_str::<&serde_json::value::RawValue>(json)
         .map(|_| ())
         .map_err(|_| FLARE_ERR_JSON_PARSE)
 }
@@ -216,7 +217,8 @@ pub(crate) fn invoke_entry(
                 return code;
             }
         };
-        if let Err(code) = validate_json_str(&params_json) {
+        let params_json = InvokeRequestJson::new(&api_id, params_json);
+        if let Err(code) = validate_json_str(params_json.as_str()) {
             let ctx = CallbackContext::new(context, callback);
             return_error(&ctx, code, "Invalid params JSON");
             return code;
@@ -226,7 +228,7 @@ pub(crate) fn invoke_entry(
             instance.clone(),
             &api_id.clone(),
             ctx,
-            async move { invoke_api_id_json(instance.as_ref(), &api_id, &params_json).await },
+            async move { invoke_api_id_json(instance.as_ref(), &api_id, params_json.as_str()).await },
             binding_response_to_json,
         );
         0

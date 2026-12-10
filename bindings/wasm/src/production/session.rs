@@ -52,6 +52,7 @@ impl WasmSessionHost {
 pub struct WasmSdkState {
     pub host: WasmSessionHost,
     pub invocations: InvocationRegistry,
+    pub(super) lifecycle: tokio::sync::Mutex<()>,
     client: IMClient,
 }
 
@@ -68,6 +69,7 @@ impl WasmSdkState {
                 event_bridge: SessionTaskSlot::default(),
             },
             invocations: InvocationRegistry::default(),
+            lifecycle: tokio::sync::Mutex::new(()),
             client,
         }
     }

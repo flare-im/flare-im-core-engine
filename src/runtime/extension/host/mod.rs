@@ -8,8 +8,7 @@ mod uploads;
 
 pub use crate::runtime::extension::host::capability_host::CapabilityHostRequests;
 pub(crate) use crate::runtime::extension::host::capability_host::{
-    CapabilityHostSlot, EventCapabilityHost, HeldPaymentKey, PageContinuationOrigin,
-    PaymentContinuations, PaymentOrders, read_answer,
+    CapabilityHostSlot, EventCapabilityHost, read_answer,
 };
 pub(crate) use crate::runtime::extension::host::catalog_flight::CatalogFlight;
 pub(crate) use crate::runtime::extension::host::profile::{

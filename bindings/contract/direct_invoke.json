@@ -98,7 +98,13 @@
     {
       "route": "plugin.capability_complete",
       "result": "unit",
-      "body": "\n            client.complete_plugin_capability_request(request.clone()).await?;\n        "
+      "body": "\n            client.complete_plugin_capability_request(request.take()).await?;\n        "
+    },
+    {
+      "route": "plugin.protected_file_read",
+      "result": "json",
+      "body": "\n            let response = client.read_plugin_protected_file(request.clone()).await?;\n        ",
+      "json_expr": "response"
     },
     {
       "route": "connection.server_clock",

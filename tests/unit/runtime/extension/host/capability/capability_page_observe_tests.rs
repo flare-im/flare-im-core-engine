@@ -92,7 +92,7 @@ impl Pending {
         viewer: &str,
     ) -> Result<(
         CapabilityDispatchResult,
-        Option<flare_im_plugin_sdk_protocol::ui::UiPageTransition>,
+        Option<flare_im_plugin_sdk_protocol::ui::UiActionContinuation>,
     )> {
         self.f
             .api

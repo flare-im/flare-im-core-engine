@@ -27,7 +27,7 @@ struct Fixture {
     observation: Arc<SyncMutex<Option<Value>>>,
     #[cfg_attr(not(feature = "storage-sqlite"), allow(dead_code))]
     observation_identity: Arc<SyncMutex<Option<(String, String)>>>,
-    /// The next plugin call is refused: Core answers HTTP 422 with this code.
+    /// The next plugin call is refused with this code.
     rejection: Arc<SyncMutex<Option<String>>>,
     vote_result: Arc<SyncMutex<Value>>,
     /// The answer of `example.poll.available`; `"slow"` answers after 5 s.
@@ -57,12 +57,17 @@ impl Fixture {
                 grant_revision: 1,
                 extensions: manifest.client_extensions,
                 query_operations: Default::default(),
+                http_routes: Default::default(),
+                errors: Vec::new(),
                 transient_operations: Default::default(),
+                sealed_operations: Default::default(),
+                flow_targets: Default::default(),
+                navigation_targets: Default::default(),
+                dependency_aliases: Default::default(),
                 operations: ["example.poll.vote".into(), "example.poll.details".into()].into(),
                 configuration: Default::default(),
             }],
             unavailable: vec![],
-            payment_provider: None,
         }));
         let calls = Arc::new(SyncMutex::new(Vec::new()));
         let hold = Arc::new(AtomicBool::new(false));
@@ -127,13 +132,14 @@ impl Fixture {
                     .then(|| refused.lock().unwrap().take())
                     .flatten();
                 if let Some(code) = refusal {
+                    let status = if code.starts_with("plugin.") { 409 } else { 422 };
                     let raw = serde_json::to_vec(
-                        &json!({"code": 42200, "reason": code, "message": "refused by the plugin"}),
+                        &json!({"code": status * 100, "reason": code, "message": "refused by the plugin"}),
                     )
                     .unwrap();
                     let mut socket = reader.into_inner();
                     let header = format!(
-                        "HTTP/1.1 422 Unprocessable Entity\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        "HTTP/1.1 {status} Plugin Rejection\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                         raw.len()
                     );
                     let _ = socket.write_all(header.as_bytes()).await;
@@ -204,7 +210,7 @@ impl Fixture {
                     data: error_code.map_or(data, |code| json!({"errorCode":code})),
                     error: None,
                 };
-                let raw = capability_http_fixture_reply(result);
+                let raw = capability_http_fixture_reply(result, &body);
                 let mut socket = reader.into_inner();
                 let header = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -711,7 +717,6 @@ async fn plugin_command_refused_with_a_terminal_code_ends_and_any_other_refusal_
         .with_plugin_command_store(Some(Arc::new(SqlitePluginCommandRepo::new(pool))));
     let slot = json!({"slot":"example.create"});
     let submit = json!({"slot":"example.create","commandId":"stable"});
-    // A whole rejection table, as the red packet contract declares for create.
     let terminal = [
         "INSUFFICIENT_FUNDS",
         "INVALID_REQUEST",
@@ -721,7 +726,7 @@ async fn plugin_command_refused_with_a_terminal_code_ends_and_any_other_refusal_
         "HOST_RESOURCE_UNAVAILABLE",
         "INCOMPATIBLE_DATA_SCHEMA",
         "DAILY_LIMIT_EXCEEDED",
-        "RATE_LIMITED",
+        "plugin.poll.closed",
     ];
     f.api.prepare_plugin_command(json!({"slot":"example.create","command":{"commandId":"stable","capabilityId":"example.poll.vote","conversationId":"conversation-1","payload":{"pollId":"poll-1"},"terminalErrorCodes":terminal}})).await.unwrap();
 
@@ -751,11 +756,11 @@ async fn plugin_command_refused_with_a_terminal_code_ends_and_any_other_refusal_
             .is_err()
     );
 
-    // The last declared code ends the command like a `success: false` answer would.
-    *f.rejection.lock().unwrap() = Some("RATE_LIMITED".into());
+    // A declared rejection at its own HTTP status settles the command.
+    *f.rejection.lock().unwrap() = Some("plugin.poll.closed".into());
     let result = f.api.submit_plugin_command(submit.clone()).await.unwrap();
     assert_eq!(result["response"]["success"], false);
-    assert_eq!(result["response"]["data"]["errorCode"], "RATE_LIMITED");
+    assert_eq!(result["response"]["data"]["errorCode"], "plugin.poll.closed");
     assert_eq!(result["response"]["capabilityId"], "example.poll.vote");
     // Settled: a further submit answers the record without calling the plugin again.
     let again = f.api.submit_plugin_command(submit.clone()).await.unwrap();

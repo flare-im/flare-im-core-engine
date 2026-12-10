@@ -14,7 +14,7 @@ pub(super) const CATALOG_RECHECK_MS: u64 = 10 * 60 * 1_000;
 
 pub(super) struct CatalogSnapshot {
     pub catalog: UiCatalog,
-    pub availability: EntryAvailability,
+    pub availability: Arc<EntryAvailability>,
     record: Arc<CatalogRecord>,
 }
 
@@ -22,7 +22,7 @@ impl CatalogSnapshot {
     fn new(catalog: UiCatalog, record: Arc<CatalogRecord>) -> Self {
         Self {
             catalog,
-            availability: EntryAvailability::default(),
+            availability: Arc::default(),
             record,
         }
     }
@@ -63,6 +63,9 @@ impl CapabilityApi {
         mut self,
         records: Option<Arc<dyn crate::extension::records::RecordBackend>>,
     ) -> Self {
+        self.flow_records = records.as_ref().map(|backend| {
+            crate::runtime::extension::bundle::flows::FlowRecords::new(backend.clone())
+        });
         self.catalog_records =
             records.map(|backend| CatalogRecords::new(backend, self.default_app_id.clone()));
         self
@@ -188,7 +191,7 @@ impl CapabilityApi {
 
     async fn check_catalog(&self, user: &str, reason: RefreshCatalog) -> crate::error::Result<()> {
         let generation = self.catalog_flight.generation();
-        let (raw, mut catalog) = self.request_plugin_ui_catalog(user).await?;
+        let (raw, catalog) = self.request_plugin_ui_catalog(user).await?;
         self.session_guard.ensure_unchanged(Some(user)).await?;
         if catalog.app_id != self.default_app_id {
             return Err(crate::error::CoreSdkError::system(
@@ -200,7 +203,7 @@ impl CapabilityApi {
         let bundle_catalog = (reason == RefreshCatalog::Notice
             && i64::try_from(record.read_at_ms).is_ok_and(|now| catalog.valid_until_ms > now))
         .then(|| catalog.clone());
-        let (digest_changed, updated) = {
+        let digest_changed = {
             let mut projection = self.projection();
             if projection.retired || self.catalog_flight.generation() != generation {
                 return Ok(());
@@ -210,25 +213,19 @@ impl CapabilityApi {
                 .snapshot
                 .as_ref()
                 .is_none_or(|old| old.record.digest != record.digest);
-            // A lease renewal (new version and expiry, same content) belongs to authorization
-            // reads. It keeps the listing projection and its availability answers.
-            if !digest_changed && let Some(old) = &projection.snapshot {
-                catalog.version = old.catalog.version;
-                catalog.valid_until_ms = old.catalog.valid_until_ms;
-            }
-            let updated = if digest_changed
+            if digest_changed
                 || projection
                     .snapshot
                     .as_ref()
                     .is_some_and(|old| old.catalog != catalog)
             {
-                let snapshot = Arc::new(CatalogSnapshot::new(catalog, Arc::clone(&record)));
-                projection.snapshot = Some(Arc::clone(&snapshot));
-                Some(snapshot)
-            } else {
-                None
-            };
-            (digest_changed, updated)
+                let mut snapshot = CatalogSnapshot::new(catalog.clone(), Arc::clone(&record));
+                if !digest_changed && let Some(old) = &projection.snapshot {
+                    snapshot.availability = Arc::clone(&old.availability);
+                }
+                projection.snapshot = Some(Arc::new(snapshot));
+            }
+            digest_changed
         };
         if let Some(catalog) = bundle_catalog {
             self.reconcile_bundle_sessions(&catalog);
@@ -239,8 +236,8 @@ impl CapabilityApi {
         {
             tracing::warn!(target: "flare_sdk.plugin", %error, "could not persist plugin catalog");
         }
-        if let Some(snapshot) = updated {
-            self.publish_catalog_changed(snapshot.catalog.version);
+        if digest_changed {
+            self.publish_catalog_changed(catalog.version);
         }
         Ok(())
     }

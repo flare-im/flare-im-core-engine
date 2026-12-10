@@ -415,6 +415,7 @@
     },
     {
       "id": "plugin.capability_request",
+      "description": "Host requests use consent, captureDocument, pickFile, scanCode, locateOnce, collectSealed, viewProtected, reauthenticate, openFlow, and restoreSession. restoreSession {pluginId, userId} requires same-account login and a completion {restored: true} or {cancelled: true}. Both sealed page operations and sealed.run use collectSealed {pluginId, kind, prompt}. The closeFlow notice {flowId} requires no completion.",
       "core": "SdkEvent::Plugin(PluginEvent::CapabilityRequest)",
       "cCode": 7003,
       "cCodeName": "FLARE_EVENT_PLUGIN_CAPABILITY_REQUEST",

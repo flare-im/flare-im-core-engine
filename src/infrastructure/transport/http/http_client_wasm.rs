@@ -439,13 +439,35 @@ async fn fetch_bytes_with_headers(
         fetch_bytes_with_headers_local(
             &method,
             url,
-            body,
+            body.as_deref().map(|body| (body, false)),
             content_type.as_deref(),
             context_headers,
             extra_headers.as_ref(),
             timeout,
         )
         .await
+    })
+    .await
+}
+
+pub(super) async fn post_sensitive_json(
+    spawn: LocalTaskSpawner,
+    url: String,
+    body: zeroize::Zeroizing<Vec<u8>>,
+    headers: HashMap<String, String>,
+) -> Result<Vec<u8>> {
+    spawn_browser_request(spawn, async move {
+        let (bytes, _) = fetch_bytes_with_headers_local(
+            "POST",
+            url,
+            Some((&body, true)),
+            Some("application/json"),
+            headers,
+            None,
+            HTTP_REQUEST_TIMEOUT,
+        )
+        .await?;
+        Ok(bytes)
     })
     .await
 }
@@ -478,7 +500,7 @@ pub(super) fn spawn_browser_request<T: Send + 'static>(
 async fn fetch_bytes_with_headers_local(
     method: &str,
     url: String,
-    body: Option<Vec<u8>>,
+    body: Option<(&[u8], bool)>,
     content_type: Option<&str>,
     context_headers: HashMap<String, String>,
     extra_headers: Option<&HashMap<String, String>>,
@@ -499,13 +521,20 @@ async fn fetch_bytes_with_headers_local(
     init.set_mode(RequestMode::Cors);
     init.set_redirect(web_sys::RequestRedirect::Error);
     init.set_headers(&headers);
-    if let Some(body) = body {
-        let array = Uint8Array::from(body.as_slice());
+    let mut deadline = FetchDeadline::arm(&global, &init, timeout)?;
+    let array = body.map(|(bytes, _)| Uint8Array::from(bytes));
+    if let Some(array) = &array {
         init.set_body(array.as_ref());
     }
 
-    let mut deadline = FetchDeadline::arm(&global, &init, timeout)?;
-    let outcome = fetch_and_read(&global, &init, method, &url).await;
+    let request = Request::new_with_str_and_init(&url, &init);
+    let sensitive = body.is_some_and(|(_, sensitive)| sensitive);
+    if sensitive && let Some(array) = array {
+        array.fill(0, 0, array.length());
+    }
+    let request =
+        request.map_err(|e| CoreSdkError::system(format!("http request init failed: {e:?}")))?;
+    let outcome = fetch_and_read(&global, &request, method, &url, sensitive).await;
     if outcome.is_ok() {
         deadline.finish();
     }
@@ -519,12 +548,11 @@ async fn fetch_bytes_with_headers_local(
 /// 发出请求并读完响应体；总时限由调用方的 [`FetchDeadline`] 负责。
 async fn fetch_and_read(
     global: &GlobalScope,
-    init: &RequestInit,
+    request: &Request,
     method: &str,
     url: &str,
+    sensitive: bool,
 ) -> Result<(Vec<u8>, HashMap<String, String>)> {
-    let request = Request::new_with_str_and_init(url, init)
-        .map_err(|e| CoreSdkError::system(format!("http request init failed: {e:?}")))?;
     // Only an explicit return before fetch proves this request was not sent.
     if is_offline() {
         return Err(CoreSdkError::localized(
@@ -532,7 +560,7 @@ async fn fetch_and_read(
             format!("http fetch not dispatched while offline: {method} {url}"),
         ));
     }
-    let resp_value = JsFuture::from(global.fetch_with_request(&request))
+    let resp_value = JsFuture::from(global.fetch_with_request(request))
         .await
         .map_err(|e| {
             // A rejected fetch (including redirects and a later offline event)
@@ -543,6 +571,11 @@ async fn fetch_and_read(
         .dyn_into()
         .map_err(|e| CoreSdkError::system(format!("http response cast failed: {e:?}")))?;
     let status = resp.status();
+    if sensitive && !(200..300).contains(&status) {
+        return Err(CoreSdkError::system(
+            "sensitive HTTP request outcome unknown",
+        ));
+    }
     // 浏览器里 Rust 侧的 HTTP 结果原本完全不可见（fetch 在 devtools 网络面板能看到状态，
     // 但看不出核心把它当成了什么）。非 2xx 记 warn 带响应体 —— 网关的错误体只有
     // code/reason/message，不含凭据；2xx 记 debug，方便对账「请求发了、也成功了」。
@@ -575,7 +608,9 @@ async fn fetch_and_read(
         }
         return Err(error);
     }
-    tracing::debug!(method = %method, url = %url, status, "http request ok");
+    if !sensitive {
+        tracing::debug!(method = %method, url = %url, status, "http request ok");
+    }
     let response_headers = collect_response_headers(resp.headers())?;
     let buffer = JsFuture::from(
         resp.array_buffer()

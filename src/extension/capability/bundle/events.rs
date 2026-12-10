@@ -32,8 +32,11 @@ pub fn host_event(event: &str, payload: &Value) -> Option<(BridgeEvent, Value)> 
         BridgeEvent::VisibilityChanged => {
             json!({ "visible": VisibilityChangedPayload::read(payload.clone())?.visible })
         }
-        // The engine's own: the catalog, the lifecycle, shared entity state.
-        BridgeEvent::CatalogChanged | BridgeEvent::LifecycleRevoked | BridgeEvent::EntityState => {
+        // These events are issued by the engine.
+        BridgeEvent::CatalogChanged
+        | BridgeEvent::LifecycleRevoked
+        | BridgeEvent::EntityState
+        | BridgeEvent::FlowResult => {
             return None;
         }
     };

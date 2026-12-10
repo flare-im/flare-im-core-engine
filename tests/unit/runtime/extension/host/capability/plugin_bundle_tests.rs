@@ -20,6 +20,7 @@ struct FixtureDelivery {
     root: PathBuf,
     archives: Mutex<BTreeMap<String, Vec<u8>>>,
     prefetched: Mutex<BTreeSet<String>>,
+    referenced: Mutex<BTreeSet<String>>,
 }
 
 impl FixtureDelivery {
@@ -62,7 +63,9 @@ impl BundleDelivery for FixtureDelivery {
         Ok(self.prefetched.lock().unwrap().insert(decl.sha256.clone()))
     }
 
-    fn mark_referenced(&self, _digests: &std::collections::BTreeSet<String>) {}
+    fn mark_referenced(&self, digests: &BTreeSet<String>) {
+        self.referenced.lock().unwrap().clone_from(digests);
+    }
 }
 
 fn install_fixture_delivery(
@@ -74,6 +77,7 @@ fn install_fixture_delivery(
         root: root.into(),
         archives: Mutex::default(),
         prefetched: Mutex::default(),
+        referenced: Mutex::default(),
     });
     delivery.add(bytes);
     assert!(api.plugin_host.bundles.install_delivery(delivery.clone()));
@@ -82,10 +86,22 @@ fn install_fixture_delivery(
 
 const PLUGIN: &str = "example.poll";
 
+#[path = "plugin_bundle_p1_tests.rs"]
+mod p1;
+#[path = "plugin_bundle_p2_tests.rs"]
+mod p2;
+#[path = "capability_reauthentication_tests.rs"]
+mod reauthentication;
+
+#[path = "bundle_upload_tests.rs"]
+mod bundle_upload;
+#[path = "plugin_http_tests.rs"]
+mod http_tests;
+
 fn bundle_json() -> BundleManifest {
     serde_json::from_value(json!({
         "id": "board", "entry": "index.html", "bridge": 1,
-        "permissions": ["plugin.query", "plugin.command", "storage", "clipboard"],
+        "permissions": ["plugin.http", "storage", "clipboard"],
         "operations": ["example.poll.get", "example.poll.move", "example.poll.pay"],
         "capabilities": [], "locales": ["en"]
     }))
@@ -114,7 +130,7 @@ fn entry(bytes: &[u8]) -> WebBundleDecl {
         "id": "board", "sha256": sha256, "size": bytes.len(), "bridge": 1,
         "urls": ["https://mirror.example.com/board.fwb"],
         "files": format!("https://sandbox.example.com/b/{sha256}/"),
-        "permissions": ["plugin.query", "plugin.command", "storage"]
+        "permissions": ["plugin.http", "storage"]
     }))
     .unwrap()
 }
@@ -139,9 +155,17 @@ fn catalog(entry: Option<&WebBundleDecl>, version: &str) -> Value {
             "pluginId": PLUGIN, "version": version,
             "manifestDigest": format!("sha256:{}", "b".repeat(64)), "grantRevision": 1,
             "extensions": {"platforms": ["web"], "contributions": [page],
-                "nativeCapabilities": ["paymentConfirmation"], "webBundles": web_bundles},
+                "webBundles": web_bundles},
             "operations": ["example.poll.get", "example.poll.move", "example.poll.pay",
                            "example.poll.other"],
+            "httpRoutes": {
+                "example.poll.get": {"method":"GET","path":"/polls/{pollId}","audience":"user"},
+                "example.poll.move": {"method":"POST","path":"/move","audience":"user","maxBodyBytes":128},
+                "example.poll.pay": {"method":"POST","path":"/pay","audience":"user"},
+                "example.poll.other": {"method":"GET","path":"/other","audience":"user"}
+            },
+            "errors": [{"code":"example.poll.closed","status":409,"retryable":false,
+                "messages":{"en":"Closed","zh-CN":"已关闭"}}],
             "queryOperations": ["example.poll.get"],
             "transientOperations": ["example.poll.pay"]
         }],
@@ -170,7 +194,6 @@ async fn fixture_with_delivery(
     let kit = serde_json::to_value(flare_im_plugin_sdk_protocol::ui::engine_vocabulary()).unwrap();
     let profile = crate::runtime::extension::host::parse_profile(
         json!({"platform": "web", "kitVocabulary": kit,
-               "nativeAllowlist": ["paymentConfirmation"],
                "bundleRuntime": {"bridge": 1, "engine": "browser", "engineMajor": 120}}),
         &crate::runtime::extension::host::AppIdentity::default(),
     )
@@ -253,7 +276,7 @@ async fn opening_serves_the_delivered_files_with_the_policy_and_the_grant() {
     // bundle.json ∩ app approval: no clipboard.
     assert_eq!(
         opened["hello"]["permissions"],
-        json!(["plugin.query", "plugin.command", "storage"])
+        json!(["plugin.http", "storage"])
     );
     let _ = std::fs::remove_dir_all(root);
 }
@@ -416,152 +439,69 @@ async fn bundle_prefetch_only_fetches_entry_bundles_and_cancels_when_metered() {
     );
 }
 
-#[tokio::test]
-async fn a_query_goes_through_core_and_a_denied_one_never_leaves_the_engine() {
-    let bytes = archive(16);
-    let (f, root) = fixture(&bytes).await;
-    f.answer("example.poll.get", vec![json!({"done": 3})]);
-    let session = greeted(&f).await;
-    let ok = answer(
-        &bridge(
-            &f,
-            &session,
-            request(
-                "q",
-                "plugin.query",
-                json!({"operation": "example.poll.get"}),
-            ),
-            false,
-        )
-        .await,
-    );
-    assert_eq!(ok["result"], json!({"data": {"done": 3}}));
-    let call = f.calls_to("example.poll.get").pop().unwrap();
-    assert_eq!(call["conversationId"], "conversation-1");
-    for (operation, method) in [
-        ("example.poll.other", "plugin.query"),
-        ("example.poll.move", "plugin.query"),
-        ("example.poll.pay", "plugin.command"),
-        ("example.demo.balance", "plugin.query"),
-    ] {
-        let refused = answer(
-            &bridge(
-                &f,
-                &session,
-                request("x", method, json!({"operation": operation})),
-                false,
-            )
-            .await,
-        );
-        assert_eq!(refused["error"]["code"], "permission_denied", "{operation}");
-        assert!(f.calls_to(operation).is_empty(), "{operation} reached Core");
+fn http_request(id: &str, method: &str, path: &str, fields: Value, command_id: Option<&str>) -> Value {
+    let field = if matches!(method, "GET" | "HEAD") { "query" } else { "body" };
+    let mut envelope = request(id, "plugin.http", json!({"method": method, "path": path, (field): fields}));
+    if let Some(id) = command_id {
+        envelope["commandId"] = json!(id);
     }
-    let _ = std::fs::remove_dir_all(root);
+    envelope
 }
 
 #[tokio::test]
-async fn a_bundle_detail_query_uses_the_host_card_and_ignores_the_frame_claim() {
+async fn http_routes_merge_query_and_path_and_keep_host_card_provenance() {
     let (f, root) = fixture(&archive(16)).await;
-    for (presentation, expected) in [("detail", json!("server-card")), ("page", Value::Null)] {
-        f.answer("example.poll.get", vec![json!({"done": 3})]);
-        let opened = open_with_card(&f, presentation, Some("server-card")).await;
-        let session = opened["sessionId"].as_str().unwrap();
-        bridge(&f, session, request("h", "host.hello", json!({})), false).await;
-        let query = request(
-            "q",
-            "plugin.query",
-            json!({
-                "operation": "example.poll.get", "input": {"messageId": "forged-card"},
-            }),
-        );
-        let outcome = answer(&bridge(&f, session, query, false).await);
-        assert_eq!(outcome["result"]["data"]["done"], 3);
-        assert_eq!(
-            f.calls_to("example.poll.get").last().unwrap()["messageId"],
-            expected
-        );
+    f.answer("example.poll.get", vec![json!({"done": 3})]);
+    let opened = open_with_card(&f, "detail", Some("server-card")).await;
+    let session = opened["sessionId"].as_str().unwrap();
+    bridge(&f, session, request("h", "host.hello", json!({})), false).await;
+    let envelope = http_request("q", "GET", "/polls/a%20b", json!({"page": 2}), None);
+    let result = answer(&bridge(&f, session, envelope, false).await);
+    assert_eq!(result["result"], json!({"status":200,"body":{"done":3}}));
+    let sent = &f.calls_to("example.poll.get")[0];
+    assert_eq!(sent["payload"], json!({"pollId":"a b","page":2}));
+    assert_eq!(sent["messageId"], "server-card");
+    assert_eq!(sent["conversationId"], "conversation-1");
+
+    for (index, (method, path, body, id, error)) in [
+        ("GET", "/other", json!({}), None, "not_found"),
+        ("GET", "/move", json!({}), None, "not_found"),
+        ("POST", "/pay", json!({}), Some("c1"), "not_found"),
+        ("GET", "/polls/abc", json!({"pollId":"override"}), None, "invalid_params"),
+        ("POST", "/move", json!({}), None, "invalid_params"),
+        ("POST", "/move", json!({"x":"x".repeat(128)}), Some("c1"), "payload_too_large"),
+    ].into_iter().enumerate() {
+        let envelope = http_request(&format!("bad{index}"), method, path, body, id);
+        let refused = answer(&bridge(&f, session, envelope, false).await);
+        assert_eq!(refused["error"]["code"], error, "{path}");
     }
+    assert!(f.calls_to("example.poll.move").is_empty());
+    assert!(f.calls_to("example.poll.pay").is_empty());
+    assert!(f.calls_to("example.poll.other").is_empty());
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(all(feature = "storage-sqlite", not(target_arch = "wasm32")))]
 #[tokio::test]
-async fn a_detail_command_is_logged_with_the_host_card_and_replayed_only_there() {
-    use crate::infrastructure::persistence::sqlite::{SqlitePluginCommandRepo, init_schema};
-    let bytes = archive(16);
-    let (mut f, root) = fixture(&bytes).await;
-    let pool = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect("sqlite::memory:")
-        .await
-        .unwrap();
-    init_schema(&pool).await.unwrap();
-    f.api = f
-        .api
-        .clone()
-        .with_plugin_command_store(Some(Arc::new(SqlitePluginCommandRepo::new(pool))));
-    f.answer("example.poll.move", vec![json!({"moved": true})]);
-    let opened = open_with_card(&f, "detail", Some("server-card")).await;
-    let session = opened["sessionId"].as_str().unwrap().to_owned();
-    bridge(&f, &session, request("h", "host.hello", json!({})), false).await;
-    let done = answer(
-        &bridge(
-            &f,
-            &session,
-            request(
-                "c",
-                "plugin.command",
-                json!({"operation": "example.poll.move", "input": {"task": "t1","messageId":"forged"},
-                       "commandId": "cmd-1"}),
-            ),
-            false,
-        )
-        .await,
-    );
-    assert_eq!(
-        done["result"],
-        json!({"data": {"moved": true}, "commandId": "cmd-1"})
-    );
-    let sent = f.calls_to("example.poll.move").pop().unwrap();
-    assert_eq!(sent["payload"]["commandId"], "cmd-1");
-    assert_eq!(sent["messageId"], "server-card");
-    // The same command again: the journal answers, nothing is sent twice.
-    let again = answer(
-        &bridge(
-            &f,
-            &session,
-            request(
-                "c2",
-                "plugin.command",
-                json!({"operation": "example.poll.move", "input": {"task": "t1","messageId":"forged"},
-                       "commandId": "cmd-1"}),
-            ),
-            false,
-        )
-        .await,
-    );
-    assert_eq!(again["result"]["commandId"], "cmd-1");
-    let other = open_with_card(&f, "detail", Some("other-card")).await;
-    let other = other["sessionId"].as_str().unwrap();
-    bridge(&f, other, request("h", "host.hello", json!({})), false).await;
-    let denied = answer(
-        &bridge(
-            &f,
-            other,
-            request(
-                "c3",
-                "plugin.command",
-                json!({
-                    "operation": "example.poll.move", "input": {"task": "t1","messageId":"forged"},
-                    "commandId":"cmd-1"
-                }),
-            ),
-            false,
-        )
-        .await,
-    );
-    assert_eq!(denied["error"]["code"], "permission_denied");
-    assert_eq!(f.calls_to("example.poll.move").len(), 1);
+async fn http_command_sends_page_command_id_and_batch_answers_in_order() {
+    let (f, root) = fixture(&archive(16)).await;
+    let session = greeted(&f).await;
+    let mut envelope = http_request("c", "POST", "/move", json!({"task":"t1"}), Some("page-command"));
+    envelope["params"]["idempotencyKey"] = json!("business-key");
+    let result = answer(&bridge(&f, &session, envelope, false).await);
+    assert_eq!(result["result"], json!({"status":200,"body":{}}));
+    assert_eq!(f.calls_to("example.poll.move")[0]["payload"], json!({
+        "task":"t1", "commandId":"page-command", "idempotencyKey":"business-key"
+    }));
+
+    f.answer("example.poll.get", vec![json!({"done":3})]);
+    let batch = request("batch", "plugin.batch", json!({"requests":[
+        {"path":"/polls/a"}, {"path":"/unoffered"}, {"path":"/polls/b"}
+    ]}));
+    let result = answer(&bridge(&f, &session, batch, false).await);
+    assert_eq!(result["result"]["results"][0]["result"]["body"], json!({"done":3}));
+    assert_eq!(result["result"]["results"][1]["error"]["status"], 404);
+    assert_eq!(result["result"]["results"][2]["result"]["body"], json!({"done":3}));
+    assert_eq!(f.calls_to("example.poll.get").len(), 2);
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -634,15 +574,37 @@ async fn storage_is_the_plugins_own_and_ui_requests_go_to_the_host() {
 }
 
 #[tokio::test]
-async fn a_host_capability_needs_the_hosts_gesture_and_a_transient_operation_needs_one() {
+async fn removed_native_capability_is_absent_from_hello_and_rejected_on_invoke() {
     let bytes = archive(16);
     let (f, root) = fixture(&bytes).await;
-    let session = greeted(&f).await;
-    // bundle.json does not list paymentConfirmation: refused whatever the gesture.
+    let opened = open(&f).await;
+    let session = opened["sessionId"].as_str().unwrap();
+    let hello = answer(
+        &bridge(
+            &f,
+            session,
+            request("hello", "host.hello", json!({})),
+            false,
+        )
+        .await,
+    );
+    assert_eq!(hello["result"]["capabilities"], json!([]));
+    assert!(
+        !hello["result"]["methods"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("host.capability"))
+    );
+    assert!(
+        serde_json::from_value::<flare_im_plugin_sdk_protocol::ui::NativeCapability>(json!(
+            "paymentConfirmation"
+        ))
+        .is_err()
+    );
     let refused = answer(
         &bridge(
             &f,
-            &session,
+            session,
             request(
                 "p",
                 "host.capability",
@@ -653,7 +615,7 @@ async fn a_host_capability_needs_the_hosts_gesture_and_a_transient_operation_nee
         )
         .await,
     );
-    assert_eq!(refused["error"]["code"], "permission_denied");
+    assert_eq!(refused["error"]["code"], "invalid_params");
     assert!(f.calls_to("example.poll.pay").is_empty());
     let _ = std::fs::remove_dir_all(root);
 }
@@ -793,16 +755,46 @@ async fn a_withdrawn_bundle_closes_its_open_page() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Rollback: the app returns to the older version; its bundle's digest is
-/// still cached, so the page opens without any download (the fixture has no
-/// HTTPS mirror at all).
 #[tokio::test]
-async fn rolling_back_opens_the_older_delivered_bundle() {
+async fn catalog_digest_change_revokes_the_old_page_and_verifies_replacement() {
     let old = archive(16);
     let new = archive(32);
     let (f, root, delivery) = fixture_with_delivery(&old, entry(&old)).await;
-    delivery.add(&new);
+    let old_session = greeted(&f).await;
     *f.catalog.lock().unwrap() = catalog(Some(&entry(&new)), "0.3.0");
+    f.api.plugin_ui_catalog().await.unwrap();
+    assert_eq!(
+        *delivery.referenced.lock().unwrap(),
+        BTreeSet::from([sha256_hex(&new)])
+    );
+    let stale = bridge(
+        &f,
+        &old_session,
+        request("stale", "ui.toast", json!({"message": "x"})),
+        false,
+    )
+    .await;
+    assert_eq!(answer(&stale)["error"]["code"], "revoked");
+
+    let open_request = json!({
+        "pluginId": PLUGIN, "contributionId": "example.poll.board",
+        "conversation": {"id": "conversation-1", "type": "group"},
+        "presentation": "page", "locale": "en", "theme": {"mode": "light", "tokens": {}}
+    });
+    let missing = f.api.plugin_bundle_open(open_request.clone()).await.unwrap_err();
+    assert_eq!(
+        missing.to_string(),
+        crate::runtime::extension::bundle::bundle_error("unavailable").to_string()
+    );
+    let mut corrupt = new.clone();
+    *corrupt.last_mut().unwrap() ^= 1;
+    delivery.archives.lock().unwrap().insert(sha256_hex(&new), corrupt);
+    let rejected = f.api.plugin_bundle_open(open_request).await.unwrap_err();
+    assert_eq!(
+        rejected.to_string(),
+        crate::runtime::extension::bundle::bundle_error("rejected").to_string()
+    );
+    delivery.add(&new);
     let opened = open(&f).await;
     assert!(
         opened["root"]
@@ -810,19 +802,11 @@ async fn rolling_back_opens_the_older_delivered_bundle() {
             .unwrap()
             .ends_with(&sha256_hex(&new))
     );
+    // Rollback may reuse verified bytes that are still in the host cache.
     *f.catalog.lock().unwrap() = catalog(Some(&entry(&old)), "0.2.0");
     let back = open(&f).await;
     assert!(back["root"].as_str().unwrap().ends_with(&sha256_hex(&old)));
     let _ = std::fs::remove_dir_all(root);
-}
-
-#[test]
-fn every_command_has_its_own_journal_slot() {
-    let a = crate::runtime::extension::bundle::command_slot("example.poll", "board", "cmd-1");
-    let b = crate::runtime::extension::bundle::command_slot("example.poll", "board", "cmd-2");
-    assert_ne!(a, b);
-    assert!(a.starts_with("example.poll.bundle."));
-    assert!(crate::extension::capability::port::valid_key(&a));
 }
 
 #[tokio::test]
@@ -851,14 +835,12 @@ fn ui_page_split_accepts(view: Value) -> bool {
     crate::extension::capability::ui_page::split_previous(view).is_ok()
 }
 
-/// A bundle asking for `media.read`, `people.resolve` and the payment
-/// confirmation, approved for all three, on a host that offers it.
 async fn reading_fixture() -> (Fixture, PathBuf) {
     let manifest: BundleManifest = serde_json::from_value(json!({
         "id": "board", "entry": "index.html", "bridge": 1,
-        "permissions": ["plugin.command", "media.read", "people.resolve"],
+        "permissions": ["plugin.http", "media.read", "people.resolve"],
         "operations": ["example.poll.move"],
-        "capabilities": ["paymentConfirmation"], "locales": ["en"]
+        "locales": ["en"]
     }))
     .unwrap();
     let mut files = BTreeMap::new();
@@ -866,21 +848,8 @@ async fn reading_fixture() -> (Fixture, PathBuf) {
     let bytes = write_archive(&manifest, &files).unwrap();
     let mut approved = entry(&bytes);
     approved.permissions =
-        serde_json::from_value(json!(["plugin.command", "media.read", "people.resolve"])).unwrap();
-    let (f, root) = fixture_with(&bytes, approved).await;
-    {
-        let mut catalog = f.catalog.lock().unwrap();
-        catalog["paymentProvider"] =
-            json!({"pluginId": "example.pay", "operation": "example.pay.ticket"});
-        let mut provider = catalog["plugins"][0].clone();
-        provider["pluginId"] = json!("example.pay");
-        provider["extensions"] = json!({"platforms": ["web"], "contributions": []});
-        provider["operations"] = json!(["example.pay.ticket"]);
-        provider["queryOperations"] = json!([]);
-        provider["transientOperations"] = json!(["example.pay.ticket"]);
-        catalog["plugins"].as_array_mut().unwrap().push(provider);
-    }
-    (f, root)
+        serde_json::from_value(json!(["plugin.http", "media.read", "people.resolve"])).unwrap();
+    fixture_with(&bytes, approved).await
 }
 
 #[tokio::test]
@@ -894,7 +863,7 @@ async fn media_read_answers_only_the_plugins_own_uploads_of_this_viewer() {
     f.api
         .plugin_host
         .uploads
-        .record("201", "u1", "example.other", "file:theirs");
+        .record("201", "u1", "example.other", "file:theirs", false);
     let theirs = answer(&bridge(&f, &session, read("m2", "file:theirs"), false).await);
     assert_eq!(theirs["error"]["code"], "not_found", "{theirs}");
     // Its own upload passes the ownership check (and, with no media reader
@@ -902,7 +871,7 @@ async fn media_read_answers_only_the_plugins_own_uploads_of_this_viewer() {
     f.api
         .plugin_host
         .uploads
-        .record("201", "u1", PLUGIN, "file:mine");
+        .record("201", "u1", PLUGIN, "file:mine", false);
     let mine = answer(&bridge(&f, &session, read("m3", "file:mine"), false).await);
     assert_eq!(mine["error"]["code"], "unavailable", "{mine}");
     let _ = std::fs::remove_dir_all(root);
@@ -985,92 +954,6 @@ async fn people_resolve_never_gives_the_private_remark_or_a_stranger() {
             {"userId": "u1", "displayName": "u1 nick"}
         ]),
         "{reply}"
-    );
-    let _ = std::fs::remove_dir_all(root);
-}
-
-#[cfg(all(feature = "storage-sqlite", not(target_arch = "wasm32")))]
-#[tokio::test]
-async fn a_bundle_confirms_only_an_order_its_own_command_returned() {
-    use crate::infrastructure::persistence::sqlite::{SqlitePluginCommandRepo, init_schema};
-    let (mut f, root) = reading_fixture().await;
-    // A command needs its journal.
-    let pool = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect("sqlite::memory:")
-        .await
-        .unwrap();
-    init_schema(&pool).await.unwrap();
-    f.api = f
-        .api
-        .clone()
-        .with_plugin_command_store(Some(Arc::new(SqlitePluginCommandRepo::new(pool))));
-    let session = greeted(&f).await;
-    let pay = |id: &str, order_id: &str| {
-        request(
-            id,
-            "host.capability",
-            json!({"name": "paymentConfirmation", "params": {"orderId": order_id}}),
-        )
-    };
-    // No command returned it: refused before any host is asked.
-    let refused = answer(&bridge(&f, &session, pay("c1", "order-1"), true).await);
-    assert!(refused["error"].is_object(), "{refused}");
-    assert!(f.calls_to("example.pay.ticket").is_empty());
-    // An order the bundle writes itself is not accepted either.
-    let written = answer(
-        &bridge(
-            &f,
-            &session,
-            request(
-                "c2",
-                "host.capability",
-                json!({"name": "paymentConfirmation", "params": {"order": {"orderId": "x",
-                    "amount": "0.01", "currency": "CNY", "payee": "示例页", "title": "t",
-                    "expiresAtMs": i64::MAX, "operation": "example.poll.pay"}}}),
-            ),
-            true,
-        )
-        .await,
-    );
-    assert_eq!(written["error"]["code"], "invalid_params", "{written}");
-    // Its command's result carries the order: now the engine holds it.
-    f.answer(
-        "example.poll.move",
-        vec![
-            json!({"confirmation": {"orderId": "order-1", "amount": "1.00",
-            "currency": "CNY", "payee": "Board", "title": "Boost",
-            "expiresAtMs": chrono::Utc::now().timestamp_millis() + 60_000,
-            "operation": "example.poll.pay"}}),
-        ],
-    );
-    let moved = answer(
-        &bridge(
-            &f,
-            &session,
-            request(
-                "c3",
-                "plugin.command",
-                json!({"operation": "example.poll.move",
-                "input": {}}),
-            ),
-            false,
-        )
-        .await,
-    );
-    assert!(
-        moved["result"]["data"]["confirmation"].is_object(),
-        "{moved}"
-    );
-    assert!(
-        f.api
-            .plugin_host
-            .capability_host
-            .orders
-            .get(&crate::runtime::extension::host::HeldPaymentKey::new(
-                "201", "u1", PLUGIN, "order-1"
-            ))
-            .is_some()
     );
     let _ = std::fs::remove_dir_all(root);
 }

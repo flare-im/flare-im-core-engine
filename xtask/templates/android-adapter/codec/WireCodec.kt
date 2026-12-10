@@ -1968,18 +1968,6 @@ fun closeViewResponseFromJson(value: Any?): CloseViewResponse {
 
 // Plugin host profile, plugin upgrades and host capabilities.
 
-fun pluginHostProfileToMap(request: PluginHostProfile): Map<String, Any?> = buildMap {
-    put("platform", request.platform)
-    put("kitVocabulary", request.kitVocabulary)
-    request.nativeAllowlist?.let { put("nativeAllowlist", it) }
-    request.bundleRuntime?.let { put("bundleRuntime", it) }
-}
-
-fun pluginCapabilityCompletionToMap(request: PluginCapabilityCompletion): Map<String, Any?> = buildMap {
-    put("requestId", request.requestId)
-    request.result?.let { put("result", it) }
-}
-
 
 fun messageKeyToMap(request: MessageKey): Map<String, Any?> = mapOf(
     "conversationId" to request.conversationId,

@@ -1,4 +1,6 @@
 use super::*;
+use crate::application::commands::extension::capability_host::LocationFix;
+use flare_im_plugin_sdk_protocol::ui::UiLocationPrecision;
 
 #[test]
 fn a_coarse_fix_is_about_a_kilometre_and_a_fine_one_about_a_metre() {

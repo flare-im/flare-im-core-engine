@@ -710,6 +710,7 @@ fn assemble_capability_api(
             Arc::clone(http_request_context),
         )
         .with_http_transport(core_http)
+        .with_link_status(wired.engine.link().status_snapshot())
         .with_server_clock(wired.engine.server_clock().clone())
         .with_plugin_host(
             Arc::clone(plugin_host),

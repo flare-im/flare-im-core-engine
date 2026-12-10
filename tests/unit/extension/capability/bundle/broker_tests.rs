@@ -15,12 +15,18 @@ fn catalog_plugin(approved: &[&str]) -> ClientPlugin {
         "grantRevision": 1,
         "extensions": {
             "platforms": ["web"], "contributions": [],
-            "nativeCapabilities": ["paymentConfirmation", "locationOnce"],
+            "nativeCapabilities": ["scanCode", "locationOnce"],
             "webBundles": [{"id": "board", "sha256": DIGEST, "size": 4096, "bridge": 1,
                 "urls": ["https://m1.example.com/board.fwb"], "permissions": approved}]
         },
         "operations": ["example.board.get", "example.board.move", "example.board.pay",
                        "example.board.other"],
+        "httpRoutes": {
+            "example.board.get": {"method":"GET","path":"/items/{itemId}","audience":"user"},
+            "example.board.move": {"method":"POST","path":"/move","audience":"user"},
+            "example.board.pay": {"method":"POST","path":"/pay","audience":"user"},
+            "example.board.other": {"method":"GET","path":"/other","audience":"user"}
+        },
         "queryOperations": ["example.board.get"],
         "transientOperations": ["example.board.pay"]
     }))
@@ -28,14 +34,14 @@ fn catalog_plugin(approved: &[&str]) -> ClientPlugin {
 }
 
 /// What `bundle.json` asks for: every permission, three operations (one
-/// transient), and the payment confirmation capability.
+/// transient), and the QR scanning capability.
 fn bundle_json() -> BundleManifest {
     serde_json::from_value(json!({
         "id": "board", "entry": "index.html", "bridge": 1,
-        "permissions": ["plugin.query", "plugin.command", "ui.navigate", "storage",
+        "permissions": ["plugin.http", "ui.navigate", "storage",
                         "clipboard", "ui.openExternal"],
         "operations": ["example.board.get", "example.board.move", "example.board.pay"],
-        "capabilities": ["paymentConfirmation"],
+        "capabilities": ["scanCode"],
         "locales": ["en"]
     }))
     .unwrap()
@@ -69,6 +75,11 @@ fn session_with(approved: &[&str], host_native: &[&str]) -> BridgeSession {
         }),
         permissions: grant.permissions.clone(),
         capabilities: grant.capabilities.clone(),
+        methods: grant.available_methods(
+            &BridgeMethod::ALL.iter().copied().collect(),
+            &BTreeSet::new(),
+        ),
+        sealed_kinds: BTreeSet::new(),
         saved_state: None,
     };
     BridgeSession::new(
@@ -94,8 +105,8 @@ fn session_with(approved: &[&str], host_native: &[&str]) -> BridgeSession {
 /// clipboard nor external links.
 fn session() -> BridgeSession {
     session_with(
-        &["plugin.query", "plugin.command", "ui.navigate", "storage"],
-        &["paymentConfirmation"],
+        &["plugin.http", "ui.navigate", "storage"],
+        &["scanCode"],
     )
 }
 
@@ -123,7 +134,10 @@ fn refused(admission: &Admission) -> Option<BridgeErrorCode> {
     match admission {
         Admission::Answer(BridgeEnvelope {
             error: Some(error), ..
-        }) => Some(error.code),
+        }) => match error {
+            flare_im_plugin_sdk_protocol::bridge::BridgeFailure::Bridge(error) => Some(error.code),
+            flare_im_plugin_sdk_protocol::bridge::BridgeFailure::Http(error) => BridgeErrorCode::parse(&error.code),
+        },
         _ => None,
     }
 }
@@ -134,8 +148,8 @@ fn nothing_but_hello_is_served_before_the_handshake() {
     let admission = session.admit(
         &request(
             "r1",
-            "plugin.query",
-            json!({"operation": "example.board.get"}),
+            "plugin.http",
+            json!({"method":"GET","path":"/items/a"}),
         ),
         1,
         0,
@@ -149,14 +163,14 @@ fn nothing_but_hello_is_served_before_the_handshake() {
     assert_eq!(result["pluginId"], "example.board");
     assert_eq!(
         result["permissions"],
-        json!(["plugin.query", "plugin.command", "ui.navigate", "storage"])
+        json!(["plugin.http", "ui.navigate", "storage"])
     );
     assert!(matches!(
         session.admit(
             &request(
                 "r2",
-                "plugin.query",
-                json!({"operation": "example.board.get"})
+                "plugin.http",
+                json!({"method":"GET","path":"/items/a"})
             ),
             1,
             1
@@ -170,53 +184,11 @@ fn nothing_but_hello_is_served_before_the_handshake() {
 fn the_bridge_privilege_table() {
     use BridgeErrorCode::*;
     let cases: Vec<(&str, &str, Value, Option<BridgeErrorCode>)> = vec![
-        // Query: in bundle.json, authorized by the catalog, a query operation.
-        (
-            "q-ok",
-            "plugin.query",
-            json!({"operation": "example.board.get"}),
-            None,
-        ),
-        // A command operation through plugin.query.
-        (
-            "q-cmd",
-            "plugin.query",
-            json!({"operation": "example.board.move"}),
-            Some(PermissionDenied),
-        ),
-        // Authorized by the catalog but not asked for in bundle.json.
-        (
-            "q-other",
-            "plugin.query",
-            json!({"operation": "example.board.other"}),
-            Some(PermissionDenied),
-        ),
-        // Another plugin's operation.
-        (
-            "q-foreign",
-            "plugin.query",
-            json!({"operation": "example.demo.balance"}),
-            Some(PermissionDenied),
-        ),
-        (
-            "c-ok",
-            "plugin.command",
-            json!({"operation": "example.board.move", "input": {"id": "x"}}),
-            None,
-        ),
-        // A transient (money) operation: only through the host's payment confirmation.
-        (
-            "c-pay",
-            "plugin.command",
-            json!({"operation": "example.board.pay"}),
-            Some(PermissionDenied),
-        ),
-        (
-            "c-other",
-            "plugin.command",
-            json!({"operation": "example.board.other"}),
-            Some(PermissionDenied),
-        ),
+        ("q-ok", "plugin.http", json!({"method":"GET","path":"/items/a"}), None),
+        ("q-command", "plugin.http", json!({"method":"GET","path":"/move"}), Some(NotFound)),
+        ("q-other", "plugin.http", json!({"method":"GET","path":"/other"}), Some(NotFound)),
+        ("q-foreign", "plugin.http", json!({"method":"GET","path":"/foreign"}), Some(NotFound)),
+        ("c-no-id", "plugin.http", json!({"method":"POST","path":"/move"}), Some(InvalidParams)),
         // Asked for in bundle.json, not approved by the app.
         (
             "clip",
@@ -253,9 +225,9 @@ fn the_bridge_privilege_table() {
         ("get", "storage.get", json!({"key": "draft"}), None),
         // Capabilities: listed in bundle.json, in the catalog, offered by the host.
         (
-            "cap-pay",
+            "cap-scan",
             "host.capability",
-            json!({"name": "paymentConfirmation", "params": {}}),
+            json!({"name": "scanCode", "params": {}}),
             None,
         ),
         // In the catalog but not in bundle.json.
@@ -268,7 +240,7 @@ fn the_bridge_privilege_table() {
         (
             "cap-cam",
             "host.capability",
-            json!({"name": "camera"}),
+            json!({"name": "camera", "params": {"upload": "photo"}}),
             Some(PermissionDenied),
         ),
         // No permission needed.
@@ -278,15 +250,14 @@ fn the_bridge_privilege_table() {
         ("nope", "plugin.eval", json!({}), Some(MethodNotFound)),
         (
             "bad",
-            "plugin.query",
-            json!({"operation": "example.board.get", "extra": 1}),
+            "plugin.http",
+            json!({"method":"GET","path":"/items/a","extra":1}),
             Some(InvalidParams),
         ),
         (
             "big",
-            "plugin.command",
-            json!({"operation": "example.board.move",
-            "input": {"x": "y".repeat(17 * 1024)}}),
+            "plugin.http",
+            json!({"method":"POST","path":"/move","body":{"x":"y".repeat(1024 * 1024)}}),
             Some(PayloadTooLarge),
         ),
         (
@@ -309,15 +280,11 @@ fn the_bridge_privilege_table() {
 
 #[test]
 fn the_host_offering_less_takes_the_capability_away() {
-    let mut session = session_with(&["plugin.query"], &[]);
+    let mut session = session_with(&["plugin.http"], &[]);
     session.admit(&request("h", "host.hello", json!({})), 1, 0);
     assert_eq!(
         refused(&session.admit(
-            &request(
-                "p",
-                "host.capability",
-                json!({"name": "paymentConfirmation"})
-            ),
+            &request("p", "host.capability", json!({"name": "scanCode"})),
             1,
             0
         )),
@@ -367,10 +334,10 @@ fn malformed_envelopes_get_fixed_codes_and_keep_their_id_when_readable() {
         panic!()
     };
     assert_eq!(answer.id.as_deref(), Some("keep-me"));
-    assert_eq!(
-        answer.error.unwrap().message_key,
-        "plugin.bridge.unsupportedBridge"
-    );
+    let Some(flare_im_plugin_sdk_protocol::bridge::BridgeFailure::Bridge(error)) = answer.error else {
+        panic!("expected a bridge protocol error");
+    };
+    assert_eq!(error.message_key, "plugin.bridge.unsupportedBridge");
 }
 
 #[test]
@@ -406,8 +373,8 @@ fn twenty_requests_a_second_and_four_operations_at_once() {
             session.admit(
                 &request(
                     &format!("op{i}"),
-                    "plugin.query",
-                    json!({"operation": "example.board.get"})
+                    "plugin.http",
+                    json!({"method":"GET","path":"/items/a"})
                 ),
                 1,
                 2000 + i
@@ -419,8 +386,8 @@ fn twenty_requests_a_second_and_four_operations_at_once() {
         refused(&session.admit(
             &request(
                 "op4",
-                "plugin.query",
-                json!({"operation": "example.board.get"})
+                "plugin.http",
+                json!({"method":"GET","path":"/items/a"})
             ),
             1,
             2010
@@ -437,8 +404,8 @@ fn twenty_requests_a_second_and_four_operations_at_once() {
         session.admit(
             &request(
                 "op5",
-                "plugin.query",
-                json!({"operation": "example.board.get"})
+                "plugin.http",
+                json!({"method":"GET","path":"/items/a"})
             ),
             1,
             2012
@@ -452,13 +419,42 @@ fn a_running_request_id_cannot_be_reused() {
     let mut session = greeted();
     let first = request(
         "same",
-        "plugin.query",
-        json!({"operation": "example.board.get"}),
+        "plugin.http",
+        json!({"method":"GET","path":"/items/a"}),
     );
     assert!(matches!(session.admit(&first, 1, 0), Admission::Run { .. }));
     assert_eq!(
         refused(&session.admit(&first, 1, 1)),
         Some(BridgeErrorCode::InvalidEnvelope)
+    );
+}
+
+#[test]
+fn batch_counts_as_one_running_operation_and_rejects_more_than_eight_gets() {
+    use flare_im_plugin_sdk_protocol::bridge::MAX_PLUGIN_BATCH_REQUESTS;
+    let mut session = greeted();
+    let gets = vec![json!({"path":"/items/a"}); MAX_PLUGIN_BATCH_REQUESTS];
+    let mut oversized = gets.clone();
+    oversized.push(json!({"path":"/items/b"}));
+    assert_eq!(
+        refused(&session.admit(
+            &request("large", "plugin.batch", json!({"requests": oversized})), 1, 1
+        )), Some(BridgeErrorCode::InvalidParams)
+    );
+    assert!(matches!(
+        session.admit(&request("batch", "plugin.batch", json!({"requests": gets})), 1, 1),
+        Admission::Run { .. }
+    ));
+    for i in 0..3 {
+        assert!(matches!(
+            session.admit(&request(&format!("get{i}"), "plugin.http", json!({"method":"GET","path":"/items/b"})), 1, 1),
+            Admission::Run { .. }
+        ));
+    }
+    assert_eq!(
+        refused(&session.admit(
+            &request("over", "plugin.http", json!({"method":"GET","path":"/items/c"})), 1, 1
+        )), Some(BridgeErrorCode::RateLimited)
     );
 }
 

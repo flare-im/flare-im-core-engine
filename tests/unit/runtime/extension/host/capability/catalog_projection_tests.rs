@@ -1,4 +1,5 @@
 use super::*;
+use super::super::catalog_fixture_response;
 use crate::error::{CoreSdkError, ErrorCode};
 use crate::events::{EventBus, EventReceiver, PLUGIN_CATALOG_TOPIC};
 use crate::extension::capability::CapabilityDispatchResult;
@@ -71,6 +72,7 @@ fn user_api(user: Arc<RwLock<String>>, bus: EventBus) -> CapabilityApi {
 
 struct Call {
     operation: String,
+    payload: Value,
     reply: oneshot::Sender<crate::error::Result<CapabilityDispatchResult>>,
 }
 
@@ -79,10 +81,12 @@ impl Call {
         self.reply
             .send(Ok(CapabilityDispatchResult {
                 success: true,
-                capability_id: self.operation,
-                data,
+                data: if self.operation == UI_CATALOG_OPERATION {
+                    catalog_fixture_response(data, &self.payload["digest"])
+                } else { data },
                 request_id: "request".into(),
                 plugin_id: "example.tools".into(),
+                capability_id: self.operation,
                 error: None,
             }))
             .unwrap();
@@ -102,10 +106,11 @@ impl Fixture {
         let events = bus.subscribe();
         let mut api = user_api(Arc::new(RwLock::new(USER.into())), bus.clone());
         let (send, calls) = mpsc::channel(8);
-        api.dispatch_double = Some(Arc::new(move |operation, _| {
+        api.dispatch_double = Some(Arc::new(move |operation, payload| {
             let (reply, response) = oneshot::channel();
             send.try_send(Call {
                 operation: operation.into(),
+                payload,
                 reply,
             })
             .unwrap();

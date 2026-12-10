@@ -152,10 +152,11 @@ fn message_dispatch_json_parts(request_json: &str) -> Result<(String, String)> {
 async fn invoke_normalized(
     session: &impl InvokeSession,
     route: &str,
-    request: Value,
+    mut request: Value,
 ) -> Result<BindingResponse> {
     if crate::generated::direct_invoke::is_direct_invoke_route(route) {
-        return crate::generated::direct_invoke::dispatch_direct(session, route, &request).await;
+        return crate::generated::direct_invoke::dispatch_direct(session, route, &mut request)
+            .await;
     }
 
     match route {

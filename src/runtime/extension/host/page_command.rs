@@ -11,7 +11,7 @@ use flare_im_plugin_sdk_protocol::{
     command::{
         CommandObservation, CommandObservationRequest, CommandOutcome, ObservedCommandResult,
     },
-    ui::{UiCatalog, UiPageCommand, UiPageCommandMode, UiPageTransition},
+    ui::{UiActionContinuation, UiCatalog, UiPageCommand, UiPageCommandMode},
 };
 use serde_json::{Value, json};
 
@@ -24,7 +24,7 @@ pub(super) struct PageCommandCall<'a> {
     pub conversation: Option<&'a str>,
     pub message_id: Option<&'a str>,
     pub policy: &'a UiPageCommand,
-    pub continuation: Option<UiPageTransition>,
+    pub continuation: Option<UiActionContinuation>,
 }
 impl CapabilityApi {
     /// Complete only a verified read of the immutable authenticated intent.
@@ -36,7 +36,7 @@ impl CapabilityApi {
         operation: &str,
         scope: &PluginCommandScope,
         pending: Option<PluginCommandRecord>,
-    ) -> Result<(CapabilityDispatchResult, Option<UiPageTransition>)> {
+    ) -> Result<(CapabilityDispatchResult, Option<UiActionContinuation>)> {
         let denied = || {
             CoreSdkError::localized(
                 ErrorCode::PermissionDenied,
@@ -187,7 +187,7 @@ impl CapabilityApi {
     pub(super) async fn page_command(
         &self,
         call: PageCommandCall<'_>,
-    ) -> Result<(CapabilityDispatchResult, Option<UiPageTransition>)> {
+    ) -> Result<(CapabilityDispatchResult, Option<UiActionContinuation>)> {
         let PageCommandCall {
             plugin,
             catalog,
@@ -199,7 +199,13 @@ impl CapabilityApi {
             policy,
             continuation,
         } = call;
-        if !crate::domain::config::model::defaults::is_under_namespace(operation, plugin) {
+        if !crate::domain::config::model::defaults::is_under_namespace(operation, plugin)
+            || catalog.plugins.iter().any(|p| {
+                p.plugin_id == plugin
+                    && (p.sealed_operations.contains_key(operation)
+                        || p.transient_operations.contains(operation))
+            })
+        {
             return Err(CoreSdkError::localized(
                 ErrorCode::PermissionDenied,
                 "sdk.plugin_command.invalid_scope",

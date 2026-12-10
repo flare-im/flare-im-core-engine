@@ -17,10 +17,9 @@ pub use crate::runtime::assembler::account_config::{
 };
 pub use crate::runtime::extension::host::capability::{
     CapabilityApi, CapabilityConsentPrompt, CapabilityDescriptorDto, CapabilityHostAnswer,
-    CapabilityHostRequests, CapturedFile, ConfirmationDriver, ConfirmationExchange,
-    ConfirmationStep, ConsentDecision, DocumentCapturePrompt, FilePickPrompt, LocationFix,
-    LocationPrompt, PaymentConfirmationError, PaymentConfirmationPrompt, PaymentSettled,
-    PluginCapabilityHost, PluginFileUploadPage, PluginFileUploadRequest, manifest_major,
+    CapabilityHostRequests, CapturedFile, ConsentDecision, DocumentCapturePrompt, FilePickPrompt,
+    LocationFix, LocationPrompt, PluginCapabilityHost, PluginFileUploadPage,
+    PluginFileUploadRequest, manifest_major,
 };
 use crate::runtime::presence::handle::PresenceApi;
 use crate::runtime::session::AccountSnapshot;

@@ -1,18 +1,36 @@
 #[test]
 fn an_upload_belongs_to_its_app_viewer_and_plugin_only() {
+    use crate::extension::capability::bundle::broker::SessionContext;
     let uploads = crate::runtime::extension::host::PluginUploads::default();
-    uploads.record("t", "alice", "example.docs", "file:1");
-    assert!(uploads.owns("t", "alice", "example.docs", "file:1"));
-    assert!(!uploads.owns("t", "bob", "example.docs", "file:1"));
-    assert!(!uploads.owns("t", "alice", "example.other", "file:1"));
-    assert!(!uploads.owns("u", "alice", "example.docs", "file:1"));
-    assert!(!uploads.owns("t", "alice", "example.docs", "file:2"));
+    let owns = |app: &str, user: &str, plugin: &str, file: &str| {
+        uploads.owns_readable(
+            &SessionContext {
+                app_id: app.into(),
+                viewer: user.into(),
+                plugin_id: plugin.into(),
+                plugin_version: String::new(),
+                contribution_id: String::new(),
+                route: String::new(),
+                bundle_id: String::new(),
+                sha256: String::new(),
+                conversation_id: None,
+                message_id: None,
+            },
+            file,
+        )
+    };
+    uploads.record("t", "alice", "example.docs", "file:1", false);
+    assert!(owns("t", "alice", "example.docs", "file:1"));
+    assert!(!owns("t", "bob", "example.docs", "file:1"));
+    assert!(!owns("t", "alice", "example.other", "file:1"));
+    assert!(!owns("u", "alice", "example.docs", "file:1"));
+    assert!(!owns("t", "alice", "example.docs", "file:2"));
     // Bounded: the oldest goes first.
     for i in 0..crate::runtime::extension::host::MAX_PLUGIN_UPLOADS {
-        uploads.record("t", "alice", "example.docs", &format!("file:n{i}"));
+        uploads.record("t", "alice", "example.docs", &format!("file:n{i}"), false);
     }
-    assert!(!uploads.owns("t", "alice", "example.docs", "file:1"));
-    assert!(uploads.owns("t", "alice", "example.docs", "file:n0"));
+    assert!(!owns("t", "alice", "example.docs", "file:1"));
+    assert!(owns("t", "alice", "example.docs", "file:n0"));
 }
 
 use super::*;
@@ -41,7 +59,7 @@ fn file_upload_origin_policy_is_shared_and_cannot_forward_credentials_or_fragmen
             "https://example.test/ext/private/file?grant=opaque",
         ),
     ] {
-        assert!(same_private_upload_origin(base, target));
+        assert!(same_private_file_origin(base, target));
     }
     for target in [
         "https://other.test/private/file?grant=opaque",
@@ -56,7 +74,7 @@ fn file_upload_origin_policy_is_shared_and_cannot_forward_credentials_or_fragmen
         "https://example.test/private/%2e%2e/file?grant=opaque",
         "https://example.test/private/file?grant=opaque\n",
     ] {
-        assert!(!same_private_upload_origin("https://example.test/", target));
+        assert!(!same_private_file_origin("https://example.test/", target));
     }
     for base in [
         "https://user:password@example.test/",
@@ -65,12 +83,12 @@ fn file_upload_origin_policy_is_shared_and_cannot_forward_credentials_or_fragmen
         "https:example.test",
         "file:///private/",
     ] {
-        assert!(!same_private_upload_origin(
+        assert!(!same_private_file_origin(
             base,
             "https://example.test/private/file?grant=opaque"
         ));
     }
-    assert!(!same_private_upload_origin(
+    assert!(!same_private_file_origin(
         "ws://example.test/",
         "ws://example.test/private/file?grant=opaque"
     ));

@@ -8,6 +8,15 @@ func pluginHostProfileToMap(_ request: PluginHostProfile) -> [String: AnySendabl
     if let nativeAllowlist = request.nativeAllowlist {
         map["nativeAllowlist"] = wrapSendable(nativeAllowlist)
     }
+    if let sealedKinds = request.sealedKinds {
+        map["sealedKinds"] = wrapSendable(sealedKinds)
+    }
+    if let protectedViewer = request.protectedViewer {
+        map["protectedViewer"] = wrapSendable(protectedViewer)
+    }
+    if let flowModalStack = request.flowModalStack {
+        map["flowModalStack"] = wrapSendable(flowModalStack)
+    }
     if let bundleRuntime = request.bundleRuntime {
         map["bundleRuntime"] = wrapSendable(bundleRuntime)
     }
@@ -20,6 +29,19 @@ func pluginCapabilityCompletionToMap(_ request: PluginCapabilityCompletion) -> [
         map["result"] = wrapSendable(result)
     }
     return map
+}
+
+func pluginProtectedFileReadRequestToMap(_ request: PluginProtectedFileReadRequest) -> [String: AnySendable] {
+    ["requestId": wrapSendable(request.requestId)]
+}
+
+func pluginProtectedFileFromJson(_ value: [String: AnySendable]) throws -> PluginProtectedFile {
+    let json = plainMap(value)
+    let context = "PluginProtectedFile"
+    guard let bytes = json["bytes"] as? [UInt32], bytes.allSatisfy({ $0 <= 255 }) else {
+        throw FlareSdkException(code: "invalidParameter", message: "\(context).bytes must be an array of bytes", operation: "wire.decode")
+    }
+    return try PluginProtectedFile(contentType: requiredStringField(json, "contentType", context), bytes: bytes)
 }
 
 func messageKeyToMap(_ request: MessageKey) -> [String: AnySendable] {

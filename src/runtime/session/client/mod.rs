@@ -543,30 +543,6 @@ impl ClientRuntime {
         Ok(())
     }
 
-    /// Install the composition's confirmation driver before publishing any account.
-    pub async fn install_confirmation_driver(
-        &self,
-        driver: Arc<
-            dyn crate::application::commands::extension::capability_host::ConfirmationDriver,
-        >,
-    ) -> Result<()> {
-        let inner = self.device.inner.write().await;
-        if inner.current_user_id.is_some()
-            || inner
-                .plugin_host
-                .capability_host
-                .confirmation_driver
-                .set(driver)
-                .is_err()
-        {
-            return Err(CoreSdkError::localized(
-                ErrorCode::InvalidParameter,
-                "install confirmation driver once before login",
-            ));
-        }
-        Ok(())
-    }
-
     /// 绑定 / 读取本客户端 CONNECT 时上报的设备标识。
     ///
     /// **契约**：该值必须与登录时签进 `im_connect_token` 的 `device_id` 一致——网关在两侧

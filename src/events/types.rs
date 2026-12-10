@@ -315,14 +315,16 @@ pub enum PluginEvent {
     },
     /// The engine asks the host to do its part of a plugin host capability
     /// (`plugin_capability_invoke`): ask the viewer's consent, capture a
-    /// document, pick a file, confirm a payment or take a location fix. The
+    /// document, pick a file, scan a code, take a location fix, collect a sealed secret,
+    /// show a protected file, reauthenticate or open a flow. The
     /// host answers with `plugin.capability_complete` `{requestId, result}`;
     /// the methods and result shapes are on
     /// `crate::runtime::extension::host::EventCapabilityHost`.
     CapabilityRequest {
         request_id: u64,
-        /// `consent`, `captureDocument`, `pickFile`, `scanCode`, `confirmPayment`, or `locateOnce`.
-        /// `paymentSettled` is a notification and does not require a response.
+        /// `consent`, `captureDocument`, `pickFile`, `scanCode`, `locateOnce`, `collectSealed`,
+        /// `viewProtected`, `reauthenticate`, or `openFlow`.
+        /// `closeFlow` is a notification and does not require a response.
         method: String,
         request: serde_json::Value,
     },

@@ -261,10 +261,6 @@ pub(crate) fn parse_catalog(data: &Value, vocabulary: &UiVocabulary) -> Option<U
                     .collect()
             })
             .unwrap_or_default(),
-        // Unreadable: no provider, so no payment is confirmed.
-        payment_provider: object
-            .get("paymentProvider")
-            .and_then(|value| crate::domain::content::policy::json::from_value(value.clone()).ok()),
     };
     for raw in object.get("plugins")?.as_array()? {
         // The plugin is read without its contributions, which are read one by one.
@@ -278,7 +274,19 @@ pub(crate) fn parse_catalog(data: &Value, vocabulary: &UiVocabulary) -> Option<U
             Ok(mut plugin) => {
                 let (mut upgrades, mut dropped) = (0usize, 0usize);
                 for contribution in &contributions {
-                    match prepare_contribution(contribution, vocabulary) {
+                    let prepared = if contribution["kind"] == UiContributionKind::Flow.name() {
+                        // A journey declares schemas and an entry page, with no UI document.
+                        if vocabulary.kinds.contains(UiContributionKind::Flow.name()) {
+                            crate::domain::content::policy::json::from_value(contribution.clone())
+                                .map(Prepared::Ready)
+                                .unwrap_or(Prepared::Dropped)
+                        } else {
+                            Prepared::Dropped
+                        }
+                    } else {
+                        prepare_contribution(contribution, vocabulary)
+                    };
+                    match prepared {
                         Prepared::Ready(contribution) => {
                             plugin.extensions.contributions.push(contribution);
                         }
@@ -525,6 +533,7 @@ pub(crate) fn present_card(
 /// A card action ready to run, or the problems with its form.
 pub(crate) enum PreparedAction {
     FormErrors(Vec<UiFormError>),
+    Reauthenticate(Value),
     Ready {
         target: UiActionTarget,
         /// The action input: declared bindings over the merged card data, plus
@@ -533,6 +542,44 @@ pub(crate) enum PreparedAction {
         /// The card's entity (`entityPath`), for the result's `sharedState`.
         entity: Option<String>,
     },
+}
+
+pub(crate) const REAUTHENTICATION_INPUT_FIELDS: [&str; 5] = [
+    "action",
+    "challengeOperation",
+    "completeOperation",
+    "expectedRevision",
+    "purpose",
+];
+
+impl PreparedAction {
+    pub(crate) fn bind_target(
+        target: UiActionTarget,
+        action: &flare_im_plugin_sdk_protocol::ui::UiAction,
+        payload: Value,
+        entity: Option<String>,
+    ) -> Result<Self> {
+        if matches!(
+            target,
+            UiActionTarget::Native {
+                capability: NativeCapability::Reauthenticate,
+                ..
+            }
+        ) {
+            if !REAUTHENTICATION_INPUT_FIELDS
+                .iter()
+                .all(|field| action.input.contains_key(*field))
+            {
+                return Err(invalid());
+            }
+            return Ok(Self::Reauthenticate(payload));
+        }
+        Ok(Self::Ready {
+            target,
+            payload,
+            entity,
+        })
+    }
 }
 
 /// Check the action against the catalog (declaration, platform, gesture, host
@@ -615,36 +662,9 @@ pub(crate) fn prepare_action(
         // A choices action needs a selection; a selection needs a choices action.
         _ => return Err(invalid()),
     }
-    let mut payload =
-        flare_im_plugin_sdk_protocol::ui::bind_action_input_with(action, &data, extra)
-            .map_err(|_| invalid())?;
-    strip_native_form_inputs(&target, action, &mut payload);
-    Ok(PreparedAction::Ready {
-        target,
-        payload,
-        entity,
-    })
-}
-
-/// Native authentication consumes form input only through the host's local
-/// one-use closure. Keep it out of the public JSON outcome after validation.
-pub(crate) fn strip_native_form_inputs(
-    target: &flare_im_plugin_sdk_protocol::ui::UiActionTarget,
-    action: &flare_im_plugin_sdk_protocol::ui::UiAction,
-    payload: &mut Value,
-) {
-    if matches!(
-        target,
-        flare_im_plugin_sdk_protocol::ui::UiActionTarget::Native {
-            capability: NativeCapability::Reauthenticate,
-            ..
-        }
-    ) && let Some(object) = payload.as_object_mut()
-    {
-        for input in &action.form {
-            object.remove(input);
-        }
-    }
+    let payload = flare_im_plugin_sdk_protocol::ui::bind_action_input_with(action, &data, extra)
+        .map_err(|_| invalid())?;
+    PreparedAction::bind_target(target, action, payload, entity)
 }
 
 /// The detail of a card, ready to request page by page.

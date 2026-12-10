@@ -1,6 +1,8 @@
 //! Shared helpers for generated JSON dispatch modules.
 
 use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
 
 use flare_im_core_engine::serde::{self, Deserialize};
 use flare_im_core_engine::serde_json::{self, Value};
@@ -8,6 +10,13 @@ use flare_im_core_engine::serde_json::{self, Value};
 use crate::{BindingResponse, binding_invalid_parameter};
 use flare_im_core_engine::Result;
 use flare_im_core_engine::client::{HeartbeatAppState, SdkConfigOverlay};
+
+/// Construct a selected operation off its caller's async poll frame. A direct
+/// `Box::pin(operation())` still materializes the full operation in that frame.
+#[inline(never)]
+pub(crate) fn pin_dispatch<F: Future>(operation: impl FnOnce() -> F) -> Pin<Box<F>> {
+    Box::pin(operation())
+}
 
 pub fn init_request(request: &Value) -> Result<(Option<String>, Option<SdkConfigOverlay>)> {
     let environment = request

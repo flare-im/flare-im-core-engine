@@ -397,10 +397,6 @@ impl CapabilityApi {
     /// refused operation with those words as `message`, as a page's does. A
     /// create result's `data.posted` (the card Core posted) is returned as it is.
     ///
-    /// A successful operation whose `data.confirmation` is a valid payment
-    /// order of the same plugin comes back with it as `confirmation`, and the
-    /// engine records it; the host passes its `orderId` to
-    /// `plugin_capability_invoke` (`paymentConfirmation`).
     /// A native target comes back as `{kind: "host", target, payload}` for
     /// `plugin_capability_invoke` too.
     ///
@@ -452,11 +448,43 @@ impl CapabilityApi {
                     ui::PreparedAction::FormErrors(errors) => {
                         Ok(serde_json::json!({"kind":"formErrors","errors":errors}))
                     }
+                    ui::PreparedAction::Reauthenticate(payload) => {
+                        self.run_declared_reauthentication(
+                            &catalog,
+                            super::sensitive::DeclaredReauthentication {
+                                plugin_id: &request.message.plugin_id,
+                                contribution_id: &request.message.contribution_id,
+                                action_id: &request.action_id,
+                                platform: request.platform,
+                                locale: "",
+                                viewer: user_id.as_deref(),
+                                conversation: stored
+                                    .as_ref()
+                                    .map(|m| m.conversation_id.as_str())
+                                    .filter(|id| !id.is_empty())
+                                    .or(request.conversation_id.as_deref()),
+                                message: card_message_id.as_deref(),
+                            },
+                            crate::runtime::extension::host::capability_host::HostReply(payload),
+                        )
+                        .await
+                    }
                     ui::PreparedAction::Ready {
                         target: UiActionTarget::Operation { operation },
                         payload,
                         entity,
                     } => {
+                        if !catalog.plugins.iter().any(|plugin| {
+                            plugin.plugin_id == request.message.plugin_id
+                                && plugin.user_http_route(&operation).is_some()
+                                && !plugin.transient_operations.contains(&operation)
+                                && !plugin.sealed_operations.contains_key(&operation)
+                        }) {
+                            return Err(CoreSdkError::localized(
+                                ErrorCode::PermissionDenied,
+                                "sdk.plugin.ui_action_unavailable",
+                            ));
+                        }
                         let response = match self
                             .dispatch_with(
                                 &operation,
@@ -484,12 +512,7 @@ impl CapabilityApi {
                             )
                             .await;
                         }
-                        let outcome = self.operation_outcome(
-                            user_id.as_deref(),
-                            &request.message.plugin_id,
-                            None,
-                            &response,
-                        );
+                        let outcome = operation_outcome(&response);
                         Ok(worded(&catalog, &request.message, outcome))
                     }
                     ui::PreparedAction::Ready {
@@ -667,6 +690,18 @@ impl CapabilityApi {
             }
         }
     }
+}
+
+/// Operation results carry a posted card reference when Core created one.
+pub(super) fn operation_outcome(response: &CapabilityDispatchResult) -> Value {
+    let mut outcome = serde_json::json!({"kind": "operation", "response": response});
+    if response.success
+        && let Some(posted) =
+            crate::extension::capability::posted::PostedCard::from_result(&response.data)
+    {
+        outcome["posted"] = serde_json::json!(posted);
+    }
+    outcome
 }
 
 /// The document of `message`'s card or form, which words its refusals

@@ -36,15 +36,19 @@
 //! `lifecycle.revoked` (with `close`), and `close: "evicted"` when a newer
 //! page took the place of the oldest.
 
-use flare_im_plugin_sdk_protocol::bridge::{BridgeError, BridgeErrorCode, PluginOperationResult};
-use flare_im_plugin_sdk_protocol::ui::{UiCatalog, UiPageCommand, UiPageCommandMode};
+use flare_im_plugin_sdk_protocol::bridge::{
+    BridgeError, BridgeErrorCode, PluginHttpError, ReauthenticateParams, SealedRunParams,
+    SealedRunResult,
+};
+use flare_im_plugin_sdk_protocol::manifest::SealedField;
+use flare_im_plugin_sdk_protocol::ui::UiCatalog;
 use serde_json::Value;
 
 use crate::error::Result;
 use crate::extension::capability::bundle::{self, broker::SessionContext};
 use crate::runtime::extension::bundle as bundle_bridge;
 use crate::runtime::extension::bundle::{
-    BundleBridge, BundleHost, MAX_BUNDLE_MEDIA_BYTES, MediaBytes, bundle_error, command_slot,
+    BundleBridge, BundleHost, MAX_BUNDLE_MEDIA_BYTES, MediaBytes, bundle_error, http::HttpCall,
 };
 use crate::runtime::extension::host::PluginClient;
 use crate::runtime::extension::host::capability::{CapabilityApi, PluginCallFuture};
@@ -79,6 +83,8 @@ impl CapabilityApi {
             session_guard: self.session_guard.clone(),
             app_id: self.default_app_id.clone(),
             http: self.http.clone(),
+            flows: self.flows.clone(),
+            flow_records: self.flow_records.clone(),
         }
     }
 
@@ -137,6 +143,11 @@ impl CapabilityApi {
         self.bundles().end(user).await;
         self.plugin_host.bundles.choices.forget();
         self.plugin_host.file_sessions.end();
+        if let Some(user) = user {
+            self.plugin_host
+                .uploads
+                .remove_user(&self.default_app_id, user);
+        }
     }
 
     /// `{presentation, pluginId, contributionId, route?, arguments?,
@@ -225,76 +236,92 @@ impl BundleHost for CapabilityApi {
         Ok(self.fetch_plugin_ui_catalog().await?.1)
     }
 
-    async fn query(
+    async fn http(
         &self,
-        context: &SessionContext,
+        call: &HttpCall<'_>,
         operation: &str,
         input: Value,
-    ) -> std::result::Result<Value, BridgeError> {
-        let response = self
-            .dispatch_with(
-                operation,
-                input,
-                context.conversation_id.as_deref(),
-                Some(&context.app_id),
-                Some(&context.viewer),
-                context.message_id.as_deref(),
-            )
-            .await;
-        operation_result(response, None)
-    }
-
-    async fn command(
-        &self,
-        context: &SessionContext,
-        operation: &str,
-        mut input: Value,
-        command_id: Option<String>,
-    ) -> std::result::Result<Value, BridgeError> {
-        let command_id = command_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-        input["commandId"] = Value::String(command_id.clone());
-        let catalog = self
-            .presentation_catalog()
-            .await
-            .map_err(|e| bundle::broker::bridge_error_of(&e))?;
-        let policy = UiPageCommand {
-            slot: command_slot(&context.plugin_id, &context.bundle_id, &command_id),
-            mode: UiPageCommandMode::Submit,
-            terminal_error_codes: Vec::new(),
-        };
-        let response = self
-            .page_command(
-                crate::runtime::extension::host::page_command::PageCommandCall {
-                    plugin: &context.plugin_id,
-                    catalog: &catalog,
-                    viewer: &context.viewer,
-                    operation,
-                    payload: input,
-                    conversation: context.conversation_id.as_deref(),
-                    message_id: context.message_id.as_deref(),
-                    policy: &policy,
-                    continuation: None,
-                },
-            )
-            .await
-            .map(|(response, _)| response);
-        // An order in the result is one the bundle may then confirm by id.
-        if let Ok(response) = &response
-            && response.success
-        {
-            self.record_payment_order(
-                Some(context.viewer.as_str()),
-                &context.plugin_id,
-                None,
-                &response.data,
-            );
-        }
-        operation_result(response, Some(command_id))
+    ) -> std::result::Result<Value, PluginHttpError> {
+        self.dispatch_bundle_http(call, operation, input).await
     }
 
     async fn capability(&self, request: Value, session_id: &str) -> Result<Value> {
         self.bundle_capability_invoke(request, Some(session_id))
             .await
+    }
+
+    async fn upload_slot(
+        &self,
+        context: &SessionContext,
+        session_id: &str,
+        capability: flare_im_plugin_sdk_protocol::ui::NativeCapability,
+        params: flare_im_plugin_sdk_protocol::bridge::BridgeDocumentCaptureParams,
+    ) -> std::result::Result<Value, BridgeError> {
+        self.run_bundle_upload(context, session_id, capability, params)
+            .await
+    }
+
+    async fn slot_media_bytes(
+        &self,
+        context: &SessionContext,
+        session_id: &str,
+        file_id: &str,
+        slot: &str,
+    ) -> Result<(Vec<u8>, String)> {
+        self.read_bundle_upload(context, session_id, file_id, slot)
+            .await
+    }
+
+    async fn reauthenticate(
+        &self,
+        context: &SessionContext,
+        session_id: &str,
+        params: ReauthenticateParams,
+    ) -> std::result::Result<Value, BridgeError> {
+        self.run_bundle_reauthentication(context, session_id, params)
+            .await
+    }
+
+    async fn sealed_command(
+        &self,
+        context: &SessionContext,
+        session_id: &str,
+        params: SealedRunParams,
+        sealed: SealedField,
+        locale: &str,
+    ) -> std::result::Result<Value, BridgeError> {
+        self.run_sealed_command(context, session_id, params, sealed, locale)
+            .await
+    }
+
+    async fn view_protected(
+        &self,
+        context: &SessionContext,
+        session_id: &str,
+        params: flare_im_plugin_sdk_protocol::bridge::UiViewProtectedParams,
+    ) -> std::result::Result<Value, BridgeError> {
+        self.open_protected_viewer(context, session_id, params)
+            .await
+    }
+
+    async fn flow_start(
+        &self,
+        caller: bundle_bridge::flows::FlowCaller,
+        params: flare_im_plugin_sdk_protocol::bridge::FlowStartParams,
+        provider: String,
+    ) -> std::result::Result<flare_im_plugin_sdk_protocol::bridge::FlowResult, BridgeError> {
+        self.run_flow(super::flow::FlowCall {
+            caller,
+            provider,
+            target: flare_im_plugin_sdk_protocol::manifest::FlowRef {
+                plugin_id: params.plugin_id,
+                flow: params.flow,
+            },
+            input: params.input.unwrap_or(Value::Null),
+            platform: self.plugin_client().descriptor.platform,
+            declared: false,
+        })
+        .await
     }
 
     async fn media_bytes(&self, file_id: &str) -> Option<Result<MediaBytes>> {
@@ -381,7 +408,7 @@ async fn read_media_bytes(
 
 /// A plugin operation's answer as the bridge result: `{data, commandId?}`,
 /// or `operation_failed` with the plugin's own code; no other text.
-fn operation_result(
+pub(super) fn operation_result(
     response: Result<crate::runtime::extension::host::capability::CapabilityDispatchResult>,
     command_id: Option<String>,
 ) -> std::result::Result<Value, BridgeError> {
@@ -392,7 +419,7 @@ fn operation_result(
             !code.starts_with("PLUGIN_") && !code.starts_with("CAPABILITY_")
         })));
     }
-    serde_json::to_value(PluginOperationResult {
+    serde_json::to_value(SealedRunResult {
         data: response.data,
         command_id,
     })

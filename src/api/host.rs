@@ -46,16 +46,6 @@ impl IMClient {
         self.runtime.install_bundle_delivery(delivery).await
     }
 
-    /// Install the composition's confirmation driver before publishing any account.
-    pub async fn install_confirmation_driver(
-        &self,
-        driver: Arc<
-            dyn crate::application::commands::extension::capability_host::ConfirmationDriver,
-        >,
-    ) -> Result<()> {
-        self.runtime.install_confirmation_driver(driver).await
-    }
-
     /// 绑定 / 读取本客户端 CONNECT 时上报的设备标识。
     ///
     /// **契约**：该值必须与登录时签进 `im_connect_token` 的 `device_id` 一致——网关在两侧
@@ -173,6 +163,11 @@ impl IMClient {
         self.runtime
             .complete_plugin_capability_request(request)
             .await
+    }
+
+    /// Read the bytes of a pending protected viewer request for the host.
+    pub async fn read_plugin_protected_file(&self, request: Value) -> Result<Value> {
+        self.runtime.read_plugin_protected_file(request).await
     }
 
     /// Install a Rust host for plugin capabilities instead of the

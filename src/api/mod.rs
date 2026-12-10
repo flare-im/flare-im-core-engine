@@ -53,10 +53,9 @@ pub(crate) mod handles {
     pub use super::content::{ImageGroupBuildItem, MediaSource, MessageBuildApi};
     pub use super::session::{
         CapabilityApi, CapabilityConsentPrompt, CapabilityDescriptorDto, CapabilityHostAnswer,
-        CapabilityHostRequests, CapturedFile, ConfirmationDriver, ConfirmationExchange,
-        ConfirmationStep, ConsentDecision, DocumentCapturePrompt, FilePickPrompt, LocationFix,
-        LocationPrompt, PaymentConfirmationError, PaymentConfirmationPrompt, PaymentSettled,
-        PluginCapabilityHost, PluginFileUploadPage, PluginFileUploadRequest, manifest_major,
+        CapabilityHostRequests, CapturedFile, ConsentDecision, DocumentCapturePrompt,
+        FilePickPrompt, LocationFix, LocationPrompt, PluginCapabilityHost, PluginFileUploadPage,
+        PluginFileUploadRequest, manifest_major,
     };
     pub use super::{conversation::*, media::*, message::*, presence::*, view::*};
     pub use crate::extension::capability::CapabilityDispatchResult;

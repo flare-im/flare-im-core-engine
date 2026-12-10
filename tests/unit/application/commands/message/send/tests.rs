@@ -175,7 +175,11 @@ async fn a_media_send_returns_while_its_upload_runs_and_a_text_goes_out_meanwhil
         .await
         .expect("text send");
     let queued = harness.queue.enqueued().await;
-    assert_eq!(queued.len(), 1, "only the text is queued while the file uploads");
+    assert_eq!(
+        queued.len(),
+        1,
+        "only the text is queued while the file uploads"
+    );
     assert_eq!(queued[0].client_msg_id, text.client_msg_id);
 
     harness.media.finish_upload().await;
@@ -1327,10 +1331,12 @@ async fn failed_uploads_survive_sqlite_reopen_and_retry_the_original_row() {
     let callback = progress.clone();
     let ack = harness
         .usecase
-        .submit(recovered.into(),
-        SendMedia::UploadIfNeeded(Some(Arc::new(move |update| {
-            callback.store(upload_progress_percent(&update), Ordering::Relaxed);
-        }))),)
+        .submit(
+            recovered.into(),
+            SendMedia::UploadIfNeeded(Some(Arc::new(move |update| {
+                callback.store(upload_progress_percent(&update), Ordering::Relaxed);
+            }))),
+        )
         .await
         .expect("a media send returns before its upload");
     harness.media.wait_until_upload_started().await;
