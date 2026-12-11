@@ -330,7 +330,7 @@ async fn successful_operation_continues_through_an_aliased_flow_and_binds_the_re
         "target":{"kind":"operation", "operation":"example.poll.move"},
         "continuation":{
             "pluginId":ALIAS, "flow":FLOW, "input":{"item":"/item"},
-            "next":{"page":CALLER_PAGE, "input":{"original":"/operation/item","receipt":"/output/value"}}
+            "next":{"page":CALLER_PAGE, "run":"submit", "input":{"original":"/operation/item","receipt":"/output/value"}}
         }
     }]);
     let press = || {
@@ -368,7 +368,7 @@ async fn successful_operation_continues_through_an_aliased_flow_and_binds_the_re
         json!({
             "kind":"flow", "result":{"status":"completed","output":{"value":"ok"}},
             "next":{"kind":"host", "target":{"kind":"page","pluginId":PLUGIN,"page":CALLER_PAGE},
-                    "payload":{"original":13,"receipt":"ok"}, "conversationId":"conversation-1"}
+                    "payload":{"original":13,"receipt":"ok"}, "run":"submit", "conversationId":"conversation-1"}
         })
     );
 
