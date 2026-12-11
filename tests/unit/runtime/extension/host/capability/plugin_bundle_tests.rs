@@ -482,25 +482,69 @@ async fn http_routes_merge_query_and_path_and_keep_host_card_provenance() {
 }
 
 #[tokio::test]
-async fn http_command_sends_page_command_id_and_batch_answers_in_order() {
+async fn http_command_passes_only_the_effective_command_id() {
     let (f, root) = fixture(&archive(16)).await;
     let session = greeted(&f).await;
-    let mut envelope = http_request("c", "POST", "/move", json!({"task":"t1"}), Some("page-command"));
-    envelope["params"]["idempotencyKey"] = json!("business-key");
-    let result = answer(&bridge(&f, &session, envelope, false).await);
-    assert_eq!(result["result"], json!({"status":200,"body":{}}));
-    assert_eq!(f.calls_to("example.poll.move")[0]["payload"], json!({
-        "task":"t1", "commandId":"page-command", "idempotencyKey":"business-key"
-    }));
+    for (id, envelope_id, key) in [
+        ("c1", "page-command-1", Some("business-key")),
+        ("c2", "page-command-2", Some("business-key")),
+        ("c3", "page-command-3", None),
+    ] {
+        let mut envelope =
+            http_request(id, "POST", "/move", json!({"task":"t1"}), Some(envelope_id));
+        if let Some(key) = key {
+            envelope["params"]["idempotencyKey"] = json!(key);
+        }
+        let result = answer(&bridge(&f, &session, envelope, false).await);
+        assert_eq!(result["id"], id);
+        assert_eq!(result["result"], json!({"status":200,"body":{}}));
+    }
+    let calls = f.calls_to("example.poll.move");
+    assert_eq!(calls.len(), 3);
+    for (call, expected) in calls
+        .iter()
+        .zip(["business-key", "business-key", "page-command-3"])
+    {
+        assert_eq!(call["payload"], json!({"task":"t1", "commandId":expected}));
+    }
 
+    for field in ["commandId", "idempotencyKey"] {
+        let envelope = http_request(
+            field,
+            "POST",
+            "/move",
+            json!({(field): "spoof"}),
+            Some("page-command"),
+        );
+        let refused = answer(&bridge(&f, &session, envelope, false).await);
+        assert_eq!(refused["error"]["code"], "invalid_params", "{field}");
+    }
+    assert_eq!(f.calls_to("example.poll.move").len(), 3);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn http_batch_answers_in_order() {
+    let (f, root) = fixture(&archive(16)).await;
+    let session = greeted(&f).await;
     f.answer("example.poll.get", vec![json!({"done":3})]);
-    let batch = request("batch", "plugin.batch", json!({"requests":[
-        {"path":"/polls/a"}, {"path":"/unoffered"}, {"path":"/polls/b"}
-    ]}));
+    let batch = request(
+        "batch",
+        "plugin.batch",
+        json!({"requests":[
+            {"path":"/polls/a"}, {"path":"/unoffered"}, {"path":"/polls/b"}
+        ]}),
+    );
     let result = answer(&bridge(&f, &session, batch, false).await);
-    assert_eq!(result["result"]["results"][0]["result"]["body"], json!({"done":3}));
+    assert_eq!(
+        result["result"]["results"][0]["result"]["body"],
+        json!({"done":3})
+    );
     assert_eq!(result["result"]["results"][1]["error"]["status"], 404);
-    assert_eq!(result["result"]["results"][2]["result"]["body"], json!({"done":3}));
+    assert_eq!(
+        result["result"]["results"][2]["result"]["body"],
+        json!({"done":3})
+    );
     assert_eq!(f.calls_to("example.poll.get").len(), 2);
     let _ = std::fs::remove_dir_all(root);
 }

@@ -36,15 +36,15 @@ impl BundleBridge {
                     .input_for(route)
                     .map_err(|code| http_error(code, locale))?;
                 if !params.method.is_query() {
-                    let command_id = command_id
+                    let command_id = params
+                        .idempotency_key
+                        .as_ref()
+                        .or(command_id.as_ref())
                         .ok_or_else(|| http_error(BridgeErrorCode::InvalidParams, locale))?;
                     if input.contains_key("commandId") || input.contains_key("idempotencyKey") {
                         return Err(http_error(BridgeErrorCode::InvalidParams, locale));
                     }
-                    input.insert("commandId".into(), Value::String(command_id));
-                    if let Some(key) = &params.idempotency_key {
-                        input.insert("idempotencyKey".into(), Value::String(key.clone()));
-                    }
+                    input.insert("commandId".into(), Value::String(command_id.clone()));
                 }
                 if serde_json::to_vec(&input).map_or(true, |bytes| bytes.len() > route.body_limit())
                 {
