@@ -2,8 +2,9 @@
 //! durable plugin command journal; business ownership remains with the plugin.
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::extension::capability::bundle::broker::SessionContext;
-use flare_im_plugin_sdk_protocol::bundle::BundleUploadSlot;
 use crate::runtime::extension::host::capability::{CapabilityApi, PluginCallFuture};
+use flare_im_plugin_sdk_protocol::bridge::valid_id;
+use flare_im_plugin_sdk_protocol::bundle::BundleUploadSlot;
 use flare_im_plugin_sdk_protocol::manifest::{ClientPlatform, UiContribution, UiContributionKind};
 use flare_im_plugin_sdk_protocol::ui::{
     UiFileInput, UiFileReference, UiFileUpload, UiInput, UiInputKind, UiRenderContext,
@@ -78,13 +79,6 @@ fn unavailable() -> CoreSdkError {
         ErrorCode::PermissionDenied,
         "plugin file upload unavailable",
     )
-}
-fn valid_id(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 128
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"_.:-".contains(&b))
 }
 fn object(value: &Option<Value>) -> bool {
     value.as_ref().is_none_or(|v| v.is_null() || v.is_object())

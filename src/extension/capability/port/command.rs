@@ -1,6 +1,7 @@
 //! Durable intent for explicitly replayable, server-idempotent plugin commands.
 //! No business interpretation, credentials, authority or automatic retry.
 use async_trait::async_trait;
+pub use flare_im_plugin_sdk_protocol::bridge::valid_id as valid_key;
 use flare_im_plugin_sdk_protocol::ui::UiActionContinuation;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -94,12 +95,6 @@ pub struct PluginCommandRecord {
     /// Successful response or an explicitly declared terminal rejection. All
     /// other outcomes remain None and cannot be acknowledged or replaced.
     pub response: Option<Value>,
-}
-pub fn valid_key(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 128
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))
 }
 pub fn command_error(reason: &str) -> CoreSdkError {
     CoreSdkError::localized(

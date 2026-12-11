@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use flare_im_core_engine::spi::{
     PluginCommand, PluginCommandRecord, PluginCommandScope, PluginCommandStore,
 };
-use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result, storage::valid_key};
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
@@ -113,12 +113,7 @@ impl PluginCommandStore for IndexedDbPluginCommandStore {
         decode(self.call(s,"complete",json!({"commandJson":serde_json::to_string(c).map_err(|_| invalid("invalid_command"))?,"responseJson":response})).await?)
     }
     async fn acknowledge(&self, s: &PluginCommandScope, id: &str) -> Result<()> {
-        if id.is_empty()
-            || id.len() > 128
-            || !id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))
-        {
+        if !valid_key(id) {
             return Err(invalid("invalid_command"));
         }
         self.call(s, "acknowledge", json!({"commandId":id})).await?;
