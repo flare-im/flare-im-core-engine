@@ -385,9 +385,8 @@ impl CapabilityApi {
             .get("readUrl")
             .and_then(Value::as_str)
             .ok_or_else(unavailable)?;
-        let http = self.plugin_host.file_http().ok_or_else(unavailable)?;
-        let base = http.url_for("/").await?;
         self.ensure_upload_owner(context, session_id, slot).await?;
+        let (http, base) = self.plugin_host.file_http().ok_or_else(unavailable)?;
         if !same_private_file_origin(&base, url) {
             return Err(denied());
         }

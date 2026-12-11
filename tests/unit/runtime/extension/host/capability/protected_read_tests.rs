@@ -4,11 +4,8 @@ use crate::error::ErrorCode;
 const READ_OWN: &str = "example.poll.read_own";
 
 async fn prepare_read(f: &Fixture, kind: &str) {
-    let url = f
-        .api
-        .plugin_host
-        .file_http()
-        .unwrap()
+    let (http, _) = f.api.plugin_host.file_http().unwrap();
+    let url = http
         .url_for(&format!("/private-staging/{kind}?grant=fixture"))
         .await
         .unwrap();

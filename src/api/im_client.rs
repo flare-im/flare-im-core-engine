@@ -125,12 +125,6 @@ impl IMClientBuilder {
         self
     }
 
-    /// Configure the host's trusted base URL for plugin private uploads.
-    pub fn plugin_file_origin(mut self, origin: String) -> Self {
-        self.options.plugin_file_origin = Some(origin);
-        self
-    }
-
     #[cfg(test)]
     pub(crate) fn http_request_context(mut self, context: Arc<HttpRequestContext>) -> Self {
         self.options.http_request_context = Some(context);

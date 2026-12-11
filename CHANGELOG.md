@@ -204,7 +204,7 @@
 - `IMClient` 由客户端入口持有，设备状态与会话任务由 runtime 句柄管理。活跃账号的 `bus` 和 `bus_sync` 返回 `SessionEvents`。登录回调接收订阅句柄和受会话校验的 `MessageApi`，宿主继续通过 `StoreProvider` 或 `AccountStoreOpener` 注入仓储。
 - Core Engine 的源码按固定子域组织。应用层分别持有命令与查询，运行时负责装配、会话任务、链路、事件分发和实时视图。账号总线分别统计回调溢出，退役会话中的任务与重放按原会话隔离。
 - Rust 宿主通过 `StoreProvider`、`storage::AccountStoreOpener` 和 `IMClientBuilder::media_service` 或 `media_upload` 注入适配器。SQLite 可通过 `SqliteAccountStore::open_with_config` 打开仓储，IndexedDB 经 `storage::cache` 在宿主事务提交后更新热缓存。
-- 通用 HTTP 通过 `IMClient::service_http` 和受控路由调用。插件私有上传使用 `plugin_file_origin` 或 `set_plugin_file_origin` 配置可信地址。
+- 通用 HTTP 通过 `IMClient::service_http` 和受控路由调用。Rust 宿主使用 `IMClient::set_plugin_file_route(service_http, route_id)` 绑定插件私有文件的可信路由，Core 在每次传输时解析当前地址。
 - 服务器读回验证工具通过 `cargo run --features dev-proofs --example partition_message_proof` 启动。
 
 - `plugin_ui_invoke`、`plugin_ui_action` 与页面动作不再接受 `nativeAllowlist`，原生能力以宿主资料为准；

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use super::{IMClient, PluginCapabilityHost, SdkConfigOverlay};
 use crate::application::commands::notification::NotificationHandlerRegistry;
+use crate::domain::config::port::ServiceHttp;
 use crate::error::Result;
 use crate::extension::capability::CapabilityDispatchResult;
 use crate::extension::{ExtensionContext, ExtensionRuntime, SdkExtension};
@@ -32,9 +33,19 @@ impl IMClient {
         self.runtime.app_foreground()
     }
 
-    /// Set or clear the host's trusted base URL for plugin private uploads.
-    pub async fn set_plugin_file_origin(&self, origin: Option<&str>) -> Result<()> {
-        self.runtime.set_plugin_file_origin(origin).await
+    /// Trust the current base of a host-selected service route for plugin private files.
+    /// The base is resolved at transfer time so address group changes take effect immediately.
+    pub fn set_plugin_file_route(&self, service_http: ServiceHttp, route_id: &str) -> Result<()> {
+        self.runtime.set_plugin_file_route(service_http, route_id)
+    }
+
+    /// The base URL currently trusted for plugin private files, if configured and resolvable.
+    pub async fn plugin_file_origin(&self) -> Option<String> {
+        self.runtime
+            .plugin_host_slot()
+            .await
+            .file_http()
+            .map(|(_, base)| base)
     }
 
     /// Install native bundle delivery for this client before opening a session.

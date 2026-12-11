@@ -2,14 +2,10 @@
 
 use std::sync::Arc;
 
-use flare_im_core_protocol::access::ParsedUrl;
-
 use crate::domain::IMMessage;
 use crate::domain::media::port::{MediaProcessor, MediaServiceAdapter, MediaUploader};
-use crate::error::{CoreSdkError, ErrorCode, Result};
+use crate::error::Result;
 use crate::infrastructure::platform::media::UploadOnlyMediaService;
-use crate::infrastructure::transport::HttpClient;
-use crate::runtime::assembler::device_config::SdkConfig;
 
 #[derive(Clone)]
 pub(crate) enum MediaAdapter {
@@ -53,33 +49,4 @@ impl MediaAdapter {
             },
         }
     }
-}
-
-pub(crate) fn plugin_file_client(
-    origin: &str,
-    config: &SdkConfig,
-    environment: Option<&str>,
-) -> Result<HttpClient> {
-    let cleartext = matches!(environment, Some("development" | "dev"));
-    let url = ParsedUrl::parse(origin.trim())
-        .ok()
-        .filter(|url| {
-            (url.scheme() == "https" || cleartext && url.scheme() == "http")
-                && url.query().is_none()
-                && url.fragment().is_none()
-        })
-        .ok_or_else(|| {
-            CoreSdkError::localized(
-                ErrorCode::ConfigurationError,
-                "plugin file origin requires a valid HTTP(S) base URL; HTTP requires development",
-            )
-        })?;
-    #[cfg(not(target_arch = "wasm32"))]
-    let http = HttpClient::with_tls(url.to_string(), config.core_tls_config());
-    #[cfg(target_arch = "wasm32")]
-    let http = {
-        let _ = config;
-        HttpClient::new(url.to_string())
-    };
-    Ok(http)
 }

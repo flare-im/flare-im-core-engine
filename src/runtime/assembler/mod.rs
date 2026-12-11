@@ -35,7 +35,7 @@ use crate::infrastructure::transport::socket::SyncSocket;
 pub(crate) use crate::infrastructure::transport::{HttpClient, HttpRequestContext};
 use crate::runtime::assembler::device_config::SdkConfig;
 use crate::runtime::assembler::device_config::SocketTransport;
-use crate::runtime::assembler::platform::{MediaAdapter, plugin_file_client};
+use crate::runtime::assembler::platform::MediaAdapter;
 use crate::runtime::extension::host::AppIdentity;
 use crate::runtime::extension::host::capability::{AppNotices, CapabilityApi};
 use crate::runtime::presence::handle::PresenceApi;
@@ -72,7 +72,6 @@ pub(crate) struct AssemblyOptions {
     pub(crate) environment: Option<String>,
     /// 宿主的插件界面资料槽（登录重建时沿用上一个会话的）；没有时新建一个空的。
     pub(crate) plugin_host: Option<Arc<crate::runtime::extension::host::PluginHostSlot>>,
-    pub(crate) plugin_file_origin: Option<String>,
     pub(crate) builder_errors: Vec<CoreSdkError>,
 }
 
@@ -88,7 +87,6 @@ impl Default for AssemblyOptions {
             network_available: true,
             environment: None,
             plugin_host: None,
-            plugin_file_origin: None,
             builder_errors: Vec::new(),
         }
     }
@@ -120,17 +118,9 @@ pub(crate) fn assemble(mut options: AssemblyOptions) -> Result<IMClientInner> {
         return Err(error.clone());
     }
     validate_extensions(&options.extensions)?;
-    let plugin_file_http = options
-        .plugin_file_origin
-        .as_deref()
-        .map(|origin| plugin_file_client(origin, &options.config, options.environment.as_deref()))
-        .transpose()?;
     let extension_components = options.extensions.clone();
     let wired = assemble_engine(&mut options)?;
     let plugin_host = options.plugin_host.take().unwrap_or_default();
-    if let Some(http) = plugin_file_http {
-        plugin_host.set_file_http(Some(http));
-    }
     let app_id = options
         .config
         .app_id

@@ -43,12 +43,15 @@ impl ServiceHttpSnapshot {
     }
 
     pub(super) fn into_http(self) -> ServiceHttp {
+        self.connection.service_http(&self.transport())
+    }
+
+    fn transport(&self) -> HttpClient {
         let router = self.connection.http_router(CoreHttpService::CoreApi);
         #[cfg(not(target_arch = "wasm32"))]
-        let transport = HttpClient::routed(router, self.context, self.config.core_tls_config());
+        return HttpClient::routed(router, self.context.clone(), self.config.core_tls_config());
         #[cfg(target_arch = "wasm32")]
-        let transport = HttpClient::routed(router, self.context);
-        self.connection.service_http(&transport)
+        HttpClient::routed(router, self.context.clone())
     }
 }
 
@@ -237,6 +240,18 @@ impl ClientRuntime {
             ServiceHttpSnapshot::capture(&state)?
         };
         Ok(snapshot.into_http())
+    }
+
+    pub(crate) fn set_plugin_file_route(&self, http: ServiceHttp, id: &str) -> Result<()> {
+        let (host, snapshot) = {
+            let state = self.read_inner()?;
+            (
+                state.plugin_host.clone(),
+                ServiceHttpSnapshot::capture(&state)?,
+            )
+        };
+        host.set_file_route(snapshot.transport(), http, id);
+        Ok(())
     }
 
     fn uninitialised_connection() -> CoreSdkError {

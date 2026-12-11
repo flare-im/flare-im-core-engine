@@ -390,14 +390,8 @@ async fn document_capture_returns_only_a_protected_file_reference() {
     let mut events = bus.subscribe();
     let session = greeted(&f).await;
     let image = [0xFFu8, 0xD8, 0xFF, 0xDA, 0x00, 0x02, 0xFF, 0xD9];
-    let base = f
-        .api
-        .plugin_host
-        .file_http()
-        .unwrap()
-        .url_for("/")
-        .await
-        .unwrap();
+    let (http, _) = f.api.plugin_host.file_http().unwrap();
+    let base = http.url_for("/").await.unwrap();
     let upload_url = format!(
         "{}/private-staging/sample?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature={}",
         base.trim_end_matches('/'),

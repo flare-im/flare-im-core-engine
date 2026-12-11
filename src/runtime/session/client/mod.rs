@@ -503,30 +503,6 @@ impl ClientRuntime {
         self.device.inner.read().await.plugin_host.clone()
     }
 
-    /// Set or clear the host's trusted base URL for plugin private uploads.
-    pub async fn set_plugin_file_origin(&self, origin: Option<&str>) -> Result<()> {
-        let (host, config, environment) = {
-            let inner = self.device.inner.read().await;
-            let base = inner.configured_config.clone().unwrap_or_default();
-            let config = crate::runtime::assembler::account_config::merge_sdk_config_onto(
-                base,
-                inner.sdk_config.as_ref(),
-            );
-            (inner.plugin_host.clone(), config, inner.environment.clone())
-        };
-        let client = origin
-            .map(|origin| {
-                crate::runtime::assembler::platform::plugin_file_client(
-                    origin,
-                    &config,
-                    environment.as_deref(),
-                )
-            })
-            .transpose()?;
-        host.set_file_http(client);
-        Ok(())
-    }
-
     /// Install native bundle delivery for this client before opening a session.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn install_bundle_delivery(

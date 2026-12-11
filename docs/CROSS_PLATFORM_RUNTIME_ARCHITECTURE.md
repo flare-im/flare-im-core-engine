@@ -15,7 +15,7 @@
 | 自定义存储 | 实现 `storage` 中的仓储端口，并通过 `StoreProvider` 和 `AccountStoreOpener` 接入。 |
 | 自定义媒体 | 实现 `spi` 中的媒体上传或处理契约，或者注入完整媒体服务。绑定可注入 `MediaHost` 处理宿主文件与 UI 交互。 |
 | 通用 HTTP | `IMClient::service_http` 返回 `ServiceHttp`，通过受控路由发起请求并管理传输。 |
-| 插件私有上传 | Rust 宿主可配置 `plugin_file_origin`，Core 校验目标来源并负责预签名传输。 |
+| 插件私有文件 | Rust 宿主使用 `IMClient::set_plugin_file_route(service_http, route_id)` 绑定可信路由。Core 在每次传输时解析当前路由地址，校验预签名 URL 的源。 |
 | 自定义消息与实时包 | 在 `spi` 中安装 `ContentCodec`、`RealtimePacketHandler` 和中间件。 |
 
 ## 媒体与存储调用链

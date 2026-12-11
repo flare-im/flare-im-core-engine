@@ -389,8 +389,7 @@ impl CapabilityApi {
             .as_deref()
             .filter(|url| signed_put(url))
             .ok_or_else(invalid)?;
-        let http = self.plugin_host.file_http().ok_or_else(unavailable)?;
-        let base = http.url_for("/").await?;
+        let (http, base) = self.plugin_host.file_http().ok_or_else(unavailable)?;
         if !same_private_file_origin(&base, target) {
             return Err(invalid());
         }

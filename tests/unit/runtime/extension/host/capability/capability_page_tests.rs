@@ -8,6 +8,9 @@ use std::collections::HashMap;
 use std::sync::Mutex as SyncMutex;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
+use crate::domain::config::ServiceRoute;
+use crate::runtime::link::ConnectionRuntime;
+
 const CATALOG: &str = flare_im_plugin_sdk_protocol::ui::UI_CATALOG_OPERATION;
 
 /// The protocol's v2 acceptance manifest plus a demo page and a paged
@@ -205,14 +208,22 @@ impl Fixture {
         });
         let user = Arc::new(RwLock::new("u1".to_string()));
         let context = Arc::new(HttpRequestContext::new());
-        let api = CapabilityApi::new(
-            "http://127.0.0.1:1",
-            user,
-            "201",
-            context.clone(),
-        )
-        .with_http_transport(HttpClient::with_context(base.clone(), context.clone()));
-        api.plugin_host.set_file_http(Some(HttpClient::new(base)));
+        let transport = HttpClient::with_context(base.clone(), context.clone());
+        let api = CapabilityApi::new("http://127.0.0.1:1", user, "201", context.clone())
+            .with_http_transport(transport.clone());
+        let service_http = Arc::new(ConnectionRuntime::new(None, true)).service_http(&transport);
+        service_http
+            .register_route(
+                "fixture",
+                ServiceRoute {
+                    base_url: Some(base),
+                    ..Default::default()
+                },
+                None,
+            )
+            .unwrap();
+        api.plugin_host
+            .set_file_route(transport, service_http, "fixture");
         Self {
             api,
             catalog,
@@ -453,7 +464,7 @@ fn prepared_upload(ready: bool) -> Value {
 }
 
 async fn prepared_for_fixture(fixture: &Fixture) -> Value {
-    let http = fixture.api.plugin_host.file_http().unwrap();
+    let (http, _) = fixture.api.plugin_host.file_http().unwrap();
     let base = http.url_for("/").await.unwrap();
     let mut prepared = prepared_upload(false);
     prepared["uploadUrl"] = json!(format!(

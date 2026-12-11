@@ -70,23 +70,41 @@ pub(crate) struct PluginHostSlot {
     pub uploads: crate::runtime::extension::host::PluginUploads,
     /// The upload session of each displayed plugin page.
     pub file_sessions: crate::application::commands::PluginFileSessions,
-    file_http: RwLock<Option<crate::infrastructure::transport::HttpClient>>,
+    file_http: RwLock<Option<PluginFileHttp>>,
+}
+
+#[derive(Clone)]
+struct PluginFileHttp {
+    transport: crate::infrastructure::transport::HttpClient,
+    service_http: crate::domain::config::port::ServiceHttp,
+    route_id: String,
 }
 
 impl PluginHostSlot {
-    pub fn set_file_http(&self, http: Option<crate::infrastructure::transport::HttpClient>) {
+    pub(crate) fn set_file_route(
+        &self,
+        transport: crate::infrastructure::transport::HttpClient,
+        service_http: crate::domain::config::port::ServiceHttp,
+        route_id: &str,
+    ) {
         *self
             .file_http
             .write()
-            .unwrap_or_else(PoisonError::into_inner) =
-            http.map(|http| http.without_request_context());
+            .unwrap_or_else(PoisonError::into_inner) = Some(PluginFileHttp {
+            transport: transport.without_request_context(),
+            service_http,
+            route_id: route_id.to_owned(),
+        });
     }
 
-    pub fn file_http(&self) -> Option<crate::infrastructure::transport::HttpClient> {
-        self.file_http
+    pub fn file_http(&self) -> Option<(crate::infrastructure::transport::HttpClient, String)> {
+        let binding = self
+            .file_http
             .read()
             .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+            .clone()?;
+        let base = binding.service_http.route_base(&binding.route_id).ok()?;
+        Some((binding.transport, base))
     }
 
     /// Keep `profile`; whether it differs from the one kept before.

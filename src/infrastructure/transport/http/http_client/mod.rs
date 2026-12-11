@@ -242,7 +242,7 @@ impl HttpClient {
 
     /// A client without request context (no bearer token or refresh), such as
     /// login and token refresh, that verifies the server with `tls`.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     pub fn with_tls(base_url: impl Into<String>, tls: CoreTlsConfig) -> Self {
         let (client, tls_config_error) = Self::build_reqwest_client(Some(&tls));
         Self {
