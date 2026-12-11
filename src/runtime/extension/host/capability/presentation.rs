@@ -456,7 +456,7 @@ impl CapabilityApi {
                                 contribution_id: &request.message.contribution_id,
                                 action_id: &request.action_id,
                                 platform: request.platform,
-                                locale: "",
+                                locale: &request.locale,
                                 viewer: user_id.as_deref(),
                                 conversation: stored
                                     .as_ref()
@@ -500,7 +500,7 @@ impl CapabilityApi {
                             Err(error) => {
                                 self.after_plugin_error(&error, &request.message.plugin_id)
                                     .await;
-                                worded_refusal(&catalog, &request.message, &operation, error)?
+                                worded_refusal(&catalog, &request, &operation, error)?
                             }
                         };
                         if let Some(message_id) = request.message_id.as_deref() {
@@ -513,7 +513,7 @@ impl CapabilityApi {
                             .await;
                         }
                         let outcome = operation_outcome(&response);
-                        Ok(worded(&catalog, &request.message, outcome))
+                        Ok(worded(&catalog, &request.message, &request.locale, outcome))
                     }
                     ui::PreparedAction::Ready {
                         target, payload, ..
@@ -714,19 +714,18 @@ fn card_document<'a>(
         .map(|(_, contribution)| &contribution.schema)
 }
 
-/// A plugin refusal whose code `message`'s card or form words, as the refused
-/// result it stands for; any other failure as it is.
-// shortcut: card and form calls carry no locale, so the words come as declared;
-// pass the host's locale once the request has one.
+/// A plugin refusal whose code the card or form of `request` words, as the
+/// refused result it stands for; any other failure as it is.
 fn worded_refusal(
     catalog: &flare_im_plugin_sdk_protocol::ui::UiCatalog,
-    message: &flare_im_plugin_sdk_protocol::ui::PluginMessage,
+    request: &crate::extension::capability::ui::InvokeRequest,
     operation: &str,
     error: CoreSdkError,
 ) -> Result<CapabilityDispatchResult> {
+    let message = &request.message;
     let document = card_document(catalog, message);
     let worded = crate::extension::capability::plugin_errors::plugin_rejection_code(&error)
-        .filter(|code| document.is_some_and(|d| d.refusal_text(code, "").is_some()));
+        .filter(|code| document.is_some_and(|d| d.refusal_text(code, &request.locale).is_some()));
     let Some(code) = worded else {
         return Err(error);
     };
@@ -740,15 +739,16 @@ fn worded_refusal(
     })
 }
 
-/// `outcome` with the words `message`'s card or form gives its refusal, as a
-/// page's ([`super::page::refusal_words`]).
+/// `outcome` with the words `message`'s card or form gives its refusal in
+/// `locale`, as a page's ([`super::page::refusal_words`]).
 fn worded(
     catalog: &flare_im_plugin_sdk_protocol::ui::UiCatalog,
     message: &flare_im_plugin_sdk_protocol::ui::PluginMessage,
+    locale: &str,
     outcome: Value,
 ) -> Value {
     match card_document(catalog, message) {
-        Some(document) => super::page::refusal_words(document, "", outcome),
+        Some(document) => super::page::refusal_words(document, locale, outcome),
         None => outcome,
     }
 }

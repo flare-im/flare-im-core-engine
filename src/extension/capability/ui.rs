@@ -111,6 +111,9 @@ pub(crate) struct InvokeRequest {
     /// Option indices chosen in the choices block that owns the action.
     #[serde(default)]
     pub selection: Option<Vec<u32>>,
+    /// The app language: a refusal the card or form words comes back in it.
+    #[serde(default)]
+    pub locale: String,
 }
 /// "View all" of a message card: the contribution's detail operation, bound
 /// from the card data, then its detail document resolved against the result.
@@ -202,6 +205,7 @@ pub(crate) fn parse_invoke(request: Value) -> Result<InvokeRequest> {
         .as_ref()
         .is_some_and(|id| !flare_im_plugin_sdk_protocol::resource::valid_resource_id(id))
         || !valid_message_id(&parsed.message_id)
+        || !valid_locale(&parsed.locale)
     {
         return Err(invalid());
     }

@@ -1100,21 +1100,43 @@ async fn plugin_message_state_is_written_from_card_actions_and_overlaid_on_prese
 #[tokio::test]
 async fn a_refusal_the_card_words_comes_back_with_those_words() {
     let f = Fixture::new().await;
-    f.catalog.lock().unwrap().plugins[0]
-        .extensions
-        .contributions
-        .iter_mut()
-        .find(|c| c.id == "example.poll.card")
-        .unwrap()
-        .schema
-        .errors
-        .insert("POLL_CLOSED".into(), "投票已结束".into());
+    {
+        let mut catalog = f.catalog.lock().unwrap();
+        let schema = &mut catalog.plugins[0]
+            .extensions
+            .contributions
+            .iter_mut()
+            .find(|c| c.id == "example.poll.card")
+            .unwrap()
+            .schema;
+        schema
+            .errors
+            .insert("POLL_CLOSED".into(), "投票已结束".into());
+        let fields: Vec<_> = schema.fields.iter().map(|f| f.label.clone()).collect();
+        schema.translations.insert(
+            "en-US".into(),
+            serde_json::from_value(json!({"title": "Poll", "fields": fields,
+                "texts": {"投票已结束": "The poll has ended."}}))
+            .unwrap(),
+        );
+    }
     *f.rejection.lock().unwrap() = Some("POLL_CLOSED".into());
     let refused = f.api.invoke_plugin_action(invoke("ios")).await.unwrap();
     assert_eq!(refused["kind"], "operation");
     assert_eq!(refused["response"]["success"], false);
     assert_eq!(refused["response"]["data"]["errorCode"], "POLL_CLOSED");
+    // Without a language: the words as the card declares them.
     assert_eq!(refused["message"], "投票已结束");
+    // In the app language the host names.
+    *f.rejection.lock().unwrap() = Some("POLL_CLOSED".into());
+    let mut english = invoke("ios");
+    english["locale"] = json!("en-US");
+    let refused = f.api.invoke_plugin_action(english).await.unwrap();
+    assert_eq!(refused["message"], "The poll has ended.");
+    // A locale is bounded like a page's.
+    let mut long = invoke("ios");
+    long["locale"] = json!("x".repeat(33));
+    assert!(f.api.invoke_plugin_action(long).await.is_err());
     // A code the card does not word stays an error the host words itself.
     *f.rejection.lock().unwrap() = Some("POLL_LOCKED".into());
     let error = f.api.invoke_plugin_action(invoke("ios")).await.unwrap_err();
