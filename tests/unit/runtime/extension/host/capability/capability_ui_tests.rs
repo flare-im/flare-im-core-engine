@@ -592,6 +592,74 @@ async fn plugin_ui_native_orchestration_is_identical_and_conversation_bound_on_s
         "revoked actions never dispatch"
     );
 }
+/// F-E23: a running client follows an in-place upgrade. Its cached digest
+/// stops matching, the upgrade window lists the plugin as disabled, and once
+/// the new version is served the same card is available again, with no
+/// restart and no other call in between.
+#[tokio::test]
+async fn cards_follow_an_in_place_plugin_upgrade_without_a_restart() {
+    use flare_im_plugin_sdk_protocol::ui::{UiUnavailablePlugin, UiUnavailableReason};
+    let f = Fixture::new().await;
+    let present = || {
+        f.api
+            .present_plugin_message(json!({"message":message(),"platform":"ios","locale":"en-US"}))
+    };
+    assert_eq!(present().await.unwrap()["available"], true);
+    assert_eq!(
+        present().await.unwrap()["available"],
+        true,
+        "unchanged digest"
+    );
+    let served = {
+        let mut catalog = f.catalog.lock().unwrap();
+        let served = catalog.plugins.remove(0);
+        catalog.version = 2;
+        catalog.unavailable = vec![UiUnavailablePlugin {
+            plugin_id: served.plugin_id.clone(),
+            reason: UiUnavailableReason::Disabled,
+        }];
+        served
+    };
+    let window = present().await.unwrap();
+    assert_eq!(window["available"], false);
+    assert_eq!(window["unavailableReason"], "disabled");
+    {
+        let mut catalog = f.catalog.lock().unwrap();
+        catalog.version = 3;
+        catalog.unavailable.clear();
+        catalog.plugins.push(ClientPlugin {
+            version: format!("{}-upgraded", served.version),
+            manifest_digest: format!("sha256:{}", "b".repeat(64)),
+            grant_revision: 2,
+            ..served
+        });
+    }
+    let recovered = present().await.unwrap();
+    assert_eq!(recovered["available"], true);
+    assert_eq!(recovered["title"], "Poll");
+    let digests: Vec<Value> = f
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|call| call["payload"]["digest"].clone())
+        .collect();
+    assert_eq!(digests.len(), 4, "one catalog read per presentation");
+    assert!(digests[0].is_null());
+    assert!(
+        digests[1].is_string(),
+        "the second read sends the cached digest"
+    );
+    assert_eq!(
+        digests[2], digests[1],
+        "the upgrade window is read with the stale digest"
+    );
+    assert_ne!(
+        digests[3], digests[2],
+        "the window's own catalog replaced the cache"
+    );
+}
+
 #[tokio::test]
 async fn plugin_ui_native_bridge_needs_current_grant_gesture_and_explicit_allowlist() {
     let f = Fixture::new().await;
