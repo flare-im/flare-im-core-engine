@@ -46,4 +46,7 @@ tokio = { version = "1", default-features = false, features = ["sync", "macros",
 # `--low-memory-unused`：让 wasm-opt 把「指针 + 常量」折进访存偏移。这只在相加回绕到内存最低 1K 时
 # 才会改变结果；Rust 的产物栈在最前（0..1MB，向下长），数据从 1MB 起，合法代码不会算出回绕的地址。
 # 同一份输入 gzip 再小约 4.4 KB（1,771,762 → 1,767,373）。
-wasm-opt = ["-Oz", "--converge", "--one-caller-inline-max-function-size=15", "--low-memory-unused", "--enable-bulk-memory", "--enable-nontrapping-float-to-int"]
+# `--enable-simd`：jsonschema 依赖的 bytecount 0.6.9 在 wasm32 上不看 target_feature，直接调用 simd128
+# 函数，rustc 产出的模块本来就带 SIMD 指令，wasm-opt 不开这个开关会拒绝校验。运行环境须支持 wasm SIMD
+#（Chrome / Edge 91、Firefox 89、Safari 16.4 起）。
+wasm-opt = ["-Oz", "--converge", "--one-caller-inline-max-function-size=15", "--low-memory-unused", "--enable-bulk-memory", "--enable-nontrapping-float-to-int", "--enable-simd"]
