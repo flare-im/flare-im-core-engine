@@ -25,7 +25,11 @@ pub(super) fn render_upload_options_prelude(name: &str) -> String {
          \x20   }}\n\
          }};\n\
          let upload_options_value = match upload_options {{\n\
-         \x20   Some(opts) => serde_json::json!({{ \"chunkSize\": opts.chunk_size }}),\n\
+         \x20   Some(opts) => serde_json::json!({{\n\
+         \x20       \"chunkSize\": opts.chunk_size,\n\
+         \x20       \"purpose\": opts.purpose.as_str(),\n\
+         \x20       \"transferId\": opts.transfer_id,\n\
+         \x20   }}),\n\
          \x20   None => serde_json::Value::Null,\n\
          }};"
     )

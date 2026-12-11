@@ -539,7 +539,11 @@ pub extern "C" fn flare_media_upload_file(
             }
         };
         let upload_options_value = match upload_options {
-            Some(opts) => serde_json::json!({ "chunkSize": opts.chunk_size }),
+            Some(opts) => serde_json::json!({
+                "chunkSize": opts.chunk_size,
+                "purpose": opts.purpose.as_str(),
+                "transferId": opts.transfer_id,
+            }),
             None => serde_json::Value::Null,
         };
         let params = serde_json::json!({"path": path, "options": upload_options_value});
@@ -592,7 +596,11 @@ pub extern "C" fn flare_media_upload_image(
             }
         };
         let upload_options_value = match upload_options {
-            Some(opts) => serde_json::json!({ "chunkSize": opts.chunk_size }),
+            Some(opts) => serde_json::json!({
+                "chunkSize": opts.chunk_size,
+                "purpose": opts.purpose.as_str(),
+                "transferId": opts.transfer_id,
+            }),
             None => serde_json::Value::Null,
         };
         let params = serde_json::json!({"path": path, "options": upload_options_value});
@@ -645,7 +653,11 @@ pub extern "C" fn flare_media_upload_video(
             }
         };
         let upload_options_value = match upload_options {
-            Some(opts) => serde_json::json!({ "chunkSize": opts.chunk_size }),
+            Some(opts) => serde_json::json!({
+                "chunkSize": opts.chunk_size,
+                "purpose": opts.purpose.as_str(),
+                "transferId": opts.transfer_id,
+            }),
             None => serde_json::Value::Null,
         };
         let params = serde_json::json!({"path": path, "options": upload_options_value});
@@ -718,7 +730,11 @@ pub extern "C" fn flare_media_upload_bytes(
             }
         };
         let upload_options_value = match upload_options {
-            Some(opts) => serde_json::json!({ "chunkSize": opts.chunk_size }),
+            Some(opts) => serde_json::json!({
+                "chunkSize": opts.chunk_size,
+                "purpose": opts.purpose.as_str(),
+                "transferId": opts.transfer_id,
+            }),
             None => serde_json::Value::Null,
         };
         let bytes_value = match serde_json::to_value(&payload) {
