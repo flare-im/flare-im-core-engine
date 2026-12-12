@@ -1146,5 +1146,37 @@ async fn a_refusal_the_card_words_comes_back_with_those_words() {
     );
 }
 
+/// What Core really answers for a refusal the manifest declares: the declared
+/// status (409 here) with the declared code as the reason.
+#[tokio::test]
+async fn a_declared_refusal_comes_back_with_the_words_the_card_gives_its_code() {
+    let f = Fixture::new().await;
+    f.catalog.lock().unwrap().plugins[0]
+        .extensions
+        .contributions
+        .iter_mut()
+        .find(|c| c.id == "example.poll.card")
+        .unwrap()
+        .schema
+        .errors
+        .insert("plugin.poll.closed".into(), "投票已结束".into());
+    *f.rejection.lock().unwrap() = Some("plugin.poll.closed".into());
+    let refused = f.api.invoke_plugin_action(invoke("ios")).await.unwrap();
+    assert_eq!(refused["kind"], "operation");
+    assert_eq!(refused["response"]["success"], false);
+    assert_eq!(
+        refused["response"]["data"]["errorCode"],
+        "plugin.poll.closed"
+    );
+    assert_eq!(refused["message"], "投票已结束");
+    // A declared code the card does not word stays an error carrying that code.
+    *f.rejection.lock().unwrap() = Some("plugin.poll.locked".into());
+    let error = f.api.invoke_plugin_action(invoke("ios")).await.unwrap_err();
+    assert_eq!(
+        crate::extension::capability::plugin_errors::plugin_rejection_code(&error),
+        Some("plugin.poll.locked")
+    );
+}
+
 #[path = "capability_ui_composer_tests.rs"]
 mod composer_tests;
