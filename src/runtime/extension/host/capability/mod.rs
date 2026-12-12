@@ -271,6 +271,7 @@ impl CapabilityApi {
         self.bundle_people = Some(crate::runtime::extension::bundle::BundlePeople {
             profiles,
             participants,
+            avatars: Default::default(),
         });
         self
     }

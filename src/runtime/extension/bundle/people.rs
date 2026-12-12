@@ -17,7 +17,19 @@ use crate::runtime::extension::bundle::{BundleBridge, invalid};
 pub(crate) struct BundlePeople {
     pub profiles: Arc<dyn crate::domain::UserReader>,
     pub participants: Option<Arc<dyn crate::domain::ConversationParticipantStore>>,
+    pub avatars: AvatarCache,
 }
+
+/// Profile avatars already turned into `data:` addresses, by profile address
+/// (`None`: not an image, or over [`MAX_AVATAR_BYTES`]). Failed reads are not kept.
+pub(crate) type AvatarCache = Arc<std::sync::Mutex<HashMap<String, Option<String>>>>;
+
+/// Largest avatar inlined into a `people.resolve` answer; a larger one is left out.
+/// Profile avatars are server thumbnails of a few KiB.
+const MAX_AVATAR_BYTES: usize = 64 * 1024;
+
+/// Avatars kept per client before the cache starts over.
+const MAX_CACHED_AVATARS: usize = 512;
 
 /// Members a conversation is read with for `people.resolve`.
 const MAX_MEMBERS_READ: u32 = 2000;
@@ -134,8 +146,67 @@ impl BundleBridge {
                     .filter(|url| !url.is_empty()),
             });
         }
+        // A bundle's policy loads images only from `data:`, `blob:` and the bundle itself.
+        let urls = out.iter().filter_map(|p| p.avatar.clone()).collect();
+        let avatars = self.inline_avatars(&people.avatars, urls).await;
+        for person in &mut out {
+            person.avatar = person
+                .avatar
+                .take()
+                .and_then(|url| avatars.get(&url).cloned().flatten());
+        }
         serde_json::to_value(PeopleResolveResult { people: out })
             .map_err(|_| BridgeError::new(BridgeErrorCode::Internal))
+    }
+
+    /// The `data:` address of each profile avatar in `urls`, read once per client.
+    /// An avatar that cannot be read now is left out of this answer only.
+    async fn inline_avatars(
+        &self,
+        cache: &AvatarCache,
+        urls: BTreeSet<String>,
+    ) -> HashMap<String, Option<String>> {
+        let mut known = HashMap::new();
+        let mut missing = Vec::new();
+        {
+            let cached = cache.lock().unwrap_or_else(|e| e.into_inner());
+            for url in urls {
+                match cached.get(&url) {
+                    Some(data) => {
+                        known.insert(url, data.clone());
+                    }
+                    None => missing.push(url),
+                }
+            }
+        }
+        let Some(http) = self.http.as_ref().filter(|_| !missing.is_empty()) else {
+            return known;
+        };
+        // shortcut: reads the whole body before the size check; stream with a cap if
+        // avatars stop being server thumbnails.
+        let read = futures::future::join_all(missing.into_iter().map(|url| async move {
+            let data = if url.starts_with("https://") || url.starts_with("http://") {
+                http.get_bytes_direct_url(&url)
+                    .await
+                    .ok()
+                    .map(|b| avatar_data_url(&b))
+            } else {
+                Some(None)
+            };
+            (url, data)
+        }))
+        .await;
+        let mut cached = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if cached.len() + read.len() > MAX_CACHED_AVATARS {
+            cached.clear();
+        }
+        for (url, data) in read {
+            if let Some(data) = data {
+                cached.insert(url.clone(), data.clone());
+                known.insert(url, data);
+            }
+        }
+        known
     }
 
     pub(crate) async fn bundle_roster_names(
@@ -220,3 +291,21 @@ impl BundleBridge {
             })
     }
 }
+
+/// A `data:` address for an avatar image, or `None` when it is not a PNG, JPEG,
+/// GIF or WebP image or is over [`MAX_AVATAR_BYTES`].
+fn avatar_data_url(bytes: &[u8]) -> Option<String> {
+    use base64::Engine as _;
+    if bytes.len() > MAX_AVATAR_BYTES {
+        return None;
+    }
+    let content_type = super::sniff_content_type(bytes)?;
+    Some(format!(
+        "data:{content_type};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
+}
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/runtime/extension/bundle/people_tests.rs"]
+mod people_tests;
