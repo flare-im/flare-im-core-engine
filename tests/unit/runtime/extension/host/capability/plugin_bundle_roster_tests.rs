@@ -85,9 +85,13 @@ async fn roster_fallback_follows_pages_and_returns_only_requested_members() {
                     break;
                 }
             }
-            let body = json!({"code":0, "data": {
-                "conversation_id":"group", "participants":[member], "next_cursor":next, "has_more":!next.is_empty()
-            }});
+            // As the gateway writes it: the last page has no next_cursor or has_more.
+            let mut data = json!({"conversation_id":"group", "participants":[member]});
+            if !next.is_empty() {
+                data["next_cursor"] = json!(next);
+                data["has_more"] = json!(true);
+            }
+            let body = json!({"code":0, "data": data});
             let body = body.to_string();
             let mut socket = reader.into_inner();
             socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
@@ -130,12 +134,14 @@ async fn roster_cache_miss_filters_profiles_and_preserves_authorization_failures
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move {
+        // One page, as the gateway writes it: default fields (the end of the
+        // roster, an empty attribute map) are left out.
         let body = json!({"code":0, "data": {
             "conversation_id":"group", "participants":[
                 {"user_id":"member","attributes":{"nickname":"Remote member","remark":"Private"}},
-                {"user_id":"profile","attributes":{}},
+                {"user_id":"profile"},
                 {"user_id":"unrequested","attributes":{"nickname":"Unrequested name"}}
-            ], "next_cursor":"", "has_more":false
+            ]
         }});
         for (status, body) in [
             ("200 OK", body.to_string()),

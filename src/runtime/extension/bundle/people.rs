@@ -22,12 +22,16 @@ pub(crate) struct BundlePeople {
 /// Members a conversation is read with for `people.resolve`.
 const MAX_MEMBERS_READ: u32 = 2000;
 
+// The gateway writes protobuf JSON without default fields, so the last page
+// carries no `next_cursor` or `has_more`, and an empty one no `participants`.
 #[derive(serde::Deserialize)]
 struct BundleRosterPage {
     conversation_id: String,
     #[serde(default)]
     participants: Vec<BundleRosterMember>,
+    #[serde(default)]
     next_cursor: String,
+    #[serde(default)]
     has_more: bool,
 }
 
