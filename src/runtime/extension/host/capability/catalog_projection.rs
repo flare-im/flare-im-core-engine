@@ -117,16 +117,19 @@ impl CapabilityApi {
     }
 
     pub(super) fn listing_catalog(&self, user: &str) -> Option<Arc<CatalogSnapshot>> {
-        let snapshot = {
-            let projection = self.projection();
-            projection
-                .snapshot
-                .as_ref()
-                .filter(|_| projection.user.as_deref() == Some(user))
-                .cloned()
-        };
+        let snapshot = self.local_catalog(user);
         self.schedule_catalog_refresh(user, RefreshCatalog::IfStale);
         snapshot
+    }
+
+    /// The account's local catalog as last read, without checking it again.
+    pub(super) fn local_catalog(&self, user: &str) -> Option<Arc<CatalogSnapshot>> {
+        let projection = self.projection();
+        projection
+            .snapshot
+            .as_ref()
+            .filter(|_| projection.user.as_deref() == Some(user))
+            .cloned()
     }
 
     pub(crate) fn refresh_catalog_on_connection(&self, user: &str) {

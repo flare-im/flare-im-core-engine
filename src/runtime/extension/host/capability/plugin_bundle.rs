@@ -153,12 +153,16 @@ impl CapabilityApi {
     /// `{presentation, pluginId, contributionId, route?, arguments?,
     /// conversationId?, conversationType?, locale, messageId?, payload?}` →
     /// `{request}` to open as a bundle (add `theme`, then
-    /// `plugin_bundle_open`), or `{}`: draw the declarative variant.
+    /// `plugin_bundle_open`), or `{}`: draw the declarative variant. Decided
+    /// from the account's local catalog, without a network read: the path
+    /// chosen reads the catalog fresh, and the bundle open falls back to the
+    /// declarative page when the fresh catalog serves no bundle.
     pub fn plugin_bundle_open_request(&self, request: Value) -> PluginCallFuture<'_> {
         Box::pin(async move {
             let place: choices::BundlePlace =
                 crate::domain::content::policy::json::from_value(request)
                     .map_err(|_| crate::extension::capability::ui::invalid())?;
+            let user = self.session_guard.capture_user().await?.unwrap_or_default();
             let offered = CapabilityApi::plugin_client(self)
                 .descriptor
                 .bundle
@@ -169,7 +173,11 @@ impl CapabilityApi {
                     .plugin_host
                     .bundles
                     .choices
-                    .is_declarative(&place.plugin_id, &place.contribution_id);
+                    .is_declarative(&place.plugin_id, &place.contribution_id)
+                // No local catalog yet: try the bundle; its open reads one.
+                && self.local_catalog(&user).is_none_or(|local| {
+                    self.bundle_offered(&local.catalog, &place.plugin_id, &place.contribution_id)
+                });
             Ok(if offered {
                 json!({ "request": choices::open_request(&place) })
             } else {

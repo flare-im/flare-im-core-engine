@@ -339,6 +339,32 @@ async fn bundle_open_request_remembers_only_catalog_refusals() {
 }
 
 #[tokio::test]
+async fn bundle_open_request_follows_the_local_catalog_without_reading_it() {
+    let bytes = archive(16);
+    let (f, _) = fixture(&bytes).await;
+    let place = json!({"presentation":"page", "pluginId":PLUGIN,
+        "contributionId":"example.poll.board", "locale":"en"});
+    let open_request = || async {
+        f.api
+            .plugin_bundle_open_request(place.clone())
+            .await
+            .unwrap()
+    };
+    *f.catalog.lock().unwrap() = catalog(None, "0.3.0");
+    f.api.refresh_catalog_for_test().await;
+    let reads = f.calls.lock().unwrap().len();
+    assert_eq!(open_request().await, json!({}));
+    *f.catalog.lock().unwrap() = catalog(Some(&entry(&bytes)), "0.4.0");
+    f.api.refresh_catalog_for_test().await;
+    assert!(open_request().await.get("request").is_some());
+    assert_eq!(
+        f.calls.lock().unwrap().len(),
+        reads + 1,
+        "only the refresh read the catalog"
+    );
+}
+
+#[tokio::test]
 async fn bundle_host_event_reaches_only_the_subscribed_session() {
     let (f, _) = fixture(&archive(16)).await;
     let session = greeted(&f).await;
