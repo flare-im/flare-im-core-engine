@@ -1169,6 +1169,23 @@ async fn a_declared_refusal_comes_back_with_the_words_the_card_gives_its_code() 
         "plugin.poll.closed"
     );
     assert_eq!(refused["message"], "投票已结束");
+    // A refusal the plugin kit raised arrives under the code the plugin declares
+    // for it, so it is worded like any other.
+    f.catalog.lock().unwrap().plugins[0]
+        .extensions
+        .contributions
+        .iter_mut()
+        .find(|c| c.id == "example.poll.card")
+        .unwrap()
+        .schema
+        .errors
+        .insert(
+            "plugin.poll.not_conversation_member".into(),
+            "你已不在该会话中".into(),
+        );
+    *f.rejection.lock().unwrap() = Some("plugin.poll.not_conversation_member".into());
+    let refused = f.api.invoke_plugin_action(invoke("ios")).await.unwrap();
+    assert_eq!(refused["message"], "你已不在该会话中");
     // A declared code the card does not word stays an error carrying that code.
     *f.rejection.lock().unwrap() = Some("plugin.poll.locked".into());
     let error = f.api.invoke_plugin_action(invoke("ios")).await.unwrap_err();
