@@ -267,10 +267,14 @@ impl MessageViewAssembler {
             if real_name(&view.sender_display_name, &[&sender_id]).is_none() {
                 view.sender_display_name.clear();
             }
-            if let Some(profile) = book.profile(&sender_id)
-                && let Some(name) = real_name(&profile.nickname, &[&sender_id])
-            {
-                view.sender_display_name = name.to_owned();
+            if let Some(profile) = book.profile(&sender_id) {
+                if let Some(name) = real_name(&profile.nickname, &[&sender_id]) {
+                    view.sender_display_name = name.to_owned();
+                }
+                // Senders send no avatar snapshot, so the cached profile is the only source.
+                if !profile.avatar_url.trim().is_empty() {
+                    view.sender_avatar = profile.avatar_url.clone();
+                }
             }
             let row_nickname = rows
                 .get(&view.conversation_id)

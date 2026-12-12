@@ -88,6 +88,27 @@ async fn a_cached_profile_without_a_name_does_not_cover_the_send_time_snapshot()
     );
 }
 
+/// 发送方不带头像快照，读消息时用身份缓存里的头像；缓存没有头像时保留快照。
+#[tokio::test]
+async fn a_cached_profile_avatar_reaches_the_message_sender() {
+    let cached = message("s1", "2A_g", ConversationType::Group, "u2");
+    let mut snapshot = message("s2", "2A_g", ConversationType::Group, "u3");
+    snapshot.sender_avatar = "https://cdn.test/u3-at-send.png".to_string();
+    let (assembler, _) = assembler(
+        &[cached, snapshot],
+        &[
+            UserProfile::new("u2").with_avatar("https://cdn.test/u2.png"),
+            UserProfile::new("u3"),
+        ],
+    )
+    .await;
+
+    let view = assembler.get("s1").await.unwrap().expect("message");
+    assert_eq!(view.sender_avatar, "https://cdn.test/u2.png");
+    let view = assembler.get("s2").await.unwrap().expect("message");
+    assert_eq!(view.sender_avatar, "https://cdn.test/u3-at-send.png");
+}
+
 #[tokio::test]
 async fn group_senders_are_named_by_alias_then_member_nickname_then_profile() {
     let messages = [
