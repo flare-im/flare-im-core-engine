@@ -245,7 +245,7 @@ func messagePreviewToMap(_ request: MessagePreview) -> [String: AnySendable] {
 func conversationToMap(_ request: Conversation) -> [String: AnySendable] {
     [
         "conversationId": wrapSendable(request.conversationId),
-        "conversationType": wrapSendable(request.conversationType),
+        "conversationType": wrapSendable(request.conversationType.rawValue),
         "businessType": wrapSendable(request.businessType),
         "channelId": wrapSendable(request.channelId),
         "membersCount": wrapSendable(request.membersCount),
@@ -295,7 +295,7 @@ func conversationListQueryToMap(_ request: ConversationListQuery) -> [String: An
         "mutedOnly": wrapSendable(request.mutedOnly),
         "hasDraftOnly": wrapSendable(request.hasDraftOnly),
         "hasMarkedMessages": wrapSendable(request.hasMarkedMessages),
-        "conversationTypes": wrapSendable(request.conversationTypes),
+        "conversationTypes": wrapSendable(request.conversationTypes.map(\.rawValue)),
         "cursor": wrapSendable(request.cursor),
         "limit": wrapSendable(request.limit),
     ]
@@ -320,7 +320,7 @@ func homeTimelineSnapshotToMap(_ request: HomeTimelineSnapshot) -> [String: AnyS
     [
         "conversations": AnySendable(request.conversations.map { conversationToMap($0).mapValues { $0.value } }),
         "totalUnread": wrapSendable(request.totalUnread),
-        "syncState": wrapSendable(request.syncState),
+        "syncState": wrapSendable(request.syncState.rawValue),
     ]
 }
 func conversationTimelineSnapshotToMap(_ request: ConversationTimelineSnapshot) -> [String: AnySendable] {
@@ -541,7 +541,7 @@ func mediaSourceToMap(_ request: MediaSource) -> [String: AnySendable] {
 }
 func messageContentToMap(_ request: MessageContent) -> [String: AnySendable] {
     [
-        "contentType": wrapSendable(request.contentType),
+        "contentType": wrapSendable(request.contentType.rawValue),
         "data": wrapSendable(plainJsonObject(request.data)),
     ]
 }
@@ -582,7 +582,7 @@ func messageSearchQueryToMap(_ request: MessageSearchQuery) -> [String: AnySenda
         "senderId": wrapSendable(request.senderId),
         "fromTime": wrapSendable(request.fromTime),
         "toTime": wrapSendable(request.toTime),
-        "kinds": wrapSendable(request.kinds),
+        "kinds": wrapSendable(request.kinds.map(\.rawValue)),
         "limit": wrapSendable(request.limit),
         "includeRecalled": wrapSendable(request.includeRecalled),
     ]
@@ -683,10 +683,10 @@ func forwardContentPayloadToMap(_ request: ForwardContentPayload) -> [String: An
 }
 func messageBuildCatalogEntryToMap(_ request: MessageBuildCatalogEntry) -> [String: AnySendable] {
     [
-        "op": wrapSendable(request.op),
+        "op": wrapSendable(request.op.rawValue),
         "method": wrapSendable(request.method),
         "requestType": wrapSendable(request.requestType),
-        "contentType": wrapSendable(request.contentType),
+        "contentType": wrapSendable(request.contentType.rawValue),
         "messageType": wrapSendable(request.messageType),
         "summary": wrapSendable(request.summary),
         "stability": wrapSendable(request.stability),
@@ -700,7 +700,7 @@ func listMessageBuildCatalogResponseToMap(_ request: ListMessageBuildCatalogResp
 func buildTypedMessageRequestToMap(_ request: BuildTypedMessageRequest) -> [String: AnySendable] {
     [
         "conversationId": wrapSendable(request.conversationId),
-        "op": wrapSendable(request.op),
+        "op": wrapSendable(request.op.rawValue),
         "data": wrapSendable(optionalPlainJsonObject(request.data)),
     ]
 }

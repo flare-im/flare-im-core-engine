@@ -65,7 +65,7 @@ func sdkErrorPayloadToMap(_ request: SdkErrorPayload) -> [String: AnySendable] {
 func sdkEventEnvelopeToMap(_ request: SdkEventEnvelope) -> [String: AnySendable] {
     [
         "eventId": wrapSendable(request.eventId),
-        "kind": wrapSendable(request.kind),
+        "kind": wrapSendable(request.kind.rawValue),
         "name": wrapSendable(request.name),
         "occurredAt": wrapSendable(request.occurredAt),
         "traceId": wrapSendable(request.traceId),
@@ -74,7 +74,7 @@ func sdkEventEnvelopeToMap(_ request: SdkEventEnvelope) -> [String: AnySendable]
 }
 func lifecycleEventToMap(_ request: LifecycleEvent) -> [String: AnySendable] {
     [
-        "name": wrapSendable(request.name),
+        "name": wrapSendable(request.name.rawValue),
         "operation": wrapSendable(request.operation),
         "userId": wrapSendable(request.userId),
         "sessionId": wrapSendable(request.sessionId),
@@ -105,7 +105,7 @@ func messageSendFailedEventToMap(_ request: MessageSendFailedEvent) -> [String: 
 }
 func messageMutationEventToMap(_ request: MessageMutationEvent) -> [String: AnySendable] {
     [
-        "name": wrapSendable(request.name),
+        "name": wrapSendable(request.name.rawValue),
         "conversationId": wrapSendable(request.conversationId),
         "messageId": wrapSendable(request.messageId),
         "serverMsgId": wrapSendable(request.serverMsgId),
@@ -138,7 +138,7 @@ func reactionChangedEventToMap(_ request: ReactionChangedEvent) -> [String: AnyS
 }
 func conversationEventToMap(_ request: ConversationEvent) -> [String: AnySendable] {
     [
-        "name": wrapSendable(request.name),
+        "name": wrapSendable(request.name.rawValue),
         "conversationId": wrapSendable(request.conversationId),
         "conversationIds": wrapSendable(request.conversationIds),
         "unreadCount": wrapSendable(request.unreadCount),
@@ -154,7 +154,7 @@ func presenceChangedEventToMap(_ request: PresenceChangedEvent) -> [String: AnyS
 }
 func progressEventToMap(_ request: ProgressEvent) -> [String: AnySendable] {
     [
-        "name": wrapSendable(request.name),
+        "name": wrapSendable(request.name.rawValue),
         "operation": wrapSendable(request.operation),
         "current": wrapSendable(request.current),
         "total": wrapSendable(request.total),
@@ -164,7 +164,7 @@ func progressEventToMap(_ request: ProgressEvent) -> [String: AnySendable] {
 }
 func syncEventToMap(_ request: SyncEvent) -> [String: AnySendable] {
     [
-        "name": wrapSendable(request.name),
+        "name": wrapSendable(request.name.rawValue),
         "trigger": wrapSendable(request.trigger),
         "phase": wrapSendable(request.phase),
         "task": wrapSendable(request.task),
