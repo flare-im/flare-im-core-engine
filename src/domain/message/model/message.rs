@@ -512,10 +512,11 @@ impl IMMessage {
     /// 供 `messages.text` 与 `conversations.last_message_preview`：JSON 字符串形态的 [`crate::domain::content::policy::preview_storage::PreviewStoragePayload`]（稳定 `k` + 参数 `a`），供应用端 i18n；与 [`elem_plain_summary`] / [`elem_preview_storage_payload`](crate::domain::content::model::message_elem::elem_preview_storage_payload) 一致。
     pub fn text_for_storage(&self) -> Option<String> {
         self.content.as_ref().and_then(|e| {
-            let p = elem_preview_storage_payload(e);
+            let mut p = elem_preview_storage_payload(e);
             if p.is_empty_for_last_preview() {
                 return None;
             }
+            p.keep_localized_from(&self.text_preview);
             serde_json::to_string(&p).ok()
         })
     }

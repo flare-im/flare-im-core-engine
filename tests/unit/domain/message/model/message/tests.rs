@@ -644,3 +644,49 @@ fn elem_tag_field_is_camel_case_but_tag_values_remain_stable() {
     assert!(value.get("content_type").is_none());
     assert!(value.get("thumbnail_url").is_none());
 }
+
+#[test]
+fn a_recomputed_card_preview_keeps_the_stored_lines_by_language() {
+    use flare_im_core_protocol::common::{
+        AppCardContent, MessageContent, message_content::Content,
+    };
+    let envelope = serde_json::to_vec(&serde_json::json!({
+        "pluginId": "example.poll", "contributionId": "example.poll.card",
+        "schemaVersion": 1, "summary": "[Poll] Lunch?", "payload": {"pollId": "poll-1"}
+    }))
+    .unwrap();
+    let mut card = IMMessage::try_from(ProtoMessage {
+        server_id: "server-3".to_string(),
+        content: Some(MessageContent {
+            content: Some(Content::AppCard(AppCardContent {
+                app_id: "example.poll".to_string(),
+                card_type: "flare.plugin.message.v1".to_string(),
+                summary: "[Poll] Lunch?".to_string(),
+                payload: envelope,
+                ..Default::default()
+            })),
+        }),
+        ..Default::default()
+    })
+    .unwrap();
+    let read = |message: &IMMessage| -> serde_json::Value {
+        serde_json::from_str(&message.text_for_storage().unwrap()).unwrap()
+    };
+    let mut stored = read(&card);
+    assert_eq!(stored["k"], "im.preview.custom");
+    assert_eq!(stored["a"]["d"], "[Poll] Lunch?");
+    assert!(stored["a"].get("pv").is_none());
+
+    // The engine stored the card's lines by language: recomputing from content keeps them.
+    stored["a"]["pv"] = serde_json::json!({"": "[投票] 午饭？", "en-US": "[Poll] Lunch?"});
+    card.text_preview = stored.to_string();
+    assert_eq!(read(&card)["a"]["pv"], stored["a"]["pv"]);
+
+    // Lines stored for another card line, or a plain-text preview, are not carried over.
+    let mut other = stored.clone();
+    other["a"]["d"] = serde_json::json!("[Poll] Dinner?");
+    card.text_preview = other.to_string();
+    assert!(read(&card)["a"].get("pv").is_none());
+    card.text_preview = "[Poll] Lunch?".to_string();
+    assert!(read(&card)["a"].get("pv").is_none());
+}

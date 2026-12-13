@@ -116,6 +116,18 @@ impl PreviewStoragePayload {
             .is_none_or(|text| text.trim().is_empty())
     }
 
+    /// 插件卡按语言的一行（`pv`）是引擎按卡片状态另算、写进 `messages.text` 的，消息内容里没有。
+    /// 按内容重算的是同一张卡（同为插件卡、`d` 相同）时沿用 `stored` 里那份，否则列表会退回 `d`。
+    pub fn keep_localized_from(&mut self, stored: &str) {
+        if self.k != keys::CUSTOM || self.a.localized.is_some() {
+            return;
+        }
+        let prior = decode_or_user_text(stored);
+        if prior.k == keys::CUSTOM && prior.a.description == self.a.description {
+            self.a.localized = prior.a.localized;
+        }
+    }
+
     /// 这条摘要里不随读者语言变化的文字：正文、标题、说明、插件卡的「[插件名] 卡片摘要」（`d`）等，与会话
     /// 列表展示这条摘要时照原样画出的那段一致。只能用读者语言的类型词表达的摘要（无说明的图片、文件、位置、
     /// 名片、表情、贴纸、投票、多条转发，以及按 `ik` 翻译的系统/通知）为空串，由展示端按消息内容补上。
