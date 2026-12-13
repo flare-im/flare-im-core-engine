@@ -726,6 +726,7 @@ fn assemble_capability_api(
             bus.clone(),
             current_user_id.clone(),
         )))
+        .with_card_previews(store_ref.conversations.clone(), Arc::clone(current_user_id))
         // Last: the viewer-layer driver dispatches through a clone of the API built so far.
         .with_viewer_state(Arc::clone(current_user_id)),
     )

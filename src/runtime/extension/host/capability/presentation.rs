@@ -131,6 +131,9 @@ impl CapabilityApi {
                         viewer: &viewer,
                     },
                 )?;
+                if let (Some(previews), Some(stored)) = (&self.card_previews, &stored) {
+                    previews.on_present(stored);
+                }
                 if let (Some(driver), Some(stored)) = (&self.viewer_state, &stored) {
                     // Every presented card is remembered (to present again when the
                     // catalog changes); only an interactive one reads its viewer layer.

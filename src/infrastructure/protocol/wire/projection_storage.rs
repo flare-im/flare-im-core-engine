@@ -49,6 +49,8 @@ struct PreviewArgumentsJson {
     pub text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    #[serde(rename = "pv", skip_serializing_if = "Option::is_none")]
+    pub localized: Option<std::collections::BTreeMap<String, String>>,
 }
 
 model_json!(PreviewArguments, PreviewArgumentsJson);

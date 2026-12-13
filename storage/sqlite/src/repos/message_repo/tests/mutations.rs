@@ -947,3 +947,35 @@ async fn orphan_reaction_clocks_upgrade_and_survive_reopening_before_message_hyd
     pool.close().await;
     tokio::fs::remove_dir_all(root).await.unwrap();
 }
+
+#[tokio::test]
+async fn a_text_preview_is_rewritten_only_when_it_changes() {
+    let repo = make_repo().await;
+    let message = IMMessage {
+        server_id: "server-preview-1".to_string(),
+        client_msg_id: "client-preview-1".to_string(),
+        conversation_id: "conv-preview".to_string(),
+        sender_id: "u1".to_string(),
+        text_preview: r#"{"k":"im.preview.custom","a":{"d":"[Calls] 语音通话"}}"#.to_string(),
+        ..Default::default()
+    };
+    repo.save_batch(std::slice::from_ref(&message))
+        .await
+        .unwrap();
+    let preview = r#"{"k":"im.preview.custom","a":{"d":"[Calls] 语音通话","pv":{"en-US":"[Call] Voice call"}}}"#;
+    assert_eq!(
+        repo.update_text_preview("missing", preview).await.unwrap(),
+        OperationApplyResult::NotFound
+    );
+    for (id, expected) in [
+        ("server-preview-1", OperationApplyResult::Applied),
+        ("client-preview-1", OperationApplyResult::IgnoredStale),
+    ] {
+        assert_eq!(
+            repo.update_text_preview(id, preview).await.unwrap(),
+            expected
+        );
+    }
+    let stored = repo.get("server-preview-1").await.unwrap().unwrap();
+    assert_eq!(stored.text_preview, preview);
+}

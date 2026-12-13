@@ -4,7 +4,7 @@
 //! `{"k":"im.preview.image","a":{"d":"说明","m":true}}`
 //!
 //! - **`k`**：应用端用于查表翻译的稳定 key（勿改语义；新增类型请追加新 key）。
-//! - **`a`**：可选参数；常用短键：`t` 正文/标题类、`ik` i18n 主键、`ek` 短 event_kind、`p` 插值对象、`fb` 服务端回退文案、`d` 说明、`n` 文件名或数量…
+//! - **`a`**：可选参数；常用短键：`t` 正文/标题类、`ik` i18n 主键、`ek` 短 event_kind、`p` 插值对象、`fb` 服务端回退文案、`d` 说明、`n` 文件名或数量、`pv` 插件卡按语言的一行…
 //!
 //! 历史数据若为**非 JSON 纯文本**，应用端应原样展示；新写入均为上述 JSON。
 
@@ -61,6 +61,10 @@ pub struct PreviewArguments {
     pub interpolation: Option<PreviewInterpolation>,
     pub text: Option<String>,
     pub title: Option<String>,
+    /// A plugin card's line by language tag of its document, `""` for the
+    /// declared one (`UiCatalog::previews`); hosts pick the reader's and fall
+    /// back to `description`.
+    pub localized: Option<std::collections::BTreeMap<String, String>>,
 }
 
 impl PreviewArguments {
@@ -79,6 +83,7 @@ impl PreviewArguments {
             && self.interpolation.is_none()
             && self.text.is_none()
             && self.title.is_none()
+            && self.localized.is_none()
     }
 
     pub(crate) fn file_name(&self) -> Option<&str> {

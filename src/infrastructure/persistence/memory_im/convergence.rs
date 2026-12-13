@@ -368,4 +368,20 @@ impl MessageStore for MemoryMessageStore {
             },
         )
     }
+
+    async fn update_text_preview(
+        &self,
+        message_id: &str,
+        preview: &str,
+    ) -> Result<OperationApplyResult> {
+        let mut data = self.data.write().await;
+        let Some(message) = Self::get_mut_by_any_message_id(&mut data, message_id.trim()) else {
+            return Ok(OperationApplyResult::NotFound);
+        };
+        if message.text_preview == preview {
+            return Ok(OperationApplyResult::IgnoredStale);
+        }
+        message.text_preview = preview.to_owned();
+        Ok(OperationApplyResult::Applied)
+    }
 }

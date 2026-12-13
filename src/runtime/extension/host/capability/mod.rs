@@ -71,6 +71,8 @@ mod ui_tests;
 #[path = "../../../../../tests/unit/runtime/extension/host/capability/capability_ui_v2_tests.rs"]
 mod ui_v2_tests;
 pub(crate) use app_notices::AppNotices;
+#[path = "capability_preview.rs"]
+mod preview;
 #[path = "capability_viewer.rs"]
 mod viewer;
 
@@ -104,6 +106,8 @@ pub struct CapabilityApi {
     plugin_state_refetch: Option<Arc<crate::application::commands::PluginStateRefetch>>,
     /// Background reads of presented cards' viewer layers (`viewerState`).
     viewer_state: Option<Arc<viewer::ViewerStateDriver>>,
+    /// Rewrites plugin cards' conversation previews per language and state.
+    card_previews: Option<Arc<preview::CardPreviewDriver>>,
     catalog_flight: Arc<crate::runtime::extension::host::CatalogFlight>,
     catalog_body: Arc<tokio::sync::Mutex<Option<catalog::CatalogBody>>>,
     bundle_session_recovery: Arc<bundle_http::SessionRecovery>,
@@ -163,6 +167,7 @@ impl CapabilityApi {
             bus: None,
             plugin_state_refetch: None,
             viewer_state: None,
+            card_previews: None,
             catalog_flight: Arc::new(crate::runtime::extension::host::CatalogFlight::default()),
             catalog_body: Arc::default(),
             bundle_session_recovery: Arc::default(),
@@ -323,6 +328,29 @@ impl CapabilityApi {
         };
         let driver = viewer::ViewerStateDriver::new(self.clone(), messages, bus, current_user);
         self.viewer_state = Some(driver);
+        self
+    }
+    /// Keeps plugin cards' conversation previews in each language of their
+    /// document and current with their state layers, from the local catalog
+    /// ([`preview::CardPreviewDriver`]). Needs [`Self::with_message_state`];
+    /// call it before [`Self::with_viewer_state`], whose driver keeps a clone
+    /// of this API.
+    pub(crate) fn with_card_previews(
+        mut self,
+        conversations: Arc<dyn crate::domain::ConversationStore>,
+        current_user: Arc<RwLock<String>>,
+    ) -> Self {
+        let (Some(messages), Some(bus)) = (self.messages.clone(), self.bus.clone()) else {
+            return self;
+        };
+        let driver = preview::CardPreviewDriver::new(
+            self.clone(),
+            messages,
+            conversations,
+            bus,
+            current_user,
+        );
+        self.card_previews = Some(driver);
         self
     }
     pub(crate) fn with_http_transport(mut self, http: HttpClient) -> Self {

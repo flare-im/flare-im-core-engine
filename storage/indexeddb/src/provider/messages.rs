@@ -593,4 +593,20 @@ impl MessageStore for PersistingMessageStore {
         }
         Ok(applied)
     }
+
+    async fn update_text_preview(
+        &self,
+        message_id: &str,
+        preview: &str,
+    ) -> Result<OperationApplyResult> {
+        let ownership = self.reserve_write().await?;
+        self.restore_mutation_target(message_id).await?;
+        let applied = self.inner.update_text_preview(message_id, preview).await?;
+        if applied == OperationApplyResult::Applied
+            && let Some(message) = self.get_by_any_message_id(message_id).await?
+        {
+            self.persist_message_now(&message, ownership).await?;
+        }
+        Ok(applied)
+    }
 }

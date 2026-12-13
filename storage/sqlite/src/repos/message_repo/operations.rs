@@ -420,6 +420,43 @@ impl MessageStore for SqliteMessageRepo {
         })
     }
 
+    async fn update_text_preview(
+        &self,
+        message_id: &str,
+        preview: &str,
+    ) -> Result<OperationApplyResult> {
+        let message_id = message_id.trim();
+        if message_id.is_empty() {
+            return Ok(OperationApplyResult::NotFound);
+        }
+        let mut tx = self.pool.begin().await.map_err(sqlx_err)?;
+        let current: Option<Option<String>> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT text FROM messages WHERE {MESSAGE_ACTION_ID_MATCH}"
+        )))
+        .bind(message_id)
+        .bind(message_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(sqlx_err)?;
+        let Some(current) = current else {
+            return Ok(OperationApplyResult::NotFound);
+        };
+        if current.as_deref() == Some(preview) {
+            return Ok(OperationApplyResult::IgnoredStale);
+        }
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE messages SET text = ? WHERE {MESSAGE_ACTION_ID_MATCH}"
+        )))
+        .bind(preview)
+        .bind(message_id)
+        .bind(message_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(sqlx_err)?;
+        tx.commit().await.map_err(sqlx_err)?;
+        Ok(OperationApplyResult::Applied)
+    }
+
     async fn apply_plugin_shared_state(
         &self,
         message_id: &str,

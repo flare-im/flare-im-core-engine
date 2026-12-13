@@ -789,6 +789,17 @@ pub trait MessageStore: MessageReader + MessageWriter {
         Ok(OperationApplyResult::NotFound)
     }
 
+    /// 改写一条消息的列表摘要（`text_preview`，存储的预览载荷），`message_id` 接受 server_id 或
+    /// client_msg_id：插件卡的按语言摘要随卡片状态重算后写回。摘要没变返回 `IgnoredStale`，找不到返回
+    /// `NotFound`。
+    async fn update_text_preview(
+        &self,
+        _message_id: &str,
+        _preview: &str,
+    ) -> Result<OperationApplyResult> {
+        Ok(OperationApplyResult::NotFound)
+    }
+
     /// 应用 retention「已安排」事件到存储层；实现可基于 `conversation_seq` 防旧事件回放覆盖新状态。
     async fn apply_retention_scheduled_event(
         &self,
