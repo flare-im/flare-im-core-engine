@@ -137,10 +137,18 @@ impl ConversationParticipantStore for SqliteConversationParticipantRepo {
         Ok(value.unwrap_or_default().max(0) as u64)
     }
 
+    // Members are held in synced participant pages and in each conversation summary's member
+    // preview; a direct chat's preview names both members.
+    // shortcut: a group preview holds at most 10 members (Core MEMBER_PREVIEW_LIMIT), so other
+    // members of a large group count only once its participant pages are synced.
     async fn shares_conversation(&self, user_id: &str) -> Result<bool> {
         let row = sqlx::query(
-            r#"SELECT 1 FROM conversation_participants
-               WHERE user_id = ? LIMIT 1"#,
+            r#"SELECT 1 FROM conversation_participants WHERE user_id = ?1
+               UNION ALL
+               SELECT 1 FROM conversations, json_each(conversations.member_preview)
+               WHERE json_valid(conversations.member_preview)
+                 AND json_extract(json_each.value, '$.userId') = ?1
+               LIMIT 1"#,
         )
         .bind(user_id)
         .fetch_optional(&self.pool)
@@ -237,6 +245,32 @@ mod tests {
         .await
         .unwrap();
         assert!(repo.shares_conversation("u_a").await.unwrap());
+        assert!(!repo.shares_conversation("u_stranger").await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_member_named_by_a_conversation_preview_shares_one() {
+        use flare_im_core_engine::model::Conversation;
+        use flare_im_core_engine::model::conversation::ConversationType;
+        use flare_im_core_engine::storage::ConversationWriter;
+
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        super::super::schema::init_schema(&pool).await.unwrap();
+        let member = |id: &str| ConversationParticipant {
+            user_id: id.to_string(),
+            ..Default::default()
+        };
+        super::super::conversation_repo::SqliteConversationRepo::new(pool.clone())
+            .save_one(&Conversation {
+                conversation_id: "1A_direct".to_string(),
+                conversation_type: ConversationType::Single,
+                member_preview: vec![member("u_me"), member("u_peer")],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let repo = SqliteConversationParticipantRepo::new(pool);
+        assert!(repo.shares_conversation("u_peer").await.unwrap());
         assert!(!repo.shares_conversation("u_stranger").await.unwrap());
     }
 }
