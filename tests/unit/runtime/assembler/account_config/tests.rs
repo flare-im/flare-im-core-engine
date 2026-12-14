@@ -86,3 +86,19 @@ fn overlay_preserves_the_endpoint_group() {
     assert_eq!(merged.endpoints, overlay.endpoints);
     assert_eq!(merged.connect_timeout_secs, Some(8));
 }
+
+#[test]
+fn endpoint_origin_follows_the_selected_group_across_overlays() {
+    let mut selected: SdkConfigOverlay = serde_json::from_value(serde_json::json!({
+        "endpoints": { "baseUrl": "https://example.com", "websocketUrl": "wss://example.com/ws" },
+        "endpointDevelopmentMode": false
+    }))
+    .unwrap();
+    let config = merge_sdk_config(Some(&selected));
+    let kept = merge_sdk_config_onto(config, Some(&SdkConfigOverlay::default()));
+    assert_eq!(kept.endpoint_development_mode, Some(false));
+
+    selected.endpoint_development_mode = None;
+    let direct = merge_sdk_config_onto(kept, Some(&selected));
+    assert_eq!(direct.endpoint_development_mode, None);
+}

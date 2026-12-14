@@ -267,8 +267,7 @@ public final class FfiNativeBridge: NativeBridgeProtocol, @unchecked Sendable {
     }
 
     private func callWithJson(_ fn: AsyncJsonFn, _ request: Any?) async throws -> Any? {
-        let encoded = FfiWireBoundary.encodeRequest(FfiJson.asMap(request))
-        return try await callWithString(fn, FfiJson.encode(encoded))
+        try await callWithString(fn, FfiJson.encodeRequest(request))
     }
 
     private func login(_ request: [String: Any]) async throws -> Any? {

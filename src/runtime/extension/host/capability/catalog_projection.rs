@@ -240,6 +240,9 @@ impl CapabilityApi {
             tracing::warn!(target: "flare_sdk.plugin", %error, "could not persist plugin catalog");
         }
         if digest_changed {
+            if let Some(previews) = &self.card_previews {
+                previews.on_catalog_changed();
+            }
             self.publish_catalog_changed(catalog.version);
         }
         Ok(())

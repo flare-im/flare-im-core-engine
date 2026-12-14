@@ -6,6 +6,15 @@ use crate::domain::people::policy::display_name::ParticipantDisplaySnapshot;
 use crate::domain::{Conversation, ConversationListQuery};
 use crate::error::Result;
 
+/// Local card text for the summary's already materialized message. Never fetches a catalog.
+pub(crate) trait CardPreviews: Send + Sync {
+    fn localized_lines(
+        &self,
+        message: &crate::domain::IMMessage,
+        viewer: &str,
+    ) -> Option<std::collections::BTreeMap<String, String>>;
+}
+
 /// `(conversation_id, user_id)`.
 pub type MemberKey = (String, String);
 

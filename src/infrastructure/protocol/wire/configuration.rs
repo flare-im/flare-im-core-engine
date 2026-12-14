@@ -206,6 +206,12 @@ fn is_default_app_config(app: &SdkAppConfig) -> bool {
 struct SdkConfigWire<D: DeviceIdentity<ConfiguredId = String>> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub endpoints: Option<CoreEndpoints>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "endpointDevelopmentMode"
+    )]
+    pub endpoint_development_mode: Option<bool>,
     /// 宿主应用信息（版本、构建号、分发渠道、更新通道）。
     #[serde(default, skip_serializing_if = "is_default_app_config")]
     pub app: SdkAppConfig,

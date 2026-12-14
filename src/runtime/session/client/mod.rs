@@ -432,12 +432,10 @@ impl ClientRuntime {
             sdk_config.as_ref(),
         );
         let environment = environment.or_else(|| g.environment.clone());
-        let allow_cleartext = matches!(environment.as_deref(), Some("development" | "dev"));
-        let direct = merged
-            .endpoints
-            .clone()
-            .map(|value| value.validate(allow_cleartext))
-            .transpose()?;
+        let connection = Arc::new(crate::runtime::link::ConnectionRuntime::from_config(
+            &merged,
+            environment.as_deref(),
+        )?);
         if self.has_active_session() {
             return Err(CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
@@ -450,10 +448,6 @@ impl ClientRuntime {
         }
         let data_root =
             resolve_sdk_data_root(sdk_config.as_ref().and_then(|cfg| cfg.data_url.as_deref()))?;
-        let connection = Arc::new(crate::runtime::link::ConnectionRuntime::new(
-            direct,
-            allow_cleartext,
-        ));
         #[cfg(not(target_arch = "wasm32"))]
         {
             let root = data_root.clone();

@@ -21,7 +21,7 @@ pub(crate) trait LinkEndpoints: Send + Sync {
     ) -> crate::error::Result<std::sync::Arc<super::model::EndpointSnapshot>>;
     fn deployment_identity(&self) -> &str;
     fn network_unavailable(&self) -> bool;
-    fn development_mode(&self) -> bool;
+    fn allows_cleartext(&self) -> bool;
 }
 
 /// A protocol adapter delivers its decoded packet without exposing the packet

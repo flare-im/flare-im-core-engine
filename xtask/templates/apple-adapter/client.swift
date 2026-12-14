@@ -53,11 +53,22 @@ public final class DefaultFlareImClient: FlareImClientProtocol {
     /// `installPlatformLifecycle` (top level of the request, default true) is read here and never
     /// sent to the core: `false` leaves network and foreground reporting to the caller (tests).
     public func `init`(_ request: [String: AnySendable]) async throws -> Void {
+        try await initialize(request) { bridge, config in
+            try await invokeVoid(bridge, descriptor: NativeCallMap.sdkInit, request: AnySendable(config))
+        }
+    }
+
+    /// A native composition can supply the initialization call on this same bridge.
+    /// Lifecycle events and installation remain owned by the client.
+    public func initialize(
+        _ request: [String: AnySendable],
+        using initializer: (any NativeBridgeProtocol, [String: AnySendable]) async throws -> Void
+    ) async throws {
         (events as? DefaultEventsApi)?.emit(LifecycleEvent(name: .initializing, operation: "sdk.init"))
         var config = request
         let install = config.removeValue(forKey: "installPlatformLifecycle")?.value as? Bool ?? true
         do {
-            try await invokeVoid(bridge, descriptor: NativeCallMap.sdkInit, request: AnySendable(config))
+            try await initializer(bridge, config)
             replacePlatformLifecycle(install: install)
             (events as? DefaultEventsApi)?.emit(LifecycleEvent(name: .initialized, operation: "sdk.init"))
         } catch {

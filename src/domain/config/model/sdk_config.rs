@@ -131,6 +131,8 @@ impl SdkAuthConfig {
 #[derive(Debug, Clone)]
 pub struct SdkConfigFor<D: DeviceIdentity<ConfiguredId = String>> {
     pub endpoints: Option<CoreEndpoints>,
+    /// Selected endpoint origin for connection status. Direct endpoints use the environment.
+    pub endpoint_development_mode: Option<bool>,
     /// 宿主应用信息（版本、构建号、分发渠道、更新通道）。
     pub app: SdkAppConfig,
     pub app_id: Option<String>,
@@ -319,6 +321,7 @@ impl<D: DeviceIdentity<ConfiguredId = String>> Default for SdkConfigFor<D> {
         Self {
             // 部署地址由宿主提供。
             endpoints: None,
+            endpoint_development_mode: None,
             // 版本信息只取宿主的真实值；以前这里写死 "1.0.0"，服务端据此做的版本判断全是错的。
             app: SdkAppConfig::default(),
             app_id: Some("0".into()),

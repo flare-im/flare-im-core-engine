@@ -11,6 +11,7 @@ use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::infrastructure::transport::http::HttpClient;
 use crate::infrastructure::transport::http::router::{CoreHttpService, HttpRouter};
 use crate::infrastructure::transport::http::service_http::{ServiceHttpAdapter, ServiceRoutes};
+use crate::runtime::assembler::device_config::SdkConfig;
 use crate::runtime::link::endpoint_store::EndpointStore;
 
 use super::heartbeat_learning::HeartbeatLearning;
@@ -37,7 +38,8 @@ pub(crate) struct ConnectionRuntime {
     pub service_routes: Arc<ServiceRoutes>,
     network: Mutex<Network>,
     protocol_mode: Mutex<ProtocolMode>,
-    allow_cleartext: bool,
+    development_environment: bool,
+    endpoint_development_mode: Option<bool>,
 }
 
 impl LinkEndpoints for ConnectionRuntime {
@@ -55,8 +57,8 @@ impl LinkEndpoints for ConnectionRuntime {
         ConnectionRuntime::network_unavailable(self)
     }
 
-    fn development_mode(&self) -> bool {
-        ConnectionRuntime::development_mode(self)
+    fn allows_cleartext(&self) -> bool {
+        self.development_environment
     }
 }
 
@@ -75,10 +77,24 @@ impl ConnectionRuntime {
         ))
     }
 
-    pub fn new(endpoints: Option<CoreEndpoints>, allow_cleartext: bool) -> Self {
+    pub fn from_config(config: &SdkConfig, environment: Option<&str>) -> Result<Self> {
+        let development_environment = matches!(environment, Some("development" | "dev"));
+        let endpoints = config
+            .endpoints
+            .clone()
+            .map(|value| value.validate(development_environment))
+            .transpose()?;
+        Ok(Self {
+            endpoint_development_mode: config.endpoint_development_mode,
+            ..Self::new(endpoints, development_environment)
+        })
+    }
+
+    pub fn new(endpoints: Option<CoreEndpoints>, development_environment: bool) -> Self {
         Self {
-            endpoints: endpoints.map(|endpoints| EndpointStore::new(endpoints, allow_cleartext)),
-            allow_cleartext,
+            endpoints: endpoints
+                .map(|endpoints| EndpointStore::new(endpoints, development_environment)),
+            development_environment,
             ..Self::default()
         }
     }
@@ -90,7 +106,10 @@ impl ConnectionRuntime {
     }
 
     pub fn development_mode(&self) -> bool {
-        self.allow_cleartext
+        self.endpoints.is_some()
+            && self
+                .endpoint_development_mode
+                .unwrap_or(self.development_environment)
     }
 
     pub fn endpoint_store(&self) -> Result<&EndpointStore> {

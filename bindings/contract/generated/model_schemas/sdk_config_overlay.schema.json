@@ -217,6 +217,13 @@
         "null"
       ]
     },
+    "endpointDevelopmentMode": {
+      "description": "Whether the selected endpoints come from development configuration. Omit for direct endpoints.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
     "endpoints": {
       "anyOf": [
         {

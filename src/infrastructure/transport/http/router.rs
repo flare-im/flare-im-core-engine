@@ -283,7 +283,7 @@ impl HttpRouter {
         route: crate::domain::config::ServiceRoute,
         tokens: Option<Arc<dyn crate::domain::config::port::RouteTokenProvider>>,
     ) -> Result<()> {
-        let route = route.validate(namespace, self.connection.development_mode())?;
+        let route = route.validate(namespace, self.connection.allows_cleartext())?;
         self.routes.register(namespace, route, tokens);
         Ok(())
     }

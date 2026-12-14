@@ -2,6 +2,12 @@ import Foundation
 import CFlareImCoreSdkFFI
 
 enum FfiJson {
+    /// Typed JSON arguments include bare arrays (for example, a list of user IDs).
+    static func encodeRequest(_ request: Any?) -> String {
+        let value = unwrapSendableValue(request ?? [:])
+        return encode(FfiWireBoundary.encodeRequest(value))
+    }
+
     static func encode(_ value: Any?) -> String {
         guard let value else { return "{}" }
         if JSONSerialization.isValidJSONObject(value),

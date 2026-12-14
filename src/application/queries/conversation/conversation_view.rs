@@ -2,8 +2,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::application::queries::people::names::{NameBook, NameRequest};
+use crate::domain::content::policy::preview_storage::keys;
 use crate::domain::conversation::ConversationUnreadState;
 use crate::domain::conversation::model::{ConversationType, ConversationView};
+use crate::domain::conversation::port::store::CardPreviews;
 use crate::domain::session::port::CurrentUser;
 use crate::domain::{Conversation, ConversationListQuery, notify_all};
 use crate::domain::{ConversationReader, MessageReader, UserReader, real_name};
@@ -208,6 +210,7 @@ pub struct ConversationViewAssembler {
     profile_reader: Arc<dyn UserReader>,
     current_user_id: Option<Arc<dyn CurrentUser>>,
     message_reader: Option<Arc<dyn MessageReader>>,
+    card_previews: Option<Arc<dyn CardPreviews>>,
 }
 
 impl ConversationViewAssembler {
@@ -217,6 +220,7 @@ impl ConversationViewAssembler {
             profile_reader,
             current_user_id: None,
             message_reader: None,
+            card_previews: None,
         }
     }
 
@@ -232,7 +236,32 @@ impl ConversationViewAssembler {
         self
     }
 
-    async fn hydrate_message_previews(&self, conversations: &mut [Conversation]) {
+    pub(crate) fn with_card_previews(mut self, previews: Arc<dyn CardPreviews>) -> Self {
+        self.card_previews = Some(previews);
+        self
+    }
+
+    fn preview_text(&self, message: &crate::domain::IMMessage, viewer: &str) -> Option<String> {
+        if message.is_recalled
+            || message.status == flare_im_core_protocol::common::MessageStatus::Recalled
+        {
+            return Some(
+                serde_json::json!({"k":"im.preview.system","a":{"ek":"message.recalled"}})
+                    .to_string(),
+            );
+        }
+        let mut payload = message.preview_payload()?;
+        // Older cards and cards received before the catalog arrived can still have only d.
+        if payload.k == keys::CUSTOM
+            && payload.a.localized.is_none()
+            && let Some(previews) = &self.card_previews
+        {
+            payload.a.localized = previews.localized_lines(message, viewer);
+        }
+        serde_json::to_string(&payload).ok()
+    }
+
+    async fn hydrate_message_previews(&self, conversations: &mut [Conversation], viewer: &str) {
         let Some(reader) = &self.message_reader else {
             return;
         };
@@ -282,16 +311,7 @@ impl ConversationViewAssembler {
             }
             // The summary owns ordering and read watermarks; the materialized message owns edits and recall.
             // Project only the referenced message, without writing an older summary over concurrent arrivals.
-            let preview = if message.is_recalled
-                || message.status == flare_im_core_protocol::common::MessageStatus::Recalled
-            {
-                Some(
-                    serde_json::json!({"k":"im.preview.system","a":{"ek":"message.recalled"}})
-                        .to_string(),
-                )
-            } else {
-                message.text_for_storage()
-            };
+            let preview = self.preview_text(message, viewer);
             conversation.last_message_preview = preview.clone();
             conversation.last_sender_id = Some(message.sender_id.clone());
             conversation.last_message = Some(
@@ -331,8 +351,8 @@ impl ConversationViewAssembler {
         for conversation in conversations.iter_mut() {
             conversation.normalize_channel_id_for_wire();
         }
-        self.hydrate_message_previews(&mut conversations).await;
         let me = self.current_user_id().await;
+        self.hydrate_message_previews(&mut conversations, &me).await;
         let mut request = NameRequest::default();
         for conversation in &conversations {
             request.conversation(conversation, &me);

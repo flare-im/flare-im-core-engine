@@ -1,6 +1,6 @@
 //! 插件卡片的会话摘要跟读者语言、跟卡片状态。
 //!
-//! 卡片消息收到、它的状态层变了（`PluginStateChanged`）或宿主呈现它时，在后台用账号的本地目录
+//! 收到卡片、状态层变化、呈现卡片或拿到新目录时，在后台用账号的本地目录
 //! （不读网络）按卡片文档的每种语言算好一行（`UiCatalog::previews`），写进这条消息摘要载荷的 `pv`；
 //! 这条是会话的最后一条时一并改会话摘要，再发 `ConversationEvent::Updated` 让列表重读。目录还没读到、
 //! 卡片在这里解析不了时什么都不写，列表照旧显示信封摘要 `d`。
@@ -12,12 +12,19 @@ use tokio::sync::RwLock;
 
 use super::CapabilityApi;
 use crate::domain::content::policy::preview_storage::{decode_or_user_text, keys};
+use crate::domain::conversation::port::store::CardPreviews;
 use crate::domain::{ConversationStore, IMMessage, MessageStore, OperationApplyResult};
 use crate::events::{
     ConversationEvent, EventBus, MessageEvent, MessageEventType, SdkEvent, SdkEventType,
     Subscription,
 };
 use crate::extension::capability::ui;
+
+#[derive(Clone, Copy, PartialEq)]
+enum RefreshScope {
+    Messages,
+    Inbox,
+}
 
 pub(crate) struct CardPreviewDriver {
     /// 读本地目录与客户端平台用；它自己不带驱动。
@@ -26,6 +33,8 @@ pub(crate) struct CardPreviewDriver {
     conversations: Arc<dyn ConversationStore>,
     bus: EventBus,
     current_user: Arc<RwLock<String>>,
+    // A catalog read must not finish writing an older state after a newer state event.
+    writing: tokio::sync::Mutex<()>,
     subscriptions: Mutex<Vec<Subscription>>,
 }
 
@@ -49,6 +58,7 @@ impl CardPreviewDriver {
             conversations,
             bus,
             current_user,
+            writing: tokio::sync::Mutex::new(()),
             subscriptions: Mutex::default(),
         });
         let subscriptions = [
@@ -99,57 +109,101 @@ impl CardPreviewDriver {
         }
         let this = self.clone();
         crate::runtime::executor::spawn_background(async move {
-            for id in ids {
-                this.refresh_one(&id).await;
-            }
+            this.bus
+                .lifetime()
+                .until_retired(this.refresh_ids(&ids, RefreshScope::Messages))
+                .await;
         });
     }
 
-    async fn refresh_one(&self, message_id: &str) {
+    /// An inbox may already be on screen when the first catalog lands. Revisit only its
+    /// last custom messages, never the history or the viewer-state operation.
+    pub(super) fn on_catalog_changed(self: &Arc<Self>) {
+        let this = self.clone();
+        crate::runtime::executor::spawn_background(async move {
+            this.bus
+                .lifetime()
+                .until_retired(this.refresh_inbox())
+                .await;
+        });
+    }
+
+    async fn refresh_inbox(&self) {
+        let rows = match self.conversations.list().await {
+            Ok(rows) => rows,
+            Err(error) => {
+                tracing::debug!(target: "flare_sdk.plugin", %error, "card preview: inbox unavailable");
+                return;
+            }
+        };
+        let ids: Vec<_> = rows
+            .into_iter()
+            .filter_map(|row| {
+                let text = row.last_message_preview?;
+                if decode_or_user_text(&text).k != keys::CUSTOM {
+                    return None;
+                }
+                row.last_message_id
+            })
+            .collect();
+        self.refresh_ids(&ids, RefreshScope::Inbox).await;
+    }
+
+    async fn refresh_ids(&self, ids: &[String], scope: RefreshScope) {
         let user = self.current_user.read().await.trim().to_owned();
-        let Some(snapshot) = self.api.local_catalog(&user) else {
-            return;
-        };
-        let Ok(Some(stored)) = self.messages.get(message_id).await else {
-            return;
-        };
-        let Some(message) = stored.plugin_message() else {
-            return;
-        };
-        let mut payload = decode_or_user_text(&stored.text_preview);
-        if payload.k != keys::CUSTOM {
+        if self.api.local_catalog(&user).is_none() {
             return;
         }
-        let kind = UiContributionKind::MessageContent;
-        let entity = ui::contribution_of(&snapshot.catalog, &message, Some(kind))
-            .and_then(|contribution| contribution.entity_of(&message.payload));
-        let state = ui::CardState::of(Some(&stored), entity.as_deref());
-        let context = UiRenderContext {
-            app: &self.api.default_app_id,
-            platform: self.api.plugin_client().descriptor.platform,
-            kind,
-            locale: "",
-            viewer: &user,
-            // A preview is text: read it with the catalog as last read, due for a recheck or not.
-            now_ms: 0,
+        for batch in ids.chunks(64) {
+            let _writing = self.writing.lock().await;
+            match self.messages.get_by_message_ids(batch).await {
+                Ok(messages) => {
+                    for stored in messages {
+                        self.refresh_one(&stored, &user, scope).await;
+                    }
+                }
+                Err(error) => {
+                    tracing::debug!(target: "flare_sdk.plugin", %error, "card preview: messages unavailable")
+                }
+            }
+        }
+    }
+
+    async fn refresh_one(&self, stored: &IMMessage, user: &str, scope: RefreshScope) {
+        let mut payload = decode_or_user_text(&stored.text_preview);
+        if payload.k != keys::CUSTOM || stored.server_id.is_empty() {
+            return;
+        }
+        let Some(previews) = self.api.localized_lines(stored, user) else {
+            return;
         };
-        let previews = snapshot.catalog.previews(&message, state.layers(), context);
-        if previews.is_empty() || payload.a.localized.as_ref() == Some(&previews) {
+        let changed = payload.a.localized.as_ref() != Some(&previews);
+        // Presenting an unchanged historical card should not read its conversation.
+        // Only a catalog refresh also repairs summaries that predate their stored lines.
+        if !changed && scope == RefreshScope::Messages {
             return;
         }
         payload.a.localized = Some(previews);
         let Ok(text) = serde_json::to_string(&payload) else {
             return;
         };
-        match self.messages.update_text_preview(message_id, &text).await {
-            Ok(OperationApplyResult::Applied) => {}
-            Ok(_) => return,
-            Err(error) => {
-                tracing::debug!(target: "flare_sdk.plugin", %error, "card preview not stored");
-                return;
+        if changed {
+            match self
+                .messages
+                .update_text_preview(&stored.server_id, &text)
+                .await
+            {
+                Ok(OperationApplyResult::Applied) => {}
+                Ok(_) => return,
+                Err(error) => {
+                    tracing::debug!(target: "flare_sdk.plugin", %error, "card preview not stored");
+                    return;
+                }
             }
         }
-        self.update_conversation(&stored, &text).await;
+        if !self.update_conversation(stored, &text).await && !changed {
+            return;
+        }
         self.bus
             .publish(SdkEvent::Conversation(ConversationEvent::Updated {
                 conversation_id: stored.conversation_id.clone(),
@@ -157,30 +211,71 @@ impl CardPreviewDriver {
     }
 
     /// 这条是会话的最后一条时改会话摘要（内存与 IndexedDB 的列表读它）；更新的消息已经到了就不动。
-    async fn update_conversation(&self, stored: &IMMessage, text: &str) {
+    async fn update_conversation(&self, stored: &IMMessage, text: &str) -> bool {
         let Ok(Some(conversation)) = self.conversations.get(&stored.conversation_id).await else {
-            return;
+            return false;
         };
         let Some(last) = conversation.last_message_id.as_deref() else {
-            return;
+            return false;
         };
-        if last != stored.server_id && last != stored.client_msg_id {
-            return;
+        if (last != stored.server_id && last != stored.client_msg_id)
+            || conversation.last_message_preview.as_deref() == Some(text)
+        {
+            return false;
         }
-        if let Err(error) = self
+        let mut next = conversation.clone();
+        next.last_message_preview = Some(text.to_owned());
+        if let Some(preview) = &mut next.last_message
+            && preview.message_id == last
+        {
+            preview.text = text.to_owned();
+        }
+        match self
             .conversations
-            .update_last_message(
-                &stored.conversation_id,
-                last,
-                conversation.last_sender_id.as_deref().unwrap_or_default(),
-                conversation.last_message_at.unwrap_or_default(),
-                Some(text),
-                conversation.max_seq,
-            )
+            .commit_message_projection(&conversation, &next)
             .await
         {
-            tracing::debug!(target: "flare_sdk.plugin", %error, "card preview: conversation not updated");
+            Ok(applied) => applied,
+            Err(error) => {
+                tracing::debug!(target: "flare_sdk.plugin", %error, "card preview: conversation not updated");
+                false
+            }
         }
+    }
+}
+
+impl CardPreviews for CapabilityApi {
+    fn localized_lines(
+        &self,
+        stored: &IMMessage,
+        viewer: &str,
+    ) -> Option<std::collections::BTreeMap<String, String>> {
+        if stored.is_recalled
+            || stored.status == flare_im_core_protocol::common::MessageStatus::Recalled
+            || stored
+                .retention_state
+                .as_ref()
+                .is_some_and(crate::domain::retention_hides_content)
+        {
+            return None;
+        }
+        let message = stored.plugin_message()?;
+        let snapshot = self.local_catalog(viewer)?;
+        let kind = UiContributionKind::MessageContent;
+        let entity = ui::contribution_of(&snapshot.catalog, &message, Some(kind))
+            .and_then(|contribution| contribution.entity_of(&message.payload));
+        let state = ui::CardState::of(Some(stored), entity.as_deref());
+        let context = UiRenderContext {
+            app: &self.default_app_id,
+            platform: self.plugin_client().descriptor.platform,
+            kind,
+            locale: "",
+            viewer,
+            // A preview is text: read it with the catalog as last read, due for a recheck or not.
+            now_ms: 0,
+        };
+        let previews = snapshot.catalog.previews(&message, state.layers(), context);
+        (!previews.is_empty()).then_some(previews)
     }
 }
 

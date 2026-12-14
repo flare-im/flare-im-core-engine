@@ -17,6 +17,9 @@ use crate::runtime::assembler::device_config::SdkConfig;
 pub struct SdkConfigOverlay {
     pub data_url: Option<String>,
     pub endpoints: Option<CoreEndpoints>,
+    /// Whether the selected endpoints come from development configuration. Omit for direct endpoints.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub endpoint_development_mode: Option<bool>,
     /// 宿主应用信息：版本、构建号、分发渠道、更新通道。给了就整体替换构建期的值。
     pub app: Option<SdkAppConfig>,
     pub app_id: Option<String>,
@@ -61,6 +64,8 @@ pub fn merge_sdk_config_onto(
     };
     if o.endpoints.is_some() {
         config.endpoints = o.endpoints.clone();
+        // A new direct group must not inherit the previous selection's origin.
+        config.endpoint_development_mode = o.endpoint_development_mode;
     }
     if let Some(app) = &o.app {
         config.app = app.clone();

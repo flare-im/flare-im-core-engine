@@ -283,18 +283,10 @@ fn assemble_engine(options: &mut AssemblyOptions) -> Result<EngineAssembly> {
     let (stores, transport, media_service) = resolve_engine_ports(options)?;
     let connection = match options.connection.take() {
         Some(connection) => connection,
-        None => {
-            let cleartext = matches!(options.environment.as_deref(), Some("development" | "dev"));
-            let endpoints = options
-                .config
-                .endpoints
-                .clone()
-                .map(|value| value.validate(cleartext))
-                .transpose()?;
-            Arc::new(crate::runtime::link::ConnectionRuntime::new(
-                endpoints, cleartext,
-            ))
-        }
+        None => Arc::new(crate::runtime::link::ConnectionRuntime::from_config(
+            &options.config,
+            options.environment.as_deref(),
+        )?),
     };
     let sender = transport.sender();
     let (chain, extension_runtime, notification_registry, realtime_handlers) =
@@ -483,20 +475,12 @@ fn assemble_session_apis(
     )));
     let capability_registry =
         register_capability_plugins(options.extensions.capability_plugins.drain(..))?;
-    let message_build = Arc::new(
-        MessageDraft::new(
-            account_operation(current_user_id.clone(), "message builder", None),
-            store_ref.conversations.clone(),
-            profile_reader.clone(),
-            crate::infrastructure::protocol::wire::content::build_draft::<
-                crate::runtime::executor::PlatformClock,
-            >,
-        )
-        .with_forwardable_cards(capability_api.clone()),
-    );
+    let message_build =
+        assemble_message_draft(wired, profile_reader.clone(), capability_api.clone());
     let (conversation_commands, conversation_queries, view_api) = assemble_conversation_views(
         wired,
         profile_reader,
+        capability_api.clone(),
         message_view_assembler.clone(),
         read_summaries.clone(),
     );
@@ -526,6 +510,24 @@ fn assemble_session_apis(
         conversation_queries,
         view_api,
     })
+}
+
+fn assemble_message_draft(
+    wired: &EngineAssembly,
+    profiles: Arc<dyn crate::domain::UserReader>,
+    cards: Arc<dyn crate::domain::message::port::ForwardableCards>,
+) -> Arc<MessageDraft> {
+    Arc::new(
+        MessageDraft::new(
+            account_operation(wired.current_user_id.clone(), "message builder", None),
+            wired.engine.stores().conversations.clone(),
+            profiles,
+            crate::infrastructure::protocol::wire::content::build_draft::<
+                crate::runtime::executor::PlatformClock,
+            >,
+        )
+        .with_forwardable_cards(cards),
+    )
 }
 
 fn assemble_message_send(
@@ -626,6 +628,7 @@ fn register_capability_plugins(
 fn assemble_conversation_views(
     wired: &EngineAssembly,
     profile_reader: Arc<dyn crate::domain::UserReader>,
+    card_previews: Arc<dyn crate::domain::conversation::port::store::CardPreviews>,
     message_view_assembler: Arc<MessageViewAssembler>,
     read_summaries: Arc<crate::runtime::conversation::read_summaries::ReadSummaryService>,
 ) -> (ConversationCommands, ConversationQueries, Arc<ViewApi>) {
@@ -648,6 +651,7 @@ fn assemble_conversation_views(
     let conversation_view_assembler = Arc::new(
         ConversationViewAssembler::new(store_ref.conversations.clone(), profile_reader)
             .with_message_reader(store_ref.messages.clone())
+            .with_card_previews(card_previews)
             .with_current_user(current_user_id.clone()),
     );
 

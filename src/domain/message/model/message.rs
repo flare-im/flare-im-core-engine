@@ -10,6 +10,7 @@ use flare_im_core_protocol::common::{
 use crate::domain::content::model::message_elem::{
     Elem, elem_plain_summary, elem_preview_storage_payload,
 };
+use crate::domain::content::policy::preview_storage::PreviewStoragePayload;
 use crate::domain::conversation::model::ConversationType as DomainConversationType;
 use crate::domain::media::MediaSource;
 use crate::domain::people::policy::display_name::DisplayName;
@@ -511,14 +512,16 @@ impl IMMessage {
 
     /// 供 `messages.text` 与 `conversations.last_message_preview`：JSON 字符串形态的 [`crate::domain::content::policy::preview_storage::PreviewStoragePayload`]（稳定 `k` + 参数 `a`），供应用端 i18n；与 [`elem_plain_summary`] / [`elem_preview_storage_payload`](crate::domain::content::model::message_elem::elem_preview_storage_payload) 一致。
     pub fn text_for_storage(&self) -> Option<String> {
-        self.content.as_ref().and_then(|e| {
-            let mut p = elem_preview_storage_payload(e);
-            if p.is_empty_for_last_preview() {
-                return None;
-            }
-            p.keep_localized_from(&self.text_preview);
-            serde_json::to_string(&p).ok()
-        })
+        serde_json::to_string(&self.preview_payload()?).ok()
+    }
+
+    pub(crate) fn preview_payload(&self) -> Option<PreviewStoragePayload> {
+        let mut payload = elem_preview_storage_payload(self.content.as_ref()?);
+        if payload.is_empty_for_last_preview() {
+            return None;
+        }
+        payload.keep_localized_from(&self.text_preview);
+        Some(payload)
     }
 
     /// 发送者头像 URL（来自 proto sender_avatar）

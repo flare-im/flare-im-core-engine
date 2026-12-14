@@ -247,7 +247,7 @@ impl ServiceHttpAdapter {
         }
         let snapshot = self.connection.endpoint_snapshot().ok();
         let endpoints = snapshot.as_ref().map(|snapshot| &snapshot.endpoints);
-        let dev = self.connection.development_mode();
+        let dev = self.connection.allows_cleartext();
         let routes = &self.routes;
         let namespace = self.request_route(&request, endpoints)?;
         let url = match &request.target {

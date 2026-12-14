@@ -46,6 +46,11 @@
       },
       "description": "宿主提供同一 Core 部署的整组地址。baseUrl 与 websocketUrl 必填。mediaBaseUrl 省略时使用 baseUrl。serviceBaseUrls 按 namespace 给服务路由的地址，凭据策略由该 namespace 注册的路由决定。HTTP 和 WS 仅在 development 环境可用。"
     },
+    "endpointDevelopmentMode": {
+      "type": "boolean",
+      "optional": true,
+      "description": "托管选路时与 endpoints 一起提供，表示地址是否来自开发配置。直连时省略，按 environment 判断。只用于连接状态，不改变明文传输策略。"
+    },
     "app": {
       "type": "object",
       "optional": true,
