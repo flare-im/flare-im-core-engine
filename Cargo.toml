@@ -184,6 +184,8 @@ web-sys = { version = "0.3", features = [
 ] }
 
 [dev-dependencies]
+# Keep the test data-root gate scoped to real Rust calls and local bindings.
+proc-macro2 = { version = "1", features = ["span-locations"] }
 hmac = "0.12"
 flare-im-plugin-sdk-protocol = { version = "1.0.0", path = "../flare-im-plugin-sdk/flare-im-plugin-protocol", features = ["bundle-archive"] }
 # 仅测试：本机回环起 flare-im-transport 服务端，驱动 SDK 走完整的建连 / 重连循环

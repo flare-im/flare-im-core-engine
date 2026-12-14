@@ -3,7 +3,7 @@
 use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 use sqlx::{Row, SqlitePool};
 
-const CURRENT_SCHEMA_VERSION: i64 = 7;
+const CURRENT_SCHEMA_VERSION: i64 = 8;
 
 fn db_err(e: sqlx::Error) -> CoreSdkError {
     CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string())
@@ -347,6 +347,12 @@ async fn run_migrations(pool: &SqlitePool) -> Result<()> {
         .await?;
         set_user_version(pool, 7).await?;
         version = 7;
+    }
+
+    if version < 8 {
+        super::SqliteMessageRepo::reindex_app_cards(pool).await?;
+        set_user_version(pool, 8).await?;
+        version = 8;
     }
 
     debug_assert_eq!(version, CURRENT_SCHEMA_VERSION);

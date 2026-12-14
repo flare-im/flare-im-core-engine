@@ -1,11 +1,28 @@
-use crate::domain::sync::model::event::EventType;
+use crate::domain::sync::model::{SyncReason, event::EventType};
 use crate::domain::{
-    ConversationCursorSelection, CriticalEventQueryPlan, DeleteVisibilityDecision,
+    Conversation, ConversationCursorSelection, CriticalEventQueryPlan, DeleteVisibilityDecision,
+    sync_visibility_floor,
 };
 
 pub struct SyncPolicy;
 
 impl SyncPolicy {
+    pub(crate) fn should_query_critical_events(
+        conversation: &Conversation,
+        checked_through: u64,
+        reason: SyncReason,
+    ) -> bool {
+        // A recall or edit can follow the latest message without changing the
+        // list delta. Recheck cached previews on startup from the event cursor.
+        !watermark_provably_clean(conversation.max_seq, checked_through)
+            || (reason == SyncReason::WarmStartupCalibration
+                && conversation.max_seq > sync_visibility_floor(conversation)
+                && conversation
+                    .last_message_id
+                    .as_deref()
+                    .is_some_and(|id| !id.trim().is_empty()))
+    }
+
     pub fn critical_event_query_plan() -> CriticalEventQueryPlan {
         CriticalEventQueryPlan {
             event_types: vec![
@@ -52,7 +69,7 @@ impl SyncPolicy {
         remote_cursor_ms: Option<u64>,
         local_conversation_count: usize,
     ) -> ConversationCursorSelection {
-        if local_conversation_count == 0 {
+        if local_conversation_count == 0 || local_cursor_ms.is_none() {
             return ConversationCursorSelection {
                 selected_cursor_ms: None,
                 drop_local_incremental_cursor: false,
@@ -60,27 +77,12 @@ impl SyncPolicy {
             };
         }
 
-        match (local_cursor_ms, remote_cursor_ms) {
-            (Some(local), Some(remote)) => ConversationCursorSelection {
-                selected_cursor_ms: Some(local.max(remote)),
-                drop_local_incremental_cursor: false,
-                force_full_sync: false,
-            },
-            (Some(_), None) => ConversationCursorSelection {
-                selected_cursor_ms: None,
-                drop_local_incremental_cursor: true,
-                force_full_sync: false,
-            },
-            (None, Some(remote)) => ConversationCursorSelection {
-                selected_cursor_ms: Some(remote),
-                drop_local_incremental_cursor: false,
-                force_full_sync: false,
-            },
-            (None, None) => ConversationCursorSelection {
-                selected_cursor_ms: None,
-                drop_local_incremental_cursor: false,
-                force_full_sync: false,
-            },
+        // The remote watermark is shared across devices. Its absence still
+        // requires a snapshot, but its value cannot prove local application.
+        ConversationCursorSelection {
+            selected_cursor_ms: remote_cursor_ms.and(local_cursor_ms),
+            drop_local_incremental_cursor: remote_cursor_ms.is_none(),
+            force_full_sync: false,
         }
     }
 }
@@ -89,9 +91,7 @@ impl SyncPolicy {
 #[path = "../../../tests/unit/domain/sync/policy/tests.rs"]
 mod tests;
 
-/// changed-only 跳过判据（I4）：服务端水位（本轮刚与服务端对齐的摘要 max_seq）未超过
-/// 已检查/已同步位点 ⇒ 位点之后可证明无新内容，跳过该会话的拉取。
-/// 水位未知(0)保守照拉——绝不欠拉。消息任务与关键事件回放共用同一规则。
+/// 摘要的消息序号已追平。零表示未知，操作事件可能另有更高的序号。
 pub fn watermark_provably_clean(watermark: u64, checked_through: u64) -> bool {
     watermark > 0 && watermark <= checked_through
 }

@@ -177,6 +177,54 @@ impl MessageWriter for SqliteMessageRepo {
 }
 
 impl SqliteMessageRepo {
+    /// 旧索引可能只有卡片类型。开库时用当前消息重建，完成后再推进库版本。
+    pub(in super::super) async fn reindex_app_cards(pool: &SqlitePool) -> Result<()> {
+        const CARDS: &str = "FROM messages WHERE message_type = ? AND is_recalled = 0
+                            AND length(encoded_content) > 0";
+        let repo = Self::new(pool.clone());
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(sqlx_err)?;
+        let mut cursor = 0_i64;
+        loop {
+            let page = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "SELECT rowid, * {CARDS} AND rowid > ? ORDER BY rowid LIMIT 64"
+            )))
+            .bind(i32::from(MessageType::AppCard))
+            .bind(cursor)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(sqlx_err)?;
+            let Some(last) = page.last() else { break };
+            if cursor == 0 {
+                // FTS 的 server_id 不建索引，按批删除会反复扫描整张表。
+                sqlx::query(sqlx::AssertSqlSafe(format!(
+                    "DELETE FROM messages_fts WHERE server_id IN (SELECT server_id {CARDS})"
+                )))
+                .bind(i32::from(MessageType::AppCard))
+                .execute(&mut *tx)
+                .await
+                .map_err(sqlx_err)?;
+            }
+            cursor = last.try_get("rowid").map_err(sqlx_err)?;
+            let messages = repo.fts_messages(&page)?;
+            let rows = messages
+                .iter()
+                .map(MessagePersistRow::from_message)
+                .collect::<Vec<_>>();
+            insert_message_fts_rows_tx(&mut tx, &rows).await?;
+        }
+        tx.commit().await.map_err(sqlx_err)
+    }
+
+    fn fts_messages(&self, rows: &[sqlx::sqlite::SqliteRow]) -> Result<Vec<IMMessage>> {
+        rows.iter()
+            .map(|row| {
+                let mut message = self.row_to_immessage(row)?;
+                enforce_retention_visibility(&mut message);
+                Ok(message)
+            })
+            .collect()
+    }
+
     async fn save_persistable_tx(
         &self,
         tx: &mut Transaction<'_, Sqlite>,
@@ -427,10 +475,7 @@ async fn upsert_message_fts_backfill_rows_tx(
     }
     query.push(")");
     let current = query.build().fetch_all(&mut **tx).await.map_err(sqlx_err)?;
-    let messages = current
-        .iter()
-        .map(|row| repo.row_to_immessage(row))
-        .collect::<Result<Vec<_>>>()?;
+    let messages = repo.fts_messages(&current)?;
     let current_rows = messages
         .iter()
         .map(MessagePersistRow::from_message)

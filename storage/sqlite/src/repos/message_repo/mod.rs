@@ -226,6 +226,13 @@ async fn upsert_message_fts_rows_tx(
         .await
         .map_err(sqlx_err)?;
 
+    insert_message_fts_rows_tx(tx, rows).await
+}
+
+async fn insert_message_fts_rows_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    rows: &[MessagePersistRow<'_>],
+) -> Result<()> {
     let searchable = rows
         .iter()
         .filter_map(|row| {

@@ -20,8 +20,8 @@ use crate::domain::{
 };
 use crate::error::Result;
 
-/// Conversation rows and message reads use the same local projection. Older cards
-/// and cards received before the catalog arrived can still have only `d`.
+/// Conversation rows and message reads use the same local projection. Keep the
+/// matching saved line when the reader's catalog has no replacement.
 pub(crate) fn preview_text(
     message: &IMMessage,
     viewer: &str,
@@ -34,10 +34,11 @@ pub(crate) fn preview_text(
     }
     let mut payload = message.preview_payload()?;
     if payload.k == keys::CUSTOM
-        && payload.a.localized.is_none()
         && let Some(previews) = previews
+        && let Some(lines) =
+            previews.localized_lines(message, viewer, payload.a.localized.is_some())
     {
-        payload.a.localized = previews.localized_lines(message, viewer);
+        payload.a.localized = Some(lines);
     }
     serde_json::to_string(&payload).ok()
 }
@@ -132,18 +133,8 @@ impl MessageViewAssembler {
     }
 
     pub async fn get_by_key(&self, key: &crate::domain::MessageKey) -> Result<Option<IMMessage>> {
-        let Some(mut message) = self.store.get_by_message_key(key).await? else {
-            return Ok(None);
-        };
-        if !message_visible_after_clear(
-            &message,
-            self.history_visibility_floor(&key.conversation_id).await?,
-        ) {
-            return Ok(None);
-        }
-        self.hydrate_message_details(std::slice::from_mut(&mut message))
-            .await?;
-        Ok(Some(message))
+        self.project_message(self.store.get_by_message_key(key).await?, false)
+            .await
     }
 
     async fn find_by_id(&self, message_id: &str) -> Result<Option<IMMessage>> {
@@ -163,7 +154,7 @@ impl MessageViewAssembler {
         let floor = self
             .history_visibility_floor(&message.conversation_id)
             .await?;
-        if !message_visible_after_clear(&message, floor) {
+        if message.is_sync_skip() || !message_visible_after_clear(&message, floor) {
             return Ok(None);
         }
         let view = std::slice::from_mut(&mut message);
@@ -186,6 +177,7 @@ impl MessageViewAssembler {
     }
 
     async fn retain_visible_messages(&self, views: &mut Vec<IMMessage>) -> Result<()> {
+        views.retain(|message| !message.is_sync_skip());
         let Some(store) = self.conversations.as_ref() else {
             return Ok(());
         };
@@ -215,20 +207,44 @@ impl MessageViewAssembler {
         Ok(())
     }
 
+    /// 已缓存的跳过行也可能是窗口下方唯一的探测行。沿原方向从已读序号继续，补足可见行。
+    async fn visible_page<F: Future<Output = Result<Vec<IMMessage>>>>(
+        &self,
+        floor: u64,
+        limit: u32,
+        read: impl Fn(Option<u64>) -> F,
+    ) -> Result<Vec<IMMessage>> {
+        let mut views = read(None).await?;
+        let mut cursor = 0;
+        while let Some(last) = views.last() {
+            let next = last.conversation_seq;
+            let count = views.len();
+            views.retain(|message| !message.is_sync_skip());
+            if views.len() == count || views.len() >= limit as usize || next == 0 || next == cursor
+            {
+                break;
+            }
+            cursor = next;
+            views.extend(read(Some(cursor)).await?);
+        }
+        views.truncate(limit as usize);
+        views.retain(|message| message_visible_after_clear(message, floor));
+        self.hydrate_messages_for_view(&mut views).await?;
+        Ok(views)
+    }
+
     pub async fn list(
         &self,
         conversation_id: &str,
         before_seq: u64,
         limit: u32,
     ) -> Result<Vec<IMMessage>> {
-        let mut views = self
-            .store
-            .get_by_conversation(conversation_id, before_seq, limit)
-            .await?;
         let floor = self.history_visibility_floor(conversation_id).await?;
-        views.retain(|message| message_visible_after_clear(message, floor));
-        self.hydrate_messages_for_view(&mut views).await?;
-        Ok(views)
+        self.visible_page(floor, limit, |cursor| {
+            self.store
+                .get_by_conversation(conversation_id, cursor.unwrap_or(before_seq), limit)
+        })
+        .await
     }
 
     /// Refresh the current window and probe only the next older row when supported.
@@ -239,17 +255,16 @@ impl MessageViewAssembler {
         limit: u32,
     ) -> Result<Vec<IMMessage>> {
         let floor = self.history_visibility_floor(conversation_id).await?;
-        let mut views = self
-            .store
-            .get_latest_window_through(
-                conversation_id,
-                oldest_seq.max(floor.saturating_add(1)),
-                limit,
-            )
-            .await?;
-        views.retain(|message| message_visible_after_clear(message, floor));
-        self.hydrate_messages_for_view(&mut views).await?;
-        Ok(views)
+        let oldest = oldest_seq.max(floor.saturating_add(1));
+        self.visible_page(floor, limit, |cursor| match cursor {
+            None => self
+                .store
+                .get_latest_window_through(conversation_id, oldest, limit),
+            Some(before) => self
+                .store
+                .get_by_conversation(conversation_id, before, limit),
+        })
+        .await
     }
 
     /// `seq > after_seq` 的消息，按 seq 升序最多 `limit` 条（往新的方向读）。
@@ -260,12 +275,14 @@ impl MessageViewAssembler {
         limit: u32,
     ) -> Result<Vec<IMMessage>> {
         let floor = self.history_visibility_floor(conversation_id).await?;
-        let mut views = self
-            .store
-            .get_by_conversation_after(conversation_id, after_seq.max(floor), limit)
-            .await?;
-        self.hydrate_messages_for_view(&mut views).await?;
-        Ok(views)
+        self.visible_page(floor, limit, |cursor| {
+            self.store.get_by_conversation_after(
+                conversation_id,
+                cursor.unwrap_or(after_seq.max(floor)),
+                limit,
+            )
+        })
+        .await
     }
 
     /// 按 id 批量读：客户端 id 与服务端 id 各一次批量查询，投影与 [`Self::list`] 相同。

@@ -174,7 +174,7 @@ impl CardPreviewDriver {
         if payload.k != keys::CUSTOM || stored.server_id.is_empty() {
             return;
         }
-        let Some(previews) = self.api.localized_lines(stored, user) else {
+        let Some(previews) = self.api.localized_lines(stored, user, false) else {
             return;
         };
         let changed = payload.a.localized.as_ref() != Some(&previews);
@@ -249,6 +249,7 @@ impl CardPreviews for CapabilityApi {
         &self,
         stored: &IMMessage,
         viewer: &str,
+        can_reuse_static_lines: bool,
     ) -> Option<std::collections::BTreeMap<String, String>> {
         if stored.is_recalled
             || stored.status == flare_im_core_protocol::common::MessageStatus::Recalled
@@ -262,9 +263,22 @@ impl CardPreviews for CapabilityApi {
         let message = stored.plugin_message()?;
         let snapshot = self.local_catalog(viewer)?;
         let kind = UiContributionKind::MessageContent;
-        let entity = ui::contribution_of(&snapshot.catalog, &message, Some(kind))
-            .and_then(|contribution| contribution.entity_of(&message.payload));
+        let contribution = ui::contribution_of(&snapshot.catalog, &message, Some(kind))?;
+        let entity = contribution.entity_of(&message.payload);
         let state = ui::CardState::of(Some(stored), entity.as_deref());
+        // The stored line identifies the envelope, but carries neither the state
+        // version nor the field label selected by the current document.
+        if can_reuse_static_lines
+            && state.shared.is_none()
+            && state.local.is_none()
+            && contribution
+                .schema
+                .fields
+                .iter()
+                .all(|field| field.values.is_empty())
+        {
+            return None;
+        }
         let context = UiRenderContext {
             app: &self.default_app_id,
             platform: self.plugin_client().descriptor.platform,

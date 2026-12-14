@@ -1,4 +1,6 @@
-use crate::domain::content::model::message_elem::{AudioInfoElem, ImageInfoElem, VideoInfoElem};
+use crate::domain::content::model::message_elem::{
+    AudioInfoElem, ImageInfoElem, PLUGIN_MESSAGE_CARD_TYPE, VideoInfoElem, elem_plain_text,
+};
 use crate::domain::{Elem, MessageSearchKind};
 use flare_im_core_protocol::common::MessageType;
 
@@ -94,6 +96,13 @@ pub fn elem_search_text(elem: &Elem) -> Option<String> {
         Elem::Custom(custom) => {
             push_search_part(&mut out, &custom.r#type);
             push_search_part(&mut out, &custom.description);
+            // 平台代发的卡片可以没有外层描述。沿用预览对信封的校验，只索引公开文字。
+            if custom.r#type == PLUGIN_MESSAGE_CARD_TYPE {
+                let preview = elem_plain_text(elem);
+                if preview != custom.description.trim() {
+                    push_search_part(&mut out, &preview);
+                }
+            }
         }
         Elem::Placeholder(placeholder) => {
             push_search_part(&mut out, &placeholder.fallback_text);
@@ -224,3 +233,7 @@ fn push_video_search_text(
         push_image_info_search_text(out, cover);
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/domain/message/policy/search_projection/tests.rs"]
+mod tests;

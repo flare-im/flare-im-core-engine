@@ -17,8 +17,7 @@ use crate::application::commands::sync::tasks::conversation_summary_sync::Conver
 use crate::application::commands::{SyncApplyUseCase, local_message_sync_start_seq};
 use crate::domain::ReliableSendQueuePort;
 use crate::domain::notification::port::InboundDelivery;
-use crate::domain::sync::model::SyncRunContext;
-use crate::domain::sync::policy::watermark_provably_clean;
+use crate::domain::sync::model::{SyncReason, SyncRunContext};
 use crate::domain::sync::port::SessionSyncRunner;
 use crate::domain::sync::{ConversationsPage, SnapshotPage, SnapshotRequest, SyncPageReply};
 use crate::domain::timeline::model::TimelineSyncScope;
@@ -549,9 +548,10 @@ impl ConversationSummarySync for SyncProtocolAdapter {
     ) -> Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>> {
         let user_id = user_id.to_string();
         Box::pin(async move {
+            let reason = run.reason;
             self.sync_conversations_with_context(&user_id, run).await?;
             let conversations = self.stores.conversations.list().await?;
-            self.sync_critical_events(&conversations).await
+            self.sync_critical_events(&conversations, reason).await
         })
     }
 }

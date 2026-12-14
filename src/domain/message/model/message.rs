@@ -466,6 +466,15 @@ impl IMMessage {
         self.created_at.max(self.client_created_at)
     }
 
+    /// 快照把不可见的位置编码为带跳过原因的行。其序号参与区间证明，内容不进入消息视图。
+    pub(crate) fn is_sync_skip(&self) -> bool {
+        self.conversation_seq > 0
+            && self
+                .attributes
+                .get("__sync_skip")
+                .is_some_and(|reason| !reason.trim().is_empty())
+    }
+
     /// 本地待 ACK 消息在按会话序列展示时应留在尾部，直到服务端分配 `conversation_seq`。
     ///
     /// 失败消息是终态，不再参与“尾随等待 ACK”语义；它应按发送时的 `sort_ts`

@@ -308,15 +308,59 @@ fn snapshot_cursor_watermark_extracts_ms_from_paging_and_plain_forms() {
 }
 
 #[test]
-fn critical_events_skip_requires_known_watermark_at_or_below_checkpoint() {
+fn message_watermark_requires_known_seq_at_or_below_checkpoint() {
     use crate::domain::sync::policy::watermark_provably_clean;
-    // 摘要水位 ≤ 已检查位点 → 可证明无新事件，跳过。
+    // This comparison only covers the summary's message sequence.
     assert!(watermark_provably_clean(10, 10));
     assert!(watermark_provably_clean(10, 12));
     // 水位领先位点 → 必须查。
     assert!(!watermark_provably_clean(13, 12));
     // 水位未知(0) → 保守照拉。
     assert!(!watermark_provably_clean(0, 12));
+}
+
+#[test]
+fn offline_summary_checks_cached_previews_once_per_process_start() {
+    use crate::domain::sync::model::{StartupClass, SyncRunContext};
+    use crate::domain::{Conversation, SyncPolicy};
+
+    let startup = StartupClass::Warm.startup_sync_run().for_background_phase();
+    let reconnect = SyncRunContext::reconnect().for_background_phase();
+    let mut row = Conversation {
+        max_seq: 10,
+        last_message_id: Some("s10".into()),
+        ..Default::default()
+    };
+    for checked in [10, 12] {
+        assert!(SyncPolicy::should_query_critical_events(
+            &row,
+            checked,
+            startup.reason
+        ));
+        assert!(!SyncPolicy::should_query_critical_events(
+            &row,
+            checked,
+            reconnect.reason
+        ));
+    }
+    assert!(SyncPolicy::should_query_critical_events(
+        &row,
+        9,
+        reconnect.reason
+    ));
+    row.visible_after_seq = 10;
+    assert!(!SyncPolicy::should_query_critical_events(
+        &row,
+        10,
+        startup.reason
+    ));
+    row.visible_after_seq = 0;
+    row.last_message_id = None;
+    assert!(!SyncPolicy::should_query_critical_events(
+        &row,
+        10,
+        startup.reason
+    ));
 }
 
 #[test]

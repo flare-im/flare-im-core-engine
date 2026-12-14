@@ -7,6 +7,7 @@ use crate::error::ErrorCode;
 use crate::infrastructure::persistence::in_memory_empty_im_provider;
 use crate::infrastructure::transport::http::HttpRequestContext;
 use crate::infrastructure::transport::http::core_token::CoreTokenConfig;
+use crate::runtime::link::ConnectToken;
 
 #[path = "host_configuration_tests.rs"]
 mod host_configuration_tests;
@@ -640,14 +641,10 @@ async fn a_rejected_connect_takes_a_fresh_token_from_the_host() {
     let refresher = counting_refresher(Some("fresh"));
     let client = host_managed_client(3, refresher.clone()).await;
 
-    assert_eq!(
-        client
-            .runtime
-            .renew_connect_token(3, "expired")
-            .await
-            .as_deref(),
-        Some("fresh")
-    );
+    assert!(matches!(
+        client.runtime.renew_connect_token(3, "expired").await,
+        ConnectToken::Ready(token) if token == "fresh"
+    ));
     assert_eq!(
         client
             .runtime
@@ -670,7 +667,10 @@ async fn the_same_token_handed_back_is_not_a_swap() {
     for unchanged in [Some("expired"), Some("  "), None] {
         let refresher = counting_refresher(unchanged);
         let client = host_managed_client(3, refresher).await;
-        assert_eq!(client.runtime.renew_connect_token(3, "expired").await, None);
+        assert!(matches!(
+            client.runtime.renew_connect_token(3, "expired").await,
+            ConnectToken::Unavailable
+        ));
         assert_eq!(
             client
                 .runtime
@@ -690,7 +690,10 @@ async fn a_superseded_session_does_not_ask_the_host() {
     let refresher = counting_refresher(Some("fresh"));
     let client = host_managed_client(4, refresher.clone()).await;
 
-    assert_eq!(client.runtime.renew_connect_token(3, "expired").await, None);
+    assert!(matches!(
+        client.runtime.renew_connect_token(3, "expired").await,
+        ConnectToken::Unavailable
+    ));
     assert_eq!(refresher.calls.load(std::sync::atomic::Ordering::SeqCst), 0);
     assert_eq!(
         client
@@ -715,7 +718,10 @@ async fn sdk_managed_tokens_are_left_to_the_gateway_issuer() {
         ..Default::default()
     });
 
-    assert_eq!(client.runtime.renew_connect_token(3, "expired").await, None);
+    assert!(matches!(
+        client.runtime.renew_connect_token(3, "expired").await,
+        ConnectToken::Unavailable
+    ));
     assert_eq!(refresher.calls.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 
@@ -786,14 +792,10 @@ async fn a_token_pushed_in_by_the_host_first_still_counts_as_a_swap() {
     }
     *refresher.client.lock().unwrap() = Some(client.clone());
 
-    assert_eq!(
-        client
-            .runtime
-            .renew_connect_token(3, "expired")
-            .await
-            .as_deref(),
-        Some("fresh")
-    );
+    assert!(matches!(
+        client.runtime.renew_connect_token(3, "expired").await,
+        ConnectToken::Ready(token) if token == "fresh"
+    ));
     assert_eq!(
         client
             .runtime

@@ -113,9 +113,16 @@ impl SyncEventApplier {
     }
 
     fn publish_message_event(&self, message: MessageEvent, mode: ReplayMode) {
-        if matches!(message, MessageEvent::Recalled { .. })
-            && !matches!(mode, ReplayMode::SingleConversation)
+        if let MessageEvent::Recalled {
+            conversation_id, ..
+        } = &message
+            && matches!(mode, ReplayMode::CriticalEvents)
         {
+            // Refresh the cached preview without firing a live recall callback on replay.
+            self.bus
+                .emit(SdkEvent::Conversation(ConversationEvent::Updated {
+                    conversation_id: conversation_id.clone(),
+                }));
             return;
         }
         let deleted = match &message {

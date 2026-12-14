@@ -87,7 +87,8 @@ impl IncomingMessageConverger {
             let floor = conversation
                 .map(crate::domain::sync_visibility_floor)
                 .unwrap_or_default();
-            let visible = crate::domain::message_visible_after_clear(&message, floor);
+            let visible = !message.is_sync_skip()
+                && crate::domain::message_visible_after_clear(&message, floor);
             match MessageDeliveryService::decide_incoming_message_convergence(
                 current_user_id,
                 &message,

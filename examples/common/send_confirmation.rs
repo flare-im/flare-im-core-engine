@@ -83,6 +83,7 @@ fn terminal_result(event: &SdkEvent, id: &str) -> Option<io::Result<SendAck>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flare_im_core_engine::event::SendFailure;
     use flare_im_core_protocol::common::{ErrorDetail, SendAccepted};
 
     fn event(result: Option<send_ack::Result>) -> SdkEvent {
@@ -149,11 +150,14 @@ mod tests {
         .unwrap()
         .unwrap_err();
         assert!(!error.to_string().contains("sensitive"));
+        let reason = "sensitive";
         let failed = SdkEvent::Message(MessageEvent::SendFailed {
             client_msg_id: "wanted".into(),
-            reason: "sensitive".into(),
+            reason: reason.into(),
+            error: SendFailure::local_reason(reason),
         });
         assert!(terminal_result(&failed, "other").is_none());
-        assert!(terminal_result(&failed, "wanted").unwrap().is_err());
+        let error = terminal_result(&failed, "wanted").unwrap().unwrap_err();
+        assert!(!error.to_string().contains(reason));
     }
 }

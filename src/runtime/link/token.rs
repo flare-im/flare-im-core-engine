@@ -29,6 +29,7 @@ pub(crate) trait LinkTokenSource: Send + Sync {
     /// 向网关换新；宿主托管形态原样返回（续期只在被拒之后）。
     async fn token_for_connect(&self) -> ConnectToken;
 
-    /// 网关以鉴权原因拒绝了 `rejected`：续期一次。换到的令牌与 `rejected` 不同才返回。
-    async fn renew_after_rejection(&self, rejected: &str) -> Option<String>;
+    /// 网关以鉴权原因拒绝了 `rejected`：续期一次。换到与 `rejected` 不同的令牌才是 `Ready`；
+    /// 续期请求本身没走通是 `Unreachable`（退避后再试），续期被拒才是 `Unavailable`。
+    async fn renew_after_rejection(&self, rejected: &str) -> ConnectToken;
 }

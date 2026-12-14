@@ -247,15 +247,18 @@ fn verify_engine_conversation_settings(errors: &mut Vec<String>, sdk_root: &Path
             "conversation user settings sync response missing settings",
         ],
     );
-    require_contains_all(
-        errors,
-        &sdk_root.join("src/application/commands/conversation/command.rs"),
-        "conversation settings command strict sync",
-        &[
-            "push_conversation_user_settings(conversation_id, base, patch)",
-            ".await?;",
-        ],
-    );
+    let command = sdk_root.join("src/application/commands/conversation/command.rs");
+    match fs::read_to_string(&command) {
+        Ok(source) if has_strict_settings_push(&source) => {}
+        Ok(_) => fail(
+            errors,
+            format!(
+                "after_user_settings_write must call `{SETTINGS_PUSH}` in {}",
+                command.display()
+            ),
+        ),
+        Err(error) => fail(errors, format!("{}: {error}", command.display())),
+    }
     require_contains_all(
         errors,
         &sdk_root.join("src/runtime/sync/tasks/read_states.rs"),
@@ -297,6 +300,38 @@ fn verify_engine_conversation_settings(errors: &mut Vec<String>, sdk_root: &Path
         "conversation state commands",
         &["ConversationEvent::UnreadCountChanged", "publish_updated"],
     );
+}
+
+// A toggle patches one field without a version check. The push itself must propagate errors.
+const SETTINGS_PUSH: &str =
+    "sync.push_conversation_user_settings(conversation_id, 0, patch).await?;";
+
+fn has_strict_settings_push(source: &str) -> bool {
+    // A comment, a diagnostic string or a push in a different method is not evidence.
+    let Ok(non_code) = regex::Regex::new(r#"(?s)//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*""#) else {
+        return false;
+    };
+    let code = non_code.replace_all(source, " ");
+    let Some((_, method)) = code.split_once("async fn after_user_settings_write(") else {
+        return false;
+    };
+    let Some((_, body)) = method.split_once('{') else {
+        return false;
+    };
+    let mut depth = 1;
+    for part in body.split_inclusive(['{', '}', ';']) {
+        if part.ends_with('{') {
+            depth += 1;
+        } else if part.ends_with('}') {
+            depth -= 1;
+            if depth == 0 {
+                break;
+            }
+        } else if part.lines().map(str::trim).collect::<String>() == SETTINGS_PUSH {
+            return true;
+        }
+    }
+    false
 }
 
 fn verify_device_identity_encoding(errors: &mut Vec<String>, sdk_root: &Path) {
@@ -680,6 +715,39 @@ fn forbid_contains_any(errors: &mut Vec<String>, path: &Path, label: &str, needl
                     path.display()
                 ),
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SETTINGS_PUSH, has_strict_settings_push};
+
+    #[test]
+    fn settings_toggle_requires_zero_base_and_propagates_the_push_error() {
+        let check = |base: &str, suffix: &str| {
+            has_strict_settings_push(&format!(
+                "async fn after_user_settings_write() {{
+                    store.save().await?;
+                    sync.push_conversation_user_settings(conversation_id, {base}, patch)
+                        .await{suffix};
+                }}"
+            ))
+        };
+        assert!(check("0", "?"));
+        assert!(!check("base", "?"));
+        assert!(!check("1", "?"));
+        assert!(!check("0", ""));
+    }
+
+    #[test]
+    fn settings_push_must_be_code_in_the_toggle_method() {
+        for source in [
+            format!("async fn after_user_settings_write() {{ /* {SETTINGS_PUSH} */ }}"),
+            format!("async fn after_user_settings_write() {{ let note = \"{SETTINGS_PUSH}\"; }}"),
+            format!("async fn after_user_settings_write() {{}} fn other() {{ {SETTINGS_PUSH} }}"),
+        ] {
+            assert!(!has_strict_settings_push(&source), "{source}");
         }
     }
 }

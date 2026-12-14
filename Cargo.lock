@@ -1599,6 +1599,7 @@ dependencies = [
  "jsonwebtoken",
  "log",
  "once_cell",
+ "proc-macro2",
  "prost",
  "prost-types",
  "pulldown-cmark 0.12.2",

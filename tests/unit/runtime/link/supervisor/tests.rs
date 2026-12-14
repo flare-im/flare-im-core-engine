@@ -244,12 +244,21 @@ impl LinkDriver for FakeDriver {
 /// 令牌来源：给出 `token`；被拒后按 `renewals` 依次给新令牌。
 struct Tokens {
     token: String,
-    renewals: Mutex<VecDeque<Option<String>>>,
+    renewals: Mutex<VecDeque<ConnectToken>>,
     renew_calls: Mutex<Vec<String>>,
 }
 
 impl Tokens {
     fn new(token: &str, renewals: impl IntoIterator<Item = Option<String>>) -> Arc<Self> {
+        Self::renewing(
+            token,
+            renewals
+                .into_iter()
+                .map(|renewal| renewal.map_or(ConnectToken::Unavailable, ConnectToken::Ready)),
+        )
+    }
+
+    fn renewing(token: &str, renewals: impl IntoIterator<Item = ConnectToken>) -> Arc<Self> {
         Arc::new(Self {
             token: token.into(),
             renewals: Mutex::new(renewals.into_iter().collect()),
@@ -264,9 +273,13 @@ impl LinkTokenSource for Tokens {
         ConnectToken::Ready(self.token.clone())
     }
 
-    async fn renew_after_rejection(&self, rejected: &str) -> Option<String> {
+    async fn renew_after_rejection(&self, rejected: &str) -> ConnectToken {
         self.renew_calls.lock().unwrap().push(rejected.to_owned());
-        self.renewals.lock().unwrap().pop_front().flatten()
+        self.renewals
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or(ConnectToken::Unavailable)
     }
 }
 
@@ -479,6 +492,43 @@ async fn auth_rejection_renews_once_then_terminates() {
     h.link.reconnect_now().await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(h.driver.opened().len(), 2);
+}
+
+/// 续期请求没走通（网关暂不可用）不是会话失效：退避后再连，被拒时再续一次，换到就恢复在线。
+#[tokio::test]
+async fn unreachable_renewal_backs_off_instead_of_signing_out() {
+    let mut h = harness();
+    h.driver.script([
+        Err(rejected(ErrorCode::TokenExpired, "TOKEN_EXPIRED", None)),
+        Err(rejected(ErrorCode::TokenExpired, "TOKEN_EXPIRED", None)),
+    ]);
+    let tokens = Tokens::renewing(
+        "old",
+        [
+            ConnectToken::Unreachable(CoreSdkError::localized(
+                crate::error::ErrorCode::ServiceUnavailable,
+                "SERVICE_UNAVAILABLE",
+            )),
+            ConnectToken::Ready("new".to_owned()),
+        ],
+    );
+    h.link
+        .start("alice", tokens.clone())
+        .await
+        .expect("暂时续期失败时链路保留会话");
+    h.wait_phase(ConnectionPhase::Online, Duration::from_secs(10))
+        .await;
+    assert_eq!(
+        *tokens.renew_calls.lock().unwrap(),
+        vec!["old".to_owned(), "old".to_owned()]
+    );
+    let used: Vec<String> = h
+        .driver
+        .opened()
+        .into_iter()
+        .map(|(_, _, token)| token)
+        .collect();
+    assert_eq!(used.last().map(String::as_str), Some("new"));
 }
 
 #[tokio::test]

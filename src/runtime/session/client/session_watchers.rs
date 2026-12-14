@@ -43,11 +43,11 @@ impl LinkTokenSource for SessionTokens {
         }
     }
 
-    async fn renew_after_rejection(&self, rejected: &str) -> Option<String> {
-        self.client
-            .upgrade()?
-            .renew_connect_token(self.generation, rejected)
-            .await
+    async fn renew_after_rejection(&self, rejected: &str) -> ConnectToken {
+        match self.client.upgrade() {
+            Some(client) => client.renew_connect_token(self.generation, rejected).await,
+            None => ConnectToken::Unavailable,
+        }
     }
 }
 
@@ -298,23 +298,40 @@ impl ClientRuntime {
     /// 网关以鉴权原因拒绝了 `rejected`：续期一次。SDK 托管形态走刷新令牌向网关换新；宿主托管形态
     /// 问宿主装的续期回调。拿到的令牌与 `rejected` 不同才算换到——和被拒的那枚比，而不是和写回时的比：
     /// 宿主刷新成功后往往另起任务把新令牌推进来（update_access_token），它可能抢先写入。
+    ///
+    /// 只有网关明确拒绝刷新（鉴权失败）才算会话失效；网关没答复或答了服务不可用是一次网络失败，
+    /// 链路退避后再续期，不能当成过期把用户登出。
     pub(super) async fn renew_connect_token(
         &self,
         generation: u64,
         rejected: &str,
-    ) -> Option<String> {
+    ) -> ConnectToken {
         let sdk_managed = Self::sdk_auth_from_inner(&*self.device.inner.read().await).is_some();
-        if sdk_managed {
-            let provider = self.access_token_issuer().await?;
-            return match self.refresh_tokens_via_gateway(generation, &provider).await {
-                Ok(issued) if issued.token != rejected => Some(issued.token),
-                Ok(_) => None,
-                Err(err) => {
-                    tracing::warn!(%err, "renewing the connect token via the gateway failed");
-                    None
-                }
-            };
+        if !sdk_managed {
+            return self
+                .renew_host_connect_token(generation, rejected)
+                .await
+                .map_or(ConnectToken::Unavailable, ConnectToken::Ready);
         }
+        let Some(provider) = self.access_token_issuer().await else {
+            return ConnectToken::Unavailable;
+        };
+        match self.refresh_tokens_via_gateway(generation, &provider).await {
+            Ok(issued) if issued.token != rejected => ConnectToken::Ready(issued.token),
+            Ok(_) => ConnectToken::Unavailable,
+            Err(err) if is_auth_failure(&err) => {
+                tracing::warn!(%err, "the gateway refused to renew the connect token");
+                ConnectToken::Unavailable
+            }
+            Err(err) => {
+                tracing::warn!(%err, "renewing the connect token failed; retrying with backoff");
+                ConnectToken::Unreachable(as_network_failure(err))
+            }
+        }
+    }
+
+    /// 宿主托管形态的续期：问宿主装的续期回调。
+    async fn renew_host_connect_token(&self, generation: u64, rejected: &str) -> Option<String> {
         let refresher = {
             let g = self.device.inner.read().await;
             if g.session_generation != generation {

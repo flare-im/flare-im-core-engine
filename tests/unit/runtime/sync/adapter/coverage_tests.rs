@@ -31,8 +31,14 @@ use crate::infrastructure::transport::socket::PacketSender;
 const USER: &str = "u1";
 const CONVERSATION: &str = "c1";
 
-async fn new_adapter() -> (SyncProtocolAdapter, StoreProvider) {
-    let stores = in_memory_im_provider();
+#[path = "summary_tests.rs"]
+mod summary_tests;
+
+pub(super) async fn new_adapter() -> (SyncProtocolAdapter, StoreProvider) {
+    adapter_with_stores(in_memory_im_provider()).await
+}
+
+async fn adapter_with_stores(stores: StoreProvider) -> (SyncProtocolAdapter, StoreProvider) {
     let bus = EventBus::new();
     let pipeline = NotificationInboundPipeline::new(
         Arc::new(NotificationHandlerRegistry::new()),
@@ -441,6 +447,65 @@ async fn a_snapshot_row_proves_between_its_oldest_and_newest_message() {
         .await
         .unwrap();
     assert_eq!(ranges(&stores).await, vec![(970, 1000)]);
+}
+
+#[tokio::test]
+async fn snapshot_skip_proves_its_seq_without_becoming_a_message() {
+    let (adapter, stores) = new_adapter().await;
+    let mut recalled = message(38);
+    recalled.status = flare_im_core_protocol::common::MessageStatus::Recalled.into();
+    let mut skip = message(39);
+    skip.client_msg_id.clear();
+    skip.sender_id.clear();
+    skip.attributes
+        .insert("__sync_skip".into(), "visibility_filtered".into());
+    let watermark = adapter
+        .sync_apply_use_case
+        .apply_snapshot_row(
+            USER,
+            crate::domain::sync::SnapshotRow {
+                conversation_id: CONVERSATION.into(),
+                messages: vec![recalled, skip.clone()],
+                last_conversation_seq: 39,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(watermark, 39);
+    assert_eq!(ranges(&stores).await, vec![(38, 39)]);
+    assert!(stores.messages.get("s39").await.unwrap().is_none());
+
+    // A snapshot cached before the fix must not consume a visible page slot.
+    stores
+        .messages
+        .save_one(&IMMessage::try_from(skip).unwrap())
+        .await
+        .unwrap();
+    local_rows(&stores, [44]).await;
+    let view = crate::application::queries::MessageViewAssembler::new(
+        stores.messages.clone(),
+        stores.user_profiles_reader.unwrap(),
+    );
+    assert!(view.get("s39").await.unwrap().is_none());
+    assert!(
+        view.get_many(&[], &["s39".into()])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let page = view.list(CONVERSATION, 0, 2).await.unwrap();
+    assert_eq!(page.len(), 2);
+    assert_eq!(page[0].conversation_seq, 44);
+    assert_eq!(page[1].conversation_seq, 38);
+    assert!(page[1].is_recalled);
+    let newer = view.list_after(CONVERSATION, 38, 1).await.unwrap();
+    assert_eq!(newer[0].conversation_seq, 44);
+    let reload = view
+        .latest_window_through(CONVERSATION, 44, 2)
+        .await
+        .unwrap();
+    assert_eq!(reload[1].conversation_seq, 38);
 }
 
 /// 回填页：还有更早时证明 [页内最小 seq, B-1]，到起点（含空页）时证明 [1, B-1]。

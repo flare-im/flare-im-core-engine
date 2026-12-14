@@ -2,6 +2,10 @@
 
 use super::*;
 
+// The account cursor may have advanced on another device and been echoed
+// into local storage. Only completed home syncs establish this checkpoint.
+const LOCAL_SUMMARY_CURSOR_KEY: &str = "__local_conversations__";
+
 impl SyncProtocolAdapter {
     /// 拉取会话列表（conversation.proto SyncConversationsRequest，经 DATA 发送）
     pub async fn sync_conversations_impl(&self, user_id: &str) -> Result<()> {
@@ -80,36 +84,29 @@ impl SyncProtocolAdapter {
         }
     }
 
-    async fn select_summary_cursor(&self, user_id: &str) -> Result<String> {
-        let prior_cursor = self
+    async fn local_summary_cursor_ms(&self, user_id: &str) -> Result<Option<u64>> {
+        Ok(self
             .stores
             .cursors
-            .get_conversation_cursor(user_id, CONVERSATION_CURSOR_KEY)
-            .await?;
-        let local_cursor_ms = prior_cursor.as_ref().and_then(|cursor| {
-            if cursor.last_seq > 0 {
-                Some(cursor.last_seq)
-            } else if cursor.synced_at > 0 {
-                Some(cursor.synced_at)
-            } else {
-                None
-            }
-        });
-        let remote_cursor_ms = match self
-            .get_remote_cursor_seq(user_id, CONVERSATION_CURSOR_KEY)
-            .await
-        {
-            Ok(cursor) => cursor,
-            Err(error) => {
-                tracing::warn!(
-                    error = %error,
-                    "远端会话游标拉取失败，跳过远端游标继续会话列表同步"
-                );
-                None
-            }
-        };
+            .get_conversation_cursor(user_id, LOCAL_SUMMARY_CURSOR_KEY)
+            .await?
+            .map(|cursor| cursor.last_seq)
+            .filter(|seq| *seq > 0))
+    }
 
+    async fn select_summary_cursor(&self, user_id: &str) -> Result<String> {
+        let local_cursor_ms = self.local_summary_cursor_ms(user_id).await?;
         let local_conv_count = self.stores.conversations.list().await?.len();
+        let remote_cursor_ms = if local_cursor_ms.is_some() && local_conv_count > 0 {
+            self.get_remote_cursor_seq(user_id, CONVERSATION_CURSOR_KEY)
+                .await
+                .unwrap_or_else(|error| {
+                    tracing::warn!(error = %error, "远端会话游标拉取失败，改为全量同步");
+                    None
+                })
+        } else {
+            None
+        };
         let cursor_selection = SyncPolicy::select_conversation_cursor_ms(
             local_cursor_ms,
             remote_cursor_ms,
@@ -120,10 +117,13 @@ impl SyncProtocolAdapter {
                 "服务端未返回 __conversations__ 游标（常见于同步编排实例冷启动/缓存未命中）；放弃本地时间游标，全量拉会话列表"
             );
         }
-        let cursor = cursor_selection
-            .selected_cursor_ms
-            .map(|value| value.to_string())
-            .unwrap_or_default();
+        // 对已有缓存但缺少可信列表水位的设备，从零重读摘要。沿用各会话的消息和
+        // 关键事件游标，避免冷启尾页快照跳过旧消息的离线撤回。
+        let cursor = match cursor_selection.selected_cursor_ms {
+            Some(value) => value.to_string(),
+            None if cursor_selection.force_full_sync && local_conv_count > 0 => "0".to_owned(),
+            None => String::new(),
+        };
 
         tracing::debug!(
             local_cursor = ?local_cursor_ms,
@@ -304,7 +304,15 @@ impl SyncProtocolAdapter {
             return Err(CoreSdkError::System("home sync session changed".into()));
         }
         if watermark_ms > 0 {
-            self.save_watermark_cursor(user_id, CONVERSATION_CURSOR_KEY, watermark_ms)
+            self.sync_apply_use_case
+                .save_watermark_with_remote(
+                    user_id,
+                    LOCAL_SUMMARY_CURSOR_KEY,
+                    watermark_ms,
+                    |_, _, seq| async move {
+                        self.queue_remote_cursor(CONVERSATION_CURSOR_KEY, seq).await
+                    },
+                )
                 .await?;
         }
         self.sync_apply_use_case
@@ -623,3 +631,7 @@ pub(super) fn is_cold_start_tail_snapshot(
         && safe_max_seq == 0
         && remote_max_seq > 0
 }
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/runtime/sync/adapter/home_checkpoint_tests.rs"]
+mod home_checkpoint_tests;

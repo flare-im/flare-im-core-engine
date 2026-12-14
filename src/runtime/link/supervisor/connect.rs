@@ -266,14 +266,27 @@ impl Supervisor {
             OpResult::Token(ConnectToken::Unavailable) => {
                 self.terminate(ActionRequiredReason::Expired).await
             }
-            OpResult::Renewed(Some(token)) => {
+            OpResult::Renewed(ConnectToken::Ready(token)) => {
                 tracing::info!("connect token renewed after the gateway rejected it; reconnecting");
                 if let Some(round) = self.round.as_mut() {
                     round.token = Some(token);
                 }
                 self.next_attempt();
             }
-            OpResult::Renewed(None) => self.terminate(ActionRequiredReason::Expired).await,
+            OpResult::Renewed(ConnectToken::Unreachable(error)) => {
+                // 续期请求没走通（网络或服务暂不可用）：会话还在，退避后再连，被拒时允许再续一次。
+                tracing::warn!(%error, "connect token renewal unreachable; retrying with backoff");
+                if let Some(session) = self.session.as_mut() {
+                    session.auth_renewed = false;
+                }
+                if let Some(round) = self.round.as_mut() {
+                    round.last_error = Some(error);
+                }
+                self.round_exhausted();
+            }
+            OpResult::Renewed(ConnectToken::Unavailable) => {
+                self.terminate(ActionRequiredReason::Expired).await
+            }
             OpResult::Opened {
                 epoch,
                 target,

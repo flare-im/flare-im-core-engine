@@ -253,6 +253,7 @@ impl SyncProtocolAdapter {
     pub async fn sync_critical_events(
         &self,
         conversations: &[crate::domain::Conversation],
+        reason: SyncReason,
     ) -> Result<()> {
         let user_id = self.current_user_id().await;
         if user_id.is_empty() || conversations.is_empty() {
@@ -273,10 +274,10 @@ impl SyncProtocolAdapter {
                 .cursors
                 .get_conversation_cursor(&user_id, &cursor_key)
                 .await?
-                .map(|c| c.last_seq as i64)
+                .map(|c| c.last_seq)
                 .unwrap_or(0);
 
-            if watermark_provably_clean(summary_max_seq, after_seq.max(0) as u64) {
+            if !SyncPolicy::should_query_critical_events(conversation, after_seq, reason) {
                 skipped = skipped.saturating_add(1);
                 continue;
             }
@@ -287,7 +288,7 @@ impl SyncProtocolAdapter {
                     .sync_socket
                     .request_query_events(
                         &conversation_id,
-                        u64::try_from(after_seq).unwrap_or_default(),
+                        after_seq,
                         200,
                         SyncPolicy::critical_event_query_plan().event_types,
                     )
@@ -327,13 +328,10 @@ impl SyncProtocolAdapter {
                     .sync_apply_use_case
                     .apply_critical_events(&user_id, &page.events)
                     .await;
-                let safe_event_seq = max_applied_event_prefix_seq(
-                    after_seq.max(0) as u64,
-                    &page.events,
-                    &applied_event_seqs,
-                );
-                if safe_event_seq > after_seq.max(0) as u64 {
-                    after_seq = safe_event_seq as i64;
+                let safe_event_seq =
+                    max_applied_event_prefix_seq(after_seq, &page.events, &applied_event_seqs);
+                if safe_event_seq > after_seq {
+                    after_seq = safe_event_seq;
                     self.save_critical_checkpoint(&user_id, &cursor_key, safe_event_seq)
                         .await;
                 }
@@ -353,14 +351,13 @@ impl SyncProtocolAdapter {
                 }
             }
 
-            // I4：本会话事件已拉到服务端水位 → 把检查位点抬到摘要水位，
-            // 使下一轮（重连/前台高频触发）可证明跳过，QueryEvents 从 O(会话数) 降为 O(变化)。
-            if fully_caught_up && summary_max_seq > after_seq.max(0) as u64 {
+            // 完整回放后才允许后续高频检查按摘要跳过。保留高于消息序号的事件位点。
+            if fully_caught_up && summary_max_seq > after_seq {
                 self.save_critical_checkpoint(&user_id, &cursor_key, summary_max_seq)
                     .await;
             }
         }
-        tracing::debug!(total, skipped, "critical events sweep done (changed-only)");
+        tracing::debug!(total, skipped, ?reason, "critical events sweep done");
         Ok(())
     }
 }

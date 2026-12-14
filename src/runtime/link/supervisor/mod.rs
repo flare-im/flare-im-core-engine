@@ -189,7 +189,7 @@ mod handle;
 /// 进行中的异步操作的结果。
 enum OpResult {
     Token(ConnectToken),
-    Renewed(Option<String>),
+    Renewed(ConnectToken),
     Opened {
         epoch: u64,
         target: LinkTarget,

@@ -8,10 +8,13 @@ use crate::error::Result;
 
 /// Local card text for the summary's already materialized message. Never fetches a catalog.
 pub(crate) trait CardPreviews: Send + Sync {
+    /// Queries may reuse static lines. A refresh always requests a new projection.
+    /// Returning `None` leaves any matching cached preview intact.
     fn localized_lines(
         &self,
         message: &crate::domain::IMMessage,
         viewer: &str,
+        can_reuse_static_lines: bool,
     ) -> Option<std::collections::BTreeMap<String, String>>;
 }
 

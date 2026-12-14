@@ -41,3 +41,19 @@ fn cursor_selection_drops_local_incremental_when_remote_missing() {
     assert!(decision.drop_local_incremental_cursor);
     assert!(!decision.force_full_sync);
 }
+
+#[test]
+fn offline_summary_cursor_tracks_only_this_devices_applied_watermark() {
+    for remote in [5, 10, 20] {
+        let decision = SyncPolicy::select_conversation_cursor_ms(Some(10), Some(remote), 5);
+        assert_eq!(decision.selected_cursor_ms, Some(10));
+        assert!(!decision.force_full_sync);
+    }
+}
+
+#[test]
+fn offline_summary_cursor_requires_a_local_checkpoint_even_with_cached_rows() {
+    let decision = SyncPolicy::select_conversation_cursor_ms(None, Some(20), 5);
+    assert_eq!(decision.selected_cursor_ms, None);
+    assert!(decision.force_full_sync);
+}

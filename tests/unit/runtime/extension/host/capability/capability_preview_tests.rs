@@ -1,5 +1,6 @@
 use super::super::catalog_record::{CatalogRecord, CatalogRecords};
 use super::*;
+use crate::application::commands::ConversationProjectionApplier;
 use crate::application::queries::{ConversationViewAssembler, MessageViewAssembler};
 use crate::domain::content::model::message_elem::{PLUGIN_MESSAGE_CARD_TYPE, QuoteElem, TextElem};
 use crate::domain::content::policy::preview_storage::decode_or_user_text;
@@ -21,18 +22,18 @@ fn raw_catalog() -> serde_json::Value {
     json!({
         "appId": "app", "version": 1, "validUntilMs": 1,
         "plugins": [{
-            "pluginId": "example.call", "version": "1.0.0", "manifestDigest": "digest",
+            "pluginId": "example.note", "version": "1.0.0", "manifestDigest": "digest",
             "grantRevision": 1, "operations": [],
             "extensions": {"platforms": ["web"], "contributions": [{
-                "id": "example.call.card", "kind": "message-content", "schemaVersion": 1,
-                "entityPath": "/callId", "requiredPermissions": [],
+                "id": "example.note.card", "kind": "message-content", "schemaVersion": 1,
+                "entityPath": "/noteId", "requiredPermissions": [],
                 "schema": {
-                    "title": "通话", "fields": [], "actions": [],
-                    "blocks": [{"kind": "status", "path": "/endReason",
-                        "hiddenWhen": [{"path": "/endReason", "exists": true, "negate": true}],
-                        "values": {"declined": status("已拒绝")}}],
-                    "translations": {"en-US": {"title": "Call", "fields": [], "actions": {},
-                        "texts": {"语音通话": "Voice call", "已拒绝": "Declined"}}}
+                    "title": "条目", "fields": [], "actions": [],
+                    "blocks": [{"kind": "status", "path": "/result",
+                        "hiddenWhen": [{"path": "/result", "exists": true, "negate": true}],
+                        "values": {"saved": status("已保存")}}],
+                    "translations": {"en-US": {"title": "Note", "fields": [], "actions": {},
+                        "texts": {"更新内容": "Update", "已保存": "Saved"}}}
                 }
             }]}
         }]
@@ -55,15 +56,19 @@ async fn next_update(events: &mut crate::events::EventReceiver) -> String {
 }
 
 fn card(server_id: &str) -> IMMessage {
+    let envelope = json!({
+        "pluginId": "example.note", "contributionId": "example.note.card", "schemaVersion": 1,
+        "summary": "更新内容", "displayName": "Flare Notes",
+        "payload": {"noteId": "n-1"}
+    });
+    app_card(server_id, envelope)
+}
+
+fn app_card(server_id: &str, envelope: serde_json::Value) -> IMMessage {
     use flare_im_core_protocol::common::{
         AppCardContent, Message, MessageContent, message_content::Content,
     };
 
-    let envelope = json!({
-        "pluginId": "example.call", "contributionId": "example.call.card", "schemaVersion": 1,
-        "summary": "语音通话", "displayName": "Flare Calls",
-        "payload": {"callId": "c-1"}
-    });
     IMMessage::try_from(Message {
         server_id: server_id.into(),
         client_msg_id: format!("client-{server_id}"),
@@ -73,7 +78,7 @@ fn card(server_id: &str) -> IMMessage {
         message_type: MessageType::AppCard.into(),
         content: Some(MessageContent {
             content: Some(Content::AppCard(AppCardContent {
-                app_id: "example.call".into(),
+                app_id: envelope["pluginId"].as_str().unwrap().into(),
                 card_type: PLUGIN_MESSAGE_CARD_TYPE.into(),
                 payload: serde_json::to_vec(&envelope).unwrap(),
                 ..Default::default()
@@ -93,6 +98,16 @@ struct Inbox {
 }
 
 impl Inbox {
+    fn conversation_views(&self) -> ConversationViewAssembler {
+        ConversationViewAssembler::new(
+            self.conversations.clone(),
+            Arc::new(MemoryUserProfileStore::new()),
+        )
+        .with_message_reader(self.messages.clone())
+        .with_current_user(self.user.clone())
+        .with_card_previews(Arc::new(self.api.clone()))
+    }
+
     fn message_views(&self) -> MessageViewAssembler {
         MessageViewAssembler::new(
             self.messages.clone(),
@@ -104,10 +119,14 @@ impl Inbox {
 }
 
 async fn inbox(warm: bool) -> Inbox {
+    inbox_with_catalog(warm.then(raw_catalog)).await
+}
+
+async fn inbox_with_catalog(catalog: Option<serde_json::Value>) -> Inbox {
     let backend = in_memory_empty_im_provider().extension_records.unwrap();
-    if warm {
+    if let Some(catalog) = catalog {
         CatalogRecords::new(backend.clone(), "app".into())
-            .save(USER, &CatalogRecord::new(raw_catalog(), now_millis()))
+            .save(USER, &CatalogRecord::new(catalog, now_millis()))
             .await
             .unwrap();
     }
@@ -159,6 +178,143 @@ async fn inbox(warm: bool) -> Inbox {
     }
 }
 
+fn mapped_catalog() -> serde_json::Value {
+    let mut catalog = raw_catalog();
+    let plugin = &mut catalog["plugins"][0];
+    plugin["pluginId"] = json!("example.item");
+    plugin["extensions"]["contributions"] = json!([{
+        "id": "example.item.card", "kind": "message-content", "schemaVersion": 1,
+        "entityPath": "/id", "requiredPermissions": [],
+        "schema": {
+            "title": "Item", "actions": [],
+            "fields": [{"label":"Mode", "path":"/mode", "values":{"a":"First", "b":"Second"}}],
+            "blocks": [{"kind":"status", "path":"/state",
+                        "values":{"done":{"label":"Done", "tone":"neutral"}}}]
+        }
+    }]);
+    catalog
+}
+
+fn stored_item(id: &str, seq: u64, summary: &str) -> IMMessage {
+    let mut message = app_card(
+        id,
+        json!({
+            "pluginId":"example.item", "contributionId":"example.item.card", "schemaVersion":1,
+            "summary":summary, "displayName":"Items", "payload":{"id":id, "mode":"a"}
+        }),
+    );
+    message.conversation_seq = seq;
+    message
+}
+
+fn cache_line(item: &mut IMMessage, line: &str) {
+    let mut payload = decode_or_user_text(&item.text_preview);
+    payload.a.localized = Some([(String::new(), line.to_owned())].into());
+    item.text_preview = serde_json::to_string(&payload).unwrap();
+}
+
+async fn store_updated_item(inbox: &Inbox, item: &IMMessage, version: u64, mode: &str) {
+    inbox.messages.save_one(item).await.unwrap();
+    let state = serde_json::from_value(json!({
+        "entity":item.server_id, "version":version, "values":{"mode":mode, "state":"done"}
+    }))
+    .unwrap();
+    let applied = inbox
+        .messages
+        .apply_plugin_shared_state(&item.server_id, &state)
+        .await
+        .unwrap();
+    assert_eq!(applied, OperationApplyResult::Applied);
+}
+
+#[tokio::test]
+async fn list_and_timeline_project_the_latest_card_without_rewriting_history() {
+    let inbox = inbox_with_catalog(Some(mapped_catalog())).await;
+    let earlier = stored_item("earlier", 53, "[First]");
+    store_updated_item(&inbox, &earlier, 3, "a").await;
+    let mut latest = stored_item("latest", 59, "[First]");
+    latest.sender_id = USER.into();
+    store_updated_item(&inbox, &latest, 4, "b").await;
+    assert_eq!(earlier.text_preview, latest.text_preview);
+    let mut stores = in_memory_empty_im_provider().store_ports();
+    stores.conversations = inbox.conversations.clone();
+    stores.messages = inbox.messages.clone();
+    ConversationProjectionApplier::new(stores, inbox.bus.clone())
+        .apply_synced_messages(&[latest.clone(), earlier], USER)
+        .await
+        .unwrap();
+    let row = inbox
+        .conversation_views()
+        .list(false)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(row.last_message_id.as_deref(), Some("latest"));
+    assert_eq!(row.max_seq, 59);
+    assert_eq!(row.last_sender_id.as_deref(), Some(USER));
+    let token = row.last_message_preview.unwrap();
+    assert_eq!(
+        decode_or_user_text(&token).a.localized.unwrap()[""],
+        "[Item] Second · Done"
+    );
+    assert_eq!(row.last_message.unwrap().text, token);
+    let page = inbox
+        .message_views()
+        .list("conversation-1", 0, 10)
+        .await
+        .unwrap();
+    assert_eq!(page[0].text_preview, token);
+    assert_eq!(
+        decode_or_user_text(&page[1].text_preview)
+            .a
+            .localized
+            .unwrap()[""],
+        "[Item] First · Done"
+    );
+    let stored = inbox.messages.get("latest").await.unwrap().unwrap();
+    assert_eq!(stored.text_preview, latest.text_preview);
+    assert_eq!(stored.plugin_message().unwrap().summary, "[First]");
+    let summary = inbox
+        .conversations
+        .get("conversation-1")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(summary.last_message_id.as_deref(), Some("latest"));
+    assert_eq!(summary.last_message_preview, Some(latest.text_preview));
+}
+
+#[tokio::test]
+async fn a_cached_line_cannot_mask_newer_state_but_survives_an_unavailable_catalog() {
+    let inbox = inbox_with_catalog(Some(mapped_catalog())).await;
+    let mut item = stored_item("latest", 59, "First");
+    cache_line(&mut item, "[Item] First · Done");
+    store_updated_item(&inbox, &item, 4, "b").await;
+    let views = inbox.message_views();
+    let token = views.get("latest").await.unwrap().unwrap().text_preview;
+    assert_eq!(
+        decode_or_user_text(&token).a.localized.unwrap()[""],
+        "[Item] Second · Done"
+    );
+    inbox.api.drop_catalog_projection();
+    assert_eq!(
+        views.get("latest").await.unwrap().unwrap().text_preview,
+        item.text_preview
+    );
+}
+
+#[tokio::test]
+async fn a_cached_mapped_label_is_resolved_even_before_the_first_state_event() {
+    let inbox = inbox_with_catalog(Some(mapped_catalog())).await;
+    let mut item = stored_item("item", 2, "[First]");
+    cache_line(&mut item, "[Item] [First]");
+    inbox.messages.save_one(&item).await.unwrap();
+    let view = inbox.message_views().get("item").await.unwrap().unwrap();
+    let lines = decode_or_user_text(&view.text_preview).a.localized.unwrap();
+    assert_eq!(lines[""], "[Item] First");
+}
+
 #[tokio::test]
 async fn timeline_and_message_reads_fill_only_missing_card_lines_without_writing() {
     let inbox = inbox(true).await;
@@ -167,26 +323,21 @@ async fn timeline_and_message_reads_fill_only_missing_card_lines_without_writing
     assert_eq!(stored.k, keys::CUSTOM);
     assert_eq!(
         stored.a.description.as_deref(),
-        Some("[Flare Calls] 语音通话")
+        Some("[Flare Notes] 更新内容")
     );
     assert!(stored.a.localized.is_none());
     let views = inbox.message_views();
-    let expected = ConversationViewAssembler::new(
-        inbox.conversations.clone(),
-        Arc::new(MemoryUserProfileStore::new()),
-    )
-    .with_message_reader(inbox.messages.clone())
-    .with_current_user(inbox.user.clone())
-    .with_card_previews(Arc::new(inbox.api.clone()))
-    .get("conversation-1")
-    .await
-    .unwrap()
-    .unwrap()
-    .last_message_preview
-    .unwrap();
+    let expected = inbox
+        .conversation_views()
+        .get("conversation-1")
+        .await
+        .unwrap()
+        .unwrap()
+        .last_message_preview
+        .unwrap();
     assert_eq!(
         decode_or_user_text(&expected).a.localized.unwrap()["en-US"],
-        "[Call] Voice call"
+        "[Note] Update"
     );
     let key = MessageKey {
         conversation_id: original.conversation_id.clone(),
@@ -268,7 +419,7 @@ async fn card_quote_uses_the_visible_local_original_even_outside_the_page() {
     let expected = &page[1].text_preview;
     assert_eq!(
         decode_or_user_text(expected).a.localized.unwrap()["en-US"],
-        "[Call] Voice call"
+        "[Note] Update"
     );
     assert_eq!(page[0].quote_preview.as_ref(), Some(expected));
     let view = views.get("reply").await.unwrap().unwrap();
@@ -354,8 +505,8 @@ async fn listing_an_unopened_card_uses_the_readers_local_catalog_without_writing
     let text = row.last_message_preview.unwrap();
     assert_eq!(row.last_message.unwrap().text, text);
     let lines = decode_or_user_text(&text).a.localized.unwrap();
-    assert_eq!(lines[""], "[通话] 语音通话");
-    assert_eq!(lines["en-US"], "[Call] Voice call");
+    assert_eq!(lines[""], "[条目] 更新内容");
+    assert_eq!(lines["en-US"], "[Note] Update");
     let fallback = card("server-1").text_preview;
     assert_eq!(
         messages
@@ -402,7 +553,7 @@ async fn a_late_catalog_refreshes_the_last_card_without_opening_the_conversation
                 success: true,
                 data,
                 request_id: "read".into(),
-                plugin_id: "example.call".into(),
+                plugin_id: "example.note".into(),
                 capability_id: UI_CATALOG_OPERATION.into(),
                 error: None,
             })
@@ -415,7 +566,7 @@ async fn a_late_catalog_refreshes_the_last_card_without_opening_the_conversation
     let text = row.last_message_preview.unwrap();
     assert_eq!(
         decode_or_user_text(&text).a.localized.unwrap()[""],
-        "[通话] 语音通话"
+        "[条目] 更新内容"
     );
     assert_eq!(
         messages
@@ -465,12 +616,12 @@ async fn refresh_repairs_a_stale_summary_but_never_replaces_a_newer_message() {
         .update_last_message("conversation-1", "server-2", "sender", 2, Some("newer"), 2)
         .await
         .unwrap();
-    let declined = serde_json::from_value(
-        json!({"entity": "c-1", "version": 2, "values": {"endReason": "declined"}}),
+    let saved = serde_json::from_value(
+        json!({"entity": "n-1", "version": 2, "values": {"result": "saved"}}),
     )
     .unwrap();
     messages
-        .apply_plugin_shared_state("server-1", &declined)
+        .apply_plugin_shared_state("server-1", &saved)
         .await
         .unwrap();
     driver
@@ -504,22 +655,22 @@ async fn a_card_preview_is_written_per_language_and_follows_the_shared_state() {
     }));
     assert_eq!(next_update(&mut events).await, "conversation-1");
     let lines = localized("server-1").await;
-    assert_eq!(lines[""], "[通话] 语音通话");
-    assert_eq!(lines["en-US"], "[Call] Voice call");
+    assert_eq!(lines[""], "[条目] 更新内容");
+    assert_eq!(lines["en-US"], "[Note] Update");
     let conversation = conversations.get("conversation-1").await.unwrap().unwrap();
     let preview = decode_or_user_text(conversation.last_message_preview.as_deref().unwrap());
     assert_eq!(
         preview.a.description.as_deref(),
-        Some("[Flare Calls] 语音通话")
+        Some("[Flare Notes] 更新内容")
     );
-    assert_eq!(preview.a.localized.unwrap()["en-US"], "[Call] Voice call");
+    assert_eq!(preview.a.localized.unwrap()["en-US"], "[Note] Update");
 
-    let declined: flare_im_plugin_sdk_protocol::state::SharedState = serde_json::from_value(
-        json!({"entity": "c-1", "version": 2, "values": {"endReason": "declined"}}),
+    let saved: flare_im_plugin_sdk_protocol::state::SharedState = serde_json::from_value(
+        json!({"entity": "n-1", "version": 2, "values": {"result": "saved"}}),
     )
     .unwrap();
     messages
-        .apply_plugin_shared_state("server-1", &declined)
+        .apply_plugin_shared_state("server-1", &saved)
         .await
         .unwrap();
     bus.publish(SdkEvent::Message(MessageEvent::PluginStateChanged {
@@ -530,6 +681,6 @@ async fn a_card_preview_is_written_per_language_and_follows_the_shared_state() {
     next_update(&mut events).await;
     assert_eq!(
         localized("server-1").await["en-US"],
-        "[Call] Voice call · Declined"
+        "[Note] Update · Saved"
     );
 }

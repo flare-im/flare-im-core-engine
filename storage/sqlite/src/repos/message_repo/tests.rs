@@ -867,7 +867,7 @@ async fn init_schema_backfills_fts_for_existing_messages() {
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(version, 7);
+    assert_eq!(version, 8);
 
     let repo = SqliteMessageRepo::new(pool);
     let results = repo.search("searchable", 10).await.unwrap();
@@ -1203,4 +1203,5 @@ async fn reconcile_outgoing_read_by_peer_seq_never_downgrades_read() {
     assert!(other.is_read);
 }
 
+mod card_search;
 mod mutations;

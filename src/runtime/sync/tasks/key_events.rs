@@ -1,4 +1,4 @@
-//! 关键事件补偿任务（Init）：基于 storage.QueryEvents 回放撤回/编辑/删除等关键事件。
+//! 后台关键事件补偿任务：基于 storage.QueryEvents 回放撤回/编辑/删除等关键事件。
 
 use std::pin::Pin;
 use std::sync::Arc;
@@ -46,7 +46,9 @@ impl SyncTask for KeyEventsSyncTask {
             ctx.report_progress("syncing critical events");
             // 共享快照：与同 phase 其他任务复用一次 list 查询。
             let conversations = ctx.conversations_snapshot().await?;
-            handler.sync_critical_events(&conversations).await?;
+            handler
+                .sync_critical_events(&conversations, ctx.run.reason)
+                .await?;
             debug!(task = "key_events", "sync phase: key events done");
             Ok(SyncTaskResult::ok())
         })
