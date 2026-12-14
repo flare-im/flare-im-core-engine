@@ -29,6 +29,10 @@ use crate::events::{EventBus, MessageEvent, SdkEvent};
 use crate::extension::middleware::MiddlewareChain;
 use crate::infrastructure::persistence::memory_im::{MemoryConversationStore, MemoryMessageStore};
 
+#[cfg(all(feature = "storage-sqlite", not(target_arch = "wasm32")))]
+#[path = "media_captions.rs"]
+mod media_captions;
+
 struct TestHarness {
     usecase: Arc<MessageSendUseCase>,
     messages: Arc<dyn MessageStore>,
@@ -597,6 +601,7 @@ async fn a_local_mp4_video_built_without_duration_goes_out_with_its_container_du
             "conv-media",
             "hugo",
             path.to_str().unwrap(),
+            "",
             Some("peer-1"),
         )
         .expect("video message"),

@@ -275,12 +275,14 @@ impl Draft {
         &self,
         conversation_id: &str,
         source: MediaSource,
+        description: Option<&str>,
     ) -> Result<IMMessage> {
         let sender_id = self.current_sender_id().await?;
         let msg = (self.build)(DraftRequest::Image {
             conversation_id,
             sender_id: &sender_id,
             image_id: media_locator(&source)?,
+            description: description.unwrap_or_default().trim(),
         })?;
         self.route_media(conversation_id, msg, vec![source]).await
     }
@@ -343,12 +345,14 @@ impl Draft {
         &self,
         conversation_id: &str,
         source: MediaSource,
+        description: Option<&str>,
     ) -> Result<IMMessage> {
         let sender_id = self.current_sender_id().await?;
         let msg = (self.build)(DraftRequest::Video {
             conversation_id,
             sender_id: &sender_id,
             video_id: media_locator(&source)?,
+            description: description.unwrap_or_default().trim(),
         })?;
         self.route_media(conversation_id, msg, vec![source]).await
     }

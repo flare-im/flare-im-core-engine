@@ -48,6 +48,7 @@ pub(crate) enum DraftRequest<'a> {
         conversation_id: &'a str,
         sender_id: &'a str,
         image_id: &'a str,
+        description: &'a str,
     },
     ImageWithThumbnail {
         conversation_id: &'a str,
@@ -66,6 +67,7 @@ pub(crate) enum DraftRequest<'a> {
         conversation_id: &'a str,
         sender_id: &'a str,
         video_id: &'a str,
+        description: &'a str,
     },
     Audio {
         conversation_id: &'a str,

@@ -183,12 +183,15 @@ impl<C: MessageIdentity> MessageBuilderServiceFor<C> {
         conversation_id: impl Into<String>,
         sender_id: impl Into<String>,
         image_id: impl Into<String>,
+        description: &str,
         channel_id: Option<&str>,
     ) -> Result<IMMessage> {
         Self::build_with_content(
             conversation_id,
             sender_id,
-            ContentBuilder::image(image_id).build(),
+            ContentBuilder::image(image_id)
+                .description(description)
+                .build(),
             channel_id,
         )
     }
@@ -235,12 +238,15 @@ impl<C: MessageIdentity> MessageBuilderServiceFor<C> {
         conversation_id: impl Into<String>,
         sender_id: impl Into<String>,
         video_id: impl Into<String>,
+        description: &str,
         channel_id: Option<&str>,
     ) -> Result<IMMessage> {
         Self::build_with_content(
             conversation_id,
             sender_id,
-            ContentBuilder::video(video_id).build(),
+            ContentBuilder::video(video_id)
+                .description(description)
+                .build(),
             channel_id,
         )
     }

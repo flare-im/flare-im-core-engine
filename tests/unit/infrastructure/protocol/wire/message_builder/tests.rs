@@ -178,7 +178,7 @@ fn build_all_supported_message_types_to_strong_elem_contracts() {
             "image",
             MessageType::Image,
             "image",
-            MessageBuilderService::build_image("conv-1", "sender-1", "image-1", None)
+            MessageBuilderService::build_image("conv-1", "sender-1", "image-1", "", None)
                 .expect("image"),
         ),
         (
@@ -212,7 +212,7 @@ fn build_all_supported_message_types_to_strong_elem_contracts() {
             "video",
             MessageType::Video,
             "video",
-            MessageBuilderService::build_video("conv-1", "sender-1", "video-1", None)
+            MessageBuilderService::build_video("conv-1", "sender-1", "video-1", "", None)
                 .expect("video"),
         ),
         (
@@ -524,7 +524,7 @@ fn a_forward_record_carries_readable_words_and_sender_names() {
         source.sender_name = snapshot.into();
         source
     };
-    let image = MessageBuilderService::build_image("conv-src", "u-bob", "image-1", None)
+    let image = MessageBuilderService::build_image("conv-src", "u-bob", "image-1", "", None)
         .expect("image source");
     let mut card = text("Lab Bob", "");
     card.content = Some(Elem::Custom(CustomElem {

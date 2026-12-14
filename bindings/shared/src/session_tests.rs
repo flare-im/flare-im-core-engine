@@ -1,21 +1,122 @@
 use flare_im_core_engine::client::IMClient;
 use flare_im_core_engine::client::{LoginDbKind, SdkConfigOverlay};
+use flare_im_core_engine::serde_json::{Value, json};
 use flare_im_core_engine::storage::in_memory_im_provider;
+
+use crate::invoke::{InvokeSession, invoke_api_id_json};
+
+struct Session(IMClient);
+impl InvokeSession for Session {
+    fn client(&self) -> IMClient {
+        self.0.clone()
+    }
+}
+
+async fn media_session(root: &std::path::Path) -> Session {
+    use flare_im_core_engine::model::Conversation;
+    use flare_im_core_engine::spi::ConversationType;
+    let session = Session(IMClient::new());
+    session
+        .0
+        .init(
+            None,
+            Some(SdkConfigOverlay {
+                data_url: Some(root.display().to_string()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+    let stores = in_memory_im_provider();
+    stores
+        .conversations
+        .save_one(&Conversation {
+            conversation_id: "media".into(),
+            conversation_type: ConversationType::Group,
+            channel_id: "channel".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    session
+        .0
+        .prepare("sender", LoginDbKind::provided(stores))
+        .await
+        .unwrap();
+    session
+}
+
+#[tokio::test]
+async fn media_captions_round_trip_through_message_build_send_and_read() {
+    let root = std::env::temp_dir().join(format!("flare-caption-{}", std::process::id()));
+    let session = media_session(&root).await;
+    let invoke = |op, params: Value| {
+        let session = &session;
+        async move {
+            crate::binding_response_to_value(
+                invoke_api_id_json(session, op, &params.to_string())
+                    .await
+                    .unwrap(),
+            )
+        }
+    };
+    let source = json!({"kind":"uploaded","value":"existing-media"});
+    for op in [
+        "message_builder.create_image",
+        "message_builder.create_video",
+    ] {
+        for (payload, expected) in [
+            (
+                Some(json!({"description":"  夏天\n  湖边 \t"})),
+                "夏天\n  湖边",
+            ),
+            (Some(json!({"description":" \n\t"})), ""),
+            (Some(json!({"description":null})), ""),
+            (Some(json!({"title":"album only"})), ""),
+            (Some(Value::Null), ""),
+            (None, ""),
+        ] {
+            let mut request = json!({"conversationId":"media","source":source});
+            if let Some(value) = payload {
+                request["payload"] = value;
+            }
+            let draft = invoke(op, request).await;
+            assert_eq!(draft["content"]["description"], expected, "{op}");
+            let id = draft["clientMsgId"].clone();
+            let receipt = invoke("message.send", draft).await;
+            assert_eq!(receipt["clientMsgId"], id);
+            let read = invoke("message.get", json!({"messageId":id})).await;
+            assert_eq!(read["message"]["content"]["description"], expected, "{op}");
+        }
+        for invalid in [json!({"description":123}), json!("bad payload")] {
+            let request = json!({"conversationId":"media","source":source,"payload":invalid});
+            let error = invoke_api_id_json(&session, op, &request.to_string())
+                .await
+                .expect_err("malformed caption request");
+            assert_eq!(
+                error.code(),
+                Some(flare_im_core_engine::ErrorCode::InvalidParameter)
+            );
+        }
+    }
+    let album = invoke(
+        "message_builder.create_image_group",
+        json!({
+            "conversationId":"media","payload":{"images":[{"source":source}], "title":"  album  "}
+        }),
+    )
+    .await;
+    assert_eq!(album["content"]["description"], "album");
+    session.0.logout().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
 
 #[tokio::test]
 async fn clearing_local_history_keeps_the_conversation_pending_and_other_history() {
-    use crate::invoke::{InvokeSession, invoke_api_id_json};
     use flare_im_core_engine::model::{Conversation, ConversationParticipant, IMMessage};
     use flare_im_core_engine::serde_json::json;
     use flare_im_core_engine::spi::ConversationType;
     use flare_im_core_engine::storage::local_cleared_through_seq;
-
-    struct Session(IMClient);
-    impl InvokeSession for Session {
-        fn client(&self) -> IMClient {
-            self.0.clone()
-        }
-    }
 
     let session = Session(IMClient::new());
     let root = std::env::temp_dir().join(format!("flare-binding-clear-{}", std::process::id()));

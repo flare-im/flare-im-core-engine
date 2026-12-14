@@ -603,6 +603,10 @@
             [
               "source",
               "media_source"
+            ],
+            [
+              "description",
+              "media_description"
             ]
           ],
           "result": "json"
@@ -641,6 +645,10 @@
             [
               "source",
               "media_source"
+            ],
+            [
+              "description",
+              "media_description"
             ]
           ],
           "result": "json"

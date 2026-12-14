@@ -118,7 +118,11 @@ pub async fn dispatch_message_build(
             pin_dispatch(|| async move {
                 let conversation_id_s = conversation_id(&request)?;
                 let source_v = media_source(&request, "source")?;
-                json(api.create_image(&conversation_id_s, source_v).await?)
+                let description_v = media_description(&request)?;
+                json(
+                    api.create_image(&conversation_id_s, source_v, description_v)
+                        .await?,
+                )
             })
             .await
         }
@@ -139,7 +143,11 @@ pub async fn dispatch_message_build(
             pin_dispatch(|| async move {
                 let conversation_id_s = conversation_id(&request)?;
                 let source_v = media_source(&request, "source")?;
-                json(api.create_video(&conversation_id_s, source_v).await?)
+                let description_v = media_description(&request)?;
+                json(
+                    api.create_video(&conversation_id_s, source_v, description_v)
+                        .await?,
+                )
             })
             .await
         }

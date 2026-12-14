@@ -489,14 +489,9 @@ pub fn image_group_images(value: &Value) -> Result<Vec<ImageGroupBuildItem>> {
         .collect()
 }
 
-/// A required [`MediaSource`] field: `{"kind": "uploaded" | "path" | "uri" | "blob", "value": "…"}`.
-pub fn media_source(value: &Value, key: &str) -> Result<MediaSource> {
-    let raw = value
-        .get(key)
-        .cloned()
-        .ok_or_else(|| binding_invalid_parameter(format!("missing JSON field: {key}")))?;
-    from_value(raw, key)
-}
+mod media;
+pub(crate) use media::media_description;
+pub use media::media_source;
 
 pub fn image_group_description(value: &Value) -> String {
     value

@@ -97,13 +97,16 @@ impl MessageBuildApi {
 
     /// An image message from one picture. A local `source` is uploaded by `send` (and
     /// `send_with_media_progress`) before the message leaves; an [`MediaSource::Uploaded`] id goes
-    /// out as it is. `send_no_oss` never uploads.
+    /// out as it is. `send_no_oss` never uploads. A blank description means no caption.
     pub async fn create_image(
         &self,
         conversation_id: &str,
         source: MediaSource,
+        description: Option<&str>,
     ) -> Result<IMMessage> {
-        self.0.create_image(conversation_id, source).await
+        self.0
+            .create_image(conversation_id, source, description)
+            .await
     }
 
     /// An image message with a separate thumbnail; each source is uploaded on send when local, as
@@ -133,13 +136,16 @@ impl MessageBuildApi {
             .await
     }
 
-    /// A video message; a local `source` is uploaded on send, as for [`Self::create_image`].
+    /// A video message with the same upload and caption rules as [`Self::create_image`].
     pub async fn create_video(
         &self,
         conversation_id: &str,
         source: MediaSource,
+        description: Option<&str>,
     ) -> Result<IMMessage> {
-        self.0.create_video(conversation_id, source).await
+        self.0
+            .create_video(conversation_id, source, description)
+            .await
     }
 
     /// A voice / audio message; a local `source` is uploaded on send, as for [`Self::create_image`].

@@ -120,7 +120,8 @@ fn build_media_draft<C: MessageIdentity>(request: DraftRequest<'_>) -> Result<IM
             conversation_id,
             sender_id,
             image_id,
-        } => Builders::<C>::build_image(conversation_id, sender_id, image_id, None),
+            description,
+        } => Builders::<C>::build_image(conversation_id, sender_id, image_id, description, None),
         ImageWithThumbnail {
             conversation_id,
             sender_id,
@@ -154,7 +155,8 @@ fn build_media_draft<C: MessageIdentity>(request: DraftRequest<'_>) -> Result<IM
             conversation_id,
             sender_id,
             video_id,
-        } => Builders::<C>::build_video(conversation_id, sender_id, video_id, None),
+            description,
+        } => Builders::<C>::build_video(conversation_id, sender_id, video_id, description, None),
         Audio {
             conversation_id,
             sender_id,
