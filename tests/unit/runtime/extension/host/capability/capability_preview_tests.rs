@@ -1,10 +1,11 @@
 use super::super::catalog_record::{CatalogRecord, CatalogRecords};
 use super::*;
-use crate::application::queries::ConversationViewAssembler;
-use crate::domain::content::model::message_elem::CustomElem;
+use crate::application::queries::{ConversationViewAssembler, MessageViewAssembler};
+use crate::domain::content::model::message_elem::{PLUGIN_MESSAGE_CARD_TYPE, QuoteElem, TextElem};
 use crate::domain::content::policy::preview_storage::decode_or_user_text;
 use crate::domain::{
-    Conversation, ConversationReader, ConversationWriter, Elem, MessageReader, MessageWriter,
+    Conversation, ConversationReader, ConversationWriter, Elem, MessageKey, MessageReader,
+    MessageSearchQuery, MessageStatus, MessageType, MessageWriter,
 };
 use crate::infrastructure::persistence::memory_im::{MemoryConversationStore, MemoryMessageStore};
 use crate::infrastructure::persistence::{MemoryUserProfileStore, in_memory_empty_im_provider};
@@ -54,23 +55,33 @@ async fn next_update(events: &mut crate::events::EventReceiver) -> String {
 }
 
 fn card(server_id: &str) -> IMMessage {
+    use flare_im_core_protocol::common::{
+        AppCardContent, Message, MessageContent, message_content::Content,
+    };
+
     let envelope = json!({
         "pluginId": "example.call", "contributionId": "example.call.card", "schemaVersion": 1,
         "summary": "语音通话", "displayName": "Flare Calls",
         "payload": {"callId": "c-1"}
     });
-    IMMessage {
+    IMMessage::try_from(Message {
         server_id: server_id.into(),
+        client_msg_id: format!("client-{server_id}"),
         conversation_id: "conversation-1".into(),
-        content: Some(Elem::Custom(CustomElem {
-            r#type: "flare.plugin.message.v1".into(),
-            payload: serde_json::to_vec(&envelope).unwrap(),
-            description: String::new(),
-            metadata: Default::default(),
-        })),
-        text_preview: r#"{"k":"im.preview.custom","a":{"d":"[Flare Calls] 语音通话"}}"#.into(),
+        conversation_seq: 1,
+        sender_id: "author".into(),
+        message_type: MessageType::AppCard.into(),
+        content: Some(MessageContent {
+            content: Some(Content::AppCard(AppCardContent {
+                app_id: "example.call".into(),
+                card_type: PLUGIN_MESSAGE_CARD_TYPE.into(),
+                payload: serde_json::to_vec(&envelope).unwrap(),
+                ..Default::default()
+            })),
+        }),
         ..Default::default()
-    }
+    })
+    .unwrap()
 }
 
 struct Inbox {
@@ -79,6 +90,17 @@ struct Inbox {
     user: Arc<RwLock<String>>,
     conversations: Arc<MemoryConversationStore>,
     messages: Arc<MemoryMessageStore>,
+}
+
+impl Inbox {
+    fn message_views(&self) -> MessageViewAssembler {
+        MessageViewAssembler::new(
+            self.messages.clone(),
+            Arc::new(MemoryUserProfileStore::new()),
+        )
+        .with_member_names(self.conversations.clone())
+        .with_card_previews(Arc::new(self.api.clone()), self.user.clone())
+    }
 }
 
 async fn inbox(warm: bool) -> Inbox {
@@ -135,6 +157,183 @@ async fn inbox(warm: bool) -> Inbox {
         conversations,
         messages,
     }
+}
+
+#[tokio::test]
+async fn timeline_and_message_reads_fill_only_missing_card_lines_without_writing() {
+    let inbox = inbox(true).await;
+    let original = card("server-1");
+    let stored = decode_or_user_text(&original.text_preview);
+    assert_eq!(stored.k, keys::CUSTOM);
+    assert_eq!(
+        stored.a.description.as_deref(),
+        Some("[Flare Calls] 语音通话")
+    );
+    assert!(stored.a.localized.is_none());
+    let views = inbox.message_views();
+    let expected = ConversationViewAssembler::new(
+        inbox.conversations.clone(),
+        Arc::new(MemoryUserProfileStore::new()),
+    )
+    .with_message_reader(inbox.messages.clone())
+    .with_current_user(inbox.user.clone())
+    .with_card_previews(Arc::new(inbox.api.clone()))
+    .get("conversation-1")
+    .await
+    .unwrap()
+    .unwrap()
+    .last_message_preview
+    .unwrap();
+    assert_eq!(
+        decode_or_user_text(&expected).a.localized.unwrap()["en-US"],
+        "[Call] Voice call"
+    );
+    let key = MessageKey {
+        conversation_id: original.conversation_id.clone(),
+        sender_id: original.sender_id.clone(),
+        client_msg_id: original.client_msg_id.clone(),
+    };
+    for view in [
+        views.list("conversation-1", 0, 10).await.unwrap().pop(),
+        views.get("server-1").await.unwrap(),
+        views.get_raw("server-1").await.unwrap(),
+        views.get_by_key(&key).await.unwrap(),
+        views
+            .search_by_query(&MessageSearchQuery::text("flare.plugin", 5))
+            .await
+            .unwrap()
+            .pop(),
+    ] {
+        assert_eq!(view.unwrap().text_preview, expected);
+    }
+    assert_eq!(
+        inbox
+            .messages
+            .get("server-1")
+            .await
+            .unwrap()
+            .unwrap()
+            .text_preview,
+        original.text_preview
+    );
+    *inbox.user.write().await = "other-reader".into();
+    assert_eq!(
+        views.get("server-1").await.unwrap().unwrap().text_preview,
+        original.text_preview
+    );
+    *inbox.user.write().await = USER.into();
+    let mut cached = stored;
+    cached.a.localized = Some([("en-US".to_owned(), "Saved line".to_owned())].into());
+    let token = serde_json::to_string(&cached).unwrap();
+    inbox
+        .messages
+        .update_text_preview("server-1", &token)
+        .await
+        .unwrap();
+    assert_eq!(
+        views.get("server-1").await.unwrap().unwrap().text_preview,
+        token
+    );
+}
+
+fn quote(original: &IMMessage) -> IMMessage {
+    let message = IMMessage {
+        server_id: "reply".into(),
+        conversation_id: original.conversation_id.clone(),
+        conversation_seq: 2,
+        message_type: MessageType::Quote,
+        content: Some(Elem::Quote(QuoteElem {
+            quoted_message_id: original.server_id.clone(),
+            quoted_sender_id: original.sender_id.clone(),
+            quoted_text_preview: "Sender line".into(),
+            quoted_content: original.content.clone().map(Box::new),
+            current_content: Some(Box::new(Elem::Text(TextElem {
+                text: "Reply".into(),
+                mentions: Vec::new(),
+            }))),
+        })),
+        ..Default::default()
+    };
+    IMMessage::try_from(message.to_proto()).unwrap()
+}
+
+#[tokio::test]
+async fn card_quote_uses_the_visible_local_original_even_outside_the_page() {
+    let inbox = inbox(true).await;
+    let views = inbox.message_views();
+    let reply = quote(&card("server-1"));
+    assert_eq!(reply.quote_preview.as_deref(), Some("Sender line"));
+    inbox.messages.save_one(&reply).await.unwrap();
+    let page = views.list("conversation-1", 0, 10).await.unwrap();
+    let expected = &page[1].text_preview;
+    assert_eq!(
+        decode_or_user_text(expected).a.localized.unwrap()["en-US"],
+        "[Call] Voice call"
+    );
+    assert_eq!(page[0].quote_preview.as_ref(), Some(expected));
+    let view = views.get("reply").await.unwrap().unwrap();
+    assert_eq!(view.quote_preview.as_ref(), Some(expected));
+    assert_eq!(view.to_proto(), reply.to_proto());
+    assert_eq!(
+        inbox
+            .messages
+            .get("reply")
+            .await
+            .unwrap()
+            .unwrap()
+            .quote_preview,
+        reply.quote_preview
+    );
+
+    let mut conversation = inbox
+        .conversations
+        .get("conversation-1")
+        .await
+        .unwrap()
+        .unwrap();
+    conversation.visible_after_seq = 1;
+    inbox.conversations.save_one(&conversation).await.unwrap();
+    assert_eq!(
+        views.get("reply").await.unwrap().unwrap().quote_preview,
+        reply.quote_preview
+    );
+}
+
+#[tokio::test]
+async fn card_quote_retains_sender_line_for_unavailable_or_unrelated_originals() {
+    let inbox = inbox(true).await;
+    let views = inbox.message_views();
+    let reply = quote(&card("server-1"));
+    inbox.messages.save_one(&reply).await.unwrap();
+    for original in [
+        IMMessage {
+            conversation_id: "other".into(),
+            ..card("server-1")
+        },
+        IMMessage {
+            sender_id: "other".into(),
+            ..card("server-1")
+        },
+        IMMessage {
+            status: MessageStatus::Recalled,
+            ..card("server-1")
+        },
+        IMMessage {
+            status: MessageStatus::Deleted,
+            ..card("server-1")
+        },
+    ] {
+        inbox.messages.save_one(&original).await.unwrap();
+        assert_eq!(
+            views.get("reply").await.unwrap().unwrap().quote_preview,
+            reply.quote_preview
+        );
+    }
+    inbox.messages.delete("server-1").await.unwrap();
+    assert_eq!(
+        views.get("reply").await.unwrap().unwrap().quote_preview,
+        reply.quote_preview
+    );
 }
 
 #[tokio::test]

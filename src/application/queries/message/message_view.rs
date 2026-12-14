@@ -4,17 +4,76 @@ use crate::domain::message::port::ForwardableCards;
 use crate::domain::timeline::model::{ReadResult, TimelineSyncScope};
 use crate::error::CoreSdkError;
 use crate::error::ErrorCode;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::application::queries::people::names::NameRequest;
+use crate::domain::content::model::message_elem::{PLUGIN_MESSAGE_CARD_TYPE, QuoteElem};
+use crate::domain::content::policy::preview_storage::keys;
 use crate::domain::conversation::model::ConversationType;
-use crate::domain::{Conversation, IMMessage, MessageSearchQuery};
+use crate::domain::conversation::port::store::CardPreviews;
+use crate::domain::session::port::CurrentUser;
+use crate::domain::{Conversation, Elem, IMMessage, MessageSearchQuery, MessageStatus};
 use crate::domain::{
     ConversationStore, MessageStore, UserReader, member_nicknames_apply,
     message_visible_after_clear, real_name, sync_visibility_floor,
 };
 use crate::error::Result;
+
+/// Conversation rows and message reads use the same local projection. Older cards
+/// and cards received before the catalog arrived can still have only `d`.
+pub(crate) fn preview_text(
+    message: &IMMessage,
+    viewer: &str,
+    previews: Option<&dyn CardPreviews>,
+) -> Option<String> {
+    if message.is_recalled || message.status == MessageStatus::Recalled {
+        return Some(
+            serde_json::json!({"k":"im.preview.system","a":{"ek":"message.recalled"}}).to_string(),
+        );
+    }
+    let mut payload = message.preview_payload()?;
+    if payload.k == keys::CUSTOM
+        && payload.a.localized.is_none()
+        && let Some(previews) = previews
+    {
+        payload.a.localized = previews.localized_lines(message, viewer);
+    }
+    serde_json::to_string(&payload).ok()
+}
+
+fn is_card(content: Option<&Elem>) -> bool {
+    matches!(content, Some(Elem::Custom(custom)) if custom.r#type == PLUGIN_MESSAGE_CARD_TYPE)
+}
+
+fn visible_content(message: &IMMessage) -> Option<&Elem> {
+    if message.is_recalled
+        || matches!(
+            message.status,
+            MessageStatus::Recalled | MessageStatus::Deleted
+        )
+        || message
+            .retention_state
+            .as_ref()
+            .is_some_and(crate::domain::retention_hides_content)
+    {
+        return None;
+    }
+    message.content.as_ref()
+}
+
+fn quoted_card(message: &IMMessage) -> Option<&QuoteElem> {
+    let Elem::Quote(quote) = visible_content(message)? else {
+        return None;
+    };
+    (is_card(quote.quoted_content.as_deref()) && !quote.quoted_message_id.trim().is_empty())
+        .then_some(quote)
+}
+
+struct CardPreviewReader {
+    catalog: Arc<dyn CardPreviews>,
+    user: Arc<dyn CurrentUser>,
+}
 
 pub struct MessageViewAssembler {
     store: Arc<dyn MessageStore>,
@@ -23,6 +82,7 @@ pub struct MessageViewAssembler {
     read_summaries: Option<Arc<dyn crate::domain::conversation::port::ReadReceiptView>>,
     /// Where group member nicknames are read from when sender names are projected.
     conversations: Option<Arc<dyn ConversationStore>>,
+    card_previews: Option<CardPreviewReader>,
 }
 
 impl MessageViewAssembler {
@@ -32,7 +92,17 @@ impl MessageViewAssembler {
             profile_reader,
             read_summaries: None,
             conversations: None,
+            card_previews: None,
         }
+    }
+
+    pub(crate) fn with_card_previews(
+        mut self,
+        catalog: Arc<dyn CardPreviews>,
+        user: Arc<dyn CurrentUser>,
+    ) -> Self {
+        self.card_previews = Some(CardPreviewReader { catalog, user });
+        self
     }
 
     /// Sender names in group and channel timelines use the members' nicknames, read in
@@ -71,7 +141,7 @@ impl MessageViewAssembler {
         ) {
             return Ok(None);
         }
-        self.hydrate_reactions_for_messages(std::slice::from_mut(&mut message))
+        self.hydrate_message_details(std::slice::from_mut(&mut message))
             .await?;
         Ok(Some(message))
     }
@@ -97,7 +167,7 @@ impl MessageViewAssembler {
             return Ok(None);
         }
         let view = std::slice::from_mut(&mut message);
-        self.hydrate_reactions_for_messages(view).await?;
+        self.hydrate_message_details(view).await?;
         if include_sender {
             self.fill_sender_profiles_for_messages(view).await?;
         }
@@ -218,7 +288,7 @@ impl MessageViewAssembler {
     }
 
     pub async fn hydrate_messages_for_view(&self, views: &mut [IMMessage]) -> Result<()> {
-        self.hydrate_reactions_for_messages(views).await?;
+        self.hydrate_message_details(views).await?;
         self.fill_sender_profiles_for_messages(views).await?;
         if let Some(read_summaries) = &self.read_summaries {
             read_summaries.decorate(views).await;
@@ -302,6 +372,84 @@ impl MessageViewAssembler {
         self.retain_visible_messages(&mut views).await?;
         self.hydrate_messages_for_view(&mut views).await?;
         Ok(views)
+    }
+
+    async fn hydrate_message_details(&self, views: &mut [IMMessage]) -> Result<()> {
+        self.hydrate_card_previews(views).await;
+        self.hydrate_reactions_for_messages(views).await
+    }
+
+    async fn hydrate_card_previews(&self, views: &mut [IMMessage]) {
+        let Some(reader) = &self.card_previews else {
+            return;
+        };
+        if !views
+            .iter()
+            .any(|m| is_card(visible_content(m)) || quoted_card(m).is_some())
+        {
+            return;
+        }
+        let viewer = reader.user.current_user_id().await;
+        let project = |card: &mut IMMessage| {
+            if is_card(visible_content(card))
+                && let Some(token) =
+                    preview_text(card, viewer.trim(), Some(reader.catalog.as_ref()))
+            {
+                card.text_preview = token;
+            }
+        };
+        views.iter_mut().for_each(project);
+
+        // A quote carries the sender's line on the wire. Prefer the reader's own
+        // visible original, batching only card ids not already in this window.
+        let mut missing: HashSet<_> = views
+            .iter()
+            .filter_map(quoted_card)
+            .map(|quote| quote.quoted_message_id.clone())
+            .collect();
+        if missing.is_empty() {
+            return;
+        }
+        for m in views.iter() {
+            missing.remove(&m.server_id);
+        }
+        let mut extra = self.read_quoted_cards(missing).await;
+        extra.iter_mut().for_each(project);
+        let cards: HashMap<_, _> = views
+            .iter()
+            .chain(&extra)
+            .filter(|m| is_card(visible_content(m)))
+            .map(|m| (m.server_id.as_str(), m))
+            .collect();
+        let previews: Vec<_> = views
+            .iter()
+            .enumerate()
+            .filter_map(|(index, message)| {
+                let quote = quoted_card(message)?;
+                let card = cards.get(quote.quoted_message_id.as_str())?;
+                (card.conversation_id == message.conversation_id
+                    && (quote.quoted_sender_id.is_empty()
+                        || quote.quoted_sender_id == card.sender_id))
+                    .then(|| (index, card.text_preview.clone()))
+            })
+            .collect();
+        for (index, preview) in previews {
+            views[index].quote_preview = Some(preview);
+        }
+    }
+
+    async fn read_quoted_cards(&self, ids: HashSet<String>) -> Vec<IMMessage> {
+        if ids.is_empty() {
+            return Vec::new();
+        }
+        let ids = ids.into_iter().collect::<Vec<_>>();
+        let Ok(mut messages) = self.store.get_by_message_ids(&ids).await else {
+            return Vec::new();
+        };
+        if self.retain_visible_messages(&mut messages).await.is_err() {
+            return Vec::new();
+        }
+        messages
     }
 
     async fn hydrate_reactions_for_messages(&self, views: &mut [IMMessage]) -> Result<()> {

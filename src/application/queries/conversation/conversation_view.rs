@@ -1,8 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::application::queries::message::message_view::preview_text;
 use crate::application::queries::people::names::{NameBook, NameRequest};
-use crate::domain::content::policy::preview_storage::keys;
 use crate::domain::conversation::ConversationUnreadState;
 use crate::domain::conversation::model::{ConversationType, ConversationView};
 use crate::domain::conversation::port::store::CardPreviews;
@@ -241,26 +241,6 @@ impl ConversationViewAssembler {
         self
     }
 
-    fn preview_text(&self, message: &crate::domain::IMMessage, viewer: &str) -> Option<String> {
-        if message.is_recalled
-            || message.status == flare_im_core_protocol::common::MessageStatus::Recalled
-        {
-            return Some(
-                serde_json::json!({"k":"im.preview.system","a":{"ek":"message.recalled"}})
-                    .to_string(),
-            );
-        }
-        let mut payload = message.preview_payload()?;
-        // Older cards and cards received before the catalog arrived can still have only d.
-        if payload.k == keys::CUSTOM
-            && payload.a.localized.is_none()
-            && let Some(previews) = &self.card_previews
-        {
-            payload.a.localized = previews.localized_lines(message, viewer);
-        }
-        serde_json::to_string(&payload).ok()
-    }
-
     async fn hydrate_message_previews(&self, conversations: &mut [Conversation], viewer: &str) {
         let Some(reader) = &self.message_reader else {
             return;
@@ -311,7 +291,7 @@ impl ConversationViewAssembler {
             }
             // The summary owns ordering and read watermarks; the materialized message owns edits and recall.
             // Project only the referenced message, without writing an older summary over concurrent arrivals.
-            let preview = self.preview_text(message, viewer);
+            let preview = preview_text(message, viewer, self.card_previews.as_deref());
             conversation.last_message_preview = preview.clone();
             conversation.last_sender_id = Some(message.sender_id.clone());
             conversation.last_message = Some(

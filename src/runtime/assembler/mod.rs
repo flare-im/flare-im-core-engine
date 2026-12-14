@@ -441,17 +441,11 @@ fn assemble_session_apis(
         bus.clone(),
         current_user_id.clone(),
     );
-    let message_view_assembler = Arc::new(
-        MessageViewAssembler::new(store_ref.messages.clone(), profile_reader.clone())
-            .with_read_summaries(read_summaries.clone())
-            .with_member_names(store_ref.conversations.clone()),
-    );
-    let media = Arc::new(
-        crate::runtime::media::operations(
-            media_service,
-            account_operation(current_user_id.clone(), "media", None),
-        )
-        .with_messages(message_view_assembler.clone()),
+    // Bundle media reads need no message save plan. Attach that plan only to
+    // the public media handle, so the catalog and message views stay acyclic.
+    let media = crate::runtime::media::operations(
+        media_service,
+        account_operation(current_user_id.clone(), "media", None),
     );
     let capability_api = assemble_capability_api(
         &options.config,
@@ -459,9 +453,16 @@ fn assemble_session_apis(
         plugin_host,
         http_request_context,
         core_http.clone(),
-        &media,
+        Arc::new(media.clone()),
         &app_id,
     );
+    let message_view_assembler = Arc::new(
+        MessageViewAssembler::new(store_ref.messages.clone(), profile_reader.clone())
+            .with_card_previews(capability_api.clone(), current_user_id.clone())
+            .with_read_summaries(read_summaries.clone())
+            .with_member_names(store_ref.conversations.clone()),
+    );
+    let media = Arc::new(media.with_messages(message_view_assembler.clone()));
     let presence_api = Arc::new(PresenceApi::new(
         core_http.clone(),
         current_user_id.clone(),
@@ -686,7 +687,7 @@ fn assemble_capability_api(
     plugin_host: &Arc<crate::runtime::extension::host::PluginHostSlot>,
     http_request_context: &Arc<HttpRequestContext>,
     core_http: HttpClient,
-    media: &Arc<crate::application::commands::media::operations::MediaOperations>,
+    media: Arc<crate::application::commands::media::operations::MediaOperations>,
     app_id: &str,
 ) -> Arc<CapabilityApi> {
     let current_user_id = &wired.current_user_id;
@@ -717,7 +718,7 @@ fn assemble_capability_api(
         .with_plugin_command_store(store_ref.plugin_commands.clone())
         .with_plugin_consent_store(store_ref.plugin_consents.clone())
         .with_plugin_bundle_storage(store_ref.plugin_bundle_storage.clone())
-        .with_bundle_media(Arc::clone(media))
+        .with_bundle_media(media)
         .with_bundle_people(
             store_ref.user_profiles_or_memory(),
             store_ref.conversation_participants.clone(),
