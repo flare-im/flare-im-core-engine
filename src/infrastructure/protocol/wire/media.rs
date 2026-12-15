@@ -139,6 +139,7 @@ struct ResolveAttachmentRequestWire {
 enum UploadPurposeWire {
     General,
     Avatar,
+    Image,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

@@ -84,6 +84,18 @@ impl CapabilityApi {
             })
             .await
     }
+    /// Authorize a pending action against a fresh catalog, using the same
+    /// selection as the local list. Include the catalog so callers can
+    /// distinguish revoked grants from entries unsupported on this platform.
+    pub async fn refresh_account_entries(
+        &self,
+        platform: flare_im_plugin_sdk_protocol::manifest::ClientPlatform,
+    ) -> Result<(Vec<ui::PluginAccountEntry>, UiCatalog)> {
+        let (_, catalog) = self.fetch_plugin_ui_catalog().await?;
+        let entries = ui::account_entries(&self.default_app_id, &catalog, platform, "");
+        Ok((entries, catalog))
+    }
+
     /// Binding form of [`Self::account_entries`]: `{platform, locale}` in,
     /// `{entries: [{pluginId, contributionId, title, icon?, order, page,
     /// summary?: {operation, path}}]}` out. `page` is the plugin's page

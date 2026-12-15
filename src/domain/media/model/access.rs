@@ -154,12 +154,14 @@ pub enum UploadPurpose {
     #[default]
     General,
     Avatar,
+    Image,
 }
 impl UploadPurpose {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::General => "general",
             Self::Avatar => "avatar",
+            Self::Image => "image",
         }
     }
 }
@@ -169,6 +171,7 @@ impl std::str::FromStr for UploadPurpose {
         match raw {
             "general" => Ok(Self::General),
             "avatar" => Ok(Self::Avatar),
+            "image" => Ok(Self::Image),
             _ => Err(()),
         }
     }

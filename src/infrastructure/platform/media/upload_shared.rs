@@ -157,21 +157,21 @@ pub(super) fn build_upload_metadata(
         file_size,
         file_type,
         upload_id: upload_id.clone(),
-        metadata: if purpose == crate::domain::UploadPurpose::Avatar {
-            HashMap::from([("purpose".into(), "avatar".into())])
+        metadata: if purpose != crate::domain::UploadPurpose::General {
+            HashMap::from([("purpose".into(), purpose.as_str().into())])
         } else {
             HashMap::new()
         },
         user_id,
         trace_id: upload_id,
-        namespace: if purpose == crate::domain::UploadPurpose::Avatar {
+        namespace: if purpose != crate::domain::UploadPurpose::General {
             "profile"
         } else {
             "im.message"
         }
         .into(),
-        business_tag: if purpose == crate::domain::UploadPurpose::Avatar {
-            "avatar"
+        business_tag: if purpose != crate::domain::UploadPurpose::General {
+            purpose.as_str()
         } else {
             "chat_attachment"
         }
@@ -192,7 +192,7 @@ pub(super) fn bind_upload_purpose(
     } else {
         format!(
             "{:x}",
-            Sha256::digest(format!("avatar|{fingerprint}").as_bytes())
+            Sha256::digest(format!("{}|{fingerprint}", purpose.as_str()).as_bytes())
         )
     }
 }
