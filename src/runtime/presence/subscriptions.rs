@@ -9,6 +9,7 @@ use crate::infrastructure::protocol::wire::presence::{
     WatchUserPresenceHttpRequest, WatchUserPresenceHttpResponse,
 };
 use crate::infrastructure::transport::http::{HttpApiResponse, HttpClient, unwrap_api_response};
+use crate::runtime::link::failover::Backoff;
 use crate::runtime::session::guard::SessionGuard;
 
 use super::UserPresenceDto;
@@ -17,7 +18,9 @@ use super::refresh::publish_snapshot;
 use crate::infrastructure::protocol::wire::presence::HttpUserPresence;
 
 const MAX_WATCHED_USERS: usize = super::refresh::REFRESH_BATCH_SIZE;
-const WATCH_RETRY_DELAY: Duration = Duration::from_secs(1);
+const WATCH_RETRY_BASE_MS: u64 = 1_000;
+// A rejected bearer fails every poll until the session changes; the cap keeps that to two requests a minute.
+const WATCH_RETRY_CAP_MS: u64 = 30_000;
 
 #[derive(Clone)]
 pub(super) struct Registration {
@@ -107,6 +110,7 @@ async fn watch_session(
 ) {
     let mut cursor = None;
     let mut last_epoch = None;
+    let mut backoff = Backoff::default();
     loop {
         let (epoch, versions) = snapshot_versions(cache, &registration).await;
         if last_epoch != Some(epoch) {
@@ -129,6 +133,7 @@ async fn watch_session(
         }
         match response {
             Ok(response) => {
+                backoff.reset();
                 if let Some(next) = response.cursor {
                     let accepted = apply_watch_snapshot(
                         cache,
@@ -149,12 +154,18 @@ async fn watch_session(
                 }
             }
             Err(_) => {
-                if !retry_after(&mut updates, &registration, WATCH_RETRY_DELAY).await {
+                let delay = retry_delay(&mut backoff, rand::random());
+                if !retry_after(&mut updates, &registration, delay).await {
                     return;
                 }
             }
         }
     }
+}
+
+/// The wait before the next poll after a failed one: decorrelated jitter from one second up to 30 seconds.
+pub(super) fn retry_delay(backoff: &mut Backoff, unit: f64) -> Duration {
+    Duration::from_millis(backoff.next(WATCH_RETRY_BASE_MS, WATCH_RETRY_CAP_MS, unit))
 }
 
 async fn retry_after(

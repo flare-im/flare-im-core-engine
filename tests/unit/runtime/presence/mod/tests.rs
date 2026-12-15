@@ -423,3 +423,20 @@ fn current_device_presence_requires_active_conversation_id() {
 
     assert!(selected.is_none());
 }
+
+#[test]
+fn failed_watch_polls_back_off_to_thirty_seconds_and_reset_after_success() {
+    use super::subscriptions::retry_delay;
+    use crate::runtime::link::failover::Backoff;
+    use std::time::Duration;
+
+    let mut backoff = Backoff::default();
+    let longest: Vec<_> = (0..6).map(|_| retry_delay(&mut backoff, 1.0)).collect();
+    assert_eq!(
+        longest,
+        [3, 9, 27, 30, 30, 30].map(Duration::from_secs),
+        "a rejected bearer must not be retried every second"
+    );
+    backoff.reset();
+    assert_eq!(retry_delay(&mut backoff, 0.0), Duration::from_secs(1));
+}
