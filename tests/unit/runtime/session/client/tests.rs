@@ -667,10 +667,12 @@ async fn the_same_token_handed_back_is_not_a_swap() {
     for unchanged in [Some("expired"), Some("  "), None] {
         let refresher = counting_refresher(unchanged);
         let client = host_managed_client(3, refresher).await;
-        assert!(matches!(
-            client.runtime.renew_connect_token(3, "expired").await,
-            ConnectToken::Unavailable
-        ));
+        let result = client.runtime.renew_connect_token(3, "expired").await;
+        if unchanged == Some("expired") {
+            assert!(matches!(result, ConnectToken::Unreachable(_)));
+        } else {
+            assert!(matches!(result, ConnectToken::Unavailable));
+        }
         assert_eq!(
             client
                 .runtime

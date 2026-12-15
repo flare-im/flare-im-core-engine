@@ -403,6 +403,7 @@ async fn a_core_request_cannot_retry_as_the_next_prepared_session() {
             );
         }
         let epoch = context.core_epoch().await;
+        // A repeated delivery of the installed token must remain idempotent.
         im.update_access_token_for_session(
             "rotated-connect-fixture".into(),
             "alice",
@@ -412,6 +413,26 @@ async fn a_core_request_cannot_retry_as_the_next_prepared_session() {
         )
         .await
         .unwrap();
+        im.update_access_token_for_session(
+            "rotated-connect-fixture".into(),
+            "alice",
+            expected_app,
+            generation,
+            old_fingerprint,
+        )
+        .await
+        .unwrap();
+        assert!(
+            im.update_access_token_for_session(
+                "late-connect-fixture".into(),
+                "alice",
+                expected_app,
+                generation,
+                old_fingerprint,
+            )
+            .await
+            .is_err()
+        );
         assert_eq!(
             context.core_epoch().await,
             epoch,

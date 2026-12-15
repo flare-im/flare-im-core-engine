@@ -1,5 +1,56 @@
 use super::*;
 use crate::infrastructure::transport::http::core_token::{CoreTokenConfig, generate_core_token};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+struct RotatingHost(AtomicUsize);
+
+#[async_trait::async_trait]
+impl crate::domain::ConnectTokenRefresher for RotatingHost {
+    async fn refresh_connect_token(&self) -> Option<String> {
+        match self.0.fetch_add(1, Ordering::Relaxed) {
+            0 => Some("first".into()),
+            1 => Some("second".into()),
+            2 | 3 => Some("third".into()),
+            4 => std::future::pending().await,
+            _ => Some("recovered".into()),
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn three_rotations_then_a_transient_renewal_keep_the_session() {
+    let client = ClientRuntime::new();
+    let host = Arc::new(RotatingHost(AtomicUsize::new(0)));
+    client.set_connect_token_refresher(Some(host.clone())).await;
+    client.device.inner.write().await.connect_token = Some("initial".into());
+    let tokens = SessionTokens::new(&client, client.session_generation_snapshot());
+    for (old, new) in [
+        ("initial", "first"),
+        ("first", "second"),
+        ("second", "third"),
+    ] {
+        assert!(
+            matches!(tokens.renew_after_rejection(old).await, ConnectToken::Ready(t) if t == new)
+        );
+    }
+    // A late rejection for an older attempt must reuse the installed credential.
+    assert!(
+        matches!(tokens.renew_after_rejection("second").await, ConnectToken::Ready(t) if t == "third")
+    );
+    assert_eq!(host.0.load(Ordering::Relaxed), 3);
+    // Cooldown, then a host timeout. Neither may drive the link into ActionRequired.
+    for _ in 0..2 {
+        assert!(matches!(
+            tokens.renew_after_rejection("third").await,
+            ConnectToken::Unreachable(_)
+        ));
+        assert!(matches!(tokens.token_for_connect().await, ConnectToken::Ready(t) if t == "third"));
+    }
+    assert!(
+        matches!(tokens.renew_after_rejection("third").await, ConnectToken::Ready(t) if t == "recovered")
+    );
+}
 
 fn token(ttl_secs: u64) -> String {
     generate_core_token(&CoreTokenConfig {

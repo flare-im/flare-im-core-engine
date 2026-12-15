@@ -308,10 +308,7 @@ impl ClientRuntime {
     ) -> ConnectToken {
         let sdk_managed = Self::sdk_auth_from_inner(&*self.device.inner.read().await).is_some();
         if !sdk_managed {
-            return self
-                .renew_host_connect_token(generation, rejected)
-                .await
-                .map_or(ConnectToken::Unavailable, ConnectToken::Ready);
+            return self.renew_host_connect_token(generation, rejected).await;
         }
         let Some(provider) = self.access_token_issuer().await else {
             return ConnectToken::Unavailable;
@@ -330,46 +327,55 @@ impl ClientRuntime {
         }
     }
 
-    /// 宿主托管形态的续期：问宿主装的续期回调。
-    async fn renew_host_connect_token(&self, generation: u64, rejected: &str) -> Option<String> {
+    /// A push may already have replaced the rejected credential, or win while the host is busy.
+    async fn renew_host_connect_token(&self, generation: u64, rejected: &str) -> ConnectToken {
+        let newer = |current: Option<&str>| {
+            current
+                .filter(|token| !token.is_empty() && *token != rejected)
+                .map(|token| ConnectToken::Ready(token.to_owned()))
+        };
         let refresher = {
             let g = self.device.inner.read().await;
             if g.session_generation != generation {
-                return None;
+                return ConnectToken::Unavailable;
             }
-            g.connect_token_refresher.clone()?
+            if let Some(token) = newer(g.connect_token.as_deref()) {
+                return token;
+            }
+            let Some(refresher) = g.connect_token_refresher.clone() else {
+                return ConnectToken::Unavailable;
+            };
+            refresher
         };
-        // 回调跨进 C / JS / Tauri 前端，宿主可能永远不答；限时后按「没换到」处理，链路照常退避，
-        // 不让一次无响应的续期把重连卡住。
-        let fresh = match crate::runtime::executor::timeout(
+        let response = crate::runtime::executor::timeout(
             HOST_TOKEN_RENEWAL_TIMEOUT,
             refresher.refresh_connect_token(),
         )
-        .await
-        {
-            Ok(fresh) => fresh?,
-            Err(_) => {
-                tracing::warn!(
-                    timeout_secs = HOST_TOKEN_RENEWAL_TIMEOUT.as_secs(),
-                    "the host did not answer the connect token renewal in time"
-                );
-                return None;
-            }
-        };
-        let fresh = fresh.trim();
-        if fresh.is_empty() || fresh == rejected {
-            return None;
-        }
+        .await;
         let mut g = self.device.inner.write().await;
         if g.session_generation != generation {
-            return None;
+            return ConnectToken::Unavailable;
         }
-        g.connect_token = Some(fresh.to_string());
-        tracing::info!(
-            session_generation = generation,
-            "connect rejected by the gateway; the host supplied a fresh connect token"
-        );
-        Some(fresh.to_string())
+        if let Some(token) = newer(g.connect_token.as_deref()) {
+            return token;
+        }
+        match response {
+            Ok(None) => ConnectToken::Unavailable,
+            Ok(Some(token)) if token.trim().is_empty() => ConnectToken::Unavailable,
+            Ok(Some(token)) if token.trim() != rejected => {
+                let fresh = token.trim().to_owned();
+                g.connect_token = Some(fresh.clone());
+                ConnectToken::Ready(fresh)
+            }
+            Ok(Some(_)) => ConnectToken::Unreachable(CoreSdkError::localized(
+                ErrorCode::ServiceUnavailable,
+                "host renewal has not replaced the rejected credential yet",
+            )),
+            Err(_) => ConnectToken::Unreachable(CoreSdkError::localized(
+                ErrorCode::NetworkUnreachable,
+                "host connect token renewal timed out",
+            )),
+        }
     }
 
     /// SDK 托管形态下的网关签发器；应用托管（显式 token）时为 `None`。

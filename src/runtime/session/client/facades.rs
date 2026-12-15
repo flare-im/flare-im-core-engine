@@ -150,7 +150,8 @@ impl ClientRuntime {
                 || inner.current_user_id.as_deref() != Some(expected_user)
                 || Self::resolve_app_id(&inner)
                     != crate::domain::config::model::defaults::normalize_app_id(expected_app)
-                || fingerprint != expected_token_fingerprint
+                // CONNECT may have installed this same token before the host push arrived.
+                || (fingerprint != expected_token_fingerprint && current != token)
             {
                 return Err(Self::not_connected());
             }

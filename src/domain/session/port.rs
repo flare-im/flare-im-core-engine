@@ -61,8 +61,7 @@ pub trait TaskSpawner: Send + Sync {
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 pub trait ConnectTokenRefresher: Send + Sync {
-    /// 返回当前可用的连接令牌（刷新成功后是新的那枚）；会话已失效、换不到时返回 `None`。
-    ///
-    /// 核心只在返回值与手上那枚不同时才当作「换到了」，所以刷新没成功时原样返回旧的也可以。
+    /// 换到新令牌时返回新值。暂时无法续期时返回原令牌，核心退避重连。
+    /// 会话已失效或无法再续期时返回 `None`。空令牌也按失效处理。
     async fn refresh_connect_token(&self) -> Option<String>;
 }
