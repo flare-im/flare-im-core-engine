@@ -426,6 +426,23 @@ func richDocV2NormalizedFromJson(_ value: [String: AnySendable]) throws -> RichD
     )
 }
 
+private func retentionStateFromJson(_ value: Any?) throws -> MessageRetentionState? {
+    if isWireNull(value) { return nil }
+    let context = "MessageRetentionState"
+    guard let json = value as? [String: Any] else { throw wireFieldError("Message", "retentionState", "an object") }
+    guard let lifecycle = MessageRetentionLifecycle(rawValue: try requiredStringField(json, "lifecycle", context)),
+          let visibility = ContentVisibility(rawValue: try requiredStringField(json, "contentVisibility", context))
+    else { throw wireFieldError("Message", "retentionState", "a known lifecycle and visibility") }
+    func timestamp(_ key: String) throws -> Int64? {
+        guard let value = try optionalUInt64Field(json, key, context) else { return nil }
+        guard let result = Int64(exactly: value) else { throw wireFieldError(context, key, "a timestamp") }
+        return result
+    }
+    return try MessageRetentionState(lifecycle: lifecycle, contentVisibility: visibility,
+        firstTriggeredAt: timestamp("firstTriggeredAt"), expireAt: timestamp("expireAt"),
+        expiredAt: timestamp("expiredAt"), purgedAt: timestamp("purgedAt"))
+}
+
 public func messageFromJson(_ value: Any) throws -> Message {
     let json: [String: Any]
     if let wrapped = value as? [String: AnySendable] {
@@ -463,6 +480,8 @@ public func messageFromJson(_ value: Any) throws -> Message {
         quotePreview: json["quotePreview"] as? String,
         reactions: try reactionList(json["reactions"]),
         replyTo: json["replyTo"] as? String,
+        retentionPolicy: try optionalStringField(json, "retentionPolicy", "Message"),
+        retentionState: try retentionStateFromJson(json["retentionState"]),
         sender: try requiredDisplayNameField(json, "sender", "Message"),
         senderAvatar: try requiredStringField(json, "senderAvatar", "Message"),
         senderDisplayName: try requiredStringField(json, "senderDisplayName", "Message"),
