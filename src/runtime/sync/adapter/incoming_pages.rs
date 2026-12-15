@@ -255,8 +255,23 @@ impl SyncProtocolAdapter {
         conversations: &[crate::domain::Conversation],
         reason: SyncReason,
     ) -> Result<()> {
+        if reason == SyncReason::WarmStartupCalibration {
+            let recent = SyncPolicy::recently_active_conversations(conversations);
+            return self
+                .replay_critical_events(recent.into_iter(), reason)
+                .await;
+        }
+        self.replay_critical_events(conversations.iter(), reason)
+            .await
+    }
+
+    async fn replay_critical_events<'a>(
+        &self,
+        conversations: impl ExactSizeIterator<Item = &'a crate::domain::Conversation>,
+        reason: SyncReason,
+    ) -> Result<()> {
         let user_id = self.current_user_id().await;
-        if user_id.is_empty() || conversations.is_empty() {
+        if user_id.is_empty() || conversations.len() == 0 {
             return Ok(());
         }
 

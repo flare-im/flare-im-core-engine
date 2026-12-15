@@ -7,6 +7,17 @@ use crate::domain::{
 pub struct SyncPolicy;
 
 impl SyncPolicy {
+    /// 首屏加少量余量。消息调度与带缓存启动的关键事件校准共用同一活跃窗口。
+    pub(crate) fn recently_active_conversations(
+        conversations: &[Conversation],
+    ) -> Vec<&Conversation> {
+        const RECENCY_WINDOW: usize = 20;
+        let mut recent: Vec<_> = conversations.iter().collect();
+        recent.sort_by_key(|row| std::cmp::Reverse(row.last_message_at.unwrap_or(0)));
+        recent.truncate(RECENCY_WINDOW);
+        recent
+    }
+
     pub(crate) fn should_query_critical_events(
         conversation: &Conversation,
         checked_through: u64,

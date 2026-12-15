@@ -249,6 +249,10 @@ conversation checkpoint.
   is recorded and back-filled via a single-conversation sync request.
 - Conversation-list pagination uses the server's string cursor; the local
   adapter only parses the numeric watermark when needed.
+- Warm startup checks critical events for up to 20 conversations in descending
+  `last_message_at` order. This shares the message scheduler's first-screen
+  window plus margin. Older conversations keep their event cursors. Reconnect
+  and other catch-up runs still use the full list and their usual cursor checks.
 - `SyncRes` / `EventEnvelope` fields are currently authoritative on
   `max_conversation_seq`, `next_cursor`, and the oneof payload.
 

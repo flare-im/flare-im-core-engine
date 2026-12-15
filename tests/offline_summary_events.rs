@@ -21,7 +21,7 @@ use flare_im_core_protocol::common::{
 };
 use flare_im_transport::config_types::TransportProtocol;
 use flare_im_transport::protocol::{Frame, PayloadCommand, Reliability, builder};
-use flare_im_transport::server::{FlareServerBuilder, ServerEventHandler};
+use flare_im_transport::server::{FlareServer, FlareServerBuilder, ServerEventHandler};
 use link_lab::{
     Gate, USER_ID, connect, data_root, development_endpoints, free_tcp_port, lab_client_with_stores,
 };
@@ -105,6 +105,7 @@ fn change(id: &str) -> Event {
 
 #[derive(Default)]
 struct SyncFixture {
+    extra_rows: Vec<SnapshotConversationRow>,
     changed: AtomicBool,
     summary_cursor: Mutex<Option<String>>,
     queries: Mutex<Vec<(String, u64)>>,
@@ -114,7 +115,10 @@ impl SyncFixture {
     fn reply(&self, request: Request) -> Reply {
         match request {
             Request::SyncSnapshot(_) => Reply::SyncSnapshotRes(SyncSnapshotSyncRes {
-                conversations: vec![snapshot_row("c1"), snapshot_row("c2")],
+                conversations: [snapshot_row("c1"), snapshot_row("c2")]
+                    .into_iter()
+                    .chain(self.extra_rows.iter().cloned())
+                    .collect(),
                 ..Default::default()
             }),
             Request::GetSyncCursor(_) => Reply::GetSyncCursor(GetSyncCursorSyncRes {
@@ -134,18 +138,18 @@ impl SyncFixture {
                 })
             }
             Request::QueryEvents(query) => {
-                let event = change(&query.conversation_id);
+                let event = (self.changed.load(Ordering::SeqCst)
+                    && query.after_conversation_seq == 1)
+                    .then(|| change(&query.conversation_id))
+                    .filter(|event| query.event_types.contains(&event.r#type));
                 self.queries
                     .lock()
                     .unwrap()
                     .push((query.conversation_id, query.after_conversation_seq));
-                let available = self.changed.load(Ordering::SeqCst)
-                    && query.after_conversation_seq == 1
-                    && query.event_types.contains(&event.r#type);
                 Reply::QueryEvents(QueryEventsSyncRes {
                     envelope: Some(EventEnvelope {
-                        events: available.then_some(event).into_iter().collect(),
-                        max_conversation_seq: if available { 2 } else { 0 },
+                        max_conversation_seq: if event.is_some() { 2 } else { 0 },
+                        events: event.into_iter().collect(),
                         ..Default::default()
                     }),
                     ..Default::default()
@@ -275,10 +279,9 @@ async fn offline_summary_replays_recall_and_edit_after_reopening_sqlite() {
     .await;
 }
 
-async fn check_restarts(root: &std::path::Path, reopen: impl AsyncFn() -> StoreProvider) {
-    let fixture = Arc::new(SyncFixture::default());
+async fn start_server(fixture: Arc<SyncFixture>) -> (FlareServer, String) {
     let address = format!("127.0.0.1:{}", free_tcp_port());
-    let server = FlareServerBuilder::new(address.clone(), fixture.clone())
+    let server = FlareServerBuilder::new(address.clone(), fixture)
         .with_protocols(vec![TransportProtocol::WebSocket])
         .with_protocol_address(TransportProtocol::WebSocket, address.clone())
         .with_ap_id("development")
@@ -287,6 +290,64 @@ async fn check_restarts(root: &std::path::Path, reopen: impl AsyncFn() -> StoreP
         .build()
         .unwrap();
     server.start().await.unwrap();
+    (server, address)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn warm_startup_queries_only_the_twenty_most_recent_conversations() {
+    let root = data_root("offline-summary", "recent");
+    let stores = in_memory_im_provider();
+    let extra_rows = (1..=21)
+        .map(|i| {
+            let mut row = snapshot_row(&format!("recent-{i}"));
+            let at = 1000 + i;
+            row.last_message_at = at;
+            row.messages[0].created_at = at;
+            let summary = row.summary.as_mut().unwrap();
+            summary.last_message.as_mut().unwrap().created_at = at;
+            // An old pinned row sorts ahead of newer rows in the local list.
+            summary.is_pinned = i == 1;
+            row
+        })
+        .collect();
+    let fixture = Arc::new(SyncFixture {
+        extra_rows,
+        ..Default::default()
+    });
+    let (server, address) = start_server(fixture.clone()).await;
+    for restarted in [false, true] {
+        let client = lab_client_with_stores(
+            development_endpoints(format!("ws://{address}")),
+            &root,
+            |_| {},
+            stores.clone(),
+        )
+        .await;
+        connect_and_converge(&client, restarted).await;
+        assert_eq!(
+            client
+                .conversation()
+                .unwrap()
+                .list()
+                .await
+                .unwrap()
+                .value
+                .len(),
+            23
+        );
+        if !restarted {
+            fixture.check_requests(0);
+        }
+        client.disconnect().await.unwrap();
+    }
+    server.stop().await.unwrap();
+    let expected: Vec<_> = (2..=21).rev().map(|i| (format!("recent-{i}"), 1)).collect();
+    assert_eq!(*fixture.queries.lock().unwrap(), expected);
+}
+
+async fn check_restarts(root: &std::path::Path, reopen: impl AsyncFn() -> StoreProvider) {
+    let fixture = Arc::new(SyncFixture::default());
+    let (server, address) = start_server(fixture.clone()).await;
     for checkpoint in [0, 1, 2] {
         // Only the account store survives. The first snapshot seeds message and event checkpoints.
         let stores = reopen().await;

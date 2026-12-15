@@ -7,6 +7,7 @@ use std::sync::Arc;
 use tracing::debug;
 
 use super::super::SyncProtocolAdapter;
+use crate::domain::SyncPolicy;
 use crate::domain::sync::model::{
     AttentionState, ConvergencePriority, ConvergenceTarget, SyncFailurePolicy, SyncMode,
     SyncTaskResult,
@@ -127,11 +128,11 @@ impl SyncTask for MessagesSyncTask {
             let mut scheduler =
                 ConvergenceScheduler::with_attention(total.max(1), attention_snapshot);
 
-            let recent_ids = recently_active_conversations(&list);
+            let recent = SyncPolicy::recently_active_conversations(&list);
             // 本轮 recency 标记：播种调度器 + 每批快照复用（两处同一定义）。
             let seed_recency = |attention: &mut AttentionState| {
-                for conversation_id in &recent_ids {
-                    attention.mark_recent(conversation_id.clone());
+                for conversation in &recent {
+                    attention.mark_recent(conversation.conversation_id.clone());
                 }
             };
             seed_recency(scheduler.attention_mut());
@@ -239,22 +240,6 @@ async fn enqueue_changed_conversations(
         ));
     }
     skipped
-}
-
-fn recently_active_conversations(conversations: &[crate::domain::Conversation]) -> Vec<String> {
-    // 近期活跃(按 last_message_at)标为 P2：即便无 app 注意力信号，最近的会话也先补齐（秒展示）。
-    const RECENCY_WINDOW: usize = 20;
-    let mut by_recency: Vec<&crate::domain::Conversation> = conversations.iter().collect();
-    by_recency.sort_by(|a, b| {
-        b.last_message_at
-            .unwrap_or(0)
-            .cmp(&a.last_message_at.unwrap_or(0))
-    });
-    by_recency
-        .into_iter()
-        .take(RECENCY_WINDOW)
-        .map(|conversation| conversation.conversation_id.clone())
-        .collect()
 }
 
 #[cfg(test)]
