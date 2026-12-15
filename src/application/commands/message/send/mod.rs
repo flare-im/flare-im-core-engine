@@ -135,7 +135,10 @@ impl MessageSendUseCase {
         let (queue, durability) = self.outbox.as_ref().ok_or_else(|| {
             CoreSdkError::localized(ErrorCode::ConfigurationError, "missing account outbox")
         })?;
-        let message = self.prepare_outbound_identity(command.into()).await?;
+        let mut message = self.prepare_outbound_identity(command.into()).await?;
+        if message.retention_policy.is_some() {
+            prepare::prepare_after_read(&mut message)?;
+        }
         if let SendMedia::UploadIfNeeded(on_progress) = media
             && !message.local_state.pending_uploads.is_empty()
         {
@@ -155,6 +158,7 @@ impl MessageSendUseCase {
         message.materialize_encoded_content_from_elem();
         (self.validate_content)(&message)?;
         let ctx = MessageMiddlewareContext::new(MessageOperation::ReliableQueueEnqueue);
+        let protected = message.after_read();
         let key = message.message_key().ok_or_else(|| {
             CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
@@ -170,10 +174,11 @@ impl MessageSendUseCase {
         if message.conversation_id != key.conversation_id
             || message.sender_id != key.sender_id
             || message.client_msg_id != key.client_msg_id
+            || protected != message.after_read()
         {
             let error = CoreSdkError::localized(
                 ErrorCode::InvalidParameter,
-                "message interceptor changed outgoing message identity",
+                "message interceptor changed outgoing message identity or retention",
             );
             self.chain
                 .notify_send_error(self.clock, &message, &error, &ctx)

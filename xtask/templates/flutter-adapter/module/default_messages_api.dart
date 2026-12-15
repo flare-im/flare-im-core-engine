@@ -115,9 +115,9 @@ final class _DefaultMessagesApi implements MessagesApi {
   }
 
   @override
-  @override
-  Future<void> markMessageReadAndBurn(Map<String, Object?> request) {
-    return _dispatchUnit(NativeCallMap.messageMarkReadAndBurn, request);
+  Future<OpenedMessage> markMessageReadAndBurn(Map<String, Object?> request) async {
+    final raw = await _dispatchMap(NativeCallMap.messageMarkReadAndBurn, request);
+    return openedMessageFromJson(raw);
   }
 
   @override

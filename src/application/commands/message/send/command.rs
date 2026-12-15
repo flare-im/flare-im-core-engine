@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use flare_im_core_protocol::common::OfflinePushInfo;
+use flare_im_core_protocol::common::{MessageRetentionPolicy, OfflinePushInfo};
 
 use crate::domain::content::model::message_elem::Elem;
 use crate::domain::conversation::model::ConversationType;
@@ -29,6 +29,7 @@ pub(crate) struct SendMessageCommand {
     mention_users: Vec<String>,
     mention_all: bool,
     offline_push_info: Option<OfflinePushInfo>,
+    retention_policy: Option<MessageRetentionPolicy>,
     attributes: HashMap<String, String>,
     extensions: HashMap<String, Vec<u8>>,
     /// Local sources the content names; `send` uploads them first.
@@ -56,6 +57,7 @@ impl From<IMMessage> for SendMessageCommand {
             mention_users: input.mention_users,
             mention_all: input.mention_all,
             offline_push_info: input.offline_push_info,
+            retention_policy: input.retention_policy,
             attributes: input.attributes,
             extensions: input.extensions,
             pending_uploads: input.local_state.pending_uploads,
@@ -91,7 +93,7 @@ impl From<SendMessageCommand> for IMMessage {
             is_read: false,
             is_recalled: false,
             is_edited: false,
-            retention_policy: None,
+            retention_policy: command.retention_policy,
             retention_state: None,
             mention_users: command.mention_users,
             mention_all: command.mention_all,

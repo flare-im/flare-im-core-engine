@@ -28,6 +28,19 @@ private fun coreLong(json: Map<*, *>, key: String, context: String, unsigned: Bo
     return value
 }
 
+fun openedMessageFromJson(value: Any?): OpenedMessage {
+    val context = "OpenedMessage"
+    val json = coreResponseObject(value, context)
+    return OpenedMessage(
+        expired = requiredCoreField(json, "expired", context),
+        text = json["text"]?.let { requiredCoreField<String>(json, "text", context) },
+        imageBase64 = json["imageBase64"]?.let { requiredCoreField<String>(json, "imageBase64", context) },
+        firstTriggeredAt = json["firstTriggeredAt"]?.let { coreLong(json, "firstTriggeredAt", context, true) },
+        expireAt = json["expireAt"]?.let { coreLong(json, "expireAt", context, true) },
+        remainingMs = coreLong(json, "remainingMs", context, true),
+    )
+}
+
 private fun messageReadSummaryFromJson(value: Any?): MessageReadSummary {
     val context = "MessageReadSummary"
     val json = coreResponseObject(value, context)

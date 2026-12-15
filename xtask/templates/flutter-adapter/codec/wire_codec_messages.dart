@@ -67,6 +67,34 @@ SendMessageResponse sendAckFromJson(Object? value) {
   );
 }
 
+OpenedMessage openedMessageFromJson(Map<String, Object?> json) {
+  // Never attach the private response to a decoding exception.
+  final expired = json['expired'];
+  final remaining = json['remainingMs'];
+  final text = json['text'];
+  final image = json['imageBase64'];
+  final first = json['firstTriggeredAt'];
+  final end = json['expireAt'];
+  if (expired is! bool || remaining is! int ||
+      (text != null && text is! String) || (image != null && image is! String) ||
+      (first != null && first is! int) || (end != null && end is! int) ||
+      (expired
+          ? text != null || image != null || remaining != 0
+          : remaining <= 0 || first is! int || end is! int || end <= first ||
+              remaining > end - first || (text == null) == (image == null) ||
+              text == '' || image == '')) {
+    throw ArgumentError('Invalid OpenedMessage response');
+  }
+  return OpenedMessage(
+    expired: expired,
+    remainingMs: remaining,
+    text: text as String?,
+    imageBase64: image as String?,
+    firstTriggeredAt: first as int?,
+    expireAt: end as int?,
+  );
+}
+
 SendErrorDetail sendErrorDetailFromJson(Object? value) {
   final json = _requiredWireObject(value, 'SendMessageResponse.errorDetail');
   return SendErrorDetail(

@@ -472,10 +472,10 @@
     {
       "binding list": "err 错误 [INVALID_PARAMETER] invalid sourceMessages: invalid type: sequence, expected struct IMMessage",
       "binding params": "err 错误 [INVALID_PARAMETER] missing or invalid JSON message: invalid type: sequence, expected struct IMMessage; missing message",
-      "binding text": "err 错误 [INVALID_PARAMETER] missing or invalid JSON message: invalid length 0, expected struct IMMessage with 32 elements at line 1 column 2; missing message",
+      "binding text": "err 错误 [INVALID_PARAMETER] missing or invalid JSON message: invalid length 0, expected struct IMMessage with 34 elements at line 1 column 2; missing message",
       "input": "[]",
       "name": "message, an array",
-      "text": "err Data: invalid length 0, expected struct IMMessage with 32 elements at line 1 column 2",
+      "text": "err Data: invalid length 0, expected struct IMMessage with 34 elements at line 1 column 2",
       "value": "err Data: invalid type: sequence, expected struct IMMessage"
     },
     {

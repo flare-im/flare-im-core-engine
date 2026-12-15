@@ -5,6 +5,8 @@ mod message;
 pub(crate) mod outbox;
 pub(crate) mod reactions;
 pub mod receipt;
+pub(crate) mod retention;
+pub use retention::OpenedMessage;
 pub mod search;
 pub(crate) mod state;
 pub(crate) mod transport;

@@ -217,7 +217,7 @@
               "str_ref"
             ]
           ],
-          "result": "unit"
+          "result": "json"
         },
         {
           "op": "typing",

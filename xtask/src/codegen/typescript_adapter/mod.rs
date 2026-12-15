@@ -358,6 +358,11 @@ fn emit_typescript_adapter_method_body(method: &Value, spec: &Value, indent: &st
 fn emit_typescript_send_message_body(indent: &str) -> Vec<String> {
     vec![
         format!("{indent}const wireRequest = sendMessageRequestToMap(request);"),
+        format!("{indent}if (request.message.retentionPolicy !== undefined) {{"),
+        format!(
+            "{indent}  (wireRequest.message as Record<string, unknown>).retentionPolicy = request.message.retentionPolicy;"
+        ),
+        format!("{indent}}}"),
         format!("{indent}try {{"),
         format!(
             "{indent}  const ack = await invokeSendAck(this.bridge, NativeCallMap.messageSend, wireRequest);"
@@ -428,6 +433,7 @@ fn has_module_response_decoder(response: &str) -> bool {
             | "CloseViewResponse"
             | "ConversationMemberResponse"
             | "SendConfirmation"
+            | "OpenedMessage"
             | "MessageLookupResponse"
             | "ConversationLookupResponse"
             | "ConversationTotalUnreadResponse"

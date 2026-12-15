@@ -24,6 +24,7 @@ impl ContentBuilder {
         let content = MessageContent {
             content: Some(
                 flare_im_core_protocol::common::message_content::Content::Image(ImageContent {
+                    inline_content: Vec::new(),
                     source: Some(source),
                     thumbnail: None,
                     description: String::new(),
@@ -71,6 +72,7 @@ impl ContentBuilder {
         let content = MessageContent {
             content: Some(
                 flare_im_core_protocol::common::message_content::Content::Image(ImageContent {
+                    inline_content: Vec::new(),
                     source: Some(source),
                     thumbnail: Some(thumbnail),
                     description: String::new(),
@@ -502,6 +504,7 @@ impl ContentBuilder {
         let content = MessageContent {
             content: Some(
                 flare_im_core_protocol::common::message_content::Content::Image(ImageContent {
+                    inline_content: Vec::new(),
                     source: Some(source),
                     thumbnail: None,
                     description: String::new(),

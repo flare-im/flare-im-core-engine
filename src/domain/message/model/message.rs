@@ -525,6 +525,9 @@ impl IMMessage {
     }
 
     pub(crate) fn preview_payload(&self) -> Option<PreviewStoragePayload> {
+        if self.content_restricted() {
+            return None;
+        }
         let mut payload = elem_preview_storage_payload(self.content.as_ref()?);
         if payload.is_empty_for_last_preview() {
             return None;

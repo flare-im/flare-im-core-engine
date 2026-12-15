@@ -3,7 +3,7 @@ use std::sync::Arc;
 use super::content::BuiltContent;
 use crate::application::commands::message::operations::MessageCommands;
 use crate::application::queries::message::message_view::MessageQueries;
-use crate::domain::message::model::{IMMessage, MarkType, SendAck};
+use crate::domain::message::model::{IMMessage, MarkType, OpenedMessage, SendAck};
 use crate::domain::timeline::model::ReadResult;
 use crate::domain::{MessageSearchQuery, UploadProgressCallback};
 use crate::error::{CoreSdkError, ErrorCode, Result};
@@ -43,9 +43,9 @@ impl MessageApi {
             .await
     }
 
-    /// Pages readers or non-readers of the viewer's message (default 50, limit 200).
-    /// Unavailable conversations return no list. A missing, hidden or other sender's
-    /// message returns the same `NOT_FOUND`. Returned summaries refresh open views.
+    /// Pages either column of the viewer's own message (default 50, limit 200).
+    /// Another sender's unread column requires an explicit server grant.
+    /// Missing, hidden and unauthorized messages all return `NOT_FOUND`.
     pub async fn read_receipt_members(
         &self,
         request: serde_json::Value,
@@ -170,8 +170,10 @@ impl MessageApi {
         self.commands.delete_for_everyone(message_id, reason).await
     }
 
-    /// 标记单条消息已读并触发阅后即焚。message_id 为 client_msg_id 或 server_msg_id。
-    pub async fn mark_read_and_burn(&self, message_id: &str) -> Result<()> {
+    /// Atomically consume the recipient's first view. The returned body is for one
+    /// presentation only. Clear it on close or after `remaining_ms`, whichever comes first.
+    /// Ordinary messages only send a read receipt and never return content.
+    pub async fn mark_read_and_burn(&self, message_id: &str) -> Result<OpenedMessage> {
         self.commands.mark_read_and_burn(message_id).await
     }
 

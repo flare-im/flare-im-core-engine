@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn storage_roundtrip_keeps_raw_content_and_retention_without_changing_app_json() {
+fn storage_roundtrip_keeps_raw_content_and_retention_separate_from_app_projection() {
     let message = IMMessage {
         server_id: "m".into(),
         client_msg_id: "local".into(),
@@ -18,7 +18,8 @@ fn storage_roundtrip_keeps_raw_content_and_retention_without_changing_app_json()
         ..Default::default()
     };
     let app_json = serde_json::to_value(&message).unwrap();
-    assert!(app_json.get("retentionState").is_none());
+    assert_eq!(app_json["retentionState"]["lifecycle"], "active");
+    assert_eq!(app_json["retentionState"]["contentVisibility"], "available");
     assert!(app_json.get("encodedContent").is_none());
     let snapshot = serde_json::to_value(StoredMessage::from(message.clone())).unwrap();
     let decoded: StoredMessage = crate::json::from_value(snapshot.clone()).unwrap();

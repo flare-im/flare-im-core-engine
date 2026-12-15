@@ -424,6 +424,7 @@ fn assemble_session_apis(
     let message_mutation_use_case = Arc::new(MessageMutationUseCase::new(
         &crate::runtime::executor::PlatformClock,
         sender,
+        Arc::new(core_http.clone()),
         store_ref.messages.clone(),
         store_ref.conversations.clone(),
         current_user_id.clone(),

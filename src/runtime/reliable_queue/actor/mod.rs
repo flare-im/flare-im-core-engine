@@ -603,6 +603,7 @@ async fn enqueue_message(
     st.metrics.counter("reliable_queue.enqueue_total", 1);
     let enqueued_at_ms = next_enqueue_ms(st, now_millis());
     let mut optimistic = msg.clone();
+    crate::domain::enforce_retention_visibility(&mut optimistic);
     optimistic.server_id = msg.client_msg_id.clone();
     let sort_ts = match msg.local_state.sort_ts {
         0 => enqueued_at_ms,

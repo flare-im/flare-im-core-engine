@@ -54,7 +54,9 @@ pub struct MessageActionAvailability {
 pub fn message_forwardable(message: &IMMessage, plugin_forwardable: bool) -> bool {
     let active =
         message.status != MessageStatus::Recalled && message.status != MessageStatus::Deleted;
-    active && (plugin_forwardable || message.plugin_message().is_none())
+    active
+        && !message.content_restricted()
+        && (plugin_forwardable || message.plugin_message().is_none())
 }
 
 /// 计算一条消息此刻可用的动作。
@@ -62,6 +64,9 @@ pub fn message_action_availability(
     message: &IMMessage,
     ctx: &MessageActionContext,
 ) -> MessageActionAvailability {
+    if message.content_restricted() {
+        return MessageActionAvailability::default();
+    }
     let recalled = message.status == MessageStatus::Recalled;
     let deleted = message.status == MessageStatus::Deleted;
     // 「活着」= 既没撤回也没删除。撤回/删除是终态，绝大多数动作到此为止。

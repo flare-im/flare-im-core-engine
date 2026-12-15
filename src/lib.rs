@@ -158,7 +158,7 @@ pub mod content {
 pub mod model {
     pub use crate::content::{BuiltContent, ContentBuilder, MessageBuilder};
     pub use crate::domain::conversation::model::user_settings as conversation_user_settings;
-    pub use crate::domain::message::model::{receipt, search};
+    pub use crate::domain::message::model::{OpenedMessage, receipt, search};
     pub use crate::domain::sync::model::event;
     pub use crate::domain::timeline::model::ReadResult;
     pub use crate::domain::{media, notification};

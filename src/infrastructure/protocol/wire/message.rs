@@ -228,6 +228,16 @@ impl TryFrom<ProtoMessage> for IMMessage {
 }
 
 impl IMMessage {
+    pub(crate) fn encode_retained_content(
+        &mut self,
+        content: flare_im_core_protocol::common::message_content::Content,
+    ) {
+        self.encoded_content = MessageContent {
+            content: Some(content),
+        }
+        .encode_to_vec();
+    }
+
     /// 若 `encoded_content` 为空且存在 `content`（Elem），则编码为 `MessageContent` 写入 `encoded_content`。
     ///
     /// 供发送前落库、可靠队列持久化等与 `to_proto` 一致。

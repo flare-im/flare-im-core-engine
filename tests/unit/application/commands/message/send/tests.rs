@@ -33,6 +33,9 @@ use crate::infrastructure::persistence::memory_im::{MemoryConversationStore, Mem
 #[path = "media_captions.rs"]
 mod media_captions;
 
+#[path = "retention.rs"]
+mod retention;
+
 struct TestHarness {
     usecase: Arc<MessageSendUseCase>,
     messages: Arc<dyn MessageStore>,

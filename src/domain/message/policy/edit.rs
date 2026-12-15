@@ -10,7 +10,9 @@ use crate::domain::IMMessage;
 
 /// 本地 `stored` 是否可以按 `new_content` 应用入站编辑：两边都不是顶层插件卡。
 pub(crate) fn inbound_edit_allowed(stored: &IMMessage, new_content: &MessageContent) -> bool {
-    !stored.is_top_level_plugin_card() && !IMMessage::content_is_plugin_card(new_content)
+    !stored.content_restricted()
+        && !stored.is_top_level_plugin_card()
+        && !IMMessage::content_is_plugin_card(new_content)
 }
 
 #[cfg(test)]

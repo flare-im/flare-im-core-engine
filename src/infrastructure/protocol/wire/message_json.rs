@@ -11,6 +11,7 @@ use serde::ser::{SerializeStruct, Serializer};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::message::decode_message_enum;
+use super::retention::{RetentionView, deserialize_policy, deserialize_state};
 use crate::domain::content::model::message_elem::Elem;
 use crate::domain::conversation::model::ConversationType;
 use crate::domain::media::MediaSource;
@@ -167,12 +168,14 @@ struct IMMessageWire {
 
     pub is_edited: bool,
 
-    /// 保留/过期策略（服务端权威）。
-    #[serde(skip, default)]
+    /// The only client-selectable policy is afterRead. The engine supplies its limits.
+    #[serde(default, deserialize_with = "deserialize_policy")]
+    #[schemars(with = "Option<String>")]
     pub retention_policy: Option<MessageRetentionPolicy>,
 
     /// 保留/过期生命周期（服务端权威）。
-    #[serde(skip, default)]
+    #[serde(default, deserialize_with = "deserialize_state")]
+    #[schemars(with = "Option<RetentionView>")]
     pub retention_state: Option<MessageRetentionState>,
 
     // ==============================
@@ -248,7 +251,14 @@ fn deserialize_status<'de, D: Deserializer<'de>>(
 
 impl<'de> Deserialize<'de> for IMMessage {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        IMMessageWire::deserialize(deserializer)
+        let mut message = IMMessageWire::deserialize(deserializer)?;
+        if message.after_read() {
+            message.retention_policy = Some(
+                crate::domain::message::model::retention::after_read_policy(message.message_type)
+                    .map_err(serde::de::Error::custom)?,
+            );
+        }
+        Ok(message)
     }
 }
 
@@ -271,7 +281,18 @@ impl Serialize for IMMessage {
     where
         S: Serializer,
     {
-        let mut state = serializer.serialize_struct("IMMessage", 35)?;
+        if !self.content_restricted() {
+            return self.serialize_projection(serializer);
+        }
+        let mut projected = self.clone();
+        crate::domain::enforce_retention_visibility(&mut projected);
+        projected.serialize_projection(serializer)
+    }
+}
+
+impl IMMessage {
+    fn serialize_projection<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut state = serializer.serialize_struct("IMMessage", 37)?;
         state.serialize_field("serverId", &self.server_id)?;
         state.serialize_field("clientMsgId", &self.client_msg_id)?;
         state.serialize_field("conversationId", &self.conversation_id)?;
@@ -304,6 +325,12 @@ impl Serialize for IMMessage {
         state.serialize_field("isRead", &self.is_read)?;
         state.serialize_field("isRecalled", &self.is_recalled)?;
         state.serialize_field("isEdited", &self.is_edited)?;
+        if self.after_read() {
+            state.serialize_field("retentionPolicy", "afterRead")?;
+        }
+        if let Some(retention) = &self.retention_state {
+            state.serialize_field("retentionState", &RetentionView::from(retention))?;
+        }
         state.serialize_field("mentionUsers", &self.mention_users)?;
         state.serialize_field("mentionAll", &self.mention_all)?;
         if self

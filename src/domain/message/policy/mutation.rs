@@ -78,7 +78,7 @@ impl MessageMutationService {
         target: &ResolvedMessage,
         new_content: Vec<u8>,
     ) -> Result<MessageMutationPlan> {
-        if target.sender_id() != actor.user_id {
+        if target.sender_id() != actor.user_id || target.message.content_restricted() {
             return Err(CoreSdkError::localized(
                 ErrorCode::PermissionDenied,
                 "sdk.message.edit.not_allowed",

@@ -15,6 +15,7 @@ pub mod http_client_wasm;
 pub mod media_dto;
 mod private_download;
 pub(crate) mod read_receipt_api;
+pub(crate) mod retention;
 pub mod router;
 #[cfg(not(target_arch = "wasm32"))]
 mod service_download;

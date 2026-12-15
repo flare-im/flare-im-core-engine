@@ -14,6 +14,12 @@ private func coreInt64(_ json: [String: Any], _ key: String, _ context: String) 
     throw FlareSdkException(code: "invalidParameter", message: "\(context).\(key) must be an exact integer", operation: "wire.decode")
 }
 
+func openedMessageFromJson(_ value: [String: AnySendable]) throws -> OpenedMessage {
+    let json = plainMap(value)
+    let data = try JSONSerialization.data(withJSONObject: json)
+    return try JSONDecoder().decode(OpenedMessage.self, from: data)
+}
+
 private func coreReadSummary(_ value: Any) throws -> MessageReadSummary {
     let context = "MessageReadSummary"
     let json = try coreResponseObject(value, context)

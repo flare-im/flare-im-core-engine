@@ -4,7 +4,7 @@
 #![allow(dead_code)]
 
 pub const PLATFORM_BINDING: &str = "wasm";
-pub const BINDING_CONTRACT_VERSION: &str = "flare-im-core-ffi/v8";
+pub const BINDING_CONTRACT_VERSION: &str = "flare-im-core-ffi/v9";
 
 pub const WASM_ACCEPTS_OPERATION_INVOKE: bool = true;
 pub const WASM_CANONICAL_OPERATIONS: &[&str] = &[

@@ -1,7 +1,10 @@
-use async_trait::async_trait;
-use flare_im_core_protocol::common::{
-    ContentVisibility, MessageRetentionLifecycle, MessageRetentionPolicy, MessageRetentionState,
+use crate::domain::message::policy::retention::merge_retention;
+pub use crate::domain::message::policy::retention::{
+    RetentionEventKind, apply_retention_event, enforce_retention_visibility,
+    retention_hides_content,
 };
+use async_trait::async_trait;
+use flare_im_core_protocol::common::{MessageRetentionPolicy, MessageRetentionState};
 use std::collections::{BTreeSet, HashMap};
 
 use flare_im_plugin_sdk_protocol::state::{SharedState, SharedStateOrder};
@@ -110,53 +113,6 @@ pub fn advance_message_event(
     true
 }
 
-#[derive(Clone, Copy)]
-pub enum RetentionEventKind {
-    Scheduled,
-    Expired,
-    Purged,
-}
-
-const RETENTION_EVENT_SEQ_KEYS: [&str; 3] = [
-    "lastRetentionScheduledEventSeq",
-    "lastRetentionExpiredEventSeq",
-    "lastRetentionPurgedEventSeq",
-];
-
-fn clear_retained_content(message: &mut IMMessage) {
-    message.encoded_content.clear();
-    message.text_preview.clear();
-    message.content = None;
-    message.quote_preview = None;
-    message.extensions.clear();
-    message.offline_push_info = None;
-    message.attributes.remove("contentText");
-}
-
-pub fn retention_hides_content(state: &MessageRetentionState) -> bool {
-    state.lifecycle == flare_im_core_protocol::common::MessageRetentionLifecycle::Purged as i32
-        || matches!(
-            ContentVisibility::try_from(state.content_visibility).ok(),
-            Some(
-                ContentVisibility::Hidden | ContentVisibility::Redacted | ContentVisibility::Purged
-            )
-        )
-}
-
-fn retention_is_terminal(state: &MessageRetentionState) -> bool {
-    retention_hides_content(state) || state.lifecycle == MessageRetentionLifecycle::Expired as i32
-}
-
-pub fn enforce_retention_visibility(message: &mut IMMessage) {
-    if message
-        .retention_state
-        .as_ref()
-        .is_some_and(retention_hides_content)
-    {
-        clear_retained_content(message);
-    }
-}
-
 pub fn merge_message_event_state(incoming: &mut IMMessage, existing: &IMMessage) {
     let explicit_reactions = incoming.attributes.contains_key("reactionsJson");
     if explicit_reactions {
@@ -219,124 +175,12 @@ pub fn merge_message_event_state(incoming: &mut IMMessage, existing: &IMMessage)
             }
         }
     }
-    let latest = |message: &IMMessage| {
-        RETENTION_EVENT_SEQ_KEYS
-            .iter()
-            .map(|key| message_attribute_seq(&message.attributes, key))
-            .max()
-            .unwrap_or(0)
-    };
-    // Server snapshots have typed lifecycle state, not the SDK's private event clocks.
-    if latest(existing) > 0
-        && latest(existing) >= latest(incoming)
-        && !incoming
-            .retention_state
-            .as_ref()
-            .is_some_and(retention_is_terminal)
-    {
-        incoming.retention_policy = existing.retention_policy.clone();
-        incoming.retention_state = existing.retention_state.clone();
-        for key in RETENTION_EVENT_SEQ_KEYS
-            .into_iter()
-            .chain(["retention_event", "retention_placeholder"])
-        {
-            if let Some(value) = existing.attributes.get(key) {
-                incoming.attributes.insert(key.into(), value.clone());
-            }
-        }
-        incoming.updated_at = incoming.updated_at.max(existing.updated_at);
-    }
-    if let Some(previous) = existing
-        .retention_state
-        .as_ref()
-        .filter(|state| retention_is_terminal(state))
-    {
-        let state = incoming
-            .retention_state
-            .get_or_insert_with(|| previous.clone());
-        if previous.lifecycle >= MessageRetentionLifecycle::Expired as i32 {
-            state.lifecycle = state.lifecycle.max(previous.lifecycle);
-        }
-        if retention_hides_content(previous) {
-            state.content_visibility = state.content_visibility.max(previous.content_visibility);
-        }
-        state.expired_at = state.expired_at.or(previous.expired_at);
-        state.purged_at = state.purged_at.or(previous.purged_at);
-    }
+    merge_retention(incoming, existing);
     incoming.attributes = merge_message_event_attributes(
         std::mem::take(&mut incoming.attributes),
         existing.attributes.clone(),
     );
     enforce_retention_visibility(incoming);
-}
-
-/// All backends apply the same lifecycle and cross-phase ordering before persisting.
-pub fn apply_retention_event(
-    message: &mut IMMessage,
-    kind: RetentionEventKind,
-    policy: Option<&MessageRetentionPolicy>,
-    state: &MessageRetentionState,
-    at: i64,
-    event_seq: Option<u64>,
-) -> OperationApplyResult {
-    if message.retention_state.as_ref().is_some_and(|previous| {
-        (previous.lifecycle >= MessageRetentionLifecycle::Expired as i32
-            && state.lifecycle < previous.lifecycle)
-            || (retention_hides_content(previous)
-                && state.content_visibility < previous.content_visibility)
-    }) {
-        return OperationApplyResult::IgnoredStale;
-    }
-    let keys = RETENTION_EVENT_SEQ_KEYS;
-    if let Some(seq) = event_seq {
-        let latest = keys
-            .iter()
-            .map(|key| message_attribute_seq(&message.attributes, key))
-            .max()
-            .unwrap_or(0);
-        if seq <= latest {
-            return OperationApplyResult::IgnoredStale;
-        }
-        let index = match kind {
-            RetentionEventKind::Scheduled => 0,
-            RetentionEventKind::Expired => 1,
-            RetentionEventKind::Purged => 2,
-        };
-        message
-            .attributes
-            .insert(keys[index].to_string(), seq.to_string());
-    }
-    if let Some(policy) = policy {
-        message.retention_policy = Some(policy.clone());
-    }
-    message.retention_state = Some(state.clone());
-    message.updated_at = message
-        .updated_at
-        .max(u64::try_from(at).unwrap_or_default());
-    let (name, placeholder) = match kind {
-        RetentionEventKind::Scheduled => ("scheduled", None),
-        RetentionEventKind::Expired => ("expired", Some("该消息已过期")),
-        RetentionEventKind::Purged => ("purged", Some("该消息已清理")),
-    };
-    message
-        .attributes
-        .insert("retention_event".into(), name.into());
-    if let Some(placeholder) = placeholder {
-        message
-            .attributes
-            .insert("retention_placeholder".into(), placeholder.into());
-    }
-    if matches!(kind, RetentionEventKind::Purged)
-        || matches!(
-            ContentVisibility::try_from(state.content_visibility).ok(),
-            Some(
-                ContentVisibility::Hidden | ContentVisibility::Redacted | ContentVisibility::Purged
-            )
-        )
-    {
-        clear_retained_content(message);
-    }
-    OperationApplyResult::Applied
 }
 
 /// 插件卡片状态只由 `apply_plugin_message_state` 写入：同步、编辑、回执等整行覆盖时保留
@@ -545,9 +389,6 @@ fn merge_message_event_attributes(
     ] {
         preserve_attribute_if_missing(&mut incoming, &existing, seq_key);
     }
-    preserve_attribute_if_missing(&mut incoming, &existing, "retention_event");
-    preserve_attribute_if_missing(&mut incoming, &existing, "retention_expired_at");
-    preserve_attribute_if_missing(&mut incoming, &existing, "retention_purged_at");
 
     carry_plugin_message_state(&mut incoming, &existing);
 

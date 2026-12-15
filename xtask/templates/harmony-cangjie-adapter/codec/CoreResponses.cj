@@ -38,6 +38,30 @@ private func coreSummary(value: CjJsonValue): MessageReadSummary {
     }
 }
 
+public func openedMessageFromJson(raw: String): OpenedMessage {
+    let json = wireDecodeResponseObject(jsonObjectFromRaw(raw))
+    return OpenedMessage(
+        expired: coreValue(json, "expired").asBool().getValue(),
+        text: match (optionalCoreValue(json, "text")) {
+            case Some(value) => Some(value.asString().getValue())
+            case None => None
+        },
+        imageBase64: match (optionalCoreValue(json, "imageBase64")) {
+            case Some(value) => Some(value.asString().getValue())
+            case None => None
+        },
+        firstTriggeredAt: match (optionalCoreValue(json, "firstTriggeredAt")) {
+            case Some(value) => Some(value.asInt().getValue())
+            case None => None
+        },
+        expireAt: match (optionalCoreValue(json, "expireAt")) {
+            case Some(value) => Some(value.asInt().getValue())
+            case None => None
+        },
+        remainingMs: coreValue(json, "remainingMs").asInt().getValue()
+    )
+}
+
 public func mediaUploadResponseFromJson(raw: String): MediaUploadResponse {
     let json = wireDecodeResponseObject(jsonObjectFromRaw(raw))
     return MediaUploadResponse(

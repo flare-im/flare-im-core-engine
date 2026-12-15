@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use crate::domain::IMMessage;
 use crate::domain::link::port::Clock;
-use crate::domain::message::model::{MarkType, ReactionAction};
-use crate::domain::message::port::MessageTransportPort;
+use crate::domain::message::model::{MarkType, MessageStatus, OpenedMessage, ReactionAction};
+use crate::domain::message::port::{MessageRetentionPort, MessageTransportPort};
 use crate::domain::session::port::CurrentUser;
 use crate::domain::{
     ConversationStore, DELETE_SCOPE_CONVERSATION_GLOBAL, DELETE_SCOPE_USER_PRIVATE,
@@ -16,7 +16,10 @@ use crate::domain::{
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::port::EventPublisher;
 use crate::events::{EventBus, MessageEvent, SdkEvent};
-use flare_im_core_protocol::common::{MessageDeleteEvent, PinEvent, UnpinEvent};
+use flare_im_core_protocol::common::{
+    ContentVisibility, MessageDeleteEvent, MessageRetentionExpiredEvent, MessageRetentionLifecycle,
+    MessageRetentionState, PinEvent, UnpinEvent,
+};
 
 const REQUEST_TIMEOUT_SECS: u64 = 15;
 const RESOLVE_WAIT_STEP_MS: u64 = 100;
@@ -31,6 +34,7 @@ fn timeout() -> Duration {
 pub struct MessageMutationUseCase {
     clock: &'static dyn Clock,
     sender: Arc<dyn MessageTransportPort>,
+    retention: Arc<dyn MessageRetentionPort>,
     store: Arc<dyn MessageStore>,
     conversation_store: Arc<dyn ConversationStore>,
     current_user_id: Arc<dyn CurrentUser>,
@@ -46,6 +50,7 @@ impl MessageMutationUseCase {
     pub(crate) fn new(
         clock: &'static dyn Clock,
         sender: Arc<dyn MessageTransportPort>,
+        retention: Arc<dyn MessageRetentionPort>,
         store: Arc<dyn MessageStore>,
         conversation_store: Arc<dyn ConversationStore>,
         current_user_id: Arc<dyn CurrentUser>,
@@ -55,6 +60,7 @@ impl MessageMutationUseCase {
         Self {
             clock,
             sender,
+            retention,
             store,
             conversation_store,
             current_user_id,
@@ -292,15 +298,111 @@ impl MessageMutationUseCase {
         Ok(())
     }
 
-    pub async fn mark_read_and_burn(&self, message_id: &str) -> Result<()> {
+    pub async fn mark_read_and_burn(
+        &self,
+        message_id: &str,
+        owner: Option<&str>,
+    ) -> Result<OpenedMessage> {
+        let user = self.current_user_id().await?;
+        if owner.is_some_and(|owner| owner != user) {
+            return Err(CoreSdkError::localized(
+                ErrorCode::PermissionDenied,
+                "sdk.message.session_changed",
+            ));
+        }
         let resolved = self.resolve_message(message_id).await?;
-        self.sender
-            .send_read_ack(
-                &self.device_id,
-                resolved.conversation_id(),
-                resolved.message.conversation_seq(),
+        if self.current_user_id().await? != user {
+            return Err(CoreSdkError::localized(
+                ErrorCode::PermissionDenied,
+                "sdk.message.session_changed",
+            ));
+        }
+        let message = &resolved.message;
+        let state = message.retention_state.as_ref();
+        if message.is_recalled
+            || matches!(
+                message.status,
+                MessageStatus::Recalled | MessageStatus::Deleted
             )
-            .await
+        {
+            return Ok(OpenedMessage::expired(state));
+        }
+        if !message.after_read() {
+            if !message.content_restricted() {
+                self.sender
+                    .send_read_ack(
+                        &self.device_id,
+                        resolved.conversation_id(),
+                        message.conversation_seq(),
+                    )
+                    .await?;
+            }
+            return Ok(OpenedMessage::expired(state));
+        }
+        let Some(hard_deadline) = message.consumption_deadline(&user) else {
+            return Ok(OpenedMessage::expired(state));
+        };
+        let start = self.clock.now_ms();
+        let mut grant = self
+            .retention
+            .consume(&user, resolved.conversation_id(), resolved.server_id())
+            .await?;
+        if self.current_user_id().await? != user {
+            return Err(CoreSdkError::localized(
+                ErrorCode::PermissionDenied,
+                "sdk.message.session_changed",
+            ));
+        }
+        grant.state.expire_at = grant
+            .state
+            .expire_at
+            .map(|deadline| deadline.min(hard_deadline));
+        self.record_consumption(message, grant.state.clone(), grant.server_time_ms)
+            .await?;
+        grant.open(
+            message.message_type,
+            self.clock.now_ms().saturating_sub(start),
+        )
+    }
+
+    async fn record_consumption(
+        &self,
+        message: &IMMessage,
+        mut state: MessageRetentionState,
+        now: i64,
+    ) -> Result<()> {
+        // The viewer alone owns the transient grant. Even while it is visible, reopening
+        // from the timeline, storage or another session must not return the body.
+        if state.lifecycle() != MessageRetentionLifecycle::Purged {
+            state.lifecycle = MessageRetentionLifecycle::Expired.into();
+        }
+        state.content_visibility = ContentVisibility::Purged.into();
+        let expired_at = *state.expired_at.get_or_insert(now);
+        let result = self
+            .store
+            .apply_retention_expired_event(&message.server_id, &state, expired_at, None)
+            .await?;
+        if result == OperationApplyResult::NotFound {
+            return Err(CoreSdkError::localized(
+                ErrorCode::MessageNotFound,
+                "sdk.message.retention.missing",
+            ));
+        }
+        if result == OperationApplyResult::Applied
+            && let Some(bus) = &self.bus
+        {
+            bus.emit(SdkEvent::Message(MessageEvent::RetentionExpired {
+                conversation_id: message.conversation_id.clone(),
+                event: MessageRetentionExpiredEvent {
+                    conversation_id: message.conversation_id.clone(),
+                    server_msg_id: message.server_id.clone(),
+                    state: Some(state),
+                    expired_at,
+                    reader_id: None,
+                },
+            }));
+        }
+        Ok(())
     }
 
     pub async fn typing(&self, conversation_id: &str, typing: bool) -> Result<()> {

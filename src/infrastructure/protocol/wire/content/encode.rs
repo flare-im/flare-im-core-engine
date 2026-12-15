@@ -69,6 +69,7 @@ fn elem_to_proto_content(elem: &Elem) -> ProtoContent {
             mentions: t.mentions.iter().map(mention_in).collect(),
         }),
         Elem::Image(i) => ProtoContent::Image(common::ImageContent {
+            inline_content: Vec::new(),
             source: i.source.as_ref().map(image_info_in),
             thumbnail: i.thumbnail.as_ref().map(image_info_in),
             description: i.description.clone(),

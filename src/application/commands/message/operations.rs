@@ -5,7 +5,7 @@ use crate::application::commands::{MessageMutationUseCase, MessageSendUseCase, S
 use crate::domain::UploadProgressCallback;
 use crate::domain::content::port::ContentEncoder;
 use crate::domain::conversation::port::{ReadReceiptMembersPage, ReadReceiptMembersRequest};
-use crate::domain::message::model::{IMMessage, MarkType, SendAck};
+use crate::domain::message::model::{IMMessage, MarkType, OpenedMessage, SendAck};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 
 pub use crate::domain::content::model::draft::EditRichDocRequest;
@@ -235,9 +235,13 @@ impl MessageCommands {
     }
 
     /// 标记单条消息已读并触发阅后即焚。message_id 为 client_msg_id 或 server_msg_id。
-    pub(crate) async fn mark_read_and_burn(&self, message_id: &str) -> Result<()> {
+    pub(crate) async fn mark_read_and_burn(&self, message_id: &str) -> Result<OpenedMessage> {
         self.session_guard
-            .run(async { self.mutation_use_case.mark_read_and_burn(message_id).await })
+            .run_with_user(|owner| async move {
+                self.mutation_use_case
+                    .mark_read_and_burn(message_id, owner.as_deref())
+                    .await
+            })
             .await
     }
 

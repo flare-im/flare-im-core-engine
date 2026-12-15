@@ -35,7 +35,7 @@ async function expectConflict(client) {
 test('ABI v8 exposes canonical operations and cold notification reads', async () => withNative(library, async native => {
   const client = await initClient(native, 't01-abi');
   await client.invoke('sdk.prepare', account);
-  assert.deepEqual(await client.invoke('diagnostics.ffi_contract_version', {}), {version: 'flare-im-core-ffi/v8'});
+  assert.deepEqual(await client.invoke('diagnostics.ffi_contract_version', {}), {version: 'flare-im-core-ffi/v9'});
   assert.deepEqual(await client.invoke('connection.get_status', {}), {
     attempt: 0, developmentMode: true, endpointRevision: 1, nextRetryAt: null, phase: 'idle',
     protocol: null, quality: null, reason: null, rttMs: null,

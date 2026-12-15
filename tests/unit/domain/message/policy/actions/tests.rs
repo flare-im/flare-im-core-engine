@@ -20,6 +20,35 @@ fn ctx() -> MessageActionContext {
 }
 
 #[test]
+fn retained_items_have_no_menu_or_forward_path() {
+    use flare_im_core_protocol::common::{
+        MessageRetentionLifecycle, MessageRetentionPolicy, MessageRetentionState, RetentionMode,
+    };
+    for kind in [MessageType::Text, MessageType::Image] {
+        let mut item = message("me", kind, MessageStatus::Persisted);
+        item.retention_policy = Some(MessageRetentionPolicy {
+            mode: RetentionMode::AfterRead as i32,
+            ..Default::default()
+        });
+        assert_eq!(
+            message_action_availability(&item, &ctx()),
+            MessageActionAvailability::default()
+        );
+        assert!(!message_forwardable(&item, true));
+        item.retention_policy = None;
+        item.retention_state = Some(MessageRetentionState {
+            lifecycle: MessageRetentionLifecycle::Expired as i32,
+            ..Default::default()
+        });
+        assert_eq!(
+            message_action_availability(&item, &ctx()),
+            MessageActionAvailability::default()
+        );
+        assert!(!message_forwardable(&item, true));
+    }
+}
+
+#[test]
 fn pin_and_unpin_are_never_offered_together() {
     // Android 的静态菜单同时常显 Pin 与 Unpin —— 其中一个必然是错的。
     let m = message("me", MessageType::Text, MessageStatus::Persisted);

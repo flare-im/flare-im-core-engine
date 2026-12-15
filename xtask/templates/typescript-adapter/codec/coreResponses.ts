@@ -1,6 +1,7 @@
 // GENERATED. Do not edit by hand.
 import type { MediaUploadResponse, DeleteMediaFileResponse, MediaAccessUrl, MediaResolvedAccess, MediaCacheEntry, MediaCacheStats, UserDownloadSubfolderResponse, UserDownloadSavedPathResponse, UserDownloadDirectory, UserFileDownloadResult, SdkVersion, FfiContractVersion, DataRootResponse, CurrentUserIdResponse, ReadReceiptMembersPage, MessageReadSummary, MessageLookupResponse, ConversationLookupResponse, ConversationTotalUnreadResponse } from '../../model';
 import { FlareSdkException } from '../../bridge/flareSdkException';
+import type { OpenedMessage } from '../../model';
 import { MultiDeviceAlertPolicy, NotificationPreview } from '../../model';
 import type { NotificationAlertPreferencesRead, NotificationSettingsRead } from '../../model';
 import { conversationFromJson, messageFromJson, requiredStringField, requiredStringList, timelineFreshnessFromJson } from './wireCodec';
@@ -18,6 +19,18 @@ function coreInteger(value: unknown, field: string, unsigned = false): number {
 function coreBoolean(value: unknown, field: string): boolean {
   if (typeof value === 'boolean') return value;
   throw new FlareSdkException('invalidParameter', `${field} must be a boolean`, 'wire.decode');
+}
+
+export function openedMessageFromJson(value: unknown): OpenedMessage {
+  const json = coreObject(value, 'OpenedMessage');
+  return {
+    expired: coreBoolean(json.expired, 'OpenedMessage.expired'),
+    text: json.text == null ? undefined : requiredStringField(json, 'text', 'OpenedMessage'),
+    imageBase64: json.imageBase64 == null ? undefined : requiredStringField(json, 'imageBase64', 'OpenedMessage'),
+    firstTriggeredAt: json.firstTriggeredAt == null ? undefined : coreInteger(json.firstTriggeredAt, 'OpenedMessage.firstTriggeredAt', true),
+    expireAt: json.expireAt == null ? undefined : coreInteger(json.expireAt, 'OpenedMessage.expireAt', true),
+    remainingMs: coreInteger(json.remainingMs, 'OpenedMessage.remainingMs', true),
+  };
 }
 
 function messageReadSummaryFromJson(value: unknown): MessageReadSummary {

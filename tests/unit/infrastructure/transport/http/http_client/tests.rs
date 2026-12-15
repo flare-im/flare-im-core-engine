@@ -1,6 +1,10 @@
 use super::HttpRequestContext;
 
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "retention.rs"]
+mod retention;
+
+#[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn a_clear_waiting_for_the_auth_lock_never_exposes_old_bearer_with_a_new_epoch() {
     use std::sync::Arc;

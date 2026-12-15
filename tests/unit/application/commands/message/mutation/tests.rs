@@ -85,6 +85,7 @@ fn usecase(
     MessageMutationUseCase::new(
         &crate::runtime::executor::PlatformClock,
         sender,
+        Arc::new(FakeRetention::default()),
         messages,
         conversations,
         current_user_id,
@@ -92,6 +93,35 @@ fn usecase(
         Some(EventBus::new()),
     )
 }
+
+#[derive(Default)]
+struct FakeRetention {
+    grant: Mutex<Option<crate::domain::message::model::retention::ConsumedMessage>>,
+}
+
+#[async_trait::async_trait]
+impl crate::domain::message::port::MessageRetentionPort for FakeRetention {
+    async fn consume(
+        &self,
+        recipient: &str,
+        conversation_id: &str,
+        message_id: &str,
+    ) -> crate::error::Result<crate::domain::message::model::retention::ConsumedMessage> {
+        assert_eq!(
+            (recipient, conversation_id, message_id),
+            ("alice", "room", "id")
+        );
+        Ok(self
+            .grant
+            .lock()
+            .await
+            .take()
+            .expect("must not consume twice"))
+    }
+}
+
+#[path = "retention.rs"]
+mod retention;
 
 #[tokio::test]
 async fn mutation_resolution_prefers_server_identity_and_rejects_ambiguous_aliases() {

@@ -265,19 +265,7 @@ fn generic_body(lang: Lang, kind: CopyKind) -> &'static str {
 
 /// 内容不能露出：保留期把内容隐藏、抹掉或清除了，或者是还没解开的 E2EE 密文。
 fn withheld(message: &IMMessage) -> bool {
-    use flare_im_core_protocol::common::ContentVisibility;
-
-    let hidden = message
-        .retention_state
-        .as_ref()
-        .and_then(|state| ContentVisibility::try_from(state.content_visibility).ok())
-        .is_some_and(|visibility| {
-            matches!(
-                visibility,
-                ContentVisibility::Hidden | ContentVisibility::Redacted | ContentVisibility::Purged
-            )
-        });
-    hidden
+    message.content_restricted()
         || matches!(
             message.content.as_ref(),
             Some(Elem::Placeholder(placeholder)) if placeholder.reason == E2EE_PLACEHOLDER_REASON

@@ -7,6 +7,17 @@ use crate::error::Result;
 
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+pub(crate) trait MessageRetentionPort: Send + Sync {
+    async fn consume(
+        &self,
+        recipient: &str,
+        conversation_id: &str,
+        message_id: &str,
+    ) -> Result<crate::domain::message::model::retention::ConsumedMessage>;
+}
+
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 pub(crate) trait MessageTransportPort: Send + Sync {
     async fn send_action(&self, action: &MessageTransportAction, timeout: Duration) -> Result<()>;
     async fn send_read_ack(&self, device_id: &str, conversation_id: &str, seq: u64) -> Result<()>;

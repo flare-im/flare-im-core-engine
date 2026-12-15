@@ -387,6 +387,7 @@ impl MessageDeliveryService {
 
     pub fn mark_failed(message: &IMMessage) -> IMMessage {
         let mut failed_message = message.clone();
+        crate::domain::enforce_retention_visibility(&mut failed_message);
         failed_message.server_id = failed_message.client_msg_id.clone();
         failed_message.local_state = MessageLocalState {
             sending: false,
@@ -409,6 +410,8 @@ impl MessageDeliveryService {
         server_time: i64,
     ) -> IMMessage {
         let mut sent_message = message.clone();
+        super::retention::project_sender_ack(&mut sent_message, server_time);
+        crate::domain::enforce_retention_visibility(&mut sent_message);
         if !server_msg_id.is_empty() {
             sent_message.server_id = server_msg_id.to_string();
         }

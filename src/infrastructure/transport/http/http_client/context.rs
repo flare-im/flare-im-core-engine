@@ -84,6 +84,20 @@ impl HttpRequestContext {
         self.core_auth.read().await.epoch
     }
 
+    /// Capture a one-use bearer and its owner atomically. A retired operation must
+    /// never borrow a different account's bearer during a local lookup.
+    pub(crate) async fn bearer_for_user(&self, expected: &str) -> Option<(String, String, u64)> {
+        let core = self.core_auth.read().await;
+        if core.user != expected
+            || expected.is_empty()
+            || core.app.is_empty()
+            || core.token.trim().is_empty()
+        {
+            return None;
+        }
+        Some((core.token.clone(), core.app.clone(), core.epoch))
+    }
+
     pub(crate) async fn ensure_core_epoch(&self, expected: u64) -> Result<()> {
         if self.core_auth.read().await.epoch != expected {
             return Err(CoreSdkError::localized(

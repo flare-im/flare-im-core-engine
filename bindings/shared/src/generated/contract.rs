@@ -34,8 +34,8 @@ pub struct ErrorCode {
     pub meaning: &'static str,
 }
 
-pub const BINDING_CONTRACT_VERSION: &str = "flare-im-core-ffi/v8";
-pub const API_CONTRACT_VERSION: &str = "flare-im-core-api/v6";
+pub const BINDING_CONTRACT_VERSION: &str = "flare-im-core-ffi/v9";
+pub const API_CONTRACT_VERSION: &str = "flare-im-core-api/v7";
 pub const EVENT_CONTRACT_VERSION: &str = "flare-im-core-events/v2";
 pub const ERROR_CONTRACT_VERSION: &str = "flare-im-core-errors/v2";
 

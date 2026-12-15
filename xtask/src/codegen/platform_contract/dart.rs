@@ -215,7 +215,21 @@ fn emit_dart_model_class(model: &Value, spec: &Value) -> String {
             lines.push(format!("    required this.{name},"));
         }
     }
-    lines.extend(["  });".to_string(), "}".to_string()]);
+    lines.push("  });".to_string());
+    if str_field(model, "name") == "Message" {
+        lines.push("  Message withRetentionPolicy(String policy) => Message(".to_string());
+        for field in child_arr(model, "fields") {
+            let name = str_field(field, "name");
+            let value = if name == "retentionPolicy" {
+                "policy"
+            } else {
+                name
+            };
+            lines.push(format!("    {name}: {value},"));
+        }
+        lines.push("  );".to_string());
+    }
+    lines.push("}".to_string());
     lines.join("\n")
 }
 

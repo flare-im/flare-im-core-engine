@@ -579,6 +579,21 @@ RichDocV2Normalized richDocV2NormalizedFromJson(Object? value) {
   );
 }
 
+MessageRetentionState _retentionState(Object? value) {
+  const context = 'MessageRetentionState';
+  final json = _requiredWireObject(value, context);
+  return MessageRetentionState(
+    lifecycle: _wireEnum(MessageRetentionLifecycle.values,
+        requiredStringField(json, 'lifecycle', context), context, 'lifecycle'),
+    contentVisibility: _wireEnum(ContentVisibility.values,
+        requiredStringField(json, 'contentVisibility', context), context, 'contentVisibility'),
+    firstTriggeredAt: _optionalUnsignedField(json, 'firstTriggeredAt', context),
+    expireAt: _optionalUnsignedField(json, 'expireAt', context),
+    expiredAt: _optionalUnsignedField(json, 'expiredAt', context),
+    purgedAt: _optionalUnsignedField(json, 'purgedAt', context),
+  );
+}
+
 Message messageFromJson(Object? value) {
   final json = mapValue(value);
   final rawContent = json['content'];
@@ -614,6 +629,8 @@ Message messageFromJson(Object? value) {
     isRead: boolValue(json['isRead']),
     isRecalled: boolValue(json['isRecalled']),
     isEdited: boolValue(json['isEdited']),
+    retentionPolicy: _optionalStringField(json, 'retentionPolicy', 'Message'),
+    retentionState: json['retentionState'] == null ? null : _retentionState(json['retentionState']),
     mentionUsers: stringList(json['mentionUsers']),
     mentionAll: boolValue(json['mentionAll']),
     attributes: stringMap(json['attributes']),

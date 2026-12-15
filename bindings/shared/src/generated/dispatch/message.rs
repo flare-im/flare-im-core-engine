@@ -178,8 +178,7 @@ pub async fn dispatch_message(
         "mark_read_and_burn" => {
             pin_dispatch(|| async move {
                 let message_id_s = json_string(&params, "messageId")?;
-                api.mark_read_and_burn(&message_id_s).await?;
-                Ok(BindingResponse::unit())
+                json(api.mark_read_and_burn(&message_id_s).await?)
             })
             .await
         }

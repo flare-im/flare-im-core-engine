@@ -1,6 +1,7 @@
 // GENERATED. Do not edit by hand.
 import { CreateClientResponse, MediaUploadResponse, DeleteMediaFileResponse, MediaAccessUrl, MediaResolvedAccess, MediaCacheEntry, MediaCacheStats, UserDownloadSubfolderResponse, UserDownloadSavedPathResponse, UserDownloadDirectory, UserFileDownloadResult, SdkVersion, FfiContractVersion, DataRootResponse, CurrentUserIdResponse, ReadReceiptMembersPage, MessageReadSummary } from '../../model';
 import { FlareSdkException } from '../../bridge/FlareSdkException';
+import { OpenedMessage } from '../../model';
 
 function coreObject(value: Object | undefined, context: string): Record<string, Object> {
   if (value !== null && value !== undefined && typeof value === 'object' && !Array.isArray(value)) {
@@ -39,6 +40,18 @@ function coreReadSummary(value: Object | undefined): MessageReadSummary {
     readCount: coreInteger(json['readCount'], 'MessageReadSummary.readCount', true),
     unreadCount: coreInteger(json['unreadCount'], 'MessageReadSummary.unreadCount', true),
     total: coreInteger(json['total'], 'MessageReadSummary.total', true),
+  };
+}
+
+export function openedMessageFromJson(value: Object | undefined): OpenedMessage {
+  const json = coreObject(value, 'OpenedMessage');
+  return {
+    expired: coreBoolean(json['expired'], 'OpenedMessage.expired'),
+    text: json['text'] == null ? undefined : coreString(json['text'], 'OpenedMessage.text'),
+    imageBase64: json['imageBase64'] == null ? undefined : coreString(json['imageBase64'], 'OpenedMessage.imageBase64'),
+    firstTriggeredAt: json['firstTriggeredAt'] == null ? undefined : coreInteger(json['firstTriggeredAt'], 'OpenedMessage.firstTriggeredAt', true),
+    expireAt: json['expireAt'] == null ? undefined : coreInteger(json['expireAt'], 'OpenedMessage.expireAt', true),
+    remainingMs: coreInteger(json['remainingMs'], 'OpenedMessage.remainingMs', true),
   };
 }
 

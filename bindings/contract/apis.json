@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "apiContractVersion": "flare-im-core-api/v6",
+  "apiContractVersion": "flare-im-core-api/v7",
   "rules": [
     "Canonical API ids are singular dot-separated operation ids matching the Rust binding runtime route.",
     "C direct functions are preferred for hot lifecycle, media, and simple message paths; conversation APIs use the canonical contract invoke boundary.",
@@ -581,6 +581,7 @@
         {
           "id": "message.mark_read_and_burn",
           "core": "MessageApi::mark_read_and_burn",
+          "description": "Consume protected content once for the authenticated recipient. Returns OpenedMessage. Never cache, log or replay its payload.",
           "c": "flare_message_dispatch_json:mark_read_and_burn",
           "tauri": "sdk_message_dispatch_json"
         },

@@ -114,6 +114,28 @@ fn the_preview_setting_decides_what_shows() {
     assert_eq!(render(&copy, Lang::Zh), pair("新消息", "你收到一条新消息"));
 }
 
+#[test]
+fn retained_message_with_a_stale_body_still_uses_generic_notification_copy() {
+    use crate::domain::message::model::retention::after_read_policy;
+    use flare_im_core_protocol::common::{
+        ContentVisibility, MessageRetentionLifecycle, MessageRetentionState, MessageType,
+    };
+    let details = facts(Some("name"), Some("sender"));
+    let mut draft = text("private");
+    draft.retention_policy = Some(after_read_policy(MessageType::Text).unwrap());
+    let mut expired = text("private");
+    expired.retention_state = Some(MessageRetentionState {
+        lifecycle: MessageRetentionLifecycle::Expired.into(),
+        content_visibility: ContentVisibility::Available.into(),
+        ..Default::default()
+    });
+    for item in [draft, expired] {
+        let copy = AlertCopy::message(&item, &details);
+        assert_eq!(render(&copy, Lang::Zh), pair("新消息", "你收到一条新消息"));
+        assert!(item.text_for_storage().is_none());
+    }
+}
+
 /// E2EE 密文与通知类内容：前者一律通用文案，后者用自己的标题正文。
 #[test]
 fn ciphertext_is_withheld_and_notices_speak_for_themselves() {

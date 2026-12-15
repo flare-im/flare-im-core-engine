@@ -984,6 +984,49 @@
       ],
       "type": "object"
     },
+    "MessageRetentionState": {
+      "properties": {
+        "contentVisibility": {
+          "type": "string"
+        },
+        "expireAt": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "expiredAt": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "firstTriggeredAt": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "lifecycle": {
+          "type": "string"
+        },
+        "purgedAt": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "lifecycle",
+        "contentVisibility"
+      ],
+      "type": "object"
+    },
     "NameEntity": {
       "description": "What an unnamed value names; follows [`ConversationType`].",
       "enum": [
@@ -1564,6 +1607,24 @@
         "string",
         "null"
       ]
+    },
+    "retentionPolicy": {
+      "description": "The only client-selectable policy is afterRead. The engine supplies its limits.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "retentionState": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MessageRetentionState"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "保留/过期生命周期（服务端权威）。"
     },
     "sender": {
       "$ref": "#/$defs/DisplayName",
