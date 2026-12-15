@@ -465,9 +465,23 @@ async fn bundle_prefetch_only_fetches_entry_bundles_and_cancels_when_metered() {
     );
 }
 
-fn http_request(id: &str, method: &str, path: &str, fields: Value, command_id: Option<&str>) -> Value {
-    let field = if matches!(method, "GET" | "HEAD") { "query" } else { "body" };
-    let mut envelope = request(id, "plugin.http", json!({"method": method, "path": path, (field): fields}));
+fn http_request(
+    id: &str,
+    method: &str,
+    path: &str,
+    fields: Value,
+    command_id: Option<&str>,
+) -> Value {
+    let field = if matches!(method, "GET" | "HEAD") {
+        "query"
+    } else {
+        "body"
+    };
+    let mut envelope = request(
+        id,
+        "plugin.http",
+        json!({"method": method, "path": path, (field): fields}),
+    );
     if let Some(id) = command_id {
         envelope["commandId"] = json!(id);
     }
@@ -493,10 +507,25 @@ async fn http_routes_merge_query_and_path_and_keep_host_card_provenance() {
         ("GET", "/other", json!({}), None, "not_found"),
         ("GET", "/move", json!({}), None, "not_found"),
         ("POST", "/pay", json!({}), Some("c1"), "not_found"),
-        ("GET", "/polls/abc", json!({"pollId":"override"}), None, "invalid_params"),
+        (
+            "GET",
+            "/polls/abc",
+            json!({"pollId":"override"}),
+            None,
+            "invalid_params",
+        ),
         ("POST", "/move", json!({}), None, "invalid_params"),
-        ("POST", "/move", json!({"x":"x".repeat(128)}), Some("c1"), "payload_too_large"),
-    ].into_iter().enumerate() {
+        (
+            "POST",
+            "/move",
+            json!({"x":"x".repeat(128)}),
+            Some("c1"),
+            "payload_too_large",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let envelope = http_request(&format!("bad{index}"), method, path, body, id);
         let refused = answer(&bridge(&f, session, envelope, false).await);
         assert_eq!(refused["error"]["code"], error, "{path}");
@@ -851,14 +880,22 @@ async fn catalog_digest_change_revokes_the_old_page_and_verifies_replacement() {
         "conversation": {"id": "conversation-1", "type": "group"},
         "presentation": "page", "locale": "en", "theme": {"mode": "light", "tokens": {}}
     });
-    let missing = f.api.plugin_bundle_open(open_request.clone()).await.unwrap_err();
+    let missing = f
+        .api
+        .plugin_bundle_open(open_request.clone())
+        .await
+        .unwrap_err();
     assert_eq!(
         missing.to_string(),
         crate::runtime::extension::bundle::bundle_error("unavailable").to_string()
     );
     let mut corrupt = new.clone();
     *corrupt.last_mut().unwrap() ^= 1;
-    delivery.archives.lock().unwrap().insert(sha256_hex(&new), corrupt);
+    delivery
+        .archives
+        .lock()
+        .unwrap()
+        .insert(sha256_hex(&new), corrupt);
     let rejected = f.api.plugin_bundle_open(open_request).await.unwrap_err();
     assert_eq!(
         rejected.to_string(),

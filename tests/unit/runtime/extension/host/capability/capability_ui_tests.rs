@@ -132,7 +132,11 @@ impl Fixture {
                     .then(|| refused.lock().unwrap().take())
                     .flatten();
                 if let Some(code) = refusal {
-                    let status = if code.starts_with("plugin.") { 409 } else { 422 };
+                    let status = if code.starts_with("plugin.") {
+                        409
+                    } else {
+                        422
+                    };
                     let raw = serde_json::to_vec(
                         &json!({"code": status * 100, "reason": code, "message": "refused by the plugin"}),
                     )
@@ -828,7 +832,10 @@ async fn plugin_command_refused_with_a_terminal_code_ends_and_any_other_refusal_
     *f.rejection.lock().unwrap() = Some("plugin.poll.closed".into());
     let result = f.api.submit_plugin_command(submit.clone()).await.unwrap();
     assert_eq!(result["response"]["success"], false);
-    assert_eq!(result["response"]["data"]["errorCode"], "plugin.poll.closed");
+    assert_eq!(
+        result["response"]["data"]["errorCode"],
+        "plugin.poll.closed"
+    );
     assert_eq!(result["response"]["capabilityId"], "example.poll.vote");
     // Settled: a further submit answers the record without calling the plugin again.
     let again = f.api.submit_plugin_command(submit.clone()).await.unwrap();

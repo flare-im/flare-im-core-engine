@@ -1,5 +1,5 @@
-use super::*;
 use super::super::catalog_fixture_response;
+use super::*;
 use crate::error::{CoreSdkError, ErrorCode};
 use crate::events::{EventBus, EventReceiver, PLUGIN_CATALOG_TOPIC};
 use crate::extension::capability::CapabilityDispatchResult;
@@ -83,7 +83,9 @@ impl Call {
                 success: true,
                 data: if self.operation == UI_CATALOG_OPERATION {
                     catalog_fixture_response(data, &self.payload["digest"])
-                } else { data },
+                } else {
+                    data
+                },
                 request_id: "request".into(),
                 plugin_id: "example.tools".into(),
                 capability_id: self.operation,

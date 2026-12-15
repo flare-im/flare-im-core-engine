@@ -941,7 +941,11 @@ mod tests {
     fn upload_options_typed_abi_forwards_every_option() {
         // An avatar upload that loses `purpose` lands as a private file behind a signed link.
         let prelude = abi::render_upload_options_prelude("options_json");
-        for field in ["opts.chunk_size", "opts.purpose.as_str()", "opts.transfer_id"] {
+        for field in [
+            "opts.chunk_size",
+            "opts.purpose.as_str()",
+            "opts.transfer_id",
+        ] {
             assert!(prelude.contains(field), "typed ABI drops {field}");
         }
     }

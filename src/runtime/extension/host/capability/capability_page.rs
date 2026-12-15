@@ -383,7 +383,9 @@ impl CapabilityApi {
             operation,
             payload,
         } = call;
-        if plugin.transient_operations.contains(operation) || plugin.user_http_route(operation).is_none() {
+        if plugin.transient_operations.contains(operation)
+            || plugin.user_http_route(operation).is_none()
+        {
             return Err(CoreSdkError::localized(
                 ErrorCode::PermissionDenied,
                 "sdk.plugin.ui_action_unavailable",

@@ -104,10 +104,7 @@ fn session_with(approved: &[&str], host_native: &[&str]) -> BridgeSession {
 /// Approved by the app: query, command, navigation and storage; not the
 /// clipboard nor external links.
 fn session() -> BridgeSession {
-    session_with(
-        &["plugin.http", "ui.navigate", "storage"],
-        &["scanCode"],
-    )
+    session_with(&["plugin.http", "ui.navigate", "storage"], &["scanCode"])
 }
 
 fn request(id: &str, method: &str, params: Value) -> Vec<u8> {
@@ -136,7 +133,9 @@ fn refused(admission: &Admission) -> Option<BridgeErrorCode> {
             error: Some(error), ..
         }) => match error {
             flare_im_plugin_sdk_protocol::bridge::BridgeFailure::Bridge(error) => Some(error.code),
-            flare_im_plugin_sdk_protocol::bridge::BridgeFailure::Http(error) => BridgeErrorCode::parse(&error.code),
+            flare_im_plugin_sdk_protocol::bridge::BridgeFailure::Http(error) => {
+                BridgeErrorCode::parse(&error.code)
+            }
         },
         _ => None,
     }
@@ -184,11 +183,36 @@ fn nothing_but_hello_is_served_before_the_handshake() {
 fn the_bridge_privilege_table() {
     use BridgeErrorCode::*;
     let cases: Vec<(&str, &str, Value, Option<BridgeErrorCode>)> = vec![
-        ("q-ok", "plugin.http", json!({"method":"GET","path":"/items/a"}), None),
-        ("q-command", "plugin.http", json!({"method":"GET","path":"/move"}), Some(NotFound)),
-        ("q-other", "plugin.http", json!({"method":"GET","path":"/other"}), Some(NotFound)),
-        ("q-foreign", "plugin.http", json!({"method":"GET","path":"/foreign"}), Some(NotFound)),
-        ("c-no-id", "plugin.http", json!({"method":"POST","path":"/move"}), Some(InvalidParams)),
+        (
+            "q-ok",
+            "plugin.http",
+            json!({"method":"GET","path":"/items/a"}),
+            None,
+        ),
+        (
+            "q-command",
+            "plugin.http",
+            json!({"method":"GET","path":"/move"}),
+            Some(NotFound),
+        ),
+        (
+            "q-other",
+            "plugin.http",
+            json!({"method":"GET","path":"/other"}),
+            Some(NotFound),
+        ),
+        (
+            "q-foreign",
+            "plugin.http",
+            json!({"method":"GET","path":"/foreign"}),
+            Some(NotFound),
+        ),
+        (
+            "c-no-id",
+            "plugin.http",
+            json!({"method":"POST","path":"/move"}),
+            Some(InvalidParams),
+        ),
         // Asked for in bundle.json, not approved by the app.
         (
             "clip",
@@ -334,7 +358,8 @@ fn malformed_envelopes_get_fixed_codes_and_keep_their_id_when_readable() {
         panic!()
     };
     assert_eq!(answer.id.as_deref(), Some("keep-me"));
-    let Some(flare_im_plugin_sdk_protocol::bridge::BridgeFailure::Bridge(error)) = answer.error else {
+    let Some(flare_im_plugin_sdk_protocol::bridge::BridgeFailure::Bridge(error)) = answer.error
+    else {
         panic!("expected a bridge protocol error");
     };
     assert_eq!(error.message_key, "plugin.bridge.unsupportedBridge");
@@ -438,23 +463,45 @@ fn batch_counts_as_one_running_operation_and_rejects_more_than_eight_gets() {
     oversized.push(json!({"path":"/items/b"}));
     assert_eq!(
         refused(&session.admit(
-            &request("large", "plugin.batch", json!({"requests": oversized})), 1, 1
-        )), Some(BridgeErrorCode::InvalidParams)
+            &request("large", "plugin.batch", json!({"requests": oversized})),
+            1,
+            1
+        )),
+        Some(BridgeErrorCode::InvalidParams)
     );
     assert!(matches!(
-        session.admit(&request("batch", "plugin.batch", json!({"requests": gets})), 1, 1),
+        session.admit(
+            &request("batch", "plugin.batch", json!({"requests": gets})),
+            1,
+            1
+        ),
         Admission::Run { .. }
     ));
     for i in 0..3 {
         assert!(matches!(
-            session.admit(&request(&format!("get{i}"), "plugin.http", json!({"method":"GET","path":"/items/b"})), 1, 1),
+            session.admit(
+                &request(
+                    &format!("get{i}"),
+                    "plugin.http",
+                    json!({"method":"GET","path":"/items/b"})
+                ),
+                1,
+                1
+            ),
             Admission::Run { .. }
         ));
     }
     assert_eq!(
         refused(&session.admit(
-            &request("over", "plugin.http", json!({"method":"GET","path":"/items/c"})), 1, 1
-        )), Some(BridgeErrorCode::RateLimited)
+            &request(
+                "over",
+                "plugin.http",
+                json!({"method":"GET","path":"/items/c"})
+            ),
+            1,
+            1
+        )),
+        Some(BridgeErrorCode::RateLimited)
     );
 }
 

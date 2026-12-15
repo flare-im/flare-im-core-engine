@@ -443,7 +443,6 @@ async fn document_capture_returns_only_a_protected_file_reference() {
     )
     .await;
     assert_eq!(media["error"]["code"], "not_found");
-
 }
 
 #[tokio::test]
@@ -507,8 +506,11 @@ async fn reauthentication_calls_only_approved_transient_steps_and_returns_comple
     assert_eq!(f.calls_to("example.poll.challenge").len(), 2);
     let calls = f.calls_to("example.poll.verify");
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0]["payload"], json!({
-        "expectedRevision":"5", "challengeId":"sample-1", "proof":"sample-proof",
-        "newCode":"234567", "repeatedCode":"234567"
-    }));
+    assert_eq!(
+        calls[0]["payload"],
+        json!({
+            "expectedRevision":"5", "challengeId":"sample-1", "proof":"sample-proof",
+            "newCode":"234567", "repeatedCode":"234567"
+        })
+    );
 }

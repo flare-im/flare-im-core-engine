@@ -229,21 +229,26 @@ impl CapabilityApi {
                 let (file, protected) = declared_upload(contribution, plugin, &request)?;
                 self.check_upload_visibility(&request, contribution, file, &session)
                     .await?;
-                let reference = self.transfer_private_file(PrivateFileTransfer {
-                    plugin_id: &request.page.plugin_id,
-                    viewer: &viewer,
-                    conversation_id: request.conversation_id.as_deref(),
-                    command_id: &request.command_id,
-                    file_name: &request.file_name,
-                    content_type: &request.content_type,
-                    bytes: &request.bytes,
-                    max_bytes: file.max_bytes,
-                    upload: &file.upload,
-                    bundle: None,
-                }).await?;
+                let reference = self
+                    .transfer_private_file(PrivateFileTransfer {
+                        plugin_id: &request.page.plugin_id,
+                        viewer: &viewer,
+                        conversation_id: request.conversation_id.as_deref(),
+                        command_id: &request.command_id,
+                        file_name: &request.file_name,
+                        content_type: &request.content_type,
+                        bytes: &request.bytes,
+                        max_bytes: file.max_bytes,
+                        upload: &file.upload,
+                        bundle: None,
+                    })
+                    .await?;
                 self.plugin_host.uploads.record(
-                    &self.default_app_id, &viewer, &request.page.plugin_id,
-                    &reference.file_id, protected,
+                    &self.default_app_id,
+                    &viewer,
+                    &request.page.plugin_id,
+                    &reference.file_id,
+                    protected,
                 );
                 serde_json::to_value(reference).map_err(|_| invalid())
             })
@@ -325,7 +330,8 @@ impl CapabilityApi {
 
     async fn check_transfer_scope(&self, scope: Option<&BundleTransferScope<'_>>) -> Result<()> {
         if let Some(scope) = scope {
-            self.ensure_upload_owner(scope.context, scope.session_id, scope.slot).await?;
+            self.ensure_upload_owner(scope.context, scope.session_id, scope.slot)
+                .await?;
         }
         Ok(())
     }
@@ -350,8 +356,9 @@ impl CapabilityApi {
             )
             .await?;
         if !prepared.success
-            || (request.bundle.is_some() && (prepared.plugin_id != request.plugin_id
-                || prepared.capability_id != request.upload.prepare_operation))
+            || (request.bundle.is_some()
+                && (prepared.plugin_id != request.plugin_id
+                    || prepared.capability_id != request.upload.prepare_operation))
         {
             return Err(unavailable());
         }
@@ -407,8 +414,9 @@ impl CapabilityApi {
             )
             .await?;
         if !complete.success
-            || (request.bundle.is_some() && (complete.plugin_id != request.plugin_id
-                || complete.capability_id != request.upload.complete_operation))
+            || (request.bundle.is_some()
+                && (complete.plugin_id != request.plugin_id
+                    || complete.capability_id != request.upload.complete_operation))
         {
             return Err(unavailable());
         }

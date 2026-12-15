@@ -134,7 +134,10 @@ impl Fixture {
                 if line.starts_with("GET /private-staging/pdf?grant=fixture ") {
                     let pdf = b"%PDF-1.7\n%%EOF";
                     let mut socket = reader.into_inner();
-                    let header = format!("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", pdf.len());
+                    let header = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        pdf.len()
+                    );
                     socket.write_all(header.as_bytes()).await.unwrap();
                     socket.write_all(pdf).await.unwrap();
                     continue;

@@ -225,7 +225,14 @@ impl CapabilityApi {
         self.check_sealed_host(sealed.kind)?;
         self.ensure_sensitive_owner(call.viewer, session_id).await?;
         self.check_sealed_command(&call, version, sealed).await?;
-        let mut secret = self.collect_sealed(&call, session_id, sealed.kind, sealed.localized_prompt(locale)).await?;
+        let mut secret = self
+            .collect_sealed(
+                &call,
+                session_id,
+                sealed.kind,
+                sealed.localized_prompt(locale),
+            )
+            .await?;
         self.check_sealed_host(sealed.kind)?;
         self.check_sealed_command(&call, version, sealed).await?;
         self.ensure_sensitive_owner(call.viewer, session_id).await?;
@@ -243,9 +250,18 @@ impl CapabilityApi {
         kind: SealedKind,
         prompt: &str,
     ) -> BridgeResult<HostReply> {
-        let secret = self.ask_sensitive_host(call.viewer, session_id, "collectSealed", json!({
-            "pluginId": call.plugin_id, "kind": kind, "prompt": prompt,
-        }), "secret", None).await?;
+        let secret = self
+            .ask_sensitive_host(
+                call.viewer,
+                session_id,
+                "collectSealed",
+                json!({
+                    "pluginId": call.plugin_id, "kind": kind, "prompt": prompt,
+                }),
+                "secret",
+                None,
+            )
+            .await?;
         if secret.0.as_str().is_none_or(|text| {
             text.is_empty()
                 || text.len() > MAX_SEALED_SECRET_BYTES
@@ -305,7 +321,11 @@ impl CapabilityApi {
         session_id: &str,
         params: ReauthenticateParams,
     ) -> BridgeResult<Value> {
-        let locale = self.plugin_host.bundles.sessions.with(session_id, |session| session.hello().locale.clone())
+        let locale = self
+            .plugin_host
+            .bundles
+            .sessions
+            .with(session_id, |session| session.hello().locale.clone())
             .ok_or_else(|| BridgeError::new(BridgeErrorCode::Revoked))?;
         let scope = ReauthenticationScope {
             plugin_id: &context.plugin_id,
@@ -436,7 +456,8 @@ impl CapabilityApi {
         }
         let call = scope.call(&params.complete_operation);
         if let Some(policy) = &sealed {
-            self.fill_reauthentication_seal(&scope, &call, policy, bound).await?;
+            self.fill_reauthentication_seal(&scope, &call, policy, bound)
+                .await?;
             if self.check_reauthentication(&scope, &params).await? != sealed {
                 return Err(BridgeError::new(BridgeErrorCode::PermissionDenied));
             }
@@ -456,13 +477,29 @@ impl CapabilityApi {
         bound: &mut serde_json::Map<String, Value>,
     ) -> BridgeResult<()> {
         let confirmation = sealed.confirmation.as_ref();
-        if bound.contains_key(&sealed.field) || confirmation.is_some_and(|field| bound.contains_key(&field.field)) {
+        if bound.contains_key(&sealed.field)
+            || confirmation.is_some_and(|field| bound.contains_key(&field.field))
+        {
             return Err(BridgeError::new(BridgeErrorCode::InvalidParams));
         }
         self.check_sealed_host(sealed.kind)?;
-        let mut secret = self.collect_sealed(call, scope.session_id(), sealed.kind, sealed.localized_prompt(scope.locale)).await?;
+        let mut secret = self
+            .collect_sealed(
+                call,
+                scope.session_id(),
+                sealed.kind,
+                sealed.localized_prompt(scope.locale),
+            )
+            .await?;
         if let Some(field) = confirmation {
-            let mut answer = self.collect_sealed(call, scope.session_id(), sealed.kind, field.localized_prompt(scope.locale)).await?;
+            let mut answer = self
+                .collect_sealed(
+                    call,
+                    scope.session_id(),
+                    sealed.kind,
+                    field.localized_prompt(scope.locale),
+                )
+                .await?;
             if answer.0 != secret.0 {
                 return Err(BridgeError::new(BridgeErrorCode::InvalidParams));
             }
@@ -485,17 +522,23 @@ impl CapabilityApi {
             .fetch_plugin_ui_catalog()
             .await
             .map_err(|error| bridge_error_of(&error))?;
-        let plugin = catalog.plugins.iter().find(|plugin| {
-            plugin.plugin_id == scope.plugin_id
-                && plugin.version == scope.version
-                && plugin
-                    .extensions
-                    .native_capabilities
-                    .contains(&NativeCapability::Reauthenticate)
-                && allows_transient(plugin, &params.challenge_operation)
-                && !plugin.sealed_operations.contains_key(&params.challenge_operation)
-                && allows_transient(plugin, &params.complete_operation)
-        }).ok_or_else(|| BridgeError::new(BridgeErrorCode::PermissionDenied))?;
+        let plugin = catalog
+            .plugins
+            .iter()
+            .find(|plugin| {
+                plugin.plugin_id == scope.plugin_id
+                    && plugin.version == scope.version
+                    && plugin
+                        .extensions
+                        .native_capabilities
+                        .contains(&NativeCapability::Reauthenticate)
+                    && allows_transient(plugin, &params.challenge_operation)
+                    && !plugin
+                        .sealed_operations
+                        .contains_key(&params.challenge_operation)
+                    && allows_transient(plugin, &params.complete_operation)
+            })
+            .ok_or_else(|| BridgeError::new(BridgeErrorCode::PermissionDenied))?;
         if let ReauthenticationOrigin::Declared(action) = scope.origin {
             let target = catalog.action(
                 &self.default_app_id,
@@ -517,7 +560,10 @@ impl CapabilityApi {
                 return Err(BridgeError::new(BridgeErrorCode::PermissionDenied));
             }
         }
-        Ok(plugin.sealed_operations.get(&params.complete_operation).cloned())
+        Ok(plugin
+            .sealed_operations
+            .get(&params.complete_operation)
+            .cloned())
     }
 
     pub(super) async fn open_protected_viewer(
@@ -533,10 +579,13 @@ impl CapabilityApi {
         {
             return Err(BridgeError::new(BridgeErrorCode::Unavailable));
         }
-        let image = self.session_guard
+        let image = self
+            .session_guard
             .run(self.read_protected_slot(context, session_id, &params.file_id, &params.upload))
             .await
-            .map_err(|error| crate::extension::capability::bundle::broker::bridge_error_of(&error))?;
+            .map_err(|error| {
+                crate::extension::capability::bundle::broker::bridge_error_of(&error)
+            })?;
         let opened = self
             .ask_sensitive_host(
                 &context.viewer,

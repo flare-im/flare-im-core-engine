@@ -81,9 +81,16 @@ impl PluginUploads {
         });
     }
     pub fn record_slot(
-        &self, context: &SessionContext, slot: &str, file_id: &str, protected: bool,
+        &self,
+        context: &SessionContext,
+        slot: &str,
+        file_id: &str,
+        protected: bool,
     ) -> bool {
-        let mut owned = self.owned.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut owned = self
+            .owned
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let scope = SlotScope {
             bundle: context.bundle_id.clone(),
             digest: context.sha256.clone(),
@@ -91,7 +98,12 @@ impl PluginUploads {
             slot: slot.to_owned(),
         };
         if let Some(entry) = owned.iter_mut().find(|entry| {
-            entry.matches(&context.app_id, &context.viewer, &context.plugin_id, file_id)
+            entry.matches(
+                &context.app_id,
+                &context.viewer,
+                &context.plugin_id,
+                file_id,
+            )
         }) {
             entry.protected |= protected;
             return entry.scope.as_ref() == Some(&scope) && !entry.protected;
@@ -111,10 +123,19 @@ impl PluginUploads {
     }
 
     pub fn readable_slot(&self, context: &SessionContext, file_id: &str) -> Option<String> {
-        self.owned.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.owned
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
-            .find(|entry| !entry.protected
-                && entry.matches(&context.app_id, &context.viewer, &context.plugin_id, file_id))
+            .find(|entry| {
+                !entry.protected
+                    && entry.matches(
+                        &context.app_id,
+                        &context.viewer,
+                        &context.plugin_id,
+                        file_id,
+                    )
+            })
             .and_then(|entry| entry.scope.as_ref())
             .filter(|scope| scope.matches(context))
             .map(|scope| scope.slot.clone())
@@ -127,7 +148,10 @@ impl PluginUploads {
             .iter()
             .any(|entry| {
                 !entry.protected
-                    && entry.scope.as_ref().is_none_or(|scope| scope.matches(context))
+                    && entry
+                        .scope
+                        .as_ref()
+                        .is_none_or(|scope| scope.matches(context))
                     && entry.matches(
                         &context.app_id,
                         &context.viewer,
