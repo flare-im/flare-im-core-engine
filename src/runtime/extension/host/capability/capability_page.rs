@@ -403,12 +403,7 @@ impl CapabilityApi {
                     super::sensitive::SensitiveCall {
                         plugin_id: &plugin.plugin_id,
                         operation,
-                        viewer: viewer.ok_or_else(|| {
-                            CoreSdkError::localized(
-                                ErrorCode::NotConnected,
-                                "sdk.capability.session_required",
-                            )
-                        })?,
+                        viewer: viewer.ok_or_else(super::native::session_required)?,
                         conversation,
                         message: None,
                     },

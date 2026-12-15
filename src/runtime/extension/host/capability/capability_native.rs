@@ -103,7 +103,7 @@ fn capability_unavailable() -> CoreSdkError {
         "sdk.plugin.native_capability_unavailable",
     )
 }
-fn session_required() -> CoreSdkError {
+pub(super) fn session_required() -> CoreSdkError {
     CoreSdkError::localized(ErrorCode::NotConnected, "sdk.capability.session_required")
 }
 fn valid_id(value: &str) -> bool {
