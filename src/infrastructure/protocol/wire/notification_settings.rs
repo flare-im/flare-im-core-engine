@@ -28,6 +28,8 @@ struct NotificationPresentationWire {
     pub count: u32,
     /// Whether to play a sound; a silent replacement never sounds.
     pub sound: bool,
+    /// Whether to vibrate. Silent replacements never vibrate.
+    pub vibrate: bool,
     /// messages, quiet, mentions or urgent (Android channel flare.<channel>).
     pub channel: String,
     /// system (an OS notification) or inApp (a banner inside the running app).
@@ -92,10 +94,23 @@ struct QuietHoursWire {
     pub allow_mentions: bool,
 }
 
+fn enabled() -> bool {
+    true
+}
+
 /// The user's notification settings, shared by all of the user's devices.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(remote = "UserNotificationSettings", rename_all = "camelCase")]
 struct UserNotificationSettingsWire {
+    /// Show foreground alerts outside the focused conversation.
+    #[serde(default = "enabled")]
+    pub foreground_alerts: bool,
+    /// Allow the system default notification sound.
+    #[serde(default = "enabled")]
+    pub sound: bool,
+    /// Allow vibration on devices that support it.
+    #[serde(default = "enabled")]
+    pub vibration: bool,
     /// Do-not-disturb hours; absent when the user has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quiet_hours: Option<QuietHours>,
@@ -120,6 +135,15 @@ struct UserNotificationSettingsWire {
     deny_unknown_fields
 )]
 struct UpdateUserNotificationSettingsRequestWire {
+    /// Enable or disable foreground alerts outside the focused conversation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foreground_alerts: Option<bool>,
+    /// Enable or disable the system default notification sound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<bool>,
+    /// Enable or disable vibration on devices that support it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vibration: Option<bool>,
     /// New do-not-disturb hours, replacing the old ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quiet_hours: Option<QuietHours>,

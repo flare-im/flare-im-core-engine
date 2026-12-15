@@ -283,6 +283,9 @@ Map<String, Object?> updateUserNotificationSettingsRequestToMap(
     'clearQuietHours': request.clearQuietHours,
     if (request.preview != null) 'preview': request.preview!.name,
     if (request.multiDevice != null) 'multiDevice': request.multiDevice!.name,
+    if (request.foregroundAlerts != null) 'foregroundAlerts': request.foregroundAlerts,
+    if (request.sound != null) 'sound': request.sound,
+    if (request.vibration != null) 'vibration': request.vibration,
     'baseSettingsVersion': request.baseSettingsVersion,
   };
 }
@@ -484,6 +487,7 @@ NotificationPresentation notificationPresentationFromJson(Object? value) {
     messageId: requiredStringField(json, 'messageId', context),
     seq: requiredIntField(json, 'seq', context),
     sound: _requiredBoolField(json, 'sound', context),
+    vibrate: _requiredBoolField(json, 'vibrate', context),
     surface: requiredStringField(json, 'surface', context),
     threadId: requiredStringField(json, 'threadId', context),
     title: requiredStringField(json, 'title', context),
@@ -495,6 +499,9 @@ UserNotificationSettings userNotificationSettingsFromJson(Object? value) {
   final json = mapValue(value);
   final quietHours = json['quietHours'];
   return UserNotificationSettings(
+    foregroundAlerts: _requiredBoolField(json, 'foregroundAlerts', context),
+    sound: _requiredBoolField(json, 'sound', context),
+    vibration: _requiredBoolField(json, 'vibration', context),
     multiDevice: _wireEnum(
       MultiDeviceAlertPolicy.values,
       requiredStringField(json, 'multiDevice', context),

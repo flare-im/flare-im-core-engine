@@ -1,5 +1,21 @@
 use super::*;
 
+#[test]
+fn switches_are_enabled_by_default_and_each_saves_a_single_versioned_patch() {
+    let base = stored(None);
+    for field in ["foregroundAlerts", "sound", "vibration"] {
+        let mut value = serde_json::to_value(alert_preferences_of(&base, None)).unwrap();
+        assert_eq!(value[field], true, "{field}");
+        value[field] = false.into();
+        let next = serde_json::from_value(value).unwrap();
+        let change = alert_update_of(&base, &next).unwrap();
+        assert_eq!(
+            serde_json::to_value(change).unwrap(),
+            serde_json::json!({(field): false, "baseSettingsVersion": 7, "clearQuietHours": false})
+        );
+    }
+}
+
 fn stored(quiet_hours: Option<QuietHours>) -> UserNotificationSettings {
     UserNotificationSettings {
         quiet_hours,

@@ -209,6 +209,8 @@ fn emit_swift_model_struct(model: &Value, spec: &Value) -> String {
         .map(|field| {
             let default = if !contract_field_required(field) {
                 " = nil".to_string()
+            } else if field["default"] == true {
+                " = true".to_string()
             } else {
                 swift_default_value(str_field(field, "type"))
                     .map(|value| format!(" = {value}"))

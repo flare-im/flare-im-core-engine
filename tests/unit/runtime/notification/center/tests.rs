@@ -6,6 +6,9 @@ use crate::extension::storage::StoreProvider;
 use crate::infrastructure::persistence::memory_im::in_memory_im_provider;
 use crate::runtime::notification::AlertSkip;
 
+#[path = "switches.rs"]
+mod switches;
+
 /// 没有连接：读写用户级设置一律失败，决策用默认设置。
 struct Offline;
 
@@ -292,6 +295,7 @@ async fn the_foreground_coalesces_per_conversation_into_in_app_banners() {
         ("读书会", "BOB: hello")
     );
     assert!(g2.sound, "一批里第一个出的横幅响");
+    assert!(g2.vibrate);
     let g1 = &presented[1];
     assert_eq!(g1.conversation_id, "g1");
     assert_eq!(g1.count, 2);
@@ -301,6 +305,7 @@ async fn the_foreground_coalesces_per_conversation_into_in_app_banners() {
         ("[2条] 项目群", "ANN: 第二条")
     );
     assert!(!g1.sound, "一批里只响一次");
+    assert!(!g1.vibrate);
     assert_eq!(g1.surface, "inApp");
     assert_eq!(g1.collapse_id, h.alerts.collapse_id("g1").unwrap());
     assert_eq!(g1.thread_id, g1.collapse_id);
@@ -407,6 +412,7 @@ async fn the_background_gates_system_notifications_and_refreshes_the_tail() {
     assert_eq!(presented.len(), 1);
     let tail = &presented[0];
     assert!(!tail.sound);
+    assert!(!tail.vibrate);
     assert_eq!(tail.channel, "quiet");
     assert_eq!((tail.seq, tail.count), (2, 2));
     assert_eq!(
@@ -523,6 +529,7 @@ async fn quiet_hours_silence_ordinary_messages() {
     let (presented, _) = drain(&mut h.events);
     assert_eq!(presented.len(), 1);
     assert!(!presented[0].sound, "勿扰时段里不响");
+    assert!(!presented[0].vibrate);
     assert_eq!(presented[0].channel, "quiet");
 }
 
@@ -644,6 +651,9 @@ async fn notification_settings_survive_offline_restart_and_stay_with_the_account
     tokio::fs::create_dir_all(&base).await.unwrap();
     let url = sqlite_database_url_from_path(&base.join("user.db"));
     let current = UserNotificationSettings {
+        foreground_alerts: false,
+        sound: false,
+        vibration: false,
         preview: NotificationPreview::Hidden,
         quiet_hours: Some(QuietHours {
             start_minute: 1320,
@@ -727,6 +737,7 @@ fn user_settings_map_onto_rule_preferences() {
         preview: NotificationPreview::SenderOnly,
         multi_device: MultiDeviceAlertPolicy::Immediate,
         settings_version: 1,
+        ..Default::default()
     };
     let prefs = user_prefs(Some(&settings));
     assert_eq!(

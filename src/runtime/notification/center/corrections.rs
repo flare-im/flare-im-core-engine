@@ -210,6 +210,7 @@ impl NotifyCenter {
             body: text.body,
             count: shown.count,
             sound: false,
+            vibrate: false,
             channel: "quiet".to_owned(),
             surface: shown.surface.as_str().to_owned(),
         });

@@ -543,6 +543,30 @@ func remoteMessageOutcomeFromJson(_ value: [String: AnySendable]) throws -> Remo
     )
 }
 
+func quietHoursToMap(_ value: QuietHours) -> [String: AnySendable] {
+    [
+        "startMinute": wrapSendable(value.startMinute),
+        "endMinute": wrapSendable(value.endMinute),
+        "weekdays": wrapSendable(value.weekdays),
+        "allowMentions": wrapSendable(value.allowMentions),
+    ]
+}
+/// Items the update leaves alone are left out (a nil inside the map would make JSONSerialization
+/// reject the whole request).
+func updateUserNotificationSettingsRequestToMap(_ request: UpdateUserNotificationSettingsRequest) -> [String: AnySendable] {
+    var map: [String: AnySendable] = [
+        "clearQuietHours": wrapSendable(request.clearQuietHours),
+        "baseSettingsVersion": wrapSendable(request.baseSettingsVersion),
+    ]
+    if let quietHours = request.quietHours { map["quietHours"] = wrapSendable(plainJsonObject(quietHoursToMap(quietHours))) }
+    if let preview = request.preview { map["preview"] = wrapSendable(preview.rawValue) }
+    if let multiDevice = request.multiDevice { map["multiDevice"] = wrapSendable(multiDevice.rawValue) }
+    if let foregroundAlerts = request.foregroundAlerts { map["foregroundAlerts"] = wrapSendable(foregroundAlerts) }
+    if let sound = request.sound { map["sound"] = wrapSendable(sound) }
+    if let vibration = request.vibration { map["vibration"] = wrapSendable(vibration) }
+    return map
+}
+
 func notificationPresentationFromJson(_ json: [String: Any]) throws -> NotificationPresentation {
     let context = "NotificationPresentation"
     return NotificationPresentation(
@@ -556,7 +580,8 @@ func notificationPresentationFromJson(_ json: [String: Any]) throws -> Notificat
         sound: try requiredBoolField(json, "sound", context),
         surface: try requiredStringField(json, "surface", context),
         threadId: try requiredStringField(json, "threadId", context),
-        title: try requiredStringField(json, "title", context)
+        title: try requiredStringField(json, "title", context),
+        vibrate: try requiredBoolField(json, "vibrate", context)
     )
 }
 
@@ -574,10 +599,13 @@ func userNotificationSettingsFromJson(_ value: [String: AnySendable]) throws -> 
         throw wireFieldError(context, "multiDevice", "delay, immediate or badgeOnly")
     }
     return UserNotificationSettings(
+        foregroundAlerts: try requiredBoolField(json, "foregroundAlerts", context),
         multiDevice: multiDevice,
         preview: preview,
         quietHours: quietHours,
-        settingsVersion: try requiredUInt64Field(json, "settingsVersion", context)
+        settingsVersion: try requiredUInt64Field(json, "settingsVersion", context),
+        sound: try requiredBoolField(json, "sound", context),
+        vibration: try requiredBoolField(json, "vibration", context)
     )
 }
 

@@ -11,6 +11,11 @@ impl NotifyCenter {
         let Some(surface) = self.reach.alert_surface() else {
             return Vec::new();
         };
+        if surface == AlertSurface::InApp
+            && self.cached_settings().is_some_and(|s| !s.foreground_alerts)
+        {
+            return Vec::new();
+        }
         let host = self.host.load();
         messages
             .iter()
@@ -32,7 +37,14 @@ impl NotifyCenter {
         };
         let now = self.clock.now_ms() as i64;
         let summaries = self.summaries(&candidates).await;
-        let settings = self.cached_settings();
+        let settings = match self.cached_settings() {
+            Some(value) => Some(value),
+            None => self.restore_settings().await,
+        };
+        if surface == AlertSurface::InApp && settings.as_ref().is_some_and(|s| !s.foreground_alerts)
+        {
+            return;
+        }
         let user = user_prefs(settings.as_ref());
         let local_time = Some(local_minute_of_week(now));
 
@@ -130,10 +142,10 @@ impl NotifyCenter {
             };
             slot.max_seq = slot.max_seq.max(max_seq);
             slot.in_app_count = slot.in_app_count.saturating_add(messages);
-            let sound = tier != Tier::Quiet
+            let loud = tier != Tier::Quiet
                 && !rang
                 && now.saturating_sub(*last_in_app_ring_ms) >= IN_APP_RING_GAP_MS;
-            if sound {
+            if loud {
                 rang = true;
                 *last_in_app_ring_ms = now;
             }
@@ -141,7 +153,7 @@ impl NotifyCenter {
                 collapse_id: slot.collapse_id.clone(),
                 count: slot.in_app_count,
                 candidate: Box::new(Candidate { urgent, ..last }),
-                sound,
+                loud,
                 surface: AlertSurface::InApp,
                 replace: false,
             });
@@ -177,7 +189,7 @@ impl NotifyCenter {
                     orders.push(Order::Message {
                         collapse_id: slot.collapse_id.clone(),
                         count,
-                        sound: matches!(admitted.slot, SlotAction::Loud { .. }),
+                        loud: matches!(admitted.slot, SlotAction::Loud { .. }),
                         candidate: Box::new(candidate),
                         surface: AlertSurface::System,
                         replace: false,
@@ -285,7 +297,7 @@ impl NotifyCenter {
                     candidate,
                     collapse_id,
                     count,
-                    sound,
+                    loud,
                     surface,
                     replace,
                 } => {
@@ -319,7 +331,7 @@ impl NotifyCenter {
                         continue;
                     }
                     let text = copy.render(self.lang);
-                    let channel_name = channel(&candidate, sound);
+                    let channel_name = channel(&candidate, loud);
                     self.note_shown(
                         &message.conversation_id,
                         Shown {
@@ -339,7 +351,8 @@ impl NotifyCenter {
                         title: text.title,
                         body: text.body,
                         count: count.max(1),
-                        sound,
+                        sound: loud,
+                        vibrate: loud,
                         channel: channel_name.to_owned(),
                         surface: surface.as_str().to_owned(),
                     });
@@ -360,6 +373,7 @@ impl NotifyCenter {
                         body: text.body,
                         count: messages.max(1),
                         sound: true,
+                        vibrate: true,
                         channel: "messages".to_owned(),
                         surface: AlertSurface::System.as_str().to_owned(),
                     });
@@ -404,7 +418,60 @@ impl NotifyCenter {
         }
     }
 
-    pub(super) fn publish_presentation(&self, presentation: NotificationPresentation) {
+    /// 同一个出口约束实时与远程提示。静默更新、合并与限频已经关闭的效果不能重新开启。
+    fn apply_alert_settings(
+        &self,
+        presentation: &mut NotificationPresentation,
+        settings: &UserNotificationSettings,
+    ) -> bool {
+        if self.ended() {
+            return false;
+        }
+        if presentation.surface == AlertSurface::InApp.as_str()
+            && (!settings.foreground_alerts
+                || self.host.load().is_focused(&presentation.conversation_id))
+        {
+            return false;
+        }
+        presentation.sound &= settings.sound;
+        presentation.vibrate &= settings.vibration;
+        true
+    }
+
+    /// 平台只展示系统推送。前台推送和实时消息共用横幅事件。
+    pub(crate) async fn route_remote_presentation(
+        &self,
+        presentation: &mut NotificationPresentation,
+    ) -> bool {
+        // 冷启动时推送可能先于本地投影恢复。总预算 150 ms，已读进度最多占 100 ms。
+        let settings = match timeout(self.clock, Duration::from_millis(30), self.settings()).await {
+            Ok(Ok(read)) => read.value.unwrap_or_default(),
+            _ if presentation.surface == AlertSurface::InApp.as_str() => return false,
+            _ => {
+                presentation.sound = false;
+                presentation.vibrate = false;
+                return !self.ended();
+            }
+        };
+        if !self.apply_alert_settings(presentation, &settings) {
+            return false;
+        }
+        if presentation.surface == AlertSurface::InApp.as_str() {
+            self.emit_presentation(presentation.clone());
+        }
+        true
+    }
+
+    pub(super) fn publish_presentation(&self, mut presentation: NotificationPresentation) {
+        if self.apply_alert_settings(
+            &mut presentation,
+            &self.cached_settings().unwrap_or_default(),
+        ) {
+            self.emit_presentation(presentation);
+        }
+    }
+
+    fn emit_presentation(&self, presentation: NotificationPresentation) {
         self.bus
             .emit(SdkEvent::Notification(NotificationEvent::Present(
                 Box::new(presentation),
@@ -488,7 +555,7 @@ impl NotifyCenter {
             candidate,
             collapse_id,
             count,
-            sound: false,
+            loud: false,
             surface: AlertSurface::System,
             replace: true,
         };

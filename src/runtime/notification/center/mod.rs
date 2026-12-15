@@ -252,7 +252,7 @@ enum Order {
         candidate: Box<Candidate>,
         collapse_id: String,
         count: u32,
-        sound: bool,
+        loud: bool,
         surface: AlertSurface,
         /// 替换展示着的那条（尾部刷新）：台账里相同的 seq 也放行。
         replace: bool,
@@ -483,6 +483,8 @@ fn user_prefs(settings: Option<&UserNotificationSettings>) -> UserPrefs {
             allow_mentions: quiet_hours.allow_mentions,
         });
     UserPrefs {
+        sound: settings.sound,
+        vibration: settings.vibration,
         quiet_hours,
         preview: match settings.preview {
             NotificationPreview::Full => PreviewMode::Full,
@@ -524,14 +526,14 @@ fn louder(a: Tier, b: Tier) -> Tier {
     if rank(b) > rank(a) { b } else { a }
 }
 
-/// 安卓通知渠道：紧急、@我各有一个；不响的用安静的渠道；其余是普通消息。
-fn channel(candidate: &Candidate, sound: bool) -> &'static str {
-    if candidate.urgent {
+/// 静默刷新只进通知中心。正常提醒的渠道独立于用户的声音和振动偏好。
+fn channel(candidate: &Candidate, loud: bool) -> &'static str {
+    if !loud {
+        "quiet"
+    } else if candidate.urgent {
         "urgent"
     } else if candidate.mentioned {
         "mentions"
-    } else if !sound {
-        "quiet"
     } else {
         "messages"
     }

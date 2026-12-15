@@ -27,7 +27,7 @@ use crate::runtime::executor::spawn_background;
 use crate::runtime::executor::timeout;
 use crate::runtime::link::{LinkHandle, WakeSource};
 use crate::runtime::notification::push::receipts::PushReceipts;
-use crate::runtime::notification::{AlertLedger, AlertSkip};
+use crate::runtime::notification::{AlertLedger, AlertSkip, NotifyCenter};
 
 /// 读本地已读进度的时限。整个调用要在 150 ms 内答复：读不完就当没读到，照常展示。
 const READ_STATE_CAP: Duration = Duration::from_millis(100);
@@ -112,6 +112,7 @@ struct RemotePayload<'a> {
     title: &'a str,
     body: &'a str,
     sound: bool,
+    vibrate: bool,
 }
 
 impl<'a> RemotePayload<'a> {
@@ -154,10 +155,10 @@ impl<'a> RemotePayload<'a> {
             Some(value) => Some(value.parse::<u32>().ok()?),
             None => None,
         };
-        let sound = match text("sound") {
-            Some("1") => true,
-            Some("0") | None => false,
-            Some(_) => return None,
+        let flag = |key| match text(key) {
+            Some("1") => Some(true),
+            Some("0") | None => Some(false),
+            Some(_) => None,
         };
         let thread_id = match text("thread_id") {
             Some(value) if plain_key(value) => value,
@@ -178,7 +179,8 @@ impl<'a> RemotePayload<'a> {
             badge,
             title: payload.get("title").map_or("", String::as_str),
             body: payload.get("body").map_or("", String::as_str),
-            sound,
+            sound: flag("sound")?,
+            vibrate: flag("vibrate")?,
         })
     }
 
@@ -298,6 +300,7 @@ fn presented(
             body: payload.body.to_owned(),
             count: payload.count,
             sound: present && payload.sound,
+            vibrate: present && payload.vibrate,
             channel: channel(payload).to_owned(),
             surface: if foreground { "inApp" } else { "system" }.to_owned(),
         }),
@@ -364,6 +367,7 @@ pub(crate) struct InboxSession {
     pub conversations: Arc<dyn ConversationStore>,
     /// 这一个登录会话的提示台账：链路确认了的也记在里面。
     pub alerts: Arc<AlertLedger>,
+    pub notify: Arc<NotifyCenter>,
     /// 推送唤醒交给链路状态机。
     pub link: LinkHandle,
 }
@@ -448,7 +452,13 @@ impl PushInbox {
         } else {
             None
         };
-        Ok(decide(&payload, &session.alerts, read_seq, foreground))
+        let mut result = decide(&payload, &session.alerts, read_seq, foreground);
+        if let Some(presentation) = result.presentation.as_mut()
+            && !session.notify.route_remote_presentation(presentation).await
+        {
+            return Ok(outcome("badgeOnly", result.badge));
+        }
+        Ok(result)
     }
 
     /// `resolveNotificationTap`：点开的通知去哪个会话、哪条消息；不是当前账号的什么都不给。

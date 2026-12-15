@@ -13,6 +13,9 @@ fn settings_use_camel_case_on_the_wire() {
         preview: NotificationPreview::SenderOnly,
         multi_device: MultiDeviceAlertPolicy::BadgeOnly,
         settings_version: 3,
+        foreground_alerts: false,
+        sound: true,
+        vibration: false,
     };
     assert_eq!(
         serde_json::to_value(&settings).unwrap(),
@@ -20,13 +23,17 @@ fn settings_use_camel_case_on_the_wire() {
             "quietHours": {"startMinute": 1320, "endMinute": 420, "weekdays": 0, "allowMentions": true},
             "preview": "senderOnly",
             "multiDevice": "badgeOnly",
-            "settingsVersion": 3
+            "settingsVersion": 3,
+            "foregroundAlerts": false, "sound": true, "vibration": false
         })
     );
     assert_eq!(
         serde_json::to_value(UserNotificationSettings::default()).unwrap(),
-        serde_json::json!({"preview": "full", "multiDevice": "delay", "settingsVersion": 0})
+        serde_json::json!({"preview": "full", "multiDevice": "delay", "settingsVersion": 0,
+            "foregroundAlerts": true, "sound": true, "vibration": true})
     );
+    let stored: UserNotificationSettings = serde_json::from_str(r#"{"preview":"full"}"#).unwrap();
+    assert_eq!(stored, UserNotificationSettings::default());
 }
 
 /// 撤掉与角标两个事件的载荷是驼峰的固定形状。

@@ -736,6 +736,7 @@ mod tests {
                 body: "Ann: hi".into(),
                 count: 2,
                 sound: true,
+                vibrate: false,
                 channel: "messages".into(),
                 surface: "inApp".into(),
             },
@@ -755,6 +756,7 @@ mod tests {
                 "body": "Ann: hi",
                 "count": 2,
                 "sound": true,
+                "vibrate": false,
                 "channel": "messages",
                 "surface": "inApp"
             })

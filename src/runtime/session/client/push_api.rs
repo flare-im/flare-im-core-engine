@@ -57,6 +57,7 @@ impl ClientRuntime {
             app_id,
             conversations: engine.stores().conversations.clone(),
             alerts: engine.alert_ledger().clone(),
+            notify: notify.clone(),
             link: engine.link().clone(),
         });
     }

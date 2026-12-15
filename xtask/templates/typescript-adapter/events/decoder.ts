@@ -354,6 +354,7 @@ function notificationPresentEvent(payload: unknown): NotificationPresentation & 
     body: requiredString(record.body, 'body'),
     count: requiredNumber(record.count, 'count'),
     sound: requiredBoolean(record.sound, 'sound'),
+    vibrate: requiredBoolean(record.vibrate, 'vibrate'),
     channel: requiredString(record.channel, 'channel'),
     surface: requiredString(record.surface, 'surface'),
   };

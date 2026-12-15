@@ -36,6 +36,19 @@ fn with(mut payload: BTreeMap<String, String>, key: &str, value: &str) -> BTreeM
     payload
 }
 
+#[test]
+fn switches_preserve_vibration_without_sound_and_suppress_quiet_replacements() {
+    let data = with(with(loud("5"), "sound", "0"), "vibrate", "1");
+    for (mode, vibrate) in [("loud", true), ("quiet", false)] {
+        let message = with(data.clone(), "disposition", mode);
+        let result = decided(&message, &AlertLedger::new(), None, false);
+        let shown = result.presentation.unwrap();
+        assert!(!shown.sound);
+        assert_eq!(shown.vibrate, vibrate);
+    }
+    assert!(RemotePayload::parse(&with(data, "vibrate", "bad")).is_none());
+}
+
 fn decided(
     payload: &BTreeMap<String, String>,
     alerts: &AlertLedger,

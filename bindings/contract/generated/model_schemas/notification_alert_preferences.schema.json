@@ -76,8 +76,13 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "设置页「提醒」三组显示的值。",
+  "description": "设置页「提醒」显示的值。",
   "properties": {
+    "foregroundAlerts": {
+      "default": true,
+      "description": "Show foreground alerts outside the focused conversation.",
+      "type": "boolean"
+    },
     "multiDevice": {
       "$ref": "#/$defs/MultiDeviceAlertPolicy"
     },
@@ -86,9 +91,22 @@
     },
     "quietHours": {
       "$ref": "#/$defs/AlertQuietHours"
+    },
+    "sound": {
+      "default": true,
+      "description": "Allow the system default notification sound.",
+      "type": "boolean"
+    },
+    "vibration": {
+      "default": true,
+      "description": "Allow vibration on devices that support it.",
+      "type": "boolean"
     }
   },
   "required": [
+    "foregroundAlerts",
+    "sound",
+    "vibration",
     "quietHours",
     "preview",
     "multiDevice"

@@ -621,13 +621,17 @@ fn core_schema_entry(spec: &CoreSchemaSpec, schema: &Value) -> Result<CoreSchema
         .collect::<BTreeSet<_>>();
     let mut fields = Vec::new();
     for (name, property) in properties {
-        fields.push(json!({
+        let mut field = json!({
             "name": name,
             "wireName": name,
             "type": sdk_type_from_schema(property)?,
             "required": core_schema_field_required(name, property, &required),
             "description": compact_doc_text(property.get("description").and_then(Value::as_str).unwrap_or("")),
-        }));
+        });
+        if spec.group == "notification" && property["default"] == true {
+            field["default"] = Value::Bool(true);
+        }
+        fields.push(field);
     }
     if spec.sdk_name == "Message" {
         fields.push(json!({

@@ -22,11 +22,20 @@ struct AlertQuietHoursWire {
     pub allow_mentions: bool,
 }
 
-/// 设置页「提醒」三组显示的值。
+/// 设置页「提醒」显示的值。
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(remote = "NotificationAlertPreferences", rename_all = "camelCase")]
 #[schemars(rename = "NotificationAlertPreferences")]
 struct NotificationAlertPreferencesWire {
+    /// Show foreground alerts outside the focused conversation.
+    #[schemars(extend("default" = true))]
+    pub foreground_alerts: bool,
+    /// Allow the system default notification sound.
+    #[schemars(extend("default" = true))]
+    pub sound: bool,
+    /// Allow vibration on devices that support it.
+    #[schemars(extend("default" = true))]
+    pub vibration: bool,
     pub quiet_hours: AlertQuietHours,
     pub preview: NotificationPreview,
     pub multi_device: MultiDeviceAlertPolicy,

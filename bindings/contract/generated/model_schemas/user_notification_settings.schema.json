@@ -79,6 +79,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "The user's notification settings, shared by all of the user's devices.",
   "properties": {
+    "foregroundAlerts": {
+      "default": true,
+      "description": "Show foreground alerts outside the focused conversation.",
+      "type": "boolean"
+    },
     "multiDevice": {
       "$ref": "#/$defs/MultiDeviceAlertPolicy",
       "default": "delay",
@@ -106,6 +111,16 @@
       "format": "uint64",
       "minimum": 0,
       "type": "integer"
+    },
+    "sound": {
+      "default": true,
+      "description": "Allow the system default notification sound.",
+      "type": "boolean"
+    },
+    "vibration": {
+      "default": true,
+      "description": "Allow vibration on devices that support it.",
+      "type": "boolean"
     }
   },
   "title": "UserNotificationSettings",

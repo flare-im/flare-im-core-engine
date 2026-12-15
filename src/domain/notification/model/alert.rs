@@ -1,4 +1,4 @@
-//! 设置页上的「提醒」三组（勿扰、通知预览、多设备）：存着的用户级通知设置与页面显示的值互转，
+//! 设置页上的「提醒」：存着的用户级通知设置与页面显示的值互转，
 //! 以及从存着的设置到页面新值要发的那次部分更新。各端不再各写一份映射与比对。
 
 use crate::domain::notification::{
@@ -29,12 +29,21 @@ impl Default for AlertQuietHours {
     }
 }
 
-/// 设置页「提醒」三组显示的值。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// 设置页「提醒」显示的值。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NotificationAlertPreferences {
+    pub foreground_alerts: bool,
+    pub sound: bool,
+    pub vibration: bool,
     pub quiet_hours: AlertQuietHours,
     pub preview: NotificationPreview,
     pub multi_device: MultiDeviceAlertPolicy,
+}
+
+impl Default for NotificationAlertPreferences {
+    fn default() -> Self {
+        alert_preferences_of(&UserNotificationSettings::default(), None)
+    }
 }
 
 /// `notification.change_alert_preferences` 的答复：这次改动落定后页面该显示的值。
@@ -67,6 +76,9 @@ pub fn alert_preferences_of(
         },
     };
     NotificationAlertPreferences {
+        foreground_alerts: settings.foreground_alerts,
+        sound: settings.sound,
+        vibration: settings.vibration,
         quiet_hours,
         preview: settings.preview,
         multi_device: settings.multi_device,
@@ -81,6 +93,10 @@ pub fn alert_update_of(
 ) -> Option<UpdateUserNotificationSettingsRequest> {
     let current = alert_preferences_of(stored, Some(next));
     let mut request = UpdateUserNotificationSettingsRequest {
+        foreground_alerts: (current.foreground_alerts != next.foreground_alerts)
+            .then_some(next.foreground_alerts),
+        sound: (current.sound != next.sound).then_some(next.sound),
+        vibration: (current.vibration != next.vibration).then_some(next.vibration),
         base_settings_version: stored.settings_version,
         ..Default::default()
     };

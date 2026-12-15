@@ -50,6 +50,10 @@
         "title": {
           "description": "Title, already rendered in the app's language.",
           "type": "string"
+        },
+        "vibrate": {
+          "description": "Whether to vibrate. Silent replacements never vibrate.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -62,6 +66,7 @@
         "body",
         "count",
         "sound",
+        "vibrate",
         "channel",
         "surface"
       ],

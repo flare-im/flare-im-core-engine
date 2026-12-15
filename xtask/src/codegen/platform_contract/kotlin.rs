@@ -216,6 +216,8 @@ fn emit_kotlin_model_class(model: &Value, spec: &Value) -> String {
         ));
         let default = if !contract_field_required(field) {
             " = null".to_string()
+        } else if field["default"] == true {
+            " = true".to_string()
         } else {
             kotlin_default_value(str_field(field, "type"))
                 .map(|value| format!(" = {value}"))

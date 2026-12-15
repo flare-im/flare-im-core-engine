@@ -32,6 +32,8 @@ pub struct NotificationPresentation {
     pub count: u32,
     /// Whether to play a sound; a silent replacement never sounds.
     pub sound: bool,
+    /// Request vibration independently of sound, when the device supports it.
+    pub vibrate: bool,
     /// messages, quiet, mentions or urgent (Android channel flare.<channel>).
     pub channel: String,
     /// system (an OS notification) or inApp (a banner inside the running app).
@@ -47,6 +49,7 @@ impl std::fmt::Debug for NotificationPresentation {
             .field("seq", &self.seq)
             .field("count", &self.count)
             .field("sound", &self.sound)
+            .field("vibrate", &self.vibrate)
             .field("channel", &self.channel)
             .field("surface", &self.surface)
             .finish_non_exhaustive()
@@ -109,8 +112,14 @@ pub struct QuietHours {
 }
 
 /// The user's notification settings, shared by all of the user's devices.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UserNotificationSettings {
+    /// Allow banners outside the focused conversation.
+    pub foreground_alerts: bool,
+    /// Allow the default notification sound.
+    pub sound: bool,
+    /// Allow vibration on supported devices.
+    pub vibration: bool,
     /// Do-not-disturb hours; absent when the user has none.
     pub quiet_hours: Option<QuietHours>,
     /// How much a notification shows.
@@ -122,10 +131,27 @@ pub struct UserNotificationSettings {
     pub settings_version: u64,
 }
 
+impl Default for UserNotificationSettings {
+    fn default() -> Self {
+        Self {
+            foreground_alerts: true,
+            sound: true,
+            vibration: true,
+            quiet_hours: None,
+            preview: NotificationPreview::default(),
+            multi_device: MultiDeviceAlertPolicy::default(),
+            settings_version: 0,
+        }
+    }
+}
+
 /// A partial update of the user's notification settings: items left out keep their value; at
 /// least one item must be given.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UpdateUserNotificationSettingsRequest {
+    pub foreground_alerts: Option<bool>,
+    pub sound: Option<bool>,
+    pub vibration: Option<bool>,
     /// New do-not-disturb hours, replacing the old ones.
     pub quiet_hours: Option<QuietHours>,
     /// Remove the do-not-disturb hours. Rejected together with quietHours.
@@ -188,7 +214,10 @@ impl QuietHours {
 impl UpdateUserNotificationSettingsRequest {
     /// 至少改了一项。
     pub(crate) fn changes_something(&self) -> bool {
-        self.quiet_hours.is_some()
+        self.foreground_alerts.is_some()
+            || self.sound.is_some()
+            || self.vibration.is_some()
+            || self.quiet_hours.is_some()
             || self.clear_quiet_hours
             || self.preview.is_some()
             || self.multi_device.is_some()

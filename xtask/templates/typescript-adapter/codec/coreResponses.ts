@@ -73,7 +73,13 @@ function alertPolicies(json: Record<string, unknown>) {
   if (!preview || !multiDevice) {
     throw new FlareSdkException('invalidParameter', 'Invalid notification alert policy', 'wire.decode');
   }
-  return { preview, multiDevice };
+  return {
+    preview,
+    multiDevice,
+    foregroundAlerts: coreBoolean(json.foregroundAlerts, 'foregroundAlerts'),
+    sound: coreBoolean(json.sound, 'sound'),
+    vibration: coreBoolean(json.vibration, 'vibration'),
+  };
 }
 
 function quietHoursFields(json: Record<string, unknown>) {

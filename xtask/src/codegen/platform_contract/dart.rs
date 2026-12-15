@@ -209,6 +209,8 @@ fn emit_dart_model_class(model: &Value, spec: &Value) -> String {
         let type_name = str_field(field, "type");
         if !contract_field_required(field) {
             lines.push(format!("    this.{name},"));
+        } else if field["default"] == true {
+            lines.push(format!("    this.{name} = true,"));
         } else if let Some(default_value) = dart_default_value(type_name) {
             lines.push(format!("    this.{name} = {default_value},"));
         } else {

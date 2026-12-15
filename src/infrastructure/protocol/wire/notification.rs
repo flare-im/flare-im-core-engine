@@ -29,6 +29,9 @@ impl From<&WireSettings> for UserNotificationSettings {
             }
         };
         Self {
+            foreground_alerts: settings.foreground_alerts.unwrap_or(true),
+            sound: settings.sound.unwrap_or(true),
+            vibration: settings.vibration.unwrap_or(true),
             quiet_hours: settings.quiet_hours.as_ref().map(|quiet| QuietHours {
                 start_minute: quiet.start_minute,
                 end_minute: quiet.end_minute,
@@ -69,6 +72,9 @@ fn policy_to_wire(policy: MultiDeviceAlertPolicy) -> WirePolicy {
 impl From<&UpdateUserNotificationSettingsRequest> for UserNotificationSettingsSync {
     fn from(request: &UpdateUserNotificationSettingsRequest) -> Self {
         Self {
+            foreground_alerts: request.foreground_alerts,
+            sound: request.sound,
+            vibration: request.vibration,
             quiet_hours: request.quiet_hours.map(|quiet| WireQuietHours {
                 start_minute: quiet.start_minute,
                 end_minute: quiet.end_minute,
