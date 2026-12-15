@@ -47,6 +47,7 @@ pub struct MessageMutationUseCase {
 }
 
 impl MessageMutationUseCase {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         clock: &'static dyn Clock,
         sender: Arc<dyn MessageTransportPort>,
