@@ -35,6 +35,33 @@ impl Default for LinkHeartbeat {
     }
 }
 
+/// 宿主给的链路参数（接入策略 `clientPolicy`）：心跳节奏与竞速间隔，只用于下一条连接。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinkPolicy {
+    pub heartbeat: LinkHeartbeat,
+    /// 交错竞速间隔（`raceStaggerMs`）：第一个协议发起后等多久再发起下一个。
+    pub race_stagger: Duration,
+}
+
+impl Default for LinkPolicy {
+    fn default() -> Self {
+        Self {
+            heartbeat: LinkHeartbeat::default(),
+            race_stagger: Duration::from_millis(300),
+        }
+    }
+}
+
+impl LinkPolicy {
+    /// 心跳学习依赖的两条关系：判死超时 ≥ 2 × 前台间隔 > 0，后台间隔 ≥ 前台间隔。
+    pub fn is_consistent(&self) -> bool {
+        let heartbeat = self.heartbeat;
+        !heartbeat.interval.is_zero()
+            && heartbeat.timeout >= heartbeat.interval * 2
+            && heartbeat.background_interval >= heartbeat.interval
+    }
+}
+
 /// Transports available for one host-selected address group.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkTarget {

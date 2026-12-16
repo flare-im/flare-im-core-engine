@@ -57,14 +57,16 @@ pub(crate) trait LinkDriver: MaybeSendSync {
     async fn close_parked(&self);
 
     /// 向服务端上报设备状态（[`DeviceLinkState::Active`] / [`DeviceLinkState::Standby`] /
-    /// [`DeviceLinkState::Deferred`]）。立即返回，不等发出：上报按调用顺序送出，连着几次只送最新的；
-    /// 没有连接时丢弃（下一次建连会带上）。正在进行的托管交接随之作废。
-    fn report_device_state(&self, state: DeviceLinkState);
+    /// [`DeviceLinkState::Deferred`]）与这条连接此刻用的心跳间隔（`None` 不声明）。立即返回，不等发出：
+    /// 上报按调用顺序送出，连着几次只送最新的；没有连接时丢弃（下一次建连会带上）。正在进行的托管
+    /// 交接随之作废。
+    fn report_device_state(&self, state: DeviceLinkState, heartbeat_interval: Option<Duration>);
 
-    /// 托管交接：送出攒着的回执、给在途发送一点时间，再上报 [`DeviceLinkState::Parking`] 并等服务端
-    /// 应答。返回是否等到了应答；没等到也照样托管（连接关闭时服务端会把没确认的帧交给推送）。
-    /// 每一步都有时限。丢弃返回的 future 即取消，随后调 [`Self::report_device_state`] 把状态报回去。
-    async fn hand_over(&self) -> bool;
+    /// 托管交接：送出攒着的回执、给在途发送一点时间，再上报 [`DeviceLinkState::Parking`]（带此刻的
+    /// 心跳间隔）并等服务端应答。返回是否等到了应答；没等到也照样托管（连接关闭时服务端会把没确认的
+    /// 帧交给推送）。每一步都有时限。丢弃返回的 future 即取消，随后调 [`Self::report_device_state`]
+    /// 把状态报回去。
+    async fn hand_over(&self, heartbeat_interval: Option<Duration>) -> bool;
 
     /// 请求对当前连接立即验活（不等结果）：验活窗口内没有 PONG，连接按心跳超时结束。
     fn probe(&self);

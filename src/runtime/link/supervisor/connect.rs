@@ -1,11 +1,10 @@
 //! Link attempts, handshake outcomes and retry scheduling for the supervisor.
 
-use std::time::Duration;
-
 use flare_im_transport::client::link::{ConnectFailure, ConnectReport};
 use flare_im_transport::config_types::TransportProtocol;
 
 use crate::domain::config::{CoreEndpoints, EndpointUpdate};
+use crate::domain::link::model::{LinkTarget, OpenRequest};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::runtime::executor::spawn_background;
 
@@ -14,16 +13,13 @@ use super::super::driver::{LinkUp, boxed};
 use super::super::failover::{
     CONNECTION_BACKOFF, RejectionKind, RetryContext, classify_rejection, duration_ms, plan_retry,
 };
-use super::super::heartbeat_learning::learned_heartbeat;
+use super::super::heartbeat_learning::{learned_heartbeat, upper_bound_sec};
 use super::super::liveness::{connect_timeout, probe_window};
 use super::super::status::{ActionRequiredReason, LinkPhase, RetryReason, SwitchReason};
 use super::super::token::ConnectToken;
 use super::{
     LiveLink, MAINTENANCE_INTERVAL_MS, OpResult, Refusal, Round, Supervisor, action_error, unit,
 };
-use crate::domain::link::model::{LinkHeartbeat, LinkTarget, OpenRequest};
-
-const RACE_STAGGER: Duration = Duration::from_millis(300);
 
 impl Supervisor {
     // ---------------------------------------------------------------- 一轮建连
@@ -86,37 +82,29 @@ impl Supervisor {
         let Ok(store) = self.connection.endpoint_store() else {
             return;
         };
-        let endpoints = &store.snapshot().endpoints;
-        let mut protocols = Vec::with_capacity(2);
-        let mode = self.connection.protocol_mode();
-        if cfg!(all(feature = "quic", not(target_arch = "wasm32")))
-            && mode != ProtocolMode::WebSocket
-            && let Some(url) = &endpoints.quic_url
-        {
-            protocols.push((TransportProtocol::QUIC, url.clone()));
-        }
-        self.facts.protocol = Some(if protocols.is_empty() { "ws" } else { "quic" }.into());
-        if protocols.is_empty() || mode != ProtocolMode::Quic {
-            protocols.push((
-                TransportProtocol::WebSocket,
-                endpoints.websocket_url.clone(),
-            ));
-        }
-        let heartbeat = LinkHeartbeat::default();
+        let protocols = link_protocols(
+            self.connection.protocol_mode(),
+            self.foreground,
+            &store.snapshot().endpoints,
+            cfg!(all(feature = "quic", not(target_arch = "wasm32"))),
+        );
+        let quic_first = protocols[0].0 == TransportProtocol::QUIC;
+        self.facts.protocol = Some(if quic_first { "quic" } else { "ws" }.into());
+        let policy = self.connection.link_policy();
         let heartbeat = if self.learns_heartbeat() {
             learned_heartbeat(
                 &self.connection.heartbeat_learning,
-                heartbeat,
+                policy.heartbeat,
                 self.connection.net(),
                 now_ms(),
             )
         } else {
-            heartbeat
+            policy.heartbeat
         };
         let rtt = self.connection.rtt.get();
         let target = LinkTarget {
             protocols,
-            stagger: RACE_STAGGER,
+            stagger: policy.race_stagger,
             connect_timeout: connect_timeout(rtt, self.failed_rounds),
             probe_timeout: probe_window(rtt),
             heartbeat,
@@ -346,17 +334,27 @@ impl Supervisor {
             epoch,
             syncing: true,
         });
-        // 后台心跳学习从这条连接建连时的节奏开始计。
-        self.heartbeat.begin(
+        // 后台心跳学习从这条连接建连时的节奏开始计，只在 WebSocket 链路上学，上限按服务端声明的。
+        let learns = self.learns_heartbeat() && report.protocol == TransportProtocol::WebSocket;
+        let policy = self.connection.link_policy().heartbeat;
+        let capped = self.heartbeat.begin(
             epoch,
             self.connection.net(),
             target.heartbeat,
             target.probe_timeout,
-            LinkHeartbeat::default().background_interval.as_secs() as u32,
+            u32::try_from(policy.background_interval.as_secs()).unwrap_or(u32::MAX),
+            learns.then(|| upper_bound_sec(report.ack.max_heartbeat_interval_sec)),
             now_ms(),
         );
         // 握手要好几个往返（实验台两个，真实网络四五个）：取一半作样本，慢链路上验活窗口跟着放宽。
-        self.observe_rtt(report.handshake / 2);
+        self.connection.rtt.observe(report.handshake / 2);
+        let probed = self
+            .heartbeat
+            .set_probe_timeout(probe_window(self.connection.rtt.get()));
+        // 后台间隔退到了这条连接的上限、或验活窗口变了：一次交给连接。
+        if let Some(heartbeat) = probed.or(capped) {
+            self.retune_heartbeat(heartbeat);
+        }
         self.round = None;
         self.retry_at = None;
         self.facts.protocol = Some(protocol.to_owned());
@@ -366,8 +364,9 @@ impl Supervisor {
         self.background_rounds = 0;
         self.set_phase(LinkPhase::Syncing);
         self.answer_start(Ok(()));
-        // CONNECT 里只带状态本身，而且是发起建连那一刻的：连上后按此刻的状态完整报一次（含角标）。
-        self.driver.report_device_state(self.device_state());
+        // CONNECT 里只带状态本身，而且是发起建连那一刻的：连上后按此刻的状态完整报一次（含角标、
+        // 心跳间隔）。
+        self.report_device_state();
         let up = match self.session.as_ref() {
             Some(session) if session.online_once => LinkUp::Reconnected {
                 lost_at_ms: self.link_lost_at.take(),
@@ -506,6 +505,36 @@ impl Supervisor {
         self.facts.action_reason = Some(reason);
         self.set_phase(LinkPhase::Terminated);
     }
+}
+
+/// 这一轮按什么顺序试哪些协议（第一个立即发起）。竞速模式下后台发起的新连接只用 WebSocket：后台
+/// 心跳只在 TCP 上学，UDP 映射也更容易在后台被回收；前台照旧 QUIC 优先竞速。`quic_built` 是这个
+/// 构建带不带 QUIC。
+pub(super) fn link_protocols(
+    mode: ProtocolMode,
+    foreground: bool,
+    endpoints: &CoreEndpoints,
+    quic_built: bool,
+) -> Vec<(TransportProtocol, String)> {
+    let quic_allowed = match mode {
+        ProtocolMode::Quic => true,
+        ProtocolMode::Race => foreground,
+        ProtocolMode::WebSocket => false,
+    };
+    let mut protocols = Vec::with_capacity(2);
+    if quic_built
+        && quic_allowed
+        && let Some(url) = &endpoints.quic_url
+    {
+        protocols.push((TransportProtocol::QUIC, url.clone()));
+    }
+    if protocols.is_empty() || mode != ProtocolMode::Quic {
+        protocols.push((
+            TransportProtocol::WebSocket,
+            endpoints.websocket_url.clone(),
+        ));
+    }
+    protocols
 }
 
 /// 建连失败转成给宿主的错误：服务端明确拒绝的类别原样保留，其余是连不上。

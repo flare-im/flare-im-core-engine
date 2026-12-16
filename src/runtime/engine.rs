@@ -512,8 +512,8 @@ pub(crate) struct EngineLinkDriver {
     notify: Arc<NotifyCenter>,
     /// 送达确认的合并器：各条连接的分发器往里记，托管前从这里冲刷。
     delivery_acks: Arc<DeliveryAcks>,
-    /// 待上报的设备状态：只留最新的一个，由 [`run_state_reports`] 送出。
-    state_reports: watch::Sender<Option<DeviceLinkState>>,
+    /// 待上报的设备状态与心跳间隔：只留最新的一个，由 [`run_state_reports`] 送出。
+    state_reports: watch::Sender<Option<(DeviceLinkState, Option<Duration>)>>,
     /// 防熵探测循环（低频对账兜底），会话上线时装载、注销/断连时中止。
     anti_entropy_probe: StdMutex<Option<BackgroundTask>>,
     /// 链路状态机的信号出口：状态机启动后立即写入，之后每条连接的监听器都带一份。
@@ -594,14 +594,15 @@ impl LinkDriver for EngineLinkDriver {
         self.transport.disconnect_parked().await;
     }
 
-    fn report_device_state(&self, state: DeviceLinkState) {
+    fn report_device_state(&self, state: DeviceLinkState, heartbeat_interval: Option<Duration>) {
         // 报了别的状态，进行中的托管即作废：之后才到的 PARKING 应答不算数，排着还没送出的
         // PARKING 也不再送。
         self.reach.end_parking();
-        self.state_reports.send_replace(Some(state));
+        self.state_reports
+            .send_replace(Some((state, heartbeat_interval)));
     }
 
-    async fn hand_over(&self) -> bool {
+    async fn hand_over(&self, heartbeat_interval: Option<Duration>) -> bool {
         if timeout(PARK_FLUSH_CAP, self.flush_before_parking())
             .await
             .is_err()
@@ -612,7 +613,7 @@ impl LinkDriver for EngineLinkDriver {
         // 之后才到或才处理完的帧仍然落库，但不再确认，连接关闭时服务端把它们交给推送。
         self.reach.begin_parking();
         self.state_reports
-            .send_replace(Some(DeviceLinkState::Parking));
+            .send_replace(Some((DeviceLinkState::Parking, heartbeat_interval)));
         let acked = timeout(PARK_ACK_CAP, self.reach.parking_acked())
             .await
             .is_ok();

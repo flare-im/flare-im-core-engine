@@ -40,6 +40,10 @@ struct Script {
     opened_states: Vec<DeviceLinkState>,
     /// 上报过的设备状态，按调用顺序。
     reports: Vec<DeviceLinkState>,
+    /// 每次上报带的心跳间隔，与 `reports` 一一对应。
+    report_intervals: Vec<Option<Duration>>,
+    /// 每次建连请求的目标（协议、交错间隔、心跳节奏）。
+    targets: Vec<LinkTarget>,
     /// 关连接的方式，按调用顺序：`close` 或 `parked`。
     closes: Vec<&'static str>,
     hand_overs: usize,
@@ -95,6 +99,14 @@ impl FakeDriver {
 
     fn reports(&self) -> Vec<DeviceLinkState> {
         self.0.lock().unwrap().reports.clone()
+    }
+
+    fn report_intervals(&self) -> Vec<Option<Duration>> {
+        self.0.lock().unwrap().report_intervals.clone()
+    }
+
+    fn targets(&self) -> Vec<LinkTarget> {
+        self.0.lock().unwrap().targets.clone()
     }
 
     fn closes(&self) -> Vec<&'static str> {
@@ -171,6 +183,7 @@ impl LinkDriver for FakeDriver {
             .push((url, request.epoch, request.token.clone()));
         script.opened_foreground.push(request.foreground);
         script.opened_states.push(request.device_state);
+        script.targets.push(request.target.clone());
         if script.unreachable {
             return Err(unreachable());
         }
@@ -185,11 +198,13 @@ impl LinkDriver for FakeDriver {
         self.0.lock().unwrap().closes.push("parked");
     }
 
-    fn report_device_state(&self, state: DeviceLinkState) {
-        self.0.lock().unwrap().reports.push(state);
+    fn report_device_state(&self, state: DeviceLinkState, heartbeat_interval: Option<Duration>) {
+        let mut script = self.0.lock().unwrap();
+        script.reports.push(state);
+        script.report_intervals.push(heartbeat_interval);
     }
 
-    async fn hand_over(&self) -> bool {
+    async fn hand_over(&self, _heartbeat_interval: Option<Duration>) -> bool {
         let gate = {
             let mut script = self.0.lock().unwrap();
             script.hand_overs += 1;
@@ -431,6 +446,8 @@ impl Harness {
 
 const SHORT: Duration = Duration::from_secs(3);
 
+#[path = "tests/heartbeat.rs"]
+mod heartbeat;
 #[path = "tests/network.rs"]
 mod network;
 #[path = "tests/parking.rs"]

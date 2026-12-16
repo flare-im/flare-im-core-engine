@@ -24,7 +24,7 @@ const BADGE_READ_CAP: Duration = Duration::from_millis(300);
 /// 送出过的 `ACTIVE` 带着注意力：桌面与 Web 空闲够久、或空闲之后用户又有操作时，原样重报一次 `ACTIVE`，
 /// 换上新的注意力（`IDLE` / `ATTENTIVE`）。本设备发出的消息被服务端收下也算一次操作。
 pub(super) async fn run_state_reports(
-    mut reports: watch::Receiver<Option<DeviceLinkState>>,
+    mut reports: watch::Receiver<Option<(DeviceLinkState, Option<Duration>)>>,
     sender: Arc<PacketSender>,
     stores: StoreProvider,
     reach: Arc<DeviceReach>,
@@ -50,7 +50,7 @@ pub(super) async fn run_state_reports(
             () = attention_changed(&reach, sent_idle) => {}
         }
         let latest = *reports.borrow_and_update();
-        let Some(state) = latest else {
+        let Some((state, heartbeat_interval)) = latest else {
             continue;
         };
         // 已作废的托管（用户回来了、换了连接）不再送出；读角标期间作废的也一样。
@@ -67,6 +67,7 @@ pub(super) async fn run_state_reports(
                 state,
                 idle,
                 badge,
+                heartbeat_interval,
                 i64::try_from(now_millis()).unwrap_or(i64::MAX),
             )
             .await

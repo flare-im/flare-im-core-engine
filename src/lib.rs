@@ -450,10 +450,10 @@ pub mod prelude {
         CapabilityApi, CapabilityDescriptorDto, CapabilityDispatchResult, ConnectedApis,
         ConversationApi, CoreEndpoints, CreateLocationRequest, CreateRichDocRequest,
         CreateStickerRequest, EditRichDocRequest, EndpointUpdate, IMClient, IMClientBuilder,
-        ImageGroupBuildItem, LoginDbKind, MediaApi, MediaSource, MessageApi, MessageBuildApi,
-        NetworkChangeEvent, RouteCredential, RuntimeHealthSnapshot, SdkAppConfig, SdkConfig,
-        SdkConfigBuilder, SdkConfigOverlay, SdkResourceProfile, SdkRuntimeResources,
-        ServerClockEstimate, ServiceRoute, TlsConfig,
+        ImageGroupBuildItem, LinkHeartbeat, LinkPolicy, LoginDbKind, MediaApi, MediaSource,
+        MessageApi, MessageBuildApi, NetworkChangeEvent, RouteCredential, RuntimeHealthSnapshot,
+        SdkAppConfig, SdkConfig, SdkConfigBuilder, SdkConfigOverlay, SdkResourceProfile,
+        SdkRuntimeResources, ServerClockEstimate, ServiceRoute, TlsConfig,
     };
     pub use crate::application::NotificationHandlerRegistry;
     pub use crate::domain::SdkState;

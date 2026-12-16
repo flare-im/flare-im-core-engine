@@ -3,9 +3,12 @@
 //! 后台心跳越稀，手机的蜂窝模块醒得越少；但拉得太长，运营商或路由器的 NAT 映射会先过期，连接悄悄
 //! 死掉，要到下一次心跳才发现。各张网的 NAT 空闲超时差得很远，只能在本机按网络学：
 //!
-//! - 只在后台、只在保留链路的手机上学（iOS 进后台就托管，没有后台链路）；前台心跳不受影响；
+//! - 只在后台、只在保留链路的手机上、只在 WebSocket 链路上学（iOS 进后台就托管，没有后台链路；QUIC
+//!   的 UDP 映射短，又受 QUIC 空闲时限约束，后台一律用策略的后台间隔）；前台心跳不受影响；
 //! - 第一次见到的网络从接入策略的后台间隔起步；在当前间隔上连续 3 次后台心跳得到应答，就把间隔
-//!   拉长 30 秒，上限是允许的后台间隔上限与 540 秒中较小的那个；
+//!   拉长 30 秒，上限是 540 秒与这条连接的服务端在 CONNECT_ACK 里声明的心跳上限中较小的那个；服务端
+//!   没声明（旧服务端按 300 秒空闲一刀切回收、检测周期 100 秒）时上限是 240 秒。上限不低于策略的
+//!   后台间隔；建连时用的后台间隔超出这条连接的上限时，收到 CONNECT_ACK 就退回去；
 //! - 应用在后台空闲时连接在间隔 I 上死了：记下这张网的上限 I − 30 秒（不低于策略的后台间隔）和
 //!   学到它的时刻，退到上限；之后在这张网上不再超过它。上限学到 7 天后作废：一次偶然的断连不能把一张网
 //!   永远压在低处，作废后这张网退回策略的后台间隔，从那里重新探；
@@ -30,8 +33,10 @@ use crate::domain::link::model::LinkHeartbeat;
 const STEP_SEC: u32 = 30;
 /// 在当前间隔上连续多少次后台心跳得到应答才拉长。
 const STREAK: u32 = 3;
-/// 后台间隔最长到多少秒（策略上限更小时取策略的）。
+/// 后台间隔最长到多少秒（服务端声明的心跳上限更小时取服务端的）。
 const HARD_CAP_SEC: u32 = 540;
+/// 服务端没声明心跳上限时后台间隔最长到多少秒：旧服务端 300 秒空闲即回收，检测周期 100 秒。
+const UNDECLARED_CAP_SEC: u32 = 240;
 /// 最多记多少张网。
 const MAX_NETWORKS: usize = 64;
 /// 死过之后的上限管多久（毫秒）：7 天后作废，从策略的后台间隔重新探。
@@ -44,9 +49,10 @@ const LEARNING_FILE: &str = "link/heartbeat-learning.json";
 const LEARNING_FILE_MAX_BYTES: u64 = 64 * 1024;
 const LEARNING_VERSION: u32 = 1;
 
-/// 后台间隔能学到的最长值（秒）：策略允许的后台间隔上限与 540 秒中较小的那个。
-pub(crate) fn upper_bound_sec() -> u32 {
-    HARD_CAP_SEC
+/// 一条连接上后台间隔能学到的最长值（秒）：540 秒与服务端在 CONNECT_ACK 里声明的心跳上限中较小的
+/// 那个；没声明时 240 秒。
+pub(crate) fn upper_bound_sec(server_max_sec: Option<u32>) -> u32 {
+    server_max_sec.map_or(UNDECLARED_CAP_SEC, |max| max.min(HARD_CAP_SEC))
 }
 
 /// 在一张网上死过之后的上限。
@@ -89,23 +95,28 @@ struct LearningFile {
 }
 
 /// 这张网此刻该用的后台间隔：学到的值夹在策略的后台间隔与上限之间；没学过就是策略的后台间隔。
-fn effective_sec(learned: Option<&Learned>, policy_sec: u32) -> u32 {
+fn effective_sec(learned: Option<&Learned>, policy_sec: u32, upper_sec: u32) -> u32 {
     let Some(learned) = learned else {
         return policy_sec;
     };
     let limit = learned
         .ceiling
         .map_or(u32::MAX, |ceiling| ceiling.sec)
-        .min(upper_bound_sec())
+        .min(upper_sec)
         .max(policy_sec);
     learned.interval_sec.clamp(policy_sec, limit)
 }
 
-/// 连续成功之后的下一个间隔；已经到上限（策略上限、540 秒、死过的上限）时为 `None`。
-fn extended_sec(current_sec: u32, policy_sec: u32, ceiling_sec: Option<u32>) -> Option<u32> {
+/// 连续成功之后的下一个间隔；已经到上限（这条连接的上限、死过的上限）时为 `None`。
+fn extended_sec(
+    current_sec: u32,
+    policy_sec: u32,
+    upper_sec: u32,
+    ceiling_sec: Option<u32>,
+) -> Option<u32> {
     let limit = ceiling_sec
         .unwrap_or(u32::MAX)
-        .min(upper_bound_sec())
+        .min(upper_sec)
         .max(policy_sec);
     let next = current_sec.max(policy_sec).saturating_add(STEP_SEC);
     (next <= limit).then_some(next)
@@ -185,16 +196,22 @@ impl HeartbeatLearning {
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(path);
     }
 
-    /// 网络 `net` 上该用的后台间隔（秒），顺手记下这张网刚被用过。指纹未知时用策略的后台间隔；上限
-    /// 学到超过 7 天的作废，用策略的后台间隔重新探。
-    pub(crate) fn interval_for(&self, net: NetPrint, policy_sec: u32, now_ms: i64) -> u32 {
+    /// 网络 `net` 上该用的后台间隔（秒，不超过 `upper_sec`），顺手记下这张网刚被用过。指纹未知时用
+    /// 策略的后台间隔；上限学到超过 7 天的作废，用策略的后台间隔重新探。
+    pub(crate) fn interval_for(
+        &self,
+        net: NetPrint,
+        policy_sec: u32,
+        upper_sec: u32,
+        now_ms: i64,
+    ) -> u32 {
         if net == NetPrint::UNKNOWN {
             return policy_sec;
         }
         let (interval, expired) = {
             let mut table = self.table();
             let (learned, expired) = current(&mut table, net, policy_sec, now_ms);
-            let interval = effective_sec(learned.as_deref(), policy_sec);
+            let interval = effective_sec(learned.as_deref(), policy_sec, upper_sec);
             if let Some(learned) = learned {
                 learned.used_ms = now_ms;
             }
@@ -206,13 +223,15 @@ impl HeartbeatLearning {
         interval
     }
 
-    /// 在 `current_sec` 上连续成功了：能拉长就拉长并记下，返回新的间隔；已到上限时为 `None`。这张网的
-    /// 上限学到超过 7 天作废了时，这条连接也退回策略的后台间隔重新探（返回它；本来就在那里时为 `None`）。
+    /// 在 `current_sec` 上连续成功了：能拉长（不超过 `upper_sec`）就拉长并记下，返回新的间隔；已到上限
+    /// 时为 `None`。这张网的上限学到超过 7 天作废了时，这条连接也退回策略的后台间隔重新探（返回它；
+    /// 本来就在那里时为 `None`）。
     pub(crate) fn extend(
         &self,
         net: NetPrint,
         policy_sec: u32,
         current_sec: u32,
+        upper_sec: u32,
         now_ms: i64,
     ) -> Option<u32> {
         if net == NetPrint::UNKNOWN {
@@ -228,7 +247,8 @@ impl HeartbeatLearning {
                 ((current_sec != policy_sec).then_some(policy_sec), true)
             } else {
                 let ceiling = learned.and_then(|learned| learned.ceiling);
-                match extended_sec(current_sec, policy_sec, ceiling.map(|ceiling| ceiling.sec)) {
+                let ceiling_sec = ceiling.map(|ceiling| ceiling.sec);
+                match extended_sec(current_sec, policy_sec, upper_sec, ceiling_sec) {
                     Some(next) => {
                         upsert(
                             &mut table,
@@ -363,6 +383,8 @@ pub(crate) struct HeartbeatTrial {
     probe_timeout: Duration,
     /// 接入策略的后台间隔（秒）：学到的值不低于它。
     policy_sec: u32,
+    /// 这条连接能学到的后台间隔上限（秒）；`None` 表示这条连接不学。
+    upper_sec: Option<u32>,
     /// 在当前间隔上连续得到应答的后台心跳次数。
     streak: u32,
     /// 最近一次知道连接还活着的时刻（后台心跳得到应答、转入后台、换上新间隔），Unix 毫秒。
@@ -379,7 +401,10 @@ pub(crate) enum BeatOutcome {
 }
 
 impl HeartbeatTrial {
-    /// 新连接上线：从它建连时用的节奏开始计。
+    /// 新连接上线：从它建连时用的节奏开始计。`upper_sec` 是这条连接能学到的后台间隔上限（见
+    /// [`upper_bound_sec`]），`None` 表示这条连接不学（QUIC、不学的平台），后台用策略的后台间隔。
+    /// 建连时的后台间隔超出这条连接允许的范围时退回去，返回要交给连接的新节奏。
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn begin(
         &mut self,
         epoch: u64,
@@ -387,17 +412,32 @@ impl HeartbeatTrial {
         heartbeat: LinkHeartbeat,
         probe_timeout: Duration,
         policy_sec: u32,
+        upper_sec: Option<u32>,
         now_ms: i64,
-    ) {
+    ) -> Option<LinkHeartbeat> {
         *self = Self {
             epoch: Some(epoch),
             net,
             heartbeat: Some(heartbeat),
             probe_timeout,
             policy_sec,
+            upper_sec,
             streak: 0,
             alive_ms: now_ms,
         };
+        let current = self.interval_sec()?;
+        let allowed = upper_sec.map_or(policy_sec, |upper| {
+            current.clamp(policy_sec, upper.max(policy_sec))
+        });
+        if allowed == current {
+            return None;
+        }
+        self.with_interval(allowed, now_ms)
+    }
+
+    /// 这条连接此刻的心跳节奏；没有连接时为 `None`。
+    pub(crate) fn heartbeat(&self) -> Option<LinkHeartbeat> {
+        self.heartbeat
     }
 
     /// 连接没了：进度作废。
@@ -437,6 +477,7 @@ impl HeartbeatTrial {
         if self.epoch != Some(epoch) {
             return None;
         }
+        let upper_sec = self.upper_sec?;
         self.alive_ms = now_ms;
         self.streak = self.streak.saturating_add(1);
         if self.streak < STREAK {
@@ -444,7 +485,7 @@ impl HeartbeatTrial {
         }
         self.streak = 0;
         let current = self.interval_sec()?;
-        match learning.extend(self.net, self.policy_sec, current, now_ms) {
+        match learning.extend(self.net, self.policy_sec, current, upper_sec, now_ms) {
             Some(next) => self.with_interval(next, now_ms).map(BeatOutcome::Retune),
             None => Some(BeatOutcome::Counted),
         }
@@ -462,7 +503,7 @@ impl HeartbeatTrial {
         idle_ms: i64,
         now_ms: i64,
     ) -> Option<u32> {
-        if self.epoch != Some(epoch) {
+        if self.epoch != Some(epoch) || self.upper_sec.is_none() {
             return None;
         }
         let heartbeat = self.heartbeat?;
@@ -484,11 +525,12 @@ impl HeartbeatTrial {
         now_ms: i64,
     ) -> Option<LinkHeartbeat> {
         self.epoch?;
+        let upper_sec = self.upper_sec?;
         if self.net == net {
             return None;
         }
         self.net = net;
-        let interval = learning.interval_for(net, self.policy_sec, now_ms);
+        let interval = learning.interval_for(net, self.policy_sec, upper_sec, now_ms);
         if Some(interval) == self.interval_sec() {
             self.restart(now_ms);
             return None;
@@ -511,7 +553,8 @@ impl HeartbeatTrial {
     }
 }
 
-/// 建连时的心跳节奏：在学的平台上，后台间隔换成这张网学到的值。
+/// 建连时的心跳节奏：在学的平台上，后台间隔换成这张网学到的值。还不知道服务端声明的上限，先按
+/// 540 秒取，收到 CONNECT_ACK 后由 [`HeartbeatTrial::begin`] 退到这条连接的上限。
 pub(crate) fn learned_heartbeat(
     learning: &HeartbeatLearning,
     heartbeat: LinkHeartbeat,
@@ -519,7 +562,7 @@ pub(crate) fn learned_heartbeat(
     now_ms: i64,
 ) -> LinkHeartbeat {
     let policy_sec = heartbeat.background_interval.as_secs() as u32;
-    let learned = learning.interval_for(net, policy_sec, now_ms);
+    let learned = learning.interval_for(net, policy_sec, HARD_CAP_SEC, now_ms);
     LinkHeartbeat {
         background_interval: Duration::from_secs(u64::from(learned)).max(heartbeat.interval),
         ..heartbeat

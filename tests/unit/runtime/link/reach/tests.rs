@@ -193,29 +193,45 @@ async fn the_parking_ack_wakes_the_waiter() {
         .unwrap();
 }
 
-/// 上报载荷：前台 ACTIVE 带 ATTENTIVE 或 IDLE，后台 STANDBY、DEFERRED 或 PARKING 且不报注意力。
+/// 上报载荷：前台 ACTIVE 带 ATTENTIVE 或 IDLE，后台 STANDBY、DEFERRED 或 PARKING 且不报注意力；
+/// 心跳间隔按整秒报，不声明报 0。
 #[test]
 fn reports_carry_the_state_attention_and_badge() {
-    let active = device_state_report(DeviceLinkState::Active, false, 7, 1_700_000_000_000);
+    let active = device_state_report(DeviceLinkState::Active, false, 7, None, 1_700_000_000_000);
     assert_eq!(active.state(), DeviceAppState::Active);
     assert_eq!(active.attention(), DeviceAttention::Attentive);
     assert_eq!(active.badge, 7);
     assert_eq!(active.reported_at, 1_700_000_000_000);
+    assert_eq!(active.heartbeat_interval_sec, 0, "不声明心跳间隔报 0");
 
-    let idle = device_state_report(DeviceLinkState::Active, true, 7, 1);
+    let idle = device_state_report(
+        DeviceLinkState::Active,
+        true,
+        7,
+        Some(Duration::from_secs(30)),
+        1,
+    );
     assert_eq!(idle.state(), DeviceAppState::Active);
     assert_eq!(idle.attention(), DeviceAttention::Idle);
+    assert_eq!(idle.heartbeat_interval_sec, 30);
 
-    let standby = device_state_report(DeviceLinkState::Standby, true, 0, 1);
+    let standby = device_state_report(
+        DeviceLinkState::Standby,
+        true,
+        0,
+        Some(Duration::from_secs(390)),
+        1,
+    );
     assert_eq!(standby.state(), DeviceAppState::Standby);
     assert_eq!(standby.attention(), DeviceAttention::Unspecified);
+    assert_eq!(standby.heartbeat_interval_sec, 390);
 
-    let deferred = device_state_report(DeviceLinkState::Deferred, false, 5, 1);
+    let deferred = device_state_report(DeviceLinkState::Deferred, false, 5, None, 1);
     assert_eq!(deferred.state(), DeviceAppState::Deferred);
     assert_eq!(deferred.attention(), DeviceAttention::Unspecified);
     assert_eq!(deferred.badge, 5);
 
-    let parking = device_state_report(DeviceLinkState::Parking, false, 3, 1);
+    let parking = device_state_report(DeviceLinkState::Parking, false, 3, None, 1);
     assert_eq!(parking.state(), DeviceAppState::Parking);
     assert_eq!(parking.attention(), DeviceAttention::Unspecified);
     assert_eq!(parking.badge, 3);

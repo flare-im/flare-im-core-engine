@@ -186,17 +186,30 @@ given). Receipts only feed metrics and the push decision trace; they never affec
 
 ## Background heartbeat learning
 
+The foreground interval, dead-link timeout, background interval and race stagger come from the host
+through `IMClient::set_link_policy` (the access policy's `clientPolicy`; 30 s / 90 s / 120 s and 300 ms
+until the host sets one). A new policy applies from the next connection; the engine rejects one where the
+timeout is below twice the interval or the background interval below the interval. Every `DEVICE_STATE`
+report carries the interval the link uses at that moment (`heartbeat_interval_sec`: the foreground
+interval in the foreground, the current background interval in the background), and the server lengthens
+the link's idle deadline from it. In race mode a connection started in the background uses WebSocket only;
+a QUIC link that is already open stays when the app goes to the background.
+
 On platforms that keep the link in the background on a phone (Android, HarmonyOS) the engine learns how
 long the background heartbeat may be on each network, keyed by the network fingerprint the platform
-reports (`interface` + `fingerprintHint`, never a raw SSID). Nothing is learned while the fingerprint is
-unknown, and the foreground heartbeat and the dead-link timeout are never changed (the access policy keeps
-timeout ≥ 2 × foreground interval and background interval ≥ foreground interval, and learned values are
-never below the policy's background interval).
+reports (`interface` + `fingerprintHint`, never a raw SSID). It learns only on WebSocket links: a QUIC
+link keeps the policy's background interval, since its UDP mapping is short and the QUIC idle timeout
+bounds it. Nothing is learned while the fingerprint is unknown, and the foreground heartbeat and the
+dead-link timeout are never changed (the policy keeps timeout ≥ 2 × foreground interval and background
+interval ≥ foreground interval, and learned values are never below the policy's background interval).
 
 - A network seen for the first time starts at the policy's `backgroundIntervalSec`.
 - After three consecutive answered heartbeats in the background at the current interval, the interval
-  grows by 30 s, up to the policy bound for `heartbeat.backgroundIntervalSec` and at most 540 s. The new
-  interval is applied to the live connection at once.
+  grows by 30 s, up to the smaller of 540 s and the heartbeat cap the server declares in its CONNECT_ACK
+  (`max_heartbeat_interval_sec`), or 240 s when the server declares none (older servers close links idle
+  for 300 s and check every 100 s). The cap is never below the policy's background interval. A connection
+  opened with a longer learned interval drops to its server's cap when the CONNECT_ACK arrives. A new
+  interval is applied to the live connection at once and reported to the server.
 - When the link dies while the app is idle in the background at interval I (a heartbeat timeout or a
   transport error, at most two intervals plus the timeout after the link was last known alive, with no
   application traffic for at least one interval), the engine records a ceiling of I − 30 s for that

@@ -19,6 +19,7 @@ pub use crate::domain::config::{
     CoreEndpoints, EndpointUpdate, RouteCredential, SdkAppConfig, SdkAuthConfig,
     SdkResourceProfile, SdkRuntimeResources, ServiceRoute,
 };
+pub use crate::domain::link::model::{LinkHeartbeat, LinkPolicy};
 pub use crate::domain::{
     MediaAccessUrl, MediaCacheEntryVo, MediaCacheStatsVo, MediaResolvedAccess, UploadOptions,
     UploadedMedia,

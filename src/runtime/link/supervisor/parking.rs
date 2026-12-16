@@ -27,7 +27,7 @@ impl Supervisor {
             tracing::info!("back in the foreground during the hand-over; keeping the link");
         }
         if self.live.is_some() {
-            self.driver.report_device_state(DeviceLinkState::Active);
+            self.report_device_state();
         }
 
         match self.phase {
@@ -60,6 +60,32 @@ impl Supervisor {
         }
     }
 
+    /// 此刻这条连接用的心跳间隔：前台是前台间隔，后台是当前的后台间隔（学到的值）。服务端按它放宽
+    /// 这条连接的空闲期限；没有连接时为 `None`。
+    pub(super) fn heartbeat_interval(&self) -> Option<Duration> {
+        self.heartbeat.heartbeat().map(|heartbeat| {
+            if self.foreground {
+                heartbeat.interval
+            } else {
+                heartbeat.background_interval
+            }
+        })
+    }
+
+    /// 把此刻的设备状态连同心跳间隔报给服务端。
+    pub(super) fn report_device_state(&self) {
+        self.driver
+            .report_device_state(self.device_state(), self.heartbeat_interval());
+    }
+
+    /// 后台里要报的变了（后台展示方接上或卸下、后台间隔换了）：链路在就重报。前台总是 ACTIVE；交接中
+    /// 的连接马上要关，再报别的状态会把托管作废。
+    pub(super) fn report_background_change(&self) {
+        if self.live.is_some() && !self.foreground && self.hand_over.is_none() {
+            self.report_device_state();
+        }
+    }
+
     /// 应用进了后台。保留链路的平台报 `STANDBY` 或 `DEFERRED`；托管的平台把提示交给推送通道后关掉
     /// 链路。
     pub(super) async fn on_backgrounded(&mut self) {
@@ -69,8 +95,10 @@ impl Supervisor {
         match self.profile.background {
             BackgroundMode::Standby => {
                 // 没有连接：状态等连上再报（手机上，之后的重连轮数受后台预算约束）。
+                // shortcut: 已经开着的 QUIC 链路转后台不为改用 WebSocket 重连，后台照策略间隔跳、不学；
+                // K2 实测后台 QUIC 的存活后再定要不要换。
                 if self.live.is_some() {
-                    self.driver.report_device_state(self.device_state());
+                    self.report_device_state();
                 }
             }
             BackgroundMode::Park => self.hand_over_or_park().await,
@@ -83,8 +111,9 @@ impl Supervisor {
         match self.live.as_ref().map(|live| live.epoch) {
             Some(epoch) => {
                 let driver = self.driver.clone();
+                let heartbeat_interval = self.heartbeat_interval();
                 self.hand_over = Some(boxed(async move {
-                    let acked = driver.hand_over().await;
+                    let acked = driver.hand_over(heartbeat_interval).await;
                     HandOver { epoch, acked }
                 }));
             }

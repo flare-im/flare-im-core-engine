@@ -31,6 +31,8 @@ impl Supervisor {
                 "the background heartbeat held; lengthening it on this network"
             );
             self.retune_heartbeat(heartbeat);
+            // 服务端按声明的间隔定空闲期限：后台间隔换了就重报，免得新间隔超过旧期限被回收。
+            self.report_background_change();
         }
     }
 

@@ -4,6 +4,7 @@ use flare_im_transport::HeartbeatAppState;
 
 use super::IMClient;
 use crate::domain::config::{CoreEndpoints, EndpointUpdate};
+use crate::domain::link::model::LinkPolicy;
 use crate::error::Result;
 use crate::events::ConnectionStatus;
 
@@ -13,6 +14,11 @@ impl IMClient {
     /// Replace the complete host-selected address group for this Core deployment.
     pub async fn replace_endpoints(&self, endpoints: CoreEndpoints) -> Result<EndpointUpdate> {
         self.runtime.replace_link_endpoints(endpoints).await
+    }
+
+    /// 换链路参数（接入策略的心跳节奏与竞速间隔）：下一条连接起生效，不为它重连。
+    pub async fn set_link_policy(&self, policy: LinkPolicy) -> Result<()> {
+        self.runtime.set_link_policy(policy).await
     }
 
     /// 当前连接状态（`connection://status` 的最新值）。没有会话时为 `idle`。

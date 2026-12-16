@@ -9,6 +9,7 @@ use crate::infrastructure::transport::http::{
 use crate::runtime::link::ProtocolMode;
 
 use crate::domain::config::{CoreEndpoints, EndpointUpdate};
+use crate::domain::link::model::LinkPolicy;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::ConnectionStatus;
 use crate::runtime::link::ConnectionRuntime;
@@ -73,6 +74,18 @@ impl ClientRuntime {
             return link.replace_endpoints(endpoints).await;
         }
         runtime.replace_endpoints(endpoints)
+    }
+
+    /// 状态机与这里共用同一份 [`ConnectionRuntime`]，每次建连时读策略，所以不用经命令通道。
+    pub(crate) async fn set_link_policy(&self, policy: LinkPolicy) -> Result<()> {
+        self.device
+            .inner
+            .read()
+            .await
+            .connection
+            .as_ref()
+            .ok_or_else(Self::uninitialised_connection)?
+            .set_link_policy(policy)
     }
 
     pub(crate) async fn connection_runtime(&self) -> Option<Arc<ConnectionRuntime>> {

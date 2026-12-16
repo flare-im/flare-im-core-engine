@@ -6,7 +6,8 @@ use flare_im_core_protocol::access::network::NetPrint;
 
 use crate::domain::config::port::ServiceHttp;
 use crate::domain::config::{CoreEndpoints, EndpointUpdate};
-use crate::domain::link::{model::EndpointSnapshot, port::LinkEndpoints};
+use crate::domain::link::model::{EndpointSnapshot, LinkPolicy};
+use crate::domain::link::port::LinkEndpoints;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::infrastructure::transport::http::HttpClient;
 use crate::infrastructure::transport::http::router::{CoreHttpService, HttpRouter};
@@ -41,6 +42,8 @@ pub(crate) struct ConnectionRuntime {
     pub service_routes: Arc<ServiceRoutes>,
     network: Mutex<Network>,
     protocol_mode: Mutex<ProtocolMode>,
+    /// 宿主给的链路参数：状态机每次发起建连时读一次，不为它重连。
+    link_policy: Mutex<LinkPolicy>,
     development_environment: bool,
     endpoint_development_mode: Option<bool>,
 }
@@ -160,6 +163,22 @@ impl ConnectionRuntime {
 
     pub fn protocol_mode(&self) -> ProtocolMode {
         *lock(&self.protocol_mode)
+    }
+
+    /// 换链路参数：下一条连接起生效。关系不成立（见 [`LinkPolicy::is_consistent`]）的拒绝。
+    pub fn set_link_policy(&self, policy: LinkPolicy) -> Result<()> {
+        if !policy.is_consistent() {
+            return Err(CoreSdkError::localized(
+                ErrorCode::InvalidParameter,
+                "link policy needs timeout ≥ 2 × interval > 0 and background interval ≥ interval",
+            ));
+        }
+        *lock(&self.link_policy) = policy;
+        Ok(())
+    }
+
+    pub fn link_policy(&self) -> LinkPolicy {
+        *lock(&self.link_policy)
     }
 }
 

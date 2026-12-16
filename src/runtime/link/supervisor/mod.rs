@@ -499,12 +499,7 @@ impl Supervisor {
                 self.on_network(available, changed).await;
             }
             LinkCommand::AppState { foreground } => self.on_app_state(foreground).await,
-            LinkCommand::DeviceStateChanged => {
-                // 前台总是 ACTIVE，与展示方无关；交接中的连接马上要关，再报别的状态会把托管作废。
-                if self.live.is_some() && !self.foreground && self.hand_over.is_none() {
-                    self.driver.report_device_state(self.device_state());
-                }
-            }
+            LinkCommand::DeviceStateChanged => self.report_background_change(),
             LinkCommand::Wake {
                 budget,
                 source,

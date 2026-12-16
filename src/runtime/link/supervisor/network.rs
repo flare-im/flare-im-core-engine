@@ -40,6 +40,7 @@ impl Supervisor {
         {
             // 连接还在、换了网：后台间隔换成新网络学到的值。
             self.retune_heartbeat(heartbeat);
+            self.report_background_change();
         }
         if let Some(syncing) = self.live.as_ref().map(|live| live.syncing) {
             // 连接还在：先验活（旧路径上的连接常被中间设备静默丢弃），窗口内判死就走断线路径。
