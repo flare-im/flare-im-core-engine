@@ -16,8 +16,8 @@ use flare_im_core_protocol::common::event::Payload as EventPayload;
 use super::Dispatcher;
 use crate::domain::link::model::Delivery;
 use crate::runtime::link::DeviceReach;
+use crate::runtime::notification::AlertReach;
 use crate::runtime::notification::delivery_acks::DeliveryAcks;
-use crate::runtime::notification::{AlertReach, AlertSurface};
 
 /// 分发器的送达确认出口。
 pub(super) struct DeliveryConfirmation {
@@ -93,26 +93,19 @@ impl Dispatcher {
     /// 才把到达时定下的确认交出去。处理期间切到后台而没有展示方、或托管已应答，本进程提示不了，
     /// 不确认，服务端交接给推送。处理失败的帧不走到这里，同样由推送提示。
     ///
-    /// 没有 seq 的个人通知引擎不出横幅也不出系统通知（`NotifyCenter` 只提示带 seq 的）：在前台是有意
-    /// 不响（收件箱里看得到），照样确认；在后台本进程提示不了，不确认，交给推送。
+    /// 没有 seq 的个人通知（用户收件箱）与带 seq 的消息同一规则：`NotifyCenter` 按消息各出一条通知，
+    /// 提示面在就确认。
     ///
     /// 提示台账不在这里记：台账只记真提示了的和有意静默的，由提示决策点记（`NotifyCenter`）。
-    pub(super) fn confirm_delivered(&self, mut due: Vec<Delivery>) {
+    pub(super) fn confirm_delivered(&self, due: Vec<Delivery>) {
         let Some(delivery) = &self.delivery else {
             return;
         };
         // shortcut: 提示决策读提示面与这里之间隔着它自己的几次本地读；这段里从「推送负责」变成
         // 「本进程负责」只在回到前台或刚接上展示方时发生，那一条不出横幅也不交接。要消除就得让决策点
         // 把它读到的提示面交回来。
-        let surface = delivery.reach.alert_surface();
-        if surface.is_none() {
+        if delivery.reach.alert_surface().is_none() {
             return;
-        }
-        if surface != Some(AlertSurface::InApp) {
-            due.retain_mut(|item| {
-                item.message_ids.clear();
-                item.seq > 0
-            });
         }
         if !due.is_empty() {
             delivery.acks.confirm(due);

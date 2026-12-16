@@ -287,6 +287,7 @@ fun notificationPresentationFromJson(value: Any?): NotificationPresentation {
         surface = requiredStringField(json, "surface", context),
         threadId = requiredStringField(json, "threadId", context),
         title = requiredStringField(json, "title", context),
+        route = optionalWireString(json, "route", context),
     )
 }
 

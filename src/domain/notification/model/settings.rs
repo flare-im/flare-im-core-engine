@@ -12,12 +12,14 @@ pub use crate::domain::notification::model::alert::{
 /// One notification to show (or to replace in place).
 #[derive(Clone, PartialEq, Eq)]
 pub struct NotificationPresentation {
-    /// Notification identity: one per conversation. Used as the iOS notification identifier and
-    /// the Android notification tag, so a later notification for the same conversation replaces it.
+    /// Notification identity: one per conversation (one per notice for the user's inbox). Used as
+    /// the iOS notification identifier and the Android notification tag, so a later notification
+    /// for the same conversation replaces it.
     pub collapse_id: String,
     /// Grouping key in the notification centre.
     pub thread_id: String,
-    /// Conversation the notification belongs to; empty for the digest notification.
+    /// Conversation the notification belongs to; empty for the digest notification and for a
+    /// personal notice from the user's inbox (its route says where a tap leads).
     pub conversation_id: String,
     /// Server id of the newest message it stands for; empty for a catch-up without a loaded
     /// message and for the digest notification.
@@ -38,6 +40,9 @@ pub struct NotificationPresentation {
     pub channel: String,
     /// system (an OS notification) or inApp (a banner inside the running app).
     pub surface: String,
+    /// Where a tap leads, as the business set it (`OfflinePushInfo.payload`); opaque to the
+    /// engine. Absent when the notification has none.
+    pub route: Option<String>,
 }
 
 impl std::fmt::Debug for NotificationPresentation {

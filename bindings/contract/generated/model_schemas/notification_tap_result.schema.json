@@ -3,7 +3,7 @@
   "description": "Where a tapped notification leads; every field is absent when the payload is not for the\ncurrent account.",
   "properties": {
     "conversationId": {
-      "description": "Conversation to open.",
+      "description": "Conversation to open; absent for a personal notice from the user's inbox.",
       "type": [
         "string",
         "null"
@@ -11,6 +11,13 @@
     },
     "messageId": {
       "description": "Message to scroll to, when the payload named one.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "route": {
+      "description": "Where the business wants the tap to lead (the payload's route); opaque to the engine.",
       "type": [
         "string",
         "null"

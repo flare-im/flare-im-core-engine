@@ -384,6 +384,7 @@ fn a_tap_resolves_only_for_the_current_account() {
             conversation_id: Some("c1".into()),
             message_id: Some("m5".into()),
             seq: Some(5),
+            route: None,
         }
     );
     let catch_up = resolve_tap(
@@ -490,4 +491,92 @@ fn outcomes_serialize_in_camel_case() {
         }))
         .is_err()
     );
+}
+
+/// 收件箱里的一条个人通知（业务申请之类）：没有 seq，合并键按消息，带 route。
+fn notice(message_id: &str) -> BTreeMap<String, String> {
+    let collapse = conversation_collapse_id("0", &format!("inbox:alice#{message_id}"));
+    payload(&[
+        ("uid", "alice"),
+        ("app_id", "0"),
+        ("conversation_id", "inbox:alice"),
+        ("message_id", message_id),
+        ("collapse_id", collapse.as_str()),
+        ("thread_id", collapse.as_str()),
+        ("disposition", "loud"),
+        ("alert_class", "normal"),
+        ("title", "新申请"),
+        ("body", "有一条新的申请"),
+        ("sound", "1"),
+        ("route", "acme:requests"),
+        ("kind", "notice"),
+    ])
+}
+
+/// I5：收件箱通知没有 seq 也能展示；它不是会话（会话 id 为空），点开去哪由 route 说；同一条只响一次，
+/// 另一条各有各的合并键，互不替换。
+#[test]
+fn an_inbox_notice_is_presented_once_with_its_route() {
+    let alerts = AlertLedger::new();
+    let first = decided(&notice("n1"), &alerts, None, false);
+    assert_eq!(first.action, "present");
+    let shown = first.presentation.expect("a presentation");
+    assert_eq!(shown.conversation_id, "");
+    assert_eq!(shown.message_id, "n1");
+    assert_eq!(shown.seq, 0);
+    assert_eq!(shown.route.as_deref(), Some("acme:requests"));
+    assert_eq!(
+        decided(&notice("n1"), &alerts, None, false)
+            .reason
+            .as_deref(),
+        Some("alreadyAlerted")
+    );
+    let second = decided(&notice("n2"), &alerts, None, false);
+    assert_eq!(second.action, "present");
+    assert_ne!(second.presentation.unwrap().collapse_id, shown.collapse_id);
+    // 本地已读进度与收件箱无关。
+    assert_eq!(
+        decided(&notice("n3"), &alerts, Some(99), false).action,
+        "present"
+    );
+    // 普通会话的推送照旧要有 seq；收件箱的要有消息 ID。
+    assert!(RemotePayload::parse(&with(loud("5"), "seq", "0")).is_none());
+    assert!(RemotePayload::parse(&with(notice("n4"), "message_id", "")).is_none());
+    // 普通会话的推送带 route 也原样给出，没有 route 时为空。
+    let routed = decided(
+        &with(loud("6"), "route", "plugin:acme/orders"),
+        &AlertLedger::new(),
+        None,
+        false,
+    );
+    assert_eq!(
+        routed.presentation.unwrap().route.as_deref(),
+        Some("plugin:acme/orders")
+    );
+    let plain = decided(&loud("7"), &AlertLedger::new(), None, false);
+    assert_eq!(plain.presentation.unwrap().route, None);
+}
+
+/// 点开收件箱通知：没有会话可开，只给消息与 route；别的账号照旧什么都不给。
+#[test]
+fn a_tapped_inbox_notice_yields_its_route_not_a_conversation() {
+    assert_eq!(
+        resolve_tap(Some(("alice", "0")), &notice("n1")),
+        NotificationTapResult {
+            conversation_id: None,
+            message_id: Some("n1".into()),
+            seq: None,
+            route: Some("acme:requests".into()),
+        }
+    );
+    assert_eq!(
+        resolve_tap(Some(("bob", "0")), &notice("n1")),
+        NotificationTapResult::default()
+    );
+    let routed = resolve_tap(
+        Some(("alice", "0")),
+        &with(loud("5"), "route", "acme:devices"),
+    );
+    assert_eq!(routed.conversation_id.as_deref(), Some("c1"));
+    assert_eq!(routed.route.as_deref(), Some("acme:devices"));
 }

@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::ConversationStore;
 use crate::domain::config::model::defaults::normalize_app_id;
+use crate::domain::conversation::is_user_inbox;
 pub use crate::domain::notification::NotificationPresentation;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::runtime::executor::spawn_background;
@@ -113,6 +114,10 @@ struct RemotePayload<'a> {
     body: &'a str,
     sound: bool,
     vibrate: bool,
+    /// 业务给的点击目标（不透明），没有时为空。
+    route: &'a str,
+    /// 用户收件箱里的个人通知：不是会话，没有 seq，按消息 ID 记一次。
+    inbox: bool,
 }
 
 impl<'a> RemotePayload<'a> {
@@ -140,7 +145,8 @@ impl<'a> RemotePayload<'a> {
             Some(value) => value.parse::<u64>().ok()?,
             None => 0,
         };
-        if seq == 0 && !disposition.spans_conversations() {
+        let inbox = is_user_inbox(conversation_id) && text("message_id").is_some();
+        if seq == 0 && !disposition.spans_conversations() && !inbox {
             return None;
         }
         let alert_class = match text("alert_class") {
@@ -181,6 +187,8 @@ impl<'a> RemotePayload<'a> {
             body: payload.get("body").map_or("", String::as_str),
             sound: flag("sound")?,
             vibrate: flag("vibrate")?,
+            route: text("route").unwrap_or(""),
+            inbox,
         })
     }
 
@@ -266,15 +274,18 @@ fn decide(
         Disposition::Digest => presented(payload, true, foreground, badge),
         disposition => {
             // 本地已读覆盖了这条：不该再提示，同一合并键上的通知也该撤掉。展示着的若已是已读之后的
-            // 新消息就不撤（台账判定为过时）。
-            if let Some(read_seq) = read_seq.filter(|read_seq| *read_seq >= payload.seq) {
+            // 新消息就不撤（台账判定为过时）。收件箱没有已读进度。
+            if let Some(read_seq) =
+                read_seq.filter(|read_seq| !payload.inbox && *read_seq >= payload.seq)
+            {
                 return match alerts.claim_clear(collapse_id, read_seq) {
                     Ok(()) => cleared(collapse_id, badge),
                     Err(skip) => skipped(skip, badge),
                 };
             }
             let replace = disposition == Disposition::RecallReplace;
-            if let Err(skip) = alerts.claim_alert(collapse_id, payload.seq, replace) {
+            // 收件箱通知没有 seq，台账记成 1：链路上提示过的同一条不再响。
+            if let Err(skip) = alerts.claim_alert(collapse_id, payload.seq.max(1), replace) {
                 return skipped(skip, badge);
             }
             presented(payload, disposition == Disposition::Loud, foreground, badge)
@@ -293,7 +304,12 @@ fn presented(
         presentation: Some(NotificationPresentation {
             collapse_id: payload.collapse_id.to_owned(),
             thread_id: payload.thread_id.to_owned(),
-            conversation_id: payload.conversation_id.to_owned(),
+            // 收件箱不是会话：点开去哪由 route 说。
+            conversation_id: if payload.inbox {
+                String::new()
+            } else {
+                payload.conversation_id.to_owned()
+            },
             message_id: payload.message_id.to_owned(),
             seq: payload.seq,
             title: payload.title.to_owned(),
@@ -303,6 +319,7 @@ fn presented(
             vibrate: present && payload.vibrate,
             channel: channel(payload).to_owned(),
             surface: if foreground { "inApp" } else { "system" }.to_owned(),
+            route: (!payload.route.is_empty()).then(|| payload.route.to_owned()),
         }),
         ..outcome(if present { "present" } else { "update" }, badge)
     }
@@ -348,12 +365,22 @@ fn resolve_tap(
     if uid != user_id || normalize_app_id(app) != app_id {
         return NotificationTapResult::default();
     }
+    let route = text("route").map(ToOwned::to_owned);
+    // 收件箱里的个人通知不是会话：只给消息与 route，去哪由业务解释 route。
+    if is_user_inbox(conversation_id) {
+        return NotificationTapResult {
+            message_id: text("message_id").map(ToOwned::to_owned),
+            route,
+            ..NotificationTapResult::default()
+        };
+    }
     NotificationTapResult {
         conversation_id: Some(conversation_id.to_owned()),
         message_id: text("message_id").map(ToOwned::to_owned),
         seq: text("seq")
             .and_then(|seq| seq.parse::<u64>().ok())
             .filter(|seq| *seq > 0),
+        route,
     }
 }
 
@@ -447,11 +474,13 @@ impl PushInbox {
                 }
             });
         }
-        let read_seq = if payload.disposition.shows() && !payload.conversation_id.is_empty() {
-            local_read_seq(&*session.conversations, payload.conversation_id).await
-        } else {
-            None
-        };
+        let read_seq =
+            if payload.disposition.shows() && !payload.conversation_id.is_empty() && !payload.inbox
+            {
+                local_read_seq(&*session.conversations, payload.conversation_id).await
+            } else {
+                None
+            };
         let mut result = decide(&payload, &session.alerts, read_seq, foreground);
         if let Some(presentation) = result.presentation.as_mut()
             && !session.notify.route_remote_presentation(presentation).await

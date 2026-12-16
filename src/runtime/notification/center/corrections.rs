@@ -214,6 +214,7 @@ impl NotifyCenter {
             vibrate: false,
             channel: "quiet".to_owned(),
             surface: shown.surface.as_str().to_owned(),
+            route: None,
         });
     }
 

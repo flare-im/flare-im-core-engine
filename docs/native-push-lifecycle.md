@@ -55,11 +55,13 @@ is promised. A completely terminated/uninstalled application cannot run cleanup.
 `handleRemoteMessage({provider, payload, budgetMs?})` is the headless entry for a push the OS
 delivered. `payload` is the vendor payload flattened to strings (`uid`, `app_id`,
 `conversation_id`, `message_id`, `seq`, `collapse_id`, `thread_id`, `disposition`,
-`alert_class`, `count`, `badge`, `title`, `body`, `sound`; the iOS module copies `title`/`body`
-out of `aps.alert`). The engine answers within 150 ms and never waits for the network:
+`alert_class`, `count`, `badge`, `title`, `body`, `sound`, `vibrate`, `route`; the iOS module
+copies `title`/`body` out of `aps.alert`). The engine answers within 150 ms and never waits for
+the network:
 
 - A payload missing `uid`, `app_id`, `conversation_id`, `collapse_id`, `disposition` or a
-  usable `seq` (only `badge_only` may omit it), or carrying an unknown `disposition`,
+  usable `seq` (only `badge_only` and a personal notice from the user's inbox, which carries a
+  `message_id` instead, may omit it), or carrying an unknown `disposition`,
   `alert_class`, number or `sound` value, is `ignore`/`malformed`. An unknown provider is an
   `InvalidParameter` error.
 - No prepared session is `ignore`/`notLoggedIn`; a `uid` or `app_id` (normalized like the
@@ -73,6 +75,14 @@ out of `aps.alert`). The engine answers within 150 ms and never waits for the ne
   seq already alerted is `ignore`/`alreadyAlerted`; at a seq already cleared it is
   `ignore`/`stale`. A `recall_replace` replaces the alert it names, so only a strictly newer
   alert makes it `stale`. A `clear` older than the alert on screen is `ignore`/`stale`.
+- A personal notice from the user's inbox (`conversation_id` `inbox:<uid>` with a
+  `message_id`) is not a conversation: each notice has its own collapse key, the same hash over
+  `inbox:<uid>#<message_id>`, and counts as seq 1 in the ledger, so the copy the live link
+  already alerted is `alreadyAlerted`. It has no read progress; its presentation has an empty
+  `conversationId`, `seq` 0 and the notice's `messageId`.
+- `route` is the business's tap target (`OfflinePushInfo.payload`), opaque to the engine and
+  passed through as `presentation.route`; an empty value means none. The live link presents the
+  same `route` from the message's `offline_push_info`.
 - When the conversation's local `last_read_seq` covers `seq`, an alert becomes `clear` for its
   collapse id (unless a newer unread alert is on screen). The read is bounded to 100 ms; on
   timeout the push is shown without it.
@@ -89,9 +99,10 @@ out of `aps.alert`). The engine answers within 150 ms and never waits for the ne
   again; Android keeps the link under the usual background budget. A return to the foreground
   ends the wake. Once the woken link has finished its sync, queued arrival receipts are reported.
 
-`resolveNotificationTap({payload})` returns `{conversationId, messageId?, seq?}` for a payload of
-the current account and an empty object otherwise. Both calls return `OperationNotSupported` in
-browser/WASM builds.
+`resolveNotificationTap({payload})` returns `{conversationId?, messageId?, seq?, route?}` for a
+payload of the current account and an empty object otherwise. A notice from the user's inbox has
+no `conversationId`: the app opens what its `route` names (the business layer gives routes
+their meaning). Both calls return `OperationNotSupported` in browser/WASM builds.
 
 On iOS (`ios`, the platform that parks in the background) `setAppState(background)` resolves
 only after the hand-over has finished or given up (each step is bounded, about 3.5 s in all,
@@ -240,7 +251,7 @@ final push = FlarePush.instance;
 await push.start();                       // at launch; never prompts
 await push.attach(CorePushHost(client));  // after login/restore; IM SDK apps: sdk.makePushHost()
 await push.setLocale(appLanguageTag);     // optional: in-app language for the binding locale
-push.routes.listen(openConversation);     // taps resolved by resolveNotificationTap
+push.routes.listen(openTarget);           // {conversationId?, messageId?, seq?, route?} per tap
 push.permissionChanges.listen(showStatus);
 // From an explicit user action. The system dialog appears only when canRequestPermission() is
 // true; otherwise requestPermission() returns the current status without asking, and the app

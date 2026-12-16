@@ -8,12 +8,14 @@ use crate::domain::notification::model::*;
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(remote = "NotificationPresentation", rename_all = "camelCase")]
 struct NotificationPresentationWire {
-    /// Notification identity: one per conversation. Used as the iOS notification identifier and
-    /// the Android notification tag, so a later notification for the same conversation replaces it.
+    /// Notification identity: one per conversation (one per notice for the user's inbox). Used as
+    /// the iOS notification identifier and the Android notification tag, so a later notification
+    /// for the same conversation replaces it.
     pub collapse_id: String,
     /// Grouping key in the notification centre.
     pub thread_id: String,
-    /// Conversation the notification belongs to; empty for the digest notification.
+    /// Conversation the notification belongs to; empty for the digest notification and for a
+    /// personal notice from the user's inbox (its route says where a tap leads).
     pub conversation_id: String,
     /// Server id of the newest message it stands for; empty for a catch-up without a loaded
     /// message and for the digest notification.
@@ -34,6 +36,10 @@ struct NotificationPresentationWire {
     pub channel: String,
     /// system (an OS notification) or inApp (a banner inside the running app).
     pub surface: String,
+    /// Where a tap leads, as the business set it (`OfflinePushInfo.payload`); opaque to the
+    /// engine. Absent when the notification has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
 }
 
 /// Payload of notification.clear: remove these notifications of the app.

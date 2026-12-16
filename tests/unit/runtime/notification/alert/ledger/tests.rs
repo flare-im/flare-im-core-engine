@@ -18,6 +18,18 @@ fn the_collapse_id_matches_the_servers() {
     );
 }
 
+/// 收件箱的每条通知各占一个合并键；与服务端 `push_policy` 测试里的向量逐字节相同。
+#[test]
+fn each_inbox_notice_has_its_own_collapse_id() {
+    assert_eq!(alert_scope("conv-1", "m1"), "conv-1");
+    assert_eq!(alert_scope("inbox:u1", "m1"), "inbox:u1#m1");
+    assert_eq!(alert_scope("inbox:u1", " "), "inbox:u1");
+    assert_eq!(
+        conversation_collapse_id("0", &alert_scope("inbox:u1", "m1")),
+        "c:40f63b98a6d190f01d6136d93dceb762"
+    );
+}
+
 /// 同一合并键只在更大的 seq 上再提示一次；重复、乱序到达的不再响。
 #[test]
 fn an_alert_is_claimed_once_per_seq() {

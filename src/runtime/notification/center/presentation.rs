@@ -155,7 +155,7 @@ impl NotifyCenter {
         // 按会话归拢，会话的先后取它最后一条的位置。
         let mut grouped: Vec<(String, Vec<Candidate>)> = Vec::new();
         for candidate in admitted {
-            let conversation_id = candidate.message.conversation_id.clone();
+            let conversation_id = scope_of(&candidate.message);
             match grouped.iter().position(|(id, _)| *id == conversation_id) {
                 Some(index) => {
                     let mut entry = grouped.remove(index);
@@ -225,7 +225,7 @@ impl NotifyCenter {
         let mut orders = Vec::new();
         let mut tails = Vec::new();
         for candidate in admitted {
-            let conversation_id = candidate.message.conversation_id.clone();
+            let conversation_id = scope_of(&candidate.message);
             let Some(slot) = self.slot(slots, &conversation_id, candidate.kind, now) else {
                 continue;
             };
@@ -380,14 +380,15 @@ impl NotifyCenter {
                         },
                     );
                     let seq = message.conversation_seq;
-                    if let Err(skip) = self.alerts.claim_alert(&collapse_id, seq, replace) {
+                    // 收件箱通知没有 seq，台账记成 1：提示过一次，推送副本就不再响。
+                    if let Err(skip) = self.alerts.claim_alert(&collapse_id, seq.max(1), replace) {
                         tracing::debug!(?skip, seq, "notification already shown elsewhere");
                         continue;
                     }
                     let text = copy.render(self.lang);
                     let channel_name = channel(&candidate, loud);
                     self.note_shown(
-                        &message.conversation_id,
+                        &scope_of(message),
                         Shown {
                             seq,
                             message_id: message.server_id.clone(),
@@ -399,7 +400,12 @@ impl NotifyCenter {
                     self.publish_presentation(NotificationPresentation {
                         thread_id: collapse_id.clone(),
                         collapse_id,
-                        conversation_id: message.conversation_id.clone(),
+                        // 收件箱不是会话：点开去哪由 route 说。
+                        conversation_id: if is_user_inbox(&message.conversation_id) {
+                            String::new()
+                        } else {
+                            message.conversation_id.clone()
+                        },
                         message_id: message.server_id.clone(),
                         seq,
                         title: text.title,
@@ -409,6 +415,7 @@ impl NotifyCenter {
                         vibrate: loud,
                         channel: channel_name.to_owned(),
                         surface: surface.as_str().to_owned(),
+                        route: route_of(message),
                     });
                 }
                 Order::Digest {
@@ -430,6 +437,7 @@ impl NotifyCenter {
                         vibrate: true,
                         channel: "messages".to_owned(),
                         surface: AlertSurface::System.as_str().to_owned(),
+                        route: None,
                     });
                 }
             }

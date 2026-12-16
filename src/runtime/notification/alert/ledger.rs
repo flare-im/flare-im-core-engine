@@ -2,14 +2,18 @@
 //!
 //! 同一条消息可能从两条路到达用户：链路在线时引擎提示了它（或有意不响）并确认，确认却在路上丢了，
 //! 服务端照样发推送；推送本身也会重复、乱序。两条路用同一个合并键（`c:` + 会话短哈希，一个会话一条
-//! 通知），所以按合并键记下已提示的最大 seq，推送到达时比一下就知道该不该再响。
+//! 通知；收件箱一条通知一个键，见 [`alert_scope`]），所以按合并键记下已提示的最大 seq，推送到达时比一下
+//! 就知道该不该再响。收件箱通知没有 seq，记成 1：提示过一次就不再响。
 //!
 //! 只在内存里、有上限：进程重启后系统通知栏里的通知照样由合并键覆盖，最坏是多响一次。
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 
 use sha2::{Digest, Sha256};
+
+use crate::domain::conversation::is_user_inbox;
 
 /// 台账最多记这么多个合并键；再多就丢最久没碰过的那个。
 pub(crate) const ALERT_LEDGER_CAPACITY: usize = 512;
@@ -155,6 +159,18 @@ impl AlertLedger {
         }
         mark.cleared = mark.cleared.max(seq);
         Ok(())
+    }
+}
+
+/// 通知的覆盖范围：合并键与通知状态都按它取。普通会话按会话；用户收件箱里的通知互不相干，每条按
+/// 消息各占一个（`inbox:<用户>#<消息>`），否则后一条会替换掉前一条。与服务端推送服务
+/// （`push_policy::alert_scope`）同一规则，链路与推送两条路径才落在同一条通知上。
+pub(crate) fn alert_scope<'a>(conversation_id: &'a str, message_id: &str) -> Cow<'a, str> {
+    let message_id = message_id.trim();
+    if is_user_inbox(conversation_id) && !message_id.is_empty() {
+        Cow::Owned(format!("{conversation_id}#{message_id}"))
+    } else {
+        Cow::Borrowed(conversation_id)
     }
 }
 

@@ -30,11 +30,12 @@ use flare_im_notify_rules::{
     QuietHours as QuietWindow, SlotAction, SlotState, Tier, UserPrefs, decide,
 };
 
-use super::AlertLedger;
 use super::local_time::local_minute_of_week;
+use super::{AlertLedger, alert_scope};
 use crate::application::commands::notification::alert::render::{AlertCopy, MessageFacts};
 use crate::application::queries::people::names::{NameBook, NameRequest};
 use crate::domain::content::model::message_elem::Elem;
+use crate::domain::conversation::is_user_inbox;
 use crate::domain::conversation::model::ConversationType;
 use crate::domain::link::port::{Clock, timeout};
 #[cfg(not(target_arch = "wasm32"))]
@@ -418,9 +419,31 @@ fn alertable(message: &IMMessage, user_id: &str) -> bool {
         && !message.sender_id.is_empty()
         && message.sender_id != user_id
         && !message.conversation_id.trim().is_empty()
-        && message.conversation_seq > 0
+        && (message.conversation_seq > 0 || inbox_notice(message))
         && !message.is_recalled
         && message.status != flare_im_core_protocol::common::MessageStatus::Deleted
+}
+
+/// 用户收件箱里的个人通知：没有 seq，按服务端消息 ID 认。
+fn inbox_notice(message: &IMMessage) -> bool {
+    is_user_inbox(&message.conversation_id)
+        && !message.server_id.trim().is_empty()
+        && matches!(message.content, Some(Elem::Notification(_)))
+}
+
+/// 消息的通知状态（合并键、闸门槽位、阶梯）按哪个键记：会话；收件箱按消息（见 [`alert_scope`]）。
+fn scope_of(message: &IMMessage) -> String {
+    alert_scope(&message.conversation_id, &message.server_id).into_owned()
+}
+
+/// 点击目标：业务经 `offline_push_info.payload` 给的不透明 route，引擎不解析。
+fn route_of(message: &IMMessage) -> Option<String> {
+    message
+        .offline_push_info
+        .as_ref()
+        .map(|info| info.payload.trim())
+        .filter(|route| !route.is_empty())
+        .map(str::to_owned)
 }
 
 /// 提示等级，与服务端分类器相同：通知类内容要响铃的是普通消息，只计角标或只进列表的是静默更新，

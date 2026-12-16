@@ -68,7 +68,7 @@ pub struct HandleRemoteMessageRequest {
     pub provider: String,
     /// The push payload flattened to strings (snake_case keys): uid, app_id, conversation_id,
     /// message_id, seq, collapse_id, thread_id, disposition, alert_class, count, badge, title,
-    /// body, sound. Keys the engine does not know are ignored.
+    /// body, sound, vibrate, route. Keys the engine does not know are ignored.
     pub payload: BTreeMap<String, String>,
     /// Background execution time the platform holds for this push, in milliseconds. Above zero
     /// the engine also wakes the link for one incremental sync within it; the answer never waits
@@ -124,10 +124,12 @@ impl std::fmt::Debug for ResolveNotificationTapRequest {
 /// current account.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NotificationTapResult {
-    /// Conversation to open.
+    /// Conversation to open; absent for a personal notice from the user's inbox.
     pub conversation_id: Option<String>,
     /// Message to scroll to, when the payload named one.
     pub message_id: Option<String>,
     /// Conversation seq of that message.
     pub seq: Option<u64>,
+    /// Where the business wants the tap to lead (the payload's route); opaque to the engine.
+    pub route: Option<String>,
 }

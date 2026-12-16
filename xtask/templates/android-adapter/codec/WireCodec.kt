@@ -1257,6 +1257,7 @@ fun notificationTapResultFromJson(value: Any?): NotificationTapResult {
         conversationId = optionalWireString(json, "conversationId", context),
         messageId = optionalWireString(json, "messageId", context),
         seq = optionalWireUnsigned(json, "seq", context),
+        route = optionalWireString(json, "route", context),
     )
 }
 

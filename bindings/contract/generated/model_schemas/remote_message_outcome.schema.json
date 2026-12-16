@@ -12,11 +12,11 @@
           "type": "string"
         },
         "collapseId": {
-          "description": "Notification identity: one per conversation. Used as the iOS notification identifier and\nthe Android notification tag, so a later notification for the same conversation replaces it.",
+          "description": "Notification identity: one per conversation (one per notice for the user's inbox). Used as\nthe iOS notification identifier and the Android notification tag, so a later notification\nfor the same conversation replaces it.",
           "type": "string"
         },
         "conversationId": {
-          "description": "Conversation the notification belongs to; empty for the digest notification.",
+          "description": "Conversation the notification belongs to; empty for the digest notification and for a\npersonal notice from the user's inbox (its route says where a tap leads).",
           "type": "string"
         },
         "count": {
@@ -28,6 +28,13 @@
         "messageId": {
           "description": "Server id of the newest message it stands for; empty for a catch-up without a loaded\nmessage and for the digest notification.",
           "type": "string"
+        },
+        "route": {
+          "description": "Where a tap leads, as the business set it (`OfflinePushInfo.payload`); opaque to the\nengine. Absent when the notification has none.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "seq": {
           "description": "Conversation seq of the newest message it stands for; 0 for the digest notification.",

@@ -94,10 +94,10 @@ async fn a_backgrounded_phone_does_not_confirm_without_a_presenter() {
     assert_eq!(acks.pending_confirmations(), vec![("c1".to_owned(), 8)]);
 }
 
-/// R5：没有 seq 的个人通知按消息 ID 确认。前台引擎不为它出横幅、收件箱里看得到，是有意不响，照样
-/// 确认；后台本进程提示不了它，不确认，交给推送（同一帧里带 seq 的消息照常确认）。
+/// R5：没有 seq 的个人通知按消息 ID 确认。B3 起引擎按消息各出一条通知（前台横幅、后台系统通知），
+/// 所以与带 seq 的消息同一规则：提示面在就确认，前后台都一样。
 #[tokio::test]
-async fn a_personal_notice_is_confirmed_by_its_message_id_only_in_the_foreground() {
+async fn a_personal_notice_is_confirmed_by_its_message_id_whenever_this_process_alerts() {
     let notice = |id: &str| Message {
         server_id: id.to_owned(),
         conversation_id: "inbox:me".into(),
@@ -127,11 +127,23 @@ async fn a_personal_notice_is_confirmed_by_its_message_id_only_in_the_foreground
         push.notifications.push(notice("n-2"));
     }
     dispatcher.dispatch(both).await.unwrap();
-    assert!(
-        acks.pending_message_ids().is_empty(),
-        "the background presenter cannot show a seq-less notice: push owns it"
+    assert_eq!(
+        acks.pending_message_ids(),
+        vec![("inbox:me".to_owned(), vec!["n-2".to_owned()])]
     );
     assert_eq!(acks.pending_confirmations(), vec![("c1".to_owned(), 4)]);
+    acks.flush().await;
+
+    // 后台没有展示方：本进程什么都提示不了，带不带 seq 都不确认。
+    reach.set_background_presenter(false);
+    dispatcher
+        .dispatch(DownlinkPayload::MessagePush(MessagePush {
+            messages: Vec::new(),
+            notifications: vec![notice("n-3")],
+        }))
+        .await
+        .unwrap();
+    assert!(acks.pending_message_ids().is_empty());
 }
 
 /// r16（R3）：确认即负责（I1）。帧在前台到达，落库之前手机切到后台、没有后台展示方：本进程已经

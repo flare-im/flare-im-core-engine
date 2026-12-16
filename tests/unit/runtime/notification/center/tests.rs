@@ -707,6 +707,60 @@ async fn an_alert_the_push_already_showed_is_not_repeated() {
     assert_eq!(drain(&mut h.events).0.len(), 1);
 }
 
+/// 收件箱里的个人通知（业务申请之类）：没有 seq 也提示，按消息各出一条通知（合并键与服务端同一规则），
+/// 会话 id 为空、带业务给的 route；提示过的同一条推送不再响。
+#[tokio::test]
+async fn inbox_notices_alert_one_by_one_with_their_route() {
+    use crate::domain::content::model::message_elem::NotificationElem;
+    use flare_im_core_protocol::common::OfflinePushInfo;
+
+    let notice = |id: &str| IMMessage {
+        server_id: id.to_owned(),
+        conversation_id: "inbox:me".to_owned(),
+        sender_id: "integration".to_owned(),
+        content: Some(Elem::Notification(NotificationElem {
+            title: "新申请".to_owned(),
+            body: "有一条新的申请".to_owned(),
+            notification_type: "acme.request".to_owned(),
+            data: Default::default(),
+            target_user_ids: vec!["me".to_owned()],
+            target_role_id: String::new(),
+            notify_all: false,
+            persistent: false,
+            show_in_list: false,
+            show_badge: true,
+            play_sound: true,
+        })),
+        offline_push_info: Some(OfflinePushInfo {
+            payload: "acme:requests".to_owned(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let mut h = harness(Some(AlertSurface::System));
+    deliver(&h, vec![notice("n1"), notice("n2")]).await;
+    let (presented, _) = drain(&mut h.events);
+    assert_eq!(presented.len(), 2, "{presented:?}");
+    for (shown, id) in presented.iter().zip(["n1", "n2"]) {
+        assert_eq!(shown.conversation_id, "");
+        assert_eq!(shown.message_id, id);
+        assert_eq!(shown.seq, 0);
+        assert_eq!(shown.title, "新申请");
+        assert_eq!(shown.route.as_deref(), Some("acme:requests"));
+        assert_eq!(
+            shown.collapse_id,
+            crate::runtime::notification::conversation_collapse_id("0", &format!("inbox:me#{id}"))
+        );
+        assert_eq!(
+            h.alerts.claim_alert(&shown.collapse_id, 1, false),
+            Err(AlertSkip::AlreadyAlerted)
+        );
+    }
+    // 没有消息 ID 的认不出是哪一条，照旧不提示。
+    deliver(&h, vec![notice("")]).await;
+    assert!(drain(&mut h.events).0.is_empty());
+}
+
 /// 勿扰时段：普通消息静默送达（出通知不响），点名在放行时照常响。
 #[tokio::test]
 async fn quiet_hours_silence_ordinary_messages() {

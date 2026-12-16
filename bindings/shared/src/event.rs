@@ -725,22 +725,22 @@ mod tests {
     fn notification_events_carry_the_presentation_contract() {
         use flare_im_core_engine::model::notification::NotificationPresentation;
 
-        let present = SdkEvent::Notification(NotificationEvent::Present(Box::new(
-            NotificationPresentation {
-                collapse_id: "c:0123456789abcdef0123456789abcdef".into(),
-                thread_id: "c:0123456789abcdef0123456789abcdef".into(),
-                conversation_id: "conv-1".into(),
-                message_id: "m-7".into(),
-                seq: 7,
-                title: "Team".into(),
-                body: "Ann: hi".into(),
-                count: 2,
-                sound: true,
-                vibrate: false,
-                channel: "messages".into(),
-                surface: "inApp".into(),
-            },
-        )));
+        let shown = NotificationPresentation {
+            collapse_id: "c:0123456789abcdef0123456789abcdef".into(),
+            thread_id: "c:0123456789abcdef0123456789abcdef".into(),
+            conversation_id: "conv-1".into(),
+            message_id: "m-7".into(),
+            seq: 7,
+            title: "Team".into(),
+            body: "Ann: hi".into(),
+            count: 2,
+            sound: true,
+            vibrate: false,
+            channel: "messages".into(),
+            surface: "inApp".into(),
+            route: None,
+        };
+        let present = SdkEvent::Notification(NotificationEvent::Present(Box::new(shown.clone())));
         let (channel, payload) = sdk_event_channel_payload(&present).expect("present channel");
         assert_eq!(channel, "im://notification_present");
         assert_eq!(sdk_event_code(&present), 3503);
@@ -761,6 +761,15 @@ mod tests {
                 "surface": "inApp"
             })
         );
+        // 业务给了点击目标就原样带上，没有就不出现这个键。
+        let routed = SdkEvent::Notification(NotificationEvent::Present(Box::new(
+            NotificationPresentation {
+                route: Some("app:requests".into()),
+                ..shown
+            },
+        )));
+        let (_, payload) = sdk_event_channel_payload(&routed).expect("present channel");
+        assert_eq!(payload["route"], "app:requests");
 
         let clear = SdkEvent::Notification(NotificationEvent::Clear {
             collapse_ids: vec!["c:1".into()],
