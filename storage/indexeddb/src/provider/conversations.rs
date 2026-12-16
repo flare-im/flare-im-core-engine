@@ -163,18 +163,18 @@ impl ConversationWriter for PersistingConversationStore {
     }
 
     async fn delete(&self, conversation_id: &str) -> Result<()> {
-        let _write = self.reserve_write().await?;
+        let write = self.reserve_write().await?;
         self.inner.delete(conversation_id).await?;
-        // 宿主删会话时连同它的消息一起删；证明这段历史完整的区间不能留下。
-        self.timeline_coverage.clear(conversation_id).await?;
         let account = self.account.clone();
-        let conversation_id = conversation_id.to_string();
+        let id = conversation_id.to_string();
         await_storage_write(
-            async move { delete_conversation(&account, &conversation_id).await },
-            Some(_write.clone()),
+            async move { delete_conversation(&account, &id).await },
+            Some(write),
         )
         .await?;
-        Ok(())
+        // 宿主删会话时连同它的消息一起删；证明这段历史完整的区间不能留下。
+        // Cleared after the write permit is released: the cursor store behind it takes the same permit.
+        self.timeline_coverage.clear(conversation_id).await
     }
 
     async fn merge_conversation_identity(

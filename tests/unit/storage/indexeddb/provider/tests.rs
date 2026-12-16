@@ -1443,3 +1443,45 @@ async fn cancelled_caller_keeps_write_ownership_until_host_completion() {
     completed.await.unwrap();
     assert!(writes.try_acquire_owned().is_ok());
 }
+
+#[wasm_bindgen_test]
+async fn deleting_a_conversation_with_coverage_releases_storage() {
+    let storage = Arc::new(StorageHost::default());
+    install_regression_host(&storage);
+    let store = build_web_store_provider(storage, "core", "a", "u")
+        .await
+        .unwrap();
+    store
+        .conversations
+        .save_one(&Conversation {
+            conversation_id: "c".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let range = flare_im_core_engine::storage::SeqRange::new(1, 10).unwrap();
+    store.timeline_coverage.add("c", range).await.unwrap();
+
+    // The delete clears coverage through the cursor store; it must not wait on its own write permit.
+    let done = std::rc::Rc::new(std::cell::Cell::new(false));
+    let (conversations, finished) = (store.conversations.clone(), done.clone());
+    wasm_bindgen_futures::spawn_local(async move {
+        conversations.delete("c").await.unwrap();
+        finished.set(true);
+    });
+    let tick = js_sys::eval("new Promise((resolve) => setTimeout(resolve, 500))").unwrap();
+    wasm_bindgen_futures::JsFuture::from(js_sys::Promise::from(tick))
+        .await
+        .unwrap();
+    assert!(done.get(), "conversation delete never finished");
+    assert!(
+        store
+            .timeline_coverage
+            .coverage("c")
+            .await
+            .unwrap()
+            .ranges()
+            .is_empty()
+    );
+    assert!(store.conversations.list().await.unwrap().is_empty());
+}
