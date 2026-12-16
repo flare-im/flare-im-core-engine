@@ -143,7 +143,7 @@ impl FlareImWasmRuntime {
         let runtime_id = self.state.host.runtime_id;
         let transcoder = set_picture_drawer(runtime_id, drawer).then(|| {
             Arc::new(WasmPictureTranscoder::new(runtime_id))
-                as Arc<dyn flare_im_core_engine::spi::MediaTranscoder>
+                as Arc<dyn flare_im_core_engine::prelude::MediaTranscoder>
         });
         let client = self.state.client();
         future_to_promise(async move {

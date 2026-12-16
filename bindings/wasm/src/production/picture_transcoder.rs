@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use flare_im_core_engine::Result;
-use flare_im_core_engine::spi::{
+use flare_im_core_engine::prelude::{
     EncodedImage, ImageVariantPolicy, ImageVariants, MediaTranscoder, UploadInput, blurhash,
     inline_picture_bytes, picture_variant_plan,
 };
