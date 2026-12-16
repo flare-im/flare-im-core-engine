@@ -238,29 +238,30 @@ async fn a_dropped_link_is_back_within_a_second() {
     println!(
         "[dropped] first status after each drop: {first_phases:?}; announced wait: {first_waits:?}"
     );
-    let ledger = ledger.lock().unwrap();
-    println!(
-        "[dropped] server: {} distinct, {} received",
-        ledger.first_arrivals.len(),
-        ledger.received_total
-    );
-    assert_eq!(ledger.first_arrivals, sent, "each message once, in order");
-    assert!(observed.failed.lock().unwrap().is_empty());
-    assert!(
-        first_phases
-            .iter()
-            .all(|phase| *phase == ConnectionPhase::Switching),
-        "a drop goes straight to a new round: {first_phases:?}"
-    );
-    assert!(
-        p95 <= 1_000,
-        "reconnect p95 {p95}ms > 1000ms: {reconnect_ms:?}"
-    );
-    assert!(
-        accept_after_reconnect_ms.iter().all(|ms| *ms <= 1_000),
-        "{accept_after_reconnect_ms:?}"
-    );
-    drop(ledger);
+    {
+        let ledger = ledger.lock().unwrap();
+        println!(
+            "[dropped] server: {} distinct, {} received",
+            ledger.first_arrivals.len(),
+            ledger.received_total
+        );
+        assert_eq!(ledger.first_arrivals, sent, "each message once, in order");
+        assert!(observed.failed.lock().unwrap().is_empty());
+        assert!(
+            first_phases
+                .iter()
+                .all(|phase| *phase == ConnectionPhase::Switching),
+            "a drop goes straight to a new round: {first_phases:?}"
+        );
+        assert!(
+            p95 <= 1_000,
+            "reconnect p95 {p95}ms > 1000ms: {reconnect_ms:?}"
+        );
+        assert!(
+            accept_after_reconnect_ms.iter().all(|ms| *ms <= 1_000),
+            "{accept_after_reconnect_ms:?}"
+        );
+    }
     let _ = client.logout().await;
 }
 
@@ -586,22 +587,23 @@ async fn baseline_flapping_link() {
         .filter(|(_, status)| status.phase == ConnectionPhase::Reconnecting)
         .filter_map(|(ms, status)| retry_in(status, &mark, *ms))
         .collect();
-    let ledger = ledger.lock().unwrap();
-    let failed = observed.failed.lock().unwrap().clone();
-    println!(
-        "[flapping] {FLAPS} drops; outage per drop {outages:?}ms; announced waits {announced:?}ms; serviceUnavailable at {:?}",
-        first_at(&rows, ConnectionPhase::ServiceUnavailable)
-    );
-    println!(
-        "[flapping] sent {}, distinct at server {}, received {} (with resends), failed {failed:?}",
-        sent.len(),
-        ledger.first_arrivals.len(),
-        ledger.received_total
-    );
-    assert_eq!(losses(&rows).len(), FLAPS);
-    assert_eq!(ledger.first_arrivals, sent, "each message once, in order");
-    assert!(failed.is_empty(), "{failed:?}");
-    drop(ledger);
+    {
+        let ledger = ledger.lock().unwrap();
+        let failed = observed.failed.lock().unwrap().clone();
+        println!(
+            "[flapping] {FLAPS} drops; outage per drop {outages:?}ms; announced waits {announced:?}ms; serviceUnavailable at {:?}",
+            first_at(&rows, ConnectionPhase::ServiceUnavailable)
+        );
+        println!(
+            "[flapping] sent {}, distinct at server {}, received {} (with resends), failed {failed:?}",
+            sent.len(),
+            ledger.first_arrivals.len(),
+            ledger.received_total
+        );
+        assert_eq!(losses(&rows).len(), FLAPS);
+        assert_eq!(ledger.first_arrivals, sent, "each message once, in order");
+        assert!(failed.is_empty(), "{failed:?}");
+    }
     let _ = client.logout().await;
 }
 

@@ -594,7 +594,6 @@ async fn a_recalled_or_deleted_message_leaves_the_media_cache() {
                     thumbnail: Some(info(&format!("{file_id}-thumb"))),
                     ..Default::default()
                 })),
-                ..Default::default()
             }),
             ..Default::default()
         })
