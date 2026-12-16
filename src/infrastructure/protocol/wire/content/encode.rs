@@ -142,6 +142,9 @@ fn elem_to_proto_content(elem: &Elem) -> ProtoContent {
             body: s.body.clone(),
             attributes: s.data.clone(),
             payload: s.payload.clone(),
+            // 客户端不声明提醒策略，按普通消息提醒。
+            play_sound: None,
+            show_badge: None,
         }),
         Elem::Notification(n) => ProtoContent::from(n),
         Elem::AppCard(card) => ProtoContent::AppCard(common::AppCardContent {

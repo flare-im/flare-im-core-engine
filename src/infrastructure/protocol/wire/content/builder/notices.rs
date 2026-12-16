@@ -13,6 +13,8 @@ impl ContentBuilder {
                     body: body.into(),
                     attributes: std::collections::HashMap::new(),
                     payload: vec![],
+                    play_sound: None,
+                    show_badge: None,
                 }),
             ),
         };
