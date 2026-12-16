@@ -1,3 +1,4 @@
+mod builder_codecs;
 mod core_contract;
 mod enterprise_compliance;
 mod golden;
@@ -29,6 +30,7 @@ pub(crate) fn emit_errors(prefix: &str, errors: Vec<String>) -> Result<()> {
     bail!("{prefix}: {} error(s)", errors.len())
 }
 
+pub(crate) use builder_codecs::verify_builder_request_codecs;
 pub(crate) use core_contract::verify_core_contract;
 pub(crate) use enterprise_compliance::verify_enterprise_compliance_gate;
 pub(crate) use golden::verify_golden_contracts;

@@ -2623,6 +2623,7 @@ public func buildImageMessageRequestToJson(request: BuildImageMessageRequest): S
         case Some(value) => jsonPutRaw(json, "payload", imageContentPayloadToJson(value))
         case None => ()
     }
+    jsonPutBool(json, "sendOriginal", request.sendOriginal ?? false)
     return json.toJsonString()
 }
 

@@ -545,6 +545,8 @@ fun buildTypedMessageRequestToMap(request: BuildTypedMessageRequest): Map<String
 fun buildTextMessageRequestToMap(request: BuildTextMessageRequest): Map<String, Any?> = buildMap {
     put("conversationId", request.conversationId)
     put("text", request.text)
+    put("mentionUsers", request.mentionUsers ?: emptyList<String>())
+    put("mentionAll", request.mentionAll ?: false)
 }
 
 fun buildQuoteMessageRequestToMap(request: BuildQuoteMessageRequest): Map<String, Any?> = buildMap {
@@ -553,6 +555,7 @@ fun buildQuoteMessageRequestToMap(request: BuildQuoteMessageRequest): Map<String
     put("text", request.text)
     request.quotedSenderId?.let { put("quotedSenderId", it) }
     request.quotedTextPreview?.let { put("quotedTextPreview", it) }
+    put("quotedContent", request.quotedContent.data + ("contentType" to request.quotedContent.contentType.name.lowercase()))
 }
 
 fun buildThreadReplyMessageRequestToMap(request: BuildThreadReplyMessageRequest): Map<String, Any?> = buildMap {
@@ -578,6 +581,7 @@ fun buildImageMessageRequestToMap(request: BuildImageMessageRequest): Map<String
     put("conversationId", request.conversationId)
     put("source", mediaSourceToMap(request.source))
     request.payload?.let { put("payload", imageContentPayloadToMap(it)) }
+    put("sendOriginal", request.sendOriginal ?: false)
 }
 
 fun buildImageGroupMessageRequestToMap(request: BuildImageGroupMessageRequest): Map<String, Any?> = buildMap {
@@ -628,6 +632,8 @@ fun buildLinkCardMessageRequestToMap(request: BuildLinkCardMessageRequest): Map<
     put("url", request.url)
     request.title?.let { put("title", it) }
     request.description?.let { put("description", it) }
+    request.thumbnailUrl?.let { put("thumbnailUrl", it) }
+    request.siteName?.let { put("siteName", it) }
 }
 
 fun buildCardMessageRequestToMap(request: BuildCardMessageRequest): Map<String, Any?> = buildMap {

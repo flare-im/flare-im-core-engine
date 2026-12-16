@@ -35,11 +35,11 @@ use spec_query::{
     spec_enum_map, spec_enum_names, spec_model_names, str_field, typescript_listener_groups,
 };
 use verify::{
-    check_platform_packages, emit_errors, fail, verify_channel_capability_gate,
-    verify_core_contract, verify_e2ee_contract_gate, verify_enterprise_compliance_gate,
-    verify_golden_contracts, verify_media_processing_gate, verify_multidevice_state_gate,
-    verify_network_reconnect_gate, verify_observability_gate, verify_operational_gates,
-    verify_performance_gate, verify_spec, verify_structure,
+    check_platform_packages, emit_errors, fail, verify_builder_request_codecs,
+    verify_channel_capability_gate, verify_core_contract, verify_e2ee_contract_gate,
+    verify_enterprise_compliance_gate, verify_golden_contracts, verify_media_processing_gate,
+    verify_multidevice_state_gate, verify_network_reconnect_gate, verify_observability_gate,
+    verify_operational_gates, verify_performance_gate, verify_spec, verify_structure,
 };
 
 fn main() {
@@ -110,6 +110,7 @@ fn run() -> Result<()> {
             core_codegen::run("check")?;
             sync_shared_contracts(&root, true)?;
             verify_golden_contracts(&root)?;
+            verify_builder_request_codecs(&root)?;
             run_codegen(&root, true)
         }
         "extension-codegen" => codegen::extension_pack::run(&rest),

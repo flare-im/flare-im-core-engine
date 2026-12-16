@@ -640,6 +640,7 @@ export function buildImageMessageRequestToMap(request: BuildImageMessageRequest)
   conversationId: request.conversationId,
   imageId: request.imageId,
   ...(request.payload !== undefined ? { payload: imageContentPayloadToMap(request.payload) } : {}),
+  sendOriginal: request.sendOriginal ?? false,
   };
 }
 
