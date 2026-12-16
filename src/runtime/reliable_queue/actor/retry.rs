@@ -134,48 +134,23 @@ pub(super) async fn handle_send_attempt_finished(
     let Err(error) = result else {
         return Ok(());
     };
+    // 写不出去是连接的问题，不怪这条消息：不计重试（只有健康链路上的回执超时与服务端拒绝计次）。
+    // 留在在途里，链路恢复时随在途条目整体重发；连接没断而一直写不出去，回执超时照常计次判失败。
     if st.paused_since_ms.is_some() {
-        // 链路正不可用：这次没发出去不怪这条消息，不计重试；恢复时随在途条目一起重发。
         debug!(%error, client_msg_id = %entry.client_msg_id, "send attempt failed while the link is paused; resending on resume");
-        st.in_flight.insert(
-            entry.client_msg_id.clone(),
-            InFlightSend {
-                entry,
-                deadline_ms: deadline_after(st.timeout_duration),
-                sent_at_ms: now_millis(),
-                send_failed: true,
-            },
-        );
-        return Ok(());
+    } else {
+        note_send_congestion(st, "send_error");
+        warn!(%error, client_msg_id = %entry.client_msg_id, "send attempt failed; waiting for the ack timeout or a new link");
     }
-    note_send_congestion(st, "send_error");
-    match MessageDeliveryService::decide_send_attempt_failure(retries, st.max_retries) {
-        RetryDecision::Retry { next_retry_count } => {
-            st.metrics.counter("reliable_queue.send_retry_total", 1);
-            st.retry_count
-                .insert(entry.client_msg_id.clone(), next_retry_count);
-            warn!(
-                %error,
-                client_msg_id = %entry.client_msg_id,
-                retries = next_retry_count,
-                "send attempt failed, keep entry in pending queue for retry"
-            );
-            st.in_flight.insert(
-                entry.client_msg_id.clone(),
-                InFlightSend {
-                    entry,
-                    deadline_ms: deadline_after(st.timeout_duration),
-                    sent_at_ms: now_millis(),
-                    send_failed: true,
-                },
-            );
-        }
-        RetryDecision::Fail { reason } => {
-            st.metrics.counter("reliable_queue.send_failed_total", 1);
-            mark_send_failed_and_publish(st, &entry, reason).await?;
-            try_send_next(st).await?;
-        }
-    }
+    st.in_flight.insert(
+        entry.client_msg_id.clone(),
+        InFlightSend {
+            entry,
+            deadline_ms: deadline_after(st.timeout_duration),
+            sent_at_ms: now_millis(),
+            send_failed: true,
+        },
+    );
     Ok(())
 }
 

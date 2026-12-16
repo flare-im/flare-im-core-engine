@@ -24,8 +24,9 @@ async fn wait_for_counter(metrics: &MetricsRecorder, key: &str, value: u64) {
     }
 }
 
-/// 长连接断开时发送直接失败（传输层不再自己重连）：消息留在发送中，不立刻重试；连接恢复、
-/// 恢复当前账号的队列时立即重发，不等到超时（SdkConfig 默认 10 s，队列兜底 120 s，这里配 60 s）。
+/// 长连接断开时发送直接失败（传输层不再自己重连）：消息留在发送中，不立刻重试、也不计重试次数
+/// （写失败是连接的问题）；连接恢复、恢复当前账号的队列时立即重发，不等到超时（SdkConfig 默认
+/// 10 s，队列兜底 120 s，这里配 60 s）。
 #[tokio::test]
 async fn unsent_attempts_are_resent_as_soon_as_the_connection_is_back() {
     let stores = in_memory_im_provider();
@@ -55,16 +56,21 @@ async fn unsent_attempts_are_resent_as_soon_as_the_connection_is_back() {
     queue.enqueue(message).await.expect("enqueue");
 
     // 第一次尝试没发出去
-    wait_for_counter(&metrics, "reliable_queue.send_retry_total", 1).await;
-    let resend = "reliable_queue.send_attempt_total{retry=1}";
+    let attempt = "reliable_queue.send_attempt_total{retry=0}";
+    wait_for_counter(&metrics, attempt, 1).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(
-        counter(&metrics, resend),
-        0,
+        counter(&metrics, attempt),
+        1,
         "no busy retry while the connection is down"
     );
+    assert_eq!(counter(&metrics, "reliable_queue.send_retry_total"), 0);
+    assert_eq!(
+        counter(&metrics, "reliable_queue.send_attempt_total{retry=1}"),
+        0
+    );
 
-    // 连接恢复：引擎建连后恢复当前账号的队列
+    // 连接恢复：引擎建连后恢复当前账号的队列；重发仍是第 0 次重试
     queue.resume(true).await.expect("resume after reconnect");
-    wait_for_counter(&metrics, resend, 1).await;
+    wait_for_counter(&metrics, attempt, 2).await;
 }
