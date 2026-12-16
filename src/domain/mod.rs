@@ -22,7 +22,7 @@ pub use crate::domain::conversation::port::store::{
 };
 pub use crate::domain::media::model::cache::{
     DEFAULT_MEDIA_CACHE_MAX_BYTES, MediaCacheEntryVo, MediaCacheStatsVo, UserDownloadDirectoryVo,
-    UserFileDownloadResultVo,
+    UserFileDownloadResultVo, message_media_file_ids,
 };
 pub use crate::domain::media::model::download_manifest::{
     DownloadManifestState, MediaDownloadManifestVo, MediaDownloadPartVo,

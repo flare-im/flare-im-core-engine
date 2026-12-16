@@ -115,6 +115,7 @@ impl StoreProvider {
             timeline_coverage: self.timeline_coverage.clone(),
             user_profiles_reader: self.user_profiles_reader.clone(),
             user_profiles_writer: self.user_profiles_writer.clone(),
+            media_cache: self.media_cache_store.clone(),
         }
     }
 

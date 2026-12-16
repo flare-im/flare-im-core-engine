@@ -55,6 +55,8 @@ fn is_zero(value: &i64) -> bool {
 pub struct GetFileUrlHttpResponse {
     pub url: String,
     pub cdn_url: Option<String>,
+    /// RFC 3339 instant the signed address stops working; absent for unsigned addresses.
+    pub expires_at: Option<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]

@@ -8,7 +8,10 @@ use flare_im_core_protocol::common::{
 use crate::domain::message::model::MessageStatus;
 use crate::domain::sync::port::SyncRecordCodec;
 use crate::domain::transaction::StorePorts;
-use crate::domain::{EditApplyResult, MessageStore, OperationApplyResult, SyncPolicy};
+use crate::domain::{
+    EditApplyResult, IMMessage, MessageStore, OperationApplyResult, SyncPolicy,
+    message_media_file_ids,
+};
 use crate::error::Result;
 use crate::events::MessageEvent;
 
@@ -121,9 +124,26 @@ impl<'a> MessageEventApplier<'a> {
         self.stores.map(|stores| stores.messages.as_ref())
     }
 
+    /// Revocation reaches the media cache through sync: a recalled or deleted message's files
+    /// leave this device. Best effort; the message itself is already gone from the timeline.
+    async fn drop_cached_media(&self, message: &IMMessage) {
+        let (Some(cache), Some(content)) = (
+            self.stores.and_then(|stores| stores.media_cache.as_ref()),
+            message.content.as_ref(),
+        ) else {
+            return;
+        };
+        for file_id in message_media_file_ids(content) {
+            if let Err(error) = cache.remove(file_id).await {
+                tracing::warn!(%error, file_id, "dropping a revoked message's cached media failed");
+            }
+        }
+    }
+
     async fn recall(&self, recall: &MessageRecallEvent) -> Result<MessageEventApplication> {
         let mut conversation_id = self.conversation_id.to_owned();
         if let Some(messages) = self.messages() {
+            let stored = stored_message(messages, &recall.server_msg_id).await;
             if messages
                 .update_status(&recall.server_msg_id, MessageStatus::Recalled)
                 .await?
@@ -131,12 +151,11 @@ impl<'a> MessageEventApplier<'a> {
             {
                 return Ok(MessageEventApplication::Missing);
             }
-            if conversation_id.is_empty() {
-                match messages.get(&recall.server_msg_id).await {
-                    Ok(Some(message)) => conversation_id = message.conversation_id,
-                    Ok(None) => {}
-                    Err(error) => tracing::warn!(%error, "recall conversation lookup failed"),
+            if let Some(message) = stored {
+                if conversation_id.is_empty() {
+                    conversation_id = message.conversation_id.clone();
                 }
+                self.drop_cached_media(&message).await;
             }
         }
         Ok(MessageEventApplication::Applied(MessageEvent::Recalled {
@@ -187,9 +206,14 @@ impl<'a> MessageEventApplier<'a> {
         }
         let result = match self.messages() {
             Some(messages) => {
-                messages
+                let stored = stored_message(messages, &delete.server_msg_id).await;
+                let result = messages
                     .apply_delete_event(&delete.server_msg_id, self.sequence)
-                    .await?
+                    .await?;
+                if let (OperationApplyResult::Applied, Some(message)) = (&result, stored) {
+                    self.drop_cached_media(&message).await;
+                }
+                result
             }
             None => OperationApplyResult::Applied,
         };
@@ -370,6 +394,17 @@ impl<'a> MessageEventApplier<'a> {
             None => Ok(OperationApplyResult::Applied),
         }
     }
+}
+
+/// The row a recall or delete is about to change, read first for its media; a failed read only
+/// skips the cache cleanup.
+async fn stored_message(messages: &dyn MessageStore, message_id: &str) -> Option<IMMessage> {
+    messages
+        .get(message_id)
+        .await
+        .inspect_err(|error| tracing::warn!(%error, "revoked message lookup failed"))
+        .ok()
+        .flatten()
 }
 
 trait MessageOperationResult {

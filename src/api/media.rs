@@ -154,8 +154,8 @@ impl MediaApi {
             .await
     }
 
-    /// Pure read: local cache hit or a short-lived URL; with a message reference the exact
-    /// visible attachment is authorized first. Never writes the cache ([`Self::cache_remote_media`] does).
+    /// Pure read, local first: a cache hit never goes online; a miss returns a short-lived URL,
+    /// authorized for the referenced attachment. Never writes the cache ([`Self::cache_remote_media`] does).
     pub async fn resolve_media_access_with_reference(
         &self,
         file_id: &str,
@@ -297,7 +297,7 @@ impl MediaApi {
     }
 
     /// Downloads remote media into the local cache (one entry ≤ 32 MiB, one download per file
-    /// at a time); with a message reference the visible attachment is authorized first.
+    /// at a time); a hit returns at once, a download is authorized for the referenced attachment.
     pub async fn cache_remote_media(
         &self,
         file_id: &str,

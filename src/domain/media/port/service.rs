@@ -357,8 +357,9 @@ pub trait MediaServiceAdapter: Send + Sync {
         Err(unsupported_media_operation("resolve_media_access"))
     }
 
-    /// Pure read: with a message reference the exact visible attachment is authorized first;
-    /// never writes the cache (use [`Self::cache_remote_media`]).
+    /// Pure read, local first: a cached copy is returned without going online; on a miss the
+    /// gateway signs a URL, authorizing the referenced attachment. Never writes the cache (use
+    /// [`Self::cache_remote_media`]).
     async fn resolve_media_access_with_reference(
         &self,
         file_id: &str,
@@ -383,8 +384,8 @@ pub trait MediaServiceAdapter: Send + Sync {
         Ok(RenderableMedia::from_resolved_access(file_id, resolved))
     }
 
-    /// Writes `file_id` into the local cache; with a message reference the exact visible
-    /// attachment is authorized before a cache hit or download is used.
+    /// Writes `file_id` into the local cache; a hit returns without going online, a download
+    /// is authorized for the referenced attachment.
     async fn cache_remote_media(
         &self,
         _file_id: &str,

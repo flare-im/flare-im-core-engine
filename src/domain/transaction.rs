@@ -1,8 +1,9 @@
 //! Account storage and atomic-commit contracts.
 
 use crate::domain::{
-    ConversationParticipantStore, ConversationStore, MessageStore, PendingSendReader,
-    PendingSendWriter, SyncCursorStore, TimelineCoverageStore, UserReader, UserWriter,
+    ConversationParticipantStore, ConversationStore, MediaCacheStore, MessageStore,
+    PendingSendReader, PendingSendWriter, SyncCursorStore, TimelineCoverageStore, UserReader,
+    UserWriter,
 };
 use std::fmt;
 use std::sync::Arc;
@@ -19,6 +20,8 @@ pub(crate) struct StorePorts {
     pub timeline_coverage: Arc<dyn TimelineCoverageStore>,
     pub user_profiles_reader: Option<Arc<dyn UserReader>>,
     pub user_profiles_writer: Option<Arc<dyn UserWriter>>,
+    /// Dropping a recalled or deleted message's files from this device.
+    pub media_cache: Option<Arc<dyn MediaCacheStore>>,
 }
 
 pub(crate) fn require_reliable_outbox(outgoing: bool, reader: bool, writer: bool) -> Result<()> {

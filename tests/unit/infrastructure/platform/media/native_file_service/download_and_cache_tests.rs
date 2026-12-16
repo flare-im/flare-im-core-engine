@@ -17,7 +17,7 @@ const PNG: &[u8] = &[
 /// 假网关：`POST /api/v1/medias/file-url` 返回指向自己的 `/blob/<fileId>`；
 /// `GET /blob/ok-*` 返回 PNG 字节，`GET /blob/broken-*` 返回 500。记录 blob 被取的次数。
 /// 直传三步（initiate → `PUT /put/<fileId>` → complete）按单次 PUT 应答，fileId 为 `ok-up-<本地上传 id>`。
-/// `file-url` for `denied-*` is refused (403) and for `offline-*` hangs up without an answer;
+/// `file-url` for `denied-*` is refused (403);
 /// `GET /blob/ok-slow*` answers after 150 ms;
 /// `GET /blob/huge*` announces a body one byte over the 32 MiB cache entry limit.
 async fn fake_gateway() -> (String, Arc<AtomicUsize>, Arc<Mutex<Vec<Vec<u8>>>>) {
@@ -86,9 +86,6 @@ async fn fake_gateway() -> (String, Arc<AtomicUsize>, Arc<Mutex<Vec<Vec<u8>>>>) 
                 {
                     let req: serde_json::Value = serde_json::from_slice(&body).unwrap();
                     let fid = req["file_id"].as_str().unwrap_or_default();
-                    if fid.starts_with("offline") {
-                        return;
-                    }
                     if fid.starts_with("denied") {
                         let json = serde_json::json!({ "code": 403, "message": "not visible" });
                         let head = format!(
@@ -630,71 +627,34 @@ async fn resolving_media_access_never_writes_the_cache() {
     );
 }
 
-/// A cached copy is not proof the caller may still see the attachment: with a message
-/// reference the gateway decides first, for the read and for the command.
+/// Loop L1 of the image-loading plan: a copy this device already holds is shown without asking
+/// the gateway, even with a message reference. The fake gateway refuses `denied-*`, so any
+/// `file-url` round trip turns this into an error.
 #[tokio::test]
-async fn a_message_reference_is_authorized_before_a_cache_hit() {
+async fn a_cached_copy_is_shown_without_asking_the_gateway() {
     let f = fixture().await;
     f.cache_admin
-        .put_bytes("denied-1", PNG, "image/png")
-        .await
-        .unwrap();
-    let reference =
-        crate::domain::media::port::MessageMediaReference::new("chat-1".into(), 7).unwrap();
-    assert!(
-        MediaServiceAdapter::resolve_media_access_with_reference(
-            &f.service,
-            "denied-1",
-            600,
-            Some(&reference),
-        )
-        .await
-        .is_err()
-    );
-    assert!(
-        MediaServiceAdapter::cache_remote_media(&f.service, "denied-1", 600, Some(&reference))
-            .await
-            .is_err()
-    );
-    // Without a reference the owner's own cache is used as before.
-    let hit = MediaServiceAdapter::cache_remote_media(&f.service, "denied-1", 600, None)
-        .await
-        .unwrap();
-    assert_eq!(std::fs::read(hit.local_path).unwrap(), PNG);
-    assert_eq!(f.hits.load(Ordering::SeqCst), 0);
-}
-
-/// A gateway that does not answer is not a refusal: the copy this device already holds stands
-/// in, and without one the failure comes through.
-#[tokio::test]
-async fn an_unreachable_gateway_falls_back_to_the_cached_copy() {
-    let f = fixture().await;
-    f.cache_admin
-        .put_bytes("offline-1", PNG, "image/png")
+        .put_bytes("denied-cached", PNG, "image/png")
         .await
         .unwrap();
     let reference =
         crate::domain::media::port::MessageMediaReference::new("chat-1".into(), 7).unwrap();
     let read = MediaServiceAdapter::resolve_media_access_with_reference(
         &f.service,
-        "offline-1",
+        "denied-cached",
         600,
         Some(&reference),
     )
     .await
-    .unwrap();
+    .expect("a cache hit must not wait for the gateway");
     assert_eq!(read.source, "local");
     assert_eq!(std::fs::read(read.local_path.unwrap()).unwrap(), PNG);
-    assert!(
-        MediaServiceAdapter::resolve_media_access_with_reference(
-            &f.service,
-            "offline-2",
-            600,
-            Some(&reference),
-        )
-        .await
-        .is_err()
-    );
+    let hit =
+        MediaServiceAdapter::cache_remote_media(&f.service, "denied-cached", 600, Some(&reference))
+            .await
+            .expect("a cache hit must not wait for the gateway");
+    assert_eq!(std::fs::read(hit.local_path).unwrap(), PNG);
+    assert_eq!(f.hits.load(Ordering::SeqCst), 0, "a cache hit downloaded");
 }
 
 #[tokio::test]
@@ -820,7 +780,7 @@ async fn a_sent_local_image_resolves_to_a_local_copy() {
 
     let access = f
         .service
-        .resolve_media_access(&uploaded.file_id, 600)
+        .resolve_media_access(&uploaded.file_id, 600, None)
         .await
         .unwrap();
     assert_eq!(access.source, "local");
@@ -866,7 +826,7 @@ async fn a_sent_local_image_resolves_to_a_local_copy() {
         .unwrap();
     let access2 = f
         .service
-        .resolve_media_access(&direct.file_id, 600)
+        .resolve_media_access(&direct.file_id, 600, None)
         .await
         .unwrap();
     assert_eq!(std::fs::read(access2.local_path.unwrap()).unwrap(), bytes2);
@@ -894,7 +854,7 @@ async fn an_uploaded_payload_resolves_to_a_local_copy() {
     .unwrap();
     let access = f
         .service
-        .resolve_media_access(&uploaded.file_id, 600)
+        .resolve_media_access(&uploaded.file_id, 600, None)
         .await
         .unwrap();
     let local = access.local_path.expect("上传的字节应进缓存");

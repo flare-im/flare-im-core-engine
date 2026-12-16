@@ -24,6 +24,7 @@ use crate::domain::media::port::{
 use crate::domain::{MediaAccessUrl, MediaResolvedAccess, UploadOptions, UploadedMedia};
 use crate::domain::{UploadPhase, UploadProgress, UploadProgressCallback};
 use crate::error::{CoreSdkError, ErrorCode, Result};
+use crate::infrastructure::platform::media::access_memo::AccessMemo;
 use crate::infrastructure::platform::media::browser_uploads::{
     BrowserFileUpload, BrowserFileUploads,
 };
@@ -244,6 +245,7 @@ pub struct MediaService {
     http: HttpClient,
     current_user_id: Arc<RwLock<String>>,
     browser_uploads: Arc<Mutex<BrowserFileUploads>>,
+    access_memo: AccessMemo,
 }
 
 impl MediaService {
@@ -259,6 +261,7 @@ impl MediaService {
             http,
             current_user_id,
             browser_uploads: Arc::default(),
+            access_memo: AccessMemo::default(),
         }
     }
 
@@ -313,13 +316,13 @@ impl MediaService {
                 .to_owned(),
             message_seq: reference.map(|r| r.message_seq()).unwrap_or_default(),
         };
-        let body: HttpApiResponse<GetFileUrlHttpResponse> =
-            self.http.post("/api/v1/medias/file-url", &req).await?;
-        let data = unwrap_api_response(body, "get file url")?;
-        Ok(MediaAccessUrl {
-            url: data.url,
-            cdn_url: data.cdn_url,
-        })
+        self.access_memo
+            .get_or_fetch(&req, || async {
+                let body: HttpApiResponse<GetFileUrlHttpResponse> =
+                    self.http.post("/api/v1/medias/file-url", &req).await?;
+                unwrap_api_response(body, "get file url")
+            })
+            .await
     }
 
     pub async fn resolve_media_access(

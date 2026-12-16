@@ -549,8 +549,8 @@ impl MediaService {
     /// Writes `file_id` into the local cache and returns the entry (the command half of
     /// media access; `resolve_media_access` only reads).
     ///
-    /// - With a message reference the gateway authorizes the exact visible attachment first,
-    ///   before a cache hit is returned or anything is downloaded.
+    /// - A cache hit returns at once without going online. A miss downloads from a URL the
+    ///   gateway signs, authorizing the referenced attachment when there is a reference.
     /// - One download per file at a time: concurrent callers wait for it, then get the cached
     ///   entry; at most [`MAX_CONCURRENT_CACHE_FILLS`] files download at once.
     /// - Same rule as caching on display always had: any type, one entry at most
@@ -575,18 +575,6 @@ impl MediaService {
                 "cache_remote_media: empty file_id",
             ));
         }
-        let authorized = match reference {
-            Some(reference) => Some(
-                MediaServiceAdapter::get_file_url_with_reference(
-                    self,
-                    fid,
-                    expires_in,
-                    Some(reference),
-                )
-                .await?,
-            ),
-            None => None,
-        };
         if let Some(hit) = cache.get_cached(fid).await? {
             return Ok(hit);
         }
@@ -598,10 +586,9 @@ impl MediaService {
         let _permit = self.cache_fill_permits.acquire().await.map_err(|_| {
             CoreSdkError::localized(ErrorCode::InternalError, "media cache fill closed")
         })?;
-        let access = match authorized {
-            Some(access) => access,
-            None => self.get_file_url(fid, expires_in).await?,
-        };
+        let access =
+            MediaServiceAdapter::get_file_url_with_reference(self, fid, expires_in, reference)
+                .await?;
         let url = pick_download_url(&access);
         if url.is_empty() {
             return Err(CoreSdkError::localized(

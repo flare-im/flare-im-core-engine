@@ -527,3 +527,125 @@ async fn replay_plugin_state_waits_for_its_card_then_applies_newer_versions_only
     assert_eq!(shared.version, 2);
     assert_eq!(shared.values["counts"], serde_json::json!([1, 0]));
 }
+
+/// Revocation reaches the media cache through sync: once a message is recalled or deleted its
+/// pictures leave this device, and other cached files stay.
+#[tokio::test]
+async fn a_recalled_or_deleted_message_leaves_the_media_cache() {
+    use crate::domain::MediaCacheStore;
+    use flare_im_core_protocol::common::message_content::Content;
+    use flare_im_core_protocol::common::{
+        ImageContent, ImageInfo, MessageContent, MessageDeleteEvent, MessageRecallEvent,
+        event::Payload,
+    };
+    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    sqlite_init_schema(&pool).await.unwrap();
+    let root = std::env::temp_dir().join(format!("flare-revoke-{}", uuid::Uuid::new_v4().simple()));
+    let cache = Arc::new(
+        crate::infrastructure::persistence::sqlite::SqliteMediaCacheRepo::create(
+            pool.clone(),
+            root.clone(),
+        )
+        .await
+        .unwrap(),
+    );
+    let message_repo = Arc::new(SqliteMessageRepo::new(pool));
+    let applier = SyncEventApplier::new(
+        crate::infrastructure::protocol::wire::sync::SYNC_RECORD_CODEC,
+        StoreProvider {
+            plugin_commands: None,
+            plugin_consents: None,
+            plugin_bundle_storage: None,
+            messages: message_repo.clone(),
+            conversations: Arc::new(NoopConversationStore),
+            conversation_participants: None,
+            cursors: Arc::new(NoopSyncCursorStore),
+            timeline_coverage: Arc::new(
+                crate::infrastructure::persistence::MemoryTimelineCoverageStore::new(),
+            ),
+            outgoing: None,
+            pending_send_reader: None,
+            pending_send_writer: None,
+            upload_manifest_store: None,
+            media_cache_store: Some(cache.clone()),
+            media_cache_admin: None,
+            user_file_download_store: None,
+            user_profiles_reader: None,
+            user_profiles_writer: None,
+            extension_records: None,
+        }
+        .store_ports(),
+        EventBus::new(),
+        EventDeduper::new(Some(32)),
+    );
+    for (seq, file_id) in [(1, "pic-recalled"), (2, "pic-deleted")] {
+        let info = |id: &str| ImageInfo {
+            image_id: id.into(),
+            ..Default::default()
+        };
+        let message = crate::domain::IMMessage::try_from(flare_im_core_protocol::common::Message {
+            server_id: format!("server-{seq}"),
+            client_msg_id: format!("client-{seq}"),
+            conversation_id: "conv-1".into(),
+            conversation_seq: seq,
+            content: Some(MessageContent {
+                content: Some(Content::Image(ImageContent {
+                    source: Some(info(file_id)),
+                    thumbnail: Some(info(&format!("{file_id}-thumb"))),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .unwrap();
+        message_repo.save_one(&message).await.unwrap();
+        for id in [file_id.to_string(), format!("{file_id}-thumb")] {
+            cache.put_bytes(&id, b"png", "image/png").await.unwrap();
+        }
+    }
+    cache
+        .put_bytes("pic-kept", b"png", "image/png")
+        .await
+        .unwrap();
+    let events = [
+        Payload::Recall(MessageRecallEvent {
+            server_msg_id: "server-1".into(),
+            ..Default::default()
+        }),
+        Payload::Delete(MessageDeleteEvent {
+            server_msg_id: "server-2".into(),
+            scope: Some(2),
+            ..Default::default()
+        }),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, payload)| flare_im_core_protocol::common::Event {
+        event_id: format!("revoke-{i}"),
+        conversation_id: "conv-1".into(),
+        conversation_seq: 3 + i as u64,
+        payload: Some(payload),
+        ..Default::default()
+    })
+    .collect::<Vec<_>>();
+    assert_eq!(
+        applier
+            .apply_events("u1", &events, ReplayMode::CriticalEvents)
+            .await,
+        [true, true]
+    );
+    for gone in [
+        "pic-recalled",
+        "pic-recalled-thumb",
+        "pic-deleted",
+        "pic-deleted-thumb",
+    ] {
+        assert!(
+            cache.get_cached(gone).await.unwrap().is_none(),
+            "{gone} still cached"
+        );
+    }
+    assert!(cache.get_cached("pic-kept").await.unwrap().is_some());
+    let _ = std::fs::remove_dir_all(root);
+}

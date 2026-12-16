@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
+use crate::infrastructure::platform::media::access_memo::AccessMemo;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::infrastructure::platform::media::native_download::{
     AUTO_CACHE_MAX_ENTRY_BYTES, WrittenFile, cancelled_error, copy_file_to, download_temp_path,
@@ -65,6 +66,7 @@ pub struct MediaService {
     user_file_download_store: Option<Arc<dyn UserFileDownloadStore>>,
     download_cancellations: Arc<Mutex<HashMap<String, CancellationToken>>>,
     download_publish: Arc<tokio::sync::Mutex<()>>,
+    access_memo: AccessMemo,
     /// One lock per `file_id` being cached: concurrent `cache_remote_media` calls for the
     /// same file download it once; the others wait and then read the cached copy.
     #[cfg(not(target_arch = "wasm32"))]
@@ -118,6 +120,7 @@ impl MediaService {
             user_file_download_store,
             download_cancellations: Arc::default(),
             download_publish: Arc::default(),
+            access_memo: AccessMemo::default(),
             #[cfg(not(target_arch = "wasm32"))]
             cache_fills: Arc::default(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -278,20 +281,24 @@ impl MediaService {
             conversation_id: conversation_id.unwrap_or_default().to_owned(),
             message_seq: message_seq.unwrap_or_default(),
         };
-        let body: HttpApiResponse<GetFileUrlHttpResponse> =
-            self.http.post("/api/v1/medias/file-url", &req).await?;
-        let data = unwrap_api_response(body, "get file url (download)")?;
-        Ok(MediaAccessUrl {
-            url: data.url,
-            cdn_url: data.cdn_url,
-        })
+        self.access_memo
+            .get_or_fetch(&req, || async {
+                let body: HttpApiResponse<GetFileUrlHttpResponse> =
+                    self.http.post("/api/v1/medias/file-url", &req).await?;
+                unwrap_api_response(body, "get file url (download)")
+            })
+            .await
     }
 
-    /// 解析媒体访问方式：**优先** SQLite 对照表中且仍存在的本地文件，否则向网关请求短时 URL。
+    /// Local first: a copy this device holds (cached, or the file it uploaded) is returned at once
+    /// without going online, message reference or not; revocation reaches the cache through sync
+    /// (a recalled or deleted message drops its files). On a miss the gateway signs a short-lived
+    /// URL, authorizing the referenced attachment when there is a reference.
     pub async fn resolve_media_access(
         &self,
         file_id: &str,
         expires_in: i32,
+        reference: Option<&crate::domain::media::port::MessageMediaReference>,
     ) -> Result<MediaResolvedAccess> {
         let fid = file_id.trim();
         if fid.is_empty() {
@@ -311,7 +318,15 @@ impl MediaService {
             });
         }
 
-        let remote = self.get_file_url(fid, expires_in).await?;
+        let remote = self
+            .get_access_url(
+                fid,
+                expires_in,
+                false,
+                reference.map(|r| r.conversation_id()),
+                reference.map(|r| r.message_seq()),
+            )
+            .await?;
         Ok(MediaResolvedAccess {
             source: "remote".to_string(),
             local_path: None,

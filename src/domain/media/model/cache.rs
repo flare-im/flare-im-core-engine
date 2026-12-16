@@ -1,5 +1,36 @@
 //! 媒体本地缓存（file_id ↔ 磁盘路径），与 SQLite `media_local_cache` 表对应。
 
+use crate::domain::content::Elem;
+use crate::domain::content::model::message_elem::ImageInfoElem;
+
+/// The cache keys of a message's own media (picture and thumbnail, album pictures, video and
+/// cover, voice, file): what a recall or delete drops from this device's cache. Copies of the
+/// same file in other messages are fetched again when shown; nothing is reference counted.
+pub fn message_media_file_ids(content: &Elem) -> Vec<&str> {
+    fn picture(info: &ImageInfoElem) -> &str {
+        &info.image_id
+    }
+    let mut ids: Vec<&str> = match content {
+        Elem::Image(image) => image
+            .source
+            .iter()
+            .chain(&image.thumbnail)
+            .map(picture)
+            .collect(),
+        Elem::ImageGroup(album) => album.images.iter().map(picture).collect(),
+        Elem::Video(video) => std::iter::once(video.video_id.as_str())
+            .chain(video.cover.as_ref().map(picture))
+            .collect(),
+        Elem::Audio(audio) => vec![audio.audio_id.as_str()],
+        Elem::File(file) => vec![file.file_id.as_str()],
+        _ => Vec::new(),
+    };
+    ids.retain(|id| !id.trim().is_empty());
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
 /// 单条缓存记录（展示层可用 `local_path` 拼 `file://`）
 #[derive(Debug, Clone)]
 pub struct MediaCacheEntryVo {

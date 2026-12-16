@@ -4,6 +4,7 @@
 //! Web, React Native, and uni-app provide File/Blob/URI upload through their
 //! host adapter and should inject a `MediaUploader`.
 
+mod access_memo;
 #[cfg(any(target_arch = "wasm32", test))]
 mod browser_uploads;
 pub(crate) mod duration;

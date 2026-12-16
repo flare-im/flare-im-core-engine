@@ -132,7 +132,7 @@ impl MediaServiceAdapter for MediaService {
         file_id: &str,
         expires_in: i32,
     ) -> Result<MediaResolvedAccess> {
-        MediaService::resolve_media_access(self, file_id, expires_in).await
+        MediaService::resolve_media_access(self, file_id, expires_in, None).await
     }
 
     async fn cache_remote_media(
@@ -211,41 +211,6 @@ impl MediaServiceAdapter for MediaService {
         expires_in: i32,
         reference: Option<&crate::domain::media::port::MessageMediaReference>,
     ) -> Result<MediaResolvedAccess> {
-        let Some(reference) = reference else {
-            return MediaService::resolve_media_access(self, file_id, expires_in).await;
-        };
-        // Authorize the exact visible attachment before using a file-id cache hit. Only a gateway
-        // that cannot be reached lets the copy this device already holds stand in; a refusal wins.
-        let remote = match MediaServiceAdapter::get_file_url_with_reference(
-            self,
-            file_id,
-            expires_in,
-            Some(reference),
-        )
-        .await
-        {
-            Err(error) if !gateway_unreachable(&error) => return Err(error),
-            answer => answer,
-        };
-        if let Some(cache) = &self.media_cache_store
-            && let Some(hit) = cache.get_cached(file_id).await?
-        {
-            return Ok(MediaResolvedAccess {
-                source: "local".into(),
-                local_path: Some(hit.local_path),
-                remote: None,
-            });
-        }
-        Ok(MediaResolvedAccess {
-            source: "remote".into(),
-            local_path: None,
-            remote: Some(remote?),
-        })
+        MediaService::resolve_media_access(self, file_id, expires_in, reference).await
     }
-}
-
-/// The gateway was not asked or did not answer (no link, a timeout, the service down): not a
-/// decision about the attachment.
-fn gateway_unreachable(error: &CoreSdkError) -> bool {
-    error.is_link_failure() || error.is_retryable()
 }
