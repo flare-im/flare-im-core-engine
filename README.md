@@ -260,10 +260,14 @@ conversation checkpoint.
 
 Only message sends go through the outbox. Recall, edit, delete, reactions,
 pin/mark, read receipts (`mark_read`, `mark_read_and_burn`), sync requests
-and custom data are sent directly: they are not queued and
-not retried. While the long connection is down (including while the reconnect
-watcher is still backing off) they fail at once instead of reconnecting; the
-watcher is the only reconnect path. Branch on the error code, not the message:
+and custom data are sent directly: they are not queued. Recall and edit need
+the server's answer and cannot apply locally first, so with no connection they
+wait up to 10 s for the link to come back; after that they fail with
+`NOT_CONNECTED` ("网络不可用，稍后再试") and leave local state unchanged. The
+other direct operations fail at once while the long connection is down
+(including while the reconnect watcher is still backing off). None of them
+reconnects on its own; the watcher is the only reconnect path. Branch on the
+error code, not the message:
 
 | Code | Meaning | Suggested app handling |
 | --- | --- | --- |

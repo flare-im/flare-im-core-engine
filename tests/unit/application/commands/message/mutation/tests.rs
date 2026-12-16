@@ -357,3 +357,136 @@ async fn a_failed_send_refuses_recall_and_is_deleted_only_locally() {
     let stored = messages.get_by_client_msg_id("client-q").await.unwrap();
     assert!(stored.is_none());
 }
+
+/// 睡眠只把虚拟时间往前拨：等链路的 10 s 在测试里瞬间过完。
+struct VirtualClock(std::sync::atomic::AtomicU64);
+
+#[async_trait::async_trait]
+impl crate::domain::link::port::Clock for VirtualClock {
+    fn now_ms(&self) -> u64 {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn offset_ms(&self) -> i64 {
+        0
+    }
+
+    fn watch(&self) -> futures::stream::BoxStream<'static, Option<i64>> {
+        Box::pin(futures::stream::empty())
+    }
+
+    async fn sleep(&self, duration: Duration) {
+        self.0.fetch_add(
+            duration.as_millis() as u64,
+            std::sync::atomic::Ordering::SeqCst,
+        );
+    }
+}
+
+/// 前 `offline_for` 次发送报没有连接，之后成功；记下发出了几次。
+struct LinkComesBack {
+    offline_for: usize,
+    attempts: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl crate::domain::message::port::MessageTransportPort for LinkComesBack {
+    async fn send_action(
+        &self,
+        _action: &crate::domain::MessageTransportAction,
+        _timeout: Duration,
+    ) -> crate::error::Result<()> {
+        let attempt = self
+            .attempts
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if attempt < self.offline_for {
+            return Err(crate::error::CoreSdkError::localized(
+                ErrorCode::NotConnected,
+                "未连接",
+            ));
+        }
+        Ok(())
+    }
+
+    async fn send_read_ack(&self, _: &str, _: &str, _: u64) -> crate::error::Result<()> {
+        Ok(())
+    }
+
+    async fn send_typing_best_effort(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: bool,
+    ) -> crate::error::Result<()> {
+        Ok(())
+    }
+}
+
+/// 每个用例各用一只钟：用例并行跑，共用一只会互相拨动。
+async fn recall_with_link(
+    clock: &'static VirtualClock,
+    offline_for: usize,
+) -> (crate::error::Result<()>, Arc<LinkComesBack>, u64, bool) {
+    use crate::domain::link::port::Clock;
+    let messages = Arc::new(MemoryMessageStore::new());
+    messages
+        .save_batch(&[text_message("c-wait", "s-wait", "m-wait", "hello")])
+        .await
+        .unwrap();
+    let transport = Arc::new(LinkComesBack {
+        offline_for,
+        attempts: Default::default(),
+    });
+    let case = MessageMutationUseCase::new(
+        clock,
+        transport.clone(),
+        Arc::new(FakeRetention::default()),
+        messages.clone(),
+        Arc::new(MemoryConversationStore::new()),
+        Arc::new(RwLock::new("alice".to_string())),
+        "device-a",
+        None,
+    );
+    let started = clock.now_ms();
+    let result = case.recall("m-wait").await;
+    let waited = clock.now_ms() - started;
+    let recalled = messages
+        .get_by_client_msg_id("m-wait")
+        .await
+        .unwrap()
+        .unwrap()
+        .is_recalled;
+    (result, transport, waited, recalled)
+}
+
+/// 撤回时没有连接：等链路恢复再发，恢复了就照常撤回。
+#[tokio::test]
+async fn a_recall_waits_for_the_link_to_come_back() {
+    static CLOCK: VirtualClock = VirtualClock(std::sync::atomic::AtomicU64::new(0));
+    let (result, transport, waited, recalled) = recall_with_link(&CLOCK, 8).await;
+    result.expect("sent once the link is back");
+    assert_eq!(
+        transport.attempts.load(std::sync::atomic::Ordering::SeqCst),
+        9
+    );
+    assert_eq!(waited, 8 * super::LINK_WAIT_STEP_MS);
+    assert!(recalled);
+}
+
+/// 等了 10 s 链路还没回来：说明网络不可用，本地不动。
+#[tokio::test]
+async fn a_recall_gives_up_after_ten_seconds_without_a_link() {
+    static CLOCK: VirtualClock = VirtualClock(std::sync::atomic::AtomicU64::new(0));
+    let (result, _transport, waited, recalled) = recall_with_link(&CLOCK, usize::MAX).await;
+    let error = result.expect_err("no link within the wait");
+    assert_eq!(error.code(), Some(ErrorCode::NotConnected));
+    assert!(
+        error.to_string().contains("网络不可用，稍后再试"),
+        "{error}"
+    );
+    assert!(
+        (super::LINK_WAIT_MS..super::LINK_WAIT_MS + super::LINK_WAIT_STEP_MS).contains(&waited)
+    );
+    assert!(!recalled, "local state is unchanged");
+}

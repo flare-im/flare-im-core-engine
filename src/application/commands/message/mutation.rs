@@ -26,6 +26,9 @@ const RESOLVE_WAIT_STEP_MS: u64 = 100;
 const RESOLVE_WAIT_TOTAL_MS: u64 = 3_000;
 /// typing 源头节流窗口：每会话 `typing=true` 最多 1 次/此窗口（停止态 stop 不受限，立即上行）。
 const TYPING_SOURCE_THROTTLE_MS: u64 = 3_000;
+/// 撤回、编辑在没有连接时最多等链路恢复这么久，过了就失败、本地不动。
+const LINK_WAIT_MS: u64 = 10_000;
+const LINK_WAIT_STEP_MS: u64 = 250;
 
 fn timeout() -> Duration {
     Duration::from_secs(REQUEST_TIMEOUT_SECS)
@@ -179,8 +182,7 @@ impl MessageMutationUseCase {
         let conversation_id = resolved.conversation_id().to_string();
         let server_msg_id = resolved.server_id().to_string();
         let plan = self.mutation_service.plan_recall(&actor, &resolved)?;
-        self.dispatch_transport_action(&plan.transport_action)
-            .await?;
+        self.dispatch_when_linked(&plan.transport_action).await?;
         self.store
             .update_status(
                 resolved.server_id(),
@@ -220,8 +222,7 @@ impl MessageMutationUseCase {
             &resolved,
             new_content.clone(),
         )?;
-        self.dispatch_transport_action(&plan.transport_action)
-            .await?;
+        self.dispatch_when_linked(&plan.transport_action).await?;
         self.apply_local_update(plan.local_update).await?;
         self.recompute_conversation_latest(conversation_id).await?;
         if let Some(bus) = &self.bus {
@@ -639,6 +640,30 @@ impl MessageMutationUseCase {
 
     async fn dispatch_transport_action(&self, action: &MessageTransportAction) -> Result<()> {
         self.sender.send_action(action, timeout()).await
+    }
+
+    /// 撤回、编辑要服务端确认、不能本地先生效：没有连接时等链路恢复，最多 [`LINK_WAIT_MS`]。
+    /// 只在帧没写出去（`NOT_CONNECTED`）时再试，写出后超时不重发。
+    // shortcut: polls the transport every 250 ms instead of waiting on the link's ready signal;
+    // move to a link-readiness port if more operations need to wait.
+    async fn dispatch_when_linked(&self, action: &MessageTransportAction) -> Result<()> {
+        let deadline = self.clock.now_ms().saturating_add(LINK_WAIT_MS);
+        loop {
+            match self.dispatch_transport_action(action).await {
+                Err(error) if error.code() == Some(ErrorCode::NotConnected) => {
+                    if self.clock.now_ms() >= deadline {
+                        return Err(CoreSdkError::localized(
+                            ErrorCode::NotConnected,
+                            "网络不可用，稍后再试",
+                        ));
+                    }
+                    self.clock
+                        .sleep(Duration::from_millis(LINK_WAIT_STEP_MS))
+                        .await;
+                }
+                other => return other,
+            }
+        }
     }
 }
 
