@@ -82,3 +82,43 @@ fn archived_conversations_count_nothing() {
     };
     assert_eq!(total_unread(&[archived, conversation(1)]), 1);
 }
+
+/// r20（X7）：角标单一公式（I6）。引擎的未读总数回放规则 crate 的角标向量
+/// （`flare-im-notify-rules/tests/vectors/badge.json`），与服务端闸门回放同一份、得到同样的值。
+#[test]
+#[ignore = "B0 red test (X7): enable in B4"]
+fn the_unread_total_follows_the_shared_badge_vectors() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../flare-im-notify-rules/tests/vectors/badge.json");
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
+    let vectors: serde_json::Value = serde_json::from_str(&text).expect("badge vectors");
+    assert_eq!(vectors["format"], 1);
+    let mut mismatches = Vec::new();
+    for case in vectors["cases"].as_array().expect("cases") {
+        let input = &case["input"];
+        let flag = |key: &str| input[key].as_bool().expect(key);
+        let count = |key: &str| u32::try_from(input[key].as_u64().expect(key)).unwrap();
+        let mentions = count("mentions");
+        let conversation = Conversation {
+            is_archived: flag("archived"),
+            is_muted: flag("muted"),
+            is_mention_only: Some(flag("mention_only")),
+            mention_count: mentions,
+            mention_me: mentions > 0,
+            ..conversation(count("unread"))
+        };
+        let weight = unread_counted_in_total(&conversation);
+        let expected = case["expect"]["weight"].as_u64().expect("weight");
+        if u64::from(weight) != expected {
+            mismatches.push(format!(
+                "{}: engine {weight}, formula {expected}",
+                case["name"].as_str().unwrap_or_default()
+            ));
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "X7: the engine unread total disagrees with the shared badge vectors: {mismatches:?}"
+    );
+}

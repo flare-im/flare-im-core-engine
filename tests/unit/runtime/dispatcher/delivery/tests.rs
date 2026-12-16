@@ -119,6 +119,37 @@ async fn confirmed_deliveries_are_recorded_as_alerts() {
     );
 }
 
+/// r16（R3）：确认即负责（I1）。帧在前台到达，落库之前手机切到后台、没有后台展示方：本进程已经
+/// 提示不了，就不能确认，也不能记成「已提示」。否则服务端不交接给推送，推送重投也被台账拦下，
+/// 这条提示丢失。
+#[tokio::test]
+#[ignore = "B0 red test (R3): enable in B1"]
+async fn backgrounding_before_persistence_leaves_the_alert_to_push() {
+    use crate::runtime::notification::{AlertLedger, conversation_collapse_id};
+
+    let (dispatcher, reach, acks) = wired("android");
+    let ledger = Arc::new(AlertLedger::new());
+    ledger.scope("0");
+    let dispatcher = dispatcher.with_alert_ledger(ledger.clone());
+    let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+    assert!(dispatcher.persist_tx.set(tx).is_ok());
+    dispatcher.dispatch(push(&[("c1", 1)])).await.unwrap();
+    let job = rx.try_recv().expect("pending persistence");
+
+    reach.set_foreground(false);
+    dispatcher.persist_and_confirm(job).await;
+    assert!(
+        acks.pending_confirmations().is_empty(),
+        "R3: confirmed {:?} although the phone went to the background without a presenter before the alert was decided",
+        acks.pending_confirmations()
+    );
+    assert_eq!(
+        ledger.claim_alert(&conversation_collapse_id("0", "c1"), 1, false),
+        Ok(()),
+        "R3: the ledger recorded an alert that was never shown, so the push copy would be skipped"
+    );
+}
+
 /// 托管应答之后才到的帧不确认，哪怕在前台时到达的帧会被确认。
 #[tokio::test]
 async fn nothing_is_confirmed_after_the_parking_ack() {

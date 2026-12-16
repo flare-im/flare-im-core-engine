@@ -424,6 +424,37 @@ async fn unknown_put_readback_rotation_and_prelogin_restart_recovery() {
     assert_eq!(f.model.lock().unwrap().puts, 2);
 }
 
+/// r14（R1）：绑定先立后破（I2）。进程被杀后重启，SDK 初始化就对账，这时平台还没报权限和令牌、
+/// 也没有登录会话；已确认的绑定没有任何变化，必须保留。现在 `attempts` 不落盘，日志里的有效绑定
+/// 被当成待吊销，设备在用户下次打开应用之前收不到推送。
+#[tokio::test]
+#[ignore = "B0 red test (R1): enable in B1"]
+async fn a_restart_keeps_the_confirmed_binding() {
+    let f = Fixture::new().await;
+    let lifecycle = PushLifecycle::default();
+    f.attach(&lifecycle, "alice", Arc::new(AtomicU64::new(1)))
+        .await
+        .unwrap();
+    lifecycle.permission(true);
+    lifecycle.update(token("OS_PRIVATE_1")).unwrap();
+    assert_eq!(lifecycle.reconcile().await.state, "registered");
+    drop(lifecycle);
+
+    let restarted = PushLifecycle::default();
+    restarted
+        .configure(routed_http(&f.base), f.root.clone(), "device")
+        .await
+        .unwrap();
+    restarted.reconcile().await;
+    let m = f.model.lock().unwrap();
+    assert!(
+        m.active && m.revokes == 0,
+        "R1: the restart revoked the confirmed binding (revokes={}, active={})",
+        m.revokes,
+        m.active
+    );
+}
+
 #[tokio::test]
 async fn permission_revoked_during_put_and_account_auth_is_pinned() {
     let f = Fixture::new().await;

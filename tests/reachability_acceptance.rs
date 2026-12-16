@@ -1,6 +1,8 @@
 //! 移动端可达性的全栈验收：本机隔离的真实服务栈（`scripts/live_stack.py`，含 Push Proxy、Push Server、
 //! Push Worker），离线任务落到开发用的 `outbox` 后端（推送 Redis 里的一条 Stream）。用例读出任务信封，
 //! 断言合并键、处置、条数与时刻，对应设计文档第 19 节完成定义里服务端看得到的条目。
+//! 编号跟完成定义的条号：没有 r03，第 3 条（Android 进程被冻结）要冻结真实进程，归模拟器与真机验收，
+//! 确认超时的交接由网关 `delivery_watch_tests.rs` 覆盖；没有 r08，第 8 条（撤回替换不响）并在 r07。
 //!
 //! - 「应用被杀的手机」：登记了推送令牌后断开的客户端，服务端只剩它的推送绑定；
 //! - 「电脑」：一直在线、在前台的客户端。
@@ -20,6 +22,8 @@
 #[path = "reachability_acceptance/history.rs"]
 mod history;
 mod link_lab;
+#[path = "reachability_acceptance/notification_gaps.rs"]
+mod notification_gaps;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
