@@ -34,14 +34,24 @@ const CONVERSATION: &str = "c1";
 #[path = "summary_tests.rs"]
 mod summary_tests;
 
+#[path = "replay_tests.rs"]
+mod replay_tests;
+
 pub(super) async fn new_adapter() -> (SyncProtocolAdapter, StoreProvider) {
     adapter_with_stores(in_memory_im_provider()).await
 }
 
 async fn adapter_with_stores(stores: StoreProvider) -> (SyncProtocolAdapter, StoreProvider) {
+    adapter_with_registry(stores, NotificationHandlerRegistry::new()).await
+}
+
+async fn adapter_with_registry(
+    stores: StoreProvider,
+    registry: NotificationHandlerRegistry,
+) -> (SyncProtocolAdapter, StoreProvider) {
     let bus = EventBus::new();
     let pipeline = NotificationInboundPipeline::new(
-        Arc::new(NotificationHandlerRegistry::new()),
+        Arc::new(registry),
         MessageDeduper::new(Some(64)),
         bus.clone(),
     );

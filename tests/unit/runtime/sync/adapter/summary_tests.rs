@@ -120,7 +120,7 @@ async fn offline_summary_shows_the_newest_text_or_recall_without_opening_chat() 
 }
 
 #[cfg(all(feature = "storage-sqlite", not(target_arch = "wasm32")))]
-async fn sqlite_stores() -> StoreProvider {
+pub(super) async fn sqlite_stores() -> StoreProvider {
     use crate::infrastructure::persistence::{
         SqliteConversationRepo, SqliteMessageRepo, SqliteSyncCursorRepo,
         SqliteTimelineCoverageRepo, sqlite_init_schema,

@@ -110,10 +110,19 @@ impl SyncApplyUseCase {
         delivery: InboundDelivery,
     ) -> Result<AppliedSingleConversationPage> {
         let decoded = decode_single_conversation_items(response, known_seq);
+        // seq 不超过游标的是历史：冷启尾页或快照已把游标推过它们。现读游标，因为页可能在游标
+        // 推进之前请求、之后才到；跨游标的页只把游标之上的部分按原投递方式处理。
+        let replayed_through_seq = self
+            .stores
+            .cursors
+            .get_conversation_cursor(user_id, conversation_id)
+            .await?
+            .map(|cursor| cursor.last_seq)
+            .unwrap_or_default();
 
         // A later event can target a message delivered in this page. Materialize and
         // publish the message batch before applying its mutations.
-        self.persist_converged_messages(user_id, decoded.messages, delivery)
+        self.persist_converged_messages(user_id, decoded.messages, delivery, replayed_through_seq)
             .await?;
 
         // I1 顺序契约：游标只计入「落库有保证」的 seq——消息/skip/tombstone（save_batch 失败整页出错）
@@ -195,7 +204,7 @@ impl SyncApplyUseCase {
             .into_iter()
             .map(IMMessage::try_from)
             .collect::<Result<Vec<_>>>()?;
-        self.persist_converged_messages(user_id, messages, InboundDelivery::HistoryReplay)
+        self.persist_converged_messages(user_id, messages, InboundDelivery::HistoryReplay, 0)
             .await?;
         Self::apply_remote_read(
             &self.stores,
@@ -268,6 +277,7 @@ impl SyncApplyUseCase {
         user_id: &str,
         messages: Vec<IMMessage>,
         delivery: InboundDelivery,
+        replayed_through_seq: u64,
     ) -> Result<()> {
         let batch = self
             .inbound
@@ -276,8 +286,15 @@ impl SyncApplyUseCase {
         self.inbound
             .persist(&batch.durable, user_id, InboundSource::SyncReplay)
             .await?;
+        let (history, fresh): (Vec<_>, Vec<_>) = batch
+            .into_notifications()
+            .into_iter()
+            .partition(|message| (1..=replayed_through_seq).contains(&message.conversation_seq));
         self.notification_pipeline
-            .finish_batch_with_delivery(batch.into_notifications(), delivery)
+            .finish_batch_with_delivery(history, InboundDelivery::HistoryReplay)
+            .await;
+        self.notification_pipeline
+            .finish_batch_with_delivery(fresh, delivery)
             .await;
         Ok(())
     }
