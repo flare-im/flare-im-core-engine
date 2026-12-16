@@ -282,7 +282,7 @@ account, local queries, event subscriptions, and outbox remain active. Call
 An omitted token reuses the session credential or managed authentication.
 `sdk.logout` ends the account session and clears its credentials.
 
-Platform adapters report network availability through `connection.notify_network_change`. Core probes a surviving connection before it resumes the outbox, and reconnects to the configured transport address when it needs a fresh link. A host can submit a new address group while a session is active. The status event includes the accepted `endpointRevision` so a commercial host can associate a failed attempt with the correct address group.
+Platform adapters report network availability through `connection.notify_network_change` as raw facts, without debouncing. When a live connection hears "no network", Core waits 2 s before it reports `waitingForNetwork` and pauses the outbox, so the brief drop during a Wi-Fi/cellular handover is invisible. When the network returns, Core resumes the outbox at once and probes the connection in parallel; resent messages are idempotent by `client_msg_id`. A connection that fails after it was online is reconnected immediately (within 300 ms of jitter) and reported as `switching`; only a failed round backs off, capped at 30 s in the foreground. A message enqueued while the link is backing off in the foreground starts a round at once. Core reconnects to the configured transport address when it needs a fresh link. A host can submit a new address group while a session is active. The status event includes the accepted `endpointRevision` so a commercial host can associate a failed attempt with the correct address group.
 
 ## Bindings
 

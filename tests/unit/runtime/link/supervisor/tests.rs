@@ -431,6 +431,8 @@ impl Harness {
 
 const SHORT: Duration = Duration::from_secs(3);
 
+#[path = "tests/network.rs"]
+mod network;
 #[path = "tests/parking.rs"]
 mod parking;
 #[path = "tests/recovery.rs"]
@@ -617,7 +619,7 @@ async fn exhausted_rounds_back_off_then_recover() {
     assert_eq!(recovering.attempt, 2);
 }
 
-/// 补同步的启动排在断网之后：发件箱不能被它恢复。网络回来验活通过后才恢复。
+/// 补同步的启动排在断网之后：发件箱不能被它恢复。网络回来就恢复。
 #[tokio::test]
 async fn a_late_link_up_does_not_resume_the_outbox_after_the_network_went_away() {
     let mut h = harness();
@@ -639,12 +641,15 @@ async fn a_late_link_up_does_not_resume_the_outbox_after_the_network_went_away()
     h.link.network_changed(true, false).await;
     h.wait_link_ups(2, Duration::from_secs(8)).await;
     assert_eq!(h.driver.link_ups().last(), Some(&LinkUp::Resumed));
-    assert!(h.driver.outbox_running(), "the probe passed: sending again");
+    assert!(
+        h.driver.outbox_running(),
+        "the network is back: sending again"
+    );
 }
 
-/// 网络回来、验活窗口还没过又断了：到点不能恢复发件箱，等下一次网络回来。
+/// 网络回来、验活窗口还没过又断了：发件箱回来时已放开，再断网过了宽限才停，网络再回来再放开。
 #[tokio::test]
-async fn the_network_dropping_inside_the_probe_window_keeps_the_outbox_paused() {
+async fn the_network_dropping_inside_the_probe_window_pauses_the_outbox_after_the_grace() {
     let mut h = harness();
     h.link.start("alice", Tokens::new("t1", [])).await.unwrap();
     h.wait_phase(ConnectionPhase::Online, SHORT).await;
@@ -653,18 +658,24 @@ async fn the_network_dropping_inside_the_probe_window_keeps_the_outbox_paused() 
         .await;
 
     h.link.network_changed(true, false).await;
+    h.wait_link_ups(2, SHORT).await;
+    assert!(h.driver.outbox_running());
     h.link.network_changed(false, false).await;
-    // 验活窗口（2 s）加余量（1 s）过去。
-    tokio::time::sleep(Duration::from_millis(3_300)).await;
+    h.wait_phase(ConnectionPhase::WaitingForNetwork, SHORT)
+        .await;
     assert!(
         !h.driver.outbox_running(),
-        "offline, the outbox stays paused: {:?}",
+        "offline past the grace, the outbox is paused: {:?}",
         h.driver.0.lock().unwrap().outbox
     );
 
     h.link.network_changed(true, false).await;
-    h.wait_link_ups(2, Duration::from_secs(8)).await;
-    assert!(h.driver.outbox_running(), "the probe passed: sending again");
+    h.wait_link_ups(3, SHORT).await;
+    assert!(
+        h.driver.outbox_running(),
+        "the network is back: sending again"
+    );
+    assert_eq!(h.driver.opened().len(), 1, "the same connection throughout");
 }
 
 /// 挂起时用户点了重试且真的连上了：设备仍报告没有网络，发件箱等网络回来。
@@ -686,10 +697,13 @@ async fn connecting_while_the_device_reports_no_network_keeps_the_outbox_paused(
 
     h.link.network_changed(true, false).await;
     h.wait_link_ups(2, Duration::from_secs(8)).await;
-    assert!(h.driver.outbox_running(), "the probe passed: sending again");
+    assert!(
+        h.driver.outbox_running(),
+        "the network is back: sending again"
+    );
 }
 
-/// 无网络：挂起、暂停发件箱；网络回来且连接还在：先验活，窗口内没判死就回到在线。
+/// 无网络过了宽限：挂起、暂停发件箱；网络回来且连接还在：验活，窗口内没判死就回到 good。
 #[tokio::test]
 async fn network_loss_suspends_and_recovery_probes_the_surviving_link() {
     let mut h = harness();

@@ -174,7 +174,8 @@ impl Supervisor {
         self.retry_at = None;
         self.next_maintenance = None;
         self.degraded_until = None;
-        self.resume_after_probe = false;
+        self.outbox_held = false;
+        self.offline_grace_until = None;
         if self.live.take().is_some() {
             self.link_lost_at = Some(now_ms());
         }
@@ -368,8 +369,8 @@ impl Supervisor {
         if self.network_available {
             self.driver.resume_outbox().await;
         } else {
-            // 设备报告没有网络却连上了（挂起时点了重试）：等网络回来、验活通过后再恢复发件箱。
-            self.resume_after_probe = true;
+            // 设备报告没有网络却连上了（挂起时点了重试）：网络回来再恢复发件箱。
+            self.outbox_held = true;
         }
         let driver = self.driver.clone();
         self.op = Some(boxed(async move {
@@ -394,14 +395,16 @@ impl Supervisor {
         self.facts.attempt = 0;
         self.facts.switch_reason = None;
         self.next_maintenance = Some(now_ms() + MAINTENANCE_INTERVAL_MS);
-        self.set_phase(if !self.network_available {
-            // 补同步在「网络不可用」之后才收尾：仍在等网络，发件箱保持暂停，恢复时先验活。
-            LinkPhase::Suspended
-        } else if self.degraded_until.is_some() {
-            LinkPhase::Degraded
-        } else {
-            LinkPhase::Ready
-        });
+        self.set_phase(
+            if !self.network_available && self.offline_grace_until.is_none() {
+                // 补同步在「网络不可用」之后才收尾：仍在等网络，发件箱保持暂停，网络回来再放开。
+                LinkPhase::Suspended
+            } else if self.degraded_until.is_some() {
+                LinkPhase::Degraded
+            } else {
+                LinkPhase::Ready
+            },
+        );
         // 唤醒（后台刷新、推送）等的就是这一刻：连上并补完了同步。
         self.answer_wake(true);
     }

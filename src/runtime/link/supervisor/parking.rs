@@ -111,7 +111,7 @@ impl Supervisor {
         }
         if self.session.is_none()
             || self.phase == LinkPhase::Terminated
-            || !self.network_available
+            || (!self.network_available && self.offline_grace_until.is_none())
             || budget.is_zero()
         {
             self.answer_wake(false);
@@ -222,7 +222,8 @@ impl Supervisor {
         self.retry_at = None;
         self.degraded_until = None;
         self.next_maintenance = None;
-        self.resume_after_probe = false;
+        self.outbox_held = false;
+        self.offline_grace_until = None;
         self.facts.next_retry_at = None;
         self.facts.attempt = 0;
         self.facts.switch_reason = None;

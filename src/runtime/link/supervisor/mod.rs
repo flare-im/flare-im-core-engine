@@ -254,8 +254,10 @@ struct Supervisor {
     retry_at: Option<i64>,
     degraded_until: Option<i64>,
     degraded_by_rtt: bool,
-    /// 验活通过后要恢复发件箱（挂起期间连接没断）。
-    resume_after_probe: bool,
+    /// 连接还在、发件箱因设备报告没网而停着：网络回来立即放开。
+    outbox_held: bool,
+    /// 设备报告没网而连接还在：到这一刻仍没网才挂起（见 `network.rs`）。
+    offline_grace_until: Option<i64>,
     next_maintenance: Option<i64>,
     backoff: Backoff,
     failed_rounds: u32,
@@ -338,6 +340,7 @@ fn action_error(reason: ActionRequiredReason) -> CoreSdkError {
     CoreSdkError::localized(code, message)
 }
 
+mod network;
 mod parking;
 mod signals;
 
@@ -418,6 +421,7 @@ impl Supervisor {
             self.degraded_until,
             self.next_maintenance,
             self.wake_until,
+            self.offline_grace_until,
         ]
         .into_iter()
         .flatten()
@@ -599,7 +603,8 @@ impl Supervisor {
         self.retry_at = None;
         self.degraded_until = None;
         self.degraded_by_rtt = false;
-        self.resume_after_probe = false;
+        self.outbox_held = false;
+        self.offline_grace_until = None;
         self.next_maintenance = None;
         if self.live.take().is_some() {
             self.link_lost_at = Some(now_ms());
@@ -625,73 +630,11 @@ impl Supervisor {
         true
     }
 
-    async fn on_network(&mut self, available: bool, changed: bool) {
-        self.network_available = available;
-        if self.session.is_none() || self.phase == LinkPhase::Terminated {
-            return;
-        }
-        if self.phase == LinkPhase::Parked {
-            // 已托管：网络变化不动链路，只记下可用性，回到前台时按它决定是连还是等网络。
-            return;
-        }
-        if !available {
-            // 停止一切尝试；连接若还在就留着（网络可能只是抖了一下），恢复后先验活。
-            self.round = None;
-            self.retry_at = None;
-            if self.live.is_none() {
-                self.op = None;
-            }
-
-            self.driver.link_down().await;
-            self.set_phase(LinkPhase::Suspended);
-            return;
-        }
-        if changed
-            && self.live.is_some()
-            && self.learns_heartbeat()
-            && let Some(heartbeat) = self.heartbeat.on_network(
-                &self.connection.heartbeat_learning,
-                self.connection.net(),
-                now_ms(),
-            )
-        {
-            // 连接还在、换了网：后台间隔换成新网络学到的值。
-            self.retune_heartbeat(heartbeat);
-        }
-        if let Some(live) = self.live.as_ref() {
-            let was_suspended = self.phase == LinkPhase::Suspended;
-            self.driver.probe();
-            let window = i64::from(duration_ms(PROBE_TIMEOUT));
-            self.degraded_until = Some(now_ms() + window + PROBE_GRACE_MS);
-            self.degraded_by_rtt = false;
-            self.resume_after_probe |= was_suspended;
-            if !live.syncing {
-                self.set_phase(LinkPhase::Degraded);
-            }
-            return;
-        }
-        if matches!(
-            self.phase,
-            LinkPhase::Suspended | LinkPhase::Backoff | LinkPhase::Recovering
-        ) {
-            self.backoff.reset();
-            self.failed_rounds = 0;
-            self.background_rounds = 0;
-            self.begin_round();
-        }
-    }
-
     async fn on_timer(&mut self) {
         let now = now_ms();
         if self.degraded_until.is_some_and(|at| at <= now) {
-            // 验活窗口过去仍没判死：连接健康。挂起期间暂停的发件箱此时恢复。
+            // 验活窗口过去仍没判死：连接健康。
             self.degraded_until = None;
-            // 验活窗口里又断网了：留着标记，等网络回来的下一次验活。
-            if self.resume_after_probe && self.network_available {
-                self.resume_after_probe = false;
-                // 恢复只放开发件箱、补一次不抢占的同步，不等同步收尾。
-                drop(self.driver.link_up(LinkUp::Resumed).await);
-            }
             if self.phase == LinkPhase::Degraded && !self.degraded_by_rtt {
                 self.set_phase(LinkPhase::Ready);
             }
@@ -711,6 +654,10 @@ impl Supervisor {
             // 预算用完还没补完同步：等的一方不再等。
             self.answer_wake(false);
             self.end_wake().await;
+        }
+        if self.offline_grace_until.is_some_and(|at| at <= now) {
+            self.offline_grace_until = None;
+            self.on_offline_grace_elapsed().await;
         }
     }
 
@@ -740,7 +687,8 @@ impl Supervisor {
         self.driver.close().await;
         self.degraded_until = None;
         self.next_maintenance = None;
-        self.resume_after_probe = false;
+        self.outbox_held = false;
+        self.offline_grace_until = None;
         self.facts.switch_reason = Some(SwitchReason::Manual);
         self.begin_round();
     }

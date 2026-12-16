@@ -78,7 +78,8 @@ impl Supervisor {
         self.hand_over = None;
         self.degraded_until = None;
         self.next_maintenance = None;
-        self.resume_after_probe = false;
+        self.outbox_held = false;
+        self.offline_grace_until = None;
         let loss = classify_loss(&reason);
         self.link_lost_at = Some(now_ms());
         self.driver.link_down().await;
