@@ -286,7 +286,7 @@ async fn pump(
             // TCP 上丢一个包表现为这段晚一个重传时间到，后面的字节排在它后面（队头阻塞）。
             segments += 1;
             let every = loss_every.load(Ordering::SeqCst);
-            let penalty = if every > 0 && segments % every == 0 {
+            let penalty = if every > 0 && segments.is_multiple_of(every) {
                 loss_penalty_ms.load(Ordering::SeqCst)
             } else {
                 0
