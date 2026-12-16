@@ -181,6 +181,16 @@ const CORE_SCHEMA_SPECS: &[CoreSchemaSpec] = &[
         sdk_name: "BackgroundRefreshResult",
     },
     CoreSchemaSpec {
+        group: "lifecycle",
+        file_name: "wake_request.schema.json",
+        sdk_name: "WakeRequest",
+    },
+    CoreSchemaSpec {
+        group: "lifecycle",
+        file_name: "wake_result.schema.json",
+        sdk_name: "WakeResult",
+    },
+    CoreSchemaSpec {
         group: "conversations",
         file_name: "conversation_type.schema.json",
         sdk_name: "ConversationType",

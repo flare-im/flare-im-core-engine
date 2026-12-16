@@ -136,6 +136,9 @@ func setNotificationSnapshotDirectoryRequestToMap(_ request: SetNotificationSnap
 func backgroundRefreshRequestToMap(_ request: BackgroundRefreshRequest) -> [String: AnySendable] {
     ["budgetMs": wrapSendable(request.budgetMs)]
 }
+func wakeRequestToMap(_ request: WakeRequest) -> [String: AnySendable] {
+    ["budgetMs": wrapSendable(request.budgetMs)]
+}
 /// Unset fields are left out: a nil inside the map would make JSONSerialization reject the whole
 /// request, and the core treats a missing field as its documented default.
 func setProtocolModeRequestToMap(_ request: SetProtocolModeRequest) -> [String: AnySendable] {

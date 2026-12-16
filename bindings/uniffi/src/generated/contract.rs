@@ -20,6 +20,7 @@ pub const UNIFFI_CANONICAL_OPERATIONS: &[&str] = &[
     "sdk.set_connect_token_refresher",
     "sdk.complete_connect_token_refresh",
     "lifecycle.set_app_state",
+    "lifecycle.wake",
     "sdk.set_heartbeat_nat_timeout",
     "sdk.heartbeat_effective_interval",
     "connection.notify_network_change",

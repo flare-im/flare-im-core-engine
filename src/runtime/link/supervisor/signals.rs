@@ -5,7 +5,10 @@ impl Supervisor {
         match signal {
             LinkSignal::Lost { epoch, reason } => self.on_lost(epoch, reason).await,
             LinkSignal::RoundTrip { epoch, rtt } => self.on_round_trip(epoch, rtt),
-            LinkSignal::Beat { epoch } => self.on_background_beat(epoch),
+            LinkSignal::Beat { epoch } => {
+                self.on_alarm_beat(epoch);
+                self.on_background_beat(epoch);
+            }
         }
     }
 

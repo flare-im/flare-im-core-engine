@@ -146,6 +146,12 @@
       "body": "\n            let state = dispatch_support::heartbeat_app_state(request, \"appState\")?;\n            client.set_app_state(state).await?;\n        "
     },
     {
+      "route": "lifecycle.wake",
+      "result": "json",
+      "body": "\nlet input = dispatch_support::from_value::<flare_im_core_engine::model::link::WakeRequest>(request.clone(), \"wake\")?;\nlet response = client.wake(input.budget_ms).await?;\n",
+      "json_expr": "response"
+    },
+    {
       "route": "sdk.set_heartbeat_nat_timeout",
       "result": "unit",
       "body": "\n            let nat_timeout_secs = dispatch_support::optional_u32(request, \"natTimeoutSecs\")?;\n            client\n                .set_heartbeat_nat_timeout(nat_timeout_secs.map(|secs| std::time::Duration::from_secs(secs as u64)))\n                .await?;\n        "

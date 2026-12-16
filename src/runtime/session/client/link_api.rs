@@ -1,6 +1,7 @@
 //! 宿主提供直连地址，连接状态机处理建连和重连。
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::domain::config::port::ServiceHttp;
 use crate::infrastructure::transport::http::{
@@ -9,7 +10,7 @@ use crate::infrastructure::transport::http::{
 use crate::runtime::link::ProtocolMode;
 
 use crate::domain::config::{CoreEndpoints, EndpointUpdate};
-use crate::domain::link::model::LinkPolicy;
+use crate::domain::link::model::{LinkPolicy, WakeResult};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::ConnectionStatus;
 use crate::runtime::link::ConnectionRuntime;
@@ -120,6 +121,25 @@ impl ClientRuntime {
             .engine
             .as_ref()
             .map_or(0, |engine| engine.sender().last_activity_ms())
+    }
+
+    /// 平台闹钟唤醒（`lifecycle.wake`）。还没有会话时立即答复：不在线，也不用再叫醒。
+    pub(crate) async fn wake_link(&self, budget_ms: u32) -> WakeResult {
+        let link = self
+            .device
+            .inner
+            .read()
+            .await
+            .engine
+            .as_ref()
+            .map(|engine| engine.link().clone());
+        match link {
+            Some(link) => {
+                link.alarm_wake(Duration::from_millis(u64::from(budget_ms)))
+                    .await
+            }
+            None => WakeResult::default(),
+        }
     }
 
     /// 横幅「立即重试」：重置退避，立即一轮。在线、正在连接或已终止时不打断。

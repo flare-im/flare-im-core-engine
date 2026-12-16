@@ -14,9 +14,10 @@
 //! 托管交接放在另一个槽里与命令并发等待，用户中途回来即丢弃。
 //!
 //! 推送唤醒（[`LinkCommand::Wake`]）也只进这里：应用在后台、链路停着的时候，一条推送带来一段后台
-//! 执行时间，就在这段时间里连上、补同步，时间到了回到原来的做法（托管的平台重新托管）。
+//! 执行时间，就在这段时间里连上、补同步，时间到了回到原来的做法（托管的平台重新托管）。平台闹钟
+//! （[`LinkCommand::Alarm`]）同样只进这里：心跳到期就验活，链路不在就照推送唤醒连上（见 `alarm.rs`）。
 
-use crate::domain::link::model::LinkSignal;
+use crate::domain::link::model::{LinkSignal, WakeResult};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -104,6 +105,12 @@ pub(crate) enum LinkCommand {
         source: WakeSource,
         done: Option<oneshot::Sender<bool>>,
     },
+    /// 平台闹钟叫醒了设备（应用在后台）：心跳到期就验活，链路不在就照 [`Self::Wake`] 连上；最晚
+    /// `budget` 用完时在 `reply` 答复（见 `alarm.rs`）。
+    Alarm {
+        budget: Duration,
+        reply: oneshot::Sender<WakeResult>,
+    },
     /// 提前结束进行中的唤醒（后台刷新做完了）：应用还在后台时回到原来的做法（托管的平台重新托管）。
     EndWake,
     /// 进后台引起的托管交接收尾（交接完并关掉连接、被放弃，或根本没有交接）时答复。
@@ -119,6 +126,8 @@ pub(crate) enum WakeSource {
     Push,
     /// 平台给的后台刷新（iOS BGAppRefreshTask）。
     BackgroundRefresh,
+    /// 平台闹钟（Android while-idle 闹钟）。
+    Alarm,
 }
 
 impl WakeSource {
@@ -126,6 +135,7 @@ impl WakeSource {
         match self {
             Self::Push => "push",
             Self::BackgroundRefresh => "backgroundRefresh",
+            Self::Alarm => "alarm",
         }
     }
 }
@@ -285,6 +295,8 @@ struct Supervisor {
     wake_waiters: Vec<oneshot::Sender<bool>>,
     /// 按网络学到的后台心跳间隔（只在保留链路的手机上起作用）。
     heartbeat: HeartbeatTrial,
+    /// 等平台闹钟答复的调用方，以及最近一次知道链路还活着的时刻。
+    alarm: AlarmWait,
     /// 等托管交接收尾的调用方（进后台的 `setAppState`）。交接不在进行时即答复。
     parking_waiters: Vec<oneshot::Sender<()>>,
     network_available: bool,
@@ -351,9 +363,12 @@ fn action_error(reason: ActionRequiredReason) -> CoreSdkError {
     CoreSdkError::localized(code, message)
 }
 
+mod alarm;
 mod network;
 mod parking;
 mod signals;
+
+use alarm::AlarmWait;
 
 impl Supervisor {
     async fn run(mut self) {
@@ -377,6 +392,7 @@ impl Supervisor {
                 Wake::Timer => self.on_timer().await,
                 Wake::OutboxWaiting => self.on_outbox_waiting(),
             }
+            self.settle_alarm();
             #[cfg(not(target_arch = "wasm32"))]
             self.connection.heartbeat_learning.persist_pending().await;
             // 托管交接不在进行（交接完并关掉了连接、被放弃，或根本没有）：等它收尾的调用方可以返回了。
@@ -433,6 +449,7 @@ impl Supervisor {
             self.next_maintenance,
             self.wake_until,
             self.offline_grace_until,
+            self.alarm.deadline(),
         ]
         .into_iter()
         .flatten()
@@ -505,6 +522,7 @@ impl Supervisor {
                 source,
                 done,
             } => self.on_wake(budget, source, done),
+            LinkCommand::Alarm { budget, reply } => self.on_alarm(budget, reply),
             LinkCommand::EndWake => {
                 // 做完了：不等预算到期，回到原来的做法。
                 self.wake_until = None;

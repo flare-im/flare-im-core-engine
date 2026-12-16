@@ -158,6 +158,15 @@ pub const API_OPERATIONS: &[ApiOperation] = &[
         dev_only: false,
     },
     ApiOperation {
+        id: "lifecycle.wake",
+        module: "session",
+        core: Some("IMClient::wake"),
+        c_symbol: Some("flare_sdk_invoke_json"),
+        c_dispatch_op: None,
+        tauri: Some("sdk_invoke_json"),
+        dev_only: false,
+    },
+    ApiOperation {
         id: "sdk.set_heartbeat_nat_timeout",
         module: "session",
         core: Some("IMClient::set_heartbeat_nat_timeout"),

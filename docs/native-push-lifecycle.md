@@ -223,6 +223,44 @@ interval ≥ foreground interval, and learned values are never below the policy'
 - The table lives in `<data_root>/link/heartbeat-learning.json` (at most 64 networks, least recently used
   evicted; each ceiling keeps the time it was learned) and survives restarts.
 
+## Alarm wake
+
+The transport's heartbeat timer runs on the monotonic clock, which stops while an Android device
+sleeps in Doze, so a background link can miss its beat and be dropped by the server or a NAT. The host
+schedules a while-idle alarm and, each time it fires, calls `lifecycle.wake({budgetMs})`
+(`IMClient::wake`, `flare_sdk_invoke_json`). The budget is how long the host holds the device awake; the
+engine uses at most 30000 ms of it.
+
+- When the link is up and at least the current background interval minus the probe window has passed
+  since the link was last known alive (the outbox's last frame, a background heartbeat that was answered,
+  or the end of a reconnect's sync), the engine probes the link at once and answers on the PONG. A probe
+  window that passes without the link dying also counts as alive. When the beat is not due yet, it sends
+  nothing and answers at once.
+- When the probe kills the link, the engine reconnects as for any failed link and answers once the new
+  link has finished its incremental sync.
+- When the link is down, the engine runs the same wake as a remote message (source `alarm`): a link that
+  stopped retrying in the background starts a round; a retry that is already scheduled keeps its time.
+  It answers once the link has connected and synced.
+- Otherwise it answers when the budget runs out. Concurrent calls share one budget and one answer.
+
+The result is `{online, nextWakeInMs?}`. `online` says whether the link was connected and synced when
+the answer was given. `nextWakeInMs` is the time until the next beat is due: the moment the link was last
+known alive plus the current (learned) background interval, minus now, or the whole background interval
+when the link is down. The host schedules its next alarm from it. It is absent, and the host stops the
+alarm, in the foreground, on a platform that hands the background link to the push channel (iOS), and
+without a usable session (none prepared, or ended). The call fails only on an invalid request
+(`InvalidParameter`, C `FLARE_ERR_INVALID_PARAM`: a missing or non-integer `budgetMs`, or an
+unknown field); the answer itself is
+the outcome and needs no retry. The heartbeat learning above takes the answered probes as its
+samples; the wake does not change the learning rules. HarmonyOS packages report
+`capabilityUnavailable`.
+
+When a native host owns the handle (an Android service that keeps the engine alive in the
+background), the Flutter side attaches to it with `FfiNativeBridge(attachedHandle: handle)` and
+`FlareCoreSdk.createClientWithBridge`: `sdk.create` returns that handle, disposing the client drops
+only its own event subscriptions and token refresher and leaves the handle alive, and the
+process-wide `sdk.hard_reset` and `event.unsubscribe_all` fail with `unsupported_operation`.
+
 ## Persistence and cancellation
 
 The native write-ahead journal holds only per-attempt revoke capabilities, provider and

@@ -4,7 +4,7 @@ use flare_im_transport::HeartbeatAppState;
 
 use super::IMClient;
 use crate::domain::config::{CoreEndpoints, EndpointUpdate};
-use crate::domain::link::model::LinkPolicy;
+use crate::domain::link::model::{LinkPolicy, WakeResult};
 use crate::error::Result;
 use crate::events::ConnectionStatus;
 
@@ -60,6 +60,15 @@ impl IMClient {
     /// 合计约 3.5 秒）：平台包据此恰好持有这么久的后台执行。其它平台立即返回。
     pub async fn set_app_state(&self, state: HeartbeatAppState) -> Result<()> {
         self.runtime.update_app_state(state).await
+    }
+
+    /// 平台在后台给的一小段 CPU 时间（`lifecycle.wake`，Android 的 while-idle 闹钟）。后台心跳到期就
+    /// 立即验活当前连接、等 PONG；还没到期不发包；链路不在时像推送唤醒那样连上并补同步。最晚
+    /// `budget_ms`（不超过 30000）用完时答复：`online` 是答复时链路是否在线并补完同步，
+    /// `next_wake_in_ms` 是离下一拍心跳还有多久（上次收发 + 当前后台间隔 − 现在），平台按它定下一次
+    /// 闹钟。前台、托管的平台（iOS）、没有可用的会话时立即答复，`next_wake_in_ms` 为空，平台停掉闹钟。
+    pub async fn wake(&self, budget_ms: u32) -> Result<WakeResult> {
+        Ok(self.runtime.wake_link(budget_ms).await)
     }
 
     /// 更新 NAT 空闲超时探测结果。传入 `None` 表示清除探测值。

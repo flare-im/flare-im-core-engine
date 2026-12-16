@@ -628,6 +628,15 @@ func backgroundRefreshResultFromJson(_ value: [String: AnySendable]) throws -> B
     )
 }
 
+func wakeResultFromJson(_ value: [String: AnySendable]) throws -> WakeResult {
+    let context = "WakeResult"
+    let json = plainMap(value)
+    return WakeResult(
+        nextWakeInMs: try optionalUInt64Field(json, "nextWakeInMs", context),
+        online: try requiredBoolField(json, "online", context)
+    )
+}
+
 func notificationTapResultFromJson(_ value: [String: AnySendable]) throws -> NotificationTapResult {
     let context = "NotificationTapResult"
     let json = plainMap(value)

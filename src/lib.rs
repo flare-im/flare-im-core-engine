@@ -170,6 +170,9 @@ pub mod model {
     pub mod conversation {
         pub use crate::domain::conversation::model::*;
     }
+    pub mod link {
+        pub use crate::domain::link::model::{WakeRequest, WakeResult};
+    }
     pub mod message {
         pub use crate::domain::message::model::*;
         pub use flare_im_core_protocol::common::{SendAckDurability, send_ack};

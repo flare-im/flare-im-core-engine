@@ -107,6 +107,12 @@
           "tauri": "sdk_invoke_json"
         },
         {
+          "id": "lifecycle.wake",
+          "core": "IMClient::wake",
+          "c": "flare_sdk_invoke_json",
+          "tauri": "sdk_invoke_json"
+        },
+        {
           "id": "sdk.set_heartbeat_nat_timeout",
           "core": "IMClient::set_heartbeat_nat_timeout",
           "c": "flare_sdk_invoke_json",

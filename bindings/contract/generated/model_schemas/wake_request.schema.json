@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A short span of CPU time the platform got in the background (an Android alarm).",
+  "properties": {
+    "budgetMs": {
+      "description": "How long the platform holds the device awake, in milliseconds; the engine uses at most\n30000 of it.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "budgetMs"
+  ],
+  "title": "WakeRequest",
+  "type": "object",
+  "xFlareGeneratedBy": "flare-im-core-sdk-xtask",
+  "xFlareRustType": "WakeRequest"
+}

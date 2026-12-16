@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What a wake found, and when the platform should wake the engine again.",
+  "properties": {
+    "nextWakeInMs": {
+      "description": "Milliseconds until the link's next heartbeat is due. Absent when the platform need not\nwake the engine: the app is in the foreground, the platform hands the link to the push\nchannel in the background (iOS), or there is no usable session.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "online": {
+      "description": "The link is connected and synced when the answer is given.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "online"
+  ],
+  "title": "WakeResult",
+  "type": "object",
+  "xFlareGeneratedBy": "flare-im-core-sdk-xtask",
+  "xFlareRustType": "WakeResult"
+}

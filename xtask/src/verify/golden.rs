@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use flare_im_core_engine::model::link::{WakeRequest, WakeResult};
 use flare_im_core_engine::model::{
     Conversation, HomeTimelineSnapshot, TimelineSyncState, ViewDelta, ViewUpdate, ViewUpdateKind,
 };
@@ -61,20 +62,22 @@ pub(crate) fn verify_golden_contracts(root: &Path) -> Result<()> {
         "home_timeline_snapshot.json first conversationType must serialize as group",
     );
 
+    verify_view_update_golden(&golden, &mut errors)?;
+    verify_wake_golden(&golden, &mut errors)?;
+
+    emit_errors("golden-contract", errors)
+}
+
+/// The timeline delta event decodes into the Rust model and roundtrips exactly.
+fn verify_view_update_golden(golden: &Path, errors: &mut Vec<String>) -> Result<()> {
     let view_update_value = load_json(&golden.join("events/view_update_delta.json"))?;
     let view_update: ViewUpdate = serde_json::from_value(view_update_value.clone())
         .context("decode golden view_update_delta.json as Rust ViewUpdate")?;
     if view_update.kind != ViewUpdateKind::Delta {
-        fail(
-            &mut errors,
-            "view_update_delta.json kind must decode as delta",
-        );
+        fail(errors, "view_update_delta.json kind must decode as delta");
     }
     if view_update.revision != 4 {
-        fail(
-            &mut errors,
-            "view_update_delta.json revision must decode as 4",
-        );
+        fail(errors, "view_update_delta.json revision must decode as 4");
     }
     match &view_update.delta {
         Some(ViewDelta::Timeline {
@@ -89,14 +92,14 @@ pub(crate) fn verify_golden_contracts(root: &Path) -> Result<()> {
         }) => {
             if *has_older || *has_newer || !*attached_to_latest {
                 fail(
-                    &mut errors,
+                    errors,
                     "view_update_delta.json timeline state must decode as hasOlder false, hasNewer false, attachedToLatest true",
                 );
             }
             if !prepend.is_empty() || !upsert.is_empty() || !remove.is_empty() || append.len() != 1
             {
                 fail(
-                    &mut errors,
+                    errors,
                     "view_update_delta.json must decode as one appended row",
                 );
             }
@@ -104,7 +107,7 @@ pub(crate) fn verify_golden_contracts(root: &Path) -> Result<()> {
                 .first()
                 .and_then(|message| serde_json::to_value(message).ok());
             assert_json_field(
-                &mut errors,
+                errors,
                 first_item.as_ref().unwrap_or(&Value::Null),
                 "clientMsgId",
                 json!("cm1"),
@@ -112,7 +115,7 @@ pub(crate) fn verify_golden_contracts(root: &Path) -> Result<()> {
             );
         }
         _ => fail(
-            &mut errors,
+            errors,
             "view_update_delta.json must decode as timeline delta",
         ),
     }
@@ -120,12 +123,58 @@ pub(crate) fn verify_golden_contracts(root: &Path) -> Result<()> {
         serde_json::to_value(&view_update).context("encode view_update_delta.json from Rust")?;
     if view_update_roundtrip != view_update_value {
         fail(
-            &mut errors,
+            errors,
             "view_update_delta.json must roundtrip exactly through Rust ViewUpdate serde",
         );
     }
+    Ok(())
+}
 
-    emit_errors("golden-contract", errors)
+/// `lifecycle.wake`: the request is parsed strictly and both answers roundtrip exactly, so an
+/// absent `nextWakeInMs` stays absent on the wire.
+fn verify_wake_golden(golden: &Path, errors: &mut Vec<String>) -> Result<()> {
+    let request: WakeRequest =
+        serde_json::from_value(load_json(&golden.join("requests/lifecycle_wake.json"))?)
+            .context("decode golden requests/lifecycle_wake.json as Rust WakeRequest")?;
+    if request.budget_ms != 25_000 {
+        fail(errors, "requests/lifecycle_wake.json budgetMs drifted");
+    }
+    if serde_json::from_value::<WakeRequest>(json!({"budgetMs": 1, "extra": true})).is_ok() {
+        fail(errors, "WakeRequest must reject unknown fields");
+    }
+    for (name, expected) in [
+        (
+            "responses/lifecycle_wake.json",
+            WakeResult {
+                online: true,
+                next_wake_in_ms: Some(240_000),
+            },
+        ),
+        (
+            "responses/lifecycle_wake_no_next.json",
+            WakeResult {
+                online: false,
+                next_wake_in_ms: None,
+            },
+        ),
+    ] {
+        let value = load_json(&golden.join(name))?;
+        let result: WakeResult = serde_json::from_value(value.clone())
+            .with_context(|| format!("decode golden {name} as Rust WakeResult"))?;
+        if result != expected {
+            fail(
+                errors,
+                "lifecycle_wake golden decoded to an unexpected WakeResult",
+            );
+        }
+        if serde_json::to_value(result)? != value {
+            fail(
+                errors,
+                "lifecycle_wake golden must roundtrip exactly through Rust WakeResult",
+            );
+        }
+    }
+    Ok(())
 }
 
 fn assert_json_field(

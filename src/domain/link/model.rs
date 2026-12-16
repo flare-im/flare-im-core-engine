@@ -62,6 +62,25 @@ impl LinkPolicy {
     }
 }
 
+/// A short span of CPU time the platform got in the background (an Android alarm).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WakeRequest {
+    /// How long the platform holds the device awake, in milliseconds; the engine uses at most
+    /// 30000 of it.
+    pub budget_ms: u32,
+}
+
+/// What a wake found, and when the platform should wake the engine again.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WakeResult {
+    /// The link is connected and synced when the answer is given.
+    pub online: bool,
+    /// Milliseconds until the link's next heartbeat is due. Absent when the platform need not
+    /// wake the engine: the app is in the foreground, the platform hands the link to the push
+    /// channel in the background (iOS), or there is no usable session.
+    pub next_wake_in_ms: Option<u64>,
+}
+
 /// Transports available for one host-selected address group.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkTarget {

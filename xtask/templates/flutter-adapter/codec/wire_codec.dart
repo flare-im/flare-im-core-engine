@@ -270,6 +270,10 @@ Map<String, Object?> backgroundRefreshRequestToMap(
   return {'budgetMs': request.budgetMs};
 }
 
+Map<String, Object?> wakeRequestToMap(WakeRequest request) {
+  return {'budgetMs': request.budgetMs};
+}
+
 Map<String, Object?> quietHoursToMap(QuietHours value) {
   return {
     'startMinute': value.startMinute,
@@ -557,6 +561,15 @@ BackgroundRefreshResult backgroundRefreshResultFromJson(Object? value) {
   final json = mapValue(value);
   return BackgroundRefreshResult(
     completed: _requiredBoolField(json, 'completed', context),
+  );
+}
+
+WakeResult wakeResultFromJson(Object? value) {
+  const context = 'WakeResult';
+  final json = mapValue(value);
+  return WakeResult(
+    online: _requiredBoolField(json, 'online', context),
+    nextWakeInMs: _optionalUnsignedField(json, 'nextWakeInMs', context),
   );
 }
 

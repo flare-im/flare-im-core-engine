@@ -7,6 +7,7 @@ use crate::domain::SdkState;
 use crate::domain::link::event::{
     ActionRequiredReason, ConnectionPhase, ConnectionStatus, LinkQuality, SwitchReason,
 };
+use crate::domain::link::model::{WakeRequest, WakeResult};
 
 /// 对外阶段（`connection://status` 的 `phase`）。取值与 Kit `ConnectionNotice` 契约一致。
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -90,8 +91,32 @@ struct ConnectionStatusWire {
     pub development_mode: bool,
 }
 
+/// A short span of CPU time the platform got in the background (an Android alarm).
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(remote = "WakeRequest", rename_all = "camelCase", deny_unknown_fields)]
+struct WakeRequestWire {
+    /// How long the platform holds the device awake, in milliseconds; the engine uses at most
+    /// 30000 of it.
+    pub budget_ms: u32,
+}
+
+/// What a wake found, and when the platform should wake the engine again.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(remote = "WakeResult", rename_all = "camelCase")]
+struct WakeResultWire {
+    /// The link is connected and synced when the answer is given.
+    pub online: bool,
+    /// Milliseconds until the link's next heartbeat is due. Absent when the platform need not
+    /// wake the engine: the app is in the foreground, the platform hands the link to the push
+    /// channel in the background (iOS), or there is no usable session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_wake_in_ms: Option<u64>,
+}
+
 model_wire!(ConnectionPhase, ConnectionPhaseWire);
 model_wire!(LinkQuality, LinkQualityWire);
 model_wire!(ActionRequiredReason, ActionRequiredReasonWire);
 model_wire!(SwitchReason, SwitchReasonWire);
 model_wire!(ConnectionStatus, ConnectionStatusWire);
+model_wire!(WakeRequest, WakeRequestWire);
+model_wire!(WakeResult, WakeResultWire);

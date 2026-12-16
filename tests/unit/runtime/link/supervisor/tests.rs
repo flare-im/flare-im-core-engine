@@ -446,6 +446,8 @@ impl Harness {
 
 const SHORT: Duration = Duration::from_secs(3);
 
+#[path = "tests/alarm.rs"]
+mod alarm;
 #[path = "tests/heartbeat.rs"]
 mod heartbeat;
 #[path = "tests/network.rs"]

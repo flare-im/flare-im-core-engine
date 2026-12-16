@@ -151,6 +151,12 @@
   `capabilityUnavailable`）：`setSnapshotDirectory { directory? }`（`notification.set_snapshot_directory`，
   `IMClient::set_notification_snapshot_directory`）与 `backgroundRefresh { budgetMs }` →
   `BackgroundRefreshResult { completed }`（`notification.background_refresh`，`IMClient::background_refresh`）。
+- 平台闹钟唤醒 `lifecycle.wake { budgetMs }` → `WakeResult { online, nextWakeInMs? }`（`IMClient::wake`，走
+  `flare_sdk_invoke_json`，鸿蒙两端报 `capabilityUnavailable`）：Android 的 while-idle 闹钟叫醒设备时调用，预算最多
+  用 30 秒。链路在、距上次知道它活着已到「后台间隔减验活窗口」就立即验活、等 PONG（窗口过去没判死也算活着），
+  没到期不发包；验活判死照常立即重连，补完同步答复；链路不在时照推送唤醒连上（来源 `alarm`），补完同步或预算用完
+  答复。`nextWakeInMs` 是上次知道链路活着的时刻加当前（学到的）后台间隔减现在，链路不在时为完整的后台间隔；前台、
+  托管的平台（iOS）、没有可用会话时为空，宿主据此停掉闹钟。
 - 给 iOS 通知扩展的通知快照：会话装上期间在宿主给的目录写 `snapshot.json`（最近 500 个会话的本地标题、免打扰、
   仅 @我、是否多人，联系人显示名，预览设置，按应用语言渲染的五句固定文案），变化后去抖 2 秒、原子替换、内容不变
   不重写，不超过 256 KiB（先丢名字，再丢最久没动的会话）；登出、断开、换账号时删掉。

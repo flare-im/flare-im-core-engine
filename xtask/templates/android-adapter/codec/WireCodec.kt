@@ -92,6 +92,10 @@ fun backgroundRefreshRequestToMap(request: BackgroundRefreshRequest): Map<String
     put("budgetMs", request.budgetMs)
 }
 
+fun wakeRequestToMap(request: WakeRequest): Map<String, Any?> = buildMap {
+    put("budgetMs", request.budgetMs)
+}
+
 fun networkInterfaceKindWireValue(value: NetworkInterfaceKind): String = when (value) {
     NetworkInterfaceKind.UNKNOWN -> "unknown"
     NetworkInterfaceKind.WIFI -> "wifi"
@@ -1247,6 +1251,15 @@ fun backgroundRefreshResultFromJson(value: Any?): BackgroundRefreshResult {
     val json = mapValue(value)
     return BackgroundRefreshResult(
         completed = requiredBooleanField(json, "completed", context),
+    )
+}
+
+fun wakeResultFromJson(value: Any?): WakeResult {
+    val context = "WakeResult"
+    val json = mapValue(value)
+    return WakeResult(
+        online = requiredBooleanField(json, "online", context),
+        nextWakeInMs = optionalWireUnsigned(json, "nextWakeInMs", context),
     )
 }
 

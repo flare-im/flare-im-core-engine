@@ -213,6 +213,14 @@ fn notification_artifacts() -> Vec<SchemaArtifact> {
             "background_refresh_result.schema.json",
             "BackgroundRefreshResult",
         ),
+        schema_artifact::<flare_im_core_engine::model::link::WakeRequest>(
+            "wake_request.schema.json",
+            "WakeRequest",
+        ),
+        schema_artifact::<flare_im_core_engine::model::link::WakeResult>(
+            "wake_result.schema.json",
+            "WakeResult",
+        ),
     ]
 }
 

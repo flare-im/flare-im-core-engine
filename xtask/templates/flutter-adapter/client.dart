@@ -359,7 +359,9 @@ final class DefaultFlareImClient implements FlareImClient {
   @override
   Future<void> dispose() async {
     await _uninstallPlatformLifecycle();
-    await events.unsubscribeAll();
+    // The bridge drops this client's native subscriptions on dispose; a
+    // process-wide unsubscribe would also cut a host sharing the handle.
+    events.removeAllListeners();
     await _bridge.invoke<void>(NativeCallMap.sdkDispose);
     events.emitLifecycle(
       const LifecycleEvent(
@@ -532,6 +534,16 @@ final class _DefaultLifecycleApi implements LifecycleApi {
     return _bridge.invoke<void>(
       NativeCallMap.lifecycleSetAppState,
       setAppStateRequestToMap(request),
+    );
+  }
+
+  @override
+  Future<WakeResult> wake(WakeRequest request) async {
+    return wakeResultFromJson(
+      await _bridge.invoke<Object?>(
+        NativeCallMap.lifecycleWake,
+        wakeRequestToMap(request),
+      ),
     );
   }
 }

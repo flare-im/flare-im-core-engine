@@ -67,6 +67,7 @@ impl LinkHandle {
             wake_until: None,
             wake_waiters: Vec::new(),
             heartbeat: HeartbeatTrial::default(),
+            alarm: AlarmWait::default(),
             parking_waiters: Vec::new(),
             network_available,
             link_lost_at: None,
@@ -186,6 +187,15 @@ impl LinkHandle {
         })
         .await;
         matches!(timeout(budget, rx).await, Ok(Ok(true)))
+    }
+
+    /// 平台闹钟叫醒了设备（`lifecycle.wake`，应用在后台）：心跳到期就验活当前链路，链路不在就像
+    /// [`Self::wake`] 那样连上并补同步；最晚 `budget`（不超过 30 秒）用完时答复。前台、托管的平台、
+    /// 没有可用的会话时立即答复，不给下次唤醒的时长。
+    pub async fn alarm_wake(&self, budget: Duration) -> WakeResult {
+        let (reply, rx) = oneshot::channel();
+        self.command(LinkCommand::Alarm { budget, reply }).await;
+        rx.await.unwrap_or_default()
     }
 
     /// 提前结束唤醒：应用还在后台时回到原来的做法（托管的平台把链路交回推送通道后关掉，保留链路的

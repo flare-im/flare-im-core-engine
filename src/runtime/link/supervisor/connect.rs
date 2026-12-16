@@ -412,7 +412,8 @@ impl Supervisor {
                 LinkPhase::Ready
             },
         );
-        // 唤醒（后台刷新、推送）等的就是这一刻：连上并补完了同步。
+        // 唤醒（后台刷新、推送、闹钟）等的就是这一刻：连上并补完了同步。
+        self.alarm.heard(now_ms());
         self.answer_wake(true);
     }
 
