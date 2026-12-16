@@ -260,6 +260,7 @@ async fn a_dropped_link_is_back_within_a_second() {
         accept_after_reconnect_ms.iter().all(|ms| *ms <= 1_000),
         "{accept_after_reconnect_ms:?}"
     );
+    drop(ledger);
     let _ = client.logout().await;
 }
 
@@ -600,6 +601,7 @@ async fn baseline_flapping_link() {
     assert_eq!(losses(&rows).len(), FLAPS);
     assert_eq!(ledger.first_arrivals, sent, "each message once, in order");
     assert!(failed.is_empty(), "{failed:?}");
+    drop(ledger);
     let _ = client.logout().await;
 }
 
