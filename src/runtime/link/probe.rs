@@ -1,3 +1,7 @@
+use std::sync::Arc;
+
+use tokio::sync::Notify;
+
 use crate::infrastructure::transport::socket::SocketLinkProbe;
 
 /// 对当前长连接做一次即时验活：立即发一枚 ping，验活窗口（接入策略 `probeWakeTimeoutMs`，缺省 5 s）
@@ -8,6 +12,10 @@ use crate::infrastructure::transport::socket::SocketLinkProbe;
 pub trait LinkProbe: Send + Sync {
     /// 请求一次验活，立即返回、不等结果；没有在用的连接时什么也不做。
     fn request_probe(&self);
+
+    /// 链路断开期间发件箱收到了新消息：链路停在退避里时不必等原定的时刻，由链路状态机决定是否
+    /// 立即开一轮。立即返回。
+    fn outbox_waiting(&self) {}
 }
 
 impl LinkProbe for SocketLinkProbe {
@@ -18,5 +26,22 @@ impl LinkProbe for SocketLinkProbe {
                 tracing::info!("link probe requested: waiting for PONG on the current connection");
             }
         });
+    }
+}
+
+/// 引擎的发件箱看到的链路：验活走当前连接，「有消息在等」交给链路状态机。
+pub(crate) struct OutboxLink {
+    pub probe: SocketLinkProbe,
+    /// 链路状态机等的通知：连着几次只算一次。
+    pub waiting: Arc<Notify>,
+}
+
+impl LinkProbe for OutboxLink {
+    fn request_probe(&self) {
+        self.probe.request_probe();
+    }
+
+    fn outbox_waiting(&self) {
+        self.waiting.notify_one();
     }
 }

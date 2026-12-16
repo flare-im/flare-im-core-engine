@@ -8,12 +8,15 @@ impl LinkHandle {
     ///
     /// `reach` 是引擎的设备可达状态：平台进后台后链路保留还是托管、后台重连受不受预算约束，以及
     /// 后台里本进程能不能自己提示（决定报 `STANDBY` 还是 `DEFERRED`）。
+    ///
+    /// `outbox_waiting` 由发件箱在链路断开期间有消息入队时通知。
     pub fn spawn(
         driver: Arc<dyn LinkDriver>,
         connection: Arc<ConnectionRuntime>,
         bus: EventBus,
         network_available: bool,
         reach: Arc<DeviceReach>,
+        outbox_waiting: Arc<Notify>,
     ) -> Self {
         let (commands_tx, commands_rx) = mpsc::channel(COMMAND_CAPACITY);
         let (signals_tx, signals_rx) = mpsc::channel(SIGNAL_CAPACITY);
@@ -67,6 +70,7 @@ impl LinkHandle {
             link_lost_at: None,
             last_rtt: None,
             published: None,
+            outbox_waiting,
         };
         let worker = spawn_background_task(supervisor.run());
         Self {

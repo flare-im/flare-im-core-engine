@@ -1,8 +1,8 @@
 use super::{
     AdaptiveInFlightWindow, InFlightSend, LinkProbe, QueueState, SEND_STALL_PROBE_AFTER,
     SEND_STALL_PROBE_MIN_INTERVAL, SendJob, SendStallProbeGate, WRITER_FULL_WARN_INTERVAL_MS,
-    check_timeout, dispatch_send_attempt, note_writer_full, probe_link_if_send_stalled,
-    try_send_next,
+    check_timeout, dispatch_send_attempt, enqueue_message, note_writer_full,
+    probe_link_if_send_stalled, try_send_next,
 };
 use crate::domain::IMMessage;
 use crate::domain::PendingSendVo;
@@ -15,23 +15,32 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
-use tokio::sync::{Mutex, RwLock, mpsc};
+use tokio::sync::{Mutex, RwLock, mpsc, oneshot};
 
 const STALL_MS: u64 = SEND_STALL_PROBE_AFTER.as_millis() as u64;
 const WINDOW_MS: u64 = SEND_STALL_PROBE_MIN_INTERVAL.as_millis() as u64;
 
+/// 数验活请求（第一个）与「有消息在等」的通知（第二个）。
 #[derive(Default)]
-struct CountingProbe(AtomicUsize);
+struct CountingProbe(AtomicUsize, AtomicUsize);
 
 impl CountingProbe {
     fn count(&self) -> usize {
         self.0.load(Ordering::SeqCst)
+    }
+
+    fn waiting(&self) -> usize {
+        self.1.load(Ordering::SeqCst)
     }
 }
 
 impl LinkProbe for CountingProbe {
     fn request_probe(&self) {
         self.0.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn outbox_waiting(&self) {
+        self.1.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -305,4 +314,34 @@ async fn no_probe_without_a_link_probe() {
     probe_link_if_send_stalled(&mut st);
     assert_eq!(probe.count(), 0);
     assert_eq!(st.stall_probe_gate.last_probe_ms, None);
+}
+
+/// 链路断开（队列暂停）时入队：告诉链路有消息在等；链路在时不打扰它。
+#[tokio::test]
+async fn an_enqueue_while_paused_tells_the_link() {
+    let probe = Arc::new(CountingProbe::default());
+    let mut st = queue_state(probe.clone());
+    let (writer, _jobs) = mpsc::channel(8);
+    st.writer_tx = writer;
+    let message = |client_msg_id: &str| IMMessage {
+        client_msg_id: client_msg_id.to_string(),
+        conversation_id: "conv-outbox".to_string(),
+        sender_id: "u1".to_string(),
+        ..Default::default()
+    };
+
+    let (resp, accepted) = oneshot::channel();
+    enqueue_message(&mut st, message("m0"), resp)
+        .await
+        .expect("enqueue");
+    assert!(accepted.await.expect("answered").is_ok());
+    assert_eq!(probe.waiting(), 0, "the link is up");
+
+    st.paused_since_ms = Some(now_millis());
+    let (resp, accepted) = oneshot::channel();
+    enqueue_message(&mut st, message("m1"), resp)
+        .await
+        .expect("enqueue");
+    assert!(accepted.await.expect("answered").is_ok());
+    assert_eq!(probe.waiting(), 1);
 }

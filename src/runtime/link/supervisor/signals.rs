@@ -95,8 +95,13 @@ impl Supervisor {
                 self.set_phase(LinkPhase::Resolving);
             }
             LinkLoss::Failed => {
+                // 网络多半还好（NAT 回收、对端关闭）：不先退避，立即开一轮，对外报 switching；
+                // 这一轮也失败才按退避等。抖动免得同时断开的一批客户端撞在同一刻。
+                let at = now_ms() + between(0, FIRST_ROUND_JITTER_MS, unit()) as i64;
                 self.facts.retry_reason = None;
-                self.schedule_retry(None);
+                self.facts.switch_reason = None;
+                self.retry_at = Some(at);
+                self.set_phase(LinkPhase::Resolving);
             }
             LinkLoss::Kicked => self.schedule_retry(None),
             LinkLoss::ClientRequested => {}

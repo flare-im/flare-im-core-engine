@@ -290,6 +290,8 @@ struct Harness {
     rx: crate::events::EventReceiver,
     /// 状态机读的那份设备可达状态：测试用它接上、卸下后台展示方。
     reach: Arc<DeviceReach>,
+    /// 发件箱在链路断开期间有消息入队时的通知（测试替发件箱发）。
+    outbox: Arc<Notify>,
 }
 
 fn reach_on(platform: &str) -> Arc<DeviceReach> {
@@ -316,12 +318,14 @@ fn harness_on(platform: &str) -> Harness {
         false,
     ));
     let reach = reach_on(platform);
+    let outbox = Arc::new(Notify::new());
     let link = LinkHandle::spawn(
         Arc::new(driver.clone()),
         access,
         bus.clone(),
         true,
         reach.clone(),
+        outbox.clone(),
     );
     Harness {
         driver,
@@ -329,6 +333,7 @@ fn harness_on(platform: &str) -> Harness {
         bus,
         rx,
         reach,
+        outbox,
     }
 }
 
@@ -428,6 +433,8 @@ const SHORT: Duration = Duration::from_secs(3);
 
 #[path = "tests/parking.rs"]
 mod parking;
+#[path = "tests/recovery.rs"]
+mod recovery;
 #[path = "tests/wake.rs"]
 mod wake;
 

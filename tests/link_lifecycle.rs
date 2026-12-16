@@ -582,7 +582,7 @@ async fn account_switch_cancels_old_confirmation_and_retires_the_old_event_bus()
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// 断网：没有任何别的路径去复活连接——发送不会自己重连；链路按退避重建，断线期间发出的消息
+/// 断线：没有任何别的路径去复活连接——发送不会自己重连；链路立即重开一轮，断线期间发出的消息
 /// 在新连接上发出且只发一次；全程同时最多一条连接。
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_outage_is_recovered_by_the_link_alone() {
@@ -593,16 +593,24 @@ async fn an_outage_is_recovered_by_the_link_alone() {
     wait_connected(&client, Duration::from_secs(10)).await;
     let session = client.connected_apis().await.unwrap();
 
+    let before_cut = observed.statuses.lock().unwrap().len();
     a.relay.cut().await;
+    // 首条连接还在补同步时断的报 connecting，上过线的报 switching。
+    let after_cut = || {
+        observed.statuses.lock().unwrap()[before_cut..]
+            .iter()
+            .map(|(_, status)| status.phase)
+            .collect::<Vec<_>>()
+    };
     wait_until(
-        "unexpected loss schedules a retry",
+        "unexpected loss starts a new round",
         Duration::from_secs(5),
         || async {
-            observed.statuses.lock().unwrap().iter().any(|(_, status)| {
+            after_cut().iter().any(|phase| {
                 matches!(
-                    status.phase,
-                    ConnectionPhase::Reconnecting | ConnectionPhase::Switching
-                ) && status.next_retry_at.is_some()
+                    phase,
+                    ConnectionPhase::Connecting | ConnectionPhase::Switching
+                )
             })
         },
     )
@@ -630,11 +638,10 @@ async fn an_outage_is_recovered_by_the_link_alone() {
         session.session_generation()
     );
     assert!(observed.failed.lock().unwrap().is_empty());
-    let phases = observed.phases();
+    let phases = after_cut();
     assert!(
-        phases.contains(&ConnectionPhase::Reconnecting)
-            || phases.contains(&ConnectionPhase::Switching),
-        "the outage is visible to the host: {phases:?}"
+        !phases.contains(&ConnectionPhase::Reconnecting),
+        "the outage goes straight to a new round: {phases:?}"
     );
     let _ = client.logout().await;
 }

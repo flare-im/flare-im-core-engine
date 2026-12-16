@@ -12,8 +12,8 @@ use super::status::{ActionRequiredReason, LinkPhase};
 
 /// 连续这么多轮候选全部失败，进入 Recovering（对外 serviceUnavailable）。
 pub const RECOVERING_AFTER_FAILED_ROUNDS: u32 = 2;
-/// Recovering 期间的退避上限（§3.11：引导失败退避，上限 5 分钟）。
-pub const RECOVERING_CAP_MS: u64 = 300_000;
+/// 已上线的连接失败后立即开的那一轮最多推迟这么久：同一时刻断开的一批客户端不撞在同一毫秒重连。
+pub const FIRST_ROUND_JITTER_MS: u64 = 300;
 /// 手机上应用在后台、链路断开之后，引擎最多自己再连这么多轮；用完就停下，等回到前台、网络恢复或
 /// 显式的重连请求。后台没有界面在等，按退避一直空转只是耗电，而提示此时已由推送通道负责。
 pub const BACKGROUND_RECONNECT_ROUNDS: u32 = 3;
@@ -70,7 +70,8 @@ pub fn classify_rejection(rejection: &ServerRejection) -> RejectionKind {
 pub enum LinkLoss {
     /// 我方断开（主动断开、切换时关掉旧连接）：状态机自己发起的，不触发恢复。
     ClientRequested,
-    /// 计入熔断的失败：心跳判死、对端关闭、读写出错。立即换候选。
+    /// 计入熔断的失败：心跳判死、对端关闭、读写出错。立即开一轮（带
+    /// [`FIRST_ROUND_JITTER_MS`] 以内的抖动），这一轮也失败才按退避等。
     Failed,
     /// 服务端计划性关闭（排空、停机、再均衡）：窗口内随机时刻重连，优先 `prefer`；不计熔断。
     Planned { window_ms: Option<(u64, u64)> },
@@ -156,7 +157,7 @@ pub struct BackoffPolicy {
 
 pub const CONNECTION_BACKOFF: BackoffPolicy = BackoffPolicy {
     base_ms: 1_000,
-    cap_foreground_ms: 60_000,
+    cap_foreground_ms: 30_000,
     cap_background_ms: 300_000,
 };
 
@@ -179,7 +180,8 @@ pub struct RetryPlan {
     pub phase: LinkPhase,
 }
 
-/// 一轮连接失败后何时再试：去相关抖动，与服务端窗口取大。
+/// 一轮连接失败后何时再试：去相关抖动，与服务端窗口取大。前台有人在等，不论连续失败了几轮都按
+/// 前台上限；后台按后台上限。
 pub fn plan_retry(
     backoff: &mut Backoff,
     policy: &BackoffPolicy,
@@ -188,9 +190,7 @@ pub fn plan_retry(
     window_unit: f64,
 ) -> RetryPlan {
     let recovering = context.failed_rounds >= RECOVERING_AFTER_FAILED_ROUNDS;
-    let cap = if recovering {
-        RECOVERING_CAP_MS.max(u64::from(policy.cap_background_ms).min(RECOVERING_CAP_MS))
-    } else if context.foreground {
+    let cap = if context.foreground {
         u64::from(policy.cap_foreground_ms)
     } else {
         u64::from(policy.cap_background_ms)

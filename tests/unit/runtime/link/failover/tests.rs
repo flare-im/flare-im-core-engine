@@ -14,7 +14,7 @@ fn rejection(code: ErrorCode, reason: &str) -> ServerRejection {
 fn policy() -> BackoffPolicy {
     BackoffPolicy {
         base_ms: 1_000,
-        cap_foreground_ms: 60_000,
+        cap_foreground_ms: 30_000,
         cap_background_ms: 300_000,
     }
 }
@@ -55,24 +55,26 @@ fn retries_respect_server_windows_and_recovering() {
     assert_eq!(plan.at_ms, now + 15_000);
     assert_eq!(plan.phase, LinkPhase::Backoff);
 
-    // 连续两轮全部失败：Recovering，退避上限放宽到 5 分钟。
-    let mut backoff = Backoff { prev_ms: 200_000 };
-    let plan = plan_retry(
-        &mut backoff,
-        &policy(),
-        RetryContext {
-            foreground: true,
-            failed_rounds: 2,
-            server_window_ms: None,
-            now_ms: now,
-        },
-        0.99,
-        0.0,
-    );
-    assert_eq!(plan.phase, LinkPhase::Recovering);
-    assert!(plan.at_ms - now > 60_000 && plan.at_ms - now <= 300_000);
+    // 连续两轮全部失败：Recovering。前台仍按前台上限（有人在等），后台放宽到 5 分钟。
+    for (foreground, cap) in [(true, 30_000), (false, 300_000)] {
+        let mut backoff = Backoff { prev_ms: 200_000 };
+        let plan = plan_retry(
+            &mut backoff,
+            &policy(),
+            RetryContext {
+                foreground,
+                failed_rounds: 2,
+                server_window_ms: None,
+                now_ms: now,
+            },
+            0.99,
+            0.0,
+        );
+        assert_eq!(plan.phase, LinkPhase::Recovering);
+        assert_eq!(plan.at_ms - now, cap, "foreground={foreground}");
+    }
 
-    // 后台上限 300s，前台 60s。
+    // 后台上限 300s，前台 30s。
     let mut backoff = Backoff { prev_ms: 200_000 };
     let plan = plan_retry(
         &mut backoff,
@@ -86,7 +88,14 @@ fn retries_respect_server_windows_and_recovering() {
         0.99,
         0.0,
     );
-    assert_eq!(plan.at_ms - now, 60_000);
+    assert_eq!(plan.at_ms - now, 30_000);
+}
+
+/// 引擎实际用的退避：前台两轮之间最多 30 秒。
+#[test]
+fn the_connection_backoff_caps_the_foreground_at_thirty_seconds() {
+    assert_eq!(CONNECTION_BACKOFF.cap_foreground_ms, 30_000);
+    assert_eq!(CONNECTION_BACKOFF.cap_background_ms, 300_000);
 }
 
 /// 手机在后台最多自己连三轮；前台不限，没有推送可接手的平台（桌面、Web）后台也不限。

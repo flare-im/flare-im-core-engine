@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use flare_im_transport::HeartbeatAppState;
 use flare_im_transport::client::link::{ConnectFailure, ConnectReport};
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 
 use crate::application::commands::notification::NotificationInboundPipeline;
 use crate::application::commands::sync::tasks::conversation_summary_sync::ConversationSummarySync;
@@ -33,6 +33,7 @@ use crate::runtime::executor::now_millis;
 use crate::runtime::executor::timeout;
 use crate::runtime::executor::{spawn_background, spawn_background_task};
 use crate::runtime::extension::host::capability::AppNotices;
+use crate::runtime::link::probe::OutboxLink;
 use crate::runtime::link::server_clock::ServerClock;
 use crate::runtime::link::{
     ConnectionRuntime, ConnectionStatus, DeviceReach, LinkDriver, LinkFuture, LinkHandle,
@@ -46,8 +47,6 @@ use crate::runtime::session::CurrentUserIdStore;
 use crate::runtime::sync::manager::SyncManager;
 use crate::runtime::{ReliableSendQueue, ReliableSendQueueConfig};
 
-/// 补同步就绪的等待上限：到点还没就绪也按上线处理（同步在后台继续），不让「正在同步」一直挂着。
-const SYNC_READY_CAP: Duration = Duration::from_secs(10);
 /// 换了新连接后补发断链前多久之内发出的 ACK：覆盖心跳判死（前台 90 s）加验活窗口的时间。
 const ACK_REPLAY_WINDOW_MS: u64 = 120_000;
 /// 托管前冲刷的时限：攒着的送达确认发出去，在途的发送等到回执回来，到点就不再等。
@@ -59,6 +58,8 @@ const PARK_OUTBOX_POLL: Duration = Duration::from_millis(100);
 const PARK_ACK_CAP: Duration = Duration::from_secs(1);
 /// 应答之后送出最后一批送达确认的时限。
 const PARK_LAST_ACKS_CAP: Duration = Duration::from_millis(500);
+#[path = "link/catch_up.rs"]
+mod catch_up;
 #[path = "link/device_reports.rs"]
 mod device_reports;
 use device_reports::run_state_reports;
@@ -118,7 +119,11 @@ pub(crate) struct SdkEngineConfig {
     pub realtime_handlers: Option<Arc<crate::extension::realtime::RealtimeHandlers>>,
 }
 
-fn build_reliable_queue(config: &SdkEngineConfig) -> Option<Arc<ReliableSendQueue>> {
+/// `outbox_waiting`：链路断开期间有消息入队时通知链路状态机。
+fn build_reliable_queue(
+    config: &SdkEngineConfig,
+    outbox_waiting: &Arc<Notify>,
+) -> Option<Arc<ReliableSendQueue>> {
     config
         .stores
         .pending_sends()
@@ -141,7 +146,10 @@ fn build_reliable_queue(config: &SdkEngineConfig) -> Option<Arc<ReliableSendQueu
                     // 链路上线之前不派发：没有连接时发出去只会白白耗掉重试次数。
                     start_paused: true,
                 },
-                Arc::new(config.transport.link_probe()),
+                Arc::new(OutboxLink {
+                    probe: config.transport.link_probe(),
+                    waiting: outbox_waiting.clone(),
+                }),
             ))
         })
 }
@@ -149,7 +157,8 @@ fn build_reliable_queue(config: &SdkEngineConfig) -> Option<Arc<ReliableSendQueu
 impl SdkEngine {
     /// 创建引擎并启动链路状态机（空闲，等会话开始）。
     pub(crate) fn new(config: SdkEngineConfig) -> Self {
-        let reliable_queue = build_reliable_queue(&config);
+        let outbox_waiting = Arc::new(Notify::new());
+        let reliable_queue = build_reliable_queue(&config, &outbox_waiting);
         let SdkEngineConfig {
             stores,
             chain,
@@ -237,6 +246,7 @@ impl SdkEngine {
             bus.clone(),
             network_available,
             reach.clone(),
+            outbox_waiting,
         );
         let _ = link_driver.signals.set(link.signals());
         Self {
@@ -497,119 +507,6 @@ impl EngineLinkDriver {
         // 等在途发送的这段时间里又处理完的消息。
         self.delivery_acks.flush().await;
     }
-
-    /// 廉价判定本地是否已有当前用户可展示数据（会话非空即视为热启动）。
-    /// 存在性探测（EXISTS），不拉整张带 JOIN 的列表。
-    async fn has_local_user_data(&self) -> bool {
-        match self.stores.conversations.has_any().await {
-            Ok(has_any) => has_any,
-            Err(error) => {
-                tracing::warn!(error = %error, "本地数据探测失败，按冷启动处理");
-                false
-            }
-        }
-    }
-
-    /// 启动补同步并返回「就绪」的等待。`nonblocking=true` 走不抢占当前编排的 catch-up。
-    fn start_sync(&self, user_id: &str, run: SyncRunContext, nonblocking: bool) -> LinkFuture<()> {
-        // 先订阅再启动：就绪事件不能在订阅之前发出。只订就绪事件（量小，不会被进度事件挤掉）。
-        let receiver = self
-            .bus
-            .subscribe_filter(EventFilter::Type(SdkEventType::Sync(
-                SyncEventType::Readiness,
-            )));
-        let run_id = run.run_id.clone();
-        // T0 本地水合就绪：本地缓存此刻已可出图，UI 可立即收起骨架、不必等网络同步。
-        // 始终发布（即使热启/重连的 sync 为 Silent），因 Readiness 恒对 UI 可见。
-        self.bus.publish(SdkEvent::Sync(SyncNotify::Readiness {
-            run: run.clone(),
-            stage: ReadinessStage::LocalReady,
-        }));
-        if nonblocking {
-            self.sync_manager.run_nonblocking_with_context(
-                user_id,
-                run,
-                self.stores.clone(),
-                self.bus.clone(),
-            );
-        } else {
-            self.sync_manager
-                .run_with_context(user_id, run, self.stores.clone(), self.bus.clone());
-        }
-        // 会话上线即（重）装载防熵探测（重复调用会替换并中止旧循环，幂等）。
-        self.spawn_anti_entropy_probe();
-        boxed(wait_until_synced(receiver, run_id))
-    }
-
-    /// 低频防熵探测：每隔 [`ANTI_ENTROPY_INTERVAL`] 做一次摘要级静默对账（O(变化)，
-    /// 零增量时=1 个空响应 RPC）。兜"连接健康但下行事件被静默丢失、且无任何后续帧/触发"的
-    /// 极端窗口——事件驱动触发（waterline/重连/前台）覆盖不到它。
-    fn spawn_anti_entropy_probe(&self) {
-        const ANTI_ENTROPY_INTERVAL: Duration = Duration::from_secs(300);
-        let Some(summary_sync) = self.conversation_summary_sync.clone() else {
-            return;
-        };
-        let current_user_id = self.current_user_id.clone();
-        let task = spawn_background_task(async move {
-            loop {
-                delay(ANTI_ENTROPY_INTERVAL).await;
-                let user_id = current_user_id.read().await.clone();
-                if user_id.is_empty() {
-                    break;
-                }
-                if let Err(error) = summary_sync
-                    .sync_foreground_convergence(
-                        &user_id,
-                        SyncRunContext::silent_multidevice_private_data(),
-                    )
-                    .await
-                {
-                    tracing::debug!(error = %error, "anti-entropy probe failed (best-effort)");
-                }
-            }
-        });
-        let previous = {
-            let mut guard = self
-                .anti_entropy_probe
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            guard.replace(task)
-        };
-        if let Some(previous) = previous {
-            previous.abort();
-        }
-    }
-
-    fn abort_anti_entropy_probe(&self) {
-        let previous = {
-            let mut guard = self
-                .anti_entropy_probe
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            guard.take()
-        };
-        if let Some(previous) = previous {
-            previous.abort();
-        }
-    }
-}
-
-/// 等到这次补同步的前台新鲜度达成（或收敛），最多 [`SYNC_READY_CAP`]。
-async fn wait_until_synced(mut receiver: EventReceiver, run_id: String) {
-    let ready = async {
-        loop {
-            match receiver.recv().await {
-                Ok(SdkEvent::Sync(SyncNotify::Readiness { run, stage }))
-                    if run.run_id == run_id && !matches!(stage, ReadinessStage::LocalReady) =>
-                {
-                    return;
-                }
-                Ok(_) => {}
-                Err(_) => return,
-            }
-        }
-    };
-    let _ = timeout(SYNC_READY_CAP, ready).await;
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]

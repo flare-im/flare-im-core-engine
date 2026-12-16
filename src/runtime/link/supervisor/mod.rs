@@ -23,7 +23,7 @@ use std::time::Duration;
 use arc_swap::ArcSwap;
 use flare_im_transport::client::link::{ConnectFailure, ConnectReport, DisconnectReason};
 use rand::Rng;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Notify, mpsc, oneshot};
 
 use crate::domain::SdkState;
 use crate::domain::config::{CoreEndpoints, EndpointUpdate};
@@ -38,7 +38,8 @@ use super::connection::{ConnectionRuntime, now_ms};
 use super::driver::{LinkDriver, LinkFuture, LinkUp, boxed};
 use super::epoch::ConnectionEpoch;
 use super::failover::{
-    Backoff, LinkLoss, between, classify_loss, duration_ms, unattended_round_allowed,
+    Backoff, FIRST_ROUND_JITTER_MS, LinkLoss, between, classify_loss, duration_ms,
+    unattended_round_allowed,
 };
 use super::heartbeat_learning::{BeatOutcome, HeartbeatTrial};
 use super::reach::{BackgroundMode, DeviceReach, ReachProfile};
@@ -277,6 +278,8 @@ struct Supervisor {
     link_lost_at: Option<i64>,
     last_rtt: Option<Duration>,
     published: Option<ConnectionStatus>,
+    /// 发件箱在链路断开期间收到新消息时通知这里（见 [`Self::on_outbox_waiting`]）。
+    outbox_waiting: Arc<Notify>,
 }
 
 enum Wake {
@@ -285,6 +288,7 @@ enum Wake {
     Op(OpResult),
     HandedOver(HandOver),
     Timer,
+    OutboxWaiting,
 }
 
 /// 等槽里的操作完成并取出结果；槽空时永远不就绪。
@@ -347,6 +351,7 @@ impl Supervisor {
                 result = poll_slot(&mut self.op) => Wake::Op(result),
                 handed_over = poll_slot(&mut self.hand_over) => Wake::HandedOver(handed_over),
                 () = poll_timer(&mut self.timer) => Wake::Timer,
+                () = self.outbox_waiting.notified() => Wake::OutboxWaiting,
             };
             match wake {
                 Wake::Command(None) => break,
@@ -356,6 +361,7 @@ impl Supervisor {
                 Wake::Op(result) => self.on_op(result).await,
                 Wake::HandedOver(handed_over) => self.on_handed_over(handed_over).await,
                 Wake::Timer => self.on_timer().await,
+                Wake::OutboxWaiting => self.on_outbox_waiting(),
             }
             #[cfg(not(target_arch = "wasm32"))]
             self.connection.heartbeat_learning.persist_pending().await;

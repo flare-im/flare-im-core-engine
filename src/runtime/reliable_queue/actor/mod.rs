@@ -29,11 +29,10 @@ use crate::runtime::executor::spawn_background_task;
 use crate::runtime::executor::{deadline_after, is_deadline_elapsed};
 use crate::runtime::link::probe::LinkProbe;
 use crate::runtime::session::CurrentUserIdStore;
+use window::AdaptiveInFlightWindow;
 
 /// 写出队列满时告警的最短间隔：写出任务卡住时每一轮派发都会碰到。
 const WRITER_FULL_WARN_INTERVAL_MS: u64 = 30_000;
-const ADAPTIVE_INITIAL_MAX_IN_FLIGHT: usize = 4;
-const ADAPTIVE_MIN_IN_FLIGHT: usize = 1;
 
 /// 帧交给传输层后这么久还没等到 SendAck，就怀疑连接已经半开，请求一次验活。
 ///
@@ -227,52 +226,6 @@ struct InFlightSend {
 struct AwaitingDurableAck {
     entry: PendingSendVo,
     deadline_ms: u64,
-}
-
-#[derive(Debug, Clone)]
-struct AdaptiveInFlightWindow {
-    current: usize,
-    max: usize,
-    consecutive_successes: usize,
-}
-
-impl AdaptiveInFlightWindow {
-    fn new(max: usize) -> Self {
-        let max = max.max(ADAPTIVE_MIN_IN_FLIGHT);
-        Self {
-            current: max.clamp(ADAPTIVE_MIN_IN_FLIGHT, ADAPTIVE_INITIAL_MAX_IN_FLIGHT),
-            max,
-            consecutive_successes: 0,
-        }
-    }
-
-    fn current(&self) -> usize {
-        self.current
-    }
-
-    fn note_success(&mut self) -> bool {
-        if self.current >= self.max {
-            self.consecutive_successes = 0;
-            return false;
-        }
-        self.consecutive_successes = self.consecutive_successes.saturating_add(1);
-        if self.consecutive_successes < self.current {
-            return false;
-        }
-        self.current = (self.current + 1).min(self.max);
-        self.consecutive_successes = 0;
-        true
-    }
-
-    fn note_congestion(&mut self) -> bool {
-        self.consecutive_successes = 0;
-        let next = (self.current / 2).max(ADAPTIVE_MIN_IN_FLIGHT);
-        if next == self.current {
-            return false;
-        }
-        self.current = next;
-        true
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -635,6 +588,12 @@ async fn enqueue_message(
             messages: vec![optimistic],
         }));
     let _ = resp.send(Ok(()));
+    // 链路断开时有人发了消息：叫链路别等退避的原定时刻。
+    if st.paused_since_ms.is_some()
+        && let Some(link) = &st.link_probe
+    {
+        link.outbox_waiting();
+    }
     try_send_next(st).await?;
     record_queue_health(st);
     Ok(())

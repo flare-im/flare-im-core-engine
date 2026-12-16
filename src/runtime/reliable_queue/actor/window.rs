@@ -1,5 +1,55 @@
 use super::*;
 
+const ADAPTIVE_INITIAL_MAX_IN_FLIGHT: usize = 4;
+const ADAPTIVE_MIN_IN_FLIGHT: usize = 1;
+
+/// 自适应在途窗口：连续成功一个窗口就加一，拥塞时减半。
+#[derive(Debug, Clone)]
+pub(super) struct AdaptiveInFlightWindow {
+    current: usize,
+    max: usize,
+    consecutive_successes: usize,
+}
+
+impl AdaptiveInFlightWindow {
+    pub(super) fn new(max: usize) -> Self {
+        let max = max.max(ADAPTIVE_MIN_IN_FLIGHT);
+        Self {
+            current: max.clamp(ADAPTIVE_MIN_IN_FLIGHT, ADAPTIVE_INITIAL_MAX_IN_FLIGHT),
+            max,
+            consecutive_successes: 0,
+        }
+    }
+
+    pub(super) fn current(&self) -> usize {
+        self.current
+    }
+
+    pub(super) fn note_success(&mut self) -> bool {
+        if self.current >= self.max {
+            self.consecutive_successes = 0;
+            return false;
+        }
+        self.consecutive_successes = self.consecutive_successes.saturating_add(1);
+        if self.consecutive_successes < self.current {
+            return false;
+        }
+        self.current = (self.current + 1).min(self.max);
+        self.consecutive_successes = 0;
+        true
+    }
+
+    pub(super) fn note_congestion(&mut self) -> bool {
+        self.consecutive_successes = 0;
+        let next = (self.current / 2).max(ADAPTIVE_MIN_IN_FLIGHT);
+        if next == self.current {
+            return false;
+        }
+        self.current = next;
+        true
+    }
+}
+
 pub(super) fn record_queue_health(st: &QueueState) {
     st.metrics
         .gauge("reliable_queue.in_flight", st.in_flight.len() as i64);

@@ -222,6 +222,18 @@ impl Supervisor {
         self.schedule_retry(None);
     }
 
+    /// 前台有消息进了发件箱而链路停在退避里：用户在等这条消息，不等原定的时刻，立即开一轮。不重置
+    /// 退避与轮数，这一轮再失败照常等更久；服务端要求的等待（过载）照旧。
+    pub(super) fn on_outbox_waiting(&mut self) {
+        if self.foreground
+            && matches!(self.phase, LinkPhase::Backoff | LinkPhase::Recovering)
+            && self.facts.retry_reason != Some("overloaded")
+        {
+            tracing::info!("a message is waiting in the outbox; reconnecting now");
+            self.begin_round();
+        }
+    }
+
     /// 按退避安排下一轮（去相关抖动，考虑服务端窗口）。
     pub(super) fn schedule_retry(&mut self, server_window_ms: Option<(u64, u64)>) {
         if self.stops_unattended_retry() {
