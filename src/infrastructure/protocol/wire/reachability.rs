@@ -29,10 +29,12 @@ pub(crate) fn device_state_report(
 pub(crate) fn delivery_position(
     conversation_id: String,
     last_delivered_seq: u64,
+    server_msg_ids: Vec<String>,
 ) -> ConversationAck {
     ConversationAck {
         conversation_id,
         last_delivered_seq,
+        server_msg_ids,
         ..Default::default()
     }
 }

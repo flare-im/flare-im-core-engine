@@ -1,4 +1,7 @@
 //! Revoke-only write-ahead journal. No bearer, OS token, message or remote URL.
+//!
+//! A confirmed binding also records whose it is and what it registered, both as digests, so a
+//! restarted process keeps it instead of revoking it.
 #[cfg(not(target_arch = "wasm32"))]
 use crate::runtime::notification::push::lifecycle::hex_id;
 use crate::runtime::notification::push::lifecycle::{ErrorCode, Result, digest, failure};
@@ -6,13 +9,15 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::{HttpClient, PushLifecycle};
+use super::{Attempt, HttpClient, PushLifecycle};
 
 pub(super) type JournalLease = Arc<tokio::sync::OwnedMutexGuard<()>>;
 
 pub(super) enum JournalChange {
     Record(Intent),
     Remove(String),
+    /// Mark the binding confirmed (`Some`) or release that mark before revoking it (`None`).
+    Confirm(String, Option<Confirmed>),
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -21,6 +26,17 @@ pub(super) struct Intent {
     pub revocation_token: String,
     pub endpoint: String,
     pub provider: String,
+    /// Set once the server confirmed the binding.
+    pub confirmed: Option<Confirmed>,
+}
+/// Who a confirmed binding belongs to and what it registered.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Confirmed {
+    /// Digest of the session identity (user, app, device).
+    pub owner: String,
+    /// Digest of the registered input (token and metadata).
+    pub input: String,
 }
 #[derive(Clone)]
 pub(super) struct Journal {
@@ -120,6 +136,9 @@ impl Journal {
                         || !crate::runtime::notification::push::lifecycle::valid_provider(
                             &e.provider,
                         )
+                        || e.confirmed
+                            .as_ref()
+                            .is_some_and(|c| !hex_id(&c.owner) || !hex_id(&c.input))
                 })
             {
                 return Err(failure(ErrorCode::DatabaseError));
@@ -153,6 +172,25 @@ impl Journal {
             .filter(|v| digest(&v.revocation_token) != id)
             .cloned()
             .collect::<Vec<_>>();
+        self.save(next)
+    }
+    pub fn confirm(&mut self, id: &str, confirmed: Option<Confirmed>) -> Result<()> {
+        let mut changed = false;
+        let next = self
+            .entries
+            .iter()
+            .cloned()
+            .map(|mut v| {
+                if digest(&v.revocation_token) == id && v.confirmed != confirmed {
+                    v.confirmed = confirmed.clone();
+                    changed = true;
+                }
+                v
+            })
+            .collect::<Vec<_>>();
+        if !changed {
+            return Ok(());
+        }
         self.save(next)
     }
     fn save(&mut self, entries: Vec<Intent>) -> Result<()> {
@@ -225,6 +263,8 @@ impl PushLifecycle {
                 .as_ref()
                 .is_some_and(|journal| !journal.entries.is_empty())
             {
+                // The old deployment's bindings are not kept: revoke them before moving on.
+                state.attempts.clear();
                 state.last_error = Some("storage".into());
                 return Err(failure(ErrorCode::DatabaseError));
             }
@@ -237,9 +277,20 @@ impl PushLifecycle {
             self.lock().last_error = Some("storage".into());
         })?;
         let mut state = self.lock();
+        // Bindings confirmed before a restart stay until a session claims them (I2).
+        state.attempts = opened
+            .entries
+            .iter()
+            .filter_map(|intent| {
+                let confirmed = intent.confirmed.as_ref()?;
+                Some((
+                    digest(&intent.revocation_token),
+                    Attempt::restored(&intent.provider, confirmed),
+                ))
+            })
+            .collect();
         state.journal = Some(opened);
         state.transport = Some(transport);
-        state.attempts.clear();
         Ok(())
     }
 
@@ -260,14 +311,23 @@ impl PushLifecycle {
             .journal
             .clone()
             .ok_or_else(|| failure(ErrorCode::DatabaseError))?;
-        let (result, removed_id) = match change {
-            JournalChange::Record(intent) => (journal.add(intent), None),
-            JournalChange::Remove(id) => (journal.remove(&id), Some(id)),
+        let (result, removed_id, confirmed_id) = match change {
+            JournalChange::Record(intent) => (journal.add(intent), None, None),
+            JournalChange::Remove(id) => (journal.remove(&id), Some(id), None),
+            JournalChange::Confirm(id, confirmed) => {
+                let marked = confirmed.is_some().then(|| id.clone());
+                (journal.confirm(&id, confirmed), None, marked)
+            }
         };
         let mut state = self.lock();
         state.journal = Some(journal);
         if let Some(id) = removed_id {
             state.attempts.remove(&id);
+        }
+        if result.is_ok()
+            && let Some(attempt) = confirmed_id.and_then(|id| state.attempts.get_mut(&id))
+        {
+            attempt.confirmed = true;
         }
         result
     }

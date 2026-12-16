@@ -18,6 +18,7 @@ use crate::application::commands::notification::NotificationInboundPipeline;
 use crate::application::commands::{EventClaim, EventDeduper, EventReservation, MessageDeduper};
 use crate::domain::IMMessage;
 use crate::domain::ReliableSendQueuePort;
+use crate::domain::link::model::Delivery;
 use crate::domain::sync::port::SessionSyncRunner;
 use crate::domain::timeline::contiguous_message_seq;
 use crate::domain::transaction::StorePorts;
@@ -34,7 +35,6 @@ use crate::runtime::executor::now_millis;
 use crate::runtime::executor::spawn_background;
 use crate::runtime::link::DeviceReach;
 use crate::runtime::link::server_clock::ServerClock;
-use crate::runtime::notification::AlertLedger;
 use crate::runtime::notification::delivery_acks::DeliveryAcks;
 use flare_im_core_protocol::common::TypingAggregatePacket;
 
@@ -81,7 +81,7 @@ struct PersistJob {
     link: Option<crate::runtime::link::epoch::ConnectionLease>,
     batch: InboundBatch,
     user_id: String,
-    delivery_due: Vec<(String, u64)>,
+    delivery_due: Vec<Delivery>,
 }
 
 const PERSIST_WORKER_BATCH_MAX_MESSAGES: usize = 128;
@@ -116,8 +116,6 @@ pub struct Dispatcher {
     server_clock: ServerClock,
     /// 送达确认的出口。引擎为每条连接的分发器装上；没装（单测、离线工具）就不确认。
     delivery: Option<DeliveryConfirmation>,
-    /// 提示台账：本进程确认了的消息记进去，之后同一条的推送不再响。引擎装上；没装就不记。
-    alerts: Option<Arc<AlertLedger>>,
     metrics: MetricsRecorder,
 }
 
@@ -163,7 +161,6 @@ impl Dispatcher {
             realtime_handlers: None,
             server_clock: ServerClock::new(),
             delivery: None,
-            alerts: None,
             metrics,
         }
     }
@@ -175,13 +172,6 @@ impl Dispatcher {
         acks: Arc<DeliveryAcks>,
     ) -> Self {
         self.delivery = Some(DeliveryConfirmation::new(reach, acks));
-        self
-    }
-
-    /// 装上提示台账：确认即承诺由本进程提示，确认过的消息记进去，确认在路上丢了、推送照样到达时
-    /// 不再响第二次。
-    pub(crate) fn with_alert_ledger(mut self, alerts: Arc<AlertLedger>) -> Self {
-        self.alerts = Some(alerts);
         self
     }
 

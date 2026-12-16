@@ -207,6 +207,8 @@ impl ClientRuntime {
         if let Some(api) = capability_api.as_ref() {
             api.end_bundle_sessions(presence_user_id.as_deref()).await;
         }
+        // 登出撤销这台设备的推送绑定；切账号、重连只是脱开会话，绑定留给同一身份的下一个会话。
+        self.device.push_lifecycle.sign_out();
         self.reconcile_push_in_background();
         if let Some(engine) = engine.as_ref() {
             engine.deactivate_local_session().await;

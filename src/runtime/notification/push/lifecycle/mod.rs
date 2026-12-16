@@ -29,7 +29,7 @@ mod journal;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "../../../../../tests/unit/runtime/notification/push/lifecycle/tests.rs"]
 pub(crate) mod tests;
-use journal::{Intent, Journal, JournalChange, JournalLease};
+use journal::{Confirmed, Intent, Journal, JournalChange, JournalLease};
 
 #[derive(Clone)]
 struct Session {
@@ -39,6 +39,8 @@ struct Session {
     http: HttpClient,
     /// The binding's `expiresAtMs` is checked against the server's clock.
     server_clock: crate::runtime::link::server_clock::ServerClock,
+    /// Digest of the session identity (user, app, device) a binding belongs to.
+    owner: String,
 }
 impl Session {
     fn current(&self) -> bool {
@@ -57,10 +59,27 @@ pub(crate) struct AttachPushSession {
     pub server_clock: crate::runtime::link::server_clock::ServerClock,
 }
 struct Attempt {
-    epoch: u64,
+    /// The session generation that registered or claimed it; `None` for a binding confirmed
+    /// before a restart that no session has claimed yet.
+    epoch: Option<u64>,
     provider: String,
+    /// Digest of the identity it was registered for.
+    owner: String,
+    /// Digest of the registered input.
     digest: String,
     confirmed: bool,
+}
+impl Attempt {
+    /// A binding confirmed before a restart. It is read back once a session claims it.
+    fn restored(provider: &str, confirmed: &Confirmed) -> Self {
+        Self {
+            epoch: None,
+            provider: provider.to_owned(),
+            owner: confirmed.owner.clone(),
+            digest: confirmed.input.clone(),
+            confirmed: false,
+        }
+    }
 }
 #[derive(Default)]
 struct State {
@@ -241,18 +260,34 @@ impl PushLifecycle {
         s.last_error = None;
         Ok(())
     }
+    /// The host withdrew the provider's token: its bindings are revoked.
     pub fn clear(&self, provider: &str) -> Result<()> {
         if !valid_provider(provider) {
             return Err(failure(ErrorCode::InvalidParameter));
         }
-        self.lock().desired.remove(provider);
+        let mut s = self.lock();
+        s.desired.remove(provider);
+        s.attempts.retain(|_, attempt| attempt.provider != provider);
         Ok(())
     }
+    /// Permission starts unknown (`false`) and keeps restored bindings; an explicit denial revokes.
     pub fn permission(&self, allowed: bool) {
-        self.lock().permission = allowed;
+        let mut s = self.lock();
+        s.permission = allowed;
+        if !allowed {
+            s.attempts.clear();
+        }
     }
+    /// The session is gone for now (reconnect, account open). Confirmed bindings wait for the next
+    /// session, which keeps them if it is the same identity; unconfirmed ones are revoked.
     pub fn detach(&self) {
         self.lock().session = None;
+    }
+    /// Explicit logout: every binding on this device is revoked, claimed or not.
+    pub fn sign_out(&self) {
+        let mut s = self.lock();
+        s.session = None;
+        s.attempts.clear();
     }
     /// Load revoke-only intent without a login. Serializes endpoint changes with IO;
     /// old capabilities are never forwarded to a newly configured deployment.
@@ -360,9 +395,17 @@ impl PushLifecycle {
         }
         self.configure_under_lease(&lease, pinned.clone(), root, &device)
             .await?;
+        let owner = digest(&format!("{user}\0{app}\0{device}"));
         let mut s = self.lock();
         if generation.load(Ordering::Acquire) != epoch {
             return Err(failure(ErrorCode::NotConnected));
+        }
+        // Bindings of the same identity (kept across a restart or a re-login) belong to this
+        // session; another identity's (an account switch) are revoked.
+        for attempt in s.attempts.values_mut() {
+            if attempt.owner == owner {
+                attempt.epoch = Some(epoch);
+            }
         }
         s.session = Some(Session {
             epoch,
@@ -370,6 +413,7 @@ impl PushLifecycle {
             push_token_path,
             http: pinned,
             server_clock,
+            owner,
         });
         s.last_error = None;
         Ok(())
@@ -388,22 +432,14 @@ impl PushLifecycle {
         let confirmed = s
             .attempts
             .values()
-            .filter(|a| {
-                a.confirmed
-                    && s.session
-                        .as_ref()
-                        .is_some_and(|v| v.current() && v.epoch == a.epoch)
-                    && s.permission
-                    && s.desired
-                        .get(&a.provider)
-                        .is_some_and(|v| input_digest(v) == a.digest)
-            })
+            .filter(|a| a.confirmed && Self::serves(&s, a))
             .count();
-        let pending = s
-            .journal
-            .as_ref()
-            .map_or(0, |j| j.entries.len())
-            .saturating_sub(confirmed);
+        let pending = s.journal.as_ref().map_or(0, |j| {
+            j.entries
+                .iter()
+                .filter(|e| !self.keep_unlocked(&s, &digest(&e.revocation_token)))
+                .count()
+        });
         PushLifecycleStatus {
             state: if pending > 0 || s.last_error.is_some() {
                 "pending"
@@ -441,21 +477,11 @@ impl PushLifecycle {
             return Ok(());
         }
         let lease = self.journal_lease().await;
-        let (transport, entries) = {
-            let s = self.lock();
-            (
-                s.transport.clone(),
-                s.journal
-                    .as_ref()
-                    .map(|j| j.entries.clone())
-                    .unwrap_or_default(),
-            )
-        };
-        let Some(transport) = transport else {
+        let Some(transport) = self.lock().transport.clone() else {
             return Ok(());
         };
         let endpoint = digest(&transport.endpoint_identity());
-        self.reconcile_journal(&lease, &transport, entries, &endpoint)
+        self.reconcile_journal(&lease, &transport, &endpoint)
             .await?;
         let (session, desired, permission) = {
             let s = self.lock();
@@ -465,12 +491,13 @@ impl PushLifecycle {
             self.lock().last_error = None;
             return Ok(());
         };
+        let mut registered = false;
         for input in desired.into_values() {
             let already_registered = {
                 let s = self.lock();
-                s.attempts.iter().any(|(id, a)| {
-                    a.provider == input.provider && a.confirmed && self.keep_unlocked(&s, id)
-                })
+                s.attempts
+                    .values()
+                    .any(|a| a.provider == input.provider && a.confirmed && Self::serves(&s, a))
             };
             if already_registered {
                 continue;
@@ -481,6 +508,12 @@ impl PushLifecycle {
             {
                 return Ok(());
             }
+            registered = true;
+        }
+        if registered {
+            // Establish before breaking: the bindings a new one replaced go only now.
+            self.reconcile_journal(&lease, &transport, &endpoint)
+                .await?;
         }
         self.lock().last_error = None;
         Ok(())
@@ -494,16 +527,17 @@ impl PushLifecycle {
         input: &PushTokenInput,
     ) -> Result<bool> {
         let attempt = Attempt {
-            epoch: session.epoch,
+            epoch: Some(session.epoch),
             provider: input.provider.clone(),
+            owner: session.owner.clone(),
             digest: input_digest(input),
             confirmed: false,
         };
-        if !session.current() || !Self::registration_is_current(&self.lock(), &attempt) {
+        if !session.current() || !Self::serves(&self.lock(), &attempt) {
             return Ok(false);
         }
         let view = self.inspect(session, &input.provider, "").await?;
-        if !Self::registration_is_current(&self.lock(), &attempt) {
+        if !Self::serves(&self.lock(), &attempt) {
             return Ok(false);
         }
         let secret = rand::random::<[u8; 32]>()
@@ -515,12 +549,13 @@ impl PushLifecycle {
             revocation_token: secret,
             endpoint: endpoint.to_owned(),
             provider: input.provider.clone(),
+            confirmed: None,
         };
         self.persist_journal_change(lease, JournalChange::Record(intent))
             .await?;
         {
             let mut state = self.lock();
-            if !Self::registration_is_current(&state, &attempt) {
+            if !Self::serves(&state, &attempt) {
                 return Ok(false);
             }
             state.attempts.insert(id.clone(), attempt);
@@ -534,39 +569,60 @@ impl PushLifecycle {
         if !response.success || response.binding_id != id {
             return Err(failure(ErrorCode::InternalError));
         }
-        let mut state = self.lock();
-        if self.keep_unlocked(&state, &id)
-            && let Some(attempt) = state.attempts.get_mut(&id)
-        {
-            attempt.confirmed = true;
-        }
+        self.confirm_binding(lease, &id).await?;
         Ok(true)
     }
 
-    async fn retain_registered_binding(&self, id: &str, provider: &str) -> Result<bool> {
-        if !self.keep(id) {
-            return Ok(false);
+    /// The server confirmed the binding: write whose it is and what it registered to the journal
+    /// first, so a restart keeps it, then mark it confirmed.
+    async fn confirm_binding(&self, lease: &JournalLease, id: &str) -> Result<()> {
+        let confirmed = {
+            let s = self.lock();
+            s.attempts
+                .get(id)
+                .filter(|_| self.keep_unlocked(&s, id))
+                .map(|a| Confirmed {
+                    owner: a.owner.clone(),
+                    input: a.digest.clone(),
+                })
+        };
+        match confirmed {
+            Some(confirmed) => {
+                self.persist_journal_change(
+                    lease,
+                    JournalChange::Confirm(id.to_owned(), Some(confirmed)),
+                )
+                .await
+            }
+            None => Ok(()),
         }
+    }
+
+    async fn retain_registered_binding(
+        &self,
+        lease: &JournalLease,
+        id: &str,
+        provider: &str,
+    ) -> Result<bool> {
         let (confirmed, session) = {
             let s = self.lock();
+            if !self.keep_unlocked(&s, id) {
+                return Ok(false);
+            }
             (
                 s.attempts.get(id).is_some_and(|a| a.confirmed),
                 s.session.clone(),
             )
         };
-        if confirmed {
+        // Kept between sessions only when confirmed: read back once a session claims it.
+        let Some(session) = session.filter(|session| !confirmed && session.current()) else {
             return Ok(true);
-        }
-        let Some(session) = session else {
-            return Ok(false);
         };
         let view = self.inspect(&session, provider, id).await?;
         if view.state != "active" || view.current_binding_id != id || !self.keep(id) {
             return Ok(false);
         }
-        if let Some(attempt) = self.lock().attempts.get_mut(id) {
-            attempt.confirmed = true;
-        }
+        self.confirm_binding(lease, id).await?;
         Ok(true)
     }
 
@@ -574,19 +630,30 @@ impl PushLifecycle {
         &self,
         lease: &JournalLease,
         transport: &HttpClient,
-        entries: Vec<Intent>,
         endpoint: &str,
     ) -> Result<()> {
+        let entries = self
+            .lock()
+            .journal
+            .as_ref()
+            .map(|j| j.entries.clone())
+            .unwrap_or_default();
         for intent in entries {
             if intent.endpoint != endpoint {
                 return Err(failure(ErrorCode::ConfigurationError));
             }
             let id = digest(&intent.revocation_token);
             if self
-                .retain_registered_binding(&id, &intent.provider)
+                .retain_registered_binding(lease, &id, &intent.provider)
                 .await?
             {
                 continue;
+            }
+            // Drop the confirmed mark before the request: a revoke lost offline is retried after a
+            // restart instead of being kept.
+            if intent.confirmed.is_some() {
+                self.persist_journal_change(lease, JournalChange::Confirm(id.clone(), None))
+                    .await?;
             }
             let response: HttpApiResponse<Revoked> = io(transport.post(
                 "/api/v1/push/bindings/revoke",
@@ -602,22 +669,51 @@ impl PushLifecycle {
         Ok(())
     }
 
+    /// Whether the journal keeps this binding (I2: establish before breaking). A confirmed binding
+    /// goes only on logout, an account switch, a denied permission or a withdrawn token, or once a
+    /// replacement for its provider is registered. Until a session, permission and token are
+    /// known (a restart, a background launch, a re-login) it stays.
     fn keep_unlocked(&self, s: &State, id: &str) -> bool {
-        s.attempts
-            .get(id)
-            .is_some_and(|attempt| Self::registration_is_current(s, attempt))
+        let Some(attempt) = s.attempts.get(id) else {
+            return false;
+        };
+        // A stale session is one being detached (account open): treat it as none.
+        let Some(session) = s.session.as_ref().filter(|session| session.current()) else {
+            // Between sessions a binding stays once the server confirmed it (marked in the journal).
+            return s.journal.as_ref().is_some_and(|j| {
+                j.entries
+                    .iter()
+                    .any(|e| e.confirmed.is_some() && digest(&e.revocation_token) == id)
+            });
+        };
+        // The session claims its identity's bindings on attach; one it did not claim is another
+        // account's.
+        attempt.epoch == Some(session.epoch)
+            && (Self::serves(s, attempt) || !Self::replaced(s, id, attempt))
     }
 
-    fn registration_is_current(state: &State, attempt: &Attempt) -> bool {
+    /// The binding is the one this session wants now: permission given, same identity and input.
+    fn serves(state: &State, attempt: &Attempt) -> bool {
         state.permission
-            && state
-                .session
-                .as_ref()
-                .is_some_and(|session| session.current() && session.epoch == attempt.epoch)
+            && state.session.as_ref().is_some_and(|session| {
+                session.current()
+                    && Some(session.epoch) == attempt.epoch
+                    && session.owner == attempt.owner
+            })
             && state
                 .desired
                 .get(&attempt.provider)
                 .is_some_and(|input| input_digest(input) == attempt.digest)
+    }
+
+    /// Another confirmed binding of the same provider now serves in its place.
+    fn replaced(state: &State, id: &str, attempt: &Attempt) -> bool {
+        state.attempts.iter().any(|(other_id, other)| {
+            other_id != id
+                && other.provider == attempt.provider
+                && other.confirmed
+                && Self::serves(state, other)
+        })
     }
     async fn inspect(&self, session: &Session, provider: &str, id: &str) -> Result<View> {
         let query = std::collections::HashMap::from([

@@ -98,12 +98,12 @@ fn a_loud_push_is_presented_once() {
     assert_eq!(decided(&loud("6"), &alerts, None, true).action, "present");
 }
 
-/// 链路已经确认（由本进程提示过）的那条，推送再来不响。
+/// 链路上本进程有意不响的那条（免打扰、正在看），推送再来也不响。
 #[test]
-fn an_alert_the_link_confirmed_is_not_repeated() {
+fn an_alert_the_link_silenced_is_not_repeated() {
     let alerts = AlertLedger::new();
     alerts.scope("0");
-    alerts.note_confirmed(&[("c1".to_owned(), 5)]);
+    alerts.note_silenced(&[("c1".to_owned(), 5)]);
     let payload = with(
         loud("5"),
         "collapse_id",

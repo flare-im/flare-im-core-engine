@@ -1,6 +1,6 @@
 //! 提示台账：每个合并键已经提示到哪个 seq、清除到哪个 seq。
 //!
-//! 同一条消息可能从两条路到达用户：链路在线时引擎确认了它（谁确认谁负责提示），确认却在路上丢了，
+//! 同一条消息可能从两条路到达用户：链路在线时引擎提示了它（或有意不响）并确认，确认却在路上丢了，
 //! 服务端照样发推送；推送本身也会重复、乱序。两条路用同一个合并键（`c:` + 会话短哈希，一个会话一条
 //! 通知），所以按合并键记下已提示的最大 seq，推送到达时比一下就知道该不该再响。
 //!
@@ -25,7 +25,7 @@ pub(crate) enum AlertSkip {
 
 #[derive(Debug, Clone, Copy, Default)]
 struct Mark {
-    /// 已提示（或由本进程确认、承诺提示）的最大 seq。
+    /// 已提示（或本进程有意不响）的最大 seq。
     alerted: u64,
     /// 已清除到的 seq。
     cleared: u64,
@@ -62,8 +62,8 @@ impl Ledger {
     }
 }
 
-/// 一个会话（一个登录账号）的提示台账。链路的分发器往里记「本进程确认了、由我提示」，推送入口往里
-/// 记「推送展示了、清除了」，两边都按它判断还该不该提示。
+/// 一个会话（一个登录账号）的提示台账。链路的提示决策点往里记「真提示了」「有意不响」，推送入口往里
+/// 记「推送展示了、清除了」，两边都按它判断还该不该提示。只是确认了、却没提示的不记。
 #[derive(Default)]
 pub(crate) struct AlertLedger {
     state: Mutex<Ledger>,
@@ -80,7 +80,7 @@ impl AlertLedger {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// 定下台账属于哪个应用：链路确认的消息要靠它算出合并键。应用变了（换了账号），旧记录全部作废。
+    /// 定下台账属于哪个应用：链路上的消息要靠它算出合并键。应用变了（换了账号），旧记录全部作废。
     pub fn scope(&self, app_id: &str) {
         let mut ledger = self.lock();
         if ledger.app.as_deref() != Some(app_id) {
@@ -96,14 +96,14 @@ impl AlertLedger {
         Some(conversation_collapse_id(app, conversation_id))
     }
 
-    /// 链路上实时到达、由本进程确认了的消息（会话、seq）。确认就是承诺由本进程提示，所以同一条的
-    /// 推送再到达时不该再响。还没定下应用时算不出合并键，不记。
-    pub fn note_confirmed(&self, delivered: &[(String, u64)]) {
+    /// 链路上实时到达、本进程有意不响的消息（会话、seq）：免打扰、正在看、闸门压住、关了前台提醒。
+    /// 本进程照样确认它们，同一条的推送再到达时也不该响。还没定下应用时算不出合并键，不记。
+    pub fn note_silenced(&self, silenced: &[(String, u64)]) {
         let mut ledger = self.lock();
         let Some(app) = ledger.app.clone() else {
             return;
         };
-        for (conversation_id, seq) in delivered {
+        for (conversation_id, seq) in silenced {
             if conversation_id.is_empty() || *seq == 0 {
                 continue;
             }

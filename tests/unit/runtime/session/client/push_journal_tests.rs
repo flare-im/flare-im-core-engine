@@ -1,4 +1,5 @@
-//! 推送恢复日志经 [`IMClient`] 公开入口的行为：初始化时接上旧实例留下的撤销意图、租约、宿主设备 id。
+//! 推送恢复日志经 [`IMClient`] 公开入口的行为：初始化时接上旧实例留下的撤销意图与确认绑定、租约、
+//! 宿主设备 id。
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
@@ -20,6 +21,11 @@ async fn normal_init_recovers_pending_revoke_before_login() {
         old.update(token("OS_PRIVATE")).unwrap();
         old.permission(true);
         assert_eq!(old.reconcile().await.state, "registered");
+        // 登出时撤销没送到：撤销意图留在日志里。
+        f.model.lock().unwrap().offline = true;
+        old.sign_out();
+        assert_eq!(old.reconcile().await.pending_revocations, 1);
+        f.model.lock().unwrap().offline = false;
     }
     let client = IMClient::new();
     client
@@ -76,11 +82,14 @@ async fn public_reconcile_reopens_journal_after_old_instance_releases_lease() {
         "a competing journal lease cannot be bypassed"
     );
     drop(old);
-    assert_eq!(
-        client.reconcile_push().await.unwrap().pending_revocations,
-        0
+    let status = client.reconcile_push().await.unwrap();
+    assert_eq!(status.last_error, None, "the journal reopened");
+    assert_eq!(status.pending_revocations, 0);
+    let m = f.model.lock().unwrap();
+    assert!(
+        m.active && m.revokes == 0,
+        "I2: the confirmed binding survives the restart"
     );
-    assert!(!f.model.lock().unwrap().active);
 }
 
 /// 宿主没给设备 id 时推送不开恢复日志：拿临时 id 去开的话，每次启动都是新 id，日志目录

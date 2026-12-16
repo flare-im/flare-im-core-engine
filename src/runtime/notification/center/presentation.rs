@@ -6,28 +6,29 @@ impl NotifyCenter {
     // ---------------------------------------------------------------------------------------
 
     /// 一批实时到达的消息里可能要提示的那些（同步不阻塞，供时间线先拿走消息）。此刻提示归推送时
-    /// 一条不剩。
+    /// 一条不剩。前台关了前台提醒、正在看的会话里的不提示，记进台账（有意不响）。
     pub(crate) fn live_candidates(&self, messages: &[IMMessage], user_id: &str) -> Vec<IMMessage> {
         let Some(surface) = self.reach.alert_surface() else {
             return Vec::new();
         };
-        if surface == AlertSurface::InApp
-            && self.cached_settings().is_some_and(|s| !s.foreground_alerts)
-        {
-            return Vec::new();
-        }
+        let in_app_off = surface == AlertSurface::InApp
+            && self.cached_settings().is_some_and(|s| !s.foreground_alerts);
         let host = self.host.load();
-        messages
+        let (candidates, silenced): (Vec<&IMMessage>, Vec<&IMMessage>) = messages
             .iter()
             .filter(|message| alertable(message, user_id))
-            .filter(|message| {
-                surface != AlertSurface::InApp || !host.is_focused(&message.conversation_id)
-            })
-            .cloned()
-            .collect()
+            .partition(|message| {
+                !in_app_off
+                    && (surface != AlertSurface::InApp
+                        || !host.is_focused(&message.conversation_id))
+            });
+        self.alerts.note_silenced(&positions(silenced));
+        candidates.into_iter().cloned().collect()
     }
 
     /// 决策、过闸门（或按会话合并）、出文案、交给宿主。在送达确认之前做完：确认即承诺由本进程提示。
+    /// 提示了的在出文案时已记进台账；其余的是有意不响（关了前台提醒、免打扰、勿扰、闸门压住），
+    /// 做完之后一并记下。此刻提示归推送时什么都不做、不记。
     pub(crate) async fn present_live(&self, candidates: Vec<IMMessage>, user_id: &str) {
         if candidates.is_empty() || self.ended() {
             return;
@@ -35,6 +36,17 @@ impl NotifyCenter {
         let Some(surface) = self.reach.alert_surface() else {
             return;
         };
+        let handled = positions(&candidates);
+        self.admit_live(surface, candidates, user_id).await;
+        // 做决策期间提示转给了推送（切到后台、托管）：不确认，也就不记，推送照常提示。
+        // shortcut: 这里记了之后、确认再判之前切走，或 `live_candidates` 记下之后切走，有意不响的那几条
+        // 推送副本也不响（用户刚刚还在前台）；要消除就得把记账挪到确认那一刻。
+        if self.reach.alert_surface().is_some() {
+            self.alerts.note_silenced(&handled);
+        }
+    }
+
+    async fn admit_live(&self, surface: AlertSurface, candidates: Vec<IMMessage>, user_id: &str) {
         let now = self.clock.now_ms() as i64;
         let summaries = self.summaries(&candidates).await;
         let settings = match self.cached_settings() {
@@ -447,11 +459,8 @@ impl NotifyCenter {
         let settings = match timeout(self.clock, Duration::from_millis(30), self.settings()).await {
             Ok(Ok(read)) => read.value.unwrap_or_default(),
             _ if presentation.surface == AlertSurface::InApp.as_str() => return false,
-            _ => {
-                presentation.sound = false;
-                presentation.vibrate = false;
-                return !self.ended();
-            }
+            // 读不到设置：载荷的响铃与振动是服务端按用户设置定的，照它展示，不降成静音。
+            _ => return !self.ended(),
         };
         if !self.apply_alert_settings(presentation, &settings) {
             return false;
@@ -561,4 +570,12 @@ impl NotifyCenter {
         };
         self.present(vec![order], &summaries, &user_id).await;
     }
+}
+
+/// 消息在台账里的位置：会话与 seq。
+fn positions<'a>(messages: impl IntoIterator<Item = &'a IMMessage>) -> Vec<(String, u64)> {
+    messages
+        .into_iter()
+        .map(|message| (message.conversation_id.clone(), message.conversation_seq))
+        .collect()
 }

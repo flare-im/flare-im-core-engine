@@ -83,7 +83,7 @@ pub struct SdkEngine {
     server_clock: ServerClock,
     /// 设备可达状态：前后台、后台展示方、托管进度，决定到达的消息由不由本进程确认。
     reach: Arc<DeviceReach>,
-    /// 提示台账：链路确认了的、推送展示过的，按合并键记到哪个 seq。属于这一个登录会话。
+    /// 提示台账：链路上提示了的与有意不响的、推送展示过的，按合并键记到哪个 seq。属于这一个登录会话。
     alerts: Arc<AlertLedger>,
     /// 链路在线时的提示决策点：应用内横幅、后台系统通知、修正与角标。
     notify: Arc<NotifyCenter>,
@@ -234,7 +234,6 @@ impl SdkEngine {
             realtime_handlers,
             server_clock: server_clock.clone(),
             reach: reach.clone(),
-            alerts: alerts.clone(),
             notify: notify.clone(),
             delivery_acks,
             state_reports,
@@ -480,8 +479,6 @@ pub(crate) struct EngineLinkDriver {
     server_clock: ServerClock,
     /// 设备可达状态：每条连接的监听器与分发器各带一份，托管交接的进度也记在这里。
     reach: Arc<DeviceReach>,
-    /// 提示台账：各条连接的分发器把确认了的消息记进去。
-    alerts: Arc<AlertLedger>,
     /// 提示决策点：每次上线读一次用户级通知设置。
     notify: Arc<NotifyCenter>,
     /// 送达确认的合并器：各条连接的分发器往里记，托管前从这里冲刷。
@@ -541,8 +538,7 @@ impl LinkDriver for EngineLinkDriver {
             )
             .with_realtime_handlers(self.realtime_handlers.clone())
             .with_server_clock(self.server_clock.clone())
-            .with_delivery_confirmation(self.reach.clone(), self.delivery_acks.clone())
-            .with_alert_ledger(self.alerts.clone()),
+            .with_delivery_confirmation(self.reach.clone(), self.delivery_acks.clone()),
         );
         // A2 win#2：建连后启动有界串行持久化 worker，使接收热路径的落盘脱离 socket 读循环。
         dispatcher.start_persist_worker();
@@ -581,8 +577,8 @@ impl LinkDriver for EngineLinkDriver {
         {
             tracing::debug!("flushing before parking ran out of time");
         }
-        // 从这里起等 PARKING 的应答。它之前服务端写出的帧到达时照常处理、照常确认；它之后到的帧
-        // 仍然落库，但不再确认，连接关闭时服务端把它们交给推送。
+        // 从这里起等 PARKING 的应答。它之前服务端写出的帧照常处理，应答之前处理完的照常确认；应答
+        // 之后才到或才处理完的帧仍然落库，但不再确认，连接关闭时服务端把它们交给推送。
         self.reach.begin_parking();
         self.state_reports
             .send_replace(Some(DeviceLinkState::Parking));

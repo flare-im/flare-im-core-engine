@@ -112,9 +112,13 @@ impl Dispatcher {
         self.metrics
             .counter("dispatcher.message_push_items_total", all.len() as u64);
         // 送达确认在帧到达时定下，处理完再发（见 `delivery_due`）。
-        let arrived = all
-            .iter()
-            .map(|m| (m.conversation_id.as_str(), m.conversation_seq));
+        let arrived = all.iter().map(|m| {
+            (
+                m.conversation_id.as_str(),
+                m.conversation_seq,
+                m.server_id.as_str(),
+            )
+        });
         let delivery_due = self.delivery_due(arrived);
         let messages = all
             .into_iter()
@@ -379,7 +383,7 @@ impl Dispatcher {
         messages: Vec<IMMessage>,
         reservations: Vec<EventReservation>,
         current_user_id: &str,
-        delivery_due: Vec<(String, u64)>,
+        delivery_due: Vec<Delivery>,
     ) {
         // Delivery-lag visibility (recv side): server create time vs local receipt. On a
         // co-located dev stack clock skew is ~0, so this approximates end-to-end delivery latency
@@ -426,7 +430,7 @@ impl Dispatcher {
     pub(super) async fn dispatch_single_event(
         &self,
         ev: &flare_im_core_protocol::common::Event,
-        delivery_due: Vec<(String, u64)>,
+        delivery_due: Vec<Delivery>,
     ) {
         let reservation = match self.event_deduper.claim(ev) {
             EventClaim::Applied => {

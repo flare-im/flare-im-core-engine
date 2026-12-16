@@ -76,6 +76,28 @@ pub enum DeviceLinkState {
     Parking,
 }
 
+/// 一个会话里由本进程确认的送达（`ConversationAck`）：处理到的最大 seq，加上没有 seq、只能按
+/// 服务端消息 ID 逐条确认的个人通知。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Delivery {
+    pub conversation_id: String,
+    /// 0 表示这里只有按消息 ID 确认的条目。
+    pub seq: u64,
+    pub message_ids: Vec<String>,
+}
+
+impl Delivery {
+    /// 并入同一会话的另一份：seq 取最大，消息 ID 合并去重。
+    pub fn merge(&mut self, other: Delivery) {
+        self.seq = self.seq.max(other.seq);
+        for message_id in other.message_ids {
+            if !self.message_ids.contains(&message_id) {
+                self.message_ids.push(message_id);
+            }
+        }
+    }
+}
+
 /// 连接送来的信号（监听器、采样任务）。带连接代数：旧连接的一律丢弃。
 #[derive(Debug, Clone)]
 pub enum LinkSignal {

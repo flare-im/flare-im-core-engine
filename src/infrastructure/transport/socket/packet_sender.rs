@@ -19,7 +19,7 @@ use flare_im_transport::protocol::{
 use prost::Message;
 use tokio::sync::Mutex;
 
-use crate::domain::link::model::DeviceLinkState;
+use crate::domain::link::model::{Delivery, DeviceLinkState};
 use crate::error::{CoreSdkError, ErrorCode, Result, from_rpc_status};
 use crate::infrastructure::protocol::wire::reachability::{
     delivery_batch, delivery_position, device_state_report,
@@ -250,12 +250,12 @@ impl PacketSender {
         self.send_realtime_control_best_effort(&control).await
     }
 
-    /// 送达确认：各会话从链路收到并处理完的最大 seq，合成一个 `AckBatch` 发出。服务端据此停止等待，
-    /// 不再把这些消息转给推送通道；发出即记进补发账本。
-    pub(crate) async fn send_delivery_acks(&self, delivered: Vec<(String, u64)>) -> Result<()> {
+    /// 送达确认：各会话从链路收到并处理完的最大 seq（没有 seq 的个人通知按消息 ID），合成一个
+    /// `AckBatch` 发出。服务端据此停止等待，不再把这些消息转给推送通道；发出即记进补发账本。
+    pub(crate) async fn send_delivery_acks(&self, delivered: Vec<Delivery>) -> Result<()> {
         let delivered = delivered
             .into_iter()
-            .map(|(id, seq)| delivery_position(id, seq))
+            .map(|d| delivery_position(d.conversation_id, d.seq, d.message_ids))
             .collect();
         self.send_delivery_batch(delivered).await
     }

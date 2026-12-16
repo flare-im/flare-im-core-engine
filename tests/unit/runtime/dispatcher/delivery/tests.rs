@@ -94,43 +94,52 @@ async fn a_backgrounded_phone_does_not_confirm_without_a_presenter() {
     assert_eq!(acks.pending_confirmations(), vec![("c1".to_owned(), 8)]);
 }
 
-/// 确认了的消息记进提示台账（按会话的合并键）：同一条的推送再到达时不再响。没确认的（后台没有
-/// 展示方）不记，推送照常提示。
+/// R5：没有 seq 的个人通知按消息 ID 确认。前台引擎不为它出横幅、收件箱里看得到，是有意不响，照样
+/// 确认；后台本进程提示不了它，不确认，交给推送（同一帧里带 seq 的消息照常确认）。
 #[tokio::test]
-async fn confirmed_deliveries_are_recorded_as_alerts() {
-    use crate::runtime::notification::{AlertLedger, AlertSkip, conversation_collapse_id};
-
-    let (dispatcher, reach, _acks) = wired("android");
-    let ledger = Arc::new(AlertLedger::new());
-    ledger.scope("0");
-    let dispatcher = dispatcher.with_alert_ledger(ledger.clone());
-    dispatcher.dispatch(push(&[("c1", 5)])).await.unwrap();
+async fn a_personal_notice_is_confirmed_by_its_message_id_only_in_the_foreground() {
+    let notice = |id: &str| Message {
+        server_id: id.to_owned(),
+        conversation_id: "inbox:me".into(),
+        conversation_seq: 0,
+        sender_id: "system".into(),
+        ..Default::default()
+    };
+    let (dispatcher, reach, acks) = wired("android");
+    dispatcher
+        .dispatch(DownlinkPayload::MessagePush(MessagePush {
+            messages: Vec::new(),
+            notifications: vec![notice("n-1")],
+        }))
+        .await
+        .unwrap();
     assert_eq!(
-        ledger.claim_alert(&conversation_collapse_id("0", "c1"), 5, false),
-        Err(AlertSkip::AlreadyAlerted)
+        acks.pending_message_ids(),
+        vec![("inbox:me".to_owned(), vec!["n-1".to_owned()])]
     );
+    assert!(acks.pending_confirmations().is_empty());
+    acks.flush().await;
 
     reach.set_foreground(false);
-    dispatcher.dispatch(push(&[("c2", 3)])).await.unwrap();
-    assert_eq!(
-        ledger.claim_alert(&conversation_collapse_id("0", "c2"), 3, false),
-        Ok(()),
-        "没确认的由推送提示"
+    reach.set_background_presenter(true);
+    let mut both = push(&[("c1", 4)]);
+    if let DownlinkPayload::MessagePush(push) = &mut both {
+        push.notifications.push(notice("n-2"));
+    }
+    dispatcher.dispatch(both).await.unwrap();
+    assert!(
+        acks.pending_message_ids().is_empty(),
+        "the background presenter cannot show a seq-less notice: push owns it"
     );
+    assert_eq!(acks.pending_confirmations(), vec![("c1".to_owned(), 4)]);
 }
 
 /// r16（R3）：确认即负责（I1）。帧在前台到达，落库之前手机切到后台、没有后台展示方：本进程已经
-/// 提示不了，就不能确认，也不能记成「已提示」。否则服务端不交接给推送，推送重投也被台账拦下，
-/// 这条提示丢失。
+/// 提示不了，就不能确认，服务端交接给推送。台账不记确认（只记真提示与有意不响），见
+/// `notification/center` 的测试。
 #[tokio::test]
-#[ignore = "B0 red test (R3): enable in B1"]
 async fn backgrounding_before_persistence_leaves_the_alert_to_push() {
-    use crate::runtime::notification::{AlertLedger, conversation_collapse_id};
-
     let (dispatcher, reach, acks) = wired("android");
-    let ledger = Arc::new(AlertLedger::new());
-    ledger.scope("0");
-    let dispatcher = dispatcher.with_alert_ledger(ledger.clone());
     let (tx, mut rx) = tokio::sync::mpsc::channel(1);
     assert!(dispatcher.persist_tx.set(tx).is_ok());
     dispatcher.dispatch(push(&[("c1", 1)])).await.unwrap();
@@ -142,11 +151,6 @@ async fn backgrounding_before_persistence_leaves_the_alert_to_push() {
         acks.pending_confirmations().is_empty(),
         "R3: confirmed {:?} although the phone went to the background without a presenter before the alert was decided",
         acks.pending_confirmations()
-    );
-    assert_eq!(
-        ledger.claim_alert(&conversation_collapse_id("0", "c1"), 1, false),
-        Ok(()),
-        "R3: the ledger recorded an alert that was never shown, so the push copy would be skipped"
     );
 }
 
@@ -160,11 +164,27 @@ async fn nothing_is_confirmed_after_the_parking_ack() {
     assert!(acks.pending_confirmations().is_empty());
 }
 
+/// 带 seq 的按会话取最大 seq；没有 seq 的按消息 ID 记；两样都没有、没有会话的略过。
 #[test]
-fn the_highest_seq_per_conversation_is_confirmed() {
-    let delivered = highest_seqs([("c1", 9), ("c2", 4), ("c1", 7), ("", 11), ("c3", 0)]);
-    assert_eq!(delivered, vec![("c1".to_owned(), 9), ("c2".to_owned(), 4)]);
-    assert!(highest_seqs(std::iter::empty()).is_empty());
+fn the_highest_seq_and_seq_less_message_ids_per_conversation_are_confirmed() {
+    let delivered = deliveries([
+        ("c1", 9, "m-9"),
+        ("c2", 4, "m-4"),
+        ("c1", 7, "m-7"),
+        ("", 11, "m-11"),
+        ("c3", 0, ""),
+        ("inbox", 0, "n-1"),
+    ]);
+    let at = |conversation_id: &str, seq: u64, message_ids: &[&str]| Delivery {
+        conversation_id: conversation_id.to_owned(),
+        seq,
+        message_ids: message_ids.iter().map(|id| (*id).to_owned()).collect(),
+    };
+    assert_eq!(
+        delivered,
+        vec![at("c1", 9, &[]), at("c2", 4, &[]), at("inbox", 0, &["n-1"])]
+    );
+    assert!(deliveries(std::iter::empty()).is_empty());
 }
 
 #[test]
@@ -172,6 +192,7 @@ fn only_message_events_name_a_delivery() {
     let message = Event {
         payload: Some(EventPayload::Message(
             flare_im_core_protocol::common::Message {
+                server_id: "m-12".into(),
                 conversation_id: "c1".into(),
                 conversation_seq: 12,
                 ..Default::default()
@@ -179,7 +200,7 @@ fn only_message_events_name_a_delivery() {
         )),
         ..Default::default()
     };
-    assert_eq!(arrived_message(&message), Some(("c1", 12)));
+    assert_eq!(arrived_message(&message), Some(("c1", 12, "m-12")));
 
     let read = Event {
         conversation_id: "c1".into(),

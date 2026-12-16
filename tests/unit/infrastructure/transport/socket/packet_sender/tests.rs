@@ -175,7 +175,11 @@ async fn reach_signals_without_a_client_are_not_connected() {
         .expect_err("no client");
     assert_eq!(err.code(), Some(ErrorCode::NotConnected), "{err}");
     let err = sender
-        .send_delivery_acks(vec![("c1".into(), 3)])
+        .send_delivery_acks(vec![crate::domain::link::model::Delivery {
+            conversation_id: "c1".into(),
+            seq: 3,
+            message_ids: Vec::new(),
+        }])
         .await
         .expect_err("no client");
     assert_eq!(err.code(), Some(ErrorCode::NotConnected), "{err}");

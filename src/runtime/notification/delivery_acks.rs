@@ -1,4 +1,5 @@
-//! 送达确认的合并：一小段时间内各会话处理到的最大 seq 合成一个批确认发出。
+//! 送达确认的合并：一小段时间内各会话处理到的最大 seq（与没有 seq 的个人通知的消息 ID）合成一个
+//! 批确认发出。
 //!
 //! 消息常常成串到达，逐条确认就是每条消息多一个上行帧。确认是取最大值语义，所以只留每个会话的最大
 //! seq，攒 [`COALESCE_WINDOW`] 发一次；这个窗口远小于服务端等确认的期限（后台 1.5 秒、前台 3 秒）。
@@ -9,6 +10,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use crate::domain::link::model::Delivery;
 use crate::domain::session::port::TaskSpawner;
 use crate::infrastructure::transport::socket::PacketSender;
 use flare_im_transport::platform::async_time::sleep as delay;
@@ -18,8 +20,8 @@ pub(crate) const COALESCE_WINDOW: Duration = Duration::from_millis(200);
 
 #[derive(Default)]
 struct Pending {
-    /// 会话 → 待确认的最大 seq。
-    highest: HashMap<String, u64>,
+    /// 会话 → 待确认的最大 seq 与消息 ID。
+    highest: HashMap<String, Delivery>,
     /// 已经有一次定时发送在路上。
     flush_scheduled: bool,
 }
@@ -45,8 +47,8 @@ impl DeliveryAcks {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// 记下一批已处理完的消息（会话、seq）。窗口里的第一批负责定时，到点一起发出。
-    pub fn confirm(self: &Arc<Self>, delivered: Vec<(String, u64)>) {
+    /// 记下一批已处理完的消息。窗口里的第一批负责定时，到点一起发出。
+    pub fn confirm(self: &Arc<Self>, delivered: Vec<Delivery>) {
         if !self.note(delivered) {
             return;
         }
@@ -60,14 +62,22 @@ impl DeliveryAcks {
     }
 
     /// 并入待确认集合；返回是否要为它安排一次定时发送。
-    fn note(&self, delivered: Vec<(String, u64)>) -> bool {
+    fn note(&self, delivered: Vec<Delivery>) -> bool {
         let mut pending = self.pending();
-        for (conversation_id, seq) in delivered {
-            if conversation_id.is_empty() || seq == 0 {
+        for delivery in delivered {
+            if delivery.conversation_id.is_empty()
+                || (delivery.seq == 0 && delivery.message_ids.is_empty())
+            {
                 continue;
             }
-            let highest = pending.highest.entry(conversation_id).or_default();
-            *highest = (*highest).max(seq);
+            match pending.highest.get_mut(&delivery.conversation_id) {
+                Some(known) => known.merge(delivery),
+                None => {
+                    pending
+                        .highest
+                        .insert(delivery.conversation_id.clone(), delivery);
+                }
+            }
         }
         if pending.highest.is_empty() || pending.flush_scheduled {
             return false;
@@ -77,12 +87,12 @@ impl DeliveryAcks {
     }
 
     /// 取走待确认集合（按会话排序，输出稳定）。
-    fn drain(&self) -> Vec<(String, u64)> {
+    fn drain(&self) -> Vec<Delivery> {
         let mut pending = self.pending();
         pending.flush_scheduled = false;
-        let mut highest: Vec<(String, u64)> = pending.highest.drain().collect();
+        let mut highest: Vec<Delivery> = pending.highest.drain().map(|(_, v)| v).collect();
         drop(pending);
-        highest.sort();
+        highest.sort_by(|a, b| a.conversation_id.cmp(&b.conversation_id));
         highest
     }
 

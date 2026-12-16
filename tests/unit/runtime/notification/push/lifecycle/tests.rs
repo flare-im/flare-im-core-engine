@@ -9,9 +9,11 @@ pub(crate) struct Model {
     pub(crate) active: bool,
     pub(crate) puts: usize,
     pub(crate) revokes: usize,
+    /// 每次撤销时已登记过几次：先立后破要求替换的登记在撤销旧的之前。
+    puts_at_revoke: Vec<usize>,
     auth: Vec<String>,
     lost_reply: bool,
-    offline: bool,
+    pub(crate) offline: bool,
     hold: bool,
     journal_root: Option<PathBuf>,
     expires_at_ms: Vec<i64>,
@@ -115,6 +117,8 @@ impl Fixture {
                             "revocation must not retain a login bearer"
                         );
                         m.revokes += 1;
+                        let puts = m.puts;
+                        m.puts_at_revoke.push(puts);
                         if digest(value["revocation_token"].as_str().unwrap()) == m.id {
                             m.active = false;
                         }
@@ -246,7 +250,7 @@ fn apns_with_metadata() -> PushTokenInput {
 }
 
 /// 登记附带的元数据原样进 PUT（键名与输入相同）。同样的输入再报不重新登记；任何一项变了都像换了
-/// 令牌一样：下一次对账撤销旧登记、按 CAS 重新登记。能力的先后不算变化。
+/// 令牌一样：下一次对账先按 CAS 重新登记、再撤销旧登记（先立后破）。能力的先后不算变化。
 #[tokio::test]
 async fn binding_metadata_is_sent_and_a_change_re_registers() {
     let f = Fixture::new().await;
@@ -279,7 +283,8 @@ async fn binding_metadata_is_sent_and_a_change_re_registers() {
     {
         let m = f.model.lock().unwrap();
         assert_eq!(m.puts, 2);
-        assert_eq!(m.revokes, 1, "旧登记先撤销");
+        assert_eq!(m.revokes, 1);
+        assert_eq!(m.puts_at_revoke, [2], "新登记立好之后才撤销旧登记");
         assert_eq!(m.bodies.last().unwrap()["locale"], "en-US");
     }
 
@@ -406,7 +411,7 @@ async fn unknown_put_readback_rotation_and_prelogin_restart_recovery() {
     assert_eq!(f.model.lock().unwrap().revokes, 1);
     epoch.store(2, Ordering::Release);
     assert_eq!(lifecycle.status().registered_providers, 0);
-    lifecycle.detach();
+    lifecycle.sign_out();
     f.model.lock().unwrap().offline = true;
     assert_eq!(lifecycle.reconcile().await.pending_revocations, 1);
     drop(lifecycle);
@@ -425,10 +430,8 @@ async fn unknown_put_readback_rotation_and_prelogin_restart_recovery() {
 }
 
 /// r14（R1）：绑定先立后破（I2）。进程被杀后重启，SDK 初始化就对账，这时平台还没报权限和令牌、
-/// 也没有登录会话；已确认的绑定没有任何变化，必须保留。现在 `attempts` 不落盘，日志里的有效绑定
-/// 被当成待吊销，设备在用户下次打开应用之前收不到推送。
+/// 也没有登录会话；已确认的绑定没有任何变化，必须保留。
 #[tokio::test]
-#[ignore = "B0 red test (R1): enable in B1"]
 async fn a_restart_keeps_the_confirmed_binding() {
     let f = Fixture::new().await;
     let lifecycle = PushLifecycle::default();
@@ -453,6 +456,73 @@ async fn a_restart_keeps_the_confirmed_binding() {
         m.revokes,
         m.active
     );
+}
+
+/// 重启后同一身份登录：读回确认绑定还在就接着用，不重新登记；换了令牌先立新的、再撤旧的。
+#[tokio::test]
+async fn the_same_identity_claims_the_restored_binding_and_replaces_it_before_revoking() {
+    let f = Fixture::new().await;
+    let lifecycle = PushLifecycle::default();
+    f.attach(&lifecycle, "alice", Arc::new(AtomicU64::new(1)))
+        .await
+        .unwrap();
+    lifecycle.permission(true);
+    lifecycle.update(token("OS_PRIVATE_1")).unwrap();
+    assert_eq!(lifecycle.reconcile().await.state, "registered");
+    drop(lifecycle);
+
+    let restarted = PushLifecycle::default();
+    f.attach(&restarted, "alice", Arc::new(AtomicU64::new(7)))
+        .await
+        .unwrap();
+    assert_eq!(restarted.reconcile().await.pending_revocations, 0);
+    restarted.permission(true);
+    restarted.update(token("OS_PRIVATE_1")).unwrap();
+    assert_eq!(restarted.reconcile().await.state, "registered");
+    assert_eq!(
+        f.model.lock().unwrap().puts,
+        1,
+        "the restored binding is read back, not replayed"
+    );
+
+    restarted.update(token("OS_PRIVATE_2")).unwrap();
+    assert_eq!(restarted.reconcile().await.pending_revocations, 0);
+    let m = f.model.lock().unwrap();
+    assert!(m.active);
+    assert_eq!(m.puts_at_revoke, [2], "the replacement is registered first");
+}
+
+/// 重启后换了账号登录、登出、拒绝权限：确认绑定都撤销。
+#[tokio::test]
+async fn a_restored_binding_goes_on_account_switch_logout_or_denied_permission() {
+    for end in ["switch", "sign_out", "denied"] {
+        let f = Fixture::new().await;
+        let lifecycle = PushLifecycle::default();
+        f.attach(&lifecycle, "alice", Arc::new(AtomicU64::new(1)))
+            .await
+            .unwrap();
+        lifecycle.permission(true);
+        lifecycle.update(token("OS_PRIVATE")).unwrap();
+        assert_eq!(lifecycle.reconcile().await.state, "registered");
+        drop(lifecycle);
+
+        let restarted = PushLifecycle::default();
+        restarted
+            .configure(routed_http(&f.base), f.root.clone(), "device")
+            .await
+            .unwrap();
+        match end {
+            "switch" => f
+                .attach(&restarted, "bob", Arc::new(AtomicU64::new(2)))
+                .await
+                .unwrap(),
+            "sign_out" => restarted.sign_out(),
+            _ => restarted.permission(false),
+        }
+        assert_eq!(restarted.reconcile().await.pending_revocations, 0, "{end}");
+        let m = f.model.lock().unwrap();
+        assert!(!m.active && m.revokes == 1, "{end}: the binding stayed");
+    }
 }
 
 #[tokio::test]
@@ -535,6 +605,7 @@ async fn cancelled_journal_waiter_keeps_the_lease_until_the_write_is_published()
                     revocation_token: "a".repeat(64),
                     endpoint: "b".repeat(64),
                     provider: "fcm".into(),
+                    confirmed: None,
                 }))
             })
             .await
@@ -668,6 +739,7 @@ fn validates_os_input_and_private_journal_bounds() {
                 revocation_token: format!("{i:064x}"),
                 endpoint: "a".repeat(64),
                 provider: "fcm".into(),
+                confirmed: None,
             })
             .unwrap();
         }

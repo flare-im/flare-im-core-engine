@@ -61,11 +61,11 @@ fn a_clear_never_hides_a_newer_alert() {
     assert_eq!(ledger.claim_alert("c:2", 6, false), Ok(()));
 }
 
-/// 链路确认的消息按会话算出合并键记账：之后同一条的推送不再响。没定应用时不记；换了应用清空。
+/// 链路上有意不响的消息按会话算出合并键记账：之后同一条的推送也不响。没定应用时不记；换了应用清空。
 #[test]
-fn link_confirmations_count_as_alerts() {
+fn silenced_link_messages_count_as_alerts() {
     let ledger = AlertLedger::new();
-    ledger.note_confirmed(&[("conv-1".to_owned(), 4)]);
+    ledger.note_silenced(&[("conv-1".to_owned(), 4)]);
     let collapse = conversation_collapse_id("app-a", "conv-1");
     assert_eq!(
         ledger.claim_alert(&collapse, 4, false),
@@ -75,7 +75,7 @@ fn link_confirmations_count_as_alerts() {
 
     let ledger = AlertLedger::new();
     ledger.scope("app-a");
-    ledger.note_confirmed(&[("conv-1".to_owned(), 4), ("".to_owned(), 9)]);
+    ledger.note_silenced(&[("conv-1".to_owned(), 4), ("".to_owned(), 9)]);
     assert_eq!(
         ledger.claim_alert(&collapse, 4, false),
         Err(AlertSkip::AlreadyAlerted)
