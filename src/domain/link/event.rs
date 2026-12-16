@@ -73,6 +73,8 @@ pub enum SwitchReason {
     Drain,
     /// 宿主刷新地址或主动请求重连。
     Manual,
+    /// 在线的连接失败了（心跳判死、对端关闭、读写出错），立即开的那一轮。
+    Failure,
 }
 
 impl SwitchReason {
@@ -80,6 +82,7 @@ impl SwitchReason {
         match self {
             SwitchReason::Drain => "drain",
             SwitchReason::Manual => "manual",
+            SwitchReason::Failure => "failure",
         }
     }
 }
@@ -130,7 +133,7 @@ pub struct ConnectionStatus {
     /// 下一轮尝试的时刻：设备时钟的 Unix 毫秒（不是服务端时钟、不是相对延迟）。
     pub next_retry_at: Option<i64>,
     /// `actionRequired`：`kicked` / `expired` / `upgradeRequired` / `appUnavailable`；
-    /// `switching`：计划重连的原因（`drain` / `manual`）。
+    /// `switching`：换连接的原因（`drain` / `manual` / `failure`）。
     /// `reconnecting`：`transportUnavailable`；`serviceUnavailable`：`overloaded` 或 `unavailable`
     /// （见 [`RetryReason`]）。
     pub reason: Option<String>,

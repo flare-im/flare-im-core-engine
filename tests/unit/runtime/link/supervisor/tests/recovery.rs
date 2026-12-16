@@ -41,7 +41,7 @@ async fn a_failed_link_reconnects_at_once_as_switching() {
         h.lose(h.current_epoch(), reason.clone());
         let seen = statuses_until(&mut h, ConnectionPhase::Online).await;
         assert_eq!(seen[0].phase, ConnectionPhase::Switching, "{reason:?}");
-        assert_eq!(seen[0].reason, None);
+        assert_eq!(seen[0].reason.as_deref(), Some("failure"));
         assert!(
             seen.iter()
                 .all(|status| status.phase != ConnectionPhase::Reconnecting),

@@ -116,7 +116,7 @@ impl Supervisor {
                 let now = now_ms();
                 self.last_immediate_round_at = Some(now);
                 self.facts.retry_reason = None;
-                self.facts.switch_reason = None;
+                self.facts.switch_reason = Some(SwitchReason::Failure);
                 self.facts.attempt = 1;
                 self.retry_at = Some(now + between(0, FIRST_ROUND_JITTER_MS, unit()) as i64);
                 self.set_phase(LinkPhase::Resolving);

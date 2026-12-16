@@ -48,7 +48,7 @@ enum ActionRequiredReasonWire {
     AppUnavailable,
 }
 
-/// `connection://status.reason` 中的计划重连原因。
+/// `connection://status.reason` 中 `switching` 的原因。
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(remote = "SwitchReason", rename_all = "camelCase")]
 #[schemars(rename = "SwitchReason")]
@@ -57,6 +57,8 @@ enum SwitchReasonWire {
     Drain,
     /// 宿主刷新地址或主动请求重连。
     Manual,
+    /// 在线的连接失败了（心跳判死、对端关闭、读写出错），立即开的那一轮。
+    Failure,
 }
 
 /// `connection://status` 的载荷，也是 `connection.get_status` 的返回值。
@@ -81,8 +83,8 @@ struct ConnectionStatusWire {
     /// 下一轮尝试的时刻：设备时钟的 Unix 毫秒（不是服务端时钟、不是相对延迟）。
     pub next_retry_at: Option<i64>,
     /// `actionRequired`：`kicked` / `expired` / `upgradeRequired` / `appUnavailable`；
-    /// `switching`：计划重连的原因（`drain` / `manual`）。
-    /// `reconnecting` / `serviceUnavailable`：`transportUnavailable` 或 `overloaded`。
+    /// `switching`：换连接的原因（`drain` / `manual` / `failure`）。
+    /// `reconnecting`：`transportUnavailable`；`serviceUnavailable`：`overloaded` 或 `unavailable`。
     pub reason: Option<String>,
     /// 端点来自开发模式配置：Kit 在任何阶段都显示「开发模式」角标。
     pub development_mode: bool,
