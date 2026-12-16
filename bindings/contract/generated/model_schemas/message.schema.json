@@ -953,6 +953,11 @@
           },
           "type": "array"
         },
+        "sendOriginal": {
+          "default": false,
+          "description": "Pictures go up as they were picked (「原图」) instead of compressed.",
+          "type": "boolean"
+        },
         "sending": {
           "description": "是否发送中",
           "type": "boolean"
@@ -1568,6 +1573,7 @@
         "failed": false,
         "isLocal": false,
         "pendingUploads": [],
+        "sendOriginal": false,
         "sending": false,
         "sortTs": 0,
         "uploadProgress": 0,

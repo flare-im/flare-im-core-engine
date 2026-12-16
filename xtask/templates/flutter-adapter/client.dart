@@ -689,6 +689,14 @@ final class _DefaultViewsApi implements ViewsApi {
   }
 
   @override
+  Future<void> prefetchGallery(PrefetchGalleryRequest request) async {
+    await _bridge.invoke<Object?>(
+      NativeCallMap.viewTimelinePrefetchGallery,
+      prefetchGalleryRequestToMap(request),
+    );
+  }
+
+  @override
   Future<ViewOpenResponse> openConversationList(
     OpenConversationListViewRequest request,
   ) async {

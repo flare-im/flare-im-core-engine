@@ -70,7 +70,7 @@ async fn check_retry(kind: &str, description: Option<&str>, expected: &str) {
     let source = MediaSource::Path(path.clone());
     let draft = if kind == "image" {
         builder
-            .create_image("conv-media", source, description)
+            .create_image("conv-media", source, description, false)
             .await
     } else {
         builder

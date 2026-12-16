@@ -181,6 +181,16 @@ impl IMClient {
         self.runtime.read_plugin_protected_file(request).await
     }
 
+    /// Install the host's picture transcoder (a Web page's browser codecs) before login: every
+    /// session from then on sends pictures through it; a running one keeps the one it began
+    /// with. `None` removes it (native goes back to the built-in one, Web sends pictures as picked).
+    pub async fn set_media_transcoder(
+        &self,
+        transcoder: Option<Arc<dyn crate::domain::media::port::MediaTranscoder>>,
+    ) {
+        self.runtime.set_media_transcoder(transcoder).await
+    }
+
     /// Install a Rust host for plugin capabilities instead of the
     /// `plugin.capability_request` events (`None` goes back to the events).
     /// It lasts across sessions, like the host profile.

@@ -36,6 +36,9 @@ mod media_captions;
 #[path = "retention.rs"]
 mod retention;
 
+#[path = "variants.rs"]
+mod variants;
+
 struct TestHarness {
     usecase: Arc<MessageSendUseCase>,
     messages: Arc<dyn MessageStore>,

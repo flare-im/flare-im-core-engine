@@ -22,8 +22,8 @@ pub use crate::domain::conversation::port::store::{
 };
 pub use crate::domain::media::model::cache::{
     DEFAULT_MEDIA_CACHE_MAX_BYTES, MediaCacheEntryVo, MediaCacheStatsVo, UserDownloadDirectoryVo,
-    UserFileDownloadResultVo, message_media_file_ids, row_media_to_prefetch,
-    visit_media_local_paths,
+    UserFileDownloadResultVo, message_media_file_ids, row_gallery_originals,
+    row_is_gallery_picture, row_media_to_prefetch, visit_media_local_paths,
 };
 pub use crate::domain::media::model::download_manifest::{
     DownloadManifestState, MediaDownloadManifestVo, MediaDownloadPartVo,
@@ -122,10 +122,10 @@ pub use timeline::model::{
     BootstrapHomeTimelineRequest, CloseViewRequest, CloseViewResponse,
     ConversationTimelineSnapshot, HomeTimelineSnapshot, LoadNewerTimelineViewRequest,
     LoadOlderTimelineViewRequest, OpenConversationListViewRequest, OpenConversationTimelineRequest,
-    OpenTimelineViewRequest, TimelineAnchor, TimelineFreshness, TimelineSyncState,
-    TimelineViewPageResponse, TimelineViewRequest, TimelineViewSnapshot, ViewDelta, ViewDeltaKind,
-    ViewDeltaOp, ViewOpenResponse, ViewSnapshot, ViewUpdate, ViewUpdateKind,
-    normalized_conversation_limit, normalized_message_limit,
+    OpenTimelineViewRequest, PrefetchGalleryRequest, TimelineAnchor, TimelineFreshness,
+    TimelineSyncState, TimelineViewPageResponse, TimelineViewRequest, TimelineViewSnapshot,
+    ViewDelta, ViewDeltaKind, ViewDeltaOp, ViewOpenResponse, ViewSnapshot, ViewUpdate,
+    ViewUpdateKind, normalized_conversation_limit, normalized_message_limit,
 };
 
 pub(crate) mod people;

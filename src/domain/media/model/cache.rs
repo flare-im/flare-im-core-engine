@@ -103,6 +103,29 @@ pub fn row_media_to_prefetch(content: &Elem) -> Vec<(&str, u64)> {
     }
 }
 
+/// What a gallery shows of a row at full size and is not on this device yet, as (file id, size the
+/// message states): a picture's original and album pictures.
+pub fn row_gallery_originals(content: &Elem) -> Vec<(&str, u64)> {
+    fn missing(info: &ImageInfoElem) -> Option<(&str, u64)> {
+        (!info.image_id.trim().is_empty() && info.local_path.is_none()).then(|| {
+            (
+                info.image_id.as_str(),
+                u64::try_from(info.size).unwrap_or(0),
+            )
+        })
+    }
+    match content {
+        Elem::Image(image) => image.source.iter().filter_map(missing).collect(),
+        Elem::ImageGroup(album) => album.images.iter().filter_map(missing).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether a gallery pages through this row: a picture or an album.
+pub fn row_is_gallery_picture(content: &Elem) -> bool {
+    matches!(content, Elem::Image(_) | Elem::ImageGroup(_))
+}
+
 /// 单条缓存记录（展示层可用 `local_path` 拼 `file://`）
 #[derive(Debug, Clone)]
 pub struct MediaCacheEntryVo {

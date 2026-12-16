@@ -118,6 +118,7 @@ pub(crate) fn image_info_from_wire(
         animated: image.animated,
         blurhash: image.blurhash,
         local_path: None,
+        placeholder_data_url: None,
     })
 }
 

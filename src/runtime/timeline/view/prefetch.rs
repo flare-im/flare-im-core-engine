@@ -8,12 +8,17 @@ use super::*;
 use crate::application::commands::media::warmup::{MediaWarmupCandidate, MediaWarmupPlan};
 use crate::application::queries::timeline::view_refresh::MessageRef;
 use crate::domain::media::port::{MediaServiceAdapter, MessageMediaReference};
-use crate::domain::{MediaProgressiveStage, row_media_to_prefetch};
+use crate::domain::{
+    MediaProgressiveStage, PrefetchGalleryRequest, row_gallery_originals, row_is_gallery_picture,
+    row_media_to_prefetch,
+};
 
 /// Files queued at most per batch of rows (a window of albums stays bounded).
 const MAX_PREFETCH_PER_BATCH: usize = 64;
 /// Validity asked for the download URL; the download starts at once.
 const PREFETCH_URL_EXPIRES_IN: i32 = 600;
+/// Pictures a gallery prefetches on each side of the one it shows.
+const GALLERY_NEIGHBOURS: usize = 2;
 
 /// Downloads by open view: the media service runs at most a few at once and one per file.
 pub(super) struct MediaPrefetch {
@@ -123,6 +128,86 @@ impl ViewEngine {
                 place,
             )));
         }
+    }
+
+    /// A gallery opened on, or paged to, a row of `view_id`: the originals of that row and of up to
+    /// [`GALLERY_NEIGHBOURS`] picture rows on each side are queued, nearest first. A file this
+    /// view already asked for is not asked again; a finished one revises its row like the window's.
+    pub(crate) async fn prefetch_gallery(&self, request: PrefetchGalleryRequest) -> Result<()> {
+        self.session_guard
+            .run(self.prefetch_gallery_inner(request))
+            .await
+    }
+
+    async fn prefetch_gallery_inner(&self, request: PrefetchGalleryRequest) -> Result<()> {
+        let view_id = required_view_id(&request.view_id)?;
+        let message_id = request.message_id.trim();
+        let rows = self
+            .with_timeline(&view_id, |view| view.window.messages.clone())
+            .await
+            .ok_or_else(|| {
+                CoreSdkError::localized(ErrorCode::InvalidParameter, "sdk.view.not_open")
+            })?;
+        let at = rows
+            .iter()
+            .position(|row| {
+                !message_id.is_empty()
+                    && (row.server_id == message_id || row.client_msg_id == message_id)
+            })
+            .ok_or_else(|| {
+                CoreSdkError::localized(ErrorCode::InvalidParameter, "sdk.view.message_not_in_view")
+            })?;
+        let picture = |row: &&IMMessage| row.content.as_ref().is_some_and(row_is_gallery_picture);
+        let mut before = rows[..at]
+            .iter()
+            .rev()
+            .filter(picture)
+            .take(GALLERY_NEIGHBOURS);
+        let mut after = rows[at + 1..]
+            .iter()
+            .filter(picture)
+            .take(GALLERY_NEIGHBOURS);
+        let mut order = vec![&rows[at]];
+        loop {
+            let (next, previous) = (after.next(), before.next());
+            if next.is_none() && previous.is_none() {
+                break;
+            }
+            order.extend(next.into_iter().chain(previous));
+        }
+        let Some(prefetch) = &self.inner.prefetch else {
+            return Ok(());
+        };
+        let mut views = prefetch.views();
+        let fetches = views.entry(view_id.clone()).or_default();
+        fetches.tasks.retain(|task| !task.is_finished());
+        for row in order.into_iter().filter(|row| row.conversation_seq > 0) {
+            let Some(content) = row.content.as_ref() else {
+                continue;
+            };
+            for (file_id, _) in row_gallery_originals(content) {
+                if !fetches.asked.insert(file_id.to_owned()) {
+                    continue;
+                }
+                fetches.tasks.push(spawn_background_task(fetch(
+                    Arc::downgrade(&self.inner),
+                    self.session_guard.clone(),
+                    Arc::clone(&prefetch.media),
+                    view_id.clone(),
+                    file_id.to_owned(),
+                    RowRef {
+                        conversation_id: row.conversation_id.clone(),
+                        message_id: if row.server_id.is_empty() {
+                            row.client_msg_id.clone()
+                        } else {
+                            row.server_id.clone()
+                        },
+                        seq: row.conversation_seq,
+                    },
+                )));
+            }
+        }
+        Ok(())
     }
 
     /// The view closed: its queued and running downloads stop.

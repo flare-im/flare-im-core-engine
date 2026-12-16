@@ -14,6 +14,7 @@ fn info(image_id: &str, uuid: &str, url: &str) -> ImageInfoElem {
         animated: false,
         blurhash: String::new(),
         local_path: None,
+        placeholder_data_url: None,
     }
 }
 

@@ -1,0 +1,155 @@
+//! What a send uploads for one picture. Defined once here; every platform's transcoder applies it.
+
+use flare_im_core_protocol::common::ImageFormat;
+
+use base64::Engine as _;
+
+use super::port::{EncodedImage, ImageVariants, UploadInput, UploadInputKind};
+
+/// Sizes and qualities of the pictures a send uploads.
+pub struct ImageVariantPolicy;
+
+/// Which pictures a transcoder makes for one source, decided before it decodes anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImageVariantPlan {
+    /// A thumbnail of [`ImageVariantPolicy::THUMBNAIL_EDGE`]; without one the source is its own.
+    pub thumbnail: bool,
+    /// A copy compressed to [`ImageVariantPolicy::ORIGINAL_EDGE`] replaces the file, unless it
+    /// turns out transparent or no smaller than the file.
+    pub compress: bool,
+}
+
+impl ImageVariantPolicy {
+    /// Long edge of the thumbnail a bubble draws (290 pt at 3x, rounded up).
+    pub const THUMBNAIL_EDGE: u32 = 800;
+    pub const THUMBNAIL_QUALITY: u8 = 75;
+    /// Long edge a picture is compressed to, unless it is sent as is (「原图」).
+    pub const ORIGINAL_EDGE: u32 = 2560;
+    pub const ORIGINAL_QUALITY: u8 = 85;
+    /// Blurhash components across and down.
+    pub const BLURHASH_COMPONENTS: (u32, u32) = (4, 3);
+    /// Long edge of the pixels a blurhash is computed from.
+    pub const BLURHASH_SAMPLE_EDGE: u32 = 32;
+    /// Largest picture decoded. The header is read first, so a crafted one cannot make the
+    /// decoder allocate gigabytes; a larger picture goes as is.
+    pub const MAX_SOURCE_PIXELS: u64 = 64_000_000;
+    /// Largest file read into memory to decode.
+    pub const MAX_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
+
+    /// `(width, height)` scaled down until the long edge is at most `edge`; never scaled up.
+    pub fn fit(width: u32, height: u32, edge: u32) -> (u32, u32) {
+        let long = width.max(height);
+        if long <= edge || edge == 0 {
+            return (width, height);
+        }
+        let scale = |side: u32| {
+            let scaled = u64::from(side) * u64::from(edge) / u64::from(long);
+            u32::try_from(scaled).unwrap_or(edge).max(1)
+        };
+        (scale(width), scale(height))
+    }
+
+    /// Whether a picture of this size is decoded at all.
+    pub fn admits(width: u32, height: u32) -> bool {
+        width > 0 && height > 0 && u64::from(width) * u64::from(height) <= Self::MAX_SOURCE_PIXELS
+    }
+
+    /// What to make for a picture with this header; `None` sends it as is (over the pixel budget).
+    /// `send_original` is 「原图」. An animation keeps its file, and so does a JPEG already within
+    /// the edge (no second lossy pass).
+    pub fn plan(header: ImageHeader, send_original: bool) -> Option<ImageVariantPlan> {
+        if !Self::admits(header.width, header.height) {
+            return None;
+        }
+        let long = header.width.max(header.height);
+        Some(ImageVariantPlan {
+            thumbnail: long > Self::THUMBNAIL_EDGE,
+            compress: !send_original
+                && !header.animated
+                && !(header.format == ImageFormat::Jpeg && long <= Self::ORIGINAL_EDGE),
+        })
+    }
+
+    /// What a transcoder made, as the send uploads it: the compressed copy counts only when smaller
+    /// than the file (`file_len` bytes), and the size given is that of the picture the receiver
+    /// gets. `decoded` is the upright size of the file.
+    pub fn variants(
+        file_len: usize,
+        decoded: (u32, u32),
+        blurhash: String,
+        thumbnail: Option<EncodedImage>,
+        compressed: Option<EncodedImage>,
+    ) -> ImageVariants {
+        let original = compressed.filter(|copy| copy.bytes.len() < file_len);
+        let (width, height) = original
+            .as_ref()
+            .map_or(decoded, |copy| (copy.width, copy.height));
+        ImageVariants {
+            width,
+            height,
+            blurhash,
+            thumbnail,
+            original,
+        }
+    }
+}
+
+/// What a transcoder needs to know of a picture before decoding it: its format, whether it
+/// declares animation and its upright size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImageHeader {
+    pub format: ImageFormat,
+    pub animated: bool,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The format a picture starts with and whether it declares animation (GIF, APNG, animated
+/// WebP); `None` for anything transcoders do not decode (HEIC, SVG, BMP, …).
+pub fn sniff_image(bytes: &[u8]) -> Option<(ImageFormat, bool)> {
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some((ImageFormat::Jpeg, false))
+    } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        // APNG puts its animation control chunk before the first image data.
+        let before_data = bytes
+            .windows(4)
+            .position(|chunk| chunk == b"IDAT")
+            .map_or(bytes, |end| &bytes[..end]);
+        let animated = before_data.windows(4).any(|chunk| chunk == b"acTL");
+        let format = if animated {
+            ImageFormat::Apng
+        } else {
+            ImageFormat::Png
+        };
+        Some((format, animated))
+    } else if bytes.starts_with(b"GIF8") {
+        Some((ImageFormat::Gif, true))
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        let animated = bytes.get(12..16) == Some(b"VP8X")
+            && bytes.get(20).is_some_and(|flags| flags & 0x02 != 0);
+        Some((ImageFormat::Webp, animated))
+    } else {
+        None
+    }
+}
+
+/// The bytes of a picture given inline (a base64 `data:` URL), within
+/// [`ImageVariantPolicy::MAX_SOURCE_BYTES`]; `None` for any other source.
+pub fn inline_picture_bytes(source: &UploadInput) -> Option<Vec<u8>> {
+    if !matches!(source.kind, UploadInputKind::Bytes) {
+        return None;
+    }
+    let (header, body) = source.locator.split_once(',')?;
+    if !header.starts_with("data:") || !header.ends_with(";base64") {
+        return None;
+    }
+    // Base64 is 4/3 of the bytes: refuse before decoding what would be too large.
+    if body.len() as u64 / 4 * 3 > ImageVariantPolicy::MAX_SOURCE_BYTES {
+        return None;
+    }
+    base64::engine::general_purpose::STANDARD.decode(body).ok()
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/domain/media/policy/tests.rs"]
+mod tests;

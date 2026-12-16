@@ -51,12 +51,23 @@ pub(super) fn image_group_progress(
     count: usize,
 ) -> UploadProgressCallback {
     let count = count.max(1) as u64;
-    let index = index as u64;
+    part_progress(callback, index as u64 * 100, 100, count * 100)
+}
+
+/// One upload of several reported as the whole: the part spans `part` of `total` units after
+/// `offset`, and only the last part's finish finishes the whole.
+pub(super) fn part_progress(
+    callback: UploadProgressCallback,
+    offset: u64,
+    part: u64,
+    total: u64,
+) -> UploadProgressCallback {
+    let total = total.max(1);
     Arc::new(move |mut progress: UploadProgress| {
         let percent = u64::from(upload_progress_percent(&progress));
-        progress.uploaded_bytes = index * 100 + percent;
-        progress.total_bytes = count * 100;
-        if matches!(progress.phase, UploadPhase::Finished) && index + 1 < count {
+        progress.uploaded_bytes = offset + part * percent / 100;
+        progress.total_bytes = total;
+        if matches!(progress.phase, UploadPhase::Finished) && offset + part < total {
             progress.phase = UploadPhase::Uploading;
         }
         callback(progress);

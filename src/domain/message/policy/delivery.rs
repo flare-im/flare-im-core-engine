@@ -240,6 +240,7 @@ impl MessageDeliveryService {
             upload_progress: 0,
             sort_ts: message.local_state.sort_ts,
             pending_uploads: Vec::new(),
+            send_original: false,
         };
         message.status = MessageStatus::Sent;
         message.is_read = false;
@@ -397,6 +398,7 @@ impl MessageDeliveryService {
             upload_progress: 0,
             sort_ts: failed_message.local_state.sort_ts,
             pending_uploads: std::mem::take(&mut failed_message.local_state.pending_uploads),
+            send_original: failed_message.local_state.send_original,
         };
         failed_message.status = MessageStatus::Failed;
         failed_message
@@ -437,6 +439,7 @@ impl MessageDeliveryService {
                 .map(|message| message.local_state.sort_ts)
                 .unwrap_or(incoming.local_state.sort_ts.max(incoming.created_at)),
             pending_uploads: Vec::new(),
+            send_original: false,
         };
         Self::apply_send_ack_state(&mut merged);
         merged

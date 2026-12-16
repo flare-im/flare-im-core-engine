@@ -119,8 +119,9 @@ pub async fn dispatch_message_build(
                 let conversation_id_s = conversation_id(&request)?;
                 let source_v = media_source(&request, "source")?;
                 let description_v = media_description(&request)?;
+                let send_original_v = optional_bool(&request, "sendOriginal")?.unwrap_or(false);
                 json(
-                    api.create_image(&conversation_id_s, source_v, description_v)
+                    api.create_image(&conversation_id_s, source_v, description_v, send_original_v)
                         .await?,
                 )
             })

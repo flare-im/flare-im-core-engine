@@ -206,9 +206,9 @@ pub mod model {
         MessageReceiptStatus, MessageReceiptView, MessageSearchKind, MessageSearchQuery,
         MessageSource, MessageStatus, MessageType, NormalizeOutput,
         OpenConversationListViewRequest, OpenConversationTimelineRequest, OpenTimelineViewRequest,
-        PreviewStoragePayload, ReactionAction, RenderableMedia, RenderableMediaKind,
-        RichDocDerived, RichDocV2Error, SendAck, SendConfirmation, StartupHomeSyncRequest,
-        StartupHomeSyncResponse, SyncConversationSummariesRequest,
+        PrefetchGalleryRequest, PreviewStoragePayload, ReactionAction, RenderableMedia,
+        RenderableMediaKind, RichDocDerived, RichDocV2Error, SendAck, SendConfirmation,
+        StartupHomeSyncRequest, StartupHomeSyncResponse, SyncConversationSummariesRequest,
         SyncConversationSummariesResponse, TimelineAnchor, TimelineFreshness, TimelineSyncState,
         TimelineViewPageResponse, TimelineViewRequest, TimelineViewSnapshot, UploadOptions,
         UploadPurpose, UploadedMedia, UserRef, ViewDelta, ViewDeltaKind, ViewDeltaOp,
@@ -467,10 +467,14 @@ pub mod prelude {
         ServiceTransfer,
     };
     pub use crate::domain::media::port::{
-        MediaByteStream, MediaDeliverMeta, MediaDeliveryResult, MediaHost, MediaHttp,
-        MediaHttpRequest, MediaHttpResponse, MediaMetadata, MediaProfile, MediaServiceAdapter,
-        MediaSink, MediaSinkCapabilities, MediaSourceReader, MediaTranscoder, TranscodedMedia,
+        EncodedImage, ImageVariants, MediaByteStream, MediaDeliverMeta, MediaDeliveryResult,
+        MediaHost, MediaHttp, MediaHttpRequest, MediaHttpResponse, MediaMetadata,
+        MediaServiceAdapter, MediaSink, MediaSinkCapabilities, MediaSourceReader, MediaTranscoder,
         UploadInput, UploadInputKind,
+    };
+    pub use crate::domain::media::{
+        ImageHeader, ImageVariantPlan, ImageVariantPolicy, blurhash, inline_picture_bytes,
+        picture_variant_plan,
     };
     pub use crate::domain::notification::port::{
         InboundNotificationView, NotificationDispatchReport, NotificationHandleResult,

@@ -148,6 +148,8 @@ flare-im-core-protocol-grpc = { workspace = true }
 tonic = { workspace = true }
 dirs = "5.0"
 futures-util = "0.3"
+# Send-side picture variants (thumbnail, compressed original). The browser uses canvas instead.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 bytes = "1"
 scraper = { version = "0.29", optional = true }
 ego-tree = { version = "0.11", optional = true }

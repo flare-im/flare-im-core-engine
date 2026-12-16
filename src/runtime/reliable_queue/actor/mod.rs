@@ -575,6 +575,7 @@ async fn enqueue_message(
         sort_ts,
         // Queued media is already uploaded, or was sent as is (`send_no_oss`).
         pending_uploads: Vec::new(),
+        send_original: false,
     };
     let entry = PendingSendVo {
         client_msg_id: msg.client_msg_id.clone(),

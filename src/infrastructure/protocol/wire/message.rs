@@ -220,6 +220,7 @@ impl TryFrom<ProtoMessage> for IMMessage {
                 upload_progress: 0,
                 sort_ts: created_at,
                 pending_uploads: Vec::new(),
+                send_original: false,
             },
         };
         apply_wire_reaction_states(&mut view, message.reaction_states);

@@ -134,6 +134,15 @@ struct TimelineViewRequestWire {
     pub view_id: String,
 }
 
+/// `view.timeline.prefetch_gallery`.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(remote = "PrefetchGalleryRequest", rename_all = "camelCase")]
+#[schemars(rename = "PrefetchGalleryRequest")]
+struct PrefetchGalleryRequestWire {
+    pub view_id: String,
+    pub message_id: String,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(remote = "OpenConversationListViewRequest", rename_all = "camelCase")]
 #[schemars(rename = "OpenConversationListViewRequest")]
@@ -328,6 +337,7 @@ model_wire!(
     LoadNewerTimelineViewRequestWire
 );
 model_wire!(TimelineViewRequest, TimelineViewRequestWire);
+model_wire!(PrefetchGalleryRequest, PrefetchGalleryRequestWire);
 model_wire!(
     OpenConversationListViewRequest,
     OpenConversationListViewRequestWire

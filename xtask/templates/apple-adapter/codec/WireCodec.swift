@@ -344,6 +344,12 @@ func timelineViewRequestToMap(_ request: TimelineViewRequest) -> [String: AnySen
         "viewId": wrapSendable(request.viewId),
     ]
 }
+func prefetchGalleryRequestToMap(_ request: PrefetchGalleryRequest) -> [String: AnySendable] {
+    [
+        "viewId": wrapSendable(request.viewId),
+        "messageId": wrapSendable(request.messageId),
+    ]
+}
 func openConversationListViewRequestToMap(_ request: OpenConversationListViewRequest) -> [String: AnySendable] {
     [
         "conversationLimit": wrapSendable(request.conversationLimit),

@@ -14,6 +14,7 @@ use flare_im_core_engine_storage_indexeddb::IndexedDbAccountStore;
 use flare_im_transport::client::wasm_tokio::spawn_detached;
 
 use super::events::{clear_event_callback, forward_event_rx_to_js};
+use super::picture_transcoder::clear_picture_drawer;
 use super::token_refresh::clear_refresh_callback;
 
 /// Host resources shared by Core and extension sign-in on one runtime.
@@ -45,6 +46,7 @@ impl WasmSessionHost {
         self.storage.close();
         clear_event_callback(self.runtime_id);
         clear_refresh_callback(self.runtime_id);
+        clear_picture_drawer(self.runtime_id);
         self.event_bridge.clear();
     }
 }

@@ -45,6 +45,11 @@
       },
       "type": "array"
     },
+    "sendOriginal": {
+      "default": false,
+      "description": "Pictures go up as they were picked (「原图」) instead of compressed.",
+      "type": "boolean"
+    },
     "sending": {
       "description": "是否发送中",
       "type": "boolean"

@@ -33,7 +33,8 @@ impl MediaProbe for PlatformMediaProbe {
     fn image_size(&self, _path: &Path) -> Option<(u32, u32)> {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            crate::infrastructure::platform::media::image_size::file_pixel_size(_path)
+            let mut file = std::fs::File::open(_path).ok()?;
+            crate::domain::media::pixel_size(&mut file)
         }
         #[cfg(target_arch = "wasm32")]
         {

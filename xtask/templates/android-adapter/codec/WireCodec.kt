@@ -284,6 +284,11 @@ fun timelineViewRequestToMap(request: TimelineViewRequest): Map<String, Any?> = 
     put("viewId", request.viewId)
 }
 
+fun prefetchGalleryRequestToMap(request: PrefetchGalleryRequest): Map<String, Any?> = buildMap {
+    put("viewId", request.viewId)
+    put("messageId", request.messageId)
+}
+
 fun openConversationListViewRequestToMap(request: OpenConversationListViewRequest): Map<String, Any?> = buildMap {
     put("conversationLimit", request.conversationLimit)
 }

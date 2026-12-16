@@ -102,6 +102,15 @@ impl ClientRuntime {
         }
     }
 
+    /// 安装宿主的图片转码（Web 页面用浏览器的编解码），在登录前装：之后每次登录建的发送都用它，
+    /// 正在进行的会话沿用它建立时的。传 `None` 卸下（原生回到内置的，Web 不再出变体）。
+    pub async fn set_media_transcoder(
+        &self,
+        transcoder: Option<Arc<dyn crate::domain::media::port::MediaTranscoder>>,
+    ) {
+        self.device.inner.write().await.media_transcoder = transcoder;
+    }
+
     /// 更新 access token 并同步到共享 HTTP 上下文（token 刷新后调用）。
     pub async fn update_access_token(
         &self,

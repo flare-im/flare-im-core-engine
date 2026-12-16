@@ -8,7 +8,8 @@ mod access_memo;
 #[cfg(any(target_arch = "wasm32", test))]
 mod browser_uploads;
 pub(crate) mod duration;
-pub(crate) mod image_size;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod image_variants;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_download;
 #[cfg(not(target_arch = "wasm32"))]
@@ -20,6 +21,8 @@ mod upload_shared;
 mod web_file_range;
 #[cfg(target_arch = "wasm32")]
 mod web_http_service;
+#[cfg(target_arch = "wasm32")]
+mod web_sent_cache;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use crate::infrastructure::platform::media::native_file_service::MediaService;

@@ -88,6 +88,9 @@ pub struct MessageLocalState {
     /// [`MediaSource::locator`]. Empty once uploaded, and for media that was already on the media
     /// service. Local only; never sent to the server.
     pub pending_uploads: Vec<MediaSource>,
+    /// Pictures go up as they were picked (「原图」) instead of compressed. Local only, kept for a
+    /// resend.
+    pub send_original: bool,
 }
 
 /// SDK 层消息类型：与 message.proto 的 Message 属性一致，content 为解码后的 Elem；

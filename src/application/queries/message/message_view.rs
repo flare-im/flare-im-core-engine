@@ -407,6 +407,9 @@ impl MessageViewAssembler {
 
     async fn hydrate_message_details(&self, views: &mut [IMMessage]) -> Result<()> {
         self.hydrate_card_previews(views).await;
+        for content in views.iter_mut().filter_map(visible_content_mut) {
+            crate::domain::media::fill_picture_placeholders(content);
+        }
         self.hydrate_local_media(views).await;
         self.hydrate_reactions_for_messages(views).await
     }

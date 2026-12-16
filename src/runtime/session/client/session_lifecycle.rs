@@ -406,6 +406,7 @@ impl ClientRuntime {
                 // 宿主的插件界面资料：属于宿主，跨会话保留。
                 g.plugin_host.clone(),
                 g.session_generation,
+                g.media_transcoder.clone(),
             )
         };
         let opening_generation = self.logout_for_login(snap.12).await?;
@@ -432,6 +433,7 @@ impl ClientRuntime {
             stores: Some(stores),
             connection: snap.5.clone(),
             plugin_host: Some(snap.11.clone()),
+            media_transcoder: snap.13.clone(),
             network_available: snap.9.as_ref().is_none_or(|network| network.available),
             extensions: snap.4,
             ..AssemblyOptions::default()
@@ -445,6 +447,7 @@ impl ClientRuntime {
         inner.connect_token_refresher = snap.6;
         inner.refresh_token_vault = vault.clone();
         inner.plugin_host = snap.11;
+        inner.media_transcoder = snap.13;
         inner.current_user_id = Some(user_id.to_string());
         inner.last_session_user = Some(user_id.to_string());
         let previous_user = match snap.8 {

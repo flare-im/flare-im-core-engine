@@ -110,6 +110,7 @@ fn picture(image_id: &str) -> ImageInfoElem {
         animated: false,
         blurhash: String::new(),
         local_path: None,
+        placeholder_data_url: None,
     }
 }
 
@@ -267,4 +268,47 @@ async fn a_refused_file_is_not_asked_for_again_by_later_updates() {
         .filter(|(id, ..)| id == "a2")
         .count();
     assert_eq!(asked_a2, 1);
+}
+
+#[tokio::test]
+async fn a_gallery_fetches_the_originals_around_its_picture_once() {
+    let media = Arc::new(Media::default());
+    let h = window(media.clone()).await;
+    h.open().await;
+    settle_until(&h, |rows| {
+        local_paths(rows)[2].1 == vec![cached("a1"), cached("a2")]
+    })
+    .await;
+    let window_asks = media.asked.lock().unwrap().len();
+
+    // Opened on the bare picture: its file and the album's are here already; the picture before
+    // it still shows only its thumbnail, so its original is fetched and its row revised.
+    let gallery = |message_id: &str| crate::domain::PrefetchGalleryRequest {
+        view_id: h.view_id(),
+        message_id: message_id.to_owned(),
+    };
+    h.view.prefetch_gallery(gallery("s3")).await.unwrap();
+    settle_until(&h, |rows| {
+        local_paths(rows)[0].1 == vec![cached("full"), cached("thumb")]
+    })
+    .await;
+    // Paging back to it asks for nothing new.
+    h.view.prefetch_gallery(gallery("m2")).await.unwrap();
+    h.settle().await;
+    let asked = media.asked.lock().unwrap()[window_asks..].to_vec();
+    assert_eq!(asked, vec![("full".to_owned(), CONVERSATION.to_owned(), 2)]);
+
+    let refusal = |result: Result<()>| result.unwrap_err().reason().to_owned();
+    assert_eq!(
+        refusal(h.view.prefetch_gallery(gallery("s9")).await),
+        "sdk.view.message_not_in_view"
+    );
+    let closed = crate::domain::PrefetchGalleryRequest {
+        view_id: "no-such-view".into(),
+        message_id: "s3".into(),
+    };
+    assert_eq!(
+        refusal(h.view.prefetch_gallery(closed).await),
+        "sdk.view.not_open"
+    );
 }

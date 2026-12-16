@@ -56,6 +56,7 @@ impl MessageSendUseCase {
             upload_progress: 0,
             sort_ts,
             pending_uploads: std::mem::take(&mut message.local_state.pending_uploads),
+            send_original: message.local_state.send_original,
         };
         let mut message = (self.prepare_media_preview)(message).await?;
         message.materialize_encoded_content_from_elem();
@@ -126,6 +127,7 @@ impl MessageSendUseCase {
                     upload_progress: 100,
                     sort_ts,
                     pending_uploads: Vec::new(),
+                    send_original: normalized.local_state.send_original,
                 };
                 normalized.materialize_encoded_content_from_elem();
                 if !queue.projects_outgoing_conversation() {
@@ -173,6 +175,7 @@ impl MessageSendUseCase {
             upload_progress: failed.local_state.upload_progress,
             sort_ts,
             pending_uploads: std::mem::take(&mut failed.local_state.pending_uploads),
+            send_original: failed.local_state.send_original,
         };
         persist_local_message_update(&self.store, &self.conversation_store, &self.bus, &failed)
             .await?;
@@ -216,6 +219,7 @@ impl MessageSendUseCase {
         on_progress: Option<UploadProgressCallback>,
     ) -> Result<IMMessage> {
         let mut touched = false;
+        let send_original = message.local_state.send_original;
         let pending = &message.local_state.pending_uploads;
         if let Some(ref mut content) = message.content {
             match content {
@@ -260,22 +264,11 @@ impl MessageSendUseCase {
                         .as_ref()
                         .and_then(|info| image_info_upload_input(pending, info));
                     if let Some(source) = source_media {
-                        let uploaded = self
-                            .upload_media_source(source.clone(), on_progress.clone())
+                        let host_thumbnail =
+                            thumb_media.filter(|thumb| !same_media_source(thumb, &source));
+                        let progress = on_progress.clone();
+                        self.upload_picture(image, source, host_thumbnail, send_original, progress)
                             .await?;
-                        let desc = uploaded_image(&uploaded, image.source.as_ref());
-                        image.source = desc.clone();
-                        match thumb_media {
-                            Some(thumb) if !same_media_source(&thumb, &source) => {
-                                let uploaded_thumb =
-                                    self.upload_media_source(thumb, on_progress.clone()).await?;
-                                image.thumbnail =
-                                    uploaded_image(&uploaded_thumb, image.thumbnail.as_ref());
-                            }
-                            _ => {
-                                image.thumbnail = image.source.clone();
-                            }
-                        }
                         touched = true;
                     } else if let Some(thumb) = thumb_media {
                         let uploaded = self.upload_media_source(thumb, on_progress.clone()).await?;
@@ -357,7 +350,15 @@ impl MessageSendUseCase {
         source: UploadInput,
         on_progress: Option<UploadProgressCallback>,
     ) -> Result<UploadedMedia> {
-        let media = processed_media_from_source(source)?;
+        self.upload_processed(processed_media_from_source(source)?, on_progress)
+            .await
+    }
+
+    pub(super) async fn upload_processed(
+        &self,
+        media: ProcessedMedia,
+        on_progress: Option<UploadProgressCallback>,
+    ) -> Result<UploadedMedia> {
         let progress: Option<UploadProgressSink> =
             on_progress.map(|callback| Box::new(move |progress| callback(progress)) as _);
         self.media_service.upload(media, None, progress).await

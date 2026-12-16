@@ -1,4 +1,6 @@
-use super::pixel_size;
+use super::{picture_variant_plan, pixel_size};
+use crate::domain::media::{ImageHeader, ImageVariantPlan};
+use flare_im_core_protocol::common::ImageFormat;
 use std::io::Cursor;
 
 fn size_of(bytes: Vec<u8>) -> Option<(u32, u32)> {
@@ -89,4 +91,32 @@ fn unknown_or_truncated_images_give_nothing() {
     assert_eq!(size_of(b"not an image".to_vec()), None);
     assert_eq!(size_of(b"\x89PNG\r\n\x1a\n".to_vec()), None);
     assert_eq!(size_of(vec![0xFF, 0xD8, 0xFF, 0xE0]), None);
+}
+
+#[test]
+fn a_picture_in_memory_is_planned_from_its_header() {
+    let (header, plan) = picture_variant_plan(&jpeg(Some(6)), false).expect("a jpeg plans");
+    // The upright size: a 4000x3000 frame turned by EXIF.
+    assert_eq!(
+        header,
+        ImageHeader {
+            format: ImageFormat::Jpeg,
+            animated: false,
+            width: 3000,
+            height: 4000,
+        }
+    );
+    assert_eq!(
+        plan,
+        ImageVariantPlan {
+            thumbnail: true,
+            compress: true,
+        }
+    );
+    assert_eq!(
+        picture_variant_plan(&jpeg(None), true).map(|(_, plan)| plan.compress),
+        Some(false)
+    );
+    assert_eq!(picture_variant_plan(b"BM\0\0", false), None);
+    assert_eq!(picture_variant_plan(&[0xFF, 0xD8, 0xFF, 0xE0], false), None);
 }

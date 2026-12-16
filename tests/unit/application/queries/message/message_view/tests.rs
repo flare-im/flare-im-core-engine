@@ -348,6 +348,7 @@ fn picture(image_id: &str) -> crate::domain::content::model::message_elem::Image
         animated: false,
         blurhash: String::new(),
         local_path: None,
+        placeholder_data_url: None,
     }
 }
 

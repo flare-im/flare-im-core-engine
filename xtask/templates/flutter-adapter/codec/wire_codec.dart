@@ -106,6 +106,12 @@ Map<String, Object?> timelineViewRequestToMap(TimelineViewRequest request) {
   return {'viewId': request.viewId};
 }
 
+Map<String, Object?> prefetchGalleryRequestToMap(
+  PrefetchGalleryRequest request,
+) {
+  return {'viewId': request.viewId, 'messageId': request.messageId};
+}
+
 Map<String, Object?> openConversationListViewRequestToMap(
   OpenConversationListViewRequest request,
 ) {

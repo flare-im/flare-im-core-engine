@@ -607,6 +607,10 @@
             [
               "description",
               "media_description"
+            ],
+            [
+              "send_original",
+              "bool_default_false"
             ]
           ],
           "result": "json"

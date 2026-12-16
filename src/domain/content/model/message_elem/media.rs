@@ -15,6 +15,9 @@ pub struct ImageInfoElem {
     /// This device's cached copy of the file: projected by the core on read, never part of the
     /// message record (the wire neither carries nor accepts it).
     pub local_path: Option<String>,
+    /// The blurhash decoded into a tiny `data:image/bmp` picture to draw until the file loads:
+    /// projected on read like `local_path`.
+    pub placeholder_data_url: Option<String>,
 }
 
 #[derive(Debug, Clone)]

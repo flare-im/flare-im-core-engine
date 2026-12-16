@@ -7,8 +7,9 @@ use crate::domain::link::port::{Clock, timeout as with_timeout};
 use crate::domain::media::MediaSource;
 use crate::domain::media::port::MediaProbe;
 use crate::domain::media::port::{
-    MediaMetadata, MediaServiceAdapter, ProcessedMedia, UploadInput, UploadInputKind,
-    UploadProgressCommit, UploadProgressSink, UploadProgressWorker,
+    EncodedImage, ImageVariants, MediaMetadata, MediaServiceAdapter, MediaTranscoder,
+    ProcessedMedia, UploadInput, UploadInputKind, UploadProgressCommit, UploadProgressSink,
+    UploadProgressWorker,
 };
 use crate::domain::message::model::{IMMessage, MessageLocalState, MessageStatus, SendAck};
 use crate::domain::session::port::{CurrentUser, TaskSpawner};
@@ -69,6 +70,8 @@ pub struct MessageSendUseCase {
     current_user_id: Arc<dyn CurrentUser>,
     outbox: Option<(Arc<dyn ReliableSendQueuePort>, SendDurability)>,
     media_service: Arc<dyn MediaServiceAdapter>,
+    /// Makes the thumbnail and compressed picture a send uploads; without one pictures go as is.
+    transcoder: Option<Arc<dyn MediaTranscoder>>,
     bus: EventBus,
     draft_service: MessageDraftService,
     validate_content: fn(&IMMessage) -> Result<()>,
@@ -79,6 +82,7 @@ pub(crate) use command::SendMessageCommand;
 mod confirmation;
 mod prepare;
 mod upload;
+mod variants;
 
 impl MessageSendUseCase {
     #[allow(clippy::too_many_arguments)]
@@ -109,10 +113,17 @@ impl MessageSendUseCase {
             current_user_id,
             outbox,
             media_service,
+            transcoder: None,
             bus,
             draft_service: MessageDraftService,
             validate_content,
         }
+    }
+
+    /// The platform's picture transcoder; without one pictures go as picked, with no variants.
+    pub(crate) fn with_transcoder(mut self, transcoder: Option<Arc<dyn MediaTranscoder>>) -> Self {
+        self.transcoder = transcoder;
+        self
     }
 
     pub async fn current_user_id(&self) -> Result<String> {
@@ -205,8 +216,8 @@ impl MessageSendUseCase {
 
 mod local_projection;
 use local_projection::{
-    image_group_progress, persist_local_message_update, update_local_conversation_projection,
-    upload_progress_percent,
+    image_group_progress, part_progress, persist_local_message_update,
+    update_local_conversation_projection, upload_progress_percent,
 };
 mod local_media;
 pub(crate) use local_media::attach_local_media_preview;

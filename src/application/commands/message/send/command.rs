@@ -34,6 +34,8 @@ pub(crate) struct SendMessageCommand {
     extensions: HashMap<String, Vec<u8>>,
     /// Local sources the content names; `send` uploads them first.
     pending_uploads: Vec<MediaSource>,
+    /// Pictures go up as picked (「原图」).
+    send_original: bool,
 }
 
 impl From<IMMessage> for SendMessageCommand {
@@ -61,6 +63,7 @@ impl From<IMMessage> for SendMessageCommand {
             attributes: input.attributes,
             extensions: input.extensions,
             pending_uploads: input.local_state.pending_uploads,
+            send_original: input.local_state.send_original,
         }
     }
 }
@@ -105,6 +108,7 @@ impl From<SendMessageCommand> for IMMessage {
             updated_at: 0,
             local_state: MessageLocalState {
                 pending_uploads: command.pending_uploads,
+                send_original: command.send_original,
                 ..Default::default()
             },
         }

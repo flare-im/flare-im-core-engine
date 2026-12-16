@@ -63,6 +63,7 @@ fn image_info_mapping_preserves_blurhash() {
         animated: false,
         blurhash: "LEHV6nWB2yk8pyo0adR*.7kCMdnj".to_string(),
         local_path: None,
+        placeholder_data_url: None,
     };
 
     let proto = image_info_in(&elem);

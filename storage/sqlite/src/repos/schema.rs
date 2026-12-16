@@ -135,6 +135,8 @@ async fn ensure_current_message_columns(pool: &SqlitePool) -> Result<()> {
         ),
         // Local sources a failed media message still uploads on resend (JSON `MediaSource` list).
         ("pending_uploads", "pending_uploads TEXT"),
+        // A resend of a failed picture message keeps 「原图」.
+        ("send_original", "send_original INTEGER NOT NULL DEFAULT 0"),
     ] {
         ensure_column(pool, "messages", column, definition).await?;
     }
@@ -414,7 +416,8 @@ async fn init_message_schema(pool: &SqlitePool) -> Result<()> {
             sort_ts INTEGER NOT NULL DEFAULT 0,
             uploading INTEGER NOT NULL DEFAULT 0,
             upload_progress INTEGER NOT NULL DEFAULT 0,
-            pending_uploads TEXT
+            pending_uploads TEXT,
+            send_original INTEGER NOT NULL DEFAULT 0
         )"#,
     )
     .execute(pool)

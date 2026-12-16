@@ -120,6 +120,8 @@ pub(crate) struct IMClientInner {
     pub refresh_token_vault: Option<refresh_vault::RefreshTokenVault>,
     /// 宿主托管令牌时的续期回调（见 [`crate::domain::ConnectTokenRefresher`]）。
     pub connect_token_refresher: Option<Arc<dyn crate::domain::ConnectTokenRefresher>>,
+    /// 宿主装的图片转码（见 [`ClientRuntime::set_media_transcoder`]），跨会话保留。
+    pub media_transcoder: Option<Arc<dyn crate::domain::media::port::MediaTranscoder>>,
     pub engine: Option<SdkEngine>,
     pub apis: Option<AccountSnapshot>,
     pub notification_registry: Option<Arc<NotificationHandlerRegistry>>,

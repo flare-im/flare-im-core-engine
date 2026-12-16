@@ -466,7 +466,7 @@ async fn insert_message_rows_tx(
            retention_policy, retention_state,
            is_read, is_recalled, is_edited,
            reply_to, quote_preview, thread_id, mention_users, mention_all, attributes, extensions, version, updated_at, text,
-           sending, failed, is_local, sort_ts, uploading, upload_progress, pending_uploads)
+           sending, failed, is_local, sort_ts, uploading, upload_progress, pending_uploads, send_original)
         "#,
     );
     qb.push_values(rows.iter(), |mut b, row| {
@@ -508,7 +508,8 @@ async fn insert_message_rows_tx(
             .push_bind(effective_sort_ts_for_persist(m))
             .push_bind(if m.local_state.uploading { 1i32 } else { 0 })
             .push_bind(m.local_state.upload_progress.min(100) as i64)
-            .push_bind(&row.pending_uploads_json);
+            .push_bind(&row.pending_uploads_json)
+            .push_bind(if m.local_state.send_original { 1i32 } else { 0 });
     });
     qb.build().execute(&mut **tx).await.map_err(sqlx_err)?;
     Ok(())
@@ -616,7 +617,7 @@ const MESSAGE_SELECT_COLS: &str = r#"server_id, conversation_id, client_msg_id, 
     retention_policy, retention_state,
     is_read, is_recalled, is_edited,
     reply_to, quote_preview, thread_id, mention_users, mention_all, attributes, extensions, version, updated_at, text,
-    sending, failed, is_local, sort_ts, uploading, upload_progress, pending_uploads"#;
+    sending, failed, is_local, sort_ts, uploading, upload_progress, pending_uploads, send_original"#;
 
 pub struct SqliteMessageRepo {
     pool: SqlitePool,
@@ -791,6 +792,7 @@ fn load_message_local_state(row: &sqlx::sqlite::SqliteRow) -> Result<MessageLoca
     let uploading: i32 = row.try_get("uploading").map_err(sqlx_err)?;
     let upload_progress: i64 = row.try_get("upload_progress").map_err(sqlx_err)?;
     let pending_uploads: Option<String> = row.try_get("pending_uploads").map_err(sqlx_err)?;
+    let send_original: i32 = row.try_get("send_original").map_err(sqlx_err)?;
     Ok(MessageLocalState {
         sending: sending != 0,
         failed: failed != 0,
@@ -799,6 +801,7 @@ fn load_message_local_state(row: &sqlx::sqlite::SqliteRow) -> Result<MessageLoca
         upload_progress: upload_progress.clamp(0, 100) as u32,
         sort_ts: sort_ts.max(0) as u64,
         pending_uploads: parse_pending_uploads(pending_uploads.as_deref())?,
+        send_original: send_original != 0,
     })
 }
 

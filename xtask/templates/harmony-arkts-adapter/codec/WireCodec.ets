@@ -51,6 +51,7 @@ import {
   NetworkChangeRequest,
   OpenConversationListViewRequest,
   OpenTimelineViewRequest,
+  PrefetchGalleryRequest,
   ReactionEntry,
   RuntimeHealthResponse,
   SendMessageRequest,
@@ -332,6 +333,13 @@ export function loadNewerTimelineViewRequestToMap(request: LoadNewerTimelineView
 export function timelineViewRequestToMap(request: TimelineViewRequest): Record<string, Object> {
   return {
   viewId: request.viewId,
+  };
+}
+
+export function prefetchGalleryRequestToMap(request: PrefetchGalleryRequest): Record<string, Object> {
+  return {
+  viewId: request.viewId,
+  messageId: request.messageId,
   };
 }
 

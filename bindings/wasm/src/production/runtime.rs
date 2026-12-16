@@ -15,6 +15,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, future_to_promise};
 
 use super::events::set_event_callback;
+use super::picture_transcoder::{WasmPictureTranscoder, set_picture_drawer};
 use super::session::{WasmSdkState, WasmSessionHost};
 use super::token_refresh::{WasmTokenRefresher, set_refresh_callback};
 
@@ -121,6 +122,33 @@ impl FlareImWasmRuntime {
         future_to_promise(async move {
             run_async(async move {
                 client.set_connect_token_refresher(refresher).await;
+                Ok(JsValue::UNDEFINED)
+            })
+            .await
+        })
+    }
+
+    /// 页面的图片编解码，`sdk.login` 前装：发图时核心按策略请它解码、缩放、编码 JPEG（入参与返回见
+    /// `picture_transcoder`），缩略图、压缩、blurhash 由核心决定和计算。不装时图片原样发出；传
+    /// `undefined` 卸下。
+    #[wasm_bindgen(js_name = setPictureTranscoder)]
+    pub fn set_picture_transcoder(&self, drawer: Option<Function>) -> js_sys::Promise {
+        if self.state.host.storage.is_closed() {
+            return js_sys::Promise::reject(&js_error(
+                "wasm.disposed",
+                "setPictureTranscoder",
+                "runtime disposed",
+            ));
+        }
+        let runtime_id = self.state.host.runtime_id;
+        let transcoder = set_picture_drawer(runtime_id, drawer).then(|| {
+            Arc::new(WasmPictureTranscoder::new(runtime_id))
+                as Arc<dyn flare_im_core_engine::spi::MediaTranscoder>
+        });
+        let client = self.state.client();
+        future_to_promise(async move {
+            run_async(async move {
+                client.set_media_transcoder(transcoder).await;
                 Ok(JsValue::UNDEFINED)
             })
             .await

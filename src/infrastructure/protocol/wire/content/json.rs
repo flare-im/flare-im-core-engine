@@ -187,6 +187,10 @@ struct ImageInfoElemWire {
     /// This device's cached copy: written by the core on read, never accepted on input.
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub local_path: Option<String>,
+    /// The blurhash as a tiny `data:image/bmp` picture: written by the core on read, never
+    /// accepted on input.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub placeholder_data_url: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

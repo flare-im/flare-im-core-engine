@@ -2,7 +2,7 @@ use super::IMClient;
 use crate::domain::{
     CloseViewRequest, CloseViewResponse, LoadNewerTimelineViewRequest,
     LoadOlderTimelineViewRequest, OpenConversationListViewRequest, OpenTimelineViewRequest,
-    TimelineViewPageResponse, TimelineViewRequest, ViewOpenResponse,
+    PrefetchGalleryRequest, TimelineViewPageResponse, TimelineViewRequest, ViewOpenResponse,
 };
 use crate::error::Result;
 use std::sync::Arc;
@@ -63,6 +63,12 @@ impl ViewApi {
         request: TimelineViewRequest,
     ) -> Result<ViewOpenResponse> {
         self.engine.timeline_snapshot(request).await
+    }
+
+    /// 画廊打开或翻到 `messageId` 这张：核心先取它的原图，再取视图里前后各两张图片消息的原图进缓存，
+    /// 取到的行带着 `localPath` 随视图修订推出。
+    pub async fn prefetch_gallery(&self, request: PrefetchGalleryRequest) -> Result<()> {
+        self.engine.prefetch_gallery(request).await
     }
 
     pub async fn open_conversation_list(

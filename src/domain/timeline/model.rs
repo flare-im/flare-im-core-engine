@@ -131,6 +131,14 @@ pub struct TimelineViewRequest {
     pub view_id: String,
 }
 
+/// `view.timeline.prefetch_gallery`: a gallery opened on, or paged to, `message_id` of an open
+/// timeline view.
+#[derive(Debug, Clone)]
+pub struct PrefetchGalleryRequest {
+    pub view_id: String,
+    pub message_id: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct OpenConversationListViewRequest {
     pub conversation_limit: u32,

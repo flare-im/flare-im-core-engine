@@ -72,6 +72,8 @@ pub(crate) struct AssemblyOptions {
     pub(crate) environment: Option<String>,
     /// 宿主的插件界面资料槽（登录重建时沿用上一个会话的）；没有时新建一个空的。
     pub(crate) plugin_host: Option<Arc<crate::runtime::extension::host::PluginHostSlot>>,
+    /// 宿主装的图片转码（Web 页面用浏览器编解码）；原生不装时用内置的。
+    pub(crate) media_transcoder: Option<Arc<dyn crate::domain::media::port::MediaTranscoder>>,
     pub(crate) builder_errors: Vec<CoreSdkError>,
 }
 
@@ -87,6 +89,7 @@ impl Default for AssemblyOptions {
             network_available: true,
             environment: None,
             plugin_host: None,
+            media_transcoder: None,
             builder_errors: Vec::new(),
         }
     }
@@ -276,6 +279,7 @@ struct EngineAssembly {
     notification_registry: Arc<NotificationHandlerRegistry>,
     extension_runtime: Arc<ExtensionRuntime>,
     media_service: Option<Arc<dyn MediaServiceAdapter>>,
+    media_transcoder: Option<Arc<dyn crate::domain::media::port::MediaTranscoder>>,
     metrics: MetricsRecorder,
 }
 
@@ -359,6 +363,7 @@ fn assemble_engine(options: &mut AssemblyOptions) -> Result<EngineAssembly> {
         notification_registry,
         extension_runtime,
         media_service,
+        media_transcoder: options.media_transcoder.take(),
         metrics,
     })
 }
@@ -553,7 +558,7 @@ fn assemble_message_send(
             SendDurability::Volatile
         }
     }));
-    Arc::new(MessageSendUseCase::new(
+    let send = MessageSendUseCase::new(
         &crate::runtime::executor::PlatformClock,
             <crate::runtime::executor::PlatformClock as crate::domain::message::port::MessageIdentity>::next_client_id,
         Arc::new(crate::runtime::media::upload_progress::ProgressWorker(bus.clone())),
@@ -567,7 +572,13 @@ fn assemble_message_send(
         outbox,
         media_service,
         bus.clone(),
-    ))
+    );
+    let transcoder = wired.media_transcoder.clone();
+    #[cfg(not(target_arch = "wasm32"))]
+    let transcoder = transcoder.or_else(|| {
+        Some(Arc::new(crate::runtime::media::transcoder::BlockingImageTranscoder) as Arc<_>)
+    });
+    Arc::new(send.with_transcoder(transcoder))
 }
 
 fn account_http(

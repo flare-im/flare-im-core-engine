@@ -1,6 +1,8 @@
 pub(crate) mod access;
+pub(crate) mod blurhash;
 pub(crate) mod cache;
 pub(crate) mod download_manifest;
+pub(crate) mod image_size;
 pub(crate) mod progress;
 pub(crate) mod progressive;
 pub(crate) mod save;

@@ -276,14 +276,16 @@ impl Draft {
         conversation_id: &str,
         source: MediaSource,
         description: Option<&str>,
+        send_original: bool,
     ) -> Result<IMMessage> {
         let sender_id = self.current_sender_id().await?;
-        let msg = (self.build)(DraftRequest::Image {
+        let mut msg = (self.build)(DraftRequest::Image {
             conversation_id,
             sender_id: &sender_id,
             image_id: media_locator(&source)?,
             description: description.unwrap_or_default().trim(),
         })?;
+        msg.local_state.send_original = send_original;
         self.route_media(conversation_id, msg, vec![source]).await
     }
 
@@ -328,6 +330,7 @@ impl Draft {
                     animated: image.animated,
                     blurhash: image.blurhash.clone(),
                     local_path: None,
+                    placeholder_data_url: None,
                 })
             })
             .collect::<Result<Vec<_>>>()?;

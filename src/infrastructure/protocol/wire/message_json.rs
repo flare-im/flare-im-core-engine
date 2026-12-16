@@ -57,6 +57,9 @@ struct MessageLocalStateWire {
     /// Local sources `send` still uploads before the message leaves; empty once uploaded.
     #[serde(default)]
     pub pending_uploads: Vec<MediaSource>,
+    /// Pictures go up as they were picked (「原图」) instead of compressed.
+    #[serde(default)]
+    pub send_original: bool,
 }
 
 model_wire!(MessageLocalState, MessageLocalStateWire);

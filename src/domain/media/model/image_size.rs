@@ -5,6 +5,8 @@
 
 use std::io::{Read, Seek, SeekFrom};
 
+use crate::domain::media::{ImageHeader, ImageVariantPlan, ImageVariantPolicy, sniff_image};
+
 /// JPEG 段数上限：防止在垃圾数据上一直 seek。
 const MAX_JPEG_SEGMENTS: usize = 256;
 
@@ -38,11 +40,22 @@ pub fn pixel_size<R: Read + Seek>(reader: &mut R) -> Option<(u32, u32)> {
     (width > 0 && height > 0).then_some((width, height))
 }
 
-/// 按路径读本地图片的宽高；打不开或读不出返回 `None`。
-#[cfg(not(target_arch = "wasm32"))]
-pub fn file_pixel_size(path: &std::path::Path) -> Option<(u32, u32)> {
-    let mut file = std::fs::File::open(path).ok()?;
-    pixel_size(&mut file)
+/// What a send makes of a picture in memory, read from its header: the header and the plan of
+/// [`ImageVariantPolicy`]. `None` sends the picture as is (a format transcoders do not decode, a
+/// header that does not read, a size over the budget). Every platform's transcoder starts here.
+pub fn picture_variant_plan(
+    bytes: &[u8],
+    send_original: bool,
+) -> Option<(ImageHeader, ImageVariantPlan)> {
+    let (format, animated) = sniff_image(bytes)?;
+    let (width, height) = pixel_size(&mut std::io::Cursor::new(bytes))?;
+    let header = ImageHeader {
+        format,
+        animated,
+        width,
+        height,
+    };
+    Some((header, ImageVariantPolicy::plan(header, send_original)?))
 }
 
 fn webp(head: &[u8]) -> Option<(u32, u32)> {
@@ -142,5 +155,5 @@ fn exif_turned<R: Read>(reader: &mut R, length: u64) -> Option<bool> {
 }
 
 #[cfg(test)]
-#[path = "../../../../tests/unit/infrastructure/platform/media/image_size/tests.rs"]
+#[path = "../../../../tests/unit/domain/media/model/image_size/tests.rs"]
 mod tests;

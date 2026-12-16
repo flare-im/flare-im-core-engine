@@ -98,14 +98,16 @@ impl MessageBuildApi {
     /// An image message from one picture. A local `source` is uploaded by `send` (and
     /// `send_with_media_progress`) before the message leaves; an [`MediaSource::Uploaded`] id goes
     /// out as it is. `send_no_oss` never uploads. A blank description means no caption.
+    /// The picture goes up compressed with a thumbnail unless `send_original` (「原图」).
     pub async fn create_image(
         &self,
         conversation_id: &str,
         source: MediaSource,
         description: Option<&str>,
+        send_original: bool,
     ) -> Result<IMMessage> {
         self.0
-            .create_image(conversation_id, source, description)
+            .create_image(conversation_id, source, description, send_original)
             .await
     }
 

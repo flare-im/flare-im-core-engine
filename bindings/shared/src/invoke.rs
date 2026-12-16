@@ -395,6 +395,13 @@ async fn dispatch_view(
             >(request, "timeline view snapshot request")?;
             crate::dispatch_support::json(api.timeline_snapshot(request).await?)
         }
+        "timeline.prefetch_gallery" => {
+            let request = crate::dispatch_support::from_value::<
+                flare_im_core_engine::model::PrefetchGalleryRequest,
+            >(request, "prefetch gallery request")?;
+            api.prefetch_gallery(request).await?;
+            Ok(BindingResponse::unit())
+        }
         "conversation_list.open" => {
             let request = crate::dispatch_support::from_value::<
                 flare_im_core_engine::model::OpenConversationListViewRequest,

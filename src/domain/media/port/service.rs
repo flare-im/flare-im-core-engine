@@ -213,16 +213,26 @@ pub struct MediaHttpResponse {
     pub body: Vec<u8>,
 }
 
+/// A JPEG a send uploads next to, or in place of, the picture it was given.
 #[derive(Debug, Clone)]
-pub struct MediaProfile {
-    pub name: String,
+pub struct EncodedImage {
+    pub bytes: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
 }
 
+/// What one picture goes out as, sized by [`crate::domain::media::ImageVariantPolicy`].
 #[derive(Debug, Clone)]
-pub struct TranscodedMedia {
-    pub media: ProcessedMedia,
-    pub thumbnail: Option<Vec<u8>>,
-    pub blurhash: Option<String>,
+pub struct ImageVariants {
+    /// Display size of the picture receivers get as `source`, turned upright.
+    pub width: u32,
+    pub height: u32,
+    pub blurhash: String,
+    /// `None` when the picture already fits the thumbnail edge: the message's thumbnail is then
+    /// its source.
+    pub thumbnail: Option<EncodedImage>,
+    /// The compressed picture; `None` uploads the given file unchanged.
+    pub original: Option<EncodedImage>,
 }
 
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
@@ -253,7 +263,14 @@ pub trait MediaHttp: Send + Sync {
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 pub trait MediaTranscoder: Send + Sync {
-    async fn process(&self, source: UploadInput, profile: MediaProfile) -> Result<TranscodedMedia>;
+    /// The variants of a picture to send; `send_original` (「原图」) keeps the file as given.
+    /// `None` when this platform does not decode it (HEIC, SVG, over the pixel budget): it goes
+    /// as is.
+    async fn image_variants(
+        &self,
+        source: &UploadInput,
+        send_original: bool,
+    ) -> Result<Option<ImageVariants>>;
 }
 
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]

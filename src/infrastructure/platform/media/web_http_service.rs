@@ -961,14 +961,22 @@ impl MediaUploader for MediaService {
         let options = options.unwrap_or_default();
         let progress_cb: Option<UploadProgressCallback> =
             progress.map(|sink| Arc::new(sink) as UploadProgressCallback);
-        self.upload_direct(
-            source,
-            media.metadata.file_name,
-            media.metadata.mime_type,
-            options,
-            progress_cb.as_ref(),
-        )
-        .await
+        let picture = media.metadata.mime_type.starts_with("image/");
+        let uploaded = self
+            .upload_direct(
+                source,
+                media.metadata.file_name,
+                media.metadata.mime_type,
+                options,
+                progress_cb.as_ref(),
+            )
+            .await?;
+        // Bytes the core holds (a picked picture, its thumbnail or compressed copy) are what
+        // the sender shows next: keep them under the new file id.
+        if let Some(bytes) = media.payload.as_deref().filter(|_| picture) {
+            super::web_sent_cache::keep_sent_picture(&uploaded.file_id, bytes).await;
+        }
+        Ok(uploaded)
     }
 }
 
