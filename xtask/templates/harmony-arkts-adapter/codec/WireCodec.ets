@@ -405,6 +405,7 @@ export function messageLocalStateToMap(request: MessageLocalState): Record<strin
   sending: request.sending,
   failed: request.failed,
   isLocal: request.isLocal,
+  sendOriginal: request.sendOriginal,
   sortTs: request.sortTs,
   uploadProgress: request.uploadProgress,
   uploading: request.uploading,
@@ -1142,6 +1143,7 @@ export function messageLocalStateFromJson(value: Object | undefined): MessageLoc
   return {
     failed: field(json, 'failed') === true,
     isLocal: field(json, 'isLocal') === true,
+    sendOriginal: field(json, 'sendOriginal') === true,
     sending: field(json, 'sending') === true,
     sortTs: intValue(field(json, 'sortTs')),
     uploadProgress: intValue(field(json, 'uploadProgress')),

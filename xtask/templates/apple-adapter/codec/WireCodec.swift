@@ -514,6 +514,7 @@ func messageLocalStateToMap(_ request: MessageLocalState) -> [String: AnySendabl
         "failed": wrapSendable(request.failed),
         "isLocal": wrapSendable(request.isLocal),
         "pendingUploads": AnySendable(request.pendingUploads.map { mediaSourceToMap($0).mapValues { $0.value } }),
+        "sendOriginal": wrapSendable(request.sendOriginal),
         "sortTs": wrapSendable(request.sortTs),
         "uploadProgress": wrapSendable(request.uploadProgress),
         "uploading": wrapSendable(request.uploading),

@@ -285,6 +285,7 @@ func messageLocalStateFromJson(_ value: Any?) throws -> MessageLocalState? {
         failed: try boolValue(json["failed"]),
         isLocal: try boolValue(json["isLocal"]),
         pendingUploads: try requiredListOfMaps(json["pendingUploads"], "pendingUploads", "MessageLocalState").map(mediaSourceFromJson),
+        sendOriginal: json["sendOriginal"] as? Bool ?? false,
         sending: try boolValue(json["sending"]),
         sortTs: try intValue(json["sortTs"]),
         uploadProgress: try requiredUInt32Field(json, "uploadProgress", "MessageLocalState"),

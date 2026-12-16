@@ -1580,6 +1580,7 @@ public func messageLocalStateToJson(request: MessageLocalState): String {
     jsonPutBool(json, "sending", request.sending)
     jsonPutBool(json, "failed", request.failed)
     jsonPutBool(json, "isLocal", request.isLocal)
+    jsonPutBool(json, "sendOriginal", request.sendOriginal)
     jsonPutInt(json, "sortTs", Int64(request.sortTs))
     jsonPutInt(json, "uploadProgress", Int64(request.uploadProgress))
     jsonPutBool(json, "uploading", request.uploading)
@@ -1643,6 +1644,7 @@ public func messageLocalStateFromObject(object: CjJsonObject): MessageLocalState
         sending: sending,
         failed: failed,
         isLocal: isLocal,
+        sendOriginal: jsonBoolField(object, "sendOriginal", false),
         sortTs: sortTs,
         uploadProgress: UInt32(jsonIntField(object, "uploadProgress", 0)),
         uploading: jsonBoolField(object, "uploading", false)

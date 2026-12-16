@@ -308,6 +308,7 @@ MessageLocalState? localStateFromJson(Object? value) {
     pendingUploads: listOfMaps(json['pendingUploads'])
         .map(mediaSourceFromJson)
         .toList(growable: false),
+    sendOriginal: json['sendOriginal'] == true,
     sortTs: intValue(json['sortTs']),
     uploadProgress: intValue(json['uploadProgress']),
     uploading: boolValue(json['uploading']),
@@ -320,6 +321,7 @@ Map<String, Object?> localStateToMap(MessageLocalState state) {
     'failed': state.failed,
     'isLocal': state.isLocal,
     'pendingUploads': state.pendingUploads.map(mediaSourceToMap).toList(growable: false),
+    'sendOriginal': state.sendOriginal,
     'sortTs': state.sortTs,
     'uploadProgress': state.uploadProgress,
     'uploading': state.uploading,
