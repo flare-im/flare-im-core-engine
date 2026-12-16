@@ -19,7 +19,9 @@ struct TokenData {
 }
 
 pub async fn exchange(app_id: &str, user_id: &str, device_id: Option<&str>) -> Result<String> {
-    let base = env::var("FLARE_SMOKE_HTTP_URL").unwrap_or_else(|_| "http://127.0.0.1:50050".into());
+    let base = env::var("FLARE_SMOKE_HTTP_URL")
+        .or_else(|_| env::var("LIVE_SMOKE_CORE_API"))
+        .unwrap_or_else(|_| "http://127.0.0.1:50050".into());
     let url = url::Url::parse(&format!(
         "{}/api/v1/auth/tokens",
         base.trim_end_matches('/')
@@ -73,6 +75,17 @@ fn exchange_secret(app_id: &str) -> Result<String> {
             .split(',')
             .filter_map(|entry| entry.trim().split_once(':'))
             .find_map(|(app, secret)| (app.trim() == app_id).then(|| secret.trim().to_owned())),
+        // The isolated live stack (`scripts/live_stack.py env`) keeps its fixture application's
+        // exchange credential in its run directory.
+        Err(env::VarError::NotPresent)
+            if env::var("LIVE_SMOKE_APP").is_ok_and(|app| app == app_id) =>
+        {
+            env::var("LIVE_SMOKE_DIR").ok().and_then(|dir| {
+                std::fs::read_to_string(Path::new(&dir).join("secrets/core-token-exchange"))
+                    .ok()
+                    .map(|s| s.trim().to_owned())
+            })
+        }
         Err(env::VarError::NotPresent) if app_id == "0" => {
             let path = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../flare-im-core-server/logs/.dev-application-tokens/exchange");
@@ -83,7 +96,7 @@ fn exchange_secret(app_id: &str) -> Result<String> {
         Err(_) => None,
     };
     secret.filter(|secret| !secret.is_empty()).ok_or_else(|| configuration_error(format!(
-        "missing Core application exchange credential for {app_id}; set {CREDENTIALS_ENV} or start the local Core stack for app 0"
+        "missing Core application exchange credential for {app_id}; set {CREDENTIALS_ENV}, eval \"$(python3 scripts/live_stack.py env)\", or start the local Core stack for app 0"
     )))
 }
 
