@@ -95,3 +95,27 @@ async fn concurrent_downloads_preserve_both_files_with_the_same_display_name() {
     assert_eq!(tokio::fs::read(&second.path).await.unwrap(), PNG);
     assert!(leftovers(&chosen).is_empty());
 }
+
+#[tokio::test]
+async fn a_stable_public_address_is_cached_once_under_itself_and_other_addresses_are_refused() {
+    let f = fixture().await;
+    let base = f.service.http.url_for("").await.unwrap();
+    let url = format!("{}/blob/ok-avatar", base.trim_end_matches('/'));
+    let calls = (0..3).map(|_| f.service.cache_public_url(&url));
+    for entry in futures::future::join_all(calls).await {
+        let entry = entry.unwrap();
+        assert_eq!(entry.file_id, url);
+        assert_eq!(entry.mime_type, "image/png");
+    }
+    assert_eq!(f.hits.load(Ordering::SeqCst), 1);
+    let cache = f.cache_admin.clone() as Arc<dyn MediaCacheStore>;
+    assert!(cache.cached_file_path(&url).await.unwrap().is_some());
+    for refused in [
+        format!("{url}?X-Amz-Signature=abc"),
+        "https://elsewhere.example/blob/ok-avatar".to_owned(),
+    ] {
+        let error = f.service.cache_public_url(&refused).await.unwrap_err();
+        assert_eq!(error.code(), Some(ErrorCode::InvalidParameter), "{refused}");
+    }
+    assert_eq!(f.hits.load(Ordering::SeqCst), 1);
+}

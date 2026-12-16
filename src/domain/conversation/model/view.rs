@@ -17,6 +17,8 @@ pub struct ConversationView {
     pub display_name: String,
     pub title: DisplayName,
     pub avatar_url: String,
+    /// This device's cached copy of `avatar_url`, filled on read; `None` until it is cached.
+    pub avatar_local_path: Option<String>,
     pub remark: Option<String>,
     pub description: Option<String>,
     pub last_message_id: Option<String>,
@@ -112,6 +114,7 @@ impl ConversationView {
             display_name,
             title: Default::default(),
             avatar_url,
+            avatar_local_path: None,
             remark: account.remark,
             description,
             last_message_id,

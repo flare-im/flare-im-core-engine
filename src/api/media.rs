@@ -297,16 +297,31 @@ impl MediaApi {
     }
 
     /// Downloads remote media into the local cache (one entry ≤ 32 MiB, one download per file
-    /// at a time); a hit returns at once, a download is authorized for the referenced attachment.
+    /// at a time); a hit returns at once. Give exactly one of `file_id` (a download authorized
+    /// for the referenced attachment) or `url`, a stable public address of this deployment's
+    /// media origin with no query (cached under that address; takes no reference).
     pub async fn cache_remote_media(
         &self,
-        file_id: &str,
+        file_id: Option<&str>,
+        url: Option<&str>,
         expires_in: i32,
         reference: Option<&crate::domain::media::port::MessageMediaReference>,
     ) -> Result<MediaCacheEntryVo> {
-        self.0
-            .cache_remote_media(file_id, expires_in, reference)
-            .await
+        fn given(value: Option<&str>) -> Option<&str> {
+            value.map(str::trim).filter(|value| !value.is_empty())
+        }
+        match (given(file_id), given(url)) {
+            (Some(file_id), None) => {
+                self.0
+                    .cache_remote_media(file_id, expires_in, reference)
+                    .await
+            }
+            (None, Some(url)) if reference.is_none() => self.0.cache_public_url(url).await,
+            _ => Err(crate::error::CoreSdkError::localized(
+                crate::error::ErrorCode::InvalidParameter,
+                "media.cache_remote takes either fileId or url, and a url takes no reference",
+            )),
+        }
     }
 
     pub async fn media_cache_stats(&self) -> Result<MediaCacheStatsVo> {

@@ -77,6 +77,7 @@ impl ViewEngine {
                         if retry_anchors && online {
                             api.retry_pending_anchors().await;
                             api.retry_prefetch().await;
+                            api.retry_avatar_prefetch().await;
                         }
                     })
                     .await

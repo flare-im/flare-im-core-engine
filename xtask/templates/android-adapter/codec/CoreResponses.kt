@@ -642,6 +642,7 @@ fun conversationFromJson(json: Map<String, Any?>): Conversation {
         )
     }
     return Conversation(
+        avatarLocalPath = field(json, "avatarLocalPath")?.let(::stringValue),
         avatarUrl = field(json, "avatarUrl")?.let(::stringValue).orEmpty(),
         badge = field(json, "badge")?.toString(),
         businessType = field(json, "businessType")?.let(::stringValue).orEmpty(),

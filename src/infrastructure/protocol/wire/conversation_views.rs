@@ -130,6 +130,11 @@ struct ConversationWire {
     /// 都没有时为结构化的「无名」。读取时由核心投影，不落库；SDK 交出的会话都带它。
     pub title: DisplayName,
     pub avatar_url: String,
+    /// This device's cached copy of `avatarUrl`, written by the core when it reads the
+    /// conversation; absent until the file is cached. The core caches a stable public
+    /// `avatarUrl` of this deployment while a conversation list view shows the row.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avatar_local_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remark: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -241,6 +246,7 @@ impl Default for ConversationWire {
             display_name,
             title,
             avatar_url,
+            avatar_local_path,
             remark,
             description,
             last_message_id,
@@ -286,6 +292,7 @@ impl Default for ConversationWire {
             display_name,
             title,
             avatar_url,
+            avatar_local_path,
             remark,
             description,
             last_message_id,

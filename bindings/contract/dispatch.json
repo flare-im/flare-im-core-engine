@@ -1283,7 +1283,11 @@
           "args": [
             [
               "file_id",
-              "str_ref"
+              "optional_str_ref"
+            ],
+            [
+              "url",
+              "optional_str_ref"
             ],
             [
               "expires_in",

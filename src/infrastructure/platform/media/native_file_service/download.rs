@@ -1,4 +1,5 @@
 use super::*;
+use crate::domain::media::public_media_cache_key;
 use std::collections::hash_map::Entry;
 
 /// How many different files `cache_remote_media` downloads at once.
@@ -562,12 +563,6 @@ impl MediaService {
         expires_in: i32,
         reference: Option<&crate::domain::media::port::MessageMediaReference>,
     ) -> Result<MediaCacheEntryVo> {
-        let cache = self.media_cache_store.as_ref().ok_or_else(|| {
-            CoreSdkError::localized(
-                ErrorCode::ConfigurationError,
-                "media cache store is not configured",
-            )
-        })?;
         let fid = file_id.trim();
         if fid.is_empty() {
             return Err(CoreSdkError::localized(
@@ -575,33 +570,67 @@ impl MediaService {
                 "cache_remote_media: empty file_id",
             ));
         }
-        if let Some(hit) = cache.get_cached(fid).await? {
+        self.fill_cache(fid, async {
+            let access =
+                MediaServiceAdapter::get_file_url_with_reference(self, fid, expires_in, reference)
+                    .await?;
+            let url = pick_download_url(&access);
+            if url.is_empty() {
+                return Err(CoreSdkError::localized(
+                    ErrorCode::GeneralError,
+                    "cache_remote_media: empty download url",
+                ));
+            }
+            Ok(url.to_owned())
+        })
+        .await
+    }
+
+    /// Writes the file at a stable public address of this deployment into the cache, keyed by
+    /// that address; a hit returns without going online. Any other address is refused
+    /// ([`public_media_cache_key`]).
+    pub async fn cache_public_url(&self, url: &str) -> Result<MediaCacheEntryVo> {
+        let media_base = self.http.url_for("").await?;
+        let key = public_media_cache_key(url, &media_base).ok_or_else(|| {
+            CoreSdkError::localized(
+                ErrorCode::InvalidParameter,
+                "cache_public_url: not a stable public address of this deployment",
+            )
+        })?;
+        self.fill_cache(&key, async { Ok(key.clone()) }).await
+    }
+
+    /// The cached copy of `key`, downloaded from the address `download_url` gives (asked only
+    /// on a miss) at most once at a time per key and a few keys at a time.
+    async fn fill_cache(
+        &self,
+        key: &str,
+        download_url: impl std::future::Future<Output = Result<String>>,
+    ) -> Result<MediaCacheEntryVo> {
+        let cache = self.media_cache_store.as_ref().ok_or_else(|| {
+            CoreSdkError::localized(
+                ErrorCode::ConfigurationError,
+                "media cache store is not configured",
+            )
+        })?;
+        if let Some(hit) = cache.get_cached(key).await? {
             return Ok(hit);
         }
-        let _slot = CacheFillSlot::acquire(&self.cache_fills, fid).await;
+        let _slot = CacheFillSlot::acquire(&self.cache_fills, key).await;
         // A caller that held the slot before us may have just filled it.
-        if let Some(hit) = cache.get_cached(fid).await? {
+        if let Some(hit) = cache.get_cached(key).await? {
             return Ok(hit);
         }
         let _permit = self.cache_fill_permits.acquire().await.map_err(|_| {
             CoreSdkError::localized(ErrorCode::InternalError, "media cache fill closed")
         })?;
-        let access =
-            MediaServiceAdapter::get_file_url_with_reference(self, fid, expires_in, reference)
-                .await?;
-        let url = pick_download_url(&access);
-        if url.is_empty() {
-            return Err(CoreSdkError::localized(
-                ErrorCode::GeneralError,
-                "cache_remote_media: empty download url",
-            ));
-        }
+        let url = download_url.await?;
         // Use the SDK's configured TLS client, not the UI's system trust.
         fill_cache_from_url(
             &self.http,
             cache,
-            fid,
-            url,
+            key,
+            &url,
             AUTO_CACHE_MAX_ENTRY_BYTES,
             media_mime_of,
         )

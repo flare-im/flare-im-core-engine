@@ -194,6 +194,26 @@ impl Default for UploadOptions {
     }
 }
 
+/// The cache key of a stable public file address, or `None` when `url` is not one: an http(s)
+/// URL on the origin (scheme, host, port) of the deployment's media base, with no credentials,
+/// query or fragment. A signed or foreign address never becomes a key, so the cache is not a
+/// general URL fetcher. The key is the address as given, so a row's URL finds its copy.
+pub fn public_media_cache_key(url: &str, media_base: &str) -> Option<String> {
+    use flare_im_core_protocol::access::ParsedUrl;
+    let url = url.trim();
+    // `ParsedUrl` refuses credentials and gives no port when it is the scheme's default.
+    let parsed = ParsedUrl::parse(url).ok()?;
+    let base = ParsedUrl::parse(media_base.trim()).ok()?;
+    let plain = matches!(parsed.scheme(), "https" | "http")
+        && parsed.query().is_none()
+        && parsed.fragment().is_none()
+        && parsed.path().len() > 1;
+    let same_origin = parsed.scheme() == base.scheme()
+        && parsed.host_str() == base.host_str()
+        && parsed.port() == base.port();
+    (plain && same_origin).then(|| url.to_owned())
+}
+
 #[cfg(test)]
 #[path = "../../../../tests/unit/domain/media/model/access/tests.rs"]
 mod tests;

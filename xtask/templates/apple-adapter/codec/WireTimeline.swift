@@ -610,6 +610,7 @@ public func conversationFromJson(_ json: [String: Any]) throws -> Conversation {
         )
     }
     return Conversation(
+        avatarLocalPath: json["avatarLocalPath"] as? String,
         avatarUrl: try requiredStringField(json, "avatarUrl", "Conversation"),
         badge: json["badge"] as? String,
         businessType: try requiredStringField(json, "businessType", "Conversation"),

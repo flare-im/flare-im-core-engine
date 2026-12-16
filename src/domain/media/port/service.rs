@@ -412,6 +412,12 @@ pub trait MediaServiceAdapter: Send + Sync {
         Err(unsupported_media_operation("cache_remote_media"))
     }
 
+    /// Writes the file at a stable public address of this deployment into the local cache,
+    /// keyed by the address; a hit returns without going online.
+    async fn cache_public_url(&self, _url: &str) -> Result<MediaCacheEntryVo> {
+        Err(unsupported_media_operation("cache_public_url"))
+    }
+
     async fn media_cache_stats(&self) -> Result<MediaCacheStatsVo> {
         Err(unsupported_media_operation("media_cache_stats"))
     }

@@ -44,6 +44,7 @@ use crate::application::queries::timeline::view_refresh::{
     view_refresh_plan,
 };
 
+mod avatar_prefetch;
 mod prefetch;
 mod reads;
 mod refresh;
@@ -76,6 +77,8 @@ struct ViewEngineInner {
     refresh_worker: Mutex<Option<BackgroundTask>>,
     /// Downloads the media open windows show; none when the account keeps no media cache.
     prefetch: Option<prefetch::MediaPrefetch>,
+    /// Downloads the avatars open conversation lists show; none without a media cache.
+    avatars: Option<avatar_prefetch::AvatarPrefetch>,
 }
 
 /// I5：前台定向补拉守卫——同会话在途只允许一个补拉，完成后释放。
@@ -111,6 +114,9 @@ impl Drop for ViewEngineInner {
         }
         if let Some(prefetch) = &self.prefetch {
             prefetch.stop_all();
+        }
+        if let Some(avatars) = &self.avatars {
+            avatars.stop_all();
         }
     }
 }
@@ -254,6 +260,7 @@ impl ViewEngine {
                 views: RwLock::new(ViewRegistrations::default()),
                 next_id: AtomicU64::new(1),
                 refresh_worker: Mutex::new(None),
+                avatars: media.clone().map(avatar_prefetch::AvatarPrefetch::new),
                 prefetch: media.map(prefetch::MediaPrefetch::new),
             }),
         };
@@ -267,6 +274,7 @@ impl ViewEngine {
     fn publish(&self, update: Option<ViewUpdate>) {
         if let Some(update) = update {
             self.prefetch_update(&update);
+            self.prefetch_update_avatars(&update);
             self.inner.bus.publish(SdkEvent::View(update));
         }
     }
@@ -409,5 +417,9 @@ mod name_tests;
 #[cfg(test)]
 #[path = "../../../../tests/unit/runtime/timeline/view/prefetch_tests.rs"]
 mod prefetch_tests;
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/runtime/timeline/view/avatar_prefetch_tests.rs"]
+mod avatar_prefetch_tests;
 
 pub(crate) mod handle;

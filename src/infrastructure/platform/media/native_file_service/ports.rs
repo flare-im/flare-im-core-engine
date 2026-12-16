@@ -144,6 +144,10 @@ impl MediaServiceAdapter for MediaService {
         MediaService::cache_remote_media(self, file_id, expires_in, reference).await
     }
 
+    async fn cache_public_url(&self, url: &str) -> Result<MediaCacheEntryVo> {
+        MediaService::cache_public_url(self, url).await
+    }
+
     async fn media_cache_stats(&self) -> Result<crate::domain::MediaCacheStatsVo> {
         MediaService::media_cache_stats(self).await
     }

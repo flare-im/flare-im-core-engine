@@ -676,7 +676,8 @@ fn assemble_conversation_views(
         ConversationViewAssembler::new(store_ref.conversations.clone(), profile_reader)
             .with_message_reader(store_ref.messages.clone())
             .with_card_previews(card_previews)
-            .with_current_user(current_user_id.clone()),
+            .with_current_user(current_user_id.clone())
+            .with_media_cache(store_ref.media_cache_store.clone()),
     );
 
     let timeline = Arc::new(TimelineReader::new(

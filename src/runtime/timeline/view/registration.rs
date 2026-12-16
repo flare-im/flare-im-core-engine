@@ -73,6 +73,7 @@ impl ViewEngine {
                 last_snapshot: snapshot.clone(),
             },
         );
+        self.prefetch_avatars(&snapshot.conversations);
         Ok(ViewOpenResponse {
             view_id,
             revision: 1,

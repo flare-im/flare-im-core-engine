@@ -28,6 +28,7 @@ Conversation conversationFromJson(Map<dynamic, dynamic> rawJson) {
     displayName: stringFieldOrEmpty(json, 'displayName'),
     title: requiredDisplayNameField(json, 'title', 'Conversation'),
     avatarUrl: stringFieldOrEmpty(json, 'avatarUrl'),
+    avatarLocalPath: json['avatarLocalPath']?.toString(),
     remark: json['remark']?.toString(),
     description: json['description']?.toString(),
     lastMessageId: json['lastMessageId']?.toString(),

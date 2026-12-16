@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use crate::application::queries::message::message_view::preview_text;
 use crate::application::queries::people::names::{NameBook, NameRequest};
+use crate::domain::MediaCacheStore;
 use crate::domain::conversation::ConversationUnreadState;
 use crate::domain::conversation::model::{ConversationType, ConversationView};
 use crate::domain::conversation::port::store::CardPreviews;
@@ -211,6 +212,7 @@ pub struct ConversationViewAssembler {
     current_user_id: Option<Arc<dyn CurrentUser>>,
     message_reader: Option<Arc<dyn MessageReader>>,
     card_previews: Option<Arc<dyn CardPreviews>>,
+    media_cache: Option<Arc<dyn MediaCacheStore>>,
 }
 
 impl ConversationViewAssembler {
@@ -221,6 +223,7 @@ impl ConversationViewAssembler {
             current_user_id: None,
             message_reader: None,
             card_previews: None,
+            media_cache: None,
         }
     }
 
@@ -239,6 +242,40 @@ impl ConversationViewAssembler {
     pub(crate) fn with_card_previews(mut self, previews: Arc<dyn CardPreviews>) -> Self {
         self.card_previews = Some(previews);
         self
+    }
+
+    /// The media cache, so each read carries the cached copy of the conversation's avatar.
+    pub(crate) fn with_media_cache(mut self, cache: Option<Arc<dyn MediaCacheStore>>) -> Self {
+        self.media_cache = cache;
+        self
+    }
+
+    /// Fills `avatar_local_path` from the cache with one lookup for all rows. The cache holds an
+    /// address only after it passed the public-address rule, so any other URL finds nothing.
+    async fn hydrate_avatar_paths(&self, views: &mut [ConversationView]) {
+        let Some(cache) = &self.media_cache else {
+            return;
+        };
+        let mut urls = views
+            .iter()
+            .map(|view| view.avatar_url.trim())
+            .filter(|url| !url.is_empty())
+            .collect::<Vec<_>>();
+        urls.sort_unstable();
+        urls.dedup();
+        if urls.is_empty() {
+            return;
+        }
+        let paths = match cache.cached_file_paths(&urls).await {
+            Ok(paths) => paths,
+            Err(error) => {
+                tracing::warn!(%error, "reading cached avatar paths failed");
+                return;
+            }
+        };
+        for view in views {
+            view.avatar_local_path = paths.get(view.avatar_url.trim()).cloned();
+        }
     }
 
     async fn hydrate_message_previews(&self, conversations: &mut [Conversation], viewer: &str) {
@@ -340,7 +377,7 @@ impl ConversationViewAssembler {
         let book = request
             .load(self.profile_reader.as_ref(), Some(self.store.as_ref()))
             .await;
-        conversations
+        let mut views = conversations
             .into_iter()
             .map(|mut conversation| {
                 project_legacy_last_sender(&mut conversation, &book);
@@ -351,7 +388,9 @@ impl ConversationViewAssembler {
                 view.unread_state = unread_state;
                 view
             })
-            .collect()
+            .collect::<Vec<_>>();
+        self.hydrate_avatar_paths(&mut views).await;
+        views
     }
 
     pub async fn list(&self, include_archived: bool) -> Result<Vec<ConversationView>> {

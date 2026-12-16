@@ -561,10 +561,10 @@ impl Harness {
         });
         let timeline = TimelineReads::new(
             Arc::new(TimelineReader::new(
-                Arc::new(ConversationViewAssembler::new(
-                    stores.conversations.clone(),
-                    profiles.clone(),
-                )),
+                Arc::new(
+                    ConversationViewAssembler::new(stores.conversations.clone(), profiles.clone())
+                        .with_media_cache(media.as_ref().map(|(_, cache)| cache.clone())),
+                ),
                 Arc::new(
                     MessageViewAssembler::new(reads.clone(), profiles)
                         .with_member_names(stores.conversations.clone())

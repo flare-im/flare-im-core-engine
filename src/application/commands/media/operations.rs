@@ -342,6 +342,13 @@ impl MediaOperations {
         .await
     }
 
+    /// Writes the file at a stable public address of this deployment into the local cache.
+    pub(crate) async fn cache_public_url(&self, url: &str) -> Result<MediaCacheEntryVo> {
+        let handler = self.handler.clone();
+        self.run_session_bound(async move { handler.cache_public_url(url).await })
+            .await
+    }
+
     pub(crate) async fn set_media_cache_max_bytes(&self, max_bytes: u64) -> Result<()> {
         let handler = self.handler.clone();
         self.run_session_bound(async move { handler.set_media_cache_max_bytes(max_bytes).await })
