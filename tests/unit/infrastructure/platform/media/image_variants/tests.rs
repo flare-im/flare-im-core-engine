@@ -99,7 +99,7 @@ fn an_opaque_png_is_compressed_to_jpeg() {
         decoded_size(variants.original.as_ref().unwrap()),
         (2560, 1706)
     );
-    assert_eq!((variants.width, variants.height), (2560, 1707));
+    assert_eq!((variants.width, variants.height), (2560, 1706));
 }
 
 #[test]
