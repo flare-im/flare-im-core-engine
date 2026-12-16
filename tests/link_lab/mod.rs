@@ -241,21 +241,39 @@ pub struct Relay {
     frozen: Arc<AtomicBool>,
     /// 单向时延（毫秒）：每段字节读到之后这么久才转发，两个方向都加（往返即两倍）。
     latency_ms: Arc<AtomicU64>,
+    /// 丢包：每这么多段字节里有一段再晚 `loss_penalty_ms` 才送到（0 = 不丢）。
+    loss_every: Arc<AtomicU64>,
+    loss_penalty_ms: Arc<AtomicU64>,
     connections: Arc<tokio::sync::Mutex<Vec<PumpPair>>>,
     accept_loop: Mutex<Option<JoinHandle<()>>>,
+}
+
+/// 一个转发方向的链路条件（冻结、时延、丢包），所有连接共用、随时可改。
+#[derive(Clone)]
+struct Impairment {
+    frozen: Arc<AtomicBool>,
+    latency_ms: Arc<AtomicU64>,
+    loss_every: Arc<AtomicU64>,
+    loss_penalty_ms: Arc<AtomicU64>,
 }
 
 async fn pump(
     mut from: tokio::net::tcp::OwnedReadHalf,
     mut to: tokio::net::tcp::OwnedWriteHalf,
-    frozen: Arc<AtomicBool>,
-    latency_ms: Arc<AtomicU64>,
+    impairment: Impairment,
 ) {
+    let Impairment {
+        frozen,
+        latency_ms,
+        loss_every,
+        loss_penalty_ms,
+    } = impairment;
     // 读与写分开：时延只推迟每段字节的转发时刻，不让后面的字节排在前一段的等待之后。
     let (queued, mut due) =
         tokio::sync::mpsc::unbounded_channel::<(tokio::time::Instant, Vec<u8>)>();
     let reader = async move {
         let mut buffer = vec![0u8; 16 * 1024];
+        let mut segments = 0u64;
         loop {
             let read = match from.read(&mut buffer).await {
                 Ok(0) | Err(_) => break,
@@ -265,8 +283,16 @@ async fn pump(
             if frozen.load(Ordering::SeqCst) {
                 continue;
             }
+            // TCP 上丢一个包表现为这段晚一个重传时间到，后面的字节排在它后面（队头阻塞）。
+            segments += 1;
+            let every = loss_every.load(Ordering::SeqCst);
+            let penalty = if every > 0 && segments % every == 0 {
+                loss_penalty_ms.load(Ordering::SeqCst)
+            } else {
+                0
+            };
             let at = tokio::time::Instant::now()
-                + Duration::from_millis(latency_ms.load(Ordering::SeqCst));
+                + Duration::from_millis(latency_ms.load(Ordering::SeqCst) + penalty);
             if queued.send((at, buffer[..read].to_vec())).is_err() {
                 break;
             }
@@ -293,11 +319,17 @@ impl Relay {
         let accepted_at = Arc::new(Mutex::new(Vec::new()));
         let frozen = Arc::new(AtomicBool::new(false));
         let latency_ms = Arc::new(AtomicU64::new(0));
+        let loss_every = Arc::new(AtomicU64::new(0));
+        let loss_penalty_ms = Arc::new(AtomicU64::new(0));
         let connections = Arc::new(tokio::sync::Mutex::new(Vec::new()));
         let accept_loop = tokio::spawn({
             let accepted_at = accepted_at.clone();
-            let frozen = frozen.clone();
-            let latency_ms = latency_ms.clone();
+            let impairment = Impairment {
+                frozen: frozen.clone(),
+                latency_ms: latency_ms.clone(),
+                loss_every: loss_every.clone(),
+                loss_penalty_ms: loss_penalty_ms.clone(),
+            };
             let connections = connections.clone();
             async move {
                 while let Ok((client, _)) = listener.accept().await {
@@ -307,18 +339,10 @@ impl Relay {
                     };
                     let (client_read, client_write) = client.into_split();
                     let (server_read, server_write) = server.into_split();
-                    let upstream = tokio::spawn(pump(
-                        client_read,
-                        server_write,
-                        frozen.clone(),
-                        latency_ms.clone(),
-                    ));
-                    let downstream = tokio::spawn(pump(
-                        server_read,
-                        client_write,
-                        frozen.clone(),
-                        latency_ms.clone(),
-                    ));
+                    let upstream =
+                        tokio::spawn(pump(client_read, server_write, impairment.clone()));
+                    let downstream =
+                        tokio::spawn(pump(server_read, client_write, impairment.clone()));
                     connections.lock().await.push((upstream, downstream));
                 }
             }
@@ -328,6 +352,8 @@ impl Relay {
             accepted_at,
             frozen,
             latency_ms,
+            loss_every,
+            loss_penalty_ms,
             connections,
             accept_loop: Mutex::new(Some(accept_loop)),
         }
@@ -358,6 +384,14 @@ impl Relay {
     pub fn set_latency(&self, one_way: Duration) {
         self.latency_ms
             .store(one_way.as_millis() as u64, Ordering::SeqCst);
+    }
+
+    /// 丢包：此后每个方向每 `every` 段字节里有一段再晚 `penalty`（约一个重传时间）才送到；`every = 0` 关闭。
+    /// 段是中继一次读到的字节，不是 IP 包：按段计数是确定的，便于复现。
+    pub fn set_loss(&self, every: u64, penalty: Duration) {
+        self.loss_penalty_ms
+            .store(penalty.as_millis() as u64, Ordering::SeqCst);
+        self.loss_every.store(every, Ordering::SeqCst);
     }
 
     /// 这个接入点整体不可用：不再接受新连接（连接被拒），并切断现有连接。
