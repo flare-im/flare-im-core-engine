@@ -170,7 +170,7 @@ async fn a_direct_send_without_a_client_is_not_connected() {
 async fn reach_signals_without_a_client_are_not_connected() {
     let sender = PacketSender::new(Arc::new(Mutex::new(None)));
     let err = sender
-        .send_device_state(DeviceLinkState::Deferred, 0, 0)
+        .send_device_state(DeviceLinkState::Deferred, false, 0, 0)
         .await
         .expect_err("no client");
     assert_eq!(err.code(), Some(ErrorCode::NotConnected), "{err}");

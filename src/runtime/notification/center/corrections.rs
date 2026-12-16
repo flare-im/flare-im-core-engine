@@ -136,6 +136,7 @@ impl NotifyCenter {
             slot.tail_due_ms = None;
             slot.latest = None;
             slot.in_app_count = 0;
+            slot.in_app_ring = InAppRing::default();
             let shown = slot.shown.take().is_some() || outcome.clear;
             let collapse_id = slot.collapse_id.clone();
             if slot.idle() {
@@ -216,13 +217,14 @@ impl NotifyCenter {
         });
     }
 
-    /// 宿主打开了这个会话：它的应用内横幅从头计数。
+    /// 宿主打开了这个会话：它的应用内横幅从头计数，响铃阶梯从头算。
     pub(crate) fn focus_changed(&self, conversation_id: Option<&str>) {
         let Some(conversation_id) = conversation_id else {
             return;
         };
         if let Some(slot) = self.lock_state().slots.get_mut(conversation_id) {
             slot.in_app_count = 0;
+            slot.in_app_ring = InAppRing::default();
         }
     }
 
@@ -295,6 +297,7 @@ impl NotifyCenter {
                 if let Some(slot) = state.slots.get_mut(conversation_id) {
                     slot.shown = None;
                     slot.in_app_count = 0;
+                    slot.in_app_ring = InAppRing::default();
                 }
             }
         }

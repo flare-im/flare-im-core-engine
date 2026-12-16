@@ -50,3 +50,46 @@ async fn the_first_badge_waits_for_the_read_and_a_failure_keeps_the_last_value()
     };
     assert_eq!(unread_badge(failed, &mut last).await, 5);
 }
+
+fn desktop() -> DeviceReach {
+    DeviceReach::new(crate::runtime::link::ReachProfile::for_platform("pc"))
+}
+
+async fn returns_soon(future: impl Future<Output = ()> + Send) -> bool {
+    timeout(Duration::from_millis(50), future).await.is_ok()
+}
+
+/// X5：送出的 ACTIVE 带的注意力过时了才重报。没送出过 ACTIVE 时不重报；报了在用而用户已经空闲、或报了
+/// 空闲而用户又操作了，都重报。
+#[tokio::test]
+async fn an_active_report_is_repeated_when_the_attention_it_carried_goes_stale() {
+    let reach = desktop();
+    assert!(!returns_soon(attention_changed(&reach, None)).await);
+
+    // 最近一次操作在很久以前：此刻空闲。
+    reach.note_activity(0);
+    assert!(reach.idle(now_millis()));
+    assert!(
+        returns_soon(attention_changed(&reach, Some(false))).await,
+        "报的是在用"
+    );
+
+    // 报的是空闲：等到用户再操作。
+    let reach = Arc::new(reach);
+    let waiting = {
+        let reach = reach.clone();
+        tokio::spawn(async move { attention_changed(&reach, Some(true)).await })
+    };
+    tokio::task::yield_now().await;
+    assert!(!waiting.is_finished());
+    reach.note_activity(now_millis());
+    timeout(Duration::from_secs(1), waiting)
+        .await
+        .expect("the activity ends the idle report")
+        .unwrap();
+
+    // 手机前台总是在用：报了在用就一直不重报。
+    let phone = DeviceReach::new(crate::runtime::link::ReachProfile::for_platform("ios"));
+    phone.note_activity(0);
+    assert!(!returns_soon(attention_changed(&phone, Some(false))).await);
+}

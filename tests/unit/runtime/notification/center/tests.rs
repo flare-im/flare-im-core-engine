@@ -62,13 +62,27 @@ fn harness_with_settings(
     stores: StoreProvider,
     settings_remote: Arc<dyn NotificationSettingsRemote>,
 ) -> Harness {
+    harness_with_clock(
+        surface,
+        stores,
+        settings_remote,
+        &crate::runtime::executor::PlatformClock,
+    )
+}
+
+fn harness_with_clock(
+    surface: Option<AlertSurface>,
+    stores: StoreProvider,
+    settings_remote: Arc<dyn NotificationSettingsRemote>,
+    clock: &'static dyn crate::domain::link::port::Clock,
+) -> Harness {
     let bus = EventBus::new();
     let events = bus.subscribe_filter(EventFilter::Kind(SdkEventKind::Notification));
     let reach = Arc::new(Reach(Mutex::new(surface)));
     let alerts = Arc::new(AlertLedger::new());
     alerts.scope("0");
     let center = NotifyCenter::start(NotifyCenterParts {
-        clock: &crate::runtime::executor::PlatformClock,
+        clock,
         tasks: &crate::runtime::executor::PlatformTasks,
         #[cfg(not(target_arch = "wasm32"))]
         snapshot_files: &crate::infrastructure::platform::files::atomic_file::AtomicSnapshotFiles,
@@ -318,6 +332,97 @@ async fn the_foreground_coalesces_per_conversation_into_in_app_banners() {
         h.alerts.claim_alert(&presented[0].collapse_id, 4, false),
         Err(AlertSkip::AlreadyAlerted)
     );
+}
+
+/// 现在由测试拨动；等待仍按真实时间走（设置读取的时限照常）。
+struct ManualClock(std::sync::atomic::AtomicU64);
+
+impl ManualClock {
+    fn at_s(&self, second: u64) {
+        self.0.store(
+            1_700_000_000_000 + second * 1_000,
+            std::sync::atomic::Ordering::SeqCst,
+        );
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::domain::link::port::Clock for ManualClock {
+    fn now_ms(&self) -> u64 {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn offset_ms(&self) -> i64 {
+        0
+    }
+
+    fn watch(&self) -> futures::stream::BoxStream<'static, Option<i64>> {
+        Box::pin(futures::stream::empty())
+    }
+
+    async fn sleep(&self, duration: Duration) {
+        crate::runtime::executor::PlatformClock
+            .sleep(duration)
+            .await;
+    }
+}
+
+/// 前台刷屏（X4）：一个没在看的群每批都更新横幅，但响铃按会话阶梯走（30 s、再 120 s），
+/// 点名不看阶梯，打开过这个会话之后从头算。
+#[tokio::test]
+async fn a_flooding_conversation_in_the_foreground_rings_on_the_ladder() {
+    let clock: &'static ManualClock =
+        Box::leak(Box::new(ManualClock(std::sync::atomic::AtomicU64::new(0))));
+    let mut h = harness_with_clock(
+        Some(AlertSurface::InApp),
+        in_memory_im_provider(),
+        Arc::new(Offline),
+        clock,
+    );
+    h.stores
+        .conversations
+        .save_one(&group("g1", "项目群"))
+        .await
+        .unwrap();
+    let mut sounds = Vec::new();
+    let mut seq = 0;
+    for second in [0, 2, 29, 30, 31, 149, 150] {
+        clock.at_s(second);
+        seq += 1;
+        deliver(&h, vec![text("g1", seq, "ann", "刷屏")]).await;
+        let (presented, _) = drain(&mut h.events);
+        assert_eq!(presented.len(), 1, "每批都更新横幅：{presented:?}");
+        assert_eq!(presented[0].count, seq as u32);
+        assert_eq!(presented[0].sound, presented[0].vibrate);
+        sounds.push((second, presented[0].sound));
+    }
+    assert_eq!(
+        sounds,
+        [
+            (0, true),
+            (2, false),
+            (29, false),
+            (30, true),
+            (31, false),
+            (149, false),
+            (150, true)
+        ]
+    );
+
+    // 点名不看阶梯，只受设备最小间隔约束。
+    clock.at_s(152);
+    let mut mention = text("g1", 8, "ann", "看一下");
+    mention.mention_all = true;
+    deliver(&h, vec![mention]).await;
+    let (presented, _) = drain(&mut h.events);
+    assert!(presented[0].sound, "{presented:?}");
+
+    // 打开过这个会话：横幅从头计数，阶梯从头算，下一条就响。
+    h.center.focus_changed(Some("g1"));
+    clock.at_s(160);
+    deliver(&h, vec![text("g1", 9, "ann", "回来了")]).await;
+    let (presented, _) = drain(&mut h.events);
+    assert_eq!((presented[0].count, presented[0].sound), (1, true));
 }
 
 /// 会话偏好：免打扰不提示；仅 @我 只提示点名的，点名带标记、走 @我 渠道；没有展示方的后台不提示。

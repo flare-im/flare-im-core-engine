@@ -193,26 +193,69 @@ async fn the_parking_ack_wakes_the_waiter() {
         .unwrap();
 }
 
-/// 上报载荷：前台 ACTIVE + ATTENTIVE，后台 STANDBY、DEFERRED 或 PARKING 且不报注意力。
+/// 上报载荷：前台 ACTIVE 带 ATTENTIVE 或 IDLE，后台 STANDBY、DEFERRED 或 PARKING 且不报注意力。
 #[test]
 fn reports_carry_the_state_attention_and_badge() {
-    let active = device_state_report(DeviceLinkState::Active, 7, 1_700_000_000_000);
+    let active = device_state_report(DeviceLinkState::Active, false, 7, 1_700_000_000_000);
     assert_eq!(active.state(), DeviceAppState::Active);
     assert_eq!(active.attention(), DeviceAttention::Attentive);
     assert_eq!(active.badge, 7);
     assert_eq!(active.reported_at, 1_700_000_000_000);
 
-    let standby = device_state_report(DeviceLinkState::Standby, 0, 1);
+    let idle = device_state_report(DeviceLinkState::Active, true, 7, 1);
+    assert_eq!(idle.state(), DeviceAppState::Active);
+    assert_eq!(idle.attention(), DeviceAttention::Idle);
+
+    let standby = device_state_report(DeviceLinkState::Standby, true, 0, 1);
     assert_eq!(standby.state(), DeviceAppState::Standby);
     assert_eq!(standby.attention(), DeviceAttention::Unspecified);
 
-    let deferred = device_state_report(DeviceLinkState::Deferred, 5, 1);
+    let deferred = device_state_report(DeviceLinkState::Deferred, false, 5, 1);
     assert_eq!(deferred.state(), DeviceAppState::Deferred);
     assert_eq!(deferred.attention(), DeviceAttention::Unspecified);
     assert_eq!(deferred.badge, 5);
 
-    let parking = device_state_report(DeviceLinkState::Parking, 3, 1);
+    let parking = device_state_report(DeviceLinkState::Parking, false, 3, 1);
     assert_eq!(parking.state(), DeviceAppState::Parking);
     assert_eq!(parking.attention(), DeviceAttention::Unspecified);
     assert_eq!(parking.badge, 3);
+}
+
+/// X5：前台的桌面与 Web 五分钟没有用户操作算空闲，操作一次就回到在用；结束空闲的那次操作叫醒上报。
+/// 手机在前台总是在用，后台不判注意力。
+#[tokio::test]
+async fn foreground_desktops_go_idle_without_activity_and_phones_never_do() {
+    let idle_ms = u64::try_from(IDLE_AFTER.as_millis()).unwrap();
+    let desktop = reach("pc");
+    desktop.note_activity(1_000);
+    assert!(!desktop.idle(1_000 + idle_ms - 1));
+    assert_eq!(
+        desktop.idle_in(1_000 + idle_ms - 1),
+        Some(Duration::from_millis(1))
+    );
+    assert!(desktop.idle(1_000 + idle_ms));
+    assert_eq!(desktop.idle_in(1_000 + idle_ms), Some(Duration::ZERO));
+
+    // 空闲之后的一次操作结束空闲，并叫醒等着的上报。
+    let back = 1_000 + idle_ms + 5;
+    desktop.note_activity(back);
+    assert!(!desktop.idle(back));
+    tokio::time::timeout(Duration::from_secs(1), desktop.activity())
+        .await
+        .expect("ending an idle stretch wakes the reporter");
+    // 在用时的操作不叫醒。
+    desktop.note_activity(back + 10);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(20), desktop.activity())
+            .await
+            .is_err()
+    );
+
+    desktop.set_foreground(false);
+    assert_eq!(desktop.idle_in(back + 10 * idle_ms), None, "后台不判空闲");
+
+    let phone = reach("android");
+    phone.note_activity(0);
+    assert_eq!(phone.idle_in(10 * idle_ms), None, "手机前台就是在用");
+    assert!(!phone.idle(10 * idle_ms));
 }

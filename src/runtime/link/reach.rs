@@ -6,9 +6,11 @@
 //! 报给服务端（`DEFERRED`），服务端就不必每条消息都等到确认超时才去推送。
 //!
 //! 这里只放各处共用的事实与判定：平台进后台后的做法、宿主最近报的前后台、后台展示方接没接上、托管
-//! 交接走到哪一步，以及由它们得出的设备状态。何时上报、何时托管由链路状态机决定。
+//! 交接走到哪一步、用户最近一次操作，以及由它们得出的设备状态与注意力。何时上报、何时托管由链路
+//! 状态机决定。
 
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::time::Duration;
 
 use tokio::sync::Notify;
 
@@ -56,6 +58,9 @@ impl ReachProfile {
     }
 }
 
+/// 桌面与 Web 在前台多久没有用户操作算空闲：报 `IDLE`，别的设备不再因为它而按多端策略压住提醒。
+pub(crate) const IDLE_AFTER: Duration = Duration::from_secs(5 * 60);
+
 /// 没在托管。
 const PARKING_NONE: u8 = 0;
 /// 已决定托管、`PARKING` 正在送出或等应答。
@@ -73,6 +78,10 @@ pub(crate) struct DeviceReach {
     background_presenter: AtomicBool,
     parking: AtomicU8,
     parking_acked: Notify,
+    /// 用户最近一次操作（Unix 毫秒）：回到前台、切换会话、发出消息。
+    last_activity_ms: AtomicU64,
+    /// 一段空闲因用户操作结束了。
+    activity: Notify,
 }
 
 impl DeviceReach {
@@ -83,6 +92,8 @@ impl DeviceReach {
             background_presenter: AtomicBool::new(false),
             parking: AtomicU8::new(PARKING_NONE),
             parking_acked: Notify::new(),
+            last_activity_ms: AtomicU64::new(crate::runtime::executor::now_millis()),
+            activity: Notify::new(),
         }
     }
 
@@ -101,6 +112,37 @@ impl DeviceReach {
     /// 宿主最近报的是不是前台。
     pub fn is_foreground(&self) -> bool {
         self.foreground.load(Ordering::Acquire)
+    }
+
+    /// 用户刚操作过。结束一段空闲时叫醒状态上报，重报 `ATTENTIVE`。
+    ///
+    /// 引擎看不到键鼠，只认得出用户主动做的事（回到前台、切换会话、发出消息）；只是在读、没有这些操作
+    /// 的也会被当成空闲，这时别的设备照常立即提醒，宁可多响一声。
+    pub fn note_activity(&self, now_ms: u64) {
+        let previous = self.last_activity_ms.swap(now_ms, Ordering::AcqRel);
+        if Duration::from_millis(now_ms.saturating_sub(previous)) >= IDLE_AFTER {
+            self.activity.notify_one();
+        }
+    }
+
+    /// 前台的桌面与 Web 还要多久没有操作才算空闲，已经空闲时为零。手机在前台就是在用、后台不报注意力，
+    /// 两者都是 `None`。
+    pub fn idle_in(&self, now_ms: u64) -> Option<Duration> {
+        if self.profile.mobile || !self.is_foreground() {
+            return None;
+        }
+        let quiet = now_ms.saturating_sub(self.last_activity_ms.load(Ordering::Acquire));
+        Some(IDLE_AFTER.saturating_sub(Duration::from_millis(quiet)))
+    }
+
+    /// 此刻前台而用户空闲（只有桌面与 Web 会是）。
+    pub fn idle(&self, now_ms: u64) -> bool {
+        self.idle_in(now_ms) == Some(Duration::ZERO)
+    }
+
+    /// 等一段空闲因用户操作结束（见 [`Self::note_activity`]）。丢弃即取消。
+    pub async fn activity(&self) {
+        self.activity.notified().await;
     }
 
     /// 应用在后台、链路保留时的设备状态：本进程能自己提示就是 `STANDBY`（桌面、Web，或接上了后台

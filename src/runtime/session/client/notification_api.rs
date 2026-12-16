@@ -24,6 +24,7 @@ impl ClientRuntime {
         if let Ok(g) = self.read_inner()
             && let Some(engine) = g.engine.as_ref()
         {
+            engine.note_user_activity();
             engine.notify_center().focus_changed(focus.as_deref());
         }
     }

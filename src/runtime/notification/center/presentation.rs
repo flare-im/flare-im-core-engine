@@ -108,7 +108,8 @@ impl NotifyCenter {
         self.present(orders, &summaries, user_id).await;
     }
 
-    /// 前台：同一会话一条横幅，条数累加，不过闸门；一批里最多响一次，两次响铃至少隔 1 秒。
+    /// 前台：同一会话一条横幅，条数累加，不过闸门。响不响按会话的响铃阶梯逐条算（`InAppRing`），
+    /// 一批里最多响一次，两次响铃至少隔设备最小响铃间隔。
     fn coalesce_in_app(
         &self,
         state: &mut CenterState,
@@ -133,6 +134,7 @@ impl NotifyCenter {
             last_in_app_ring_ms,
             ..
         } = state;
+        let config = self.gate.config();
         let mut orders = Vec::with_capacity(grouped.len());
         let mut rang = false;
         for (conversation_id, mut group) in grouped {
@@ -140,10 +142,6 @@ impl NotifyCenter {
                 continue;
             };
             let messages = group.len() as u32 + 1;
-            let tier = group
-                .iter()
-                .map(|candidate| candidate.tier)
-                .fold(last.tier, louder);
             let urgent = last.urgent || group.iter().any(|candidate| candidate.urgent);
             let max_seq = group
                 .iter()
@@ -154,12 +152,19 @@ impl NotifyCenter {
             };
             slot.max_seq = slot.max_seq.max(max_seq);
             slot.in_app_count = slot.in_app_count.saturating_add(messages);
-            let loud = tier != Tier::Quiet
-                && !rang
-                && now.saturating_sub(*last_in_app_ring_ms) >= IN_APP_RING_GAP_MS;
-            if loud {
-                rang = true;
-                *last_in_app_ring_ms = now;
+            // 逐条记进阶梯：同一批里响过之后的那几条算被压住，下次响铃时升档。
+            let mut loud = false;
+            for candidate in group.iter().chain(std::iter::once(&last)) {
+                let device_ok = !rang
+                    && now.saturating_sub(*last_in_app_ring_ms) >= config.device_min_loud_gap_ms;
+                if slot
+                    .in_app_ring
+                    .ring(now, candidate.tier, slot.kind, config, device_ok)
+                {
+                    loud = true;
+                    rang = true;
+                    *last_in_app_ring_ms = now;
+                }
             }
             orders.push(Order::Message {
                 collapse_id: slot.collapse_id.clone(),
@@ -258,6 +263,7 @@ impl NotifyCenter {
                     tail_due_ms: None,
                     shown: None,
                     in_app_count: 0,
+                    in_app_ring: InAppRing::default(),
                     touched_ms: now,
                 },
             );

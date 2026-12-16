@@ -6,13 +6,15 @@ use flare_im_core_protocol::common::{
 
 use crate::domain::link::model::DeviceLinkState;
 
-/// `DEVICE_STATE` 的载荷。前台才算「在看」；空闲检测还没有，后台一律不报注意力。
+/// `DEVICE_STATE` 的载荷。只有前台报注意力：用户在用为 `ATTENTIVE`，空闲为 `IDLE`；后台一律不报。
 pub(crate) fn device_state_report(
     state: DeviceLinkState,
+    idle: bool,
     badge: u32,
     reported_at_ms: i64,
 ) -> DeviceStateReport {
     let (app_state, attention) = match state {
+        DeviceLinkState::Active if idle => (DeviceAppState::Active, DeviceAttention::Idle),
         DeviceLinkState::Active => (DeviceAppState::Active, DeviceAttention::Attentive),
         DeviceLinkState::Standby => (DeviceAppState::Standby, DeviceAttention::Unspecified),
         DeviceLinkState::Deferred => (DeviceAppState::Deferred, DeviceAttention::Unspecified),

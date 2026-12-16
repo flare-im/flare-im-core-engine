@@ -216,6 +216,7 @@ impl SdkEngine {
             sender.clone(),
             stores.clone(),
             reach.clone(),
+            bus.clone(),
         ));
         let link_driver = Arc::new(EngineLinkDriver {
             transport: transport.clone(),
@@ -295,6 +296,11 @@ impl SdkEngine {
     pub(crate) async fn set_background_presenter(&self, attached: bool) {
         self.reach.set_background_presenter(attached);
         self.link.device_state_changed().await;
+    }
+
+    /// 用户刚操作过（例如切换了会话）：桌面与 Web 据此判断空闲，见 [`DeviceReach::note_activity`]。
+    pub(crate) fn note_user_activity(&self) {
+        self.reach.note_activity(now_millis());
     }
 
     /// 会话开始前带上宿主此前报过的前后台（平台常在登录前就报过，之后对相同状态去重）。链路那边
@@ -392,6 +398,9 @@ impl SdkEngine {
         // 确认的闸门立刻跟着宿主报的状态走，不等链路状态机处理到这条命令：手机一进后台，之后到的
         // 消息就不能再由本进程确认。
         let returned = foreground && !self.reach.is_foreground();
+        if foreground {
+            self.reach.note_activity(now_millis());
+        }
         self.reach.set_foreground(foreground);
         if returned {
             // 回到前台：闸门换代，撤掉已读会话的系统通知，校准角标。不挡生命周期回调。

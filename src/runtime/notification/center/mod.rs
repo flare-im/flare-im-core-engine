@@ -4,7 +4,8 @@
 //!
 //! 1. 本人发的、前台正在看的那个会话里的，不提示；
 //! 2. 按规则 crate 决策：提示等级、是否点名、会话偏好（免打扰、仅 @我、大群）、用户设置（勿扰时段）；
-//! 3. 前台在别的页面：应用内横幅，不过闸门，但按会话合并（同一会话一条，带条数）；
+//! 3. 前台在别的页面：应用内横幅，不过闸门，但按会话合并（同一会话一条，带条数），响铃按会话的
+//!    响铃阶梯限频（与闸门同一套阶梯，见 `in_app_ring`）；
 //!    后台且本进程能自己提示（桌面、Web、接上了后台展示方的手机）：系统通知，过闸门（一个会话一条
 //!    通知、响铃阶梯、设备预算、摘要）；后台而提示归推送（手机没有后台展示方、iOS 已托管）：不提示，
 //!    服务端推送。
@@ -54,13 +55,12 @@ use crate::events::{
     SdkEvent, SdkEventKind, SdkEventType, SyncNotify,
 };
 use crate::extension::encryption::E2EE_PLACEHOLDER_REASON;
+use in_app_ring::InAppRing;
 
 /// 摘要通知的合并键：每台设备一条，与会话的合并键（`c:` 开头）不会撞。
 pub(crate) const DIGEST_COLLAPSE_ID: &str = "d:digest";
 /// 超过这么多成员的群默认只提示 @我，显式开启「全部消息通知」的除外（与服务端的默认成员上限一致）。
 const LARGE_GROUP_MEMBERS: u32 = 1_000;
-/// 应用内横幅两次响铃之间至少隔多久（与闸门的设备最小响铃间隔一致）。
-const IN_APP_RING_GAP_MS: i64 = 1_000;
 /// 未读总数变化后等多久再报角标：一批消息落库引起的一串变化只报一次。
 const BADGE_DEBOUNCE: Duration = Duration::from_millis(300);
 /// 读会话列表（角标、回前台对账）的时限。
@@ -205,6 +205,8 @@ struct Slot {
     shown: Option<Shown>,
     /// 应用内横幅打开以来代表的消息数。
     in_app_count: u32,
+    /// 前台的响铃阶梯；会话被读、被打开时从头算。
+    in_app_ring: InAppRing,
     touched_ms: i64,
 }
 
@@ -516,16 +518,6 @@ fn conversation_kind(conversation_type: ConversationType) -> ConversationKind {
     }
 }
 
-/// 两个档位里更响的那个。
-fn louder(a: Tier, b: Tier) -> Tier {
-    let rank = |tier: Tier| match tier {
-        Tier::Quiet => 0,
-        Tier::Normal => 1,
-        Tier::Priority => 2,
-    };
-    if rank(b) > rank(a) { b } else { a }
-}
-
 /// 静默刷新只进通知中心。正常提醒的渠道独立于用户的声音和振动偏好。
 fn channel(candidate: &Candidate, loud: bool) -> &'static str {
     if !loud {
@@ -610,6 +602,7 @@ fn badge_of(conversations: &[Conversation]) -> u32 {
 }
 
 mod corrections;
+mod in_app_ring;
 mod presentation;
 mod settings;
 #[cfg(not(target_arch = "wasm32"))]

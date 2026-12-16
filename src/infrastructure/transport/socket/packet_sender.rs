@@ -296,14 +296,15 @@ impl PacketSender {
     }
 
     /// 上报设备状态（`DEVICE_STATE` 系统命令，载荷是 `DeviceStateReport`）：新消息的提示由这条链路
-    /// 负责，还是交给推送通道。
+    /// 负责，还是交给推送通道；前台时还带用户在不在用（`idle`）。
     pub(crate) async fn send_device_state(
         &self,
         state: DeviceLinkState,
+        idle: bool,
         badge: u32,
         reported_at_ms: i64,
     ) -> Result<()> {
-        let report = device_state_report(state, badge, reported_at_ms);
+        let report = device_state_report(state, idle, badge, reported_at_ms);
         let command = builder::device_state(report.encode_to_vec());
         let frame = builder::frame_with_system_command(command, Reliability::AtLeastOnce);
         self.write_frame(
