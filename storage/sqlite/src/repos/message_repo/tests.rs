@@ -460,6 +460,7 @@ fn file_message(
                 file_size: 1024,
                 url: String::new(),
                 description: description.to_string(),
+                local_path: None,
             },
         )),
         ..Default::default()

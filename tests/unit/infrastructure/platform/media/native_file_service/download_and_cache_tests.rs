@@ -658,6 +658,32 @@ async fn a_cached_copy_is_shown_without_asking_the_gateway() {
 }
 
 #[tokio::test]
+async fn a_timeline_read_finds_the_cached_copies_on_disk_in_one_lookup() {
+    let f = fixture().await;
+    let kept = f
+        .cache_admin
+        .put_bytes("a", PNG, "image/png")
+        .await
+        .unwrap();
+    let gone = f
+        .cache_admin
+        .put_bytes("b", PNG, "image/png")
+        .await
+        .unwrap();
+    std::fs::remove_file(&gone.local_path).unwrap();
+    let paths = f
+        .cache_admin
+        .cached_file_paths(&["a", "b", "never-cached"])
+        .await
+        .unwrap();
+    assert_eq!(
+        paths,
+        std::collections::HashMap::from([("a".to_owned(), kept.local_path)])
+    );
+    assert_eq!(f.hits.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
 async fn concurrent_cache_calls_download_a_file_once() {
     let f = fixture().await;
     let calls = (0..4).map(|_| f.service.cache_remote_media("ok-slow-1", 600, None));

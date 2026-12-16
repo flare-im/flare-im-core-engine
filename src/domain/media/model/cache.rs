@@ -31,6 +31,78 @@ pub fn message_media_file_ids(content: &Elem) -> Vec<&str> {
     ids
 }
 
+/// Visits every media item of `content` that can show this device's copy, with its file id and
+/// its `local_path`: picture, thumbnail and album pictures, video and cover, voice, file, and the
+/// same inside a forwarded record's items (a record shows them too).
+pub fn visit_media_local_paths(
+    content: &mut Elem,
+    visit: &mut dyn FnMut(&str, &mut Option<String>),
+) {
+    fn picture(info: &mut ImageInfoElem, visit: &mut dyn FnMut(&str, &mut Option<String>)) {
+        visit(&info.image_id, &mut info.local_path);
+    }
+    match content {
+        Elem::Image(image) => {
+            for info in image.source.iter_mut().chain(image.thumbnail.iter_mut()) {
+                picture(info, visit);
+            }
+        }
+        Elem::ImageGroup(album) => album
+            .images
+            .iter_mut()
+            .for_each(|info| picture(info, visit)),
+        Elem::Video(video) => {
+            visit(&video.video_id, &mut video.local_path);
+            if let Some(cover) = video.cover.as_mut() {
+                picture(cover, visit);
+            }
+        }
+        Elem::Audio(audio) => visit(&audio.audio_id, &mut audio.local_path),
+        Elem::File(file) => visit(&file.file_id, &mut file.local_path),
+        Elem::Forward(forward) => {
+            for item in &mut forward.items {
+                if let Some(inner) = item.content.as_deref_mut() {
+                    visit_media_local_paths(inner, visit);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What a timeline row shows without being opened and is not on this device yet, as (file id,
+/// size the message states): the picture's thumbnail (the picture itself when it has none),
+/// album pictures, a video's cover and a voice message. A video or file is fetched when opened.
+pub fn row_media_to_prefetch(content: &Elem) -> Vec<(&str, u64)> {
+    fn missing<'a>(id: &'a str, size: i64, local_path: &Option<String>) -> Option<(&'a str, u64)> {
+        (!id.trim().is_empty() && local_path.is_none())
+            .then(|| (id, u64::try_from(size).unwrap_or(0)))
+    }
+    fn picture(info: &ImageInfoElem) -> Option<(&str, u64)> {
+        missing(&info.image_id, info.size, &info.local_path)
+    }
+    match content {
+        Elem::Image(image) => image
+            .thumbnail
+            .as_ref()
+            .filter(|thumbnail| !thumbnail.image_id.trim().is_empty())
+            .or(image.source.as_ref())
+            .and_then(picture)
+            .into_iter()
+            .collect(),
+        Elem::ImageGroup(album) => album.images.iter().filter_map(picture).collect(),
+        Elem::Video(video) => video.cover.as_ref().and_then(picture).into_iter().collect(),
+        Elem::Audio(audio) => missing(
+            &audio.audio_id,
+            audio.source.as_ref().map_or(0, |source| source.size),
+            &audio.local_path,
+        )
+        .into_iter()
+        .collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// 单条缓存记录（展示层可用 `local_path` 拼 `file://`）
 #[derive(Debug, Clone)]
 pub struct MediaCacheEntryVo {

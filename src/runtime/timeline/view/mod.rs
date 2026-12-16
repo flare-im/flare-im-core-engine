@@ -44,6 +44,7 @@ use crate::application::queries::timeline::view_refresh::{
     view_refresh_plan,
 };
 
+mod prefetch;
 mod reads;
 mod refresh;
 
@@ -73,6 +74,8 @@ struct ViewEngineInner {
     views: RwLock<ViewRegistrations>,
     next_id: AtomicU64,
     refresh_worker: Mutex<Option<BackgroundTask>>,
+    /// Downloads the media open windows show; none when the account keeps no media cache.
+    prefetch: Option<prefetch::MediaPrefetch>,
 }
 
 /// I5：前台定向补拉守卫——同会话在途只允许一个补拉，完成后释放。
@@ -105,6 +108,9 @@ impl Drop for ViewEngineInner {
             && let Some(worker) = worker.take()
         {
             worker.abort();
+        }
+        if let Some(prefetch) = &self.prefetch {
+            prefetch.stop_all();
         }
     }
 }
@@ -235,6 +241,7 @@ impl ViewEngine {
         session_sync: Option<Arc<dyn SessionSyncRunner>>,
         bus: EventBus,
         attention: AttentionRegistry,
+        media: Option<Arc<dyn crate::domain::media::port::MediaServiceAdapter>>,
     ) -> Self {
         let api = Self {
             session_guard: crate::runtime::session::guard::SessionGuard::disabled("view"),
@@ -247,6 +254,7 @@ impl ViewEngine {
                 views: RwLock::new(ViewRegistrations::default()),
                 next_id: AtomicU64::new(1),
                 refresh_worker: Mutex::new(None),
+                prefetch: media.map(prefetch::MediaPrefetch::new),
             }),
         };
         let worker = api.spawn_refresh_worker();
@@ -258,6 +266,7 @@ impl ViewEngine {
 
     fn publish(&self, update: Option<ViewUpdate>) {
         if let Some(update) = update {
+            self.prefetch_update(&update);
             self.inner.bus.publish(SdkEvent::View(update));
         }
     }
@@ -396,5 +405,9 @@ mod window_tests;
 #[cfg(test)]
 #[path = "../../../../tests/unit/runtime/timeline/view/name_tests.rs"]
 mod name_tests;
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/runtime/timeline/view/prefetch_tests.rs"]
+mod prefetch_tests;
 
 pub(crate) mod handle;

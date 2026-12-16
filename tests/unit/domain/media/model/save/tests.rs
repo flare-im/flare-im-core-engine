@@ -13,6 +13,7 @@ fn info(image_id: &str, uuid: &str, url: &str) -> ImageInfoElem {
         format: flare_im_core_protocol::common::ImageFormat::Unspecified,
         animated: false,
         blurhash: String::new(),
+        local_path: None,
     }
 }
 
@@ -48,6 +49,7 @@ fn file_keeps_its_bare_name_and_falls_back_to_a_web_address() {
         file_size: 0,
         url: "https://cdn.example/r.pdf".into(),
         description: String::new(),
+        local_path: None,
     });
     let only = &media_save_targets(Some(&file), None, "x")[0];
     assert_eq!(only.file_name, "report.pdf");

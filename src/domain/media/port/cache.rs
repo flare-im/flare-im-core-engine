@@ -21,6 +21,21 @@ pub trait MediaCacheStore: Send + Sync {
     /// Returns an existing cache file for display without updating the cache or its files.
     async fn cached_file_path(&self, file_id: &str) -> Result<Option<String>>;
 
+    /// The cached copies among `file_ids` that are still on disk, by file id: what a timeline
+    /// read shows. Stores answer in one lookup; this default asks one file at a time.
+    async fn cached_file_paths(
+        &self,
+        file_ids: &[&str],
+    ) -> Result<std::collections::HashMap<String, String>> {
+        let mut paths = std::collections::HashMap::new();
+        for file_id in file_ids {
+            if let Some(path) = self.cached_file_path(file_id).await? {
+                paths.insert((*file_id).to_owned(), path);
+            }
+        }
+        Ok(paths)
+    }
+
     /// 将字节写入缓存目录并 upsert 对照表。
     async fn put_bytes(
         &self,

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
-use sqlx::{Row, SqlitePool};
+use sqlx::{QueryBuilder, Row, Sqlite, SqlitePool};
 use tokio::sync::{Mutex, RwLock};
 
 use flare_im_core_engine::storage::{
@@ -236,6 +236,58 @@ impl MediaCacheStore for SqliteMediaCacheRepo {
             .await
             .is_ok_and(|metadata| metadata.is_file())
             .then_some(path))
+    }
+
+    /// One query per 500 ids; entries shown here count as used (same touch interval as a hit).
+    async fn cached_file_paths(
+        &self,
+        file_ids: &[&str],
+    ) -> Result<std::collections::HashMap<String, String>> {
+        let _format_guard = self.format_paths.lock().await;
+        let mut paths = std::collections::HashMap::new();
+        let now = chrono::Utc::now().timestamp_millis();
+        for chunk in file_ids.chunks(500) {
+            let mut select = QueryBuilder::<Sqlite>::new(
+                "SELECT file_id, local_path, updated_at_ms FROM media_local_cache WHERE file_id IN (",
+            );
+            let mut ids = select.separated(", ");
+            for file_id in chunk {
+                ids.push_bind(file_id.trim());
+            }
+            select.push(")");
+            let rows =
+                select.build().fetch_all(&self.pool).await.map_err(|e| {
+                    CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string())
+                })?;
+            let mut stale = Vec::new();
+            for row in rows {
+                let file_id: String = row.get("file_id");
+                let path: String = row.get("local_path");
+                if !tokio::fs::metadata(&path)
+                    .await
+                    .is_ok_and(|metadata| metadata.is_file())
+                {
+                    continue;
+                }
+                if now - row.get::<i64, _>("updated_at_ms") >= TOUCH_INTERVAL_MS {
+                    stale.push(file_id.clone());
+                }
+                paths.insert(file_id, path);
+            }
+            if !stale.is_empty() {
+                let mut touch =
+                    QueryBuilder::<Sqlite>::new("UPDATE media_local_cache SET updated_at_ms = ");
+                touch.push_bind(now).push(" WHERE file_id IN (");
+                let mut ids = touch.separated(", ");
+                for file_id in &stale {
+                    ids.push_bind(file_id);
+                }
+                touch.push(")");
+                // Best effort: a missed touch only makes the entry look older to eviction.
+                let _ = touch.build().execute(&self.pool).await;
+            }
+        }
+        Ok(paths)
     }
 
     async fn get_cached(&self, file_id: &str) -> Result<Option<MediaCacheEntryVo>> {

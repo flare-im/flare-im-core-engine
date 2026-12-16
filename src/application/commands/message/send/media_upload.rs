@@ -71,6 +71,7 @@ pub(super) fn uploaded_media_to_image_descriptor(
         format,
         animated,
         blurhash: String::new(),
+        local_path: None,
     })
 }
 

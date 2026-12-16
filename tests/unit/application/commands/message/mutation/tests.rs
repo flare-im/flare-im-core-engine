@@ -490,3 +490,99 @@ async fn a_recall_gives_up_after_ten_seconds_without_a_link() {
     );
     assert!(!recalled, "local state is unchanged");
 }
+
+/// Media cache that records which files were dropped.
+#[derive(Default)]
+struct DroppedFiles(std::sync::Mutex<Vec<String>>);
+
+#[async_trait::async_trait]
+impl crate::domain::MediaCacheStore for DroppedFiles {
+    async fn get_cached(
+        &self,
+        _: &str,
+    ) -> crate::error::Result<Option<crate::domain::MediaCacheEntryVo>> {
+        Ok(None)
+    }
+
+    async fn cached_file_path(&self, _: &str) -> crate::error::Result<Option<String>> {
+        Ok(None)
+    }
+
+    async fn put_bytes(
+        &self,
+        _: &str,
+        _: &[u8],
+        _: &str,
+    ) -> crate::error::Result<crate::domain::MediaCacheEntryVo> {
+        unreachable!()
+    }
+
+    async fn remove(&self, file_id: &str) -> crate::error::Result<()> {
+        self.0.lock().unwrap().push(file_id.to_owned());
+        Ok(())
+    }
+
+    async fn staging_dir(&self) -> crate::error::Result<std::path::PathBuf> {
+        unreachable!()
+    }
+
+    async fn put_file(
+        &self,
+        _: &str,
+        _: &std::path::Path,
+        _: &str,
+        _: bool,
+    ) -> crate::error::Result<crate::domain::MediaCacheEntryVo> {
+        unreachable!()
+    }
+}
+
+/// A recall or two-way delete started on this device never comes back through sync here, so the
+/// command itself drops this device's copies, as event application does for the other devices.
+#[tokio::test]
+async fn a_recall_or_two_way_delete_started_here_drops_this_devices_copies() {
+    static CLOCK: VirtualClock = VirtualClock(std::sync::atomic::AtomicU64::new(0));
+    let picture = |server_id: &str, file_id: &str| {
+        let content = ContentBuilder::image(file_id).build();
+        IMMessage::try_from(flare_im_core_protocol::common::Message {
+            server_id: server_id.to_string(),
+            client_msg_id: format!("m-{server_id}"),
+            conversation_id: "c-media".to_string(),
+            sender_id: "alice".to_string(),
+            conversation_seq: 7,
+            created_at: 1_700_000_000_000,
+            message_type: content.message_type as i32,
+            content: Some(content.inner),
+            ..Default::default()
+        })
+        .unwrap()
+    };
+    let messages = Arc::new(MemoryMessageStore::new());
+    messages
+        .save_batch(&[
+            picture("s-recall", "f-recall"),
+            picture("s-delete", "f-delete"),
+        ])
+        .await
+        .unwrap();
+    let cache = Arc::new(DroppedFiles::default());
+    let case = MessageMutationUseCase::new(
+        &CLOCK,
+        Arc::new(LinkComesBack {
+            offline_for: 0,
+            attempts: Default::default(),
+        }),
+        Arc::new(FakeRetention::default()),
+        messages,
+        Arc::new(MemoryConversationStore::new()),
+        Arc::new(RwLock::new("alice".to_string())),
+        "device-a",
+        None,
+    )
+    .with_media_cache(Some(cache.clone()));
+
+    case.recall("s-recall").await.unwrap();
+    case.delete_for_everyone("s-delete", None).await.unwrap();
+
+    assert_eq!(*cache.0.lock().unwrap(), vec!["f-recall", "f-delete"]);
+}

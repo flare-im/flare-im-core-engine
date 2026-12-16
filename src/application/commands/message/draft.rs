@@ -327,6 +327,7 @@ impl Draft {
                     format: image.format,
                     animated: image.animated,
                     blurhash: image.blurhash.clone(),
+                    local_path: None,
                 })
             })
             .collect::<Result<Vec<_>>>()?;

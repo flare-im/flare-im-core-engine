@@ -27,9 +27,10 @@ impl ViewApi {
         session_sync: Option<Arc<dyn SessionSyncRunner>>,
         bus: EventBus,
         attention: AttentionRegistry,
+        media: Option<Arc<dyn crate::domain::media::port::MediaServiceAdapter>>,
     ) -> Self {
         Self {
-            engine: ViewEngine::new(timeline, session_sync, bus, attention),
+            engine: ViewEngine::new(timeline, session_sync, bus, attention, media),
         }
     }
 }

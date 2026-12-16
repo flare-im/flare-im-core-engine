@@ -53,6 +53,12 @@ use crate::runtime::sync::scheduler::AttentionRegistry;
 
 pub(super) const CONVERSATION: &str = "c1";
 
+/// The media service a view prefetches through and the cache its rows read copies from.
+pub(super) type TestMedia = (
+    Arc<dyn crate::domain::media::port::MediaServiceAdapter>,
+    Arc<dyn crate::domain::MediaCacheStore>,
+);
+
 type BoxFuture<'a, T> = Pin<Box<dyn std::future::Future<Output = Result<T>> + Send + 'a>>;
 pub(super) type AfterBackfill = Box<dyn FnOnce() -> BoxFuture<'static, ()> + Send>;
 
@@ -513,6 +519,12 @@ pub(super) struct Harness {
 
 impl Harness {
     pub async fn new(setup: Setup<'_>) -> Self {
+        Self::with_media(setup, None).await
+    }
+
+    /// A view that prefetches the media its rows show through `media`, with rows that show the
+    /// copies in `cache`.
+    pub async fn with_media(setup: Setup<'_>, media: Option<TestMedia>) -> Self {
         let stores = in_memory_im_provider();
         stores
             .conversations
@@ -555,7 +567,8 @@ impl Harness {
                 )),
                 Arc::new(
                     MessageViewAssembler::new(reads.clone(), profiles)
-                        .with_member_names(stores.conversations.clone()),
+                        .with_member_names(stores.conversations.clone())
+                        .with_media_cache(media.as_ref().map(|(_, cache)| cache.clone())),
                 ),
                 stores.timeline_coverage.clone(),
                 stores.cursors.clone(),
@@ -593,6 +606,7 @@ impl Harness {
             Some(server.clone() as Arc<dyn SessionSyncRunner>),
             bus.clone(),
             AttentionRegistry::new(),
+            media.map(|(service, _)| service),
         );
         Self {
             view,

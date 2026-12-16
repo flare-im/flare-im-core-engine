@@ -83,6 +83,7 @@ impl ViewEngine {
                 .timeline
                 .observe_visible_messages(&snapshot.messages)
                 .await;
+            self.prefetch_media(&view_id, &snapshot.messages);
             if pending_seq.is_some() {
                 self.start_anchor_pull(&view_id, false).await;
             } else {

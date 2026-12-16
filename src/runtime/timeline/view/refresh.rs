@@ -76,6 +76,7 @@ impl ViewEngine {
                         api.refresh_open_views(plan).await;
                         if retry_anchors && online {
                             api.retry_pending_anchors().await;
+                            api.retry_prefetch().await;
                         }
                     })
                     .await

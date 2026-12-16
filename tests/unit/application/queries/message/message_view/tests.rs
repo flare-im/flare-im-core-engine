@@ -275,3 +275,147 @@ async fn message_id_reads_cannot_pair_a_pre_recall_row_with_the_recall_checkpoin
     assert_eq!(raw.freshness.local_version, Some(6));
     assert_eq!(raw.value.unwrap().status, status);
 }
+
+/// Media cache holding the files in `paths`; counts lookups.
+struct CachedFiles {
+    paths: std::collections::HashMap<String, String>,
+    lookups: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl crate::domain::MediaCacheStore for CachedFiles {
+    async fn get_cached(
+        &self,
+        _: &str,
+    ) -> crate::error::Result<Option<crate::domain::MediaCacheEntryVo>> {
+        unreachable!("a timeline read only asks for paths")
+    }
+
+    async fn cached_file_path(&self, _: &str) -> crate::error::Result<Option<String>> {
+        unreachable!("a timeline read asks for all paths at once")
+    }
+
+    async fn cached_file_paths(
+        &self,
+        file_ids: &[&str],
+    ) -> crate::error::Result<std::collections::HashMap<String, String>> {
+        self.lookups
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(file_ids
+            .iter()
+            .filter_map(|id| Some(((*id).to_owned(), self.paths.get(*id)?.clone())))
+            .collect())
+    }
+
+    async fn put_bytes(
+        &self,
+        _: &str,
+        _: &[u8],
+        _: &str,
+    ) -> crate::error::Result<crate::domain::MediaCacheEntryVo> {
+        unreachable!()
+    }
+
+    async fn remove(&self, _: &str) -> crate::error::Result<()> {
+        unreachable!()
+    }
+
+    async fn staging_dir(&self) -> crate::error::Result<std::path::PathBuf> {
+        unreachable!()
+    }
+
+    async fn put_file(
+        &self,
+        _: &str,
+        _: &std::path::Path,
+        _: &str,
+        _: bool,
+    ) -> crate::error::Result<crate::domain::MediaCacheEntryVo> {
+        unreachable!()
+    }
+}
+
+fn picture(image_id: &str) -> crate::domain::content::model::message_elem::ImageInfoElem {
+    crate::domain::content::model::message_elem::ImageInfoElem {
+        uuid: image_id.into(),
+        image_id: image_id.into(),
+        url: String::new(),
+        mime_type: "image/png".into(),
+        size: 1,
+        width: 0,
+        height: 0,
+        format: Default::default(),
+        animated: false,
+        blurhash: String::new(),
+        local_path: None,
+    }
+}
+
+#[tokio::test]
+async fn media_items_carry_their_cached_copy_from_one_lookup() {
+    use crate::domain::Elem;
+    use crate::domain::content::model::message_elem::{ImageElem, ImageGroupElem};
+    let mut image = message("s1", "c", ConversationType::Single, "u2");
+    image.content = Some(Elem::Image(ImageElem {
+        source: Some(picture("full")),
+        thumbnail: Some(picture("thumb")),
+        description: String::new(),
+        duration_ms: None,
+    }));
+    let mut album = message("s2", "c", ConversationType::Single, "u2");
+    album.content = Some(Elem::ImageGroup(ImageGroupElem {
+        images: vec![picture("a1"), picture("a2")],
+        description: String::new(),
+        metadata: Default::default(),
+    }));
+    let mut recalled = album.clone();
+    recalled.server_id = "s3".into();
+    recalled.client_msg_id = "s3".into();
+    recalled.conversation_seq = 3;
+    recalled.is_recalled = true;
+    let (assembler, _) = assembler(&[image, album, recalled], &[]).await;
+    let cache = Arc::new(CachedFiles {
+        paths: [("thumb", "/c/thumb"), ("a2", "/c/a2")]
+            .into_iter()
+            .map(|(id, path)| (id.to_owned(), path.to_owned()))
+            .collect(),
+        lookups: Default::default(),
+    });
+    let assembler = assembler.with_media_cache(Some(cache.clone()));
+
+    let rows = assembler.list("c", 0, 10).await.unwrap();
+    let json = |seq: u64| {
+        serde_json::to_value(rows.iter().find(|row| row.conversation_seq == seq).unwrap()).unwrap()
+    };
+    assert_eq!(cache.lookups.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let image = json(1);
+    assert_eq!(image["content"]["thumbnail"]["localPath"], "/c/thumb");
+    assert!(
+        image["content"]["source"].get("localPath").is_none(),
+        "{image}"
+    );
+    let album = json(2);
+    assert!(album["content"]["images"][0].get("localPath").is_none());
+    assert_eq!(album["content"]["images"][1]["localPath"], "/c/a2");
+    // A recalled message shows no media, so it gets no path either.
+    let recalled = rows.iter().find(|row| row.conversation_seq == 3).unwrap();
+    let Some(Elem::ImageGroup(content)) = &recalled.content else {
+        panic!("recalled row content: {:?}", recalled.content);
+    };
+    assert!(content.images.iter().all(|info| info.local_path.is_none()));
+}
+
+#[test]
+fn a_local_path_in_message_json_is_not_accepted() {
+    let json = serde_json::json!({
+        "contentType": "image",
+        "source": {"uuid": "f", "imageId": "f", "url": "", "mimeType": "image/png",
+                   "size": 1, "width": 0, "height": 0, "localPath": "/etc/passwd"},
+        "description": ""
+    });
+    let elem: crate::domain::Elem = serde_json::from_value(json).unwrap();
+    let crate::domain::Elem::Image(image) = elem else {
+        panic!("not an image");
+    };
+    assert_eq!(image.source.unwrap().local_path, None);
+}

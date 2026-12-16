@@ -62,6 +62,7 @@ fn image_info_mapping_preserves_blurhash() {
         format: ImageFormat::Jpeg,
         animated: false,
         blurhash: "LEHV6nWB2yk8pyo0adR*.7kCMdnj".to_string(),
+        local_path: None,
     };
 
     let proto = image_info_in(&elem);

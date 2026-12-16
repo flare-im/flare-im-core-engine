@@ -117,6 +117,7 @@ pub(crate) fn image_info_from_wire(
         format: decode_message_enum("image.format", image.format)?,
         animated: image.animated,
         blurhash: image.blurhash,
+        local_path: None,
     })
 }
 
@@ -180,11 +181,13 @@ pub(super) fn proto_content_to_out(c: &ProtoContent) -> Result<Elem> {
             source: video_info_out(v.source.as_ref()),
             cover: image_info_out(v.cover.as_ref())?,
             description: v.description.clone(),
+            local_path: None,
         }),
         ProtoContent::Audio(a) => Elem::Audio(AudioElem {
             audio_id: a.audio_id.clone(),
             source: audio_info_out(a.source.as_ref()),
             description: a.description.clone(),
+            local_path: None,
         }),
         ProtoContent::File(f) => Elem::File(FileElem {
             file_id: f.file_id.clone(),
@@ -193,6 +196,7 @@ pub(super) fn proto_content_to_out(c: &ProtoContent) -> Result<Elem> {
             file_size: f.file_size,
             url: f.url.clone(),
             description: f.description.clone(),
+            local_path: None,
         }),
         ProtoContent::Location(l) => Elem::Location(LocationElem {
             latitude: l.latitude,

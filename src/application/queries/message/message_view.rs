@@ -15,8 +15,8 @@ use crate::domain::conversation::port::store::CardPreviews;
 use crate::domain::session::port::CurrentUser;
 use crate::domain::{Conversation, Elem, IMMessage, MessageSearchQuery, MessageStatus};
 use crate::domain::{
-    ConversationStore, MessageStore, UserReader, member_nicknames_apply,
-    message_visible_after_clear, real_name, sync_visibility_floor,
+    ConversationStore, MediaCacheStore, MessageStore, UserReader, member_nicknames_apply,
+    message_visible_after_clear, real_name, sync_visibility_floor, visit_media_local_paths,
 };
 use crate::error::Result;
 
@@ -63,6 +63,11 @@ fn visible_content(message: &IMMessage) -> Option<&Elem> {
     message.content.as_ref()
 }
 
+fn visible_content_mut(message: &mut IMMessage) -> Option<&mut Elem> {
+    visible_content(message)?;
+    message.content.as_mut()
+}
+
 fn quoted_card(message: &IMMessage) -> Option<&QuoteElem> {
     let Elem::Quote(quote) = visible_content(message)? else {
         return None;
@@ -84,6 +89,8 @@ pub struct MessageViewAssembler {
     /// Where group member nicknames are read from when sender names are projected.
     conversations: Option<Arc<dyn ConversationStore>>,
     card_previews: Option<CardPreviewReader>,
+    /// Where media items' `localPath` (this device's cached copy) is read from.
+    media_cache: Option<Arc<dyn MediaCacheStore>>,
 }
 
 impl MessageViewAssembler {
@@ -94,7 +101,14 @@ impl MessageViewAssembler {
             read_summaries: None,
             conversations: None,
             card_previews: None,
+            media_cache: None,
         }
+    }
+
+    /// Media items carry the path of their cached copy (`localPath`), read in one batch per read.
+    pub(crate) fn with_media_cache(mut self, cache: Option<Arc<dyn MediaCacheStore>>) -> Self {
+        self.media_cache = cache;
+        self
     }
 
     pub(crate) fn with_card_previews(
@@ -393,7 +407,43 @@ impl MessageViewAssembler {
 
     async fn hydrate_message_details(&self, views: &mut [IMMessage]) -> Result<()> {
         self.hydrate_card_previews(views).await;
+        self.hydrate_local_media(views).await;
         self.hydrate_reactions_for_messages(views).await
+    }
+
+    /// Fills each visible media item's `localPath` from the media cache (one lookup for the
+    /// whole read), so a picture already on this device shows from the row itself. A failed
+    /// lookup leaves the rows without paths; the window prefetch fills them later.
+    async fn hydrate_local_media(&self, views: &mut [IMMessage]) {
+        let Some(cache) = &self.media_cache else {
+            return;
+        };
+        let mut ids = Vec::new();
+        for content in views.iter_mut().filter_map(visible_content_mut) {
+            visit_media_local_paths(content, &mut |id, _| {
+                if !id.trim().is_empty() {
+                    ids.push(id.to_owned());
+                }
+            });
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.is_empty() {
+            return;
+        }
+        let lookup = ids.iter().map(String::as_str).collect::<Vec<_>>();
+        let paths = match cache.cached_file_paths(&lookup).await {
+            Ok(paths) => paths,
+            Err(error) => {
+                tracing::warn!(%error, "reading cached media paths failed");
+                return;
+            }
+        };
+        for content in views.iter_mut().filter_map(visible_content_mut) {
+            visit_media_local_paths(content, &mut |id, local_path| {
+                *local_path = paths.get(id).cloned();
+            });
+        }
     }
 
     async fn hydrate_card_previews(&self, views: &mut [IMMessage]) {

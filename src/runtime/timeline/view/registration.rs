@@ -104,6 +104,9 @@ impl ViewEngine {
                 views.conversation_lists.remove(view_id).is_some(),
             )
         };
+        if closed_timeline {
+            self.stop_prefetch(view_id);
+        }
         Ok(CloseViewResponse {
             closed: closed_timeline || closed_list,
         })

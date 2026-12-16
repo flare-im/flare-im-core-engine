@@ -12,6 +12,9 @@ pub struct ImageInfoElem {
     pub format: flare_im_core_protocol::common::ImageFormat,
     pub animated: bool,
     pub blurhash: String,
+    /// This device's cached copy of the file: projected by the core on read, never part of the
+    /// message record (the wire neither carries nor accepts it).
+    pub local_path: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -49,6 +52,9 @@ pub struct VideoElem {
     pub source: Option<VideoInfoElem>,
     pub cover: Option<ImageInfoElem>,
     pub description: String,
+    /// This device's cached copy of the file: projected by the core on read, never part of the
+    /// message record (the wire neither carries nor accepts it).
+    pub local_path: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -56,6 +62,9 @@ pub struct AudioElem {
     pub audio_id: String,
     pub source: Option<AudioInfoElem>,
     pub description: String,
+    /// This device's cached copy of the file: projected by the core on read, never part of the
+    /// message record (the wire neither carries nor accepts it).
+    pub local_path: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -66,6 +75,9 @@ pub struct FileElem {
     pub file_size: i64,
     pub url: String,
     pub description: String,
+    /// This device's cached copy of the file: projected by the core on read, never part of the
+    /// message record (the wire neither carries nor accepts it).
+    pub local_path: Option<String>,
 }
 
 #[derive(Debug, Clone)]

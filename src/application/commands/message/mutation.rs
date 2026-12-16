@@ -9,9 +9,9 @@ use crate::domain::message::port::{MessageRetentionPort, MessageTransportPort};
 use crate::domain::session::port::CurrentUser;
 use crate::domain::{
     ConversationStore, DELETE_SCOPE_CONVERSATION_GLOBAL, DELETE_SCOPE_USER_PRIVATE,
-    DELETE_TYPE_SOFT, MessageActor, MessageLocalUpdate, MessageLocatorService,
+    DELETE_TYPE_SOFT, MediaCacheStore, MessageActor, MessageLocalUpdate, MessageLocatorService,
     MessageMutationService, MessageStore, MessageTransportAction, OperationApplyResult,
-    ResolvedMessage,
+    ResolvedMessage, message_media_file_ids,
 };
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::port::EventPublisher;
@@ -47,6 +47,8 @@ pub struct MessageMutationUseCase {
     mutation_service: MessageMutationService,
     /// typing 源头节流：每会话上次发送 `typing=true` 的时刻(UNIX 毫秒,wasm 安全),窗口内抑制重复上行。
     typing_throttle: Arc<Mutex<HashMap<String, u64>>>,
+    /// This device's copies of message files: a recall or two-way delete started here drops them.
+    media_cache: Option<Arc<dyn MediaCacheStore>>,
 }
 
 impl MessageMutationUseCase {
@@ -73,6 +75,25 @@ impl MessageMutationUseCase {
             locator_service: MessageLocatorService,
             mutation_service: MessageMutationService,
             typing_throttle: Arc::new(Mutex::new(HashMap::new())),
+            media_cache: None,
+        }
+    }
+
+    pub(crate) fn with_media_cache(mut self, cache: Option<Arc<dyn MediaCacheStore>>) -> Self {
+        self.media_cache = cache;
+        self
+    }
+
+    /// The same privacy step sync takes for a recall or two-way delete from elsewhere: the
+    /// message's files leave this device. Best effort; the message is already gone.
+    async fn drop_cached_media(&self, message: &IMMessage) {
+        let (Some(cache), Some(content)) = (&self.media_cache, message.content.as_ref()) else {
+            return;
+        };
+        for file_id in message_media_file_ids(content) {
+            if let Err(error) = cache.remove(file_id).await {
+                tracing::warn!(%error, file_id, "dropping a revoked message's cached media failed");
+            }
         }
     }
 
@@ -189,6 +210,7 @@ impl MessageMutationUseCase {
                 flare_im_core_protocol::common::MessageStatus::Recalled,
             )
             .await?;
+        self.drop_cached_media(&resolved.message).await;
         // 只改存储是不够的：可观测视图靠总线事件刷新。
         //
         // 线上实测——发起撤回的那一端会**一直显示原文**（20s 后仍在），
@@ -283,6 +305,7 @@ impl MessageMutationUseCase {
                 .await?;
         }
         self.apply_local_update(plan.local_update).await?;
+        self.drop_cached_media(&resolved.message).await;
         self.recompute_conversation_latest(&conversation_id).await?;
         if let Some(bus) = &self.bus {
             bus.emit(SdkEvent::Message(MessageEvent::Deleted {

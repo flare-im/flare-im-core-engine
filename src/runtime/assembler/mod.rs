@@ -421,16 +421,19 @@ fn assemble_session_apis(
     let core_http = account_http(&options.config, wired, http_request_context);
     let media_service = assemble_media(wired, &core_http, http_request_context);
     let message_send_use_case = assemble_message_send(wired, reliable_queue, media_service.clone());
-    let message_mutation_use_case = Arc::new(MessageMutationUseCase::new(
-        &crate::runtime::executor::PlatformClock,
-        sender,
-        Arc::new(core_http.clone()),
-        store_ref.messages.clone(),
-        store_ref.conversations.clone(),
-        current_user_id.clone(),
-        options.config.effective_device_id(),
-        Some(bus.clone()),
-    ));
+    let message_mutation_use_case = Arc::new(
+        MessageMutationUseCase::new(
+            &crate::runtime::executor::PlatformClock,
+            sender,
+            Arc::new(core_http.clone()),
+            store_ref.messages.clone(),
+            store_ref.conversations.clone(),
+            current_user_id.clone(),
+            options.config.effective_device_id(),
+            Some(bus.clone()),
+        )
+        .with_media_cache(store_ref.media_cache_store.clone()),
+    );
     let read_summaries = crate::runtime::conversation::read_summaries::ReadSummaryService::new(
         &crate::runtime::executor::PlatformClock,
         &crate::runtime::executor::PlatformTasks,
@@ -445,7 +448,7 @@ fn assemble_session_apis(
     // Bundle media reads need no message save plan. Attach that plan only to
     // the public media handle, so the catalog and message views stay acyclic.
     let media = crate::runtime::media::operations(
-        media_service,
+        media_service.clone(),
         account_operation(current_user_id.clone(), "media", None),
     );
     let capability_api = assemble_capability_api(
@@ -461,7 +464,8 @@ fn assemble_session_apis(
         MessageViewAssembler::new(store_ref.messages.clone(), profile_reader.clone())
             .with_card_previews(capability_api.clone(), current_user_id.clone())
             .with_read_summaries(read_summaries.clone())
-            .with_member_names(store_ref.conversations.clone()),
+            .with_member_names(store_ref.conversations.clone())
+            .with_media_cache(store_ref.media_cache_store.clone()),
     );
     let media = Arc::new(media.with_messages(message_view_assembler.clone()));
     let presence_api = Arc::new(PresenceApi::new(
@@ -485,6 +489,7 @@ fn assemble_session_apis(
         capability_api.clone(),
         message_view_assembler.clone(),
         read_summaries.clone(),
+        media_service,
     );
     let message = account_operation(current_user_id.clone(), "message", None);
     Ok(AccountSnapshot {
@@ -633,9 +638,15 @@ fn assemble_conversation_views(
     card_previews: Arc<dyn crate::domain::conversation::port::store::CardPreviews>,
     message_view_assembler: Arc<MessageViewAssembler>,
     read_summaries: Arc<crate::runtime::conversation::read_summaries::ReadSummaryService>,
+    media_service: Arc<dyn MediaServiceAdapter>,
 ) -> (ConversationCommands, ConversationQueries, Arc<ViewApi>) {
     let engine = &wired.engine;
     let store_ref = engine.stores();
+    // Window prefetch fills the media cache; an account without one has nothing to fill.
+    let prefetch_media = store_ref
+        .media_cache_store
+        .is_some()
+        .then_some(media_service);
     let current_user_id = &wired.current_user_id;
     let bus = engine.bus();
     let conversation_command_use_case = Arc::new(
@@ -677,6 +688,7 @@ fn assemble_conversation_views(
         Some(wired.sync_handler.clone()),
         bus.clone(),
         engine.sync_manager().attention(),
+        prefetch_media,
     ));
 
     (commands, queries, view_api)

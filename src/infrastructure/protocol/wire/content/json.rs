@@ -184,6 +184,9 @@ struct ImageInfoElemWire {
     pub animated: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub blurhash: String,
+    /// This device's cached copy: written by the core on read, never accepted on input.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub local_path: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -230,6 +233,9 @@ struct VideoElemWire {
     pub source: Option<VideoInfoElem>,
     pub cover: Option<ImageInfoElem>,
     pub description: String,
+    /// This device's cached copy: written by the core on read, never accepted on input.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub local_path: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -239,6 +245,9 @@ struct AudioElemWire {
     pub audio_id: String,
     pub source: Option<AudioInfoElem>,
     pub description: String,
+    /// This device's cached copy: written by the core on read, never accepted on input.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub local_path: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -251,6 +260,9 @@ struct FileElemWire {
     pub file_size: i64,
     pub url: String,
     pub description: String,
+    /// This device's cached copy: written by the core on read, never accepted on input.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub local_path: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
