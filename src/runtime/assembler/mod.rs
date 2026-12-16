@@ -430,6 +430,7 @@ fn assemble_session_apis(
         MessageMutationUseCase::new(
             &crate::runtime::executor::PlatformClock,
             sender,
+            engine.message_actions(),
             Arc::new(core_http.clone()),
             store_ref.messages.clone(),
             store_ref.conversations.clone(),

@@ -84,7 +84,8 @@ fn usecase(
     let current_user_id: Arc<dyn CurrentUser> = Arc::new(RwLock::new("alice".to_string()));
     MessageMutationUseCase::new(
         &crate::runtime::executor::PlatformClock,
-        sender,
+        sender.clone(),
+        action_queue(sender, messages.clone()),
         Arc::new(FakeRetention::default()),
         messages,
         conversations,
@@ -92,6 +93,18 @@ fn usecase(
         "device-a",
         Some(EventBus::new()),
     )
+}
+
+fn action_queue(
+    sender: Arc<dyn crate::domain::message::port::MessageTransportPort>,
+    messages: Arc<dyn MessageStore>,
+) -> Arc<crate::runtime::MessageActionQueue> {
+    Arc::new(crate::runtime::MessageActionQueue::new(
+        sender,
+        Arc::new(crate::infrastructure::persistence::MemorySyncCursorStore::new()),
+        messages,
+        None,
+    ))
 }
 
 #[derive(Default)]
@@ -408,6 +421,14 @@ impl crate::domain::message::port::MessageTransportPort for LinkComesBack {
         Ok(())
     }
 
+    async fn send_action_confirmed(
+        &self,
+        action: &crate::domain::MessageTransportAction,
+        timeout: Duration,
+    ) -> crate::error::Result<()> {
+        self.send_action(action, timeout).await
+    }
+
     async fn send_read_ack(&self, _: &str, _: &str, _: u64) -> crate::error::Result<()> {
         Ok(())
     }
@@ -441,6 +462,7 @@ async fn recall_with_link(
     let case = MessageMutationUseCase::new(
         clock,
         transport.clone(),
+        action_queue(transport.clone(), messages.clone()),
         Arc::new(FakeRetention::default()),
         messages.clone(),
         Arc::new(MemoryConversationStore::new()),
@@ -566,12 +588,14 @@ async fn a_recall_or_two_way_delete_started_here_drops_this_devices_copies() {
         .await
         .unwrap();
     let cache = Arc::new(DroppedFiles::default());
+    let transport = Arc::new(LinkComesBack {
+        offline_for: 0,
+        attempts: Default::default(),
+    });
     let case = MessageMutationUseCase::new(
         &CLOCK,
-        Arc::new(LinkComesBack {
-            offline_for: 0,
-            attempts: Default::default(),
-        }),
+        transport.clone(),
+        action_queue(transport, messages.clone()),
         Arc::new(FakeRetention::default()),
         messages,
         Arc::new(MemoryConversationStore::new()),

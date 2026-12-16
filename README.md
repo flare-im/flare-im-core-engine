@@ -258,16 +258,33 @@ conversation checkpoint.
 
 ### Operations outside the outbox while disconnected
 
-Only message sends go through the outbox. Recall, edit, delete, reactions,
-pin/mark, read receipts (`mark_read`, `mark_read_and_burn`), sync requests
-and custom data are sent directly: they are not queued. Recall and edit need
-the server's answer and cannot apply locally first, so with no connection they
-wait up to 10 s for the link to come back; after that they fail with
-`NOT_CONNECTED` ("网络不可用，稍后再试") and leave local state unchanged. The
-other direct operations fail at once while the long connection is down
-(including while the reconnect watcher is still backing off). None of them
-reconnects on its own; the watcher is the only reconnect path. Branch on the
-error code, not the message:
+Only message sends go through the outbox. Three other kinds of writes work
+without a connection, the same way: they apply locally first, keep an intent in
+the account store that survives a restart, and send it when the link is back.
+
+- **Read marks** (`mark_read`): the conversation keeps the highest pending read
+  position and the read-state sync pushes it until the server's read position
+  confirms it.
+- **Reactions and delete-for-me** (`add_reaction`, `remove_reaction`,
+  `delete_for_self`): the reaction shows and the message disappears at once.
+  The intent stays queued until the server answers the event; a send whose
+  answer never comes is sent again on the next connection, and the server keeps
+  one reaction per user and emoji, so a retry leaves one reaction. Only the
+  final state per target is kept: a reaction added and removed while offline
+  sends nothing. The call returns `Ok` while the action waits for the link.
+  When the server refuses a reaction, Core takes it back locally and publishes
+  `ReactionChanged`; the call that sent it returns `MESSAGE_SEND_FAILED`. A
+  refused delete-for-me stays hidden, because it only changes this user's view.
+
+Recall, edit, two-way delete, pin/mark, burn-after-read opens
+(`mark_read_and_burn`), sync requests and custom data are sent directly and are
+not queued. Recall and edit cannot apply locally first, so
+with no connection they wait up to 10 s for the link to come back; after that
+they fail with `NOT_CONNECTED` ("网络不可用，稍后再试") and leave local state
+unchanged. The other direct operations fail at once while the long connection
+is down (including while the reconnect watcher is still backing off). None of
+them reconnects on its own; the watcher is the only reconnect path. Branch on
+the error code, not the message:
 
 | Code | Meaning | Suggested app handling |
 | --- | --- | --- |

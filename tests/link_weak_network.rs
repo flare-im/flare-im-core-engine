@@ -678,3 +678,109 @@ async fn an_idle_quic_link_stays_up() {
 async fn baseline_idle_websocket_link_stays_up() {
     assert_eq!(idle_losses("ws-idle", false).await, (0, 0));
 }
+
+/// 断线中点表情回应：本地立即显示；断线期间一来一回的那个不发；恢复后服务端只收到一条，
+/// 再断开重连一次也不重发。
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_reaction_made_while_disconnected_reaches_the_server_once() {
+    use flare_im_core_engine::model::{ConversationType, IMMessage, MessageStatus};
+    use flare_im_core_protocol::common::{
+        EventType, ReactionAction, ReactionEvent, event::Payload,
+    };
+
+    let (ap, ledger, root) = one_access_point("reaction-offline").await;
+    let stores = flare_im_core_engine::storage::in_memory_im_provider();
+    let server_id = "server-reaction-target";
+    stores
+        .messages
+        .save_batch(&[
+            IMMessage::try_from(flare_im_core_protocol::common::Message {
+                conversation_id: CONVERSATION_ID.into(),
+                conversation_type: ConversationType::Group as i32,
+                client_msg_id: "client-reaction-target".into(),
+                server_id: server_id.into(),
+                sender_id: "bob".into(),
+                conversation_seq: 1,
+                status: MessageStatus::Persisted as i32,
+                ..Default::default()
+            })
+            .unwrap(),
+        ])
+        .await
+        .unwrap();
+    let client =
+        lab_client_with_stores(development_endpoints(ap.ws_url()), &root, |_| {}, stores).await;
+    connect(&client).await;
+    wait_phase(&client, ConnectionPhase::Online, Duration::from_secs(20)).await;
+    let reactions = || {
+        ledger
+            .lock()
+            .unwrap()
+            .message_events
+            .iter()
+            .filter(|event| event.r#type == EventType::EventReaction as i32)
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+
+    // 没网时断线：链路挂起等网络，不再开新一轮。
+    network(&client, false).await;
+    ap.relay.cut().await;
+    wait_phase(
+        &client,
+        ConnectionPhase::WaitingForNetwork,
+        Duration::from_secs(10),
+    )
+    .await;
+    let messages = client.message().expect("message api");
+    messages.add_reaction(server_id, "👍").await.unwrap();
+    messages.add_reaction(server_id, "🎉").await.unwrap();
+    messages.remove_reaction(server_id, "🎉").await.unwrap();
+    let shown = messages.get(server_id).await.unwrap().value.unwrap();
+    assert_eq!(
+        shown
+            .reactions
+            .iter()
+            .map(|reaction| reaction.emoji.as_str())
+            .collect::<Vec<_>>(),
+        ["👍"],
+        "shown at once"
+    );
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(reactions().is_empty(), "nothing leaves while disconnected");
+
+    network(&client, true).await;
+    wait_until(
+        "the reaction reaches the server",
+        Duration::from_secs(20),
+        || async { !reactions().is_empty() },
+    )
+    .await;
+    // 再断一次、再连上：已答复的不再发。
+    wait_phase(&client, ConnectionPhase::Online, Duration::from_secs(20)).await;
+    network(&client, false).await;
+    ap.relay.cut().await;
+    wait_phase(
+        &client,
+        ConnectionPhase::WaitingForNetwork,
+        Duration::from_secs(10),
+    )
+    .await;
+    network(&client, true).await;
+    wait_connected(&client, Duration::from_secs(20)).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+
+    let received = reactions();
+    println!("[reaction-offline] server received {received:?}");
+    assert_eq!(received.len(), 1, "exactly one reaction on the server");
+    assert_eq!(
+        received[0].payload,
+        Some(Payload::Reaction(ReactionEvent {
+            server_msg_id: server_id.into(),
+            user_id: USER_ID.into(),
+            emoji: "👍".into(),
+            action: ReactionAction::Add as i32,
+        }))
+    );
+    let _ = client.logout().await;
+}

@@ -5,7 +5,7 @@ pub use crate::domain::message::model::actor::{MessageActor, ResolvedMessage};
 pub use crate::domain::message::model::draft::MessageDraftService;
 pub use crate::domain::message::model::locator::MessageLocatorService;
 pub use crate::domain::message::model::reactions::normalized_reactions;
-pub use crate::domain::message::model::transport::MessageTransportAction;
+pub use crate::domain::message::model::transport::{MessageTransportAction, PendingAction};
 pub(crate) use crate::domain::message::policy::delivery::APP_UNAVAILABLE_REASON;
 pub use crate::domain::message::policy::delivery::{
     DeliveryLocalSnapshot, InFlightReconcileDecision, IncomingMessageConvergenceDecision,
@@ -26,6 +26,7 @@ pub(crate) use crate::domain::message::policy::mutation::{
 pub use crate::domain::message::policy::mutation::{
     MessageLocalUpdate, MessageMutationPlan, MessageMutationService,
 };
+pub(crate) use crate::domain::message::policy::pending_action::queue_pending_action;
 
 pub mod port;
 

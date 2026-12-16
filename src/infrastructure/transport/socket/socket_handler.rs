@@ -32,6 +32,8 @@ pub struct SocketHandler {
     signals: Arc<dyn LinkSignalSink>,
     /// 设备状态的应答记在这里：托管交接在等它。
     reach: Arc<dyn DeviceReachPort>,
+    /// 等服务端答复的事件：ACK 帧按帧 ID 答复它们。
+    answers: Arc<super::EventAnswers>,
 }
 
 impl SocketHandler {
@@ -40,12 +42,14 @@ impl SocketHandler {
         epoch: u64,
         signals: Arc<dyn LinkSignalSink>,
         reach: Arc<dyn DeviceReachPort>,
+        answers: Arc<super::EventAnswers>,
     ) -> Self {
         Self {
             inbound,
             epoch,
             signals,
             reach,
+            answers,
         }
     }
 
@@ -178,6 +182,8 @@ impl MessageListener for SocketHandler {
         if let CommandType::Payload(payload_cmd) = cmd_type {
             let pt = payload_cmd.r#type;
             if pt == PayloadType::Ack as i32 {
+                self.answers
+                    .settle(&payload_cmd.message_id, &payload_cmd.metadata);
                 self.on_ack_payload(&frame.message_id, &payload_cmd.payload)
                     .await;
                 return Ok(None);
@@ -231,6 +237,7 @@ impl MessageListener for SocketHandler {
             debug!(epoch = self.epoch, %reason, "ignored the end of a superseded connection");
             return Ok(());
         }
+        self.answers.abandon_all();
         self.signals.send(LinkSignal::Lost {
             epoch: self.epoch,
             reason: reason.clone(),

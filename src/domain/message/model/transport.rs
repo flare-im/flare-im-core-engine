@@ -1,4 +1,4 @@
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum MessageTransportAction {
     Recall {
         conversation_id: String,
@@ -96,4 +96,12 @@ impl MessageTransportAction {
             | Self::Unmark { server_msg_id, .. } => Some(server_msg_id),
         }
     }
+}
+
+/// A reaction or delete-for-me already applied locally and kept until the server answers it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PendingAction {
+    pub action: MessageTransportAction,
+    /// A send of this target went unanswered: the server's state is unknown.
+    pub attempted: bool,
 }

@@ -13,6 +13,7 @@ use tokio::sync::RwLock;
 
 struct SocketFixture {
     handler: SocketHandler,
+    answers: Arc<crate::infrastructure::transport::socket::EventAnswers>,
     signals: tokio::sync::mpsc::Receiver<LinkSignal>,
     epoch: ConnectionEpoch,
     reach: Arc<DeviceReach>,
@@ -38,13 +39,16 @@ fn handler(bus: &EventBus) -> SocketFixture {
     let epoch = signals.epoch().clone();
     let current = epoch.advance();
     let reach = Arc::new(DeviceReach::new(ReachProfile::for_platform("ios")));
+    let answers = Arc::new(crate::infrastructure::transport::socket::EventAnswers::default());
     SocketFixture {
         handler: SocketHandler::new(
             Arc::new(LinkInbound::new(dispatcher.clone(), epoch.clone())),
             current,
             Arc::new(signals),
             reach.clone(),
+            answers.clone(),
         ),
+        answers,
         signals: rx,
         epoch,
         reach,
@@ -113,6 +117,55 @@ async fn the_parking_ack_hands_the_link_over() {
         .unwrap();
     assert!(!reach.parking_pending());
     assert!(!reach.confirms_deliveries(), "应答之后到的帧不确认");
+}
+
+fn event_answer(id: &str, refusal: Option<&str>) -> Frame {
+    let metadata = refusal
+        .map(|reason| {
+            std::collections::HashMap::from([
+                ("error".to_owned(), b"true".to_vec()),
+                ("error_message".to_owned(), reason.as_bytes().to_vec()),
+            ])
+        })
+        .unwrap_or_default();
+    flare_im_transport::protocol::frame_with_payload_command(
+        builder::ack_message(id.to_owned(), Some(metadata)),
+        Reliability::AtLeastOnce,
+    )
+}
+
+/// The gateway answers an event under its frame id: a bare ACK took it, `error` metadata refused
+/// it. A connection that ends leaves what was written on it unanswered.
+#[tokio::test]
+async fn event_answers_are_matched_by_frame_id() {
+    let bus = EventBus::new();
+    let SocketFixture {
+        handler, answers, ..
+    } = handler(&bus);
+    let taken = answers.expect("evt-taken");
+    let refused = answers.expect("evt-refused");
+    let lost = answers.expect("evt-lost");
+
+    handler
+        .on_message(&event_answer("evt-refused", Some("not a member")))
+        .await
+        .unwrap();
+    handler
+        .on_message(&event_answer("evt-taken", None))
+        .await
+        .unwrap();
+    handler
+        .on_message(&event_answer("evt-unknown", None))
+        .await
+        .unwrap();
+    handler
+        .on_disconnect(&DisconnectReason::HeartbeatTimeout)
+        .await
+        .unwrap();
+
+    assert_eq!(taken.await.unwrap(), Ok(()));
+    assert_eq!(refused.await.unwrap(), Err("not a member".to_owned()));
+    assert!(lost.await.is_err(), "the ended connection answers nothing");
 }
 
 /// 被取代的连接迟到的托管应答不算数。

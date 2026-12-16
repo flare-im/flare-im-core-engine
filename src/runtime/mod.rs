@@ -24,6 +24,6 @@ pub use dispatcher::Dispatcher;
 pub(crate) use dispatcher::{AppNoticePort, LinkInbound};
 pub use engine::SdkEngine;
 pub(crate) use engine::SdkEngineConfig;
-pub(crate) use reliable_queue::{ReliableSendQueue, ReliableSendQueueConfig};
+pub(crate) use reliable_queue::{MessageActionQueue, ReliableSendQueue, ReliableSendQueueConfig};
 
 pub(crate) mod media;

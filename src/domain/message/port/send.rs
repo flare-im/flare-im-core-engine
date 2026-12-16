@@ -20,6 +20,13 @@ pub(crate) trait MessageRetentionPort: Send + Sync {
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 pub(crate) trait MessageTransportPort: Send + Sync {
     async fn send_action(&self, action: &MessageTransportAction, timeout: Duration) -> Result<()>;
+    /// Sends `action` and waits for the server's answer. `MESSAGE_SEND_FAILED` is the server's
+    /// refusal; `NOT_CONNECTED`, `CONNECTION_FAILED` and `OPERATION_TIMEOUT` leave the outcome open.
+    async fn send_action_confirmed(
+        &self,
+        action: &MessageTransportAction,
+        timeout: Duration,
+    ) -> Result<()>;
     async fn send_read_ack(&self, device_id: &str, conversation_id: &str, seq: u64) -> Result<()>;
     async fn send_typing_best_effort(
         &self,

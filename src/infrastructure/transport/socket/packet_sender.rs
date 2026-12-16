@@ -54,8 +54,9 @@ fn frame_send_error(error: CoreSdkError, fallback: ErrorCode) -> CoreSdkError {
 
 /// 上行包发送器 — Message / Event / Ack / DataPacket（同步与用户扩展）
 ///
-/// 除了可靠队列（`send_message` 的调用方之一）之外，这里的发送都是「直发」：不排队、不重试，长连接
-/// 断开时立即失败（错误码见 [`frame_send_error`]）。撤回、编辑、删除、已读回执、同步请求、能力包等
+/// 除了可靠队列（`send_message` 的调用方之一）与消息动作队列（表情回应、仅自己删除，经
+/// `send_action_confirmed` 等服务端答复）之外，这里的发送都是「直发」：不排队、不重试，长连接
+/// 断开时立即失败（错误码见 [`frame_send_error`]）。撤回、编辑、双向删除、已读回执、同步请求、能力包等
 /// 都走直发，应用在 `NOT_CONNECTED` 时提示未连接、等会话回到 `Ready` 后再试；输入状态是有损信令，
 /// 断线时直接丢弃（见 [`Self::send_realtime_control_best_effort`]）。
 pub struct PacketSender {
@@ -66,6 +67,8 @@ pub struct PacketSender {
     ack_ledger: Arc<std::sync::Mutex<super::ack_ledger::AckLedger>>,
     /// 最近一次上行帧的时刻（Unix 毫秒）：恢复切回据此判断是否处于「60 秒内无发送与同步」的自然边界。
     last_activity_ms: Arc<std::sync::atomic::AtomicU64>,
+    /// 等服务端答复的事件：每条连接的监听器把 ACK 帧交到这里。
+    event_answers: Arc<super::EventAnswers>,
 }
 
 impl PacketSender {
@@ -79,7 +82,13 @@ impl PacketSender {
             rpc_wait: Arc::new(Mutex::new(())),
             ack_ledger: Arc::default(),
             last_activity_ms: Arc::default(),
+            event_answers: Arc::default(),
         }
+    }
+
+    /// 等服务端答复的事件，连接的监听器据 ACK 帧答复它们。
+    pub(crate) fn event_answers(&self) -> Arc<super::EventAnswers> {
+        self.event_answers.clone()
     }
 
     /// 最近一次上行帧的时刻（Unix 毫秒）；还没发过时为 0。
@@ -492,6 +501,42 @@ impl crate::domain::message::port::MessageTransportPort for PacketSender {
             timeout,
         )
         .await
+    }
+
+    async fn send_action_confirmed(
+        &self,
+        action: &crate::domain::MessageTransportAction,
+        timeout_duration: Duration,
+    ) -> Result<()> {
+        let mut event =
+            crate::infrastructure::protocol::wire::message_action::event_from_transport_action(
+                action,
+            );
+        // 每次尝试一个新 ID：上一次尝试迟到的答复不会被当成这一次的。
+        event.event_id = builder::generate_message_id();
+        let answered = self.event_answers.expect(&event.event_id);
+        if let Err(error) = self.send_event(&event, timeout_duration).await {
+            self.event_answers.forget(&event.event_id);
+            return Err(error);
+        }
+        match timeout(timeout_duration, answered).await {
+            Ok(Ok(Ok(()))) => Ok(()),
+            Ok(Ok(Err(reason))) => Err(CoreSdkError::localized(
+                ErrorCode::MessageSendFailed,
+                reason,
+            )),
+            Ok(Err(_)) => Err(CoreSdkError::localized(
+                ErrorCode::ConnectionFailed,
+                "the connection ended before the server answered",
+            )),
+            Err(_) => {
+                self.event_answers.forget(&event.event_id);
+                Err(CoreSdkError::localized(
+                    ErrorCode::OperationTimeout,
+                    "the server did not answer in time",
+                ))
+            }
+        }
     }
 
     async fn send_read_ack(&self, device_id: &str, conversation_id: &str, seq: u64) -> Result<()> {

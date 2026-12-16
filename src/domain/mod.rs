@@ -90,6 +90,7 @@ pub use crate::domain::message::model::receipt::{
 pub use crate::domain::message::model::search::{
     ConversationListQuery, MessageSearchKind, MessageSearchQuery,
 };
+pub(crate) use crate::domain::message::port::queue::MessageActionQueuePort;
 pub use crate::domain::message::port::queue::ReliableSendQueuePort;
 pub use crate::domain::sync::model::event::{Event, EventType};
 pub use content::{

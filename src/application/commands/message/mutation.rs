@@ -9,9 +9,9 @@ use crate::domain::message::port::{MessageRetentionPort, MessageTransportPort};
 use crate::domain::session::port::CurrentUser;
 use crate::domain::{
     ConversationStore, DELETE_SCOPE_CONVERSATION_GLOBAL, DELETE_SCOPE_USER_PRIVATE,
-    DELETE_TYPE_SOFT, MediaCacheStore, MessageActor, MessageLocalUpdate, MessageLocatorService,
-    MessageMutationService, MessageStore, MessageTransportAction, OperationApplyResult,
-    ResolvedMessage, message_media_file_ids,
+    DELETE_TYPE_SOFT, MediaCacheStore, MessageActionQueuePort, MessageActor, MessageLocalUpdate,
+    MessageLocatorService, MessageMutationService, MessageStore, MessageTransportAction,
+    OperationApplyResult, ResolvedMessage, message_media_file_ids,
 };
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::port::EventPublisher;
@@ -37,6 +37,8 @@ fn timeout() -> Duration {
 pub struct MessageMutationUseCase {
     clock: &'static dyn Clock,
     sender: Arc<dyn MessageTransportPort>,
+    /// Reactions and delete-for-me: applied here first, sent now or once the link is back.
+    actions: Arc<dyn MessageActionQueuePort>,
     retention: Arc<dyn MessageRetentionPort>,
     store: Arc<dyn MessageStore>,
     conversation_store: Arc<dyn ConversationStore>,
@@ -56,6 +58,7 @@ impl MessageMutationUseCase {
     pub(crate) fn new(
         clock: &'static dyn Clock,
         sender: Arc<dyn MessageTransportPort>,
+        actions: Arc<dyn MessageActionQueuePort>,
         retention: Arc<dyn MessageRetentionPort>,
         store: Arc<dyn MessageStore>,
         conversation_store: Arc<dyn ConversationStore>,
@@ -66,6 +69,7 @@ impl MessageMutationUseCase {
         Self {
             clock,
             sender,
+            actions,
             retention,
             store,
             conversation_store,
@@ -265,10 +269,7 @@ impl MessageMutationUseCase {
         let plan = self
             .mutation_service
             .plan_delete_for_self(&actor, &resolved, reason);
-        if stored {
-            self.dispatch_transport_action(&plan.transport_action)
-                .await?;
-        }
+        // Hidden here first; the queue tells the server now or once the link is back.
         self.apply_local_update(plan.local_update).await?;
         self.recompute_conversation_latest(&conversation_id).await?;
         if let Some(bus) = &self.bus {
@@ -283,6 +284,9 @@ impl MessageMutationUseCase {
                     target_user_id: Some(actor.user_id),
                 },
             }));
+        }
+        if stored {
+            self.actions.submit(plan.transport_action).await?;
         }
         Ok(())
     }
@@ -476,8 +480,8 @@ impl MessageMutationUseCase {
             emoji,
             action,
         );
-        self.dispatch_transport_action(&plan.transport_action)
-            .await?;
+        // Shown here first; the queue sends it now or once the link is back, and undoes it if
+        // the server refuses.
         self.store
             .apply_reaction(
                 resolved.conversation_id(),
@@ -496,7 +500,7 @@ impl MessageMutationUseCase {
                 action: action as i32,
             }));
         }
-        Ok(())
+        self.actions.submit(plan.transport_action).await
     }
 
     pub async fn pin(&self, conversation_id: &str, message_id: &str, scope: i32) -> Result<()> {

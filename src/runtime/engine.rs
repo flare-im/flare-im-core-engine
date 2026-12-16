@@ -45,7 +45,7 @@ use crate::runtime::notification::{
 };
 use crate::runtime::session::CurrentUserIdStore;
 use crate::runtime::sync::manager::SyncManager;
-use crate::runtime::{ReliableSendQueue, ReliableSendQueueConfig};
+use crate::runtime::{MessageActionQueue, ReliableSendQueue, ReliableSendQueueConfig};
 
 /// 换了新连接后补发断链前多久之内发出的 ACK：覆盖心跳判死（前台 90 s）加验活窗口的时间。
 const ACK_REPLAY_WINDOW_MS: u64 = 120_000;
@@ -77,6 +77,7 @@ pub struct SdkEngine {
     conversation_summary_sync: Option<Arc<dyn ConversationSummarySync>>,
     chain: Arc<MiddlewareChain>,
     reliable_queue: Option<Arc<ReliableSendQueue>>,
+    message_actions: Arc<MessageActionQueue>,
     /// Receives the app's config notices of every connection.
     app_notices: Arc<OnceLock<Arc<AppNotices>>>,
     /// The server clock estimate, fed by the downlink frames of every connection.
@@ -117,6 +118,16 @@ pub(crate) struct SdkEngineConfig {
     pub locale: Option<String>,
     /// Extensions' capability packet subscriptions; `None` when no extension subscribed.
     pub realtime_handlers: Option<Arc<crate::extension::realtime::RealtimeHandlers>>,
+}
+
+/// 断线时做的表情回应与仅自己删除，意图存在账号的键值表里。
+fn build_message_actions(config: &SdkEngineConfig) -> Arc<MessageActionQueue> {
+    Arc::new(MessageActionQueue::new(
+        config.transport.sender().clone(),
+        config.stores.cursors.clone(),
+        config.stores.messages.clone(),
+        Some(config.bus.clone()),
+    ))
 }
 
 /// `outbox_waiting`：链路断开期间有消息入队时通知链路状态机。
@@ -160,6 +171,7 @@ impl SdkEngine {
     pub(crate) fn new(config: SdkEngineConfig) -> Self {
         let outbox_waiting = Arc::new(Notify::new());
         let reliable_queue = build_reliable_queue(&config, &outbox_waiting);
+        let message_actions = build_message_actions(&config);
         let SdkEngineConfig {
             stores,
             chain,
@@ -228,6 +240,7 @@ impl SdkEngine {
             session_sync: session_sync.clone(),
             conversation_summary_sync: conversation_summary_sync.clone(),
             reliable_queue: reliable_queue.clone(),
+            message_actions: message_actions.clone(),
             event_deduper,
             notification_pipeline,
             metrics,
@@ -263,6 +276,7 @@ impl SdkEngine {
             conversation_summary_sync,
             chain,
             reliable_queue,
+            message_actions,
             app_notices,
             server_clock,
             reach,
@@ -454,6 +468,10 @@ impl SdkEngine {
         self.reliable_queue.clone()
     }
 
+    pub(crate) fn message_actions(&self) -> Arc<MessageActionQueue> {
+        self.message_actions.clone()
+    }
+
     /// 当前已连接用户 ID（未连接时为空）
     pub async fn current_user_id(&self) -> String {
         self.current_user_id.read().await.clone()
@@ -480,6 +498,8 @@ pub(crate) struct EngineLinkDriver {
     session_sync: Option<Arc<dyn SessionSyncRunner>>,
     conversation_summary_sync: Option<Arc<dyn ConversationSummarySync>>,
     reliable_queue: Option<Arc<ReliableSendQueue>>,
+    /// 断线时做的表情回应与仅自己删除：每次上线补发。
+    message_actions: Arc<MessageActionQueue>,
     event_deduper: EventDeduper,
     notification_pipeline: NotificationInboundPipeline,
     metrics: MetricsRecorder,
@@ -559,6 +579,7 @@ impl LinkDriver for EngineLinkDriver {
             request.epoch,
             Arc::new(signals),
             self.reach.clone(),
+            self.sender.event_answers(),
         ));
         self.transport.open(&request, listener).await
     }
@@ -648,6 +669,8 @@ impl LinkDriver for EngineLinkDriver {
             return boxed(async {});
         }
         self.notify.on_link_up(matches!(up, LinkUp::First));
+        let message_actions = self.message_actions.clone();
+        spawn_background(async move { message_actions.replay().await });
         if !matches!(up, LinkUp::Resumed)
             && let Some(notices) = self.app_notices.get()
         {
