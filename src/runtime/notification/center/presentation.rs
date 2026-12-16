@@ -36,8 +36,10 @@ impl NotifyCenter {
         let Some(surface) = self.reach.alert_surface() else {
             return;
         };
-        let handled = positions(&candidates);
-        self.admit_live(surface, candidates, user_id).await;
+        let mut handled = positions(&candidates);
+        let held = self.admit_live(surface, candidates, user_id).await;
+        // 推迟的到期时再记：那时提示了的由出文案记下，没提示的记成有意不响。
+        handled.retain(|position| !held.contains(position));
         // 做决策期间提示转给了推送（切到后台、托管）：不确认，也就不记，推送照常提示。
         // shortcut: 这里记了之后、确认再判之前切走，或 `live_candidates` 记下之后切走，有意不响的那几条
         // 推送副本也不响（用户刚刚还在前台）；要消除就得把记账挪到确认那一刻。
@@ -46,7 +48,13 @@ impl NotifyCenter {
         }
     }
 
-    async fn admit_live(&self, surface: AlertSurface, candidates: Vec<IMMessage>, user_id: &str) {
+    /// 返回按多端策略推迟了的那些（会话、seq），它们到期再判（[`Self::on_hold_due`]）。
+    async fn admit_live(
+        &self,
+        surface: AlertSurface,
+        candidates: Vec<IMMessage>,
+        user_id: &str,
+    ) -> Vec<(String, u64)> {
         let now = self.clock.now_ms() as i64;
         let summaries = self.summaries(&candidates).await;
         let settings = match self.cached_settings() {
@@ -55,12 +63,15 @@ impl NotifyCenter {
         };
         if surface == AlertSurface::InApp && settings.as_ref().is_some_and(|s| !s.foreground_alerts)
         {
-            return;
+            return Vec::new();
         }
         let user = user_prefs(settings.as_ref());
         let local_time = Some(local_minute_of_week(now));
+        let other_device_attentive = self.reach.other_device_attentive();
 
         let mut admitted = Vec::with_capacity(candidates.len());
+        let mut held = Vec::new();
+        let mut hold_ms = 0;
         for message in candidates {
             let summary = summaries.get(&message.conversation_id);
             let class = alert_class(&message);
@@ -72,21 +83,46 @@ impl NotifyCenter {
                 conversation: conversation_prefs(summary),
                 user,
                 local_time,
-                // 链路在线时看不到别的设备是否在用；多端延迟只在服务端做。
-                other_device_attentive: false,
+                other_device_attentive,
             });
-            let Some(tier) = decision.without_delay().tier() else {
+            // 不提示、只更新角标（角标另算）的到这里为止。
+            let Some(tier) = decision.tier() else {
                 continue;
             };
             let kind = conversation_kind(conversation_type_of(summary, &message));
-            admitted.push(Candidate {
+            let candidate = Candidate {
                 message,
                 tier,
                 mentioned: mention == Mentioned::Yes,
                 urgent: class == AlertClass::Urgent,
                 kind,
-            });
+            };
+            match decision {
+                Decision::Delay { delay_ms, .. } => {
+                    hold_ms = hold_ms.max(delay_ms);
+                    held.push(candidate);
+                }
+                _ => admitted.push(candidate),
+            }
         }
+        let held_positions = positions(held.iter().map(|candidate| &candidate.message));
+        if !held.is_empty() {
+            self.schedule_hold(held, now.saturating_add(hold_ms), user_id.to_owned());
+        }
+        self.admit_decided(surface, admitted, &summaries, user_id, now)
+            .await;
+        held_positions
+    }
+
+    /// 决策过的候选：前台按会话合并，后台过闸门，出文案交给宿主。
+    async fn admit_decided(
+        &self,
+        surface: AlertSurface,
+        admitted: Vec<Candidate>,
+        summaries: &HashMap<String, Conversation>,
+        user_id: &str,
+        now: i64,
+    ) {
         if admitted.is_empty() {
             return;
         }
@@ -105,7 +141,7 @@ impl NotifyCenter {
         for (conversation_id, due_ms) in tails {
             self.schedule_tail(conversation_id, due_ms);
         }
-        self.present(orders, &summaries, user_id).await;
+        self.present(orders, summaries, user_id).await;
     }
 
     /// 前台：同一会话一条横幅，条数累加，不过闸门。响不响按会话的响铃阶梯逐条算（`InAppRing`），
@@ -505,6 +541,52 @@ impl NotifyCenter {
     }
 
     // ---------------------------------------------------------------------------------------
+    // 多端推迟
+    // ---------------------------------------------------------------------------------------
+
+    /// 别的设备在用时推迟的提示，`due_ms` 到期再判。
+    ///
+    /// shortcut: 推迟的提示只在内存里，这期间进程被挂起或杀掉就丢了（已确认，推送不补）；手机在前台
+    /// 不推迟，后台能自己提示的进程一般活得过 15 s。要补就把推迟登记进提示台账，由推送入口兜底。
+    fn schedule_hold(&self, held: Vec<Candidate>, due_ms: i64, user_id: String) {
+        let wait = due_ms.saturating_sub(self.clock.now_ms() as i64).max(0) as u64;
+        let center = self.me.clone();
+        let clock = self.clock;
+        self.tasks.detach(Box::pin(async move {
+            clock.sleep(Duration::from_millis(wait)).await;
+            if let Some(center) = center.upgrade() {
+                center.on_hold_due(held, &user_id).await;
+            }
+        }));
+    }
+
+    /// 推迟到期：在别处读过的不再提示（「在电脑上看了就不再打扰手机」），其余按决策时的档位照常
+    /// 提示。提示此刻归推送（切到后台而没有展示方、已托管）时什么都不做。
+    async fn on_hold_due(&self, held: Vec<Candidate>, user_id: &str) {
+        if self.ended() {
+            return;
+        }
+        let Some(surface) = self.reach.alert_surface() else {
+            return;
+        };
+        let handled = positions(held.iter().map(|candidate| &candidate.message));
+        let messages: Vec<IMMessage> = held.iter().map(|c| c.message.clone()).collect();
+        let summaries = self.summaries(&messages).await;
+        let unread = unread_elsewhere(held, &summaries);
+        self.admit_decided(
+            surface,
+            unread,
+            &summaries,
+            user_id,
+            self.clock.now_ms() as i64,
+        )
+        .await;
+        if self.reach.alert_surface().is_some() {
+            self.alerts.note_silenced(&handled);
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
     // 尾部刷新
     // ---------------------------------------------------------------------------------------
 
@@ -576,6 +658,20 @@ impl NotifyCenter {
         };
         self.present(vec![order], &summaries, &user_id).await;
     }
+}
+
+/// 推迟期间没被读到的：本地会话的已读游标（任一设备读了都会同步过来）还没越过它。读不到会话的照常提示。
+fn unread_elsewhere(
+    held: Vec<Candidate>,
+    summaries: &HashMap<String, Conversation>,
+) -> Vec<Candidate> {
+    held.into_iter()
+        .filter(|candidate| {
+            summaries
+                .get(&candidate.message.conversation_id)
+                .is_none_or(|summary| candidate.message.conversation_seq > summary.last_read_seq)
+        })
+        .collect()
 }
 
 /// 消息在台账里的位置：会话与 seq。

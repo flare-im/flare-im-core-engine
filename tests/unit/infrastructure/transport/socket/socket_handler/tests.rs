@@ -53,14 +53,44 @@ fn handler(bus: &EventBus) -> SocketFixture {
 }
 
 fn device_state_ack(state: DeviceAppState) -> Frame {
+    ack_frame(state, false)
+}
+
+fn ack_frame(state: DeviceAppState, other_device_attentive: bool) -> Frame {
     let ack = DeviceStateAck {
         state: state as i32,
         server_time: 1_700_000_000_000,
+        other_device_attentive,
     };
     frame_with_system_command(
         builder::device_state_ack(ack.encode_to_vec()),
         Reliability::AtLeastOnce,
     )
+}
+
+/// X5：状态未指定的应答不应答上报，只说别的设备在不在用；应答上报的那种不改这一位。
+#[tokio::test]
+async fn an_unsolicited_ack_tells_whether_another_device_is_attentive() {
+    use crate::runtime::notification::AlertReach;
+    let bus = EventBus::new();
+    let SocketFixture { handler, reach, .. } = handler(&bus);
+    reach.set_foreground(false);
+
+    handler
+        .on_message(&ack_frame(DeviceAppState::Unspecified, true))
+        .await
+        .unwrap();
+    assert!(reach.other_device_attentive());
+    handler
+        .on_message(&ack_frame(DeviceAppState::Standby, false))
+        .await
+        .unwrap();
+    assert!(reach.other_device_attentive(), "应答上报的不改它");
+    handler
+        .on_message(&ack_frame(DeviceAppState::Unspecified, false))
+        .await
+        .unwrap();
+    assert!(!reach.other_device_attentive());
 }
 
 /// 托管的应答经这条连接的监听器记进可达状态：之后到的帧不再确认。别的状态的应答不算。

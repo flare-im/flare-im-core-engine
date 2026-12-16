@@ -25,8 +25,8 @@ use std::time::Duration;
 use arc_swap::ArcSwap;
 use flare_im_notify_rules::text::Lang;
 use flare_im_notify_rules::{
-    AlertClass, ConversationKind, ConversationPrefs, ConversationTag, DecideInput, DeviceState,
-    DueAction, Gate, GateInput, Mentioned, MultiDevicePolicy, PreviewMode,
+    AlertClass, ConversationKind, ConversationPrefs, ConversationTag, DecideInput, Decision,
+    DeviceState, DueAction, Gate, GateInput, Mentioned, MultiDevicePolicy, PreviewMode,
     QuietHours as QuietWindow, SlotAction, SlotState, Tier, UserPrefs, decide,
 };
 
@@ -90,6 +90,8 @@ impl AlertSurface {
 pub(crate) trait AlertReach: Send + Sync {
     /// `None`：此刻提示归推送通道（手机在后台而没有后台展示方，或链路已托管）。
     fn alert_surface(&self) -> Option<AlertSurface>;
+    /// 多端策略要不要生效：同一用户别的设备在用，而这台设备自己没在用。
+    fn other_device_attentive(&self) -> bool;
 }
 
 /// 宿主告诉核心的、跨登录保留的事实：正在看哪个会话，后台有没有展示方，与通知扩展共用哪个目录。

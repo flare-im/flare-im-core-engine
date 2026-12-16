@@ -82,6 +82,8 @@ pub(crate) struct DeviceReach {
     last_activity_ms: AtomicU64,
     /// 一段空闲因用户操作结束了。
     activity: Notify,
+    /// 服务端最近说的「同一用户有别的设备在用」。每条新连接从 `false` 算起。
+    other_device_attentive: AtomicBool,
 }
 
 impl DeviceReach {
@@ -94,6 +96,7 @@ impl DeviceReach {
             parking_acked: Notify::new(),
             last_activity_ms: AtomicU64::new(crate::runtime::executor::now_millis()),
             activity: Notify::new(),
+            other_device_attentive: AtomicBool::new(false),
         }
     }
 
@@ -133,6 +136,12 @@ impl DeviceReach {
         }
         let quiet = now_ms.saturating_sub(self.last_activity_ms.load(Ordering::Acquire));
         Some(IDLE_AFTER.saturating_sub(Duration::from_millis(quiet)))
+    }
+
+    /// 服务端说同一用户有没有别的设备在用；新连接上记回 `false`，等它的服务端再说。
+    pub fn note_other_device_attentive(&self, attentive: bool) {
+        self.other_device_attentive
+            .store(attentive, Ordering::Release);
     }
 
     /// 此刻前台而用户空闲（只有桌面与 Web 会是）。
@@ -233,6 +242,10 @@ impl crate::domain::link::port::DeviceReachPort for DeviceReach {
     fn acknowledge_parking(&self) {
         self.on_state_ack(DeviceLinkState::Parking);
     }
+
+    fn note_other_device_attentive(&self, attentive: bool) {
+        DeviceReach::note_other_device_attentive(self, attentive);
+    }
 }
 
 /// 提示决策点问「此刻在哪里提示」：与送达确认同一个判定。本进程确认的消息由本进程提示，前台在应用内，
@@ -247,6 +260,13 @@ impl AlertReach for DeviceReach {
         } else {
             AlertSurface::System
         })
+    }
+
+    /// 别的设备在用，而这台设备自己没在用（在后台，或前台空闲）。这台在用时用户就在这里，
+    /// 不让给别的设备。
+    fn other_device_attentive(&self) -> bool {
+        self.other_device_attentive.load(Ordering::Acquire)
+            && (!self.is_foreground() || self.idle(crate::runtime::executor::now_millis()))
     }
 }
 

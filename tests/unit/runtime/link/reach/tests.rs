@@ -259,3 +259,26 @@ async fn foreground_desktops_go_idle_without_activity_and_phones_never_do() {
     assert_eq!(phone.idle_in(10 * idle_ms), None, "手机前台就是在用");
     assert!(!phone.idle(10 * idle_ms));
 }
+
+/// X5：服务端说的「别的设备在用」只在这台自己没在用时生效：后台、前台空闲的桌面让给别的设备，
+/// 前台在用的（手机在前台总是在用）不让，用户就在这台上。
+#[test]
+fn another_attentive_device_counts_only_while_this_one_is_not_in_use() {
+    let now = crate::runtime::executor::now_millis();
+    let desktop = reach("pc");
+    desktop.note_activity(now);
+    desktop.note_other_device_attentive(true);
+    assert!(!desktop.other_device_attentive(), "前台在用");
+    desktop.note_activity(0);
+    assert!(desktop.other_device_attentive(), "前台空闲");
+    desktop.set_foreground(false);
+    assert!(desktop.other_device_attentive(), "后台");
+    desktop.note_other_device_attentive(false);
+    assert!(!desktop.other_device_attentive());
+
+    let phone = reach("android");
+    phone.note_other_device_attentive(true);
+    assert!(!phone.other_device_attentive(), "手机前台就是在用");
+    phone.set_foreground(false);
+    assert!(phone.other_device_attentive());
+}

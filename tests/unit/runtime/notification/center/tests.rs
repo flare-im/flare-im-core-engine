@@ -6,6 +6,9 @@ use crate::extension::storage::StoreProvider;
 use crate::infrastructure::persistence::memory_im::in_memory_im_provider;
 use crate::runtime::notification::AlertSkip;
 
+/// 推迟时长（毫秒）。
+const MULTI_DEVICE_HOLD_MS: u64 = flare_im_notify_rules::MULTI_DEVICE_DELAY_MS as u64;
+
 #[path = "switches.rs"]
 mod switches;
 
@@ -26,18 +29,26 @@ impl NotificationSettingsRemote for Offline {
     }
 }
 
-/// 由测试决定此刻在哪里提示。
-struct Reach(Mutex<Option<AlertSurface>>);
+/// 由测试决定此刻在哪里提示、多端策略生不生效。
+struct Reach(Mutex<Option<AlertSurface>>, AtomicBool);
 
 impl Reach {
     fn set(&self, surface: Option<AlertSurface>) {
         *self.0.lock().unwrap() = surface;
+    }
+
+    fn set_other_device_attentive(&self, attentive: bool) {
+        self.1.store(attentive, Ordering::SeqCst);
     }
 }
 
 impl AlertReach for Reach {
     fn alert_surface(&self) -> Option<AlertSurface> {
         *self.0.lock().unwrap()
+    }
+
+    fn other_device_attentive(&self) -> bool {
+        self.1.load(Ordering::SeqCst)
     }
 }
 
@@ -78,7 +89,7 @@ fn harness_with_clock(
 ) -> Harness {
     let bus = EventBus::new();
     let events = bus.subscribe_filter(EventFilter::Kind(SdkEventKind::Notification));
-    let reach = Arc::new(Reach(Mutex::new(surface)));
+    let reach = Arc::new(Reach(Mutex::new(surface), AtomicBool::new(false)));
     let alerts = Arc::new(AlertLedger::new());
     alerts.scope("0");
     let center = NotifyCenter::start(NotifyCenterParts {
@@ -423,6 +434,93 @@ async fn a_flooding_conversation_in_the_foreground_rings_on_the_ladder() {
     deliver(&h, vec![text("g1", 9, "ann", "回来了")]).await;
     let (presented, _) = drain(&mut h.events);
     assert_eq!((presented[0].count, presented[0].sound), (1, true));
+}
+
+/// 只给多端策略的设置远端。
+struct MultiDeviceRemote(MultiDeviceAlertPolicy);
+
+#[async_trait::async_trait]
+impl NotificationSettingsRemote for MultiDeviceRemote {
+    async fn fetch(&self) -> Result<UserNotificationSettings> {
+        Ok(UserNotificationSettings {
+            settings_version: 1,
+            multi_device: self.0,
+            ..Default::default()
+        })
+    }
+
+    async fn update(
+        &self,
+        _request: &UpdateUserNotificationSettingsRequest,
+    ) -> Result<UserNotificationSettings> {
+        self.fetch().await
+    }
+}
+
+/// 多端（X5）：别的设备在用时按默认的「推迟」策略，什么都不马上提示；到期时在别处读过的会话不提示
+/// （记成有意不响，同一条的推送也不响），没读的照常提示。点名推迟后仍按点名响。
+#[tokio::test(start_paused = true)]
+async fn another_attentive_device_holds_alerts_until_they_are_read_elsewhere() {
+    let mut h = harness(Some(AlertSurface::System));
+    for (id, name) in [("g1", "项目群"), ("g2", "读书会")] {
+        h.stores
+            .conversations
+            .save_one(&group(id, name))
+            .await
+            .unwrap();
+    }
+    h.reach.set_other_device_attentive(true);
+
+    let mut mention = text("g2", 1, "bob", "看一下");
+    mention.mention_users.push("me".to_owned());
+    deliver(&h, vec![text("g1", 1, "ann", "电脑上看了"), mention]).await;
+    let (presented, _) = drain(&mut h.events);
+    assert!(presented.is_empty(), "推迟期间不提示：{presented:?}");
+
+    // 电脑上读了 g1：已读游标同步到本地。
+    let mut read = group("g1", "项目群");
+    read.last_read_seq = 1;
+    h.stores.conversations.save_one(&read).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(MULTI_DEVICE_HOLD_MS + 1)).await;
+
+    let (presented, _) = drain(&mut h.events);
+    assert_eq!(presented.len(), 1, "{presented:?}");
+    assert_eq!(presented[0].conversation_id, "g2");
+    assert!(presented[0].sound, "点名推迟后仍响");
+    assert_eq!(
+        h.alerts
+            .claim_alert(&h.alerts.collapse_id("g1").unwrap(), 1, false),
+        Err(AlertSkip::AlreadyAlerted),
+        "别处读过的记成有意不响"
+    );
+}
+
+/// 多端（X5）：「只更新角标」不提示；别的设备没在用（服务端没说过）时照常立即提示。
+#[tokio::test(start_paused = true)]
+async fn badge_only_never_alerts_and_no_attentive_device_alerts_at_once() {
+    let mut h = harness_with_settings(
+        Some(AlertSurface::System),
+        in_memory_im_provider(),
+        Arc::new(MultiDeviceRemote(MultiDeviceAlertPolicy::BadgeOnly)),
+    );
+    h.center.refresh_settings().await.unwrap();
+    h.stores
+        .conversations
+        .save_one(&group("g1", "项目群"))
+        .await
+        .unwrap();
+    h.reach.set_other_device_attentive(true);
+
+    deliver(&h, vec![text("g1", 1, "ann", "只更新角标")]).await;
+    tokio::time::sleep(Duration::from_millis(MULTI_DEVICE_HOLD_MS + 1)).await;
+    let (presented, _) = drain(&mut h.events);
+    assert!(presented.is_empty(), "{presented:?}");
+
+    h.reach.set_other_device_attentive(false);
+    deliver(&h, vec![text("g1", 2, "ann", "电脑空闲了")]).await;
+    let (presented, _) = drain(&mut h.events);
+    assert_eq!(presented.len(), 1, "{presented:?}");
+    assert_eq!(presented[0].seq, 2);
 }
 
 /// 会话偏好：免打扰不提示；仅 @我 只提示点名的，点名带标记、走 @我 渠道；没有展示方的后台不提示。

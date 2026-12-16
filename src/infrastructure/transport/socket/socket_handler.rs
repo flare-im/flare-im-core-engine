@@ -54,14 +54,18 @@ impl SocketHandler {
     }
 
     /// `DEVICE_STATE_ACK`：服务端已按上报的状态生效。同一条连接上帧按写出顺序到达，所以它之前
-    /// 服务端写出的帧此刻都已到达。
+    /// 服务端写出的帧此刻都已到达。状态未指定的不应答上报，只说同一用户有没有别的设备在用。
     fn on_device_state_ack(&self, data: &[u8]) {
         match DeviceStateAck::decode(data) {
             Ok(ack) => {
                 let state = ack.state();
                 debug!(epoch = self.epoch, ?state, "device state acknowledged");
-                if state == DeviceAppState::Parking {
-                    self.reach.acknowledge_parking();
+                match state {
+                    DeviceAppState::Parking => self.reach.acknowledge_parking(),
+                    DeviceAppState::Unspecified => self
+                        .reach
+                        .note_other_device_attentive(ack.other_device_attentive),
+                    _ => {}
                 }
             }
             Err(error) => warn!(%error, "DEVICE_STATE_ACK payload did not decode; ignored"),

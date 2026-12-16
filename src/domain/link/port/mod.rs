@@ -40,6 +40,8 @@ pub(crate) trait LinkSignalSink: Send + Sync {
 pub(crate) trait DeviceReachPort: Send + Sync {
     fn is_foreground(&self) -> bool;
     fn acknowledge_parking(&self);
+    /// 服务端说同一用户有没有别的设备在用（前台且 `ATTENTIVE`）。
+    fn note_other_device_attentive(&self, attentive: bool);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

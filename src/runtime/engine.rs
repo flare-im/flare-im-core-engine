@@ -527,8 +527,9 @@ impl LinkDriver for EngineLinkDriver {
                 elapsed: Duration::ZERO,
             });
         };
-        // 新连接没有托管过：上一条连接的托管进度到此为止。
+        // 新连接没有托管过：上一条连接的托管进度到此为止。别的设备在不在用也等新连接的服务端再说。
         self.reach.end_parking();
+        self.reach.note_other_device_attentive(false);
         let dispatcher = Arc::new(
             Dispatcher::new(
                 self.bus.clone(),
