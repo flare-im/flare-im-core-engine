@@ -59,6 +59,31 @@ pub fn message_forwardable(message: &IMMessage, plugin_forwardable: bool) -> boo
         && (plugin_forwardable || message.plugin_message().is_none())
 }
 
+/// 断线时也能重新进发件箱、联网后发出的普通消息（文字、表情、语音、图片、视频、文件、位置、名片等）。
+/// 业务自定义、应用卡片、插件消息与系统类消息要服务端即时答复，不排队；阅后即焚在
+/// [`message_action_availability`] 里已没有任何动作。
+pub fn message_queueable(message: &IMMessage) -> bool {
+    message.plugin_message().is_none()
+        && matches!(
+            message.message_type,
+            MessageType::Text
+                | MessageType::RichText
+                | MessageType::Image
+                | MessageType::ImageGroup
+                | MessageType::Video
+                | MessageType::Audio
+                | MessageType::File
+                | MessageType::Location
+                | MessageType::Card
+                | MessageType::Sticker
+                | MessageType::Emoji
+                | MessageType::LinkCard
+                | MessageType::Forward
+                | MessageType::Thread
+                | MessageType::Quote
+        )
+}
+
 /// 计算一条消息此刻可用的动作。
 pub fn message_action_availability(
     message: &IMMessage,
@@ -103,8 +128,9 @@ pub fn message_action_availability(
         can_react: active && !ctx.is_pending,
         can_multi_select: active,
         can_save: media_type && active && !ctx.is_pending,
-        // 只有自己发的、确实失败的、且此刻连着的，才谈得上重发。
-        can_resend: is_failed && self_sent && ctx.is_connected,
+        // 自己发的、确实失败的才能重发；普通消息断线时也能重发（回发件箱，联网后发出一次），
+        // 不能排队的只在连着时重发。
+        can_resend: is_failed && self_sent && (ctx.is_connected || message_queueable(message)),
     }
 }
 

@@ -135,18 +135,9 @@ fn media_can_be_saved_but_text_cannot() {
 }
 
 #[test]
-fn resend_requires_own_failed_message_and_a_connection() {
+fn resend_requires_an_own_failed_message() {
     let failed = message("me", MessageType::Text, MessageStatus::Failed);
     assert!(message_action_availability(&failed, &ctx()).can_resend);
-
-    let offline = MessageActionContext {
-        is_connected: false,
-        ..ctx()
-    };
-    assert!(
-        !message_action_availability(&failed, &offline).can_resend,
-        "断线时重发只会再失败一次"
-    );
     assert!(
         !message_action_availability(
             &message("other", MessageType::Text, MessageStatus::Failed),
@@ -155,6 +146,67 @@ fn resend_requires_own_failed_message_and_a_connection() {
         .can_resend,
         "别人的失败消息轮不到我重发"
     );
+}
+
+/// 普通消息断线时也能重发：回发件箱，联网后发出。
+#[test]
+fn a_queueable_failed_message_can_be_resent_offline() {
+    let offline = MessageActionContext {
+        is_connected: false,
+        ..ctx()
+    };
+    for kind in [
+        MessageType::Text,
+        MessageType::Image,
+        MessageType::Video,
+        MessageType::Audio,
+        MessageType::File,
+        MessageType::Location,
+        MessageType::Card,
+        MessageType::Sticker,
+    ] {
+        let failed = message("me", kind, MessageStatus::Failed);
+        assert!(message_queueable(&failed), "{kind:?}");
+        assert!(
+            message_action_availability(&failed, &offline).can_resend,
+            "{kind:?}"
+        );
+    }
+}
+
+/// 要服务端即时答复的消息（业务自定义、应用卡片、插件消息、系统类）断线时不重发，连着时照常。
+#[test]
+fn a_failed_message_that_cannot_queue_is_resent_only_online() {
+    let offline = MessageActionContext {
+        is_connected: false,
+        ..ctx()
+    };
+    let mut plugin = message("me", MessageType::Text, MessageStatus::Failed);
+    plugin.content = Some(crate::domain::Elem::Custom(
+        crate::domain::content::model::message_elem::CustomElem {
+            r#type: "flare.plugin.message.v1".into(),
+            payload: serde_json::to_vec(&serde_json::json!({
+                "pluginId": "plugin.example", "contributionId": "plugin.example.card",
+                "schemaVersion": 1, "summary": "card", "payload": {}
+            }))
+            .unwrap(),
+            description: String::new(),
+            metadata: Default::default(),
+        },
+    ));
+    let others = [
+        MessageType::Custom,
+        MessageType::AppCard,
+        MessageType::System,
+        MessageType::Notification,
+        MessageType::Placeholder,
+    ]
+    .map(|kind| message("me", kind, MessageStatus::Failed));
+    for failed in others.iter().chain([&plugin]) {
+        assert!(!message_queueable(failed), "{:?}", failed.message_type);
+        assert!(!message_action_availability(failed, &offline).can_resend);
+        assert!(message_action_availability(failed, &ctx()).can_resend);
+    }
 }
 
 #[test]
@@ -386,6 +438,18 @@ fn action_availability_vectors() -> serde_json::Value {
             MessageType::Text,
             MessageStatus::Failed,
             true,
+            false,
+            false,
+            false,
+            false,
+            true,
+        ),
+        (
+            "业务自定义发送失败且断线",
+            "me",
+            MessageType::Custom,
+            MessageStatus::Failed,
+            false,
             false,
             false,
             false,
