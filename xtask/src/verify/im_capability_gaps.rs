@@ -83,10 +83,10 @@ pub(crate) fn verify_e2ee_contract_gate(root: &Path) -> Result<()> {
     // 门禁一直报红——但**实现是对的**，不是隐私缺陷：
     // message_requires_generic_push_display 同时覆盖 Hidden / Redacted / Purged
     // 以及 E2EE 占位符。所以这里跟着搬家，并且把三个状态**都**点名——
-    // 原来只查 Hidden，漏掉任何一个都发现不了。
+    // 原来只查 Hidden，漏掉任何一个都发现不了。判定后来又移进了 push_display/content.rs。
     require_contains_all(
         &mut errors,
-        &server_root.join("flare-push/worker/src/infrastructure/adapters/push_display.rs"),
+        &server_root.join("flare-push/worker/src/infrastructure/adapters/push_display/content.rs"),
         "push content visibility",
         &[
             "fn message_requires_generic_push_display",
