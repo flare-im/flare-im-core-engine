@@ -21,6 +21,8 @@
 
 #[path = "reachability_acceptance/history.rs"]
 mod history;
+#[path = "reachability_acceptance/idle_deadline.rs"]
+mod idle_deadline;
 mod link_lab;
 #[path = "reachability_acceptance/notification_gaps.rs"]
 mod notification_gaps;
