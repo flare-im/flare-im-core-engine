@@ -12,19 +12,17 @@ use crate::runtime::executor::spawn_background;
 use super::super::connection::{ProtocolMode, now_ms};
 use super::super::driver::{LinkUp, boxed};
 use super::super::failover::{
-    CONNECTION_BACKOFF, DEFAULT_OVERLOAD_WAIT_MS, RejectionKind, RetryContext, classify_rejection,
-    duration_ms, plan_retry,
+    CONNECTION_BACKOFF, RejectionKind, RetryContext, classify_rejection, duration_ms, plan_retry,
 };
 use super::super::heartbeat_learning::learned_heartbeat;
-use super::super::status::{ActionRequiredReason, LinkPhase, SwitchReason};
+use super::super::liveness::{connect_timeout, probe_window};
+use super::super::status::{ActionRequiredReason, LinkPhase, RetryReason, SwitchReason};
 use super::super::token::ConnectToken;
 use super::{
-    LiveLink, MAINTENANCE_INTERVAL_MS, OpResult, PROBE_TIMEOUT, Round, Supervisor, action_error,
-    unit,
+    LiveLink, MAINTENANCE_INTERVAL_MS, OpResult, Refusal, Round, Supervisor, action_error, unit,
 };
 use crate::domain::link::model::{LinkHeartbeat, LinkTarget, OpenRequest};
 
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 const RACE_STAGGER: Duration = Duration::from_millis(300);
 
 impl Supervisor {
@@ -45,7 +43,10 @@ impl Supervisor {
             token: None,
             attempted: false,
             last_error: None,
+            refusal: None,
         });
+        // 这一轮在本次恢复里是第几轮：整轮（取令牌、建连、续期）都报同一个数。
+        self.facts.attempt = self.failed_rounds + 1;
         self.facts.next_retry_at = None;
         self.set_phase(LinkPhase::Resolving);
         self.continue_round();
@@ -112,11 +113,12 @@ impl Supervisor {
         } else {
             heartbeat
         };
+        let rtt = self.connection.rtt.get();
         let target = LinkTarget {
             protocols,
             stagger: RACE_STAGGER,
-            connect_timeout: CONNECT_TIMEOUT,
-            probe_timeout: PROBE_TIMEOUT,
+            connect_timeout: connect_timeout(rtt, self.failed_rounds),
+            probe_timeout: probe_window(rtt),
             heartbeat,
         };
         self.open_target(user_id, token, target);
@@ -126,7 +128,6 @@ impl Supervisor {
         if let Some(round) = &mut self.round {
             round.attempted = true;
         }
-        self.facts.attempt = self.failed_rounds + 1;
         let epoch = self.epoch.advance();
         let driver = self.driver.clone();
         let request = OpenRequest {
@@ -202,10 +203,14 @@ impl Supervisor {
 
     fn round_exhausted(&mut self) {
         let round = self.round.take();
-        self.facts.retry_reason = round
-            .as_ref()
-            .filter(|round| round.attempted)
-            .map(|_| "transportUnavailable");
+        let refusal = round.as_ref().and_then(|round| round.refusal);
+        self.facts.retry_reason = match refusal {
+            Some(refusal) => Some(refusal.reason),
+            None => round
+                .as_ref()
+                .filter(|round| round.attempted)
+                .map(|_| RetryReason::TransportUnavailable),
+        };
         let last_error = round.and_then(|round| round.last_error).unwrap_or_else(|| {
             CoreSdkError::localized(
                 ErrorCode::ConnectionFailed,
@@ -220,22 +225,24 @@ impl Supervisor {
         );
         self.answer_start(Ok(()));
         self.failed_rounds += 1;
-        self.schedule_retry(None);
+        self.schedule_retry(
+            refusal
+                .and_then(|refusal| refusal.retry_after_ms)
+                .map(|wait| (wait, wait)),
+        );
     }
 
     /// 前台有消息进了发件箱而链路停在退避里：用户在等这条消息，不等原定的时刻，立即开一轮。不重置
-    /// 退避与轮数，这一轮再失败照常等更久；服务端要求的等待（过载）照旧。
+    /// 退避与轮数，这一轮再失败照常等更久。服务端明确给出故障时（Recovering）照它的节奏等。
     pub(super) fn on_outbox_waiting(&mut self) {
-        if self.foreground
-            && matches!(self.phase, LinkPhase::Backoff | LinkPhase::Recovering)
-            && self.facts.retry_reason != Some("overloaded")
-        {
+        if self.foreground && self.phase == LinkPhase::Backoff {
             tracing::info!("a message is waiting in the outbox; reconnecting now");
             self.begin_round();
         }
     }
 
-    /// 按退避安排下一轮（去相关抖动，考虑服务端窗口）。
+    /// 按退避安排下一轮（去相关抖动，考虑服务端窗口）。`facts.retry_reason` 是服务端故障时进
+    /// Recovering（对外 serviceUnavailable），否则 Backoff（对外 reconnecting）。
     pub(super) fn schedule_retry(&mut self, server_window_ms: Option<(u64, u64)>) {
         if self.stops_unattended_retry() {
             return;
@@ -245,7 +252,10 @@ impl Supervisor {
             &CONNECTION_BACKOFF,
             RetryContext {
                 foreground: self.foreground,
-                failed_rounds: self.failed_rounds,
+                server_fault: self
+                    .facts
+                    .retry_reason
+                    .is_some_and(RetryReason::is_server_fault),
                 server_window_ms,
                 now_ms: now_ms(),
             },
@@ -269,11 +279,9 @@ impl Supervisor {
                 self.next_attempt();
             }
             OpResult::Token(ConnectToken::Unreachable(error)) => {
-                // 签发或换新令牌没走通（多半是网络）：与连不上任何接入点一样，退避后下一轮再取。
+                // 签发或换新令牌没走通：网关答了错误是服务端故障，没答复是网络问题；都退避后下一轮再取。
                 tracing::warn!(%error, "no connect token yet; retrying with backoff");
-                if let Some(round) = self.round.as_mut() {
-                    round.last_error = Some(error);
-                }
+                self.note_token_failure(error);
                 self.round_exhausted();
             }
             OpResult::Token(ConnectToken::Unavailable) => {
@@ -292,9 +300,7 @@ impl Supervisor {
                 if let Some(session) = self.session.as_mut() {
                     session.auth_renewed = false;
                 }
-                if let Some(round) = self.round.as_mut() {
-                    round.last_error = Some(error);
-                }
+                self.note_token_failure(error);
                 self.round_exhausted();
             }
             OpResult::Renewed(ConnectToken::Unavailable) => {
@@ -349,6 +355,8 @@ impl Supervisor {
             LinkHeartbeat::default().background_interval.as_secs() as u32,
             now_ms(),
         );
+        // 握手要好几个往返（实验台两个，真实网络四五个）：取一半作样本，慢链路上验活窗口跟着放宽。
+        self.observe_rtt(report.handshake / 2);
         self.round = None;
         self.retry_at = None;
         self.facts.protocol = Some(protocol.to_owned());
@@ -418,19 +426,9 @@ impl Supervisor {
         if let Some(rejection) = failure.rejection() {
             match classify_rejection(rejection) {
                 RejectionKind::Overloaded { retry_after_ms } => {
-                    self.round = None;
-                    self.answer_start(Ok(()));
-                    if !self.stops_unattended_retry() {
-                        let at =
-                            now_ms() + retry_after_ms.unwrap_or(DEFAULT_OVERLOAD_WAIT_MS) as i64;
-                        self.retry_at = Some(at);
-                        self.facts.next_retry_at = Some(at);
-                        self.facts.attempt = self.failed_rounds + 1;
-                        self.facts.retry_reason = Some("overloaded");
-                        self.set_phase(LinkPhase::Backoff);
-                    }
-                    return;
+                    self.refuse_round(RetryReason::Overloaded, retry_after_ms);
                 }
+                RejectionKind::Unavailable => self.refuse_round(RetryReason::Unavailable, None),
                 RejectionKind::Auth => {
                     let rejected = self.round.as_ref().and_then(|round| round.token.clone());
                     let renewal = match (self.session.as_mut(), rejected) {
@@ -459,6 +457,30 @@ impl Supervisor {
             }
         }
         self.round_exhausted();
+    }
+
+    /// 服务端明确拒绝了这一轮（过载、暂时放不了行）：这一轮按服务端故障收尾。
+    fn refuse_round(&mut self, reason: RetryReason, retry_after_ms: Option<u64>) {
+        if let Some(round) = self.round.as_mut() {
+            round.refusal = Some(Refusal {
+                reason,
+                retry_after_ms,
+            });
+        }
+    }
+
+    /// 取令牌没走通：网关答了错误（服务不可用、过载）是服务端故障，其余按网络问题。
+    fn note_token_failure(&mut self, error: CoreSdkError) {
+        let refused = matches!(
+            error.code(),
+            Some(ErrorCode::ServiceUnavailable | ErrorCode::Overloaded)
+        );
+        if refused {
+            self.refuse_round(RetryReason::Unavailable, None);
+        }
+        if let Some(round) = self.round.as_mut() {
+            round.last_error = Some(error);
+        }
     }
 
     pub(super) async fn terminate(&mut self, reason: ActionRequiredReason) {

@@ -59,6 +59,7 @@ impl LinkHandle {
             next_maintenance: None,
             backoff: Backoff::default(),
             failed_rounds: 0,
+            last_immediate_round_at: None,
             foreground: true,
             profile: reach.profile(),
             reach,

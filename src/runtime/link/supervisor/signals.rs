@@ -43,6 +43,17 @@ impl Supervisor {
         });
     }
 
+    /// 测得一次往返：记进平滑 RTT，验活窗口变了就交给当前连接。
+    pub(super) fn observe_rtt(&mut self, sample: Duration) {
+        self.connection.rtt.observe(sample);
+        if let Some(heartbeat) = self
+            .heartbeat
+            .set_probe_timeout(probe_window(self.connection.rtt.get()))
+        {
+            self.retune_heartbeat(heartbeat);
+        }
+    }
+
     pub(super) async fn on_lost(&mut self, epoch: u64, reason: DisconnectReason) {
         // 旧连接的迟到断开（切换后被网关替换、被我们关掉）一律丢弃。
         if !self.epoch.is_current(epoch)
@@ -95,16 +106,26 @@ impl Supervisor {
                 self.retry_at = Some(at);
                 self.set_phase(LinkPhase::Resolving);
             }
-            LinkLoss::Failed => {
+            LinkLoss::Failed
+                if self.last_immediate_round_at.is_none_or(|at| {
+                    now_ms().saturating_sub(at) >= IMMEDIATE_ROUND_MIN_INTERVAL_MS
+                }) =>
+            {
                 // 网络多半还好（NAT 回收、对端关闭）：不先退避，立即开一轮，对外报 switching；
                 // 这一轮也失败才按退避等。抖动免得同时断开的一批客户端撞在同一刻。
-                let at = now_ms() + between(0, FIRST_ROUND_JITTER_MS, unit()) as i64;
+                let now = now_ms();
+                self.last_immediate_round_at = Some(now);
                 self.facts.retry_reason = None;
                 self.facts.switch_reason = None;
-                self.retry_at = Some(at);
+                self.facts.attempt = 1;
+                self.retry_at = Some(now + between(0, FIRST_ROUND_JITTER_MS, unit()) as i64);
                 self.set_phase(LinkPhase::Resolving);
             }
-            LinkLoss::Kicked => self.schedule_retry(None),
+            // 刚立即重连过又断了（闪断），或不结束会话的踢线：按退避等。
+            LinkLoss::Failed | LinkLoss::Kicked => {
+                self.facts.retry_reason = None;
+                self.schedule_retry(None);
+            }
             LinkLoss::ClientRequested => {}
         }
     }
@@ -117,6 +138,7 @@ impl Supervisor {
             return;
         }
         self.last_rtt = Some(rtt);
+        self.observe_rtt(rtt);
         let rtt_ms = duration_ms(rtt);
         self.facts.rtt_ms = Some(rtt_ms);
         match self.phase {

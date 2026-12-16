@@ -62,6 +62,37 @@ async fn a_failed_link_reconnects_at_once_as_switching() {
     }
 }
 
+/// 闪断：立即重连上线后 10 s 内又断，不再立即开一轮，直接按退避等（对外 reconnecting）。
+#[tokio::test]
+async fn a_link_that_drops_again_within_ten_seconds_backs_off() {
+    let mut h = online("pc").await;
+    h.lose(h.current_epoch(), DisconnectReason::HeartbeatTimeout);
+    let seen = statuses_until(&mut h, ConnectionPhase::Online).await;
+    assert_eq!(seen[0].phase, ConnectionPhase::Switching);
+
+    h.lose(h.current_epoch(), DisconnectReason::HeartbeatTimeout);
+    let first = h.wait_status("the next status", SHORT, |_| true).await;
+    assert_eq!(first.phase, ConnectionPhase::Reconnecting, "{first:?}");
+    assert!(first.next_retry_at.unwrap() - now_ms() > 500);
+    assert_eq!(h.driver.opened().len(), 2, "no second immediate round");
+}
+
+/// 立即开的那一轮在同一次恢复里就是第 1 轮：switching 与之后的 reconnecting 都报 1，不在同一毫秒从 0 跳到 1。
+#[tokio::test]
+async fn the_immediate_round_is_attempt_one_throughout() {
+    let mut h = online("pc").await;
+    h.driver.set_unreachable(true);
+    h.lose(h.current_epoch(), DisconnectReason::HeartbeatTimeout);
+    let seen = statuses_until(&mut h, ConnectionPhase::Reconnecting).await;
+    assert!(
+        seen.iter().all(|status| status.attempt == 1),
+        "{:?}",
+        seen.iter()
+            .map(|status| (status.phase, status.attempt))
+            .collect::<Vec<_>>()
+    );
+}
+
 /// 立即开的那一轮也没连上：这时才按退避等，对外 reconnecting、第 1 轮。
 #[tokio::test]
 async fn only_a_failed_first_round_backs_off() {
@@ -147,7 +178,9 @@ async fn the_outbox_does_not_hurry_a_background_or_overloaded_wait() {
         Some(2_000),
     ))]);
     h.link.start("alice", Tokens::new("t1", [])).await.unwrap();
-    let overloaded = h.wait_phase(ConnectionPhase::Reconnecting, SHORT).await;
+    let overloaded = h
+        .wait_phase(ConnectionPhase::ServiceUnavailable, SHORT)
+        .await;
     assert_eq!(overloaded.reason.as_deref(), Some("overloaded"));
     h.outbox.notify_one();
     tokio::time::sleep(Duration::from_millis(300)).await;

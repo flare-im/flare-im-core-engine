@@ -34,18 +34,17 @@ use window::AdaptiveInFlightWindow;
 /// 写出队列满时告警的最短间隔：写出任务卡住时每一轮派发都会碰到。
 const WRITER_FULL_WARN_INTERVAL_MS: u64 = 30_000;
 
-/// 帧交给传输层后这么久还没等到 SendAck，就怀疑连接已经半开，请求一次验活。
-///
-/// 正常往返（含服务端落库回执）远小于它；验活本身只是一枚 ping，代价很小，所以宁早勿晚：
-/// 有发送时发现半开连接的上限是它加上验活窗口（接入策略 `probeWakeTimeoutMs`，缺省 5 s），
-/// 合计约 6.5 s，在「有用户操作时 ≤ 8 s」之内。到点即查（不等一秒一次的例行检查）。
-/// 连接健康而回执慢于它时只多一枚 ping（且 30 s 内只验一次），不会断开连接。
-const SEND_STALL_PROBE_AFTER: Duration = Duration::from_millis(1_500);
 /// 两次验活至少相隔这么久：一批消息同时卡住只验一次，连接健康而服务端慢时也不会每条都验。
 /// 换了新连接（[`recover_pending_for_current_user`]）立即解除。
 const SEND_STALL_PROBE_MIN_INTERVAL: Duration = Duration::from_secs(30);
 
 /// 「发出去迟迟没回执」触发验活的去抖状态。
+///
+/// 帧交给传输层后 [`LinkProbe::send_stall_after`]（快网 1.5 s，慢网 2 × RTT）还没等到 SendAck，
+/// 就怀疑连接已经半开，请求一次验活。验活只是一枚 ping，代价很小，所以宁早勿晚：快网上有发送时
+/// 发现半开连接的上限约 6.5 s（再加 5 s 验活窗口），在「有用户操作时 ≤ 8 s」之内。到点即查（不等
+/// 一秒一次的例行检查）。连接健康而回执慢时只多一枚 ping（且 30 s 内只验一次），验活窗口里收到
+/// 任何帧都算活着，不会断开连接。
 #[derive(Debug, Default)]
 struct SendStallProbeGate {
     /// 只看这之后发出的尝试：更早的帧要么走的是旧连接，要么已被上一次验活覆盖，
@@ -55,26 +54,31 @@ struct SendStallProbeGate {
 }
 
 impl SendStallProbeGate {
-    fn should_probe(&self, now_ms: u64, sent_at_ms: impl IntoIterator<Item = u64>) -> bool {
+    /// `stall_ms`：发出多久没回执算卡住（见 [`LinkProbe::send_stall_after`]）。
+    fn should_probe(
+        &self,
+        now_ms: u64,
+        stall_ms: u64,
+        sent_at_ms: impl IntoIterator<Item = u64>,
+    ) -> bool {
         if let Some(last) = self.last_probe_ms
             && now_ms.saturating_sub(last) < SEND_STALL_PROBE_MIN_INTERVAL.as_millis() as u64
         {
             return false;
         }
-        let stall_ms = SEND_STALL_PROBE_AFTER.as_millis() as u64;
         sent_at_ms
             .into_iter()
             .any(|sent| sent >= self.since_ms && now_ms.saturating_sub(sent) >= stall_ms)
     }
 
-    /// 下一次可能要验活的时刻：最早一条还算数的未回执尝试满 [`SEND_STALL_PROBE_AFTER`]，且已过去抖间隔。
+    /// 下一次可能要验活的时刻：最早一条还算数的未回执尝试满 `stall_ms`，且已过去抖间隔。
     /// 没有这样的尝试时为 `None`。与 [`Self::should_probe`] 同一判据：到了这一刻它就返回 `true`。
-    fn next_due_ms(&self, sent_at_ms: impl IntoIterator<Item = u64>) -> Option<u64> {
+    fn next_due_ms(&self, stall_ms: u64, sent_at_ms: impl IntoIterator<Item = u64>) -> Option<u64> {
         let earliest = sent_at_ms
             .into_iter()
             .filter(|sent| *sent >= self.since_ms)
             .min()?;
-        let due = earliest.saturating_add(SEND_STALL_PROBE_AFTER.as_millis() as u64);
+        let due = earliest.saturating_add(stall_ms);
         Some(match self.last_probe_ms {
             Some(last) => {
                 due.max(last.saturating_add(SEND_STALL_PROBE_MIN_INTERVAL.as_millis() as u64))

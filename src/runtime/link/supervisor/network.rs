@@ -44,7 +44,7 @@ impl Supervisor {
         if let Some(syncing) = self.live.as_ref().map(|live| live.syncing) {
             // 连接还在：先验活（旧路径上的连接常被中间设备静默丢弃），窗口内判死就走断线路径。
             self.driver.probe();
-            let window = i64::from(duration_ms(PROBE_TIMEOUT));
+            let window = i64::from(duration_ms(probe_window(self.connection.rtt.get())));
             self.degraded_until = Some(now_ms() + window + PROBE_GRACE_MS);
             self.degraded_by_rtt = false;
             if std::mem::take(&mut self.outbox_held) {

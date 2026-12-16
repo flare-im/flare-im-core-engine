@@ -97,10 +97,12 @@ pub(super) fn note_send_congestion(st: &mut QueueState, reason: &'static str) {
 /// 离下一次可能要验活还有多久（见 [`SendStallProbeGate::next_due_ms`]）；暂停、没装验活出口、
 /// 没有未回执的尝试时为 `None`。
 pub(super) fn send_stall_probe_wait(st: &QueueState) -> Option<Duration> {
-    if st.paused_since_ms.is_some() || st.link_probe.is_none() {
+    if st.paused_since_ms.is_some() {
         return None;
     }
+    let stall_ms = st.link_probe.as_ref()?.send_stall_after().as_millis() as u64;
     let due = st.stall_probe_gate.next_due_ms(
+        stall_ms,
         st.in_flight
             .values()
             .filter(|in_flight| !in_flight.send_failed)
@@ -109,7 +111,7 @@ pub(super) fn send_stall_probe_wait(st: &QueueState) -> Option<Duration> {
     Some(Duration::from_millis(due.saturating_sub(now_millis())))
 }
 
-/// 有尝试发出 [`SEND_STALL_PROBE_AFTER`] 仍没等到 SendAck：请求对当前连接验活一次
+/// 有尝试发出 [`LinkProbe::send_stall_after`] 仍没等到 SendAck：请求对当前连接验活一次
 /// （去抖见 [`SendStallProbeGate`]）。
 ///
 /// 半开连接上帧照样「发送成功」（写进了本机缓冲），回执却永远不来；不验活就只能等 ACK 超时
@@ -126,19 +128,23 @@ pub(super) fn probe_link_if_send_stalled(st: &mut QueueState) {
         return;
     };
     let now = now_millis();
+    let stall = probe.send_stall_after();
     let unanswered = st
         .in_flight
         .values()
         .filter(|in_flight| !in_flight.send_failed)
         .map(|in_flight| in_flight.sent_at_ms);
-    if !st.stall_probe_gate.should_probe(now, unanswered) {
+    if !st
+        .stall_probe_gate
+        .should_probe(now, stall.as_millis() as u64, unanswered)
+    {
         return;
     }
     st.stall_probe_gate.record_probe(now);
     st.metrics.counter("reliable_queue.stall_probe_total", 1);
     debug!(
         in_flight = st.in_flight.len(),
-        "reliable queue: send unanswered for {:?}; probing the connection", SEND_STALL_PROBE_AFTER
+        "reliable queue: send unanswered for {:?}; probing the connection", stall
     );
     probe.request_probe();
 }

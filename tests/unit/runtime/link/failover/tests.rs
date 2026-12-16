@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::link::status::RetryReason;
 use flare_im_transport::client::link::ServerClose;
 
 fn rejection(code: ErrorCode, reason: &str) -> ServerRejection {
@@ -45,7 +46,7 @@ fn retries_respect_server_windows_and_recovering() {
         &policy(),
         RetryContext {
             foreground: true,
-            failed_rounds: 1,
+            server_fault: true,
             server_window_ms: Some((10_000, 20_000)),
             now_ms: now,
         },
@@ -53,9 +54,38 @@ fn retries_respect_server_windows_and_recovering() {
         0.5,
     );
     assert_eq!(plan.at_ms, now + 15_000);
-    assert_eq!(plan.phase, LinkPhase::Backoff);
+    assert_eq!(plan.phase, LinkPhase::Recovering);
 
-    // 连续两轮全部失败：Recovering。前台仍按前台上限（有人在等），后台放宽到 5 分钟。
+    // 服务端要等得比前台上限还久：照它（不超过后台上限）。
+    let mut backoff = Backoff::default();
+    let plan = plan_retry(
+        &mut backoff,
+        &policy(),
+        RetryContext {
+            foreground: true,
+            server_fault: true,
+            server_window_ms: Some((90_000, 90_000)),
+            now_ms: now,
+        },
+        0.0,
+        0.0,
+    );
+    assert_eq!(plan.at_ms - now, 90_000);
+    let plan = plan_retry(
+        &mut backoff,
+        &policy(),
+        RetryContext {
+            foreground: true,
+            server_fault: true,
+            server_window_ms: Some((900_000, 900_000)),
+            now_ms: now,
+        },
+        0.0,
+        0.0,
+    );
+    assert_eq!(plan.at_ms - now, 300_000);
+
+    // 传输失败再多轮也只是 Backoff。前台上限 30 s（有人在等），后台 5 分钟。
     for (foreground, cap) in [(true, 30_000), (false, 300_000)] {
         let mut backoff = Backoff { prev_ms: 200_000 };
         let plan = plan_retry(
@@ -63,32 +93,35 @@ fn retries_respect_server_windows_and_recovering() {
             &policy(),
             RetryContext {
                 foreground,
-                failed_rounds: 2,
+                server_fault: false,
                 server_window_ms: None,
                 now_ms: now,
             },
             0.99,
             0.0,
         );
-        assert_eq!(plan.phase, LinkPhase::Recovering);
+        assert_eq!(plan.phase, LinkPhase::Backoff);
         assert_eq!(plan.at_ms - now, cap, "foreground={foreground}");
     }
+}
 
-    // 后台上限 300s，前台 30s。
-    let mut backoff = Backoff { prev_ms: 200_000 };
-    let plan = plan_retry(
-        &mut backoff,
-        &policy(),
-        RetryContext {
-            foreground: true,
-            failed_rounds: 1,
-            server_window_ms: None,
-            now_ms: now,
-        },
-        0.99,
-        0.0,
+/// 只有服务端明确的拒绝算服务端故障；排空关闭（不记在接入点头上）照常换入口重试。
+#[test]
+fn only_explicit_refusals_classify_as_server_faults() {
+    assert_eq!(
+        classify_rejection(&rejection(
+            ErrorCode::ServiceUnavailable,
+            "SERVICE_UNAVAILABLE"
+        )),
+        RejectionKind::Unavailable
     );
-    assert_eq!(plan.at_ms - now, 30_000);
+    assert!(matches!(
+        classify_rejection(&rejection(ErrorCode::Overloaded, "OVERLOADED")),
+        RejectionKind::Overloaded { .. }
+    ));
+    assert!(RetryReason::Overloaded.is_server_fault());
+    assert!(RetryReason::Unavailable.is_server_fault());
+    assert!(!RetryReason::TransportUnavailable.is_server_fault());
 }
 
 /// 引擎实际用的退避：前台两轮之间最多 30 秒。

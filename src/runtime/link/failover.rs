@@ -10,10 +10,11 @@ use flare_im_transport::error::ErrorCode;
 
 use super::status::{ActionRequiredReason, LinkPhase};
 
-/// 连续这么多轮候选全部失败，进入 Recovering（对外 serviceUnavailable）。
-pub const RECOVERING_AFTER_FAILED_ROUNDS: u32 = 2;
 /// 已上线的连接失败后立即开的那一轮最多推迟这么久：同一时刻断开的一批客户端不撞在同一毫秒重连。
 pub const FIRST_ROUND_JITTER_MS: u64 = 300;
+/// 立即开的那一轮至多这么久一次：连接刚恢复又断（闪断）就直接按退避等，免得一条时好时坏的线路
+/// 每次断开都立即重连、把服务端打成重连风暴。
+pub const IMMEDIATE_ROUND_MIN_INTERVAL_MS: i64 = 10_000;
 /// 手机上应用在后台、链路断开之后，引擎最多自己再连这么多轮；用完就停下，等回到前台、网络恢复或
 /// 显式的重连请求。后台没有界面在等，按退避一直空转只是耗电，而提示此时已由推送通道负责。
 pub const BACKGROUND_RECONNECT_ROUNDS: u32 = 3;
@@ -38,7 +39,10 @@ pub enum RejectionKind {
     Auth,
     /// 只能由用户动作恢复。
     Terminal(ActionRequiredReason),
-    /// 换下一个候选。`counted` 为是否计入该入口的失败（握手中收到的计划性关闭不计）。
+    /// 服务端明确说暂时放不了行（`SERVICE_UNAVAILABLE`，不是握手中收到的计划性关闭）：这一轮结束，
+    /// 对外 serviceUnavailable，按退避再试。
+    Unavailable,
+    /// 这一轮结束，按传输失败退避（含握手中收到的计划性关闭、认不出的拒绝）。
     Retry,
 }
 
@@ -61,6 +65,9 @@ pub fn classify_rejection(rejection: &ServerRejection) -> RejectionKind {
         | ErrorCode::AuthenticationRequired
         | ErrorCode::TokenInvalid
         | ErrorCode::TokenExpired => RejectionKind::Auth,
+        ErrorCode::ServiceUnavailable if rejection.counts_against_access_point() => {
+            RejectionKind::Unavailable
+        }
         _ => RejectionKind::Retry,
     }
 }
@@ -165,9 +172,10 @@ pub const CONNECTION_BACKOFF: BackoffPolicy = BackoffPolicy {
 #[derive(Debug, Clone, Copy)]
 pub struct RetryContext {
     pub foreground: bool,
-    /// 连续全部失败的轮数（含这一轮）。
-    pub failed_rounds: u32,
-    /// 服务端给出的重连窗口（计划性关闭、过载）。
+    /// 这一轮是服务端明确给出的故障（过载、暂时放不了行）：进 Recovering（对外 serviceUnavailable）。
+    /// 传输层连不上不论连续失败多少轮都留在 Backoff（对外 reconnecting）。
+    pub server_fault: bool,
+    /// 服务端给出的重连窗口（计划性关闭、过载的 `retry_after`）。
     pub server_window_ms: Option<(u64, u64)>,
     pub now_ms: i64,
 }
@@ -180,8 +188,8 @@ pub struct RetryPlan {
     pub phase: LinkPhase,
 }
 
-/// 一轮连接失败后何时再试：去相关抖动，与服务端窗口取大。前台有人在等，不论连续失败了几轮都按
-/// 前台上限；后台按后台上限。
+/// 一轮连接失败后何时再试：去相关抖动，前台有人在等按前台上限，后台按后台上限。服务端给的窗口
+/// 优先于这个上限（不早于服务端要求的时刻），但不超过后台上限。
 pub fn plan_retry(
     backoff: &mut Backoff,
     policy: &BackoffPolicy,
@@ -189,7 +197,6 @@ pub fn plan_retry(
     jitter_unit: f64,
     window_unit: f64,
 ) -> RetryPlan {
-    let recovering = context.failed_rounds >= RECOVERING_AFTER_FAILED_ROUNDS;
     let cap = if context.foreground {
         u64::from(policy.cap_foreground_ms)
     } else {
@@ -197,12 +204,13 @@ pub fn plan_retry(
     };
     let mut sleep = backoff.next(u64::from(policy.base_ms), cap, jitter_unit);
     if let Some((min, max)) = context.server_window_ms {
-        sleep = sleep.max(between(min, max.max(min), window_unit));
+        let window = between(min, max.max(min), window_unit);
+        sleep = sleep.max(window.min(u64::from(policy.cap_background_ms)));
     }
     let at = context.now_ms.saturating_add(sleep as i64);
     RetryPlan {
         at_ms: at,
-        phase: if recovering {
+        phase: if context.server_fault {
             LinkPhase::Recovering
         } else {
             LinkPhase::Backoff
@@ -213,8 +221,6 @@ pub fn plan_retry(
 pub fn duration_ms(duration: Duration) -> u32 {
     duration.as_millis().min(u128::from(u32::MAX)) as u32
 }
-
-pub const DEFAULT_OVERLOAD_WAIT_MS: u64 = 2_000;
 
 #[cfg(test)]
 #[path = "../../../tests/unit/runtime/link/failover/tests.rs"]

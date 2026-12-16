@@ -453,7 +453,7 @@ async fn start_goes_online_with_the_host_endpoint() {
     let _ = &h.bus;
 }
 
-/// 过载：同一个接入点等服务端给的窗口再试，不换入口。
+/// 过载：服务端明确的故障，对外 serviceUnavailable；同一个接入点等服务端给的窗口再试，不换入口。
 #[tokio::test]
 async fn overload_waits_before_retrying_the_endpoint() {
     let mut h = harness();
@@ -466,12 +466,84 @@ async fn overload_waits_before_retrying_the_endpoint() {
         .start("alice", Tokens::new("t1", []))
         .await
         .expect("过载时链路保留会话、原地等，登录照常成功");
-    let backoff = h.wait_phase(ConnectionPhase::Reconnecting, SHORT).await;
-    assert!(backoff.next_retry_at.is_some());
+    let refused = h
+        .wait_phase(ConnectionPhase::ServiceUnavailable, SHORT)
+        .await;
+    assert_eq!(refused.reason.as_deref(), Some("overloaded"));
+    assert_eq!(refused.attempt, 1);
+    let wait = refused.next_retry_at.unwrap() - now_ms();
+    assert!(
+        wait >= 500,
+        "the server's 600 ms wait is honoured: {wait} ms"
+    );
     h.wait_phase(ConnectionPhase::Online, SHORT).await;
     let opened = h.driver.opened();
     assert_eq!(opened.len(), 2);
     assert_eq!(opened[0].0, opened[1].0, "过载后原地重试同一个接入点");
+}
+
+/// 网关明确答「服务暂时不可用」（不是排空关闭）：对外 serviceUnavailable、reason=unavailable。
+#[tokio::test]
+async fn a_service_unavailable_rejection_reports_service_unavailable() {
+    let mut h = harness();
+    h.driver.script([
+        Err(rejected(
+            ErrorCode::ServiceUnavailable,
+            "SERVICE_UNAVAILABLE",
+            None,
+        )),
+        Err(rejected(
+            ErrorCode::ServiceUnavailable,
+            "SERVICE_UNAVAILABLE",
+            None,
+        )),
+    ]);
+    h.link.start("alice", Tokens::new("t1", [])).await.unwrap();
+    let refused = h
+        .wait_phase(ConnectionPhase::ServiceUnavailable, SHORT)
+        .await;
+    assert_eq!(refused.reason.as_deref(), Some("unavailable"));
+    assert!(refused.next_retry_at.is_some());
+}
+
+/// 取令牌时网关答了错误（5xx）：服务端故障，对外 serviceUnavailable；没答复（断网）只算网络问题。
+#[tokio::test]
+async fn a_token_server_error_reports_service_unavailable_and_a_network_error_does_not() {
+    let mut h = harness();
+    let tokens = Tokens::renewing(
+        "old",
+        [ConnectToken::Unreachable(CoreSdkError::localized(
+            crate::error::ErrorCode::ServiceUnavailable,
+            "SERVICE_UNAVAILABLE",
+        ))],
+    );
+    h.driver.script([Err(rejected(
+        ErrorCode::TokenExpired,
+        "TOKEN_EXPIRED",
+        None,
+    ))]);
+    h.link.start("alice", tokens).await.unwrap();
+    let refused = h
+        .wait_phase(ConnectionPhase::ServiceUnavailable, SHORT)
+        .await;
+    assert_eq!(refused.reason.as_deref(), Some("unavailable"));
+
+    let mut h = harness();
+    let tokens = Tokens::renewing(
+        "old",
+        [ConnectToken::Unreachable(CoreSdkError::localized(
+            crate::error::ErrorCode::NetworkUnreachable,
+            "NETWORK_UNREACHABLE",
+        ))],
+    );
+    h.driver.script([Err(rejected(
+        ErrorCode::TokenExpired,
+        "TOKEN_EXPIRED",
+        None,
+    ))]);
+    h.link.start("alice", tokens).await.unwrap();
+    let waiting = h.wait_phase(ConnectionPhase::Reconnecting, SHORT).await;
+    assert_ne!(waiting.reason.as_deref(), Some("unavailable"));
 }
 
 /// 鉴权被拒：续期一次，换到不同令牌就用它重连；再被拒即终止（只能重新登录）。
@@ -597,8 +669,10 @@ async fn a_mid_session_upgrade_required_terminates_like_a_connect_rejection() {
 }
 
 /// 所有接入点都连不上：退避（去相关抖动），连续两轮后进入 Recovering（serviceUnavailable）。
+/// 连不上任何接入点（网络问题）：一直是 reconnecting、reason=transportUnavailable，轮数递增；
+/// 不因为连续失败就报 serviceUnavailable。
 #[tokio::test]
-async fn exhausted_rounds_back_off_then_recover() {
+async fn exhausted_rounds_keep_reconnecting_with_a_growing_attempt() {
     let mut h = harness();
     h.driver
         .script((0..4).map(|_| Err(unreachable())).collect::<Vec<_>>());
@@ -608,15 +682,31 @@ async fn exhausted_rounds_back_off_then_recover() {
         .expect("连不上时链路保留会话、按退避重试，登录照常成功");
     let first = h.wait_phase(ConnectionPhase::Reconnecting, SHORT).await;
     assert_eq!(first.attempt, 1);
+    assert_eq!(first.reason.as_deref(), Some("transportUnavailable"));
     let next = first.next_retry_at.unwrap() - now_ms();
     assert!(
         next <= i64::from(CONNECTION_BACKOFF.base_ms) * 3,
         "首次退避在 [base, 3·base]：{next} ms"
     );
-    let recovering = h
-        .wait_phase(ConnectionPhase::ServiceUnavailable, Duration::from_secs(5))
+    let second = h
+        .wait_status("the second round", Duration::from_secs(5), |status| {
+            status.phase != ConnectionPhase::Reconnecting
+        })
         .await;
-    assert_eq!(recovering.attempt, 2);
+    assert_eq!(second.attempt, 2, "{second:?}");
+    assert!(second.next_retry_at.is_none());
+    let waiting = h
+        .wait_phase(ConnectionPhase::Reconnecting, Duration::from_secs(5))
+        .await;
+    assert_eq!(waiting.attempt, 2);
+    assert_eq!(waiting.reason.as_deref(), Some("transportUnavailable"));
+    assert!(
+        !h.link
+            .status()
+            .phase
+            .eq(&ConnectionPhase::ServiceUnavailable),
+        "transport failures never read as a server fault"
+    );
 }
 
 /// 补同步的启动排在断网之后：发件箱不能被它恢复。网络回来就恢复。

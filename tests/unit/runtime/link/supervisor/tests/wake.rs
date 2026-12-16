@@ -165,7 +165,7 @@ async fn a_wake_restarts_a_phone_stopped_in_the_background_and_keeps_the_link() 
     h.driver.set_unreachable(true);
     h.lose(h.current_epoch(), DisconnectReason::HeartbeatTimeout);
     h.wait_status("the link to stop retrying", LONG, |status| {
-        status.phase == ConnectionPhase::ServiceUnavailable && status.next_retry_at.is_none()
+        status.phase == ConnectionPhase::Reconnecting && status.next_retry_at.is_none()
     })
     .await;
     let opened = h.driver.opened().len();

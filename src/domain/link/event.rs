@@ -84,6 +84,33 @@ impl SwitchReason {
     }
 }
 
+/// `reconnecting` / `serviceUnavailable` 的原因：上一轮为什么没连上。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RetryReason {
+    /// 传输层连不上（超时、拒绝连接、握手中断）：网络或入口的问题，对外留在 `reconnecting`。
+    TransportUnavailable,
+    /// 服务端明确说过载：不早于它给的时刻再试、不换入口。对外 `serviceUnavailable`。
+    Overloaded,
+    /// 服务端明确说暂时放不了行（CONNECT 被拒为 `SERVICE_UNAVAILABLE`、取令牌时网关答了错误）。
+    /// 对外 `serviceUnavailable`。
+    Unavailable,
+}
+
+impl RetryReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RetryReason::TransportUnavailable => "transportUnavailable",
+            RetryReason::Overloaded => "overloaded",
+            RetryReason::Unavailable => "unavailable",
+        }
+    }
+
+    /// 服务端明确给出的故障（不是网络或入口连不上）。
+    pub fn is_server_fault(self) -> bool {
+        matches!(self, RetryReason::Overloaded | RetryReason::Unavailable)
+    }
+}
+
 /// `connection://status` 的载荷，也是 `connection.get_status` 的返回值。
 ///
 /// 除直连配置的版本号外，没有值的字段为 `null`。宿主每收到一个事件就整体替换状态。
@@ -104,7 +131,8 @@ pub struct ConnectionStatus {
     pub next_retry_at: Option<i64>,
     /// `actionRequired`：`kicked` / `expired` / `upgradeRequired` / `appUnavailable`；
     /// `switching`：计划重连的原因（`drain` / `manual`）。
-    /// `reconnecting` / `serviceUnavailable`：`transportUnavailable` 或 `overloaded`。
+    /// `reconnecting`：`transportUnavailable`；`serviceUnavailable`：`overloaded` 或 `unavailable`
+    /// （见 [`RetryReason`]）。
     pub reason: Option<String>,
     /// 端点来自开发模式配置：Kit 在任何阶段都显示「开发模式」角标。
     pub development_mode: bool,

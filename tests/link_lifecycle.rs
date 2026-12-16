@@ -646,7 +646,8 @@ async fn an_outage_is_recovered_by_the_link_alone() {
     let _ = client.logout().await;
 }
 
-/// 服务端暂时放不了行（SERVICE_UNAVAILABLE）：链路保留会话、按退避继续，`connect` 照常成功；放行后上线。
+/// 服务端暂时放不了行（SERVICE_UNAVAILABLE）：服务端明确的故障，对外 `serviceUnavailable`；链路保留会话、
+/// 按退避继续，`connect` 照常成功；放行后上线。
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_transient_rejection_backs_off_until_admitted() {
     let (a, _ledger, root) = one_access_point("transient").await;
@@ -658,10 +659,11 @@ async fn a_transient_rejection_backs_off_until_admitted() {
         .expect("a recoverable rejection keeps the session");
     let waiting = wait_phase(
         &client,
-        ConnectionPhase::Reconnecting,
+        ConnectionPhase::ServiceUnavailable,
         Duration::from_secs(5),
     )
     .await;
+    assert_eq!(waiting.reason.as_deref(), Some("unavailable"));
     assert!(waiting.next_retry_at.is_some());
     *a.gate.mode.lock().unwrap() = GateMode::Admit;
     wait_connected(&client, Duration::from_secs(15)).await;

@@ -22,6 +22,8 @@ use link_lab::*;
 
 /// 亚秒断线取样次数（p95 取第 10 个里最慢的那个）。
 const SAMPLES: usize = 10;
+/// 立即重连之后这么久内又断算闪断（引擎 `IMMEDIATE_ROUND_MIN_INTERVAL_MS`），再留 500 ms 余量。
+const FLAP_WINDOW: Duration = Duration::from_millis(10_500);
 const SOAK: Duration = Duration::from_secs(300);
 const SEND_EVERY: Duration = Duration::from_secs(10);
 
@@ -171,6 +173,8 @@ async fn network(client: &IMClient, available: bool) {
 
 /// 亚秒断线：网络正常、连接被关。断开到重新连上 p95 ≤ 1 s；断开后先报 `switching`，
 /// 不出现 `reconnecting`；断开期间发的消息在重连后 1 s 内被接收，且只一条。
+///
+/// 两次断开相隔至少 10 s：10 s 内又断算闪断，不再立即重连。
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_dropped_link_is_back_within_a_second() {
     let (ap, ledger, root) = one_access_point("dropped").await;
@@ -181,8 +185,13 @@ async fn a_dropped_link_is_back_within_a_second() {
     let mut first_phases = Vec::new();
     let mut first_waits = Vec::new();
     let mut sent = Vec::new();
+    let mut last_cut: Option<Instant> = None;
     for sample in 0..SAMPLES {
         wait_phase(&client, ConnectionPhase::Online, Duration::from_secs(20)).await;
+        if let Some(at) = last_cut {
+            tokio::time::sleep(FLAP_WINDOW.saturating_sub(at.elapsed())).await;
+        }
+        last_cut = Some(Instant::now());
         let mark = Mark::now();
         ap.relay.cut().await;
         wait_until("the loss is reported", Duration::from_secs(5), || async {
@@ -370,7 +379,7 @@ fn assert_soak_held(soak: &Soak) {
 
 /// 弱网：RTT 6 s 持续 5 分钟，连接断开 0 次，消息全部送达且有序。
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "five minutes; turns green with N2 (adaptive liveness and handshake timeout)"]
+#[ignore = "weak-network acceptance: five minutes"]
 async fn a_six_second_rtt_drops_nothing_for_five_minutes() {
     let soak = slow_link_soak("rtt-6s", Duration::from_secs(3), None, SOAK).await;
     assert_soak_held(&soak);
@@ -457,21 +466,22 @@ async fn persistent_failure(case: &str, black_hole: bool) {
     );
     assert_eq!(last.phase, ConnectionPhase::Reconnecting);
     assert!(last.attempt >= 2, "{last:?}");
+    // 宣布的等待按观察到状态的时刻算，比状态机定时晚几毫秒。
     assert!(
-        longest <= 30_000,
+        longest <= 30_000 + 50,
         "foreground rounds at most 30 s apart: {longest}ms"
     );
     let _ = client.logout().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "two and a half minutes; turns green with N2 (transport failures stay reconnecting)"]
+#[ignore = "weak-network acceptance: two and a half minutes"]
 async fn a_black_holed_server_keeps_reconnecting_at_most_thirty_seconds_apart() {
     persistent_failure("black-hole", true).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "two and a half minutes; turns green with N2 (transport failures stay reconnecting)"]
+#[ignore = "weak-network acceptance: two and a half minutes"]
 async fn a_refusing_server_keeps_reconnecting_at_most_thirty_seconds_apart() {
     persistent_failure("refused", false).await;
 }
@@ -649,10 +659,10 @@ async fn idle_losses(case: &str, quic: bool) -> (usize, usize) {
     (foreground, all.len() - foreground)
 }
 
-/// QUIC 空闲：只走 QUIC，前台与后台空闲都不断开。
+/// QUIC 空闲：只走 QUIC，前台与后台空闲都不断开（客户端不设空闲时限，服务端按连接回收时限）。
 #[cfg(feature = "quic")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "four minutes; turns green with N2 (QUIC keep-alive and idle timeout)"]
+#[ignore = "weak-network acceptance: four minutes"]
 async fn an_idle_quic_link_stays_up() {
     assert_eq!(idle_losses("quic-idle", true).await, (0, 0));
 }

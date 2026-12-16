@@ -9,6 +9,7 @@ pub(crate) mod endpoint_store;
 pub mod epoch;
 pub mod failover;
 pub(crate) mod heartbeat_learning;
+pub(crate) mod liveness;
 pub(crate) mod reach;
 pub(crate) mod server_clock;
 pub mod status;

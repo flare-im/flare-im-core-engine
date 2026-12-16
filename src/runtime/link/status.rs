@@ -4,7 +4,7 @@
 //! 对外只给 Kit 需要区分的九种；显示与否、文案、延迟阈值全部由 Kit 按 `phase` 决定，宿主不再判断。
 
 pub use crate::domain::link::event::{
-    ActionRequiredReason, ConnectionPhase, ConnectionStatus, LinkQuality, SwitchReason,
+    ActionRequiredReason, ConnectionPhase, ConnectionStatus, LinkQuality, RetryReason, SwitchReason,
 };
 
 /// 链路状态机的内部阶段（§3.11）。
@@ -23,9 +23,9 @@ pub enum LinkPhase {
     Ready,
     /// 连接还在，但有理由怀疑它（网络变化、心跳 RTT 劣化）：已发起验活，等结果。
     Degraded,
-    /// 本轮连接失败，按退避等待下一轮。
+    /// 本轮连接失败（传输层连不上），按退避等待下一轮。
     Backoff,
-    /// 连续两轮全部失败：服务暂时不可用，按更长的退避重连。
+    /// 服务端明确给出故障（过载、暂时放不了行）：不早于它给的时刻、按退避重连。
     Recovering,
     /// 设备没有网络：停止一切尝试，发件箱计时冻结。
     Suspended,
@@ -45,7 +45,7 @@ pub struct LinkFacts {
     pub rtt_ms: Option<u32>,
     pub attempt: u32,
     pub next_retry_at: Option<i64>,
-    pub retry_reason: Option<&'static str>,
+    pub retry_reason: Option<RetryReason>,
     pub switch_reason: Option<SwitchReason>,
     pub action_reason: Option<ActionRequiredReason>,
     pub development_mode: bool,
@@ -94,13 +94,13 @@ pub fn project(phase: LinkPhase, facts: &LinkFacts) -> ConnectionStatus {
             status.phase = ConnectionPhase::Reconnecting;
             status.attempt = facts.attempt;
             status.next_retry_at = facts.next_retry_at;
-            status.reason = facts.retry_reason.map(str::to_owned);
+            status.reason = facts.retry_reason.map(|reason| reason.as_str().to_owned());
         }
         LinkPhase::Recovering => {
             status.phase = ConnectionPhase::ServiceUnavailable;
             status.attempt = facts.attempt;
             status.next_retry_at = facts.next_retry_at;
-            status.reason = facts.retry_reason.map(str::to_owned);
+            status.reason = facts.retry_reason.map(|reason| reason.as_str().to_owned());
         }
         LinkPhase::Suspended => {
             status.phase = ConnectionPhase::WaitingForNetwork;

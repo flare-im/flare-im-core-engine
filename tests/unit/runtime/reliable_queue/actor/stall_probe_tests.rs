@@ -1,8 +1,8 @@
 use super::{
-    AdaptiveInFlightWindow, InFlightSend, LinkProbe, QueueState, SEND_STALL_PROBE_AFTER,
-    SEND_STALL_PROBE_MIN_INTERVAL, SendJob, SendStallProbeGate, WRITER_FULL_WARN_INTERVAL_MS,
-    check_timeout, dispatch_send_attempt, enqueue_message, note_writer_full,
-    probe_link_if_send_stalled, try_send_next,
+    AdaptiveInFlightWindow, InFlightSend, LinkProbe, QueueState, SEND_STALL_PROBE_MIN_INTERVAL,
+    SendJob, SendStallProbeGate, WRITER_FULL_WARN_INTERVAL_MS, check_timeout,
+    dispatch_send_attempt, enqueue_message, note_writer_full, probe_link_if_send_stalled,
+    try_send_next,
 };
 use crate::domain::IMMessage;
 use crate::domain::PendingSendVo;
@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use tokio::sync::{Mutex, RwLock, mpsc, oneshot};
 
-const STALL_MS: u64 = SEND_STALL_PROBE_AFTER.as_millis() as u64;
+const STALL_MS: u64 = crate::runtime::link::liveness::SEND_STALL_FLOOR.as_millis() as u64;
 const WINDOW_MS: u64 = SEND_STALL_PROBE_MIN_INTERVAL.as_millis() as u64;
 
 /// 数验活请求（第一个）与「有消息在等」的通知（第二个）。
@@ -227,38 +227,38 @@ fn in_flight(st: &mut QueueState, client_msg_id: &str, sent_ago_ms: u64, send_fa
 fn gate_waits_for_the_stall_and_debounces() {
     let mut gate = SendStallProbeGate::default();
     let t0 = 1_000_000;
-    assert!(!gate.should_probe(t0 + STALL_MS - 1, [t0]));
-    assert!(gate.should_probe(t0 + STALL_MS, [t0]));
+    assert!(!gate.should_probe(t0 + STALL_MS - 1, STALL_MS, [t0]));
+    assert!(gate.should_probe(t0 + STALL_MS, STALL_MS, [t0]));
     gate.record_probe(t0 + STALL_MS);
 
     // 同一窗口内：新的卡住的尝试也不再验
     let later = t0 + STALL_MS + 1_000;
-    assert!(!gate.should_probe(later + STALL_MS, [t0, later]));
+    assert!(!gate.should_probe(later + STALL_MS, STALL_MS, [t0, later]));
     // 窗口过后：验活之前发出的那条不算，验活之后发出且卡住的算
     let after_window = t0 + STALL_MS + WINDOW_MS;
-    assert!(!gate.should_probe(after_window, [t0]));
-    assert!(gate.should_probe(after_window, [later]));
+    assert!(!gate.should_probe(after_window, STALL_MS, [t0]));
+    assert!(gate.should_probe(after_window, STALL_MS, [later]));
 }
 
 /// 到点即查：下一次验活时刻与 `should_probe` 同一判据——到那一刻才验、到了就验。
 #[test]
 fn the_next_due_moment_matches_the_gate() {
     let mut gate = SendStallProbeGate::default();
-    assert_eq!(gate.next_due_ms(std::iter::empty()), None);
+    assert_eq!(gate.next_due_ms(STALL_MS, std::iter::empty()), None);
     let t0 = 1_000_000;
-    let due = gate.next_due_ms([t0 + 300, t0]).unwrap();
+    let due = gate.next_due_ms(STALL_MS, [t0 + 300, t0]).unwrap();
     assert_eq!(due, t0 + STALL_MS);
-    assert!(!gate.should_probe(due - 1, [t0 + 300, t0]));
-    assert!(gate.should_probe(due, [t0 + 300, t0]));
+    assert!(!gate.should_probe(due - 1, STALL_MS, [t0 + 300, t0]));
+    assert!(gate.should_probe(due, STALL_MS, [t0 + 300, t0]));
 
     gate.record_probe(due);
     // 验活之前发出的不再算；之后发出的要等满停滞时长，且不早于去抖间隔。
-    assert_eq!(gate.next_due_ms([t0]), None);
+    assert_eq!(gate.next_due_ms(STALL_MS, [t0]), None);
     let later = due + 10;
-    let next = gate.next_due_ms([t0, later]).unwrap();
+    let next = gate.next_due_ms(STALL_MS, [t0, later]).unwrap();
     assert_eq!(next, due + WINDOW_MS);
-    assert!(!gate.should_probe(next - 1, [t0, later]));
-    assert!(gate.should_probe(next, [t0, later]));
+    assert!(!gate.should_probe(next - 1, STALL_MS, [t0, later]));
+    assert!(gate.should_probe(next, STALL_MS, [t0, later]));
 }
 
 /// 换了新连接：旧连接上的尝试不再触发验活，新连接上卡住的尝试立即可以触发，不受旧窗口限制。
@@ -270,8 +270,8 @@ fn gate_restarts_on_a_new_connection() {
     let reconnected = t0 + STALL_MS + 2_000;
     gate.on_new_connection(reconnected);
 
-    assert!(!gate.should_probe(reconnected + STALL_MS, [t0 + STALL_MS + 1]));
-    assert!(gate.should_probe(reconnected + STALL_MS, [reconnected]));
+    assert!(!gate.should_probe(reconnected + STALL_MS, STALL_MS, [t0 + STALL_MS + 1]));
+    assert!(gate.should_probe(reconnected + STALL_MS, STALL_MS, [reconnected]));
 }
 
 /// 一批卡住的消息只验一次；没交给传输层（未连接、写失败）的尝试不算；回执及时的不验。

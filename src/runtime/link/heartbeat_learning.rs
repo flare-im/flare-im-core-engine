@@ -500,6 +500,15 @@ impl HeartbeatTrial {
     pub(crate) fn probe_timeout(&self) -> Duration {
         self.probe_timeout
     }
+
+    /// 验活窗口随 RTT 变了：记下，返回要交给当前连接的节奏；没有连接或窗口没变时为 `None`。
+    pub(crate) fn set_probe_timeout(&mut self, probe_timeout: Duration) -> Option<LinkHeartbeat> {
+        if self.probe_timeout == probe_timeout {
+            return None;
+        }
+        self.probe_timeout = probe_timeout;
+        self.heartbeat
+    }
 }
 
 /// 建连时的心跳节奏：在学的平台上，后台间隔换成这张网学到的值。

@@ -243,8 +243,7 @@ async fn stopped_in_the_background(presenter: bool) -> Harness {
             "the link to stop retrying",
             Duration::from_secs(45),
             |status| {
-                status.phase == ConnectionPhase::ServiceUnavailable
-                    && status.next_retry_at.is_none()
+                status.phase == ConnectionPhase::Reconnecting && status.next_retry_at.is_none()
             },
         )
         .await;

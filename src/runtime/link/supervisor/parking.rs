@@ -1,5 +1,3 @@
-use crate::runtime::link::failover::RECOVERING_AFTER_FAILED_ROUNDS;
-
 use super::*;
 
 impl Supervisor {
@@ -258,7 +256,10 @@ impl Supervisor {
         self.facts.next_retry_at = None;
 
         // 停在和退避时相同的阶段，只是没有下一次重试的时刻。
-        let recovering = self.failed_rounds >= RECOVERING_AFTER_FAILED_ROUNDS;
+        let recovering = self
+            .facts
+            .retry_reason
+            .is_some_and(RetryReason::is_server_fault);
         self.set_phase(if recovering {
             LinkPhase::Recovering
         } else {

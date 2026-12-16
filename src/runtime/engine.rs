@@ -149,6 +149,7 @@ fn build_reliable_queue(
                 Arc::new(OutboxLink {
                     probe: config.transport.link_probe(),
                     waiting: outbox_waiting.clone(),
+                    rtt: config.connection.rtt.clone(),
                 }),
             ))
         })

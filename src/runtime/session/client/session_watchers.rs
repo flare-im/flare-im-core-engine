@@ -367,8 +367,9 @@ impl ClientRuntime {
                 g.connect_token = Some(fresh.clone());
                 ConnectToken::Ready(fresh)
             }
+            // 宿主这次没换到（冷却中等）：退避后再取。不是网关的故障，不报 serviceUnavailable。
             Ok(Some(_)) => ConnectToken::Unreachable(CoreSdkError::localized(
-                ErrorCode::ServiceUnavailable,
+                ErrorCode::ConnectionFailed,
                 "host renewal has not replaced the rejected credential yet",
             )),
             Err(_) => ConnectToken::Unreachable(CoreSdkError::localized(

@@ -38,13 +38,15 @@ use super::connection::{ConnectionRuntime, now_ms};
 use super::driver::{LinkDriver, LinkFuture, LinkUp, boxed};
 use super::epoch::ConnectionEpoch;
 use super::failover::{
-    Backoff, FIRST_ROUND_JITTER_MS, LinkLoss, between, classify_loss, duration_ms,
-    unattended_round_allowed,
+    Backoff, FIRST_ROUND_JITTER_MS, IMMEDIATE_ROUND_MIN_INTERVAL_MS, LinkLoss, between,
+    classify_loss, duration_ms, unattended_round_allowed,
 };
 use super::heartbeat_learning::{BeatOutcome, HeartbeatTrial};
+use super::liveness::probe_window;
 use super::reach::{BackgroundMode, DeviceReach, ReachProfile};
 use super::status::{
-    ActionRequiredReason, ConnectionStatus, LinkFacts, LinkPhase, SwitchReason, project,
+    ActionRequiredReason, ConnectionStatus, LinkFacts, LinkPhase, RetryReason, SwitchReason,
+    project,
 };
 use super::token::{ConnectToken, LinkTokenSource};
 use crate::domain::link::model::{DeviceLinkState, LinkHeartbeat, LinkTarget};
@@ -59,8 +61,7 @@ const SIGNAL_CAPACITY: usize = 32;
 const MAINTENANCE_INTERVAL_MS: i64 = 10_000;
 /// 心跳往返超过它视为链路较差（只影响 `quality`，不显示横幅）。
 const POOR_RTT_MS: u32 = 1_500;
-/// 验活窗口之外再留的余量：窗口内没有判死就认为收到了 PONG。
-const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+/// 验活窗口（见 `liveness::probe_window`）之外再留的余量：窗口内没有判死就认为收到了 PONG。
 const PROBE_GRACE_MS: i64 = 1_000;
 /// 一次推送唤醒最长给多久：系统给的后台时间里最长的是 iOS 后台刷新任务（约 25 秒）。
 const WAKE_BUDGET_CAP: Duration = Duration::from_secs(30);
@@ -227,6 +228,14 @@ struct Round {
     token: Option<String>,
     attempted: bool,
     last_error: Option<CoreSdkError>,
+    /// 服务端明确拒绝了这一轮：对外 serviceUnavailable，不早于 `retry_after_ms` 再试。
+    refusal: Option<Refusal>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Refusal {
+    reason: RetryReason,
+    retry_after_ms: Option<u64>,
 }
 
 struct Supervisor {
@@ -261,6 +270,8 @@ struct Supervisor {
     next_maintenance: Option<i64>,
     backoff: Backoff,
     failed_rounds: u32,
+    /// 上一次断线后立即开一轮的时刻：[`IMMEDIATE_ROUND_MIN_INTERVAL_MS`] 之内再断就按退避等。
+    last_immediate_round_at: Option<i64>,
     foreground: bool,
     /// 这个平台的可达特征：进后台后链路的做法，后台重连受不受预算约束。
     profile: ReachProfile,
@@ -577,6 +588,7 @@ impl Supervisor {
         };
         self.backoff.reset();
         self.failed_rounds = 0;
+        self.last_immediate_round_at = None;
         self.background_rounds = 0;
         self.wake_until = None;
         if !self.network_available {

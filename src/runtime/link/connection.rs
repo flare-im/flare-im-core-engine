@@ -15,6 +15,7 @@ use crate::runtime::assembler::device_config::SdkConfig;
 use crate::runtime::link::endpoint_store::EndpointStore;
 
 use super::heartbeat_learning::HeartbeatLearning;
+use super::liveness::LinkRtt;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum ProtocolMode {
@@ -34,6 +35,8 @@ struct Network {
 pub(crate) struct ConnectionRuntime {
     pub endpoints: Option<EndpointStore>,
     pub heartbeat_learning: HeartbeatLearning,
+    /// 测得的往返时间：验活窗口、发送卡住起验、握手时限都按它放宽（见 `liveness`）。
+    pub rtt: Arc<LinkRtt>,
     /// Namespace HTTP routes registered by host code; live for this initialized client.
     pub service_routes: Arc<ServiceRoutes>,
     network: Mutex<Network>,
