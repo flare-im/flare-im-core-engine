@@ -19,6 +19,8 @@
 
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "reachability_acceptance/catch_up.rs"]
+mod catch_up;
 #[path = "reachability_acceptance/history.rs"]
 mod history;
 #[path = "reachability_acceptance/idle_deadline.rs"]

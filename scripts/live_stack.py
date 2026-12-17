@@ -130,6 +130,9 @@ LAN_HOST = os.environ.get("LIVE_STACK_LAN_HOST", "")
 # Offline push tasks of this stack (push-worker `outbox` backend) in the push Redis profile.
 PUSH_REDIS_DB = 5
 OUTBOX_STREAM = "flare:im:push:offline:outbox"
+# Push channel status (flare.mobile-push-status/v1): absent until a case writes it, so every
+# channel answers deliverable=false by default.
+PUSH_STATUS_FILE = RUN / "push-status.json"
 
 
 def im_enabled():
@@ -574,6 +577,7 @@ def core_environment(keys):
         # Offline tasks land in a Redis Stream instead of a vendor: what the acceptance asserts.
         "FLARE_CORE__SERVICES__PUSH_WORKER__OFFLINE_DELIVERY_BACKEND": "outbox",
         "FLARE_CORE__SERVICES__PUSH_WORKER__OFFLINE_OUTBOX_STREAM": OUTBOX_STREAM,
+        "FLARE_CORE__SERVICES__PUSH_PROXY__MOBILE_PUSH_STATUS_FILE": str(PUSH_STATUS_FILE),
         "TOKIO_WORKER_THREADS": "2",
     }
     if im_enabled():
@@ -859,6 +863,7 @@ def command_env(_args):
         # host process bound to loopback.
         "LIVE_SMOKE_PUSH_REDIS": f"127.0.0.1:{REDIS_PORT}/{PUSH_REDIS_DB}",
         "LIVE_SMOKE_PUSH_OUTBOX": OUTBOX_STREAM,
+        "FLARE_LIVE_PUSH_STATUS_FILE": str(PUSH_STATUS_FILE),
     }
     for key, value in values.items():
         print(f"export {key}='{value}'")
