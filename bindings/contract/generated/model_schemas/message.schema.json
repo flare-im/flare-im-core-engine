@@ -737,12 +737,35 @@
             "type": "string"
           },
           "type": "object"
+        },
+        "thumbnails": {
+          "items": {
+            "$ref": "#/$defs/ImageGroupThumbnailElem"
+          },
+          "type": "array"
         }
       },
       "required": [
         "images",
         "description",
         "metadata"
+      ],
+      "type": "object"
+    },
+    "ImageGroupThumbnailElem": {
+      "properties": {
+        "imageIndex": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "thumbnail": {
+          "$ref": "#/$defs/ImageInfoElem"
+        }
+      },
+      "required": [
+        "imageIndex",
+        "thumbnail"
       ],
       "type": "object"
     },
