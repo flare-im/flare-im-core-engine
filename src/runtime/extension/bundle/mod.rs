@@ -547,21 +547,24 @@ impl BundleBridge {
 
     #[cfg(target_arch = "wasm32")]
     async fn locate_bundle(&self, entry: &WebBundleDecl) -> Result<Located> {
+        use crate::infrastructure::transport::http::http_client_wasm::{FetchRequest, fetch_bytes};
         use flare_im_plugin_sdk_protocol::bundle::BUNDLE_MANIFEST_ENTRY;
         let files = entry
             .files
             .as_ref()
             .ok_or_else(|| bundle_error("unavailable"))?;
         let source = bundle::https_origin_of(files).ok_or_else(|| bundle_error("rejected"))?;
-        let bytes = crate::infrastructure::transport::http::http_client_wasm::fetch_bytes(
+        let bytes = fetch_bytes(
             crate::runtime::executor::spawn_background,
-            "GET",
-            [files.as_str(), BUNDLE_MANIFEST_ENTRY].concat(),
-            None,
-            None,
-            None,
-            Default::default(),
-            None,
+            FetchRequest {
+                method: "GET",
+                url: [files.as_str(), BUNDLE_MANIFEST_ENTRY].concat(),
+                query: None,
+                body: None,
+                content_type: None,
+                context_headers: Default::default(),
+                extra_headers: None,
+            },
         )
         .await
         .map_err(|_| bundle_error("unavailable"))?;

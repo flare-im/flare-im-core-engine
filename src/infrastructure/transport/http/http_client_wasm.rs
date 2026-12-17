@@ -366,27 +366,21 @@ fn apply_headers(
     Ok(())
 }
 
-pub async fn fetch_bytes(
+pub(crate) struct FetchRequest<'a> {
+    pub(crate) method: &'a str,
+    pub(crate) url: String,
+    pub(crate) query: Option<&'a HashMap<String, String>>,
+    pub(crate) body: Option<Vec<u8>>,
+    pub(crate) content_type: Option<&'a str>,
+    pub(crate) context_headers: HashMap<String, String>,
+    pub(crate) extra_headers: Option<&'a HashMap<String, String>>,
+}
+
+pub(crate) async fn fetch_bytes(
     spawn: LocalTaskSpawner,
-    method: &str,
-    url: String,
-    query: Option<&HashMap<String, String>>,
-    body: Option<Vec<u8>>,
-    content_type: Option<&str>,
-    context_headers: HashMap<String, String>,
-    extra_headers: Option<&HashMap<String, String>>,
+    request: FetchRequest<'_>,
 ) -> Result<Vec<u8>> {
-    let (bytes, _) = fetch_bytes_with_headers(
-        spawn,
-        method,
-        append_query(url, query),
-        body,
-        content_type,
-        context_headers,
-        extra_headers,
-        HTTP_REQUEST_TIMEOUT,
-    )
-    .await?;
+    let (bytes, _) = fetch_bytes_with_headers(spawn, request, HTTP_REQUEST_TIMEOUT).await?;
     Ok(bytes)
 }
 
@@ -404,12 +398,15 @@ pub async fn put_object_bytes(
     };
     let (_, headers) = fetch_bytes_with_headers(
         spawn,
-        "PUT",
-        url,
-        Some(body),
-        None,
-        HashMap::new(),
-        Some(extra_headers),
+        FetchRequest {
+            method: "PUT",
+            url,
+            query: None,
+            body: Some(body),
+            content_type: None,
+            context_headers: HashMap::new(),
+            extra_headers: Some(extra_headers),
+        },
         timeout,
     )
     .await?;
@@ -418,12 +415,7 @@ pub async fn put_object_bytes(
 
 async fn fetch_bytes_with_headers(
     spawn: LocalTaskSpawner,
-    method: &str,
-    url: String,
-    body: Option<Vec<u8>>,
-    content_type: Option<&str>,
-    context_headers: HashMap<String, String>,
-    extra_headers: Option<&HashMap<String, String>>,
+    request: FetchRequest<'_>,
     timeout: Duration,
 ) -> Result<(Vec<u8>, HashMap<String, String>)> {
     // 浏览器 `fetch` 全程持有 `JsFuture`/`web_sys` 句柄，其 future 本质 `!Send`。
@@ -431,17 +423,18 @@ async fn fetch_bytes_with_headers(
     // 内含 `Vec<Arc<dyn SyncTask>>`）去 Send/Sync 化，波及全栈。这里把 `!Send` 工作
     // 搬进 `spawn_local`，对外只等待 oneshot 接收端（`Result<_, CoreSdkError>` 是 Send），
     // 从而返回一个 Send future —— transport 边界一处收口，上层维持 Send + Sync。
-    let method = method.to_string();
-    let content_type = content_type.map(|s| s.to_string());
-    let extra_headers = extra_headers.cloned();
+    let method = request.method.to_owned();
+    let url = append_query(request.url, request.query);
+    let content_type = request.content_type.map(str::to_owned);
+    let extra_headers = request.extra_headers.cloned();
 
     spawn_browser_request(spawn, async move {
         fetch_bytes_with_headers_local(
             &method,
             url,
-            body.as_deref().map(|body| (body, false)),
+            request.body.as_deref().map(|body| (body, false)),
             content_type.as_deref(),
-            context_headers,
+            request.context_headers,
             extra_headers.as_ref(),
             timeout,
         )
@@ -495,8 +488,8 @@ pub(super) fn spawn_browser_request<T: Send + 'static>(
     }
 }
 
-/// `!Send` 内部实现：真正执行浏览器 `fetch`。仅经 [`fetch_bytes_with_headers`]
-/// 在 `spawn_local` 内调用，`url` 已在外层完成 query 拼接。
+/// `!Send` 内部实现：在 [`spawn_browser_request`] 内执行浏览器 `fetch`。
+/// URL 的 query 已在外层拼接。
 async fn fetch_bytes_with_headers_local(
     method: &str,
     url: String,
@@ -659,13 +652,15 @@ where
 {
     let bytes = fetch_bytes(
         spawn,
-        method,
-        url,
-        query,
-        body.map(|s| s.as_bytes().to_vec()),
-        body.map(|_| "application/json"),
-        context_headers,
-        extra_headers,
+        FetchRequest {
+            method,
+            url,
+            query,
+            body: body.map(|s| s.as_bytes().to_vec()),
+            content_type: body.map(|_| "application/json"),
+            context_headers,
+            extra_headers,
+        },
     )
     .await?;
     crate::domain::content::policy::json::from_slice(&bytes)

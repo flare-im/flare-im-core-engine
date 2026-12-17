@@ -388,6 +388,8 @@ async fn read_media_bytes(
     media: &crate::application::commands::media::operations::MediaOperations,
     file_id: &str,
 ) -> Result<MediaBytes> {
+    use crate::infrastructure::transport::http::http_client_wasm::{FetchRequest, fetch_bytes};
+
     let access = media
         .access
         .resolve_media_access(file_id, MEDIA_READ_EXPIRES_SECS)
@@ -397,15 +399,17 @@ async fn read_media_bytes(
         .map(|remote| remote.url)
         .filter(|url| !url.is_empty())
         .ok_or_else(|| bundle_error("unavailable"))?;
-    let bytes = crate::infrastructure::transport::http::http_client_wasm::fetch_bytes(
+    let bytes = fetch_bytes(
         crate::runtime::executor::spawn_background,
-        "GET",
-        url,
-        None,
-        None,
-        None,
-        Default::default(),
-        None,
+        FetchRequest {
+            method: "GET",
+            url,
+            query: None,
+            body: None,
+            content_type: None,
+            context_headers: Default::default(),
+            extra_headers: None,
+        },
     )
     .await?;
     if bytes.len() > MAX_BUNDLE_MEDIA_BYTES {

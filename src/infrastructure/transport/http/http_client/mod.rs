@@ -644,13 +644,15 @@ impl HttpClient {
         self.ensure_request_scope(core_epoch).await?;
         let result = wasm_http::fetch_bytes(
             self.local_tasks,
-            "POST",
-            url,
-            None,
-            Some(data.to_vec()),
-            Some("application/octet-stream"),
-            headers,
-            None,
+            wasm_http::FetchRequest {
+                method: "POST",
+                url,
+                query: None,
+                body: Some(data.to_vec()),
+                content_type: Some("application/octet-stream"),
+                context_headers: headers,
+                extra_headers: None,
+            },
         )
         .await;
         self.ensure_request_scope(core_epoch).await?;

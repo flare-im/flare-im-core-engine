@@ -164,6 +164,24 @@ fn emit_client_api_reference(spec: &Value) -> String {
             ));
         }
         lines.push(String::new());
+        for method in child_arr(module, "methods") {
+            let platforms = child_arr(method, "unavailableOn");
+            if !platforms.is_empty() {
+                let keys = platforms
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|key| format!("`{key}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                lines.push(format!(
+                    "- `{}` returns `capabilityUnavailable` on {keys}.",
+                    str_field(method, "name")
+                ));
+            }
+        }
+        if lines.last().is_some_and(|line| !line.is_empty()) {
+            lines.push(String::new());
+        }
     }
     lines.join("\n")
 }

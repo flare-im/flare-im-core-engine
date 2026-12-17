@@ -35,7 +35,6 @@ fn clean_bridge_outputs(root: &Path) -> Result<()> {
     remove_output_paths([
         root.join("packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/Bridge"),
         root.join("packages/flare-core-apple-sdk/Sources/FlareCoreAppleSDK/generated/FlareCoreSdk.swift"),
-        root.join("packages/flare-core-apple-sdk/Sources/CFlareImCoreSdkFFI"),
         root.join("packages/flare-core-typescript-sdk/src/generated/bridge"),
         root.join("packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/bridge"),
         root.join("packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/FlareCoreSdk.kt"),
@@ -274,6 +273,7 @@ fn cangjie_bridge_targets(root: &Path) -> Vec<BridgeTarget> {
 fn sync_abi_header(root: &Path, check: bool, drifted: &mut Vec<String>) -> Result<()> {
     let source = core_root(root).join("target/flare_im_core_sdk_ffi.h");
     if !source.is_file() {
+        // A checkout can generate SDK sources before an FFI build has refreshed the packaged ABI.
         return Ok(());
     }
     let header =

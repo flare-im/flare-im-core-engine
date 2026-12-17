@@ -215,6 +215,16 @@ fn verify_methods(
             if !seen_operations.insert(operation.to_string()) {
                 fail(errors, format!("duplicate operation {operation}"));
             }
+            if let Some(platforms) = method.get("unavailableOn")
+                && platforms.as_array().is_none_or(|keys| {
+                    keys.is_empty()
+                        || keys
+                            .iter()
+                            .any(|key| !matches!(key.as_str(), Some("arkts" | "cangjie")))
+                })
+            {
+                fail(errors, format!("invalid unavailableOn for {operation}"));
+            }
             for attr in ["request", "response"] {
                 let type_name = str_field(method, attr);
                 // A bare JSON array of one model is `<Model>List`.

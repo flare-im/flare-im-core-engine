@@ -952,18 +952,10 @@ fn emit_swift_map_adapter(spec: &Value, module: &Value) -> String {
     lines.join("\n")
 }
 
-/// The Harmony codecs have no startup-home, history-backfill, wake or reach models yet (HarmonyOS
-/// has no alarm wake or resident service): these calls report `capabilityUnavailable` on both
-/// Harmony packages instead of naming codecs that do not exist.
-fn harmony_unwired_method(method: &Value) -> bool {
-    matches!(
-        str_field(method, "operation"),
-        "sync.bootstrap_startup_home"
-            | "sync.conversation_history_backfill"
-            | "lifecycle.wake"
-            | "lifecycle.report_reach_facts"
-            | "diagnostics.reach"
-    )
+fn method_unavailable_on(method: &Value, platform: &str) -> bool {
+    child_arr(method, "unavailableOn")
+        .iter()
+        .any(|key| key.as_str() == Some(platform))
 }
 
 /// Responses the ArkTS codec has no decoder for: the bridge's own object is handed through.
@@ -1087,7 +1079,7 @@ fn arkts_map_adapter_body(spec: &Value, module: &Value, iface: &str) -> String {
             continue;
         }
         body.push(format!("  async {name}({arg}): Promise<{res}> {{"));
-        if harmony_unwired_method(method) {
+        if method_unavailable_on(method, "arkts") {
             body.extend(arkts_unavailable_body(name, operation));
             body.push("  }".to_string());
             continue;
@@ -1181,7 +1173,7 @@ fn emit_cangjie_map_adapter(spec: &Value, module: &Value) -> String {
             continue;
         }
         lines.push(format!("    public func {name}({arg}): {res} {{"));
-        if harmony_unwired_method(method) {
+        if method_unavailable_on(method, "cangjie") {
             lines.push(cangjie_unavailable_body(&name, operation));
             lines.push("    }".to_string());
             continue;
@@ -1380,12 +1372,43 @@ mod tests {
         }
     }
     #[test]
+    fn harmony_adapters_follow_per_platform_availability() {
+        let root = crate::context::workspace_root().unwrap();
+        let spec = load_expanded_client_spec(&root).unwrap();
+        let mut module = find_module(&spec, "lifecycle").unwrap().clone();
+        let methods = module["methods"].as_array_mut().unwrap();
+        methods.retain(|method| str_field(method, "operation") == "lifecycle.set_app_state");
+        for (unavailable, available) in [("arkts", "cangjie"), ("cangjie", "arkts")] {
+            module["methods"][0]["unavailableOn"] = json!([unavailable]);
+            let emit = |platform| match platform {
+                "arkts" => emit_arkts_map_adapter(&spec, &module),
+                "cangjie" => emit_cangjie_map_adapter(&spec, &module),
+                _ => unreachable!(),
+            };
+            let stub = emit(unavailable);
+            assert!(stub.contains("capabilityUnavailable"), "{unavailable}");
+            assert!(stub.contains("lifecycle.set_app_state"), "{unavailable}");
+            assert!(!stub.contains("NativeCallMap."), "{unavailable}");
+            let adapter = emit(available);
+            assert!(adapter.contains("NativeCallMap."), "{available}");
+            assert!(!adapter.contains("capabilityUnavailable"), "{available}");
+        }
+    }
+
+    #[test]
     fn native_link_adapters_decode_model_and_list_responses() {
         let root = crate::context::workspace_root().unwrap();
         let spec = load_expanded_client_spec(&root).unwrap();
         for key in ["connection", "lifecycle"] {
             let module = find_module(&spec, key).unwrap();
             for target in platform_map_adapter_targets(&root, &spec, module) {
+                let platform = match target.path.extension().and_then(|ext| ext.to_str()) {
+                    Some("kt") => "android",
+                    Some("swift") => "ios",
+                    Some("ets") => "arkts",
+                    Some("cj") => "cangjie",
+                    _ => unreachable!(),
+                };
                 for method in child_arr(module, "methods") {
                     let name = str_field(method, "name");
                     // Swift 关键字（如 `defer`）生成为反引号转义的方法名。
@@ -1395,6 +1418,18 @@ mod tests {
                         "{} missing {name}",
                         target.path.display()
                     );
+                    if method_unavailable_on(method, platform) {
+                        let operation = str_field(method, "operation");
+                        let descriptor = camel_const(operation);
+                        assert!(
+                            target.body.contains("capabilityUnavailable")
+                                && target.body.contains(operation)
+                                && !target.body.contains(&format!("NativeCallMap.{descriptor}")),
+                            "{} must reject {operation} without invoking the bridge",
+                            target.path.display()
+                        );
+                        continue;
+                    }
                     let response = str_field(method, "response");
                     if let Some(decoder) = adapter_response_decoder(response, &spec) {
                         assert!(

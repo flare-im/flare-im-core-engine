@@ -279,10 +279,10 @@ impl ArtifactLayout {
             target_dir,
             flutter_macos_dylib: flutter_example
                 .join("macos/Runner")
-                .join(dynamic_lib_name()),
+                .join(format!("lib{FFI_LIB}.dylib")),
             flutter_ios_staticlib: flutter_example
                 .join("ios/FFI/build")
-                .join(static_lib_name()),
+                .join(format!("lib{FFI_LIB}.a")),
             flutter_android_jni_root: flutter_example.join("android/app/src/main/jniLibs"),
             // Canonical artifact output lives in the core repo under dist/ (single source of
             // truth). The client repo pulls from here via its `make sync` command.

@@ -327,13 +327,15 @@ impl HttpClient {
     pub async fn get_bytes_direct_url(&self, url: &str) -> Result<Vec<u8>> {
         wasm_http::fetch_bytes(
             self.local_tasks,
-            "GET",
-            url.to_string(),
-            None,
-            None,
-            None,
-            HashMap::new(),
-            None,
+            wasm_http::FetchRequest {
+                method: "GET",
+                url: url.to_string(),
+                query: None,
+                body: None,
+                content_type: None,
+                context_headers: HashMap::new(),
+                extra_headers: None,
+            },
         )
         .await
     }
@@ -392,13 +394,15 @@ impl HttpClient {
             self.ensure_request_scope(core_epoch).await?;
             let outcome = wasm_http::fetch_bytes(
                 self.local_tasks,
-                method,
-                resolved.url.clone(),
-                query,
-                body.clone(),
-                content_type,
-                headers,
-                Some(extra),
+                wasm_http::FetchRequest {
+                    method,
+                    url: resolved.url.clone(),
+                    query,
+                    body: body.clone(),
+                    content_type,
+                    context_headers: headers,
+                    extra_headers: Some(extra),
+                },
             )
             .await;
             self.ensure_request_scope(core_epoch).await?;
