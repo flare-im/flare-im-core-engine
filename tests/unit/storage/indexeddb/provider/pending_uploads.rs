@@ -36,16 +36,32 @@ fn upload(locator: &str, content: ContentBuilder, original: bool) -> IMMessage {
 }
 
 #[wasm_bindgen_test]
-async fn reopening_restores_image_and_voice_uploads_in_send_order() {
+async fn reopening_restores_image_voice_and_album_uploads_in_send_order() {
     let storage = outgoing_host();
     let picture = "data:image/png;base64,iVBORw0KGgo=";
     let voice = "data:audio/ogg;base64,T2dnUw==";
+    let jpeg = "data:image/jpeg;name=image.jpg;size=4;base64,/9j/2Q==";
+    let mut album = upload(
+        jpeg,
+        ContentBuilder::image_group(vec![Default::default()]),
+        false,
+    );
+    let Some(Elem::ImageGroup(group)) = album.content.as_mut() else {
+        panic!()
+    };
+    group.images[0].url = jpeg.into();
+    group.images[0].width = 320;
+    group.images[0].height = 240;
+    group.images[0].blurhash = "L0TSUA".into();
+    album.encoded_content.clear();
+    album.materialize_encoded_content_from_elem();
     let provider = build_web_store_provider(storage.clone(), "core", "a", "u")
         .await
         .unwrap();
     for (at, mut message) in [
         (1, upload(picture, ContentBuilder::image(picture), true)),
         (2, upload(voice, ContentBuilder::audio(voice), false)),
+        (3, album),
     ] {
         let entry = PendingSendVo {
             client_msg_id: message.client_msg_id.clone(),
@@ -67,8 +83,8 @@ async fn reopening_restores_image_and_voice_uploads_in_send_order() {
         .await
         .unwrap();
     let entries = reopened.pending_send_reader.unwrap().list().await.unwrap();
-    assert_eq!(entries.len(), 2);
-    for (entry, locator) in entries.iter().zip([picture, voice]) {
+    assert_eq!(entries.len(), 3);
+    for (entry, locator) in entries.iter().zip([picture, voice, jpeg]) {
         let stored = reopened
             .messages
             .get(&entry.client_msg_id)
@@ -84,6 +100,12 @@ async fn reopening_restores_image_and_voice_uploads_in_send_order() {
             match message.content.as_ref().unwrap() {
                 Elem::Image(image) => assert_eq!(image.source.as_ref().unwrap().image_id, picture),
                 Elem::Audio(audio) => assert_eq!(audio.audio_id, voice),
+                Elem::ImageGroup(group) => {
+                    let item = &group.images[0];
+                    assert_eq!(item.url, jpeg);
+                    assert_eq!((item.width, item.height), (320, 240));
+                    assert_eq!(item.blurhash, "L0TSUA");
+                }
                 _ => panic!("upload lost its media content"),
             }
         }

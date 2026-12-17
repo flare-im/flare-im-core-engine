@@ -373,7 +373,7 @@ fn file_of(message: &IMMessage) -> &crate::domain::content::model::message_elem:
 
 #[test]
 fn image_group_progress_advances_across_images() {
-    use super::{image_group_progress, upload_progress_percent};
+    use super::{part_progress, upload_progress_percent};
     let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
     let sink = seen.clone();
     let callback: crate::domain::UploadProgressCallback =
@@ -383,8 +383,8 @@ fn image_group_progress_advances_across_images() {
                 matches!(progress.phase, crate::domain::UploadPhase::Finished),
             ));
         });
-    let step = |index, phase, uploaded| {
-        image_group_progress(callback.clone(), index, 2)(crate::domain::UploadProgress {
+    let step = |index: u64, phase, uploaded| {
+        part_progress(callback.clone(), index * 10, 10, 20)(crate::domain::UploadProgress {
             file_name: String::new(),
             upload_id: String::new(),
             phase,

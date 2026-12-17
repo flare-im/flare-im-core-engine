@@ -29,14 +29,18 @@ pub(crate) fn attach_local_media_preview(probe: &dyn MediaProbe, message: &mut I
         Elem::ImageGroup(group) => {
             for image in &mut group.images {
                 attach_image_preview(pending, image);
-                let locator = image.image_id.clone();
-                fill_local_facts(
-                    probe,
-                    pending,
-                    &locator,
-                    &mut image.mime_type,
-                    &mut image.size,
-                );
+                // The picker can report the size before an edit. Weight uploads by the
+                // measured bytes whenever the source is a local file or inline data.
+                if let Some(facts) = local_media_facts(probe, pending, &image.image_id) {
+                    if image.mime_type.trim().is_empty() {
+                        image.mime_type = facts.mime_type;
+                    }
+                    if facts.measured_size > 0 {
+                        image.size = facts.measured_size;
+                    } else if image.size <= 0 {
+                        image.size = facts.size;
+                    }
+                }
                 fill_local_image_size(probe, pending, image);
             }
         }
@@ -174,6 +178,7 @@ pub(super) fn attach_audio_preview(
 struct LocalMediaFacts {
     file_name: String,
     size: i64,
+    measured_size: i64,
     mime_type: String,
 }
 
@@ -267,6 +272,7 @@ fn local_media_facts(
             let mut facts = LocalMediaFacts {
                 file_name: String::new(),
                 size: 0,
+                measured_size: 0,
                 mime_type: String::new(),
             };
             let mut base64_encoded = false;
@@ -283,10 +289,13 @@ fn local_media_facts(
                     facts.mime_type = part.to_string();
                 }
             }
-            if facts.size <= 0 && base64_encoded {
+            if base64_encoded {
                 let body = body.trim_end();
                 let padding = body.chars().rev().take_while(|c| *c == '=').count();
-                facts.size = ((body.len() / 4) * 3).saturating_sub(padding) as i64;
+                facts.measured_size = ((body.len() / 4) * 3).saturating_sub(padding) as i64;
+                if facts.size <= 0 {
+                    facts.size = facts.measured_size;
+                }
             }
             if facts.mime_type.is_empty() {
                 facts.mime_type = mime_type_for_name(&facts.file_name);
@@ -304,6 +313,7 @@ fn local_media_facts(
             Some(LocalMediaFacts {
                 file_name,
                 size,
+                measured_size: size,
                 mime_type,
             })
         }

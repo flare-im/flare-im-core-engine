@@ -609,6 +609,7 @@ fun buildImageMessageRequestToMap(request: BuildImageMessageRequest): Map<String
 fun buildImageGroupMessageRequestToMap(request: BuildImageGroupMessageRequest): Map<String, Any?> = buildMap {
     put("conversationId", request.conversationId)
     put("payload", imageGroupContentPayloadToMap(request.payload))
+    put("sendOriginal", request.sendOriginal ?: false)
 }
 
 fun buildVideoMessageRequestToMap(request: BuildVideoMessageRequest): Map<String, Any?> = buildMap {

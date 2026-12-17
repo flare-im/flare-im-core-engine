@@ -125,16 +125,23 @@ impl MessageBuildApi {
     }
 
     /// An image group (album) message, pictures in display order. Each local picture is uploaded on
-    /// send, as for [`Self::create_image`].
+    /// send, as for [`Self::create_image`]. `send_original` keeps the picked bytes for the whole album.
     pub async fn create_image_group(
         &self,
         conversation_id: &str,
         images: Vec<ImageGroupBuildItem>,
         description: impl Into<String>,
         metadata: std::collections::HashMap<String, String>,
+        send_original: bool,
     ) -> Result<IMMessage> {
         self.0
-            .create_image_group(conversation_id, images, description, metadata)
+            .create_image_group(
+                conversation_id,
+                images,
+                description,
+                metadata,
+                send_original,
+            )
             .await
     }
 

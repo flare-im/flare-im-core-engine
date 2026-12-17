@@ -39,7 +39,7 @@ impl MessageSendUseCase {
 
     /// The variants of a picture about to go out, or `None` to send it as is: no transcoder here,
     /// a picture this platform does not decode, or a transcoder failure, which never fails a send.
-    async fn image_variants(
+    pub(super) async fn image_variants(
         &self,
         source: &UploadInput,
         send_original: bool,

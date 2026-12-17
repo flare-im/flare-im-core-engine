@@ -248,6 +248,11 @@ conversation checkpoint.
   the queued payload with the remote reference under the same client message ID.
   Keep the source readable until the upload finishes. An expired browser object
   URL or a removed recording cannot be restored from its locator alone.
+- An album prepares each local picture before enqueueing. Compressed JPEGs are
+  queued as inline sources, so retrying an upload reuses the same bytes and
+  dimensions. Original, animated and unsupported files keep their sources.
+  The album uploads one file per local picture and carries its blurhash when
+  available. `send_original` applies to the whole album.
 - Both `SendAck` accepted and error converge the local message state and remove
   the pending entry.
 - When a realtime downstream message reveals a `conversation_seq` gap, the gap

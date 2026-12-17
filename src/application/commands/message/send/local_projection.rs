@@ -43,17 +43,6 @@ pub(super) async fn update_local_conversation_projection(
         .await
 }
 
-/// 多图消息逐张上传，每张各自从 0 报到 100；换算成整组进度，否则第二张起
-/// 全被「进度不回退」挡掉，进度条停在第一张传完的位置。
-pub(super) fn image_group_progress(
-    callback: UploadProgressCallback,
-    index: usize,
-    count: usize,
-) -> UploadProgressCallback {
-    let count = count.max(1) as u64;
-    part_progress(callback, index as u64 * 100, 100, count * 100)
-}
-
 /// One upload of several reported as the whole: the part spans `part` of `total` units after
 /// `offset`, and only the last part's finish finishes the whole.
 pub(super) fn part_progress(
@@ -64,10 +53,19 @@ pub(super) fn part_progress(
 ) -> UploadProgressCallback {
     let total = total.max(1);
     Arc::new(move |mut progress: UploadProgress| {
-        let percent = u64::from(upload_progress_percent(&progress));
-        progress.uploaded_bytes = offset + part * percent / 100;
+        let completed = if matches!(progress.phase, UploadPhase::Finished) {
+            part
+        } else if progress.total_bytes == part {
+            progress.uploaded_bytes.min(part)
+        } else {
+            let fraction = u128::from(progress.uploaded_bytes) * u128::from(part);
+            fraction
+                .checked_div(u128::from(progress.total_bytes))
+                .map_or(0, |bytes| u64::try_from(bytes).unwrap_or(part).min(part))
+        };
+        progress.uploaded_bytes = offset.saturating_add(completed);
         progress.total_bytes = total;
-        if matches!(progress.phase, UploadPhase::Finished) && offset + part < total {
+        if matches!(progress.phase, UploadPhase::Finished) && offset.saturating_add(part) < total {
             progress.phase = UploadPhase::Uploading;
         }
         callback(progress);

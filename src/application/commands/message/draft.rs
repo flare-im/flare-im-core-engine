@@ -312,6 +312,7 @@ impl Draft {
         images: Vec<ImageGroupBuildItem>,
         description: impl Into<String>,
         metadata: std::collections::HashMap<String, String>,
+        send_original: bool,
     ) -> Result<IMMessage> {
         let sender_id = self.current_sender_id().await?;
         let elems = images
@@ -334,13 +335,14 @@ impl Draft {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        let msg = (self.build)(DraftRequest::ImageGroup {
+        let mut msg = (self.build)(DraftRequest::ImageGroup {
             conversation_id,
             sender_id: &sender_id,
             images: elems,
             description: description.into(),
             metadata,
         })?;
+        msg.local_state.send_original = send_original;
         let sources = images.into_iter().map(|image| image.source).collect();
         self.route_media(conversation_id, msg, sources).await
     }

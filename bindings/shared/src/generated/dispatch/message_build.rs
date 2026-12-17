@@ -133,9 +133,16 @@ pub async fn dispatch_message_build(
                 let images_v = image_group_images(&request)?;
                 let description_v = image_group_description(&request);
                 let metadata_v = image_group_metadata(&request)?;
+                let send_original_v = optional_bool(&request, "sendOriginal")?.unwrap_or(false);
                 json(
-                    api.create_image_group(&conversation_id_s, images_v, description_v, metadata_v)
-                        .await?,
+                    api.create_image_group(
+                        &conversation_id_s,
+                        images_v,
+                        description_v,
+                        metadata_v,
+                        send_original_v,
+                    )
+                    .await?,
                 )
             })
             .await

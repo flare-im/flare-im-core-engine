@@ -634,6 +634,10 @@
             [
               "metadata",
               "image_group_metadata"
+            ],
+            [
+              "send_original",
+              "bool_default_false"
             ]
           ],
           "result": "json"

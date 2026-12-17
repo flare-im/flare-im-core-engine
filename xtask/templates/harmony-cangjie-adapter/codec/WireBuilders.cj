@@ -217,6 +217,7 @@ public func buildImageGroupMessageRequestToJson(request: BuildImageGroupMessageR
     let json = CjJsonObject()
     jsonPutString(json, "conversationId", request.conversationId)
     jsonPutRaw(json, "payload", imageGroupContentPayloadToJson(request.payload))
+    jsonPutBool(json, "sendOriginal", request.sendOriginal ?? false)
     return json.toJsonString()
 }
 

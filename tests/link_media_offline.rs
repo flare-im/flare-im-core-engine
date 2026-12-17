@@ -1,5 +1,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "link_media_offline/album.rs"]
+mod album;
 mod link_lab;
 
 use std::path::Path;
@@ -168,6 +170,26 @@ async fn send_pair(client: &IMClient, root: &Path) -> Vec<String> {
     ids
 }
 
+async fn reopen(root: &Path, endpoints: CoreEndpoints, database: fn() -> LoginDbKind) -> IMClient {
+    // Dropping the client closes SQLite pools asynchronously before releasing the file lock.
+    let client = initialized_client(root, endpoints).await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match client.prepare(USER_ID, database()).await {
+                Err(error)
+                    if error.code() == Some(flare_im_core_engine::ErrorCode::LocalStoreInUse) =>
+                {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                result => break result.unwrap(),
+            }
+        }
+    })
+    .await
+    .expect("the previous account released its SQLite writer");
+    client
+}
+
 async fn recover_pair(case: &str, database: fn() -> LoginDbKind, restart: bool, interrupt: bool) {
     let ledger = Arc::new(Mutex::new(Ledger::default()));
     let ap = AccessPoint::start("development", ledger.clone(), ServerOptions::default()).await;
@@ -185,23 +207,7 @@ async fn recover_pair(case: &str, database: fn() -> LoginDbKind, restart: bool, 
     let text = send_text(&client, "after the recording").await;
     if restart {
         drop(client);
-        // Dropping the client closes SQLite pools asynchronously before releasing the file lock.
-        client = initialized_client(&root, endpoints).await;
-        tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                match client.prepare(USER_ID, database()).await {
-                    Err(error)
-                        if error.code()
-                            == Some(flare_im_core_engine::ErrorCode::LocalStoreInUse) =>
-                    {
-                        tokio::time::sleep(Duration::from_millis(10)).await;
-                    }
-                    result => break result.unwrap(),
-                }
-            }
-        })
-        .await
-        .expect("the previous account released its SQLite writer");
+        client = reopen(&root, endpoints, database).await;
     }
     assert_eq!(ledger.lock().unwrap().received_total, 0);
     let queued = client

@@ -3,6 +3,10 @@ use super::*;
 /// What the uploader reads for a media item named `locator`, when the message declared it a local
 /// source; `None` for an uploaded id, whatever it looks like.
 pub(super) fn pending_input(pending: &[MediaSource], locator: &str) -> Option<UploadInput> {
+    pending_source(pending, locator).and_then(MediaSource::upload_source)
+}
+
+fn pending_source<'a>(pending: &'a [MediaSource], locator: &str) -> Option<&'a MediaSource> {
     let locator = locator.trim();
     if locator.is_empty() {
         return None;
@@ -10,7 +14,6 @@ pub(super) fn pending_input(pending: &[MediaSource], locator: &str) -> Option<Up
     pending
         .iter()
         .find(|source| source.locator().trim() == locator)
-        .and_then(MediaSource::upload_source)
 }
 
 pub(super) fn upload_input(
@@ -25,9 +28,16 @@ pub(super) fn image_info_upload_input(
     pending: &[MediaSource],
     info: &ImageInfoElem,
 ) -> Option<UploadInput> {
-    pending_input(pending, &info.image_id)
-        .or_else(|| pending_input(pending, &info.uuid))
-        .or_else(|| pending_input(pending, &info.url))
+    image_source(pending, info).and_then(MediaSource::upload_source)
+}
+
+pub(super) fn image_source<'a>(
+    pending: &'a [MediaSource],
+    info: &ImageInfoElem,
+) -> Option<&'a MediaSource> {
+    pending_source(pending, &info.image_id)
+        .or_else(|| pending_source(pending, &info.uuid))
+        .or_else(|| pending_source(pending, &info.url))
 }
 
 pub(super) fn same_media_source(a: &UploadInput, b: &UploadInput) -> bool {

@@ -281,6 +281,14 @@ fn messages() -> Vec<(String, String)> {
             ),
         ),
         (
+            "album with original pictures".to_string(),
+            message_with(concat!(
+                r#","localState":{"sending":true,"failed":false,"isLocal":true,"uploading":true,"uploadProgress":0,"sortTs":9,"sendOriginal":true},"#,
+                r#""content":{"contentType":"image_group","images":[{"uuid":"u","url":"","mimeType":"image/png","size":70,"width":3,"height":2,"blurhash":"L0TSUA"}],"description":"","metadata":{}}"#
+            ))
+            .replace(r#""messageType":1"#, r#""messageType":16"#),
+        ),
+        (
             "message, truncated".to_string(),
             message_with("").trim_end_matches('}').to_string(),
         ),

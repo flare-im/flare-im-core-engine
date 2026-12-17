@@ -76,6 +76,7 @@ pub struct MessageSendUseCase {
     validate_content: fn(&IMMessage) -> Result<()>,
 }
 
+mod album;
 mod command;
 pub(crate) use command::SendMessageCommand;
 mod confirmation;
@@ -221,9 +222,7 @@ impl MessageSendUseCase {
 }
 
 mod local_projection;
-use local_projection::{
-    image_group_progress, part_progress, persist_local_message_update, upload_progress_percent,
-};
+use local_projection::{part_progress, persist_local_message_update, upload_progress_percent};
 mod local_media;
 pub(crate) use local_media::attach_local_media_preview;
 use local_media::{

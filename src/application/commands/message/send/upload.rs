@@ -36,6 +36,10 @@ impl MessageSendUseCase {
             send_original: message.local_state.send_original,
         };
         let mut message = (self.prepare_media_preview)(message).await?;
+        if let Some(Elem::ImageGroup(group)) = &mut message.content {
+            self.prepare_album(&mut message.local_state, &mut group.images)
+                .await;
+        }
         message.encoded_content.clear();
         message.materialize_encoded_content_from_elem();
         queue
@@ -230,29 +234,6 @@ impl MessageSendUseCase {
             message.encoded_content.clear();
         }
         Ok(message)
-    }
-
-    async fn upload_image_group(
-        &self,
-        pending: &[MediaSource],
-        images: &mut [ImageInfoElem],
-        on_progress: Option<UploadProgressCallback>,
-    ) -> Result<bool> {
-        let mut touched = false;
-        let count = images.len();
-        for (index, image) in images.iter_mut().enumerate() {
-            if let Some(source) = image_info_upload_input(pending, image) {
-                let progress = on_progress
-                    .clone()
-                    .map(|callback| image_group_progress(callback, index, count));
-                let uploaded = self.upload_media_source(source, progress).await?;
-                if let Some(desc) = uploaded_image(&uploaded, Some(&*image)) {
-                    *image = desc;
-                    touched = true;
-                }
-            }
-        }
-        Ok(touched)
     }
 
     pub(super) async fn upload_media_source(

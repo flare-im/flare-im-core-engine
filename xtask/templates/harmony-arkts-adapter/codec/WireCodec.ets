@@ -648,6 +648,7 @@ export function buildImageGroupMessageRequestToMap(request: BuildImageGroupMessa
   return {
   conversationId: request.conversationId,
   payload: imageGroupContentPayloadToMap(request.payload),
+  sendOriginal: request.sendOriginal ?? false,
   };
 }
 

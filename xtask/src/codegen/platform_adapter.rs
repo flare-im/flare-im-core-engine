@@ -115,16 +115,17 @@ fn dart_build_request_wire_lines(model: &Value) -> Vec<String> {
                 "      '{wire}': messageContentToWireMap(request.{name}),"
             )),
             "ImageGroupContentPayload" => lines.extend([
-                "      'images': request.payload.images".to_string(),
-                "          .map((item) => {".to_string(),
-                "        'source': mediaSourceToMap(item.source),".to_string(),
-                "        if (item.url != null) 'url': item.url!,".to_string(),
-                "        if (item.title != null) 'title': item.title!,".to_string(),
-                "        if (item.width != null) 'width': item.width!,".to_string(),
-                "        if (item.height != null) 'height': item.height!,".to_string(),
-                "      }).toList(growable: false),".to_string(),
-                "      if (request.payload.title != null) 'title': request.payload.title!,"
+                format!("      '{wire}': {{"),
+                "        'images': request.payload.images.map((item) => {".to_string(),
+                "          'source': mediaSourceToMap(item.source),".to_string(),
+                "          if (item.url != null) 'url': item.url!,".to_string(),
+                "          if (item.title != null) 'title': item.title!,".to_string(),
+                "          if (item.width != null) 'width': item.width!,".to_string(),
+                "          if (item.height != null) 'height': item.height!,".to_string(),
+                "        }).toList(growable: false),".to_string(),
+                "        if (request.payload.title != null) 'title': request.payload.title!,"
                     .to_string(),
+                "      },".to_string(),
             ]),
             "ForwardSourceMessageList" => lines.extend([
                 "      'sourceMessages': request.sourceMessages".to_string(),

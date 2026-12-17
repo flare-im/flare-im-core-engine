@@ -107,6 +107,22 @@ async fn media_captions_round_trip_through_message_build_send_and_read() {
     )
     .await;
     assert_eq!(album["content"]["description"], "album");
+    assert_eq!(album["localState"]["sendOriginal"], false);
+    let op = "message_builder.create_image_group";
+    let mut request = json!({
+        "conversationId":"media", "sendOriginal":true,
+        "payload":{"images":[{"source":{"kind":"path","value":"/picked.png"}}]}
+    });
+    let original = invoke(op, request.clone()).await;
+    assert_eq!(original["localState"]["sendOriginal"], true);
+    request["sendOriginal"] = json!("true");
+    let error = invoke_api_id_json(&session, op, &request.to_string())
+        .await
+        .expect_err("invalid album option");
+    assert_eq!(
+        error.code(),
+        Some(flare_im_core_engine::ErrorCode::InvalidParameter)
+    );
     session.0.logout().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }

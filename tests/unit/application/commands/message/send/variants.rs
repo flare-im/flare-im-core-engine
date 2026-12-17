@@ -26,6 +26,7 @@ use crate::infrastructure::persistence::memory_im::{MemoryConversationStore, Mem
 #[derive(Debug, Clone, PartialEq)]
 struct Upload {
     name: String,
+    size: u64,
     locator: String,
     payload: Option<Vec<u8>>,
 }
@@ -61,6 +62,7 @@ impl MediaServiceAdapter for RecordingMedia {
         let mut uploads = self.uploads.lock().unwrap();
         uploads.push(Upload {
             name: media.metadata.file_name.clone(),
+            size: media.metadata.size,
             locator: media.source.locator.clone(),
             payload: media.payload.clone(),
         });
@@ -144,6 +146,21 @@ struct Sent {
 }
 
 async fn send_picture(outcome: Outcome, send_original: bool) -> Sent {
+    let path = "/tmp/flare-photo.png";
+    let built = MessageBuilder::new("conv-media", "hugo")
+        .single_chat()
+        .channel("peer-1")
+        .content(ContentBuilder::image(path).build())
+        .build()
+        .expect("message");
+    let message = with_upload(
+        IMMessage::try_from(built).unwrap(),
+        MediaSource::Path(path.into()),
+    );
+    submit_picture(message, outcome, send_original).await
+}
+
+async fn submit_picture(mut message: IMMessage, outcome: Outcome, send_original: bool) -> Sent {
     let media = Arc::new(RecordingMedia::default());
     let transcoder = Arc::new(FakeTranscoder {
         outcome,
@@ -170,17 +187,6 @@ async fn send_picture(outcome: Outcome, send_original: bool) -> Sent {
         .with_transcoder(Some(transcoder.clone())),
     );
     queue.bind(Arc::downgrade(&usecase));
-    let path = "/tmp/flare-photo.png";
-    let built = MessageBuilder::new("conv-media", "hugo")
-        .single_chat()
-        .channel("peer-1")
-        .content(ContentBuilder::image(path).build())
-        .build()
-        .expect("message");
-    let mut message = with_upload(
-        IMMessage::try_from(built).unwrap(),
-        MediaSource::Path(path.into()),
-    );
     message.local_state.send_original = send_original;
     let progress = Arc::new(Mutex::new(Vec::new()));
     let seen = progress.clone();
@@ -300,4 +306,80 @@ async fn a_picture_without_variants_goes_as_is_and_is_its_own_thumbnail() {
         assert_eq!(thumbnail.image_id, "file-1");
         assert_eq!(source.blurhash, "");
     }
+}
+
+#[tokio::test]
+async fn album_uses_one_upload_per_local_picture_and_preserves_fallback_metadata() {
+    for (outcome, original, compressed) in [
+        (
+            Outcome::Variants {
+                send_original_keeps_file: true,
+            },
+            false,
+            true,
+        ),
+        (
+            Outcome::Variants {
+                send_original_keeps_file: true,
+            },
+            true,
+            false,
+        ),
+        (Outcome::Fails, false, false),
+        (Outcome::Undecodable, false, false),
+    ] {
+        let path = "/tmp/picked.png";
+        let mut draft = super::local_image_group_message(&[path, "remote"]);
+        draft.local_state.pending_uploads.pop();
+        let Some(Elem::ImageGroup(group)) = &mut draft.content else {
+            panic!()
+        };
+        group.images[0].blurhash = "existing".into();
+        group.images[0].width = 70;
+        group.images[0].height = 30;
+        let sent = submit_picture(draft, outcome, original).await;
+        assert_eq!(sent.asked, [(path.to_owned(), original)]);
+        assert_eq!(sent.uploads.len(), 1);
+        assert_eq!(sent.uploads[0].payload, compressed.then(|| vec![2; 90]));
+        let received = IMMessage::try_from(sent.message.to_proto()).unwrap();
+        let Some(Elem::ImageGroup(group)) = received.content else {
+            panic!()
+        };
+        assert_eq!(group.images[1].image_id, "remote");
+        let first = &group.images[0];
+        assert_eq!(first.image_id, "file-1");
+        let (w, h, hash, size) = if compressed {
+            (2560, 1920, "L0TSUA", 90)
+        } else if original {
+            (4032, 3024, "L0TSUA", 100)
+        } else {
+            (70, 30, "existing", 100)
+        };
+        assert_eq!(
+            (first.width, first.height, first.blurhash.as_str()),
+            (w, h, hash)
+        );
+        assert_eq!(sent.progress, [(size / 2, size, false), (size, size, true)]);
+    }
+}
+
+#[tokio::test]
+async fn album_progress_uses_inline_bytes_even_if_the_pick_reported_a_stale_size() {
+    let locator = "data:image/png;size=1234;base64,AQIDBA==";
+    let mut draft = super::local_image_group_message(&[locator]);
+    draft.local_state.pending_uploads = vec![MediaSource::Blob(locator.to_string())];
+    let sent = submit_picture(draft, Outcome::Fails, false).await;
+    assert_eq!(sent.uploads[0].payload, Some(vec![1, 2, 3, 4]));
+    assert_eq!(sent.progress, [(2, 4, false), (4, 4, true)]);
+}
+
+#[tokio::test]
+async fn album_keeps_the_byte_count_required_to_upload_a_browser_blob() {
+    let locator = "blob:album";
+    let mut draft = super::local_image_group_message(&[locator]);
+    draft.local_state.pending_uploads = vec![MediaSource::Blob(locator.to_string())];
+    let sent = submit_picture(draft, Outcome::Undecodable, false).await;
+    assert_eq!(sent.uploads[0].locator, locator);
+    assert_eq!(sent.uploads[0].size, 100);
+    assert_eq!(sent.progress.last(), Some(&(100, 100, true)));
 }
