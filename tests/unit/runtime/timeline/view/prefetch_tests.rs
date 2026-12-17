@@ -9,7 +9,9 @@ use std::time::Duration;
 use async_trait::async_trait;
 
 use super::harness::{CONVERSATION, Harness, Setup, row};
-use crate::domain::content::model::message_elem::{ImageElem, ImageGroupElem, ImageInfoElem};
+use crate::domain::content::model::message_elem::{
+    ImageElem, ImageGroupElem, ImageGroupThumbnailElem, ImageInfoElem,
+};
 use crate::domain::media::port::{
     MediaServiceAdapter, MessageMediaReference, ProcessedMedia, UploadProgressSink,
 };
@@ -143,6 +145,10 @@ async fn window(media: Arc<Media>) -> Harness {
     )
     .await;
     let album = Elem::ImageGroup(ImageGroupElem {
+        thumbnails: vec![ImageGroupThumbnailElem {
+            image_index: 1,
+            thumbnail: picture("a2-thumb"),
+        }],
         images: vec![picture("a1"), picture("a2")],
         description: String::new(),
         metadata: Default::default(),
@@ -186,6 +192,7 @@ fn local_paths(rows: &[IMMessage]) -> Vec<(u64, Vec<Option<String>>)> {
                 Elem::ImageGroup(album) => album
                     .images
                     .iter()
+                    .chain(album.thumbnails.iter().map(|entry| &entry.thumbnail))
                     .map(|info| info.local_path.clone())
                     .collect(),
                 _ => return None,
@@ -215,7 +222,7 @@ async fn an_open_window_fetches_what_its_rows_show_and_revises_each_row() {
             == vec![
                 (2, vec![None, cached("thumb")]),
                 (3, vec![cached("bare")]),
-                (4, vec![cached("a1"), cached("a2")]),
+                (4, vec![cached("a1"), cached("a2"), cached("a2-thumb")]),
             ]
     })
     .await;
@@ -228,6 +235,7 @@ async fn an_open_window_fetches_what_its_rows_show_and_revises_each_row() {
         asked,
         vec![
             ("a2".to_owned(), CONVERSATION.to_owned(), 4),
+            ("a2-thumb".to_owned(), CONVERSATION.to_owned(), 4),
             ("bare".to_owned(), CONVERSATION.to_owned(), 3),
             ("thumb".to_owned(), CONVERSATION.to_owned(), 2),
         ]
@@ -237,7 +245,7 @@ async fn an_open_window_fetches_what_its_rows_show_and_revises_each_row() {
 #[tokio::test]
 async fn a_refused_file_is_not_asked_for_again_by_later_updates() {
     let media = Arc::new(Media {
-        refused: vec!["a2"],
+        refused: vec!["a2-thumb"],
         ..Default::default()
     });
     let h = window(media.clone()).await;
@@ -256,18 +264,18 @@ async fn a_refused_file_is_not_asked_for_again_by_later_updates() {
     .unwrap();
     // Revising the album row (a1 arrived) publishes it again; the refusal stands.
     settle_until(&h, |rows| {
-        local_paths(rows)[2].1 == vec![cached("a1"), None]
+        local_paths(rows)[2].1 == vec![cached("a1"), cached("a2"), None]
     })
     .await;
     tokio::time::sleep(Duration::from_millis(20)).await;
-    let asked_a2 = media
+    let asked_thumbnail = media
         .asked
         .lock()
         .unwrap()
         .iter()
-        .filter(|(id, ..)| id == "a2")
+        .filter(|(id, ..)| id == "a2-thumb")
         .count();
-    assert_eq!(asked_a2, 1);
+    assert_eq!(asked_thumbnail, 1);
 }
 
 #[tokio::test]
@@ -276,7 +284,7 @@ async fn a_gallery_fetches_the_originals_around_its_picture_once() {
     let h = window(media.clone()).await;
     h.open().await;
     settle_until(&h, |rows| {
-        local_paths(rows)[2].1 == vec![cached("a1"), cached("a2")]
+        local_paths(rows)[2].1 == vec![cached("a1"), cached("a2"), cached("a2-thumb")]
     })
     .await;
     let window_asks = media.asked.lock().unwrap().len();

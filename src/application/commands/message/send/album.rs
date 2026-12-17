@@ -1,5 +1,7 @@
 use super::media_upload::image_source;
 use super::*;
+use crate::domain::content::model::message_elem::{ImageGroupElem, ImageGroupThumbnailElem};
+use crate::domain::media::ImageVariantMode;
 
 impl MessageSendUseCase {
     /// Freeze the choice of bytes in the upload intent. A retry, including after restarting a
@@ -7,26 +9,38 @@ impl MessageSendUseCase {
     pub(super) async fn prepare_album(
         &self,
         local: &mut MessageLocalState,
-        images: &mut [ImageInfoElem],
+        group: &mut ImageGroupElem,
     ) {
         let mut prepared = Vec::new();
-        for image in images {
+        for (index, image) in group.images.iter_mut().enumerate() {
             let Some(source) = image_source(&local.pending_uploads, image) else {
                 continue;
             };
             let Some(input) = source.upload_source() else {
                 continue;
             };
-            let original = local.send_original || image.animated;
-            if let Some(variants) = self.image_variants(&input, original).await {
+            let send_original = local.send_original || image.animated;
+            if let Some(variants) = self
+                .image_variants(&input, ImageVariantMode::Group { send_original })
+                .await
+            {
                 image.width = i32::try_from(variants.width).unwrap_or(image.width);
                 image.height = i32::try_from(variants.height).unwrap_or(image.height);
                 if !variants.blurhash.is_empty() {
                     image.blurhash = variants.blurhash;
                 }
-                if let Some(jpeg) = variants.original.filter(|_| !original) {
-                    let source = album_jpeg(image, jpeg);
-                    prepared.push(source);
+                if let Some(jpeg) = variants.thumbnail.filter(|_| !send_original)
+                    && let Ok(image_index) = u32::try_from(index)
+                {
+                    let mut thumbnail = image.clone();
+                    prepared.push(album_jpeg(&mut thumbnail, jpeg));
+                    group.thumbnails.push(ImageGroupThumbnailElem {
+                        image_index,
+                        thumbnail,
+                    });
+                }
+                if let Some(jpeg) = variants.original.filter(|_| !send_original) {
+                    prepared.push(album_jpeg(image, jpeg));
                     continue;
                 }
             }
@@ -42,11 +56,18 @@ impl MessageSendUseCase {
     pub(super) async fn upload_image_group(
         &self,
         pending: &[MediaSource],
-        images: &mut [ImageInfoElem],
+        group: &mut ImageGroupElem,
         on_progress: Option<UploadProgressCallback>,
     ) -> Result<bool> {
-        let parts = images
+        let parts = group
+            .images
             .iter_mut()
+            .chain(
+                group
+                    .thumbnails
+                    .iter_mut()
+                    .map(|entry| &mut entry.thumbnail),
+            )
             .filter_map(|image| {
                 let source = image_source(pending, image)?;
                 let size = u64::try_from(image.size).unwrap_or_default().max(1);
@@ -92,6 +113,8 @@ impl MessageSendUseCase {
 /// and the upload replaces the whole descriptor before encoding the outgoing message.
 fn album_jpeg(image: &mut ImageInfoElem, jpeg: EncodedImage) -> MediaSource {
     image.size = i64::try_from(jpeg.bytes.len()).unwrap_or_default();
+    image.width = i32::try_from(jpeg.width).unwrap_or_default();
+    image.height = i32::try_from(jpeg.height).unwrap_or_default();
     image.mime_type = "image/jpeg".into();
     image.format = ImageFormat::Jpeg;
     image.url = format!("data:image/jpeg;name=image.jpg;size={};base64,", image.size);

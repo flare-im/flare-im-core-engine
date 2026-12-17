@@ -1,6 +1,7 @@
 use super::*;
 
 use crate::domain::content::model::message_elem::ImageElem;
+use crate::domain::media::ImageVariantMode;
 
 impl MessageSendUseCase {
     /// Uploads a picked picture. A thumbnail the host made goes up as given after the picture;
@@ -15,7 +16,10 @@ impl MessageSendUseCase {
         on_progress: Option<UploadProgressCallback>,
     ) -> Result<()> {
         let variants = match host_thumbnail {
-            None => self.image_variants(&source, send_original).await,
+            None => {
+                self.image_variants(&source, ImageVariantMode::Single { send_original })
+                    .await
+            }
             Some(_) => None,
         };
         if let Some(variants) = variants {
@@ -42,10 +46,20 @@ impl MessageSendUseCase {
     pub(super) async fn image_variants(
         &self,
         source: &UploadInput,
-        send_original: bool,
+        mode: ImageVariantMode,
     ) -> Option<ImageVariants> {
         let transcoder = self.transcoder.as_ref()?;
-        match transcoder.image_variants(source, send_original).await {
+        let result = match mode {
+            ImageVariantMode::Single { send_original } => {
+                transcoder.image_variants(source, send_original).await
+            }
+            ImageVariantMode::Group { send_original } => {
+                transcoder
+                    .image_group_item_variants(source, send_original)
+                    .await
+            }
+        };
+        match result {
             Ok(variants) => variants,
             Err(error) => {
                 tracing::warn!(%error, "picture variants failed; the picture goes as is");

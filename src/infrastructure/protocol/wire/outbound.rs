@@ -181,8 +181,20 @@ fn validate_content_urls(content: &ProtoContent) -> Result<()> {
             Ok(())
         }
         ProtoContent::ImageGroup(group) => {
+            if !group.has_valid_thumbnails() {
+                return Err(CoreSdkError::localized(
+                    ErrorCode::InvalidParameter,
+                    "sdk.message.image_group.invalid_thumbnails",
+                ));
+            }
             for image in &group.images {
                 validate_image_info_url("sdk.message.image_group.image.url", Some(image))?;
+            }
+            for entry in &group.thumbnails {
+                validate_image_info_url(
+                    "sdk.message.image_group.thumbnail.url",
+                    entry.thumbnail.as_ref(),
+                )?;
             }
             Ok(())
         }

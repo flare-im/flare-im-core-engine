@@ -2,10 +2,11 @@ use super::super::message::decode_message_enum;
 use crate::domain::content::model::decoded::DecodedContent;
 use crate::domain::content::model::message_elem::{
     AppCardActionElem, AppCardElem, AudioElem, AudioInfoElem, CardElem, CustomElem, Elem,
-    EmojiElem, FileElem, ForwardElem, ForwardItemElem, ImageElem, ImageGroupElem, ImageInfoElem,
-    LinkCardElem, LocationElem, MentionElem, NotificationElem, PLUGIN_MESSAGE_CARD_TYPE,
-    PlaceholderElem, QuoteElem, RichTextElem, StickerElem, SystemElem, TextElem, ThreadElem,
-    UNSUPPORTED_CONTENT_REASON, VideoElem, VideoInfoElem,
+    EmojiElem, FileElem, ForwardElem, ForwardItemElem, ImageElem, ImageGroupElem,
+    ImageGroupThumbnailElem, ImageInfoElem, LinkCardElem, LocationElem, MentionElem,
+    NotificationElem, PLUGIN_MESSAGE_CARD_TYPE, PlaceholderElem, QuoteElem, RichTextElem,
+    StickerElem, SystemElem, TextElem, ThreadElem, UNSUPPORTED_CONTENT_REASON, VideoElem,
+    VideoInfoElem,
 };
 use crate::error::{CoreSdkError, Result};
 use flare_im_core_protocol::common::{ImageFormat, message_content::Content as ProtoContent};
@@ -366,6 +367,20 @@ impl TryFrom<&flare_im_core_protocol::common::ImageGroupContent> for Elem {
                 .cloned()
                 .map(image_info_from_wire)
                 .collect::<Result<_>>()?,
+            thumbnails: if ig.has_valid_thumbnails() {
+                ig.thumbnails
+                    .iter()
+                    .filter_map(|entry| {
+                        let thumbnail = image_info_from_wire(entry.thumbnail.clone()?).ok()?;
+                        Some(ImageGroupThumbnailElem {
+                            image_index: entry.image_index,
+                            thumbnail,
+                        })
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
             description: ig.description.clone(),
             metadata: ig.attributes.clone(),
         }))

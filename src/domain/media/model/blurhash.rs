@@ -190,7 +190,16 @@ pub fn fill_picture_placeholders(content: &mut Elem) {
             .iter_mut()
             .chain(image.thumbnail.iter_mut())
             .for_each(fill),
-        Elem::ImageGroup(album) => album.images.iter_mut().for_each(fill),
+        Elem::ImageGroup(album) => album
+            .images
+            .iter_mut()
+            .chain(
+                album
+                    .thumbnails
+                    .iter_mut()
+                    .map(|entry| &mut entry.thumbnail),
+            )
+            .for_each(fill),
         Elem::Video(video) => video.cover.iter_mut().for_each(fill),
         Elem::Forward(forward) => forward
             .items

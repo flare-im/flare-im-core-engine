@@ -98,8 +98,15 @@ pub struct StickerElem {
 #[derive(Debug, Clone)]
 pub struct ImageGroupElem {
     pub images: Vec<ImageInfoElem>,
+    pub thumbnails: Vec<ImageGroupThumbnailElem>,
     pub description: String,
     pub metadata: std::collections::HashMap<String, String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImageGroupThumbnailElem {
+    pub image_index: u32,
+    pub thumbnail: ImageInfoElem,
 }
 
 /// 与 `LocationContent` / 业务 `LocationMessageContent` 对齐（JSON camelCase）

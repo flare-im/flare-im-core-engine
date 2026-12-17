@@ -545,6 +545,7 @@ impl ContentBuilder {
                         images,
                         description: description.into(),
                         attributes: metadata,
+                        thumbnails: Vec::new(),
                     },
                 ),
             ),

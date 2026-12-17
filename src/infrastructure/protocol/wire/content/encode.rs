@@ -278,6 +278,14 @@ impl From<&crate::domain::content::model::message_elem::ImageGroupElem> for Prot
             images: ig.images.iter().map(image_info_in).collect(),
             description: ig.description.clone(),
             attributes: ig.metadata.clone(),
+            thumbnails: ig
+                .thumbnails
+                .iter()
+                .map(|entry| common::ImageGroupThumbnail {
+                    image_index: entry.image_index,
+                    thumbnail: Some(image_info_in(&entry.thumbnail)),
+                })
+                .collect(),
         })
     }
 }

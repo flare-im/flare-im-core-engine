@@ -37,8 +37,7 @@ impl MessageSendUseCase {
         };
         let mut message = (self.prepare_media_preview)(message).await?;
         if let Some(Elem::ImageGroup(group)) = &mut message.content {
-            self.prepare_album(&mut message.local_state, &mut group.images)
-                .await;
+            self.prepare_album(&mut message.local_state, group).await;
         }
         message.encoded_content.clear();
         message.materialize_encoded_content_from_elem();
@@ -218,7 +217,7 @@ impl MessageSendUseCase {
                 }
                 Elem::ImageGroup(group) => {
                     touched = self
-                        .upload_image_group(pending, &mut group.images, on_progress.clone())
+                        .upload_image_group(pending, group, on_progress.clone())
                         .await?;
                 }
                 _ => {}

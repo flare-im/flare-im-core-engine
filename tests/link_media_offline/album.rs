@@ -50,7 +50,7 @@ async fn draft(client: &IMClient, root: &Path, bytes: &[Vec<u8>; 3], original: b
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
-async fn album_uploads_only_the_pictures_and_weights_progress_by_uploaded_bytes() {
+async fn album_uploads_static_thumbnails_and_weights_progress_by_uploaded_bytes() {
     let ledger = Arc::new(Mutex::new(Ledger::default()));
     let ap = AccessPoint::start("development", ledger, ServerOptions::default()).await;
     let uploads = Arc::new(Mutex::new(Uploads::default()));
@@ -111,7 +111,7 @@ async fn album_uploads_only_the_pictures_and_weights_progress_by_uploaded_bytes(
 }
 
 fn verify_album(sent: IMMessage, bodies: &[Vec<u8>], picked: &[Vec<u8>; 3], original: bool) {
-    assert_eq!(bodies.len(), 3);
+    assert_eq!(bodies.len(), if original { 3 } else { 5 });
     let Some(Elem::ImageGroup(group)) = sent.content else {
         panic!("missing album")
     };
@@ -143,6 +143,19 @@ fn verify_album(sent: IMMessage, bodies: &[Vec<u8>], picked: &[Vec<u8>; 3], orig
         }
     }
     assert!(group.images[2].animated);
+    assert_eq!(group.thumbnails.len(), if original { 0 } else { 2 });
+    for (index, entry) in group.thumbnails.iter().enumerate() {
+        let thumbnail = &entry.thumbnail;
+        let body = &bodies[3 + index];
+        assert_eq!(entry.image_index, index as u32);
+        assert_eq!((thumbnail.width, thumbnail.height), (800, 20));
+        let actual = image::load_from_memory(body).unwrap();
+        assert_eq!((actual.width(), actual.height()), (800, 20));
+        assert_eq!(thumbnail.size, body.len() as i64);
+        assert!(thumbnail.image_id.starts_with("remote-"));
+        assert_ne!(thumbnail.image_id, group.images[index].image_id);
+        assert!(thumbnail.url.is_empty());
+    }
     assert_eq!(
         group.images[2].blurhash,
         blurhash(16, 8, &[255, 0, 0].repeat(16 * 8))
@@ -189,7 +202,7 @@ async fn offline_album_reuses_compressed_bytes_after_sqlite_reopen() {
             )
         })
         .collect();
-    assert_eq!(prepared.len(), 2);
+    assert_eq!(prepared.len(), 4);
     drop(messages);
     drop(client);
     for name in ["picked.jpg", "picked.png"] {
@@ -201,9 +214,12 @@ async fn offline_album_reuses_compressed_bytes_after_sqlite_reopen() {
     check_media(&client.message().unwrap(), &id, 1).await;
     assert_eq!(ledger.lock().unwrap().first_arrivals, [id]);
     let bodies = std::mem::take(&mut uploads.lock().unwrap().bodies);
-    assert_eq!(bodies.len(), 3);
-    assert_eq!(bodies[..2], prepared);
+    assert_eq!(bodies.len(), 5);
+    assert_eq!(bodies[0], prepared[1]);
+    assert_eq!(bodies[1], prepared[3]);
     assert_eq!(bodies[2], bytes[2]);
+    assert_eq!(bodies[3], prepared[0]);
+    assert_eq!(bodies[4], prepared[2]);
     client.logout().await.unwrap();
     tokio::fs::remove_dir_all(root).await.unwrap();
 }

@@ -45,7 +45,7 @@ pub fn pixel_size<R: Read + Seek>(reader: &mut R) -> Option<(u32, u32)> {
 /// header that does not read, a size over the budget). Every platform's transcoder starts here.
 pub fn picture_variant_plan(
     bytes: &[u8],
-    send_original: bool,
+    mode: impl Into<crate::domain::media::ImageVariantMode>,
 ) -> Option<(ImageHeader, ImageVariantPlan)> {
     let (format, animated) = sniff_image(bytes)?;
     let (width, height) = pixel_size(&mut std::io::Cursor::new(bytes))?;
@@ -55,7 +55,7 @@ pub fn picture_variant_plan(
         width,
         height,
     };
-    Some((header, ImageVariantPolicy::plan(header, send_original)?))
+    Some((header, ImageVariantPolicy::plan(header, mode)?))
 }
 
 fn webp(head: &[u8]) -> Option<(u32, u32)> {

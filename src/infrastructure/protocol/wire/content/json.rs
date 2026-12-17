@@ -5,10 +5,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::content::model::message_elem::{
     AppCardActionElem, AppCardElem, AudioElem, AudioInfoElem, CardElem, CustomElem, Elem,
-    EmojiElem, FileElem, ForwardElem, ForwardItemElem, ImageElem, ImageGroupElem, ImageInfoElem,
-    LinkCardElem, LocationElem, MentionElem, MessagePreviewElem, NotificationElem, PlaceholderElem,
-    QuoteElem, RichTextElem, StickerElem, SystemElem, TextElem, ThreadElem, VideoElem,
-    VideoInfoElem,
+    EmojiElem, FileElem, ForwardElem, ForwardItemElem, ImageElem, ImageGroupElem,
+    ImageGroupThumbnailElem, ImageInfoElem, LinkCardElem, LocationElem, MentionElem,
+    MessagePreviewElem, NotificationElem, PlaceholderElem, QuoteElem, RichTextElem, StickerElem,
+    SystemElem, TextElem, ThreadElem, VideoElem, VideoInfoElem,
 };
 use crate::domain::content::policy::rich_doc_v2::from_markdown::{InlineMark, InlineNode};
 use std::collections::HashMap;
@@ -291,8 +291,18 @@ struct StickerElemWire {
 #[schemars(rename = "ImageGroupElem")]
 struct ImageGroupElemWire {
     pub images: Vec<ImageInfoElem>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub thumbnails: Vec<ImageGroupThumbnailElem>,
     pub description: String,
     pub metadata: std::collections::HashMap<String, String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(remote = "ImageGroupThumbnailElem", rename_all = "camelCase")]
+#[schemars(rename = "ImageGroupThumbnailElem")]
+struct ImageGroupThumbnailElemWire {
+    pub image_index: u32,
+    pub thumbnail: ImageInfoElem,
 }
 
 /// 与 `LocationContent` / 业务 `LocationMessageContent` 对齐（JSON camelCase）
@@ -462,6 +472,7 @@ model_wire!(AudioElem, AudioElemWire);
 model_wire!(FileElem, FileElemWire);
 model_wire!(StickerElem, StickerElemWire);
 model_wire!(ImageGroupElem, ImageGroupElemWire);
+model_wire!(ImageGroupThumbnailElem, ImageGroupThumbnailElemWire);
 model_wire!(LocationElem, LocationElemWire);
 model_wire!(CardElem, CardElemWire);
 model_wire!(LinkCardElem, LinkCardElemWire);

@@ -12,8 +12,8 @@ use std::rc::Rc;
 
 use flare_im_core_engine::Result;
 use flare_im_core_engine::prelude::{
-    EncodedImage, ImageVariantPolicy, ImageVariants, MediaTranscoder, UploadInput, blurhash,
-    inline_picture_bytes, picture_variant_plan,
+    EncodedImage, ImageVariantMode, ImageVariantPolicy, ImageVariants, MediaTranscoder,
+    UploadInput, blurhash, inline_picture_bytes, picture_variant_plan,
 };
 use flare_im_core_protocol::common::ImageFormat;
 use js_sys::{Function, Object, Promise, Reflect, Uint8Array};
@@ -63,10 +63,30 @@ impl MediaTranscoder for WasmPictureTranscoder {
         source: &UploadInput,
         send_original: bool,
     ) -> Result<Option<ImageVariants>> {
+        self.make_variants(source, ImageVariantMode::Single { send_original })
+            .await
+    }
+
+    async fn image_group_item_variants(
+        &self,
+        source: &UploadInput,
+        send_original: bool,
+    ) -> Result<Option<ImageVariants>> {
+        self.make_variants(source, ImageVariantMode::Group { send_original })
+            .await
+    }
+}
+
+impl WasmPictureTranscoder {
+    async fn make_variants(
+        &self,
+        source: &UploadInput,
+        mode: ImageVariantMode,
+    ) -> Result<Option<ImageVariants>> {
         let Some(bytes) = inline_picture_bytes(source) else {
             return Ok(None);
         };
-        let Some((header, plan)) = picture_variant_plan(&bytes, send_original) else {
+        let Some((header, plan)) = picture_variant_plan(&bytes, mode) else {
             return Ok(None);
         };
         let Some(drawer) = DRAWERS.with(|slot| slot.borrow().get(&self.runtime_id).cloned()) else {

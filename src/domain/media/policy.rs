@@ -9,6 +9,19 @@ use super::port::{EncodedImage, ImageVariants, UploadInput, UploadInputKind};
 /// Sizes and qualities of the pictures a send uploads.
 pub struct ImageVariantPolicy;
 
+/// Whether a send describes a single picture or one picture in a group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageVariantMode {
+    Single { send_original: bool },
+    Group { send_original: bool },
+}
+
+impl From<bool> for ImageVariantMode {
+    fn from(send_original: bool) -> Self {
+        Self::Single { send_original }
+    }
+}
+
 /// Which pictures a transcoder makes for one source, decided before it decodes anything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ImageVariantPlan {
@@ -57,13 +70,24 @@ impl ImageVariantPolicy {
     /// What to make for a picture with this header; `None` sends it as is (over the pixel budget).
     /// `send_original` is 「原图」. An animation keeps its file, and so does a JPEG already within
     /// the edge (no second lossy pass).
-    pub fn plan(header: ImageHeader, send_original: bool) -> Option<ImageVariantPlan> {
+    pub fn plan(
+        header: ImageHeader,
+        mode: impl Into<ImageVariantMode>,
+    ) -> Option<ImageVariantPlan> {
         if !Self::admits(header.width, header.height) {
             return None;
         }
         let long = header.width.max(header.height);
+        let (send_original, thumbnail) = match mode.into() {
+            ImageVariantMode::Single { send_original } => {
+                (send_original, long > Self::THUMBNAIL_EDGE)
+            }
+            ImageVariantMode::Group { send_original } => {
+                (send_original, !send_original && !header.animated)
+            }
+        };
         Some(ImageVariantPlan {
-            thumbnail: long > Self::THUMBNAIL_EDGE,
+            thumbnail,
             compress: !send_original
                 && !header.animated
                 && !(header.format == ImageFormat::Jpeg && long <= Self::ORIGINAL_EDGE),

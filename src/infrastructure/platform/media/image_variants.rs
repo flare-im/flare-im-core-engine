@@ -12,12 +12,15 @@ use flare_im_core_protocol::common::ImageFormat as Format;
 
 use crate::domain::media::port::{EncodedImage, ImageVariants, UploadInput, UploadInputKind};
 use crate::domain::media::{
-    ImageVariantPolicy, blurhash, inline_picture_bytes, picture_variant_plan,
+    ImageVariantMode, ImageVariantPolicy, blurhash, inline_picture_bytes, picture_variant_plan,
 };
 
 /// The variants of a local picture; `None` when it cannot be read or decoded here.
-pub(crate) fn image_variants(source: &UploadInput, send_original: bool) -> Option<ImageVariants> {
-    variants_of(&source_bytes(source)?, send_original)
+pub(crate) fn image_variants(
+    source: &UploadInput,
+    mode: impl Into<ImageVariantMode>,
+) -> Option<ImageVariants> {
+    variants_of(&source_bytes(source)?, mode)
 }
 
 fn source_bytes(source: &UploadInput) -> Option<Vec<u8>> {
@@ -33,8 +36,11 @@ fn source_bytes(source: &UploadInput) -> Option<Vec<u8>> {
     }
 }
 
-pub(crate) fn variants_of(bytes: &[u8], send_original: bool) -> Option<ImageVariants> {
-    let (header, plan) = picture_variant_plan(bytes, send_original)?;
+pub(crate) fn variants_of(
+    bytes: &[u8],
+    mode: impl Into<ImageVariantMode>,
+) -> Option<ImageVariants> {
+    let (header, plan) = picture_variant_plan(bytes, mode)?;
     let format = match header.format {
         Format::Jpeg => ImageFormat::Jpeg,
         Format::Gif => ImageFormat::Gif,

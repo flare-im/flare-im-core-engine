@@ -539,8 +539,8 @@ async fn a_recalled_or_deleted_message_leaves_the_media_cache() {
     use crate::domain::MediaCacheStore;
     use flare_im_core_protocol::common::message_content::Content;
     use flare_im_core_protocol::common::{
-        ImageContent, ImageInfo, MessageContent, MessageDeleteEvent, MessageRecallEvent,
-        event::Payload,
+        ForwardContent, ForwardItem, ImageContent, ImageGroupContent, ImageGroupThumbnail,
+        ImageInfo, MessageContent, MessageDeleteEvent, MessageRecallEvent, event::Payload,
     };
     let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
     sqlite_init_schema(&pool).await.unwrap();
@@ -588,17 +588,39 @@ async fn a_recalled_or_deleted_message_leaves_the_media_cache() {
             image_id: id.into(),
             ..Default::default()
         };
+        let source = info(file_id);
+        let thumbnail = info(&format!("{file_id}-thumb"));
+        let content = if seq == 2 {
+            Content::Forward(ForwardContent {
+                items: vec![ForwardItem {
+                    content: Some(MessageContent {
+                        content: Some(Content::ImageGroup(ImageGroupContent {
+                            images: vec![source],
+                            thumbnails: vec![ImageGroupThumbnail {
+                                image_index: 0,
+                                thumbnail: Some(thumbnail),
+                            }],
+                            ..Default::default()
+                        })),
+                    }),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            })
+        } else {
+            Content::Image(ImageContent {
+                source: Some(source),
+                thumbnail: Some(thumbnail),
+                ..Default::default()
+            })
+        };
         let message = crate::domain::IMMessage::try_from(flare_im_core_protocol::common::Message {
             server_id: format!("server-{seq}"),
             client_msg_id: format!("client-{seq}"),
             conversation_id: "conv-1".into(),
             conversation_seq: seq,
             content: Some(MessageContent {
-                content: Some(Content::Image(ImageContent {
-                    source: Some(info(file_id)),
-                    thumbnail: Some(info(&format!("{file_id}-thumb"))),
-                    ..Default::default()
-                })),
+                content: Some(content),
             }),
             ..Default::default()
         })

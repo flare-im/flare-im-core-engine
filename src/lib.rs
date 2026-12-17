@@ -482,8 +482,8 @@ pub mod prelude {
         UploadInput, UploadInputKind,
     };
     pub use crate::domain::media::{
-        ImageHeader, ImageVariantPlan, ImageVariantPolicy, blurhash, inline_picture_bytes,
-        picture_variant_plan,
+        ImageHeader, ImageVariantMode, ImageVariantPlan, ImageVariantPolicy, blurhash,
+        inline_picture_bytes, picture_variant_plan,
     };
     pub use crate::domain::notification::port::{
         InboundNotificationView, NotificationDispatchReport, NotificationHandleResult,

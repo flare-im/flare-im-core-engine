@@ -9,5 +9,6 @@ pub use model::blurhash::{
 pub use model::image_size::{picture_variant_plan, pixel_size};
 pub use model::source::MediaSource;
 pub use policy::{
-    ImageHeader, ImageVariantPlan, ImageVariantPolicy, inline_picture_bytes, sniff_image,
+    ImageHeader, ImageVariantMode, ImageVariantPlan, ImageVariantPolicy, inline_picture_bytes,
+    sniff_image,
 };

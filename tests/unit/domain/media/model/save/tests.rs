@@ -21,6 +21,7 @@ fn info(image_id: &str, uuid: &str, url: &str) -> ImageInfoElem {
 #[test]
 fn album_saves_each_picture_by_position_and_has_no_saved_key() {
     let album = Elem::ImageGroup(ImageGroupElem {
+        thumbnails: Vec::new(),
         images: vec![
             info("a", "", ""),
             info("", "b", ""),

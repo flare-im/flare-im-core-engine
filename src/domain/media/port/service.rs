@@ -228,8 +228,7 @@ pub struct ImageVariants {
     pub width: u32,
     pub height: u32,
     pub blurhash: String,
-    /// `None` when the picture already fits the thumbnail edge: the message's thumbnail is then
-    /// its source.
+    /// A separate thumbnail when requested by the variant mode and encoding succeeds.
     pub thumbnail: Option<EncodedImage>,
     /// The compressed picture; `None` uploads the given file unchanged.
     pub original: Option<EncodedImage>,
@@ -263,14 +262,23 @@ pub trait MediaHttp: Send + Sync {
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 pub trait MediaTranscoder: Send + Sync {
-    /// The variants of a picture to send; `send_original` (「原图」) keeps the file as given.
-    /// `None` when this platform does not decode it (HEIC, SVG, over the pixel budget): it goes
-    /// as is.
+    /// The variants of a picture to send. `send_original` keeps the file as given.
+    /// `None` when this platform does not decode the picture.
     async fn image_variants(
         &self,
         source: &UploadInput,
         send_original: bool,
     ) -> Result<Option<ImageVariants>>;
+
+    /// The variants of one image in a group. A host may make a separate thumbnail even
+    /// when the static picture already fits the thumbnail dimensions.
+    async fn image_group_item_variants(
+        &self,
+        source: &UploadInput,
+        send_original: bool,
+    ) -> Result<Option<ImageVariants>> {
+        self.image_variants(source, send_original).await
+    }
 }
 
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]

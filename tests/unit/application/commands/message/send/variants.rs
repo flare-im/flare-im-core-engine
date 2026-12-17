@@ -309,7 +309,7 @@ async fn a_picture_without_variants_goes_as_is_and_is_its_own_thumbnail() {
 }
 
 #[tokio::test]
-async fn album_uses_one_upload_per_local_picture_and_preserves_fallback_metadata() {
+async fn album_uploads_available_thumbnails_and_preserves_fallback_metadata() {
     for (outcome, original, compressed) in [
         (
             Outcome::Variants {
@@ -339,7 +339,7 @@ async fn album_uses_one_upload_per_local_picture_and_preserves_fallback_metadata
         group.images[0].height = 30;
         let sent = submit_picture(draft, outcome, original).await;
         assert_eq!(sent.asked, [(path.to_owned(), original)]);
-        assert_eq!(sent.uploads.len(), 1);
+        assert_eq!(sent.uploads.len(), if compressed { 2 } else { 1 });
         assert_eq!(sent.uploads[0].payload, compressed.then(|| vec![2; 90]));
         let received = IMMessage::try_from(sent.message.to_proto()).unwrap();
         let Some(Elem::ImageGroup(group)) = received.content else {
@@ -359,7 +359,27 @@ async fn album_uses_one_upload_per_local_picture_and_preserves_fallback_metadata
             (first.width, first.height, first.blurhash.as_str()),
             (w, h, hash)
         );
-        assert_eq!(sent.progress, [(size / 2, size, false), (size, size, true)]);
+        if compressed {
+            assert_eq!(sent.uploads[1].payload, Some(vec![1; 10]));
+            let [entry] = group.thumbnails.as_slice() else {
+                panic!("one thumbnail for the local picture");
+            };
+            assert_eq!(entry.image_index, 0);
+            assert_eq!(entry.thumbnail.image_id, "file-2");
+            assert_eq!((entry.thumbnail.width, entry.thumbnail.height), (800, 600));
+            assert_eq!(
+                sent.progress,
+                [
+                    (45, 100, false),
+                    (90, 100, false),
+                    (95, 100, false),
+                    (100, 100, true)
+                ]
+            );
+        } else {
+            assert!(group.thumbnails.is_empty());
+            assert_eq!(sent.progress, [(size / 2, size, false), (size, size, true)]);
+        }
     }
 }
 

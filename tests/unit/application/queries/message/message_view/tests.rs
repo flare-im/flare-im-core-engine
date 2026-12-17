@@ -365,6 +365,7 @@ async fn media_items_carry_their_cached_copy_from_one_lookup() {
     }));
     let mut album = message("s2", "c", ConversationType::Single, "u2");
     album.content = Some(Elem::ImageGroup(ImageGroupElem {
+        thumbnails: Vec::new(),
         images: vec![picture("a1"), picture("a2")],
         description: String::new(),
         metadata: Default::default(),

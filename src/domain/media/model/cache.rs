@@ -17,7 +17,18 @@ pub fn message_media_file_ids(content: &Elem) -> Vec<&str> {
             .chain(&image.thumbnail)
             .map(picture)
             .collect(),
-        Elem::ImageGroup(album) => album.images.iter().map(picture).collect(),
+        Elem::ImageGroup(album) => album
+            .images
+            .iter()
+            .chain(album.thumbnails.iter().map(|entry| &entry.thumbnail))
+            .map(picture)
+            .collect(),
+        Elem::Forward(forward) => forward
+            .items
+            .iter()
+            .filter_map(|item| item.content.as_deref())
+            .flat_map(message_media_file_ids)
+            .collect(),
         Elem::Video(video) => std::iter::once(video.video_id.as_str())
             .chain(video.cover.as_ref().map(picture))
             .collect(),
@@ -50,6 +61,12 @@ pub fn visit_media_local_paths(
         Elem::ImageGroup(album) => album
             .images
             .iter_mut()
+            .chain(
+                album
+                    .thumbnails
+                    .iter_mut()
+                    .map(|entry| &mut entry.thumbnail),
+            )
             .for_each(|info| picture(info, visit)),
         Elem::Video(video) => {
             visit(&video.video_id, &mut video.local_path);
@@ -72,7 +89,7 @@ pub fn visit_media_local_paths(
 
 /// What a timeline row shows without being opened and is not on this device yet, as (file id,
 /// size the message states): the picture's thumbnail (the picture itself when it has none),
-/// album pictures, a video's cover and a voice message. A video or file is fetched when opened.
+/// album pictures and their thumbnails, a video's cover and a voice message. A video or file is fetched when opened.
 pub fn row_media_to_prefetch(content: &Elem) -> Vec<(&str, u64)> {
     fn missing<'a>(id: &'a str, size: i64, local_path: &Option<String>) -> Option<(&'a str, u64)> {
         (!id.trim().is_empty() && local_path.is_none())
@@ -90,7 +107,13 @@ pub fn row_media_to_prefetch(content: &Elem) -> Vec<(&str, u64)> {
             .and_then(picture)
             .into_iter()
             .collect(),
-        Elem::ImageGroup(album) => album.images.iter().filter_map(picture).collect(),
+        Elem::ImageGroup(album) => album
+            .thumbnails
+            .iter()
+            .map(|entry| &entry.thumbnail)
+            .chain(&album.images)
+            .filter_map(picture)
+            .collect(),
         Elem::Video(video) => video.cover.as_ref().and_then(picture).into_iter().collect(),
         Elem::Audio(audio) => missing(
             &audio.audio_id,

@@ -207,3 +207,28 @@ fn measures_a_sample_picture() {
         variants.blurhash,
     );
 }
+
+#[test]
+fn a_small_static_group_picture_has_a_thumbnail_without_upscaling() {
+    let source = jpeg(&photo(640, 480));
+    let variants = variants_of(
+        &source,
+        ImageVariantMode::Group {
+            send_original: false,
+        },
+    )
+    .unwrap();
+    assert!(variants.original.is_none());
+    assert_eq!(decoded_size(&variants.thumbnail.unwrap()), (640, 480));
+    assert!(
+        variants_of(
+            &source,
+            ImageVariantMode::Group {
+                send_original: true
+            }
+        )
+        .unwrap()
+        .thumbnail
+        .is_none()
+    );
+}
