@@ -76,6 +76,8 @@ impl From<ConversationParticipant> for WireParticipant {
             visible_from_seq: 0,
             // 「只接收@我」同理：由业务侧（群通知设置）投影下来，不由客户端回传。
             mention_only: false,
+            // 归档是本人的会话设置，走设置接口，不随参与者回传。
+            archived: false,
         }
     }
 }
