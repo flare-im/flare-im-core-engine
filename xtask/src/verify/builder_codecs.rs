@@ -5,13 +5,11 @@
 use anyhow::Result;
 use std::path::Path;
 
-use crate::codegen::APPLE_WIRE_CODEC;
+use crate::codegen::{APPLE_WIRE_CODEC, KOTLIN_WIRE_CODEC};
 use crate::{
     child_arr, emit_errors, fail, load_expanded_client_spec, lower_first,
     message_builder_request_models, str_field,
 };
-
-const KOTLIN_WIRE_CODEC: &str = include_str!("../../templates/android-adapter/codec/WireCodec.kt");
 
 pub(crate) fn verify_builder_request_codecs(root: &Path) -> Result<()> {
     let spec = load_expanded_client_spec(root)?;

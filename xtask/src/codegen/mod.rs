@@ -7,7 +7,9 @@ pub(crate) mod extension_pack;
 mod naming;
 mod orchestrator;
 mod platform_adapter;
-pub(crate) use platform_adapter::APPLE_WIRE_CODEC;
+pub(crate) use platform_adapter::{
+    APPLE_WIRE_CODEC, ARKTS_WIRE_CODEC, CANGJIE_WIRE_CODEC, KOTLIN_WIRE_CODEC,
+};
 mod platform_adapter_send;
 mod platform_api;
 mod platform_contract;

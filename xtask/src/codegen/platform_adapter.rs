@@ -18,6 +18,30 @@ use crate::{
     ts_api_module_key, ts_model_from_json_fn, upsert_text_file,
 };
 
+pub(crate) const KOTLIN_WIRE_CODEC: &str = concat!(
+    include_str!("../../templates/android-adapter/codec/WireCodec.kt"),
+    "\n",
+    include_str!("../../templates/android-adapter/codec/WireDecoders.kt"),
+);
+
+pub(crate) const ARKTS_WIRE_CODEC: &str = concat!(
+    include_str!("../../templates/harmony-arkts-adapter/codec/WireCodec.ets"),
+    "\n",
+    include_str!("../../templates/harmony-arkts-adapter/codec/WireEventsAndResponses.ets"),
+);
+
+pub(crate) const CANGJIE_WIRE_CODEC: &str = concat!(
+    include_str!("../../templates/harmony-cangjie-adapter/codec/WireCodec.cj"),
+    "\n",
+    include_str!("../../templates/harmony-cangjie-adapter/codec/WireConversations.cj"),
+    "\n",
+    include_str!("../../templates/harmony-cangjie-adapter/codec/WireContent.cj"),
+    "\n",
+    include_str!("../../templates/harmony-cangjie-adapter/codec/WireBuilders.cj"),
+    "\n",
+    include_str!("../../templates/harmony-cangjie-adapter/codec/WireEvents.cj"),
+);
+
 pub(crate) const APPLE_WIRE_CODEC: &str = concat!(
     include_str!("../../templates/apple-adapter/codec/WireCodec.swift"),
     include_str!("../../templates/apple-adapter/codec/WireRequests.swift"),
@@ -442,7 +466,7 @@ fn platform_wire_codec_targets(root: &Path) -> Vec<GeneratedTextTarget> {
             path: root.join(
                 "packages/flare-core-android-sdk/src/main/kotlin/com/flare/im/generated/adapter/codec/WireCodec.kt",
             ),
-            body: include_str!("../../templates/android-adapter/codec/WireCodec.kt").to_string(),
+            body: KOTLIN_WIRE_CODEC.to_string(),
         },
         GeneratedTextTarget {
             path: root.join("packages/flare-core-flutter-sdk/lib/src/generated/adapter/codec/wire_codec.dart"),
@@ -466,14 +490,14 @@ fn platform_wire_codec_targets(root: &Path) -> Vec<GeneratedTextTarget> {
             path: root.join(
                 "packages/flare-core-harmony-arkts-sdk/src/main/ets/generated/adapter/codec/WireCodec.ets",
             ),
-            body: include_str!("../../templates/harmony-arkts-adapter/codec/WireCodec.ets")
+            body: ARKTS_WIRE_CODEC
                 .to_string(),
         },
         GeneratedTextTarget {
             path: root.join(
                 "packages/flare-core-harmony-cangjie-sdk/src/generated/adapter/codec/WireCodec.cj",
             ),
-            body: include_str!("../../templates/harmony-cangjie-adapter/codec/WireCodec.cj")
+            body: CANGJIE_WIRE_CODEC
                 .to_string(),
         },
     ]
