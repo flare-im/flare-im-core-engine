@@ -285,6 +285,7 @@ async fn page_acknowledging_a_known_refusal_succeeds_without_repeating_the_comma
         payload: json!({}),
         conversation: None,
         message_id: None,
+        expected_command_id: Some("stable"),
         policy: &ack,
         continuation: None,
     };

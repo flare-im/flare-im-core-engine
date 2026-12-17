@@ -51,6 +51,9 @@ pub use file_upload::{PluginFileUploadPage, PluginFileUploadRequest};
 #[path = "capability_app_notices.rs"]
 mod app_notices;
 mod flow;
+#[cfg(all(test, feature = "storage-sqlite", not(target_arch = "wasm32")))]
+#[path = "../../../../../tests/unit/runtime/extension/host/capability/capability_page_recovery_tests.rs"]
+mod page_recovery_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "../../../../../tests/unit/runtime/extension/host/capability/capability_page_tests.rs"]
 mod page_tests;

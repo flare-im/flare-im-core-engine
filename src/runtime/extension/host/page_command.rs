@@ -4,7 +4,7 @@ use crate::runtime::extension::host::capability::CapabilityApi;
 use crate::{
     CoreSdkError, ErrorCode, Result,
     extension::capability::port::{
-        PluginCommand, PluginCommandRecord, PluginCommandScope, PluginCommandStore,
+        PluginCommand, PluginCommandRecord, PluginCommandScope, PluginCommandStore, command_error,
     },
 };
 use flare_im_plugin_sdk_protocol::{
@@ -23,6 +23,7 @@ pub(super) struct PageCommandCall<'a> {
     pub payload: Value,
     pub conversation: Option<&'a str>,
     pub message_id: Option<&'a str>,
+    pub expected_command_id: Option<&'a str>,
     pub policy: &'a UiPageCommand,
     pub continuation: Option<UiActionContinuation>,
 }
@@ -196,6 +197,7 @@ impl CapabilityApi {
             mut payload,
             conversation,
             message_id,
+            expected_command_id,
             policy,
             continuation,
         } = call;
@@ -228,19 +230,18 @@ impl CapabilityApi {
                 "sdk.plugin_command.invalid_scope",
             ));
         }
-        let command = match policy.mode {
+        let existing = match policy.mode {
             UiPageCommandMode::Observe => {
                 return self
                     .observe_page_command(catalog, plugin, operation, &scope, pending)
                     .await;
             }
             UiPageCommandMode::Retry | UiPageCommandMode::Acknowledge => {
-                let r = pending.ok_or_else(|| {
-                    CoreSdkError::localized(
-                        ErrorCode::InvalidParameter,
-                        "sdk.plugin_command.command_changed",
-                    )
-                })?;
+                let r = pending
+                    .filter(|record| {
+                        expected_command_id == Some(record.command.command_id.as_str())
+                    })
+                    .ok_or_else(|| command_error("command_changed"))?;
                 if policy.mode == UiPageCommandMode::Retry && r.command.capability_id != operation {
                     return Err(CoreSdkError::localized(
                         ErrorCode::PermissionDenied,
@@ -248,23 +249,12 @@ impl CapabilityApi {
                     ));
                 }
                 if policy.mode == UiPageCommandMode::Acknowledge {
-                    let original = r.response.ok_or_else(|| {
-                        CoreSdkError::system("unknown command cannot be acknowledged")
-                    })?;
-                    store.acknowledge(&scope, &r.command.command_id).await?;
                     return Ok((
-                        CapabilityDispatchResult {
-                            request_id: String::new(),
-                            success: true,
-                            plugin_id: plugin.into(),
-                            capability_id: operation.into(),
-                            data: json!({"acknowledged":true,"commandId":r.command.command_id,"originalResponse":original}),
-                            error: None,
-                        },
+                        acknowledge_page_command(store, &scope, r, plugin, operation).await?,
                         None,
                     ));
                 }
-                r.command
+                r
             }
             UiPageCommandMode::Submit => {
                 if payload.get("commandId").is_none() {
@@ -281,14 +271,14 @@ impl CapabilityApi {
                     continuation,
                 };
                 prepare_page_command(store, &scope, &command, pending).await?;
-                command
+                store
+                    .pending(&scope)
+                    .await?
+                    .filter(|record| record.command == command)
+                    .ok_or_else(|| CoreSdkError::system("page command missing"))?
             }
         };
-        let existing = store
-            .pending(&scope)
-            .await?
-            .filter(|record| record.command == command)
-            .ok_or_else(|| CoreSdkError::system("page command missing"))?;
+        let command = existing.command;
         let response = if let Some(v) = existing.response {
             crate::domain::content::policy::json::from_value(v)
                 .map_err(|_| CoreSdkError::system("invalid journal response"))?
@@ -356,6 +346,37 @@ impl CapabilityApi {
         )
         .map_err(|_| CoreSdkError::system("invalid journal response"))
     }
+}
+
+async fn acknowledge_page_command(
+    store: &dyn PluginCommandStore,
+    scope: &PluginCommandScope,
+    record: PluginCommandRecord,
+    plugin: &str,
+    operation: &str,
+) -> Result<CapabilityDispatchResult> {
+    let original = record
+        .response
+        .ok_or_else(|| CoreSdkError::system("unknown command cannot be acknowledged"))?;
+    let command_id = record.command.command_id;
+    store
+        .acknowledge(scope, &command_id)
+        .await
+        .map_err(|error| {
+            if error.reason() == "sdk.plugin_command.unresolved_command" {
+                command_error("command_changed")
+            } else {
+                error
+            }
+        })?;
+    Ok(CapabilityDispatchResult {
+        request_id: String::new(),
+        success: true,
+        plugin_id: plugin.into(),
+        capability_id: operation.into(),
+        data: json!({"acknowledged":true,"commandId":command_id,"originalResponse":original}),
+        error: None,
+    })
 }
 
 async fn prepare_page_command(

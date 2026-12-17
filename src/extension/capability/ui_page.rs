@@ -378,6 +378,16 @@ pub(crate) struct PageActionRequest {
     pub locale: String,
 }
 
+impl PageActionRequest {
+    pub(crate) fn journal_command_id(&self) -> Option<&str> {
+        self.data
+            .as_ref()?
+            .get("journal")?
+            .get("commandId")?
+            .as_str()
+    }
+}
+
 /// Whether an invoke request is a page action (`page` instead of `message`).
 pub(crate) fn is_page_action(request: &Value) -> bool {
     request.get("page").is_some() && request.get("message").is_none()
