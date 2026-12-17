@@ -119,6 +119,15 @@ impl MessageReader for PersistingMessageStore {
         Ok(rows)
     }
 
+    async fn get_local_unsent(&self, conversation_id: &str) -> Result<Vec<IMMessage>> {
+        let _write = self.reserve_write().await?;
+        // A read without bounds restores every row without a seq; one confirmed row is its least.
+        self.restore_window(conversation_id, None, None, Some(1), None)
+            .await?;
+        self.finish_read(self.inner.get_local_unsent(conversation_id).await)
+            .await
+    }
+
     async fn oldest_conversation_seq(&self, conversation_id: &str) -> Result<Option<u64>> {
         Ok(self
             .get_by_conversation_after(conversation_id, 0, 1)

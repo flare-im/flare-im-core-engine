@@ -378,6 +378,10 @@ impl MessageReader for CountingMessageStore {
         Ok(rows)
     }
 
+    async fn get_local_unsent(&self, conversation_id: &str) -> Result<Vec<IMMessage>> {
+        self.inner.get_local_unsent(conversation_id).await
+    }
+
     async fn get_by_conversation(
         &self,
         conversation_id: &str,
@@ -525,7 +529,19 @@ impl Harness {
     /// A view that prefetches the media its rows show through `media`, with rows that show the
     /// copies in `cache`.
     pub async fn with_media(setup: Setup<'_>, media: Option<TestMedia>) -> Self {
-        let stores = in_memory_im_provider();
+        Self::with_stores_and_media(setup, in_memory_im_provider(), media).await
+    }
+
+    /// The same view over another store, such as the SQLite adapter.
+    pub async fn with_stores(setup: Setup<'_>, stores: StoreProvider) -> Self {
+        Self::with_stores_and_media(setup, stores, None).await
+    }
+
+    async fn with_stores_and_media(
+        setup: Setup<'_>,
+        stores: StoreProvider,
+        media: Option<TestMedia>,
+    ) -> Self {
         stores
             .conversations
             .save_one(&Conversation {

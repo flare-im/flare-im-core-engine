@@ -30,11 +30,12 @@ impl ViewEngine {
         let page_limit = normalized_message_limit(request.message_limit) as usize;
         // view 已关闭（用户切走会话 / silent_refresh 替换了 view）是无害竞态：
         // 加载更多历史对已关闭的 timeline 无意义，静默返回而非报错打断 UI。
-        let Some((conversation_id, oldest_seq)) = self
+        let Some((conversation_id, oldest_seq, first)) = self
             .with_timeline_for_paging(&view_id, |view| {
                 (
                     view.window.conversation_id.clone(),
                     view.window.oldest_seq(),
+                    view.window.messages.first().cloned(),
                 )
             })
             .await
@@ -42,9 +43,21 @@ impl ViewEngine {
             return Ok(closed_page(view_id));
         };
 
-        let page = self
+        let mut page = self
             .read_older_page(&conversation_id, oldest_seq, page_limit)
             .await?;
+        let unsent = self.inner.timeline.local_unsent(&conversation_id).await?;
+        let page_oldest = page
+            .messages
+            .iter()
+            .min_by(|left, right| IMMessage::compare_for_timeline_asc(left, right))
+            .cloned();
+        page.messages.extend(unsent_rows_in_span(
+            unsent,
+            page_oldest.as_ref(),
+            page.has_older,
+            first.as_ref(),
+        ));
 
         let (loaded_count, revision, update) = {
             let mut views = self.inner.views.write().await;

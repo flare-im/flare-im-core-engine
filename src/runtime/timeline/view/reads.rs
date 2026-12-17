@@ -121,6 +121,12 @@ impl TimelineReads {
             .await
     }
 
+    pub(crate) async fn local_unsent(&self, conversation_id: &str) -> Result<Vec<IMMessage>> {
+        self.session_guard
+            .run(self.reader.local_unsent(conversation_id))
+            .await
+    }
+
     pub(crate) async fn reload_timeline_window(
         &self,
         conversation_id: &str,

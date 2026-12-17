@@ -261,6 +261,15 @@ impl MessageViewAssembler {
         .await
     }
 
+    /// 发送失败的本机行（[`IMMessage::is_local_unsent_for_timeline`]），投影与 [`Self::list`] 相同。
+    pub async fn local_unsent(&self, conversation_id: &str) -> Result<Vec<IMMessage>> {
+        let floor = self.history_visibility_floor(conversation_id).await?;
+        let mut views = self.store.get_local_unsent(conversation_id).await?;
+        views.retain(|message| message_visible_after_clear(message, floor));
+        self.hydrate_messages_for_view(&mut views).await?;
+        Ok(views)
+    }
+
     /// Refresh the current window and probe only the next older row when supported.
     pub async fn latest_window_through(
         &self,

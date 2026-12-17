@@ -489,6 +489,14 @@ impl IMMessage {
             && (self.local_state.sending || self.local_state.uploading)
     }
 
+    /// 本机发出、没拿到 seq、也不在发送中的行（发送失败）：按发送时间留在时间线原位，
+    /// 只在窗口铺到那个时间时才进窗口。
+    pub fn is_local_unsent_for_timeline(&self) -> bool {
+        self.conversation_seq == 0
+            && self.local_state.is_local
+            && !self.is_local_pending_for_timeline()
+    }
+
     /// 消息时间线升序比较：服务端序列为主，本地待 ACK 消息稳定留在尾部。
     pub fn compare_for_timeline_asc(left: &Self, right: &Self) -> Ordering {
         let left_seq = left.conversation_seq;

@@ -450,6 +450,9 @@ pub trait MessageReader: Send + Sync {
     ) -> Result<Vec<IMMessage>> {
         self.get_by_conversation(conversation_id, 0, limit).await
     }
+    /// 该会话里发送失败的本机行（[`IMMessage::is_local_unsent_for_timeline`]），由新到旧。
+    /// 时间线按发送时间把它们放回原位，最新窗口与往旧翻页都从这里取。
+    async fn get_local_unsent(&self, conversation_id: &str) -> Result<Vec<IMMessage>>;
     /// 往新的方向读：`seq > after_seq` 的已分配序列号的消息，按 seq **升序**最多 `limit` 条
     /// （时间线视图往新翻页、围绕某条消息打开时用）。与 [`Self::get_by_conversation`] 的翻页读法
     /// 一样不含待发送行、遵守本地清空水位。

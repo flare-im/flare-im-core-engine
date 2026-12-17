@@ -14,9 +14,11 @@ use crate::application::commands::notification::{
     NotificationHandlerRegistry, NotificationInboundPipeline,
 };
 use crate::application::commands::{EventDeduper, MessageDeduper};
+use crate::domain::IMMessage;
 use crate::error::{ErrorCode, Result};
 use crate::events::EventBus;
-use crate::infrastructure::persistence::in_memory_im_provider;
+use crate::infrastructure::persistence::{StoreProvider, in_memory_im_provider};
+use flare_im_core_protocol::common::Message as ProtoMessage;
 
 // ---- 区间 ---------------------------------------------------------------------------------
 
@@ -330,6 +332,96 @@ async fn a_backfill_that_proves_nothing_is_not_repeated() {
     assert_eq!(h.load_older().await.unwrap(), 0);
     assert_eq!(h.server.take_requests(), vec![Req::Before(61, 40)]);
     assert_eq!(h.window().await, (seqs(61, 100), true));
+}
+
+// ---- 发送失败的本地行 ----------------------------------------------------------------------
+
+/// 发送失败的行没有 seq，留在发送时的时间位置：它比最新一页旧，就不进最新窗口，往旧翻到它的
+/// 时间时才出现在 35 与 36 之间；每次往旧翻页都只在旧的一端加行。
+async fn an_old_failed_send_waits_for_its_page(stores: StoreProvider) {
+    let h = Harness::with_stores(
+        Setup {
+            page_size: 10,
+            max_seq: 60,
+            visible_after_seq: 0,
+            server: &[[1, 60]],
+            local: &[],
+            coverage: &[[31, 60]],
+        },
+        stores,
+    )
+    .await;
+    // Server time follows seq, as it does live.
+    let timed = (31..=60)
+        .map(|seq| {
+            IMMessage::try_from(ProtoMessage {
+                created_at: seq as i64 * 10,
+                ..proto(seq)
+            })
+            .unwrap()
+        })
+        .collect::<Vec<_>>();
+    h.stores.messages.save_batch(&timed).await.unwrap();
+    let mut failed = IMMessage::try_from(ProtoMessage {
+        conversation_id: CONVERSATION.into(),
+        client_msg_id: "failed".into(),
+        sender_id: "me".into(),
+        ..Default::default()
+    })
+    .unwrap();
+    failed.local_state.is_local = true;
+    failed.local_state.failed = true;
+    failed.local_state.sort_ts = 355;
+    h.stores.messages.save_one(&failed).await.unwrap();
+
+    let held = || {
+        h.host
+            .lock()
+            .unwrap()
+            .rows
+            .iter()
+            .map(|row| match row.conversation_seq {
+                0 => row.client_msg_id.clone(),
+                seq => seq.to_string(),
+            })
+            .collect::<Vec<_>>()
+    };
+    let expected = |from: u64| {
+        let mut rows = (from..=60).map(|seq| seq.to_string()).collect::<Vec<_>>();
+        if from <= 35 {
+            rows.insert((36 - from) as usize, "failed".into());
+        }
+        rows
+    };
+
+    h.open().await;
+    assert_eq!(held(), expected(51), "the latest window");
+    for from in [41, 31] {
+        let before = held();
+        h.load_older().await.unwrap();
+        let after = held();
+        assert!(
+            after.ends_with(&before),
+            "an older page only adds older rows"
+        );
+        assert_eq!(after, expected(from), "after paging to {from}");
+    }
+}
+
+#[tokio::test]
+async fn an_old_failed_send_waits_for_its_page_in_memory() {
+    an_old_failed_send_waits_for_its_page(in_memory_im_provider()).await;
+}
+
+#[cfg(all(feature = "storage-sqlite", not(target_arch = "wasm32")))]
+#[tokio::test]
+async fn an_old_failed_send_waits_for_its_page_in_sqlite() {
+    let root = std::env::temp_dir().join(format!("flare-failed-send-{}", uuid::Uuid::new_v4()));
+    let stores =
+        crate::sqlite_test_adapter::provider::open_sqlite_store_for_user(&root, "core", "a", "me")
+            .await
+            .unwrap();
+    an_old_failed_send_waits_for_its_page(stores).await;
 }
 
 // ---- 不回跳 --------------------------------------------------------------------------------

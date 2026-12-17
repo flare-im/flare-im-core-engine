@@ -250,6 +250,17 @@ impl MessageReader for MemoryMessageStore {
         Ok(rows.into_iter().cloned().collect())
     }
 
+    async fn get_local_unsent(&self, conversation_id: &str) -> Result<Vec<IMMessage>> {
+        let data = self.data.read().await;
+        let mut rows: Vec<_> = data
+            .conversation(conversation_id)
+            .filter(|message| message.is_local_unsent_for_timeline())
+            .cloned()
+            .collect();
+        rows.sort_by(IMMessage::compare_for_latest_window_desc);
+        Ok(rows)
+    }
+
     async fn get_by_conversation_after(
         &self,
         conversation_id: &str,

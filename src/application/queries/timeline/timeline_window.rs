@@ -221,6 +221,27 @@ pub(crate) fn timeline_change(
     }))
 }
 
+/// 发送失败的本机行没有 seq，按发送时间排在时间线原位。一段窗口只收排在 `anchor`（这段最旧的
+/// 已确认行，没有时是紧挨在下面的那一行）之后、`before` 之前的；下面已没有历史时不看 `anchor`。
+/// 更早的随往旧翻页进来，所以失败行既不占最新一页的名额，也不会贴在窗口顶上。
+pub(crate) fn unsent_rows_in_span(
+    unsent: Vec<IMMessage>,
+    anchor: Option<&IMMessage>,
+    has_older: bool,
+    before: Option<&IMMessage>,
+) -> Vec<IMMessage> {
+    unsent
+        .into_iter()
+        .filter(|row| {
+            (!has_older
+                || anchor
+                    .is_some_and(|anchor| IMMessage::compare_for_timeline_asc(row, anchor).is_ge()))
+                && before
+                    .is_none_or(|before| IMMessage::compare_for_timeline_asc(row, before).is_lt())
+        })
+        .collect()
+}
+
 /// 并入窗口之下的一页（由新到旧）。已在窗口里的行跳过；返回并入了几行。
 pub(crate) fn prepend_older(window: &mut TimelineWindow, older: &[IMMessage]) -> u32 {
     let keys = window.keys();

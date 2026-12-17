@@ -46,6 +46,10 @@ impl MessageReader for UnreadableWhileFailing {
         self.inner.get_by_client_msg_id(client_msg_id).await
     }
 
+    async fn get_local_unsent(&self, conversation_id: &str) -> Result<Vec<IMMessage>> {
+        self.inner.get_local_unsent(conversation_id).await
+    }
+
     async fn get_by_conversation(
         &self,
         conversation_id: &str,

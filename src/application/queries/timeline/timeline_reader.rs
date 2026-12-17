@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use crate::application::queries::timeline::timeline_window::unsent_rows_in_span;
 use crate::application::queries::{ConversationViewAssembler, MessageViewAssembler};
 use crate::domain::timeline::model::TimelineSyncScope;
 use crate::domain::{
@@ -107,10 +108,15 @@ impl TimelineReader {
                 freshness: TimelineFreshness::default(),
             });
         }
-        // 多读一行：判断窗口之下本地还有没有行。
+        let unsent = self
+            .message_view_assembler
+            .local_unsent(conversation_id)
+            .await?;
+        // 多读一行：判断窗口之下本地还有没有行。失败行另按时间放，不占这一页的名额。
+        let read_limit = (limit + 1 + unsent.len()) as u32;
         let mut rows = self
             .message_view_assembler
-            .list(conversation_id, 0, limit as u32 + 1)
+            .list(conversation_id, 0, read_limit)
             .await?;
         let conversation = self.view_assembler.get(conversation_id).await?;
         if self
@@ -119,7 +125,7 @@ impl TimelineReader {
         {
             rows = self
                 .message_view_assembler
-                .list(conversation_id, 0, limit as u32 + 1)
+                .list(conversation_id, 0, read_limit)
                 .await?;
         }
         let coverage = self
@@ -128,23 +134,23 @@ impl TimelineReader {
         let highest = coverage.highest_proven_seq();
         let latest = coverage.latest_range();
         let mut messages = Vec::with_capacity(limit.min(rows.len()));
-        let mut rows_below = false;
+        let mut below = None;
         for row in rows {
-            if messages.len() == limit {
-                rows_below = true;
-                break;
+            if row.is_local_unsent_for_timeline() {
+                continue;
             }
             let seq = row.conversation_seq;
             let joins_latest =
                 seq == 0 || seq > highest || latest.is_some_and(|range| range.contains(seq));
-            if !joins_latest {
-                rows_below = true;
+            if messages.len() == limit || !joins_latest {
+                below = Some(row);
                 break;
             }
             messages.push(row);
         }
-        messages.sort_by(IMMessage::compare_for_timeline_asc);
-        let has_more = window_has_older(&messages, rows_below, &coverage, conversation.as_ref());
+        let has_more =
+            window_has_older(&messages, below.is_some(), &coverage, conversation.as_ref());
+        place_unsent(&mut messages, unsent, below.as_ref(), has_more);
         Ok(ConversationTimelineSnapshot {
             conversation,
             messages,
@@ -220,6 +226,13 @@ impl TimelineReader {
             .await
     }
 
+    /// 发送失败的本机行（见 [`unsent_rows_in_span`]），往旧翻页时按时间并入。
+    pub(crate) async fn local_unsent(&self, conversation_id: &str) -> Result<Vec<IMMessage>> {
+        self.message_view_assembler
+            .local_unsent(conversation_id.trim())
+            .await
+    }
+
     /// 区间内读本地：seq 落在 `[from_seq, before_seq)` 的行，由新到旧最多 `limit` 行。
     /// 第二项说明这一段里本地是否还有更旧的行。区间之外的行一律不读——不越过缺口。
     pub(crate) async fn timeline_rows_in_range(
@@ -258,9 +271,14 @@ impl TimelineReader {
     ) -> Result<ConversationTimelineSnapshot> {
         let conversation_id = conversation_id.trim();
         let limit = limit.max(1);
+        let unsent = self
+            .message_view_assembler
+            .local_unsent(conversation_id)
+            .await?;
+        let read_limit = limit.saturating_add(1 + unsent.len()) as u32;
         let mut rows = self
             .message_view_assembler
-            .latest_window_through(conversation_id, oldest_seq, limit.saturating_add(1) as u32)
+            .latest_window_through(conversation_id, oldest_seq, read_limit)
             .await?;
         let conversation = self.view_assembler.get(conversation_id).await?;
         if self
@@ -269,24 +287,28 @@ impl TimelineReader {
         {
             rows = self
                 .message_view_assembler
-                .latest_window_through(conversation_id, oldest_seq, limit.saturating_add(1) as u32)
+                .latest_window_through(conversation_id, oldest_seq, read_limit)
                 .await?;
         }
         let coverage = self
             .coverage_with_floor(conversation_id, conversation.as_ref())
             .await?;
         let mut messages = Vec::with_capacity(limit.min(rows.len()));
-        let mut rows_below = false;
+        let mut below = None;
         for row in rows {
+            if row.is_local_unsent_for_timeline() {
+                continue;
+            }
             let seq = row.conversation_seq;
             if (seq != 0 && seq < oldest_seq) || messages.len() == limit {
-                rows_below = true;
+                below = Some(row);
                 break;
             }
             messages.push(row);
         }
-        messages.sort_by(IMMessage::compare_for_timeline_asc);
-        let has_more = window_has_older(&messages, rows_below, &coverage, conversation.as_ref());
+        let has_more =
+            window_has_older(&messages, below.is_some(), &coverage, conversation.as_ref());
+        place_unsent(&mut messages, unsent, below.as_ref(), has_more);
         Ok(ConversationTimelineSnapshot {
             conversation,
             messages,
@@ -352,6 +374,29 @@ impl TimelineReader {
 /// 窗口之下还有没有可见消息（视图的 hasOlder）：只由已证实区间与窗口之下的本地行决定。
 /// 空窗口按会话已知的最新 seq（摘要 `max_seq` 与最高已证实 seq 取大）之上一位判断，
 /// 所以会话 `max_seq` 不超过可见下限时为 false。
+/// 把发送失败的行按 [`unsent_rows_in_span`] 放进窗口，再按时间线排好。窗口里没有已确认行时，
+/// 以紧挨在下面的那一行（`below`）为界。
+fn place_unsent(
+    messages: &mut Vec<IMMessage>,
+    unsent: Vec<IMMessage>,
+    below: Option<&IMMessage>,
+    has_older: bool,
+) {
+    let anchor = messages
+        .iter()
+        .filter(|message| message.conversation_seq > 0)
+        .min_by(|left, right| IMMessage::compare_for_timeline_asc(left, right))
+        .or(below)
+        .cloned();
+    messages.extend(unsent_rows_in_span(
+        unsent,
+        anchor.as_ref(),
+        has_older,
+        None,
+    ));
+    messages.sort_by(IMMessage::compare_for_timeline_asc);
+}
+
 pub(crate) fn window_has_older(
     messages: &[IMMessage],
     rows_below: bool,

@@ -231,6 +231,10 @@ impl MessageReader for NoopMessageStore {
         Ok(None)
     }
 
+    async fn get_local_unsent(&self, _conversation_id: &str) -> Result<Vec<IMMessage>> {
+        Ok(Vec::new())
+    }
+
     async fn get_by_conversation(
         &self,
         _conversation_id: &str,

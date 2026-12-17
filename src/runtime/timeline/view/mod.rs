@@ -37,7 +37,7 @@ use crate::application::queries::timeline::timeline_projection::{
 };
 use crate::application::queries::timeline::timeline_window::{
     CompareRows, MAX_TIMELINE_WINDOW_MESSAGES, TimelineChange, TimelineWindow, append_newer,
-    apply_reread_rows, json_changed, merge_live, timeline_change,
+    apply_reread_rows, json_changed, merge_live, timeline_change, unsent_rows_in_span,
 };
 use crate::application::queries::timeline::view_refresh::{
     MessageRef, ViewRefreshPlan, ViewRefreshTarget, conversation_list_view_update, keyed_delta_ops,

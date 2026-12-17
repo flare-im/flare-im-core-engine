@@ -188,6 +188,23 @@ impl MessageReader for SqliteMessageRepo {
         Ok(out)
     }
 
+    async fn get_local_unsent(&self, conversation_id: &str) -> Result<Vec<IMMessage>> {
+        // `IMMessage::is_local_unsent_for_timeline`: local, no seq, and not sending or uploading.
+        let sql = format!(
+            r#"SELECT {} FROM messages
+               WHERE conversation_id = ? AND conversation_seq = 0 AND is_local = 1
+                 AND NOT (failed = 0 AND (sending = 1 OR uploading = 1))
+               ORDER BY max(max(sort_ts, created_at), client_created_at) DESC"#,
+            MESSAGE_SELECT_COLS
+        );
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(conversation_id)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        rows.iter().map(|row| self.row_to_immessage(row)).collect()
+    }
+
     async fn get_by_conversation_after(
         &self,
         conversation_id: &str,
