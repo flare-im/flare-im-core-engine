@@ -376,9 +376,14 @@ impl ConversationWriter for MemoryConversationStore {
         let mut data = self.data.write().await;
         if let Some(conv) = data.get_mut(conversation_id) {
             conv.last_message_id = None;
+            conv.last_sender_id = None;
             conv.last_message_preview = None;
             conv.last_message_at = None;
             conv.unread_count = 0;
+            // 与 SQLite 同一口径：清空到的水位算读过，之后的摘要不再把被清掉的消息算回未读和角标。
+            conv.last_read_seq = conv.last_read_seq.max(cleared_through_seq);
+            conv.max_seq = conv.max_seq.max(cleared_through_seq);
+            conv.visible_after_seq = conv.visible_after_seq.max(cleared_through_seq);
             if cleared_through_seq > 0 {
                 crate::domain::set_local_cleared_through_seq(&mut conv.ext, cleared_through_seq);
             }

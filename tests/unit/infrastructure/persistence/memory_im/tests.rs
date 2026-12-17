@@ -913,3 +913,28 @@ async fn plugin_shared_state_moves_forward_only_and_survives_ack_and_sync() {
     assert_eq!(voters(&newer), Some((4, 5)));
     assert_eq!(newer.attributes["pluginSharedEntity"], "poll-1");
 }
+
+/// 清空聊天记录（Web 的 IndexedDB 存储也走这里）：已读游标推进到清空水位，未读与角标不再算被清掉的。
+#[tokio::test]
+async fn clearing_chat_history_reads_through_the_cleared_seq() {
+    let store = MemoryConversationStore::new();
+    let mut conversation = Conversation::from_conversation_id("conv-memory-clear".to_string());
+    conversation.max_seq = 12;
+    conversation.last_read_seq = 7;
+    conversation.unread_count = 5;
+    conversation.last_sender_id = Some("u2".to_string());
+    store.save_one(&conversation).await.unwrap();
+
+    store
+        .clear_local_chat_history("conv-memory-clear", 12)
+        .await
+        .unwrap();
+
+    let cleared = store.get("conv-memory-clear").await.unwrap().unwrap();
+    assert_eq!(cleared.last_read_seq, 12);
+    assert_eq!(cleared.max_seq, 12);
+    assert_eq!(cleared.visible_after_seq, 12);
+    assert_eq!(cleared.unread_count, 0);
+    assert!(cleared.last_sender_id.is_none());
+    assert_eq!(crate::domain::unread_counted_in_total(&cleared), 0);
+}
