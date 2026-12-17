@@ -33,6 +33,7 @@ use super::host::{
 };
 
 mod conversations;
+mod media_cache;
 mod messages;
 mod search;
 
@@ -831,7 +832,7 @@ pub(crate) async fn build_account_store(
             writes.clone(),
         )),
         conversations: Arc::new(PersistingConversationStore::new(
-            account,
+            account.clone(),
             conversations,
             messages,
             timeline_coverage.clone(),
@@ -844,8 +845,10 @@ pub(crate) async fn build_account_store(
         pending_send_reader: Some(pending.clone()),
         pending_send_writer: Some(pending),
         upload_manifest_store: None,
-        // Browser WASM: rely on gateway presigned URLs + HTTP cache; skip blob IDB cache.
+        // The host owns browser media bytes. Keep native cache-based prefetch disabled.
         media_cache_store: None,
+        media_cache_invalidation: Some(Arc::new(account.clone())),
+        sent_picture_cache: Some(Arc::new(account)),
         media_cache_admin: None,
         user_file_download_store: None,
         user_profiles_reader: Some(cache.profiles_reader),

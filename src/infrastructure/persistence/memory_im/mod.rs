@@ -115,6 +115,9 @@ pub fn in_memory_im_provider() -> StoreProvider {
         pending_send_writer: Some(pending),
         upload_manifest_store: None,
         media_cache_store: None,
+        media_cache_invalidation: None,
+        #[cfg(target_arch = "wasm32")]
+        sent_picture_cache: None,
         media_cache_admin: None,
         user_file_download_store: None,
         user_profiles_reader: Some(user_profiles.clone()),

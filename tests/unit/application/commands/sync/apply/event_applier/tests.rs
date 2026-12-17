@@ -153,6 +153,7 @@ async fn an_in_flight_recall_stays_outside_the_sync_cursor_and_can_retry_after_f
         pending_send_writer: None,
         upload_manifest_store: None,
         media_cache_store: None,
+        media_cache_invalidation: None,
         media_cache_admin: None,
         user_file_download_store: None,
         user_profiles_reader: None,
@@ -258,6 +259,7 @@ async fn replay_read_receipt_marks_outgoing_messages_as_read() {
             pending_send_writer: None,
             upload_manifest_store: None,
             media_cache_store: None,
+            media_cache_invalidation: None,
             media_cache_admin: None,
             user_file_download_store: None,
             user_profiles_reader: None,
@@ -337,6 +339,7 @@ async fn replay_edits_never_make_or_unmake_a_plugin_card() {
             pending_send_writer: None,
             upload_manifest_store: None,
             media_cache_store: None,
+            media_cache_invalidation: None,
             media_cache_admin: None,
             user_file_download_store: None,
             user_profiles_reader: None,
@@ -447,6 +450,7 @@ async fn replay_plugin_state_waits_for_its_card_then_applies_newer_versions_only
             pending_send_writer: None,
             upload_manifest_store: None,
             media_cache_store: None,
+            media_cache_invalidation: None,
             media_cache_admin: None,
             user_file_download_store: None,
             user_profiles_reader: None,
@@ -568,6 +572,7 @@ async fn a_recalled_or_deleted_message_leaves_the_media_cache() {
             pending_send_writer: None,
             upload_manifest_store: None,
             media_cache_store: Some(cache.clone()),
+            media_cache_invalidation: Some(cache.clone()),
             media_cache_admin: None,
             user_file_download_store: None,
             user_profiles_reader: None,
@@ -578,7 +583,7 @@ async fn a_recalled_or_deleted_message_leaves_the_media_cache() {
         EventBus::new(),
         EventDeduper::new(Some(32)),
     );
-    for (seq, file_id) in [(1, "pic-recalled"), (2, "pic-deleted")] {
+    for (seq, file_id) in [(1, "pic-recalled"), (2, "pic-deleted"), (3, "pic-private")] {
         let info = |id: &str| ImageInfo {
             image_id: id.into(),
             ..Default::default()
@@ -617,6 +622,12 @@ async fn a_recalled_or_deleted_message_leaves_the_media_cache() {
             scope: Some(2),
             ..Default::default()
         }),
+        Payload::Delete(MessageDeleteEvent {
+            server_msg_id: "server-3".into(),
+            scope: Some(1),
+            target_user_id: Some("u1".into()),
+            ..Default::default()
+        }),
     ]
     .into_iter()
     .enumerate()
@@ -632,7 +643,7 @@ async fn a_recalled_or_deleted_message_leaves_the_media_cache() {
         applier
             .apply_events("u1", &events, ReplayMode::CriticalEvents)
             .await,
-        [true, true]
+        [true, true, true]
     );
     for gone in [
         "pic-recalled",
@@ -646,5 +657,13 @@ async fn a_recalled_or_deleted_message_leaves_the_media_cache() {
         );
     }
     assert!(cache.get_cached("pic-kept").await.unwrap().is_some());
+    assert!(cache.get_cached("pic-private").await.unwrap().is_some());
+    assert!(
+        cache
+            .get_cached("pic-private-thumb")
+            .await
+            .unwrap()
+            .is_some()
+    );
     let _ = std::fs::remove_dir_all(root);
 }

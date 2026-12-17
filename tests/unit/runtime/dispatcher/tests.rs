@@ -514,6 +514,8 @@ mod acknowledgements;
 mod convergence;
 #[path = "tests/inbound.rs"]
 mod inbound;
+#[path = "tests/media_cache.rs"]
+mod media_cache;
 #[path = "tests/projection.rs"]
 mod projection;
 #[path = "tests/waterline.rs"]

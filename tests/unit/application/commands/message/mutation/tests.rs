@@ -518,44 +518,10 @@ async fn a_recall_gives_up_after_ten_seconds_without_a_link() {
 struct DroppedFiles(std::sync::Mutex<Vec<String>>);
 
 #[async_trait::async_trait]
-impl crate::domain::MediaCacheStore for DroppedFiles {
-    async fn get_cached(
-        &self,
-        _: &str,
-    ) -> crate::error::Result<Option<crate::domain::MediaCacheEntryVo>> {
-        Ok(None)
-    }
-
-    async fn cached_file_path(&self, _: &str) -> crate::error::Result<Option<String>> {
-        Ok(None)
-    }
-
-    async fn put_bytes(
-        &self,
-        _: &str,
-        _: &[u8],
-        _: &str,
-    ) -> crate::error::Result<crate::domain::MediaCacheEntryVo> {
-        unreachable!()
-    }
-
-    async fn remove(&self, file_id: &str) -> crate::error::Result<()> {
+impl crate::domain::MediaCacheInvalidator for DroppedFiles {
+    async fn invalidate(&self, file_id: &str) -> crate::error::Result<()> {
         self.0.lock().unwrap().push(file_id.to_owned());
         Ok(())
-    }
-
-    async fn staging_dir(&self) -> crate::error::Result<std::path::PathBuf> {
-        unreachable!()
-    }
-
-    async fn put_file(
-        &self,
-        _: &str,
-        _: &std::path::Path,
-        _: &str,
-        _: bool,
-    ) -> crate::error::Result<crate::domain::MediaCacheEntryVo> {
-        unreachable!()
     }
 }
 
@@ -564,8 +530,8 @@ impl crate::domain::MediaCacheStore for DroppedFiles {
 #[tokio::test]
 async fn a_recall_or_two_way_delete_started_here_drops_this_devices_copies() {
     static CLOCK: VirtualClock = VirtualClock(std::sync::atomic::AtomicU64::new(0));
-    let picture = |server_id: &str, file_id: &str| {
-        let content = ContentBuilder::image(file_id).build();
+    let picture = |server_id: &str, builder: ContentBuilder| {
+        let content = builder.build();
         IMMessage::try_from(flare_im_core_protocol::common::Message {
             server_id: server_id.to_string(),
             client_msg_id: format!("m-{server_id}"),
@@ -582,8 +548,23 @@ async fn a_recall_or_two_way_delete_started_here_drops_this_devices_copies() {
     let messages = Arc::new(MemoryMessageStore::new());
     messages
         .save_batch(&[
-            picture("s-recall", "f-recall"),
-            picture("s-delete", "f-delete"),
+            picture(
+                "s-recall",
+                ContentBuilder::image_with_thumbnail("f-recall", "f-thumb"),
+            ),
+            picture(
+                "s-delete",
+                ContentBuilder::image_group(
+                    ["f-album-a", "f-album-b", "f-album-a"]
+                        .into_iter()
+                        .map(|id| flare_im_core_protocol::common::ImageInfo {
+                            image_id: id.into(),
+                            ..Default::default()
+                        })
+                        .collect(),
+                ),
+            ),
+            picture("s-private", ContentBuilder::image("f-private")),
         ])
         .await
         .unwrap();
@@ -603,10 +584,14 @@ async fn a_recall_or_two_way_delete_started_here_drops_this_devices_copies() {
         "device-a",
         None,
     )
-    .with_media_cache(Some(cache.clone()));
+    .with_media_cache_invalidation(Some(cache.clone()));
 
     case.recall("s-recall").await.unwrap();
     case.delete_for_everyone("s-delete", None).await.unwrap();
+    case.delete_for_self("s-private", None).await.unwrap();
 
-    assert_eq!(*cache.0.lock().unwrap(), vec!["f-recall", "f-delete"]);
+    assert_eq!(
+        *cache.0.lock().unwrap(),
+        vec!["f-recall", "f-thumb", "f-album-a", "f-album-b"]
+    );
 }

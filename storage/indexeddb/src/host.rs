@@ -164,6 +164,8 @@ impl StorageAccount {
 /// is installed, so a host never depends on the order of its callbacks.
 struct StorageCallbacks {
     acquire_account_writer: Option<Function>,
+    invalidate_media_cache: Option<Function>,
+    cache_sent_picture: Option<Function>,
     load_snapshot: Function,
     read_messages: Option<Function>,
     commit_projection: Option<Function>,
@@ -309,6 +311,8 @@ impl StorageCallbacks {
     fn from_js(host: &JsValue) -> Result<Self> {
         Ok(Self {
             acquire_account_writer: optional_host_method(host, "acquireAccountWriter"),
+            invalidate_media_cache: optional_host_method(host, "invalidateMediaCache"),
+            cache_sent_picture: optional_host_method(host, "cacheSentPicture"),
             load_snapshot: host_method(host, "loadSnapshot")?,
             read_messages: optional_host_method(host, "readMessages"),
             commit_projection: optional_host_method(host, "commitProjection"),
@@ -558,6 +562,47 @@ pub(crate) async fn persist_pending_send(
         "persist pending send",
     )?;
     call_host_void(&host.save_pending_send, &payload).await
+}
+
+pub(crate) async fn invalidate_media_cache(account: &StorageAccount, file_id: &str) -> Result<()> {
+    let host = account.callbacks()?;
+    let callback = host.invalidate_media_cache.as_ref().ok_or_else(|| {
+        CoreSdkError::localized(
+            ErrorCode::OperationNotSupported,
+            "storage host has no invalidateMediaCache method",
+        )
+    })?;
+    let payload = to_host_value(
+        &serde_json::json!({ "userId": account.scope, "fileId": file_id }),
+        "invalidate media cache",
+    )?;
+    call_host_void(callback, &payload).await
+}
+
+pub(crate) async fn cache_sent_picture(
+    account: &StorageAccount,
+    file_id: &str,
+    bytes: &[u8],
+    mime_type: &str,
+) -> Result<()> {
+    let host = account.callbacks()?;
+    let callback = host.cache_sent_picture.as_ref().ok_or_else(|| {
+        CoreSdkError::localized(
+            ErrorCode::OperationNotSupported,
+            "storage host has no cacheSentPicture method",
+        )
+    })?;
+    let payload = to_host_value(
+        &serde_json::json!({ "userId": account.scope, "fileId": file_id, "mimeType": mime_type }),
+        "cache sent picture",
+    )?;
+    js_sys::Reflect::set(
+        &payload,
+        &"bytes".into(),
+        &js_sys::Uint8Array::from(bytes).into(),
+    )
+    .map_err(|_| CoreSdkError::system("encode sent picture bytes failed"))?;
+    call_host_void(callback, &payload).await
 }
 
 pub(crate) async fn delete_message(account: &StorageAccount, message_id: &str) -> Result<()> {

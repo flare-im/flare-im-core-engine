@@ -9,9 +9,9 @@ use crate::domain::message::port::{MessageRetentionPort, MessageTransportPort};
 use crate::domain::session::port::CurrentUser;
 use crate::domain::{
     ConversationStore, DELETE_SCOPE_CONVERSATION_GLOBAL, DELETE_SCOPE_USER_PRIVATE,
-    DELETE_TYPE_SOFT, MediaCacheStore, MessageActionQueuePort, MessageActor, MessageLocalUpdate,
-    MessageLocatorService, MessageMutationService, MessageStore, MessageTransportAction,
-    OperationApplyResult, ResolvedMessage, message_media_file_ids,
+    DELETE_TYPE_SOFT, MediaCacheInvalidator, MessageActionQueuePort, MessageActor,
+    MessageLocalUpdate, MessageLocatorService, MessageMutationService, MessageStore,
+    MessageTransportAction, OperationApplyResult, ResolvedMessage, message_media_file_ids,
 };
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::port::EventPublisher;
@@ -50,7 +50,7 @@ pub struct MessageMutationUseCase {
     /// typing 源头节流：每会话上次发送 `typing=true` 的时刻(UNIX 毫秒,wasm 安全),窗口内抑制重复上行。
     typing_throttle: Arc<Mutex<HashMap<String, u64>>>,
     /// This device's copies of message files: a recall or two-way delete started here drops them.
-    media_cache: Option<Arc<dyn MediaCacheStore>>,
+    media_cache_invalidation: Option<Arc<dyn MediaCacheInvalidator>>,
 }
 
 impl MessageMutationUseCase {
@@ -79,23 +79,28 @@ impl MessageMutationUseCase {
             locator_service: MessageLocatorService,
             mutation_service: MessageMutationService,
             typing_throttle: Arc::new(Mutex::new(HashMap::new())),
-            media_cache: None,
+            media_cache_invalidation: None,
         }
     }
 
-    pub(crate) fn with_media_cache(mut self, cache: Option<Arc<dyn MediaCacheStore>>) -> Self {
-        self.media_cache = cache;
+    pub(crate) fn with_media_cache_invalidation(
+        mut self,
+        cache: Option<Arc<dyn MediaCacheInvalidator>>,
+    ) -> Self {
+        self.media_cache_invalidation = cache;
         self
     }
 
     /// The same privacy step sync takes for a recall or two-way delete from elsewhere: the
     /// message's files leave this device. Best effort; the message is already gone.
     async fn drop_cached_media(&self, message: &IMMessage) {
-        let (Some(cache), Some(content)) = (&self.media_cache, message.content.as_ref()) else {
+        let (Some(cache), Some(content)) =
+            (&self.media_cache_invalidation, message.content.as_ref())
+        else {
             return;
         };
         for file_id in message_media_file_ids(content) {
-            if let Err(error) = cache.remove(file_id).await {
+            if let Err(error) = cache.invalidate(file_id).await {
                 tracing::warn!(%error, file_id, "dropping a revoked message's cached media failed");
             }
         }

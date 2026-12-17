@@ -1,8 +1,6 @@
 //! Browser media service: gateway HTTP direct upload + file URL APIs.
 //!
-//! WASM intentionally does **not** enable [`MediaCacheStore`]: browsers already cache HTTP
-//! responses, and persisting blobs in IndexedDB duplicates storage without a usable `file://`
-//! path. Use [`MediaService::get_file_url`] / [`MediaService::resolve_media_access`] instead.
+//! The browser host owns the display cache, including capacity control for sent pictures.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -246,6 +244,7 @@ pub struct MediaService {
     current_user_id: Arc<RwLock<String>>,
     browser_uploads: Arc<Mutex<BrowserFileUploads>>,
     access_memo: AccessMemo,
+    sent_picture_cache: Option<Arc<dyn crate::domain::SentPictureCacheWriter>>,
 }
 
 impl MediaService {
@@ -256,12 +255,14 @@ impl MediaService {
         _media_cache_store: Option<Arc<dyn crate::domain::MediaCacheStore>>,
         _media_cache_admin: Option<Arc<dyn crate::domain::MediaCacheAdmin>>,
         _user_file_download_store: Option<Arc<dyn crate::domain::UserFileDownloadStore>>,
+        sent_picture_cache: Option<Arc<dyn crate::domain::SentPictureCacheWriter>>,
     ) -> Self {
         Self {
             http,
             current_user_id,
             browser_uploads: Arc::default(),
             access_memo: AccessMemo::default(),
+            sent_picture_cache,
         }
     }
 
@@ -961,7 +962,8 @@ impl MediaUploader for MediaService {
         let options = options.unwrap_or_default();
         let progress_cb: Option<UploadProgressCallback> =
             progress.map(|sink| Arc::new(sink) as UploadProgressCallback);
-        let picture = media.metadata.mime_type.starts_with("image/");
+        let mime_type = media.metadata.mime_type.clone();
+        let picture = mime_type.starts_with("image/");
         let uploaded = self
             .upload_direct(
                 source,
@@ -973,8 +975,13 @@ impl MediaUploader for MediaService {
             .await?;
         // Bytes the core holds (a picked picture, its thumbnail or compressed copy) are what
         // the sender shows next: keep them under the new file id.
-        if let Some(bytes) = media.payload.as_deref().filter(|_| picture) {
-            super::web_sent_cache::keep_sent_picture(&uploaded.file_id, bytes).await;
+        if picture
+            && let (Some(cache), Some(bytes)) = (&self.sent_picture_cache, media.payload.as_deref())
+            && let Err(error) = cache
+                .cache_sent_picture(&uploaded.file_id, bytes, &mime_type)
+                .await
+        {
+            tracing::debug!(%error, "keeping a sent picture in the browser media cache failed");
         }
         Ok(uploaded)
     }

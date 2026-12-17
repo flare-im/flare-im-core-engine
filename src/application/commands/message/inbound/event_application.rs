@@ -9,8 +9,8 @@ use crate::domain::message::model::MessageStatus;
 use crate::domain::sync::port::SyncRecordCodec;
 use crate::domain::transaction::StorePorts;
 use crate::domain::{
-    EditApplyResult, IMMessage, MessageStore, OperationApplyResult, SyncPolicy,
-    message_media_file_ids,
+    DELETE_SCOPE_CONVERSATION_GLOBAL, EditApplyResult, IMMessage, MessageStore,
+    OperationApplyResult, SyncPolicy, message_media_file_ids,
 };
 use crate::error::Result;
 use crate::events::MessageEvent;
@@ -128,13 +128,14 @@ impl<'a> MessageEventApplier<'a> {
     /// leave this device. Best effort; the message itself is already gone from the timeline.
     async fn drop_cached_media(&self, message: &IMMessage) {
         let (Some(cache), Some(content)) = (
-            self.stores.and_then(|stores| stores.media_cache.as_ref()),
+            self.stores
+                .and_then(|stores| stores.media_cache_invalidation.as_ref()),
             message.content.as_ref(),
         ) else {
             return;
         };
         for file_id in message_media_file_ids(content) {
-            if let Err(error) = cache.remove(file_id).await {
+            if let Err(error) = cache.invalidate(file_id).await {
                 tracing::warn!(%error, file_id, "dropping a revoked message's cached media failed");
             }
         }
@@ -210,7 +211,9 @@ impl<'a> MessageEventApplier<'a> {
                 let result = messages
                     .apply_delete_event(&delete.server_msg_id, self.sequence)
                     .await?;
-                if let (OperationApplyResult::Applied, Some(message)) = (&result, stored) {
+                if delete.scope == Some(DELETE_SCOPE_CONVERSATION_GLOBAL)
+                    && let (OperationApplyResult::Applied, Some(message)) = (&result, stored)
+                {
                     self.drop_cached_media(&message).await;
                 }
                 result

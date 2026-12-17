@@ -343,6 +343,7 @@ fn stores() -> (Arc<MemoryConversationStore>, StoreProvider) {
         pending_send_writer: None,
         upload_manifest_store: None,
         media_cache_store: None,
+        media_cache_invalidation: None,
         media_cache_admin: None,
         user_file_download_store: None,
         user_profiles_reader: None,

@@ -556,7 +556,7 @@ fn assemble_message_mutation(
             config.effective_device_id(),
             Some(engine.bus().clone()),
         )
-        .with_media_cache(store_ref.media_cache_store.clone()),
+        .with_media_cache_invalidation(store_ref.media_cache_invalidation.clone()),
     )
 }
 
@@ -636,6 +636,8 @@ fn assemble_media(
         store_ref.media_cache_store.clone(),
         store_ref.media_cache_admin.clone(),
         store_ref.user_file_download_store.clone(),
+        #[cfg(target_arch = "wasm32")]
+        store_ref.sent_picture_cache.clone(),
     ));
     wired.media_service.clone().unwrap_or(default_media_service)
 }

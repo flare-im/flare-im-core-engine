@@ -3,6 +3,26 @@ use async_trait::async_trait;
 use crate::domain::MediaCacheEntryVo;
 use crate::error::Result;
 
+/// The account's device copies of a file, including those held by a browser host.
+#[async_trait]
+pub trait MediaCacheInvalidator: Send + Sync {
+    async fn invalidate(&self, file_id: &str) -> Result<()>;
+}
+
+#[async_trait]
+impl<T: MediaCacheStore + ?Sized> MediaCacheInvalidator for T {
+    async fn invalidate(&self, file_id: &str) -> Result<()> {
+        self.remove(file_id).await
+    }
+}
+
+/// Admission of uploaded picture bytes into the browser host's media cache.
+#[cfg(target_arch = "wasm32")]
+#[async_trait]
+pub trait SentPictureCacheWriter: Send + Sync {
+    async fn cache_sent_picture(&self, file_id: &str, bytes: &[u8], mime_type: &str) -> Result<()>;
+}
+
 /// 媒体文件本地缓存端口：持久化 file_id 与落盘路径对照（通常由 SQLite + 文件系统实现）。
 #[async_trait]
 pub trait MediaCacheStore: Send + Sync {

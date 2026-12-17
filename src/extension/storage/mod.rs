@@ -8,10 +8,10 @@ use crate::domain::transaction::{StorePorts, pending_sends, require_reliable_out
 use crate::error::Result;
 
 use crate::domain::{
-    ConversationParticipantStore, ConversationStore, MediaCacheAdmin, MediaCacheStore,
-    MessageStore, ParticipantDisplaySnapshot, PendingSendReader, PendingSendWriter,
-    SyncCursorStore, TimelineCoverageStore, UploadManifestStore, UserFileDownloadStore,
-    UserProfile, UserReader, UserWriter,
+    ConversationParticipantStore, ConversationStore, MediaCacheAdmin, MediaCacheInvalidator,
+    MediaCacheStore, MessageStore, ParticipantDisplaySnapshot, PendingSendReader,
+    PendingSendWriter, SyncCursorStore, TimelineCoverageStore, UploadManifestStore,
+    UserFileDownloadStore, UserProfile, UserReader, UserWriter,
 };
 use std::sync::Arc;
 
@@ -97,6 +97,9 @@ pub struct StoreProvider {
     pub pending_send_writer: Option<Arc<dyn PendingSendWriter>>,
     pub upload_manifest_store: Option<Arc<dyn UploadManifestStore>>,
     pub media_cache_store: Option<Arc<dyn MediaCacheStore>>,
+    pub media_cache_invalidation: Option<Arc<dyn MediaCacheInvalidator>>,
+    #[cfg(target_arch = "wasm32")]
+    pub sent_picture_cache: Option<Arc<dyn crate::domain::SentPictureCacheWriter>>,
     pub media_cache_admin: Option<Arc<dyn MediaCacheAdmin>>,
     pub user_file_download_store: Option<Arc<dyn UserFileDownloadStore>>,
     pub user_profiles_reader: Option<Arc<dyn UserReader>>,
@@ -115,7 +118,7 @@ impl StoreProvider {
             timeline_coverage: self.timeline_coverage.clone(),
             user_profiles_reader: self.user_profiles_reader.clone(),
             user_profiles_writer: self.user_profiles_writer.clone(),
-            media_cache: self.media_cache_store.clone(),
+            media_cache_invalidation: self.media_cache_invalidation.clone(),
         }
     }
 
@@ -265,6 +268,9 @@ impl Clone for StoreProvider {
             pending_send_writer: self.pending_send_writer.clone(),
             upload_manifest_store: self.upload_manifest_store.clone(),
             media_cache_store: self.media_cache_store.clone(),
+            media_cache_invalidation: self.media_cache_invalidation.clone(),
+            #[cfg(target_arch = "wasm32")]
+            sent_picture_cache: self.sent_picture_cache.clone(),
             media_cache_admin: self.media_cache_admin.clone(),
             user_file_download_store: self.user_file_download_store.clone(),
             user_profiles_reader: self.user_profiles_reader.clone(),

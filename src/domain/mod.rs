@@ -40,7 +40,9 @@ pub use crate::domain::media::model::upload_manifest::{
     DirectUploadTransportKindVo, MediaUploadManifestVo, MediaUploadPartVo, UploadManifestState,
     UploadSourceKind,
 };
-pub use crate::domain::media::port::cache::MediaCacheStore;
+#[cfg(target_arch = "wasm32")]
+pub use crate::domain::media::port::cache::SentPictureCacheWriter;
+pub use crate::domain::media::port::cache::{MediaCacheInvalidator, MediaCacheStore};
 pub use crate::domain::media::port::cache_admin::MediaCacheAdmin;
 pub use crate::domain::media::port::download::UserFileDownloadStore;
 pub use crate::domain::media::port::manifest::UploadManifestStore;

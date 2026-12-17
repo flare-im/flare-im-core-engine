@@ -19,7 +19,9 @@ use flare_im_core_engine::CoreSdkError;
 use flare_im_core_engine::ErrorCode;
 use flare_im_core_engine::Result;
 use flare_im_core_engine::storage::local_storage_scope;
-use flare_im_core_engine::storage::{MediaCacheAdmin, MediaCacheStore, UserFileDownloadStore};
+use flare_im_core_engine::storage::{
+    MediaCacheAdmin, MediaCacheInvalidator, MediaCacheStore, UserFileDownloadStore,
+};
 use flare_im_core_engine::storage::{SecureKeyDescriptor, SecureKeyStore};
 use std::path::PathBuf;
 
@@ -116,14 +118,17 @@ async fn stores_from_pool(
     }
     let user_download_repo = Arc::new(user_download_repo);
     let user_repo = Arc::new(SqliteUserProfileRepo::new(pool.clone()));
-    let (media_cache_store, media_cache_admin) = if let Some(root) = media_cache_dir {
+    let (media_cache_store, media_cache_invalidation, media_cache_admin) = if let Some(root) =
+        media_cache_dir
+    {
         let repo = Arc::new(SqliteMediaCacheRepo::create(pool.clone(), root.to_path_buf()).await?);
         (
             Some(repo.clone() as Arc<dyn MediaCacheStore>),
+            Some(repo.clone() as Arc<dyn MediaCacheInvalidator>),
             Some(repo as Arc<dyn MediaCacheAdmin>),
         )
     } else {
-        (None, None)
+        (None, None, None)
     };
     Ok(StoreProvider {
         plugin_commands: Some(Arc::new(super::repos::SqlitePluginCommandRepo::new(
@@ -147,6 +152,7 @@ async fn stores_from_pool(
         pending_send_writer: Some(pending_repo),
         upload_manifest_store: Some(upload_manifest_repo),
         media_cache_store,
+        media_cache_invalidation,
         media_cache_admin,
         user_file_download_store: Some(user_download_repo as Arc<dyn UserFileDownloadStore>),
         user_profiles_reader: Some(user_repo.clone()),

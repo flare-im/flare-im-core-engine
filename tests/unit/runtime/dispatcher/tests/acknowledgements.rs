@@ -107,6 +107,7 @@ async fn pending_send_requires_a_matching_receipt_or_storage_backed_sync() {
         pending_send_writer: None,
         upload_manifest_store: None,
         media_cache_store: None,
+        media_cache_invalidation: None,
         media_cache_admin: None,
         user_file_download_store: None,
         user_profiles_reader: None,

@@ -388,14 +388,17 @@ pub mod storage {
     pub use flare_im_transport::wall_clock_ms as now_millis;
 
     pub use crate::api::storage::in_memory_im_provider;
+    #[cfg(target_arch = "wasm32")]
+    pub use crate::domain::SentPictureCacheWriter;
     pub use crate::domain::config::policy::local_storage_scope;
     pub use crate::domain::{
         ConversationReader, ConversationStore, ConversationWriter, EditApplyResult,
-        MediaCacheAdmin, MediaCacheEntryVo, MediaCacheStatsVo, MediaCacheStore, MessageReader,
-        MessageStore, MessageWriter, OperationApplyResult, OutgoingSendStore, PendingSendReader,
-        PendingSendVo, PendingSendWriter, SeqRange, SyncCursorReader, SyncCursorStore,
-        SyncCursorVo, SyncCursorWriter, TimelineCoverage, TimelineCoverageStore,
-        UserFileDownloadStore, UserReader, UserWriter, set_local_cleared_through_seq,
+        MediaCacheAdmin, MediaCacheEntryVo, MediaCacheInvalidator, MediaCacheStatsVo,
+        MediaCacheStore, MessageReader, MessageStore, MessageWriter, OperationApplyResult,
+        OutgoingSendStore, PendingSendReader, PendingSendVo, PendingSendWriter, SeqRange,
+        SyncCursorReader, SyncCursorStore, SyncCursorVo, SyncCursorWriter, TimelineCoverage,
+        TimelineCoverageStore, UserFileDownloadStore, UserReader, UserWriter,
+        set_local_cleared_through_seq,
     };
     pub use crate::domain::{MemberKey, ParticipantDisplaySnapshot, stored_name_is_an_id};
     pub use crate::domain::{
