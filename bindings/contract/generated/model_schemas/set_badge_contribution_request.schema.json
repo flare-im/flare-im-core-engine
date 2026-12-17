@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "What business code adds to the app icon badge under an opaque key.",
+  "properties": {
+    "count": {
+      "description": "Items the key adds to the badge; 0 removes the key.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "key": {
+      "description": "The caller's own key, 1 to 128 bytes; setting it again replaces its count.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "key",
+    "count"
+  ],
+  "title": "SetBadgeContributionRequest",
+  "type": "object",
+  "xFlareGeneratedBy": "flare-im-core-sdk-xtask",
+  "xFlareRustType": "SetBadgeContributionRequest"
+}

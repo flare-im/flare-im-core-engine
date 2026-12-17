@@ -473,6 +473,15 @@ pub const API_OPERATIONS: &[ApiOperation] = &[
         dev_only: false,
     },
     ApiOperation {
+        id: "notification.set_badge_contribution",
+        module: "session",
+        core: Some("IMClient::set_badge_contribution"),
+        c_symbol: Some("flare_sdk_invoke_json"),
+        c_dispatch_op: None,
+        tauri: Some("sdk_invoke_json"),
+        dev_only: false,
+    },
+    ApiOperation {
         id: "notification.set_snapshot_directory",
         module: "session",
         core: Some("IMClient::set_notification_snapshot_directory"),

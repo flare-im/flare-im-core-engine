@@ -68,6 +68,7 @@ pub const DIRECT_INVOKE_ROUTES: &[&str] = &[
     "notification.alert_preferences",
     "notification.change_alert_preferences",
     "notification.set_background_presenter",
+    "notification.set_badge_contribution",
     "notification.set_snapshot_directory",
     "notification.background_refresh",
 ];
@@ -132,6 +133,7 @@ pub fn is_direct_invoke_route(route: &str) -> bool {
         "notification.alert_preferences" => true,
         "notification.change_alert_preferences" => true,
         "notification.set_background_presenter" => true,
+        "notification.set_badge_contribution" => true,
         "notification.set_snapshot_directory" => true,
         "notification.background_refresh" => true,
         _ => false,
@@ -613,6 +615,16 @@ pub async fn dispatch_direct(
             session
                 .client()
                 .set_background_presenter(input.attached)
+                .await?;
+            Ok(BindingResponse::unit())
+        }
+        "notification.set_badge_contribution" => {
+            let input = dispatch_support::from_value::<
+                flare_im_core_engine::model::notification::SetBadgeContributionRequest,
+            >(request.clone(), "badge contribution")?;
+            session
+                .client()
+                .set_badge_contribution(&input.key, input.count)
                 .await?;
             Ok(BindingResponse::unit())
         }

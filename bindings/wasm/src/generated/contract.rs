@@ -56,6 +56,7 @@ pub const WASM_CANONICAL_OPERATIONS: &[&str] = &[
     "notification.alert_preferences",
     "notification.change_alert_preferences",
     "notification.set_background_presenter",
+    "notification.set_badge_contribution",
     "notification.set_snapshot_directory",
     "notification.background_refresh",
     "sync.conversation",
