@@ -12,7 +12,8 @@ use crate::domain::media::port::{
     UploadProgressWorker,
 };
 use crate::domain::message::model::{IMMessage, MessageLocalState, MessageStatus, SendAck};
-use crate::domain::session::port::{CurrentUser, TaskSpawner};
+use crate::domain::message::port::queue::SendStage;
+use crate::domain::session::port::CurrentUser;
 use crate::domain::{
     ConversationIdentityService, ConversationStore, MessageActor, MessageDraftService, MessageStore,
 };
@@ -61,8 +62,6 @@ pub struct MessageSendUseCase {
     clock: &'static dyn Clock,
     new_client_id: fn() -> String,
     progress_worker: Arc<dyn UploadProgressWorker>,
-    /// Runs a media send's upload after `submit` returns.
-    tasks: &'static dyn TaskSpawner,
     prepare_media_preview: PrepareLocalMediaPreview,
     store: Arc<dyn MessageStore>,
     conversation_store: Arc<dyn ConversationStore>,
@@ -90,7 +89,6 @@ impl MessageSendUseCase {
         clock: &'static dyn Clock,
         new_client_id: fn() -> String,
         progress_worker: Arc<dyn UploadProgressWorker>,
-        tasks: &'static dyn TaskSpawner,
         prepare_media_preview: PrepareLocalMediaPreview,
         validate_content: fn(&IMMessage) -> Result<()>,
         store: Arc<dyn MessageStore>,
@@ -105,7 +103,6 @@ impl MessageSendUseCase {
             clock,
             new_client_id,
             progress_worker,
-            tasks,
             prepare_media_preview,
             store,
             conversation_store,
@@ -139,7 +136,7 @@ impl MessageSendUseCase {
     }
 
     pub(crate) async fn submit(
-        self: &Arc<Self>,
+        &self,
         command: SendMessageCommand,
         media: SendMedia,
     ) -> Result<SendReceipt> {
@@ -154,10 +151,18 @@ impl MessageSendUseCase {
             && !message.local_state.pending_uploads.is_empty()
         {
             return self
-                .upload_and_enqueue(message, on_progress, queue.clone(), *durability)
+                .stage_upload(message, on_progress, queue.as_ref(), *durability)
                 .await;
         }
-        self.enqueue(message, queue.as_ref(), *durability).await
+        self.enqueue(message, queue.as_ref(), *durability, SendStage::Ready)
+            .await
+    }
+
+    pub(crate) async fn cancel_upload(&self, id: &str) -> Result<bool> {
+        match &self.outbox {
+            Some((queue, _)) => queue.cancel_upload(id).await,
+            None => Ok(false),
+        }
     }
 
     async fn enqueue(
@@ -165,6 +170,7 @@ impl MessageSendUseCase {
         mut message: IMMessage,
         queue: &dyn ReliableSendQueuePort,
         durability: SendDurability,
+        stage: SendStage,
     ) -> Result<SendReceipt> {
         message.materialize_encoded_content_from_elem();
         (self.validate_content)(&message)?;
@@ -198,7 +204,7 @@ impl MessageSendUseCase {
         }
         message.materialize_encoded_content_from_elem();
         if self.chain.has_message_interceptors() {
-            if let Err(error) = queue.enqueue(message.clone()).await {
+            if let Err(error) = queue.enqueue(message.clone(), stage).await {
                 self.chain
                     .notify_send_error(self.clock, &message, &error, &ctx)
                     .await;
@@ -208,7 +214,7 @@ impl MessageSendUseCase {
                 .after_send(self.clock, &message, None, &ctx)
                 .await;
         } else {
-            queue.enqueue(message).await?;
+            queue.enqueue(message, stage).await?;
         }
         Ok(SendReceipt { key, durability })
     }
@@ -216,8 +222,7 @@ impl MessageSendUseCase {
 
 mod local_projection;
 use local_projection::{
-    image_group_progress, part_progress, persist_local_message_update,
-    update_local_conversation_projection, upload_progress_percent,
+    image_group_progress, part_progress, persist_local_message_update, upload_progress_percent,
 };
 mod local_media;
 pub(crate) use local_media::attach_local_media_preview;

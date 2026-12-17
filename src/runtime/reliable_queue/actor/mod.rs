@@ -13,6 +13,7 @@ use crate::domain::config::model::defaults::{
     RELIABLE_QUEUE_MAX_IN_FLIGHT, RELIABLE_QUEUE_MAX_RETRIES, RELIABLE_QUEUE_TIMEOUT_SECS,
 };
 use crate::domain::message::model::{MessageLocalState, MessageStatus};
+use crate::domain::message::port::queue::SendStage;
 use crate::domain::{
     ConversationStore, DeliveryLocalSnapshot, InFlightReconcileDecision, MessageDeliveryService,
     MessageStore, PendingDispatchDecision, PendingSendReader, PendingSendVo, PendingSendWriter,
@@ -100,12 +101,26 @@ impl SendStallProbeGate {
 }
 
 /// 队列命令（仅通过此与队列通信）
-#[derive(Debug)]
 enum QueueCommand {
     /// 入队发送（SDK 内部统一 IMMessage）
     Enqueue {
         message: Box<IMMessage>,
+        stage: SendStage,
         resp: oneshot::Sender<Result<()>>,
+    },
+    CancelUpload {
+        id: String,
+        resp: oneshot::Sender<Result<bool>>,
+    },
+    UploadFailed {
+        id: String,
+        at: u64,
+        error: CoreSdkError,
+    },
+    UploadProgress {
+        id: String,
+        at: u64,
+        percent: u32,
     },
     /// 收到 SendAck（由外部收到下行后注入）
     AckReceived(Box<SendAck>),
@@ -120,7 +135,9 @@ enum QueueCommand {
         resp: oneshot::Sender<Result<Vec<String>>>,
     },
     /// 链路不可用（判死、切换线路、无网络）：暂停派发，冻结在途与等待持久化回执的超时计时。
-    Pause { resp: oneshot::Sender<()> },
+    Pause {
+        resp: oneshot::Sender<()>,
+    },
     /// 链路恢复：解除暂停，做自愈扫描并立即派发。`resend_in_flight` 为新连接时在途条目以原
     /// `client_msg_id` 立即重发（服务端幂等返回原结果）；连接没断时只解冻计时。
     Resume {
@@ -134,9 +151,14 @@ enum QueueCommand {
         resp: oneshot::Sender<Result<Vec<String>>>,
     },
     /// 暂时性拒绝的退避到期，该条消息可以重发了（`retries` 用来识别过期的到期通知）。
-    RetryBackoffElapsed { client_msg_id: String, retries: u32 },
+    RetryBackoffElapsed {
+        client_msg_id: String,
+        retries: u32,
+    },
     /// 问当前在途的条数（帧已派发、还在等 SendAck）。
-    InFlight { resp: oneshot::Sender<usize> },
+    InFlight {
+        resp: oneshot::Sender<usize>,
+    },
     /// Answered once every command sent before it has been handled: the actor handles commands
     /// one at a time, in the order they were sent. Lets tests wait for the queue, not the clock.
     #[cfg(all(test, feature = "storage-sqlite", not(target_arch = "wasm32")))]
@@ -145,6 +167,7 @@ enum QueueCommand {
 
 /// 可靠发送队列句柄（发命令 + 持有 actor 所需依赖）
 pub struct ReliableSendQueue {
+    uploads: media::UploadHandler,
     tx: mpsc::Sender<QueueCommand>,
     worker: crate::runtime::executor::BackgroundTask,
     /// 写出任务（[`run_writer`]）：帧按派发顺序一条条写到连接上。
@@ -168,6 +191,7 @@ pub struct ReliableSendQueueConfig {
 }
 
 struct QueueState {
+    uploads: media::Uploads,
     outgoing: Arc<dyn crate::domain::OutgoingSendStore>,
     pending_reader: Arc<dyn PendingSendReader>,
     pending_writer: Arc<dyn PendingSendWriter>,
@@ -293,7 +317,9 @@ impl ReliableSendQueue {
         let max_retries = max_retries.unwrap_or(RELIABLE_QUEUE_MAX_RETRIES);
         let adaptive_window = AdaptiveInFlightWindow::new(max_in_flight);
 
+        let uploads = media::UploadHandler::default();
         let mut state = QueueState {
+            uploads: media::Uploads::new(uploads.clone()),
             outgoing,
             pending_reader,
             pending_writer,
@@ -356,15 +382,26 @@ impl ReliableSendQueue {
             }
         });
 
-        Self { tx, worker, writer }
+        Self {
+            tx,
+            worker,
+            writer,
+            uploads,
+        }
     }
 
     /// 入队发送（持久化后由 worker 按序发送，SDK 内部仅 IMMessage）
+    #[cfg(test)]
     pub async fn enqueue(&self, message: IMMessage) -> Result<()> {
+        self.submit(message, SendStage::Ready).await
+    }
+
+    async fn submit(&self, message: IMMessage, stage: SendStage) -> Result<()> {
         let (resp, rx) = oneshot::channel();
         self.tx
             .send(QueueCommand::Enqueue {
                 message: Box::new(message),
+                stage,
                 resp,
             })
             .await
@@ -474,11 +511,21 @@ impl ReliableSendQueue {
 
 #[async_trait::async_trait]
 impl ReliableSendQueuePort for ReliableSendQueue {
-    fn projects_outgoing_conversation(&self) -> bool {
-        true
+    async fn enqueue(&self, message: IMMessage, stage: SendStage) -> Result<()> {
+        self.submit(message, stage).await
     }
-    async fn enqueue(&self, message: IMMessage) -> Result<()> {
-        ReliableSendQueue::enqueue(self, message).await
+
+    async fn cancel_upload(&self, id: &str) -> Result<bool> {
+        let (resp, rx) = oneshot::channel();
+        self.tx
+            .send(QueueCommand::CancelUpload {
+                id: id.to_owned(),
+                resp,
+            })
+            .await
+            .map_err(|_| CoreSdkError::system("reliable queue closed"))?;
+        rx.await
+            .map_err(|_| CoreSdkError::system("reliable queue closed"))?
     }
 
     async fn on_ack(&self, ack: SendAck) -> Result<()> {
@@ -499,8 +546,22 @@ impl Drop for ReliableSendQueue {
 
 async fn handle_command(st: &mut QueueState, cmd: QueueCommand) -> Result<()> {
     match cmd {
-        QueueCommand::Enqueue { message, resp } => {
-            return enqueue_message(st, *message, resp).await;
+        QueueCommand::Enqueue {
+            message,
+            stage,
+            resp,
+        } => {
+            return enqueue_message(st, *message, stage, resp).await;
+        }
+        QueueCommand::CancelUpload { id, resp } => {
+            let result = media::cancel(st, &id).await;
+            let _ = resp.send(result);
+        }
+        QueueCommand::UploadFailed { id, at, error } => {
+            media::failed(st, &id, at, error).await?;
+        }
+        QueueCommand::UploadProgress { id, at, percent } => {
+            media::progress(st, &id, at, percent).await?;
         }
         QueueCommand::AckReceived(ack) => return handle_ack(st, *ack).await,
         QueueCommand::SendAttemptFinished {
@@ -552,57 +613,8 @@ async fn handle_command(st: &mut QueueState, cmd: QueueCommand) -> Result<()> {
     Ok(())
 }
 
-async fn enqueue_message(
-    st: &mut QueueState,
-    msg: IMMessage,
-    resp: oneshot::Sender<Result<()>>,
-) -> Result<()> {
-    st.metrics.counter("reliable_queue.enqueue_total", 1);
-    let enqueued_at_ms = next_enqueue_ms(st, now_millis());
-    let mut optimistic = msg.clone();
-    crate::domain::enforce_retention_visibility(&mut optimistic);
-    optimistic.server_id = msg.client_msg_id.clone();
-    let sort_ts = match msg.local_state.sort_ts {
-        0 => enqueued_at_ms,
-        sort_ts => sort_ts,
-    };
-    optimistic.local_state = MessageLocalState {
-        sending: true,
-        failed: false,
-        is_local: true,
-        uploading: false,
-        upload_progress: msg.local_state.upload_progress,
-        sort_ts,
-        // Queued media is already uploaded, or was sent as is (`send_no_oss`).
-        pending_uploads: Vec::new(),
-        send_original: false,
-    };
-    let entry = PendingSendVo {
-        client_msg_id: msg.client_msg_id.clone(),
-        conversation_id: msg.conversation_id.clone(),
-        message: msg,
-        enqueued_at_ms,
-    };
-    let result = st.outgoing.enqueue_send(&optimistic, &entry).await;
-    if let Err(error) = result {
-        let _ = resp.send(Err(error));
-        return Ok(());
-    }
-    st.bus
-        .publish(SdkEvent::Message(MessageEvent::ReceivedBatch {
-            messages: vec![optimistic],
-        }));
-    let _ = resp.send(Ok(()));
-    // 链路断开时有人发了消息：叫链路别等退避的原定时刻。
-    if st.paused_since_ms.is_some()
-        && let Some(link) = &st.link_probe
-    {
-        link.outbox_waiting();
-    }
-    try_send_next(st).await?;
-    record_queue_health(st);
-    Ok(())
-}
+mod media;
+use media::enqueue_message;
 
 async fn handle_ack(st: &mut QueueState, ack: SendAck) -> Result<()> {
     st.metrics.counter("reliable_queue.ack_received_total", 1);
@@ -646,7 +658,9 @@ async fn handle_ack(st: &mut QueueState, ack: SendAck) -> Result<()> {
             }
         }
     } else if let Some(entry) = st.pending_reader.get(&ack.client_msg_id).await? {
-        if !ack_matches_conversation(&ack, &entry.conversation_id) {
+        if entry.message.local_state.uploading
+            || !ack_matches_conversation(&ack, &entry.conversation_id)
+        {
             return Ok(());
         }
         apply_queued_ack(st, entry, ack).await;

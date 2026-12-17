@@ -615,12 +615,15 @@ async fn init_account_metadata_schema(pool: &SqlitePool) -> Result<()> {
             client_msg_id TEXT PRIMARY KEY,
             conversation_id TEXT NOT NULL,
             enqueued_at_ms INTEGER NOT NULL,
-            data BLOB NOT NULL
+            data BLOB NOT NULL,
+            upload_state TEXT
         )"#,
     )
     .execute(pool)
     .await
     .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+
+    ensure_column(pool, "pending_sends", "upload_state", "upload_state TEXT").await?;
 
     sqlx::query(
         r#"CREATE INDEX IF NOT EXISTS idx_pending_sends_enqueued_at_ms

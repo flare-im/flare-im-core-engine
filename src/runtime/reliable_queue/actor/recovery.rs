@@ -135,6 +135,7 @@ pub(super) async fn recover_pending_for_current_user(st: &mut QueueState) -> Res
 
     let pending_entries = st.pending_reader.list().await?;
     note_persisted_enqueue_times(st, &pending_entries);
+    st.uploads.replay_through = st.last_enqueued_at_ms;
     let pending_ids: Vec<String> = pending_entries
         .iter()
         .map(|entry| entry.client_msg_id.clone())
@@ -147,6 +148,7 @@ pub(super) async fn recover_pending_for_current_user(st: &mut QueueState) -> Res
         .heal_cross_account_pending_messages(&current_user_id, &pending_ids)
         .await?;
     for client_msg_id in &cross_account_ids {
+        st.uploads.forget(client_msg_id);
         let _ = st.pending_writer.pop(client_msg_id).await?;
         st.retry_count.remove(client_msg_id);
         st.retry_backoff.remove(client_msg_id);

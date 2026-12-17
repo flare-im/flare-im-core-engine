@@ -10,16 +10,13 @@ use tokio::sync::{Mutex, RwLock, oneshot, watch};
 
 use crate::content::ContentBuilder;
 use crate::content::MessageBuilder;
-use crate::domain::ReliableSendQueuePort;
 use crate::domain::content::Elem;
 use crate::domain::media::MediaSource;
 use crate::domain::media::port::{
     MediaServiceAdapter, ProcessedMedia, UploadInputKind, UploadProgressSink,
 };
-use crate::domain::message::model::{IMMessage, MessageStatus, SendAck};
-use crate::domain::session::port::{
-    BoxFutureResult, CurrentUser, TaskFuture, TaskHandle, TaskSpawner,
-};
+use crate::domain::message::model::{IMMessage, MessageStatus};
+use crate::domain::session::port::CurrentUser;
 use crate::domain::{ConversationStore, MessageStore};
 use crate::domain::{
     MediaAccessUrl, MediaCacheEntryVo, MediaResolvedAccess, UploadOptions, UploadedMedia,
@@ -33,6 +30,10 @@ use crate::infrastructure::persistence::memory_im::{MemoryConversationStore, Mem
 #[path = "media_captions.rs"]
 mod media_captions;
 
+#[path = "queue.rs"]
+mod queue;
+use queue::{CapturingReliableQueue, JoinedTasks};
+
 #[path = "retention.rs"]
 mod retention;
 
@@ -45,41 +46,7 @@ struct TestHarness {
     _conversations: Arc<dyn ConversationStore>,
     queue: Arc<CapturingReliableQueue>,
     media: Arc<ControlledMediaService>,
-    tasks: &'static JoinedTasks,
-}
-
-/// Runs the tasks a send starts after it returns, and lets a test wait for them.
-#[derive(Default)]
-struct JoinedTasks(std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>);
-
-impl JoinedTasks {
-    async fn settle(&self) {
-        loop {
-            let running = std::mem::take(&mut *self.0.lock().expect("tasks"));
-            if running.is_empty() {
-                return;
-            }
-            for task in running {
-                task.await.expect("send task");
-            }
-        }
-    }
-}
-
-impl TaskSpawner for JoinedTasks {
-    fn spawn(&self, _name: &'static str, task: BoxFutureResult) {
-        self.detach(Box::pin(async move {
-            let _ = task.await;
-        }));
-    }
-
-    fn detach(&self, task: TaskFuture) {
-        self.0.lock().expect("tasks").push(tokio::spawn(task));
-    }
-
-    fn track(&self, task: TaskFuture) -> Box<dyn TaskHandle> {
-        Box::new(crate::runtime::executor::spawn_background_task(task))
-    }
+    tasks: Arc<JoinedTasks>,
 }
 
 impl TestHarness {
@@ -100,14 +67,12 @@ impl TestHarness {
         let media = Arc::new(ControlledMediaService::new(media_result));
         let current_user_id: Arc<dyn CurrentUser> = Arc::new(RwLock::new("hugo".to_string()));
         let bus = EventBus::new();
-        let tasks: &'static JoinedTasks = Box::leak(Box::default());
         let usecase = Arc::new(MessageSendUseCase::new(
             &crate::runtime::executor::PlatformClock,
             <crate::runtime::executor::PlatformClock as crate::domain::message::port::MessageIdentity>::next_client_id,
             Arc::new(crate::runtime::media::upload_progress::ProgressWorker(bus.clone())),
-            tasks,
             crate::runtime::assembler::platform::prepare_local_media_preview,
-        crate::infrastructure::protocol::wire::outbound::validate_outbound_message,
+            crate::infrastructure::protocol::wire::outbound::validate_outbound_message,
             messages.clone(),
             conversations.clone(),
             Arc::new(MiddlewareChain::new()),
@@ -116,13 +81,14 @@ impl TestHarness {
             media.clone(),
             bus,
         ));
+        queue.bind(Arc::downgrade(&usecase));
         Self {
             usecase,
             messages,
             _conversations: conversations,
+            tasks: queue.tasks.clone(),
             queue,
             media,
-            tasks,
         }
     }
 }
@@ -130,6 +96,7 @@ impl TestHarness {
 #[tokio::test]
 async fn submission_without_an_outbox_fails_before_materializing_a_message() {
     let mut harness = TestHarness::new(MediaResult::Failed);
+    harness.queue.bind(std::sync::Weak::new());
     Arc::get_mut(&mut harness.usecase)
         .expect("unshared use case")
         .outbox = None;
@@ -376,33 +343,6 @@ impl MediaServiceAdapter for ControlledMediaService {
             size_bytes: 0,
             updated_at_ms: expires_in as i64,
         })
-    }
-}
-
-#[derive(Default)]
-struct CapturingReliableQueue {
-    enqueued: Mutex<Vec<IMMessage>>,
-}
-
-impl CapturingReliableQueue {
-    async fn enqueued(&self) -> Vec<IMMessage> {
-        self.enqueued.lock().await.clone()
-    }
-}
-
-#[async_trait]
-impl ReliableSendQueuePort for CapturingReliableQueue {
-    async fn enqueue(&self, message: IMMessage) -> Result<()> {
-        self.enqueued.lock().await.push(message);
-        Ok(())
-    }
-
-    async fn on_ack(&self, _ack: SendAck) -> Result<()> {
-        Ok(())
-    }
-
-    async fn reset_pending_on_login(&self) -> Result<Vec<String>> {
-        Ok(Vec::new())
     }
 }
 

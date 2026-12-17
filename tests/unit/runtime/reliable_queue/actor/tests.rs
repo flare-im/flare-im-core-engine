@@ -548,6 +548,7 @@ async fn pipelined_queue_accepts_out_of_order_durable_acks() {
             .tx
             .try_send(QueueCommand::Enqueue {
                 message: Box::new(message),
+                stage: crate::domain::message::port::queue::SendStage::Ready,
                 resp,
             })
             .expect("the command channel has room");

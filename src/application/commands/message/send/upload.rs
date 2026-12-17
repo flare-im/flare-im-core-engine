@@ -1,35 +1,12 @@
 use super::*;
 
 impl MessageSendUseCase {
-    pub(super) async fn ensure_optimistic_conversation(&self, message: &IMMessage) -> Result<()> {
-        let conversation_id = message.conversation_id.trim();
-        if conversation_id.is_empty() {
-            return Ok(());
-        }
-        if self
-            .conversation_store
-            .get(conversation_id)
-            .await?
-            .is_some()
-        {
-            return Ok(());
-        }
-
-        let Some(conversation) = ConversationIdentityService::outgoing_conversation(message) else {
-            return Ok(());
-        };
-        self.conversation_store.save_batch(&[conversation]).await
-    }
-
-    /// Stores the uploading message and returns: the upload and the hand-off to the outbox run in
-    /// a session task. A browser runs one call at a time, so an upload held by the call blocked every
-    /// other operation and was cancelled by the call's deadline. Progress, the uploaded message and a
-    /// failure (`SendFailed` plus the failed row) reach hosts as events.
-    pub(super) async fn upload_and_enqueue(
-        self: &Arc<Self>,
+    /// Commit the local preview and the upload intent together before returning to the host.
+    pub(super) async fn stage_upload(
+        &self,
         mut message: IMMessage,
         on_progress: Option<UploadProgressCallback>,
-        queue: Arc<dyn ReliableSendQueuePort>,
+        queue: &dyn ReliableSendQueuePort,
         durability: SendDurability,
     ) -> Result<SendReceipt> {
         let key = message.message_key().ok_or_else(|| {
@@ -59,42 +36,25 @@ impl MessageSendUseCase {
             send_original: message.local_state.send_original,
         };
         let mut message = (self.prepare_media_preview)(message).await?;
+        message.encoded_content.clear();
         message.materialize_encoded_content_from_elem();
-        self.ensure_optimistic_conversation(&message).await?;
-        persist_local_message_update(&self.store, &self.conversation_store, &self.bus, &message)
+        queue
+            .enqueue(message, SendStage::Upload(on_progress))
             .await?;
-
-        let this = Arc::clone(self);
-        let lifetime = self.bus.lifetime().clone();
-        let upload_key = key.clone();
-        self.tasks.detach(Box::pin(async move {
-            let upload = this.upload_then_enqueue(
-                message,
-                upload_key,
-                sort_ts,
-                on_progress,
-                queue.as_ref(),
-                durability,
-            );
-            if let Some(Err(error)) = lifetime.until_retired(upload).await {
-                tracing::warn!(%error, "media send failed");
-            }
-        }));
         Ok(SendReceipt { key, durability })
     }
 
-    async fn upload_then_enqueue(
+    pub(crate) async fn resume_upload(
         &self,
         message: IMMessage,
-        key: MessageKey,
-        sort_ts: u64,
+        enqueued_at_ms: u64,
         on_progress: Option<UploadProgressCallback>,
-        queue: &dyn ReliableSendQueuePort,
-        durability: SendDurability,
+        commit: UploadProgressCommit,
     ) -> Result<()> {
-        let work = self
-            .progress_worker
-            .start(self.upload_progress_commit(key.clone()));
+        let (queue, durability) = self.outbox.as_ref().ok_or_else(|| {
+            CoreSdkError::localized(ErrorCode::ConfigurationError, "missing account outbox")
+        })?;
+        let work = self.progress_worker.start(commit);
         let report = work.report.clone();
         let lifetime = self.bus.lifetime().clone();
         let progress = Arc::new(move |progress: UploadProgress| {
@@ -112,82 +72,25 @@ impl MessageSendUseCase {
             });
         });
         let result = self
-            .normalize_message_media_with_progress(message.clone(), Some(progress))
+            .normalize_message_media_with_progress(message, Some(progress))
             .await;
         // No progress write can race the terminal row or the next upload attempt.
         work.finish.await;
-        let normalized = match result {
-            Ok(mut normalized) => {
-                normalized.status = MessageStatus::Created;
-                normalized.local_state = MessageLocalState {
-                    sending: true,
-                    failed: false,
-                    is_local: true,
-                    uploading: false,
-                    upload_progress: 100,
-                    sort_ts,
-                    pending_uploads: Vec::new(),
-                    send_original: normalized.local_state.send_original,
-                };
-                normalized.materialize_encoded_content_from_elem();
-                if !queue.projects_outgoing_conversation() {
-                    persist_local_message_update(
-                        &self.store,
-                        &self.conversation_store,
-                        &self.bus,
-                        &normalized,
-                    )
-                    .await?;
-                }
-                normalized
-            }
-            Err(error) => {
-                let failed = self
-                    .store
-                    .get_by_message_key(&key)
-                    .await?
-                    .unwrap_or(message);
-                self.publish_upload_failure(failed, sort_ts, &error).await?;
-                return Err(error);
-            }
-        };
-
-        if let Err(error) = self.enqueue(normalized.clone(), queue, durability).await {
-            self.publish_upload_failure(normalized, sort_ts, &error)
-                .await?;
-            return Err(error);
-        }
+        let mut normalized = result?;
+        normalized.local_state.uploading = false;
+        normalized.local_state.upload_progress = 100;
+        normalized.local_state.pending_uploads.clear();
+        self.enqueue(
+            normalized,
+            queue.as_ref(),
+            *durability,
+            SendStage::Uploaded { enqueued_at_ms },
+        )
+        .await?;
         Ok(())
     }
 
-    async fn publish_upload_failure(
-        &self,
-        mut failed: IMMessage,
-        sort_ts: u64,
-        error: &CoreSdkError,
-    ) -> Result<()> {
-        failed.status = MessageStatus::Failed;
-        failed.local_state = MessageLocalState {
-            sending: false,
-            failed: true,
-            is_local: true,
-            uploading: false,
-            upload_progress: failed.local_state.upload_progress,
-            sort_ts,
-            pending_uploads: std::mem::take(&mut failed.local_state.pending_uploads),
-            send_original: failed.local_state.send_original,
-        };
-        persist_local_message_update(&self.store, &self.conversation_store, &self.bus, &failed)
-            .await?;
-        self.bus.emit(SdkEvent::Message(MessageEvent::SendFailed {
-            client_msg_id: failed.client_msg_id,
-            reason: error.to_string(),
-            error: crate::domain::SendFailure::from_error(error),
-        }));
-        Ok(())
-    }
-
-    fn upload_progress_commit(&self, key: MessageKey) -> UploadProgressCommit {
+    pub(crate) fn upload_progress_commit(&self, key: MessageKey) -> UploadProgressCommit {
         let store = self.store.clone();
         let conversations = self.conversation_store.clone();
         let bus = self.bus.clone();
@@ -202,7 +105,8 @@ impl MessageSendUseCase {
                 };
                 if !current.local_state.uploading
                     || current.local_state.failed
-                    || current.status == MessageStatus::Failed
+                    || current.status != MessageStatus::Created
+                    || current.is_recalled
                     || percent <= current.local_state.upload_progress
                 {
                     return Ok(());
@@ -315,6 +219,12 @@ impl MessageSendUseCase {
                 }
                 _ => {}
             }
+        }
+        if !touched && !pending.is_empty() {
+            return Err(CoreSdkError::localized(
+                ErrorCode::InvalidParameter,
+                "missing local media source",
+            ));
         }
         if touched {
             message.encoded_content.clear();

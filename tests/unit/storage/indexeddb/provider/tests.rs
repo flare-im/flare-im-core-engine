@@ -3,6 +3,9 @@ use flare_im_core_engine::model::MessageStatus;
 use flare_im_core_engine::model::conversation::ConversationType;
 use wasm_bindgen_test::wasm_bindgen_test;
 
+#[path = "pending_uploads.rs"]
+mod pending_uploads;
+
 fn install_regression_host(storage: &StorageHost) -> wasm_bindgen::JsValue {
     let host = js_sys::eval(r#"
         globalThis.eventStorage = {messages: [], conversations: [], pendingSends: [], cursors: {}, fail: false, readFail: false, conversationFail: false, writes: 0};

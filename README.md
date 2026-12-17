@@ -243,6 +243,11 @@ conversation checkpoint.
 - On send, the message is first written to a bounded pending outbox; while
   offline it is only enqueued, and it is sent immediately only once `Ready` and
   the transport is connected.
+- A local picture or voice message queues its source with the preview. On reconnect
+  or reopening a persistent account, the engine resumes the upload and replaces
+  the queued payload with the remote reference under the same client message ID.
+  Keep the source readable until the upload finishes. An expired browser object
+  URL or a removed recording cannot be restored from its locator alone.
 - Both `SendAck` accepted and error converge the local message state and remove
   the pending entry.
 - When a realtime downstream message reveals a `conversation_seq` gap, the gap

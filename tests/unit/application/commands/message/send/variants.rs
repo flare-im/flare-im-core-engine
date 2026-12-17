@@ -1,6 +1,6 @@
 //! A picture goes out as a thumbnail and a compressed copy, made by the platform's transcoder.
 
-use super::{JoinedTasks, SendDurability, SendMedia, with_upload};
+use super::{SendDurability, SendMedia, with_upload};
 use async_trait::async_trait;
 use std::sync::{Arc, Mutex};
 use tokio::sync::RwLock;
@@ -150,7 +150,6 @@ async fn send_picture(outcome: Outcome, send_original: bool) -> Sent {
         asked: Mutex::default(),
     });
     let queue = Arc::new(super::CapturingReliableQueue::default());
-    let tasks: &'static JoinedTasks = Box::leak(Box::default());
     let current_user: Arc<dyn CurrentUser> = Arc::new(RwLock::new("hugo".to_string()));
     let bus = EventBus::new();
     let usecase = Arc::new(
@@ -158,7 +157,6 @@ async fn send_picture(outcome: Outcome, send_original: bool) -> Sent {
             &crate::runtime::executor::PlatformClock,
             <crate::runtime::executor::PlatformClock as crate::domain::message::port::MessageIdentity>::next_client_id,
             Arc::new(crate::runtime::media::upload_progress::ProgressWorker(bus.clone())),
-            tasks,
             crate::runtime::assembler::platform::prepare_local_media_preview,
             crate::infrastructure::protocol::wire::outbound::validate_outbound_message,
             Arc::new(MemoryMessageStore::new()),
@@ -171,6 +169,7 @@ async fn send_picture(outcome: Outcome, send_original: bool) -> Sent {
         )
         .with_transcoder(Some(transcoder.clone())),
     );
+    queue.bind(Arc::downgrade(&usecase));
     let path = "/tmp/flare-photo.png";
     let built = MessageBuilder::new("conv-media", "hugo")
         .single_chat()
@@ -197,7 +196,7 @@ async fn send_picture(outcome: Outcome, send_original: bool) -> Sent {
         .submit(message.into(), SendMedia::UploadIfNeeded(Some(on_progress)))
         .await
         .unwrap();
-    tasks.settle().await;
+    queue.tasks.settle().await;
     let [message]: [IMMessage; 1] = queue.enqueued().await.try_into().expect("one message");
     Sent {
         message,

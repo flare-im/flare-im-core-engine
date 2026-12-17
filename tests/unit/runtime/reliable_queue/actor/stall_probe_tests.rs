@@ -49,6 +49,7 @@ fn queue_state(probe: Arc<CountingProbe>) -> QueueState {
     let (pending_reader, pending_writer) = stores.pending_sends().expect("pending sends");
     let (command_tx, _command_rx) = mpsc::channel(8);
     QueueState {
+        uploads: Default::default(),
         outgoing: stores.outgoing.clone().unwrap(),
         pending_reader,
         pending_writer,
@@ -331,7 +332,7 @@ async fn an_enqueue_while_paused_tells_the_link() {
     };
 
     let (resp, accepted) = oneshot::channel();
-    enqueue_message(&mut st, message("m0"), resp)
+    enqueue_message(&mut st, message("m0"), super::SendStage::Ready, resp)
         .await
         .expect("enqueue");
     assert!(accepted.await.expect("answered").is_ok());
@@ -339,7 +340,7 @@ async fn an_enqueue_while_paused_tells_the_link() {
 
     st.paused_since_ms = Some(now_millis());
     let (resp, accepted) = oneshot::channel();
-    enqueue_message(&mut st, message("m1"), resp)
+    enqueue_message(&mut st, message("m1"), super::SendStage::Ready, resp)
         .await
         .expect("enqueue");
     assert!(accepted.await.expect("answered").is_ok());

@@ -21,6 +21,7 @@ use std::{future::Future, path::Path};
 pub(crate) struct MediaOperations {
     handler: Arc<dyn MediaServiceAdapter>,
     transfers: Arc<dyn UploadTransferPort>,
+    outbox: Option<Arc<dyn crate::domain::ReliableSendQueuePort>>,
     session_guard: SessionOperation,
     pub(crate) access: MediaAccess,
     pub(crate) plan: MediaSavePlan,
@@ -38,8 +39,17 @@ impl MediaOperations {
             plan: MediaSavePlan::new(session_guard.clone(), clock),
             handler,
             transfers,
+            outbox: None,
             session_guard,
         }
+    }
+
+    pub(crate) fn with_outbox(
+        mut self,
+        queue: Option<Arc<dyn crate::domain::ReliableSendQueuePort>>,
+    ) -> Self {
+        self.outbox = queue;
+        self
     }
 
     pub(crate) fn with_messages(mut self, messages: Arc<MessageViewAssembler>) -> Self {
@@ -56,7 +66,13 @@ impl MediaOperations {
 
     pub(crate) async fn cancel_upload(&self, transfer_id: &str) -> Result<bool> {
         self.session_guard.ensure_active().await?;
-        Ok(self.transfers.cancel(transfer_id))
+        if self.transfers.cancel(transfer_id) {
+            return Ok(true);
+        }
+        match &self.outbox {
+            Some(queue) => queue.cancel_upload(transfer_id).await,
+            None => Ok(false),
+        }
     }
 
     async fn upload(

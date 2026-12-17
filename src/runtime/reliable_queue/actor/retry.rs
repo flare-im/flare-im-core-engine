@@ -5,6 +5,7 @@ pub(super) async fn mark_send_failed_and_publish(
     entry: &PendingSendVo,
     reason: &str,
 ) -> Result<()> {
+    st.uploads.forget(&entry.client_msg_id);
     let message = MessageDeliveryService::mark_failed(&entry.message);
     let event = SdkEvent::Message(MessageEvent::SendFailed {
         client_msg_id: entry.client_msg_id.clone(),
@@ -21,6 +22,7 @@ pub(super) fn dispatch_send_attempt(st: &mut QueueState, entry: PendingSendVo, r
         1,
     );
     let client_msg_id = entry.client_msg_id.clone();
+    st.uploads.awaiting_dispatch.remove(&client_msg_id);
     st.in_flight.insert(
         client_msg_id,
         InFlightSend {
@@ -154,6 +156,18 @@ pub(super) async fn handle_send_attempt_finished(
     Ok(())
 }
 
+async fn dispatch_candidates(st: &QueueState, available: usize) -> Result<Vec<PendingSendVo>> {
+    let mut excluded = st.in_flight.keys().cloned().collect::<Vec<_>>();
+    excluded.extend(st.awaiting_durable.keys().cloned());
+    excluded.extend(st.retry_backoff.keys().cloned());
+    excluded.extend(st.pending_commits.keys().cloned());
+    // Even a one-slot socket window can look past the active HTTP upload.
+    let candidates = available + usize::from(st.uploads.busy());
+    st.pending_reader
+        .list_oldest_excluding(&excluded, candidates)
+        .await
+}
+
 pub(super) async fn try_send_next(st: &mut QueueState) -> Result<()> {
     if st.paused_since_ms.is_some() {
         // 链路不可用：消息已持久化并乐观上屏，等恢复后再派发。
@@ -171,14 +185,7 @@ pub(super) async fn try_send_next(st: &mut QueueState) -> Result<()> {
             );
             return Ok(());
         }
-        let mut excluded = st.in_flight.keys().cloned().collect::<Vec<_>>();
-        excluded.extend(st.awaiting_durable.keys().cloned());
-        excluded.extend(st.retry_backoff.keys().cloned());
-        excluded.extend(st.pending_commits.keys().cloned());
-        let entries = st
-            .pending_reader
-            .list_oldest_excluding(&excluded, available)
-            .await?;
+        let entries = dispatch_candidates(st, available).await?;
         if entries.is_empty() {
             debug!(
                 window = current_limit,
@@ -200,8 +207,9 @@ pub(super) async fn try_send_next(st: &mut QueueState) -> Result<()> {
         let local_snapshots = pending_delivery_snapshots(st.message_store.as_ref(), &entries).await;
 
         let mut made_progress = false;
+        let mut waiting_for_upload = std::collections::HashSet::new();
         for entry in entries {
-            if st.in_flight.len() >= st.adaptive_window.current() {
+            if st.in_flight.len() + st.pending_commits.len() >= current_limit {
                 return Ok(());
             }
             let retries = st
@@ -235,6 +243,7 @@ pub(super) async fn try_send_next(st: &mut QueueState) -> Result<()> {
                         "reliable queue: drop stale pending entry"
                     );
                     st.pending_writer.pop(&entry.client_msg_id).await?;
+                    st.uploads.forget(&entry.client_msg_id);
                     st.retry_count.remove(&entry.client_msg_id);
                     made_progress = true;
                     continue;
@@ -245,6 +254,17 @@ pub(super) async fn try_send_next(st: &mut QueueState) -> Result<()> {
                     continue;
                 }
                 PendingDispatchDecision::SendNow => {}
+            }
+            if entry.message.local_state.uploading {
+                waiting_for_upload.insert(entry.conversation_id.clone());
+                media::start(st, entry).await?;
+                continue;
+            }
+            // A recovered batch keeps its order. A new online text can still pass a slow upload.
+            if entry.enqueued_at_ms <= st.uploads.replay_through
+                && waiting_for_upload.contains(&entry.conversation_id)
+            {
+                continue;
             }
             if st.writer_tx.capacity() == 0 {
                 // 写出任务跟不上：这条和后面的都留在 pending，下一轮仍从最老的取，所以不会乱序。

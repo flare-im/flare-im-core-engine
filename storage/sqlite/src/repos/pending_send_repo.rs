@@ -23,57 +23,66 @@ fn encode_entry(vo: &PendingSendVo) -> Vec<u8> {
     vo.message.to_proto().encode_to_vec()
 }
 
-fn decode_entry(data: &[u8], enqueued_at_ms: u64) -> Result<PendingSendVo> {
-    let proto = flare_im_core_engine::model::Message::decode(data).map_err(|e| {
+// The wire message omits the local sources needed to finish an upload.
+type PendingRow = (Vec<u8>, i64, Option<String>);
+
+fn decode_entry((data, enqueued_at_ms, upload_state): PendingRow) -> Result<PendingSendVo> {
+    let proto = flare_im_core_engine::model::Message::decode(data.as_slice()).map_err(|e| {
         CoreSdkError::localized(
             flare_im_core_engine::ErrorCode::DatabaseError,
             e.to_string(),
         )
     })?;
-    let message = flare_im_core_engine::model::IMMessage::try_from(proto)
+    let mut message = flare_im_core_engine::model::IMMessage::try_from(proto)
         .map_err(|error| CoreSdkError::localized(ErrorCode::DatabaseError, error.to_string()))?;
+    if let Some(state) = upload_state {
+        message.local_state = serde_json::from_str(&state).map_err(|_| {
+            CoreSdkError::localized(ErrorCode::DatabaseError, "invalid pending upload state")
+        })?;
+        if !message.local_state.uploading || message.local_state.pending_uploads.is_empty() {
+            return Err(CoreSdkError::localized(
+                ErrorCode::DatabaseError,
+                "missing pending upload sources",
+            ));
+        }
+    }
     Ok(PendingSendVo {
         client_msg_id: message.client_msg_id.clone(),
         conversation_id: message.conversation_id.clone(),
         message,
-        enqueued_at_ms,
+        enqueued_at_ms: u64::try_from(enqueued_at_ms).map_err(|_| {
+            CoreSdkError::localized(ErrorCode::DatabaseError, "invalid pending send time")
+        })?,
     })
 }
 
 #[async_trait]
 impl PendingSendReader for SqlitePendingSendRepo {
     async fn get(&self, client_msg_id: &str) -> Result<Option<PendingSendVo>> {
-        let row: Option<(Vec<u8>, i64)> = sqlx::query_as(
-            "SELECT data, enqueued_at_ms FROM pending_sends WHERE client_msg_id = ?",
+        let row: Option<PendingRow> = sqlx::query_as(
+            "SELECT data, enqueued_at_ms, upload_state FROM pending_sends WHERE client_msg_id = ?",
         )
         .bind(client_msg_id)
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
-        match row {
-            Some((data, enqueued_at_ms)) => Ok(Some(decode_entry(&data, enqueued_at_ms as u64)?)),
-            None => Ok(None),
-        }
+        row.map(decode_entry).transpose()
     }
 
     async fn list(&self) -> Result<Vec<PendingSendVo>> {
-        let rows: Vec<(Vec<u8>, i64)> = sqlx::query_as(
-            "SELECT data, enqueued_at_ms FROM pending_sends ORDER BY enqueued_at_ms ASC, rowid ASC",
+        let rows: Vec<PendingRow> = sqlx::query_as(
+            "SELECT data, enqueued_at_ms, upload_state FROM pending_sends ORDER BY enqueued_at_ms ASC, rowid ASC",
         )
         .fetch_all(&self.pool)
         .await
         .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
-        let mut out = Vec::with_capacity(rows.len());
-        for (data, enqueued_at_ms) in rows {
-            out.push(decode_entry(&data, enqueued_at_ms as u64)?);
-        }
-        Ok(out)
+        rows.into_iter().map(decode_entry).collect()
     }
 
     async fn take_oldest(&self) -> Result<Option<PendingSendVo>> {
         // 先按索引解析队首 client_msg_id，再主键取 BLOB，避免单条语句对大表排序+拉全行。
-        let row: Option<(Vec<u8>, i64)> = sqlx::query_as(
-            r#"SELECT data, enqueued_at_ms FROM pending_sends
+        let row: Option<PendingRow> = sqlx::query_as(
+            r#"SELECT data, enqueued_at_ms, upload_state FROM pending_sends
                WHERE client_msg_id = (
                  SELECT client_msg_id FROM pending_sends
                  ORDER BY enqueued_at_ms ASC, rowid ASC LIMIT 1
@@ -82,9 +91,7 @@ impl PendingSendReader for SqlitePendingSendRepo {
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
-        Ok(row
-            .map(|(data, enqueued_at_ms)| decode_entry(&data, enqueued_at_ms as u64))
-            .transpose()?)
+        row.map(decode_entry).transpose()
     }
 
     async fn list_oldest_excluding(
@@ -96,8 +103,9 @@ impl PendingSendReader for SqlitePendingSendRepo {
             return Ok(Vec::new());
         }
 
-        let mut builder =
-            QueryBuilder::<Sqlite>::new("SELECT data, enqueued_at_ms FROM pending_sends");
+        let mut builder = QueryBuilder::<Sqlite>::new(
+            "SELECT data, enqueued_at_ms, upload_state FROM pending_sends",
+        );
         let excluded = excluded_client_msg_ids
             .iter()
             .filter(|id| !id.is_empty())
@@ -113,16 +121,12 @@ impl PendingSendReader for SqlitePendingSendRepo {
         builder.push(" ORDER BY enqueued_at_ms ASC, rowid ASC LIMIT ");
         builder.push_bind(limit as i64);
 
-        let rows: Vec<(Vec<u8>, i64)> = builder
+        let rows: Vec<PendingRow> = builder
             .build_query_as()
             .fetch_all(&self.pool)
             .await
             .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
-        let mut out = Vec::with_capacity(rows.len());
-        for (data, enqueued_at_ms) in rows {
-            out.push(decode_entry(&data, enqueued_at_ms as u64)?);
-        }
-        Ok(out)
+        rows.into_iter().map(decode_entry).collect()
     }
 }
 
@@ -131,17 +135,38 @@ pub(super) async fn insert_pending<'a>(
     entry: &PendingSendVo,
 ) -> Result<()> {
     let data = encode_entry(entry);
+    let local = &entry.message.local_state;
+    if local.uploading && local.pending_uploads.is_empty() {
+        return Err(CoreSdkError::localized(
+            ErrorCode::InvalidParameter,
+            "missing pending upload sources",
+        ));
+    }
+    let upload_state = local
+        .uploading
+        .then(|| serde_json::to_string(local))
+        .transpose()
+        .map_err(|_| {
+            CoreSdkError::localized(
+                ErrorCode::DatabaseError,
+                "cannot encode pending upload state",
+            )
+        })?;
     sqlx::query(
-            r#"INSERT OR REPLACE INTO pending_sends (client_msg_id, conversation_id, enqueued_at_ms, data)
-               VALUES (?, ?, ?, ?)"#,
-        )
-        .bind(&entry.client_msg_id)
-        .bind(&entry.conversation_id)
-        .bind(entry.enqueued_at_ms as i64)
-        .bind(&data)
-        .execute(executor)
-        .await
-        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        r#"INSERT OR REPLACE INTO pending_sends
+           (client_msg_id, conversation_id, enqueued_at_ms, data, upload_state)
+           VALUES (?, ?, ?, ?, ?)"#,
+    )
+    .bind(&entry.client_msg_id)
+    .bind(&entry.conversation_id)
+    .bind(i64::try_from(entry.enqueued_at_ms).map_err(|_| {
+        CoreSdkError::localized(ErrorCode::DatabaseError, "invalid pending send time")
+    })?)
+    .bind(data)
+    .bind(upload_state)
+    .execute(executor)
+    .await
+    .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
     Ok(())
 }
 
@@ -155,17 +180,15 @@ impl PendingSendWriter for SqlitePendingSendRepo {
         let db_err =
             |e: sqlx::Error| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string());
         let mut tx = self.pool.begin().await.map_err(db_err)?;
-        let row: Option<(Vec<u8>, i64)> = sqlx::query_as(
-            "DELETE FROM pending_sends WHERE client_msg_id = ? RETURNING data, enqueued_at_ms",
+        let row: Option<PendingRow> = sqlx::query_as(
+            "DELETE FROM pending_sends WHERE client_msg_id = ? RETURNING data, enqueued_at_ms, upload_state",
         )
         .bind(client_msg_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db_err)?;
         // 解码失败时回滚，保留原始记录供重试或修复。
-        let entry = row
-            .map(|(data, at)| decode_entry(&data, at as u64))
-            .transpose()?;
+        let entry = row.map(decode_entry).transpose()?;
         tx.commit().await.map_err(db_err)?;
         Ok(entry)
     }
@@ -191,6 +214,97 @@ mod tests {
             message,
             enqueued_at_ms,
         }
+    }
+
+    #[tokio::test]
+    async fn pending_media_keeps_local_sources_until_the_uploaded_message_replaces_it() {
+        use flare_im_core_engine::content::{ContentBuilder, MessageBuilder};
+        use flare_im_core_engine::prelude::MediaSource;
+
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        init_schema(&pool).await.unwrap();
+        let repo = SqlitePendingSendRepo::new(pool);
+        for (path, content, original) in [
+            (
+                "/local/image.jpg",
+                ContentBuilder::image("/local/image.jpg"),
+                true,
+            ),
+            (
+                "/local/voice.ogg",
+                ContentBuilder::audio("/local/voice.ogg"),
+                false,
+            ),
+        ] {
+            let mut message = IMMessage::try_from(
+                MessageBuilder::new("conv", "alice")
+                    .single_chat()
+                    .channel("peer")
+                    .content(content.build())
+                    .build()
+                    .unwrap(),
+            )
+            .unwrap();
+            let id = message.client_msg_id.clone();
+            let source = MediaSource::Path(path.into());
+            message.local_state.uploading = true;
+            message.local_state.send_original = original;
+            message.local_state.pending_uploads.push(source.clone());
+            let mut entry = pending(&id, 17);
+            entry.message = message;
+            repo.push(entry.clone()).await.unwrap();
+            for row in [
+                repo.get(&id).await.unwrap().unwrap(),
+                repo.take_oldest().await.unwrap().unwrap(),
+                repo.list().await.unwrap().pop().unwrap(),
+                repo.list_oldest_excluding(&[], 1)
+                    .await
+                    .unwrap()
+                    .pop()
+                    .unwrap(),
+                repo.pop(&id).await.unwrap().unwrap(),
+            ] {
+                let local = row.message.local_state;
+                assert!(local.uploading);
+                assert_eq!(local.send_original, original);
+                assert_eq!(local.pending_uploads, std::slice::from_ref(&source));
+            }
+            repo.push(entry).await.unwrap();
+            repo.push(pending(&id, 17)).await.unwrap();
+            let sent = repo.pop(&id).await.unwrap().unwrap();
+            assert!(!sent.message.local_state.uploading);
+            assert!(sent.message.local_state.pending_uploads.is_empty());
+            assert!(repo.list().await.unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn pending_media_keeps_existing_messages_when_adding_upload_state() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::query(
+            "CREATE TABLE pending_sends (client_msg_id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL,
+             enqueued_at_ms INTEGER NOT NULL, data BLOB NOT NULL)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO pending_sends VALUES ('saved', 'conv', 17, ?)")
+            .bind(super::encode_entry(&pending("saved", 17)))
+            .execute(&pool)
+            .await
+            .unwrap();
+        init_schema(&pool).await.unwrap();
+        let upload: Option<String> = sqlx::query_scalar(
+            "SELECT upload_state FROM pending_sends WHERE client_msg_id = 'saved'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(upload.is_none());
+        let repo = SqlitePendingSendRepo::new(pool);
+        let saved = repo.pop("saved").await.unwrap().unwrap();
+        assert_eq!(saved.enqueued_at_ms, 17);
+        assert!(!saved.message.local_state.uploading);
     }
 
     #[tokio::test]

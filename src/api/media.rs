@@ -37,6 +37,7 @@ impl MediaApi {
         self.0.access.resolve_attachment(request).await
     }
 
+    /// Use the transfer handle for a standalone upload or the client message ID for a queued upload.
     /// The same handle may be reused after the previous attempt returns.
     pub async fn cancel_upload(&self, transfer_id: &str) -> Result<bool> {
         self.0.cancel_upload(transfer_id).await

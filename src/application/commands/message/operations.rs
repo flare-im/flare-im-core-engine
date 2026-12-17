@@ -72,10 +72,8 @@ impl MessageCommands {
             .await
     }
 
-    /// 默认发送：若检测到本地媒体路径则先上传 OSS，再发送消息。
-    ///
-    /// 返回表示消息与待发队列已在本机提交（`result` 为空）。带本地媒体时返回只表示「上传中」的消息
-    /// 已在本机落库：上传和入队在会话后台任务里继续，进度、结果与失败（`SendFailed`）经事件下发。
+    /// 返回表示消息与待发队列已在本机提交（`result` 为空）。本地媒体的上传意图与消息一起入队。
+    /// 连接就绪后先上传，再用同一个消息 ID 发送。进度、结果与失败（`SendFailed`）经事件下发。
     /// 服务端确认使用 [`Self::await_confirmation`]，或订阅 `SendAck` / `SendFailed`。
     pub(crate) async fn send(&self, message: IMMessage) -> Result<SendAck> {
         self.submit(message, SendMedia::UploadIfNeeded(None)).await
@@ -137,7 +135,16 @@ impl MessageCommands {
     /// 撤回消息。message_id 为 client_msg_id。
     pub(crate) async fn recall(&self, message_id: &str) -> Result<()> {
         self.session_guard
-            .run(async { self.mutation_use_case.recall(message_id).await })
+            .run(async {
+                if self.send_use_case.cancel_upload(message_id).await? {
+                    // The server has never seen this upload. Only its local row can be removed.
+                    return self
+                        .mutation_use_case
+                        .delete_for_self(message_id, None)
+                        .await;
+                }
+                self.mutation_use_case.recall(message_id).await
+            })
             .await
     }
 
@@ -195,13 +202,7 @@ impl MessageCommands {
 
     /// 删除消息。message_id 为 client_msg_id。
     pub(crate) async fn delete(&self, message_id: &str) -> Result<()> {
-        self.session_guard
-            .run(async {
-                self.mutation_use_case
-                    .delete_for_self(message_id, None)
-                    .await
-            })
-            .await
+        self.delete_for_self(message_id, None).await
     }
 
     /// 仅删除自己可见（多端同步）。
@@ -212,6 +213,7 @@ impl MessageCommands {
     ) -> Result<()> {
         self.session_guard
             .run(async {
+                self.send_use_case.cancel_upload(message_id).await?;
                 self.mutation_use_case
                     .delete_for_self(message_id, reason)
                     .await
@@ -227,6 +229,7 @@ impl MessageCommands {
     ) -> Result<()> {
         self.session_guard
             .run(async {
+                self.send_use_case.cancel_upload(message_id).await?;
                 self.mutation_use_case
                     .delete_for_everyone(message_id, reason)
                     .await

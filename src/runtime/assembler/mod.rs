@@ -413,7 +413,6 @@ fn assemble_session_apis(
 ) -> Result<AccountSnapshot> {
     let engine = &wired.engine;
     let current_user_id = wired.current_user_id.clone();
-    let sender = engine.sender().clone();
     let store_ref = engine.stores();
     let profile_reader = store_ref.user_profiles_or_memory();
     let reliable_queue: Option<Arc<dyn ReliableSendQueuePort>> = engine
@@ -425,21 +424,12 @@ fn assemble_session_apis(
     let bus = engine.bus().clone();
     let core_http = account_http(&options.config, wired, http_request_context);
     let media_service = assemble_media(wired, &core_http, http_request_context);
-    let message_send_use_case = assemble_message_send(wired, reliable_queue, media_service.clone());
-    let message_mutation_use_case = Arc::new(
-        MessageMutationUseCase::new(
-            &crate::runtime::executor::PlatformClock,
-            sender,
-            engine.message_actions(),
-            Arc::new(core_http.clone()),
-            store_ref.messages.clone(),
-            store_ref.conversations.clone(),
-            current_user_id.clone(),
-            options.config.effective_device_id(),
-            Some(bus.clone()),
-        )
-        .with_media_cache(store_ref.media_cache_store.clone()),
-    );
+    let message_send_use_case =
+        assemble_message_send(wired, reliable_queue.clone(), media_service.clone());
+    if let Some(queue) = engine.reliable_queue() {
+        queue.bind_uploads(&message_send_use_case)?;
+    }
+    let message_mutation_use_case = assemble_message_mutation(wired, &options.config, &core_http);
     let read_summaries = crate::runtime::conversation::read_summaries::ReadSummaryService::new(
         &crate::runtime::executor::PlatformClock,
         &crate::runtime::executor::PlatformTasks,
@@ -473,7 +463,11 @@ fn assemble_session_apis(
             .with_member_names(store_ref.conversations.clone())
             .with_media_cache(store_ref.media_cache_store.clone()),
     );
-    let media = Arc::new(media.with_messages(message_view_assembler.clone()));
+    let media = Arc::new(
+        media
+            .with_messages(message_view_assembler.clone())
+            .with_outbox(reliable_queue),
+    );
     let presence_api = Arc::new(PresenceApi::new(
         core_http.clone(),
         current_user_id.clone(),
@@ -543,6 +537,29 @@ fn assemble_message_draft(
     )
 }
 
+fn assemble_message_mutation(
+    wired: &EngineAssembly,
+    config: &SdkConfig,
+    core_http: &HttpClient,
+) -> Arc<MessageMutationUseCase> {
+    let engine = &wired.engine;
+    let store_ref = engine.stores();
+    Arc::new(
+        MessageMutationUseCase::new(
+            &crate::runtime::executor::PlatformClock,
+            engine.sender().clone(),
+            engine.message_actions(),
+            Arc::new(core_http.clone()),
+            store_ref.messages.clone(),
+            store_ref.conversations.clone(),
+            wired.current_user_id.clone(),
+            config.effective_device_id(),
+            Some(engine.bus().clone()),
+        )
+        .with_media_cache(store_ref.media_cache_store.clone()),
+    )
+}
+
 fn assemble_message_send(
     wired: &EngineAssembly,
     reliable_queue: Option<Arc<dyn ReliableSendQueuePort>>,
@@ -563,7 +580,6 @@ fn assemble_message_send(
         &crate::runtime::executor::PlatformClock,
             <crate::runtime::executor::PlatformClock as crate::domain::message::port::MessageIdentity>::next_client_id,
         Arc::new(crate::runtime::media::upload_progress::ProgressWorker(bus.clone())),
-        &crate::runtime::executor::PlatformTasks,
         platform::prepare_local_media_preview,
         crate::infrastructure::protocol::wire::outbound::validate_outbound_message,
         store_ref.messages.clone(),
