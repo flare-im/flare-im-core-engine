@@ -10,10 +10,10 @@ use crate::infrastructure::transport::http::{
 use crate::runtime::link::ProtocolMode;
 
 use crate::domain::config::{CoreEndpoints, EndpointUpdate};
-use crate::domain::link::model::{LinkPolicy, WakeResult};
+use crate::domain::link::model::{LinkPolicy, ReachFacts, ReachPlan, WakeResult};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::ConnectionStatus;
-use crate::runtime::link::ConnectionRuntime;
+use crate::runtime::link::{ConnectionRuntime, ReachProfile};
 
 use super::ClientRuntime;
 
@@ -78,6 +78,7 @@ impl ClientRuntime {
     }
 
     /// 状态机与这里共用同一份 [`ConnectionRuntime`]，每次建连时读策略，所以不用经命令通道。
+    /// 允不允许常驻即时进触达计划。
     pub(crate) async fn set_link_policy(&self, policy: LinkPolicy) -> Result<()> {
         self.device
             .inner
@@ -86,7 +87,21 @@ impl ClientRuntime {
             .connection
             .as_ref()
             .ok_or_else(Self::uninitialised_connection)?
-            .set_link_policy(policy)
+            .set_link_policy(policy)?;
+        self.device
+            .reach_facts
+            .set_allow_resident_link(policy.allow_resident_link);
+        Ok(())
+    }
+
+    /// 平台报触达事实（`lifecycle.report_reach_facts`），答复此刻的触达计划。不联网，登录前也能调
+    /// （那时推送一律不可用）。
+    pub(crate) fn report_reach_facts(&self, facts: ReachFacts) -> ReachPlan {
+        self.refresh_push_reach();
+        self.device.reach_facts.report(facts);
+        self.device.reach_facts.plan(ReachProfile::for_platform(
+            crate::runtime::assembler::connect_platform().as_str(),
+        ))
     }
 
     pub(crate) async fn connection_runtime(&self) -> Option<Arc<ConnectionRuntime>> {

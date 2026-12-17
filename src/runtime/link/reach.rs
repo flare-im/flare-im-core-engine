@@ -6,15 +6,18 @@
 //! 报给服务端（`DEFERRED`），服务端就不必每条消息都等到确认超时才去推送。
 //!
 //! 这里只放各处共用的事实与判定：平台进后台后的做法、宿主最近报的前后台、后台展示方接没接上、托管
-//! 交接走到哪一步、用户最近一次操作，以及由它们得出的设备状态与注意力。何时上报、何时托管由链路
-//! 状态机决定。
+//! 交接走到哪一步、用户最近一次操作，以及由它们得出的设备状态与注意力；再加触达计划的事实（平台的
+//! 常驻开关、服务、省电，推送可不可用，策略允不允许常驻）。何时上报、何时托管由链路状态机决定。
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::time::Duration;
 
+use arc_swap::ArcSwap;
 use tokio::sync::Notify;
 
-use crate::domain::link::model::DeviceLinkState;
+use crate::domain::link::model::{DeviceLinkState, ReachFacts, ReachInput, ReachLevel, ReachPlan};
+use crate::domain::link::policy::reach_plan;
 use crate::runtime::notification::{AlertReach, AlertSurface};
 
 /// 应用进后台后链路怎么办。
@@ -58,6 +61,70 @@ impl ReachProfile {
     }
 }
 
+/// 触达计划的事实，属于设备、跨登录保留：客户端持有一份，登录前也能报；每次登录新建的
+/// [`DeviceReach`] 建连时接过去。平台报的三个初值都是 `false`。
+pub(crate) struct DeviceReachFacts {
+    resident_switch: AtomicBool,
+    resident_running: AtomicBool,
+    power_saver: AtomicBool,
+    /// 用户允许通知（推送权限）。
+    notifications: AtomicBool,
+    /// 推送此刻能提示这台设备：权限、服务端确认过的绑定、通道可投递。每次推送对账后更新。
+    push_ready: AtomicBool,
+    allow_resident_link: AtomicBool,
+}
+
+impl Default for DeviceReachFacts {
+    fn default() -> Self {
+        Self {
+            resident_switch: AtomicBool::new(false),
+            resident_running: AtomicBool::new(false),
+            power_saver: AtomicBool::new(false),
+            notifications: AtomicBool::new(false),
+            push_ready: AtomicBool::new(false),
+            allow_resident_link: AtomicBool::new(true),
+        }
+    }
+}
+
+impl DeviceReachFacts {
+    /// 平台报的事实；没带的保持上次的值。
+    pub fn report(&self, facts: ReachFacts) {
+        for (slot, value) in [
+            (&self.resident_switch, facts.resident_switch),
+            (&self.resident_running, facts.resident_running),
+            (&self.power_saver, facts.power_saver),
+        ] {
+            if let Some(value) = value {
+                slot.store(value, Ordering::Release);
+            }
+        }
+    }
+
+    pub fn set_push(&self, notifications: bool, push_ready: bool) {
+        self.notifications.store(notifications, Ordering::Release);
+        self.push_ready.store(push_ready, Ordering::Release);
+    }
+
+    pub fn set_allow_resident_link(&self, allowed: bool) {
+        self.allow_resident_link.store(allowed, Ordering::Release);
+    }
+
+    pub fn plan(&self, profile: ReachProfile) -> ReachPlan {
+        let load = |slot: &AtomicBool| slot.load(Ordering::Acquire);
+        reach_plan(&ReachInput {
+            mobile: profile.mobile,
+            parks: profile.background == BackgroundMode::Park,
+            notifications: load(&self.notifications),
+            push_ready: load(&self.push_ready),
+            resident_switch: load(&self.resident_switch),
+            resident_running: load(&self.resident_running),
+            power_saver: load(&self.power_saver),
+            allow_resident_link: load(&self.allow_resident_link),
+        })
+    }
+}
+
 /// 桌面与 Web 在前台多久没有用户操作算空闲：报 `IDLE`，别的设备不再因为它而按多端策略压住提醒。
 pub(crate) const IDLE_AFTER: Duration = Duration::from_secs(5 * 60);
 
@@ -84,6 +151,8 @@ pub(crate) struct DeviceReach {
     activity: Notify,
     /// 服务端最近说的「同一用户有别的设备在用」。每条新连接从 `false` 算起。
     other_device_attentive: AtomicBool,
+    /// 客户端那份触达事实，建连时接过来（见 [`Self::adopt_facts`]）。
+    facts: ArcSwap<DeviceReachFacts>,
 }
 
 impl DeviceReach {
@@ -97,7 +166,18 @@ impl DeviceReach {
             last_activity_ms: AtomicU64::new(crate::runtime::executor::now_millis()),
             activity: Notify::new(),
             other_device_attentive: AtomicBool::new(false),
+            facts: ArcSwap::from_pointee(DeviceReachFacts::default()),
         }
+    }
+
+    /// 用客户端那份触达事实：它跨登录保留，本结构每次登录新建。
+    pub fn adopt_facts(&self, facts: Arc<DeviceReachFacts>) {
+        self.facts.store(facts);
+    }
+
+    /// 此刻的触达计划。
+    pub fn plan(&self) -> ReachPlan {
+        self.facts.load().plan(self.profile)
     }
 
     pub fn profile(&self) -> ReachProfile {
@@ -267,6 +347,14 @@ impl AlertReach for DeviceReach {
     fn other_device_attentive(&self) -> bool {
         self.other_device_attentive.load(Ordering::Acquire)
             && (!self.is_foreground() || self.idle(crate::runtime::executor::now_millis()))
+    }
+
+    /// 补拉到的消息要提醒：在后台、本进程能出系统通知，而且提醒不归推送（推送会自己补）。
+    ///
+    /// shortcut: 只看补拉这一刻的档位，断线期间档位变过的，最多多补或少补一次；要精确就得按断线
+    /// 期间的档位逐段记账。
+    fn catch_up_alerts(&self) -> bool {
+        self.alert_surface() == Some(AlertSurface::System) && self.plan().level != ReachLevel::Push
     }
 }
 

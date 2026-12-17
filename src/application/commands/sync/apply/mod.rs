@@ -291,10 +291,10 @@ impl SyncApplyUseCase {
             .into_iter()
             .partition(|message| (1..=replayed_through_seq).contains(&message.conversation_seq));
         self.notification_pipeline
-            .finish_batch_with_delivery(history, InboundDelivery::HistoryReplay)
+            .finish_batch_with_delivery(history, InboundDelivery::HistoryReplay, user_id)
             .await;
         self.notification_pipeline
-            .finish_batch_with_delivery(fresh, delivery)
+            .finish_batch_with_delivery(fresh, delivery, user_id)
             .await;
         Ok(())
     }

@@ -12,6 +12,7 @@ const POLICY: LinkPolicy = LinkPolicy {
         background_interval: Duration::from_secs(150),
     },
     race_stagger: Duration::from_millis(800),
+    allow_resident_link: true,
 };
 
 fn secs(value: u64) -> Option<Duration> {

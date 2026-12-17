@@ -3,6 +3,9 @@ use base64::Engine;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
+#[path = "deliverable.rs"]
+mod deliverable;
+
 #[derive(Default)]
 pub(crate) struct Model {
     pub(crate) id: String,
@@ -19,6 +22,8 @@ pub(crate) struct Model {
     expires_at_ms: Vec<i64>,
     /// 每次 PUT 登记的请求体。
     bodies: Vec<Value>,
+    /// 读回与登记答复里的 `deliverable`；`None` 像旧服务端一样不带这个键。
+    pub(crate) deliverable: Option<bool>,
 }
 pub(crate) struct Fixture {
     pub(crate) base: String,
@@ -102,14 +107,17 @@ impl Fixture {
                             .push(value["expires_at_ms"].as_i64().unwrap());
                         m.bodies.push(value.clone());
                         let lost = std::mem::take(&mut m.lost_reply);
-                        (200, json!({"success":true,"binding_id":m.id}), lost, m.hold)
+                        let mut data = json!({"success":true,"binding_id":m.id});
+                        if let Some(deliverable) = m.deliverable {
+                            data["deliverable"] = json!(deliverable);
+                        }
+                        (200, data, lost, m.hold)
                     } else if method == "GET" {
-                        (
-                            200,
-                            json!({"version":m.id,"current_binding_id":if m.active { m.id.clone() } else { String::new() },"state":if m.active {"active"}else{"absent"}}),
-                            false,
-                            false,
-                        )
+                        let mut data = json!({"version":m.id,"current_binding_id":if m.active { m.id.clone() } else { String::new() },"state":if m.active {"active"}else{"absent"}});
+                        if let Some(deliverable) = m.deliverable {
+                            data["deliverable"] = json!(deliverable);
+                        }
+                        (200, data, false, false)
                     } else {
                         assert_eq!(method, "POST");
                         assert!(

@@ -922,13 +922,16 @@ fn emit_swift_map_adapter(spec: &Value, module: &Value) -> String {
     lines.join("\n")
 }
 
-/// The Harmony codecs have no startup-home, history-backfill or wake models yet (HarmonyOS has no
-/// alarm wake): these calls report `capabilityUnavailable` on both Harmony packages instead of
-/// naming codecs that do not exist.
+/// The Harmony codecs have no startup-home, history-backfill, wake or reach models yet (HarmonyOS
+/// has no alarm wake or resident service): these calls report `capabilityUnavailable` on both
+/// Harmony packages instead of naming codecs that do not exist.
 fn harmony_unwired_method(method: &Value) -> bool {
     matches!(
         str_field(method, "operation"),
-        "sync.bootstrap_startup_home" | "sync.conversation_history_backfill" | "lifecycle.wake"
+        "sync.bootstrap_startup_home"
+            | "sync.conversation_history_backfill"
+            | "lifecycle.wake"
+            | "lifecycle.report_reach_facts"
     )
 }
 

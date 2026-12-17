@@ -57,13 +57,30 @@ impl NotifyCenter {
     ) -> Vec<(String, u64)> {
         let now = self.clock.now_ms() as i64;
         let summaries = self.summaries(&candidates).await;
+        let (admitted, held_positions) = self
+            .decide_candidates(surface, candidates, &summaries, user_id, now)
+            .await;
+        self.admit_decided(surface, admitted, &summaries, user_id, now)
+            .await;
+        held_positions
+    }
+
+    /// 逐条决策：不提示的丢掉，按多端策略推迟的排到期再判，返回要提示的与推迟了的位置。
+    pub(super) async fn decide_candidates(
+        &self,
+        surface: AlertSurface,
+        candidates: Vec<IMMessage>,
+        summaries: &HashMap<String, Conversation>,
+        user_id: &str,
+        now: i64,
+    ) -> (Vec<Candidate>, Vec<(String, u64)>) {
         let settings = match self.cached_settings() {
             Some(value) => Some(value),
             None => self.restore_settings().await,
         };
         if surface == AlertSurface::InApp && settings.as_ref().is_some_and(|s| !s.foreground_alerts)
         {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
         let user = user_prefs(settings.as_ref());
         let local_time = Some(local_minute_of_week(now));
@@ -109,9 +126,7 @@ impl NotifyCenter {
         if !held.is_empty() {
             self.schedule_hold(held, now.saturating_add(hold_ms), user_id.to_owned());
         }
-        self.admit_decided(surface, admitted, &summaries, user_id, now)
-            .await;
-        held_positions
+        (admitted, held_positions)
     }
 
     /// 决策过的候选：前台按会话合并，后台过闸门，出文案交给宿主。
@@ -268,7 +283,7 @@ impl NotifyCenter {
     }
 
     /// 取（必要时新建）一个会话的通知状态。还没定下应用、算不出合并键时为 `None`。
-    fn slot<'a>(
+    pub(super) fn slot<'a>(
         &self,
         slots: &'a mut HashMap<String, Slot>,
         conversation_id: &str,
@@ -311,7 +326,7 @@ impl NotifyCenter {
     }
 
     /// 本地会话摘要（偏好、标题、类型）。读不到的会话按默认偏好放行、用通用标题。
-    async fn summaries(&self, messages: &[IMMessage]) -> HashMap<String, Conversation> {
+    pub(super) async fn summaries(&self, messages: &[IMMessage]) -> HashMap<String, Conversation> {
         let mut ids: Vec<String> = Vec::new();
         for message in messages {
             if !ids.contains(&message.conversation_id) {
@@ -331,7 +346,7 @@ impl NotifyCenter {
     }
 
     /// 出文案、记进提示台账、交给宿主。
-    async fn present(
+    pub(super) async fn present(
         &self,
         orders: Vec<Order>,
         summaries: &HashMap<String, Conversation>,
@@ -598,7 +613,7 @@ impl NotifyCenter {
     // 尾部刷新
     // ---------------------------------------------------------------------------------------
 
-    fn schedule_tail(&self, conversation_id: String, due_ms: i64) {
+    pub(super) fn schedule_tail(&self, conversation_id: String, due_ms: i64) {
         let wait = due_ms.saturating_sub(self.clock.now_ms() as i64).max(0) as u64;
         let center = self.me.clone();
         let clock = self.clock;

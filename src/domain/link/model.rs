@@ -35,12 +35,15 @@ impl Default for LinkHeartbeat {
     }
 }
 
-/// 宿主给的链路参数（接入策略 `clientPolicy`）：心跳节奏与竞速间隔，只用于下一条连接。
+/// 宿主给的链路参数（接入策略 `clientPolicy`）：心跳节奏与竞速间隔只用于下一条连接；
+/// 允不允许后台常驻即时进触达计划。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LinkPolicy {
     pub heartbeat: LinkHeartbeat,
     /// 交错竞速间隔（`raceStaggerMs`）：第一个协议发起后等多久再发起下一个。
     pub race_stagger: Duration,
+    /// 允许手机在后台保留常驻链路（`background.allowResidentLink`，缺省允许）。
+    pub allow_resident_link: bool,
 }
 
 impl Default for LinkPolicy {
@@ -48,8 +51,61 @@ impl Default for LinkPolicy {
         Self {
             heartbeat: LinkHeartbeat::default(),
             race_stagger: Duration::from_millis(300),
+            allow_resident_link: true,
         }
     }
+}
+
+/// Facts the platform reports about keeping the app reachable in the background. A field left
+/// out keeps its last reported value; each starts as `false`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ReachFacts {
+    /// The user's switch for the resident background service is on.
+    pub resident_switch: Option<bool>,
+    /// The resident background service is running now.
+    pub resident_running: Option<bool>,
+    /// The system power saver is on.
+    pub power_saver: Option<bool>,
+}
+
+/// Who alerts the user to a new message while the app is in the background.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReachLevel {
+    /// The system push channel.
+    Push,
+    /// The link the app keeps open.
+    Link,
+    /// Nothing in real time: a periodic background task catches up and alerts then.
+    Periodic,
+    /// Nobody: notifications are off, so only the open app shows new messages.
+    Foreground,
+}
+
+/// What the platform should do to keep the app reachable in the background.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReachPlan {
+    pub level: ReachLevel,
+    /// Keep the resident background service running.
+    pub background_link: bool,
+    /// Schedule the periodic background task that catches up.
+    pub periodic_catch_up: bool,
+}
+
+/// Everything the reach plan is decided from: the platform's, push's and policy's facts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ReachInput {
+    /// A phone system: a backgrounded process may be frozen or killed at any time.
+    pub mobile: bool,
+    /// The platform hands the link to push as soon as the app is backgrounded (iOS).
+    pub parks: bool,
+    /// The user allows notifications.
+    pub notifications: bool,
+    /// Push can alert this device: permission, a confirmed binding and a deliverable channel.
+    pub push_ready: bool,
+    pub resident_switch: bool,
+    pub resident_running: bool,
+    pub power_saver: bool,
+    pub allow_resident_link: bool,
 }
 
 impl LinkPolicy {

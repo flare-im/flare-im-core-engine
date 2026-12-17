@@ -113,6 +113,12 @@
           "tauri": "sdk_invoke_json"
         },
         {
+          "id": "lifecycle.report_reach_facts",
+          "core": "IMClient::report_reach_facts",
+          "c": "flare_sdk_invoke_json",
+          "tauri": "sdk_invoke_json"
+        },
+        {
           "id": "sdk.set_heartbeat_nat_timeout",
           "core": "IMClient::set_heartbeat_nat_timeout",
           "c": "flare_sdk_invoke_json",

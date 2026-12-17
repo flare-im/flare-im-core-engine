@@ -167,6 +167,15 @@ pub const API_OPERATIONS: &[ApiOperation] = &[
         dev_only: false,
     },
     ApiOperation {
+        id: "lifecycle.report_reach_facts",
+        module: "session",
+        core: Some("IMClient::report_reach_facts"),
+        c_symbol: Some("flare_sdk_invoke_json"),
+        c_dispatch_op: None,
+        tauri: Some("sdk_invoke_json"),
+        dev_only: false,
+    },
+    ApiOperation {
         id: "sdk.set_heartbeat_nat_timeout",
         module: "session",
         core: Some("IMClient::set_heartbeat_nat_timeout"),

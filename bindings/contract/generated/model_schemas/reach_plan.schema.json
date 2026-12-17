@@ -1,0 +1,54 @@
+{
+  "$defs": {
+    "ReachLevel": {
+      "description": "Who alerts the user to a new message while the app is in the background. Platforms treat a\nvalue they do not know as `foreground`.",
+      "oneOf": [
+        {
+          "const": "push",
+          "description": "The system push channel.",
+          "type": "string"
+        },
+        {
+          "const": "link",
+          "description": "The link the app keeps open.",
+          "type": "string"
+        },
+        {
+          "const": "periodic",
+          "description": "A periodic background task catches up and alerts then.",
+          "type": "string"
+        },
+        {
+          "const": "foreground",
+          "description": "Nobody: notifications are off, so only the open app shows what is new.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What the platform should do to keep the app reachable in the background.",
+  "properties": {
+    "backgroundLink": {
+      "description": "Keep the resident background service running (start it again if the system refused or\nkilled it).",
+      "type": "boolean"
+    },
+    "level": {
+      "$ref": "#/$defs/ReachLevel",
+      "description": "Who alerts the user to a new message in the background."
+    },
+    "periodicCatchUp": {
+      "description": "Schedule the periodic background task that catches up.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "level",
+    "backgroundLink",
+    "periodicCatchUp"
+  ],
+  "title": "ReachPlan",
+  "type": "object",
+  "xFlareGeneratedBy": "flare-im-core-sdk-xtask",
+  "xFlareRustType": "ReachPlan"
+}

@@ -171,7 +171,9 @@ pub mod model {
         pub use crate::domain::conversation::model::*;
     }
     pub mod link {
-        pub use crate::domain::link::model::{WakeRequest, WakeResult};
+        pub use crate::domain::link::model::{
+            ReachFacts, ReachLevel, ReachPlan, WakeRequest, WakeResult,
+        };
     }
     pub mod message {
         pub use crate::domain::message::model::*;

@@ -323,6 +323,11 @@ impl SdkEngine {
         self.reach.set_foreground(foreground);
     }
 
+    /// 会话开始前带上客户端那份触达事实（平台常在登录前就报过）：补拉要不要提醒按它判断。
+    pub(crate) fn adopt_reach_facts(&self, facts: Arc<crate::runtime::link::DeviceReachFacts>) {
+        self.reach.adopt_facts(facts);
+    }
+
     /// The estimate of the server clock, shared with whatever compares the
     /// device clock against a deadline the server issued.
     pub(crate) fn server_clock(&self) -> &ServerClock {

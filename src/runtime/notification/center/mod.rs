@@ -93,6 +93,8 @@ pub(crate) trait AlertReach: Send + Sync {
     fn alert_surface(&self) -> Option<AlertSurface>;
     /// 多端策略要不要生效：同一用户别的设备在用，而这台设备自己没在用。
     fn other_device_attentive(&self) -> bool;
+    /// 补拉到的消息要不要提醒：后台出系统通知，而且提醒不归推送。
+    fn catch_up_alerts(&self) -> bool;
 }
 
 /// 宿主告诉核心的、跨登录保留的事实：正在看哪个会话，后台有没有展示方，与通知扩展共用哪个目录。
@@ -311,6 +313,14 @@ impl crate::domain::notification::port::LiveNotificationSink for NotifyCenter {
 
     async fn present_live(&self, messages: Vec<IMMessage>, user_id: &str) {
         self.present_live(messages, user_id).await;
+    }
+
+    fn catch_up_candidates(&self, messages: &[IMMessage], user_id: &str) -> Vec<IMMessage> {
+        self.catch_up_candidates(messages, user_id)
+    }
+
+    async fn present_catch_up(&self, messages: Vec<IMMessage>, user_id: &str) {
+        self.present_catch_up(messages, user_id).await;
     }
 }
 
@@ -626,6 +636,7 @@ fn badge_of(conversations: &[Conversation]) -> u32 {
     u32::try_from(total_unread(conversations)).unwrap_or(u32::MAX)
 }
 
+mod catch_up;
 mod corrections;
 mod in_app_ring;
 mod presentation;

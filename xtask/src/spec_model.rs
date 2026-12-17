@@ -191,6 +191,21 @@ const CORE_SCHEMA_SPECS: &[CoreSchemaSpec] = &[
         sdk_name: "WakeResult",
     },
     CoreSchemaSpec {
+        group: "lifecycle",
+        file_name: "reach_facts.schema.json",
+        sdk_name: "ReachFacts",
+    },
+    CoreSchemaSpec {
+        group: "lifecycle",
+        file_name: "reach_level.schema.json",
+        sdk_name: "ReachLevel",
+    },
+    CoreSchemaSpec {
+        group: "lifecycle",
+        file_name: "reach_plan.schema.json",
+        sdk_name: "ReachPlan",
+    },
+    CoreSchemaSpec {
         group: "conversations",
         file_name: "conversation_type.schema.json",
         sdk_name: "ConversationType",

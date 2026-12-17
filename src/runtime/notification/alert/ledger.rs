@@ -116,6 +116,14 @@ impl AlertLedger {
         }
     }
 
+    /// `collapse_id` 上的 `seq` 已经提示过、有意不响过，或已被清除（只读，不算一次使用）。
+    pub fn covers(&self, collapse_id: &str, seq: u64) -> bool {
+        self.lock()
+            .marks
+            .get(collapse_id)
+            .is_some_and(|mark| mark.alerted.max(mark.cleared) >= seq)
+    }
+
     /// 推送要在 `collapse_id` 上展示 `seq`。可以展示时记下并返回 `Ok`；同一处已经清除过这一段时是
     /// [`AlertSkip::Stale`]。
     ///

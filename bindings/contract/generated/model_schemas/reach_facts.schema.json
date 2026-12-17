@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Facts the platform reports about keeping the app reachable in the background. A field left\nout keeps its last reported value; each starts as `false`.",
+  "properties": {
+    "powerSaver": {
+      "description": "The system power saver is on.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "residentRunning": {
+      "description": "The resident background service is running now.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "residentSwitch": {
+      "description": "The user's switch for the resident background service is on.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    }
+  },
+  "title": "ReachFacts",
+  "type": "object",
+  "xFlareGeneratedBy": "flare-im-core-sdk-xtask",
+  "xFlareRustType": "ReachFacts"
+}

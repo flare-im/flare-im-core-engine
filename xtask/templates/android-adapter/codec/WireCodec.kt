@@ -96,6 +96,13 @@ fun wakeRequestToMap(request: WakeRequest): Map<String, Any?> = buildMap {
     put("budgetMs", request.budgetMs)
 }
 
+/** Unset facts are left out: the engine keeps their last reported value. */
+fun reachFactsToMap(request: ReachFacts): Map<String, Any?> = buildMap {
+    request.residentSwitch?.let { put("residentSwitch", it) }
+    request.residentRunning?.let { put("residentRunning", it) }
+    request.powerSaver?.let { put("powerSaver", it) }
+}
+
 fun networkInterfaceKindWireValue(value: NetworkInterfaceKind): String = when (value) {
     NetworkInterfaceKind.UNKNOWN -> "unknown"
     NetworkInterfaceKind.WIFI -> "wifi"
@@ -1260,6 +1267,18 @@ fun wakeResultFromJson(value: Any?): WakeResult {
     return WakeResult(
         online = requiredBooleanField(json, "online", context),
         nextWakeInMs = optionalWireUnsigned(json, "nextWakeInMs", context),
+    )
+}
+
+/** A level this SDK does not know reads as foreground. */
+fun reachPlanFromJson(value: Any?): ReachPlan {
+    val context = "ReachPlan"
+    val json = mapValue(value)
+    val level = field(json, "level")
+    return ReachPlan(
+        level = ReachLevel.entries.firstOrNull { it.name.lowercase() == level } ?: ReachLevel.FOREGROUND,
+        backgroundLink = requiredBooleanField(json, "backgroundLink", context),
+        periodicCatchUp = requiredBooleanField(json, "periodicCatchUp", context),
     )
 }
 

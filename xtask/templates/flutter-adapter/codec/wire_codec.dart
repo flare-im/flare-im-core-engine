@@ -274,6 +274,17 @@ Map<String, Object?> wakeRequestToMap(WakeRequest request) {
   return {'budgetMs': request.budgetMs};
 }
 
+/// Unset facts are left out: the engine keeps their last reported value.
+Map<String, Object?> reachFactsToMap(ReachFacts request) {
+  return {
+    if (request.residentSwitch != null)
+      'residentSwitch': request.residentSwitch!,
+    if (request.residentRunning != null)
+      'residentRunning': request.residentRunning!,
+    if (request.powerSaver != null) 'powerSaver': request.powerSaver!,
+  };
+}
+
 Map<String, Object?> quietHoursToMap(QuietHours value) {
   return {
     'startMinute': value.startMinute,
@@ -570,6 +581,20 @@ WakeResult wakeResultFromJson(Object? value) {
   return WakeResult(
     online: _requiredBoolField(json, 'online', context),
     nextWakeInMs: _optionalUnsignedField(json, 'nextWakeInMs', context),
+  );
+}
+
+/// A level this SDK does not know reads as foreground.
+ReachPlan reachPlanFromJson(Object? value) {
+  const context = 'ReachPlan';
+  final json = mapValue(value);
+  return ReachPlan(
+    level: ReachLevel.values.firstWhere(
+      (level) => level.name == json['level'],
+      orElse: () => ReachLevel.foreground,
+    ),
+    backgroundLink: _requiredBoolField(json, 'backgroundLink', context),
+    periodicCatchUp: _requiredBoolField(json, 'periodicCatchUp', context),
   );
 }
 

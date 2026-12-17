@@ -69,11 +69,7 @@ impl SyncProtocolAdapter {
                 &user_id,
                 decode_after_seq,
                 &page,
-                if run.reason == crate::domain::sync::model::SyncReason::Startup {
-                    InboundDelivery::HistoryReplay
-                } else {
-                    InboundDelivery::CatchUp
-                },
+                page_delivery(run),
             )
             .await?;
         if applied.has_decoded_items {
@@ -374,5 +370,15 @@ impl SyncProtocolAdapter {
         }
         tracing::debug!(total, skipped, ?reason, "critical events sweep done");
         Ok(())
+    }
+}
+
+/// 补拉的一页怎么交付：只有首次登录（新装、换账号、清了数据）拉的是历史；热启动（含后台被平台拉起）、
+/// 重连等补的是断线期间的消息，没人提醒过的照常提醒。
+pub(super) fn page_delivery(run: &SyncRunContext) -> InboundDelivery {
+    if run.reason == SyncReason::Startup {
+        InboundDelivery::HistoryReplay
+    } else {
+        InboundDelivery::CatchUp
     }
 }

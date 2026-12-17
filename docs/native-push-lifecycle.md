@@ -261,6 +261,47 @@ background), the Flutter side attaches to it with `FfiNativeBridge(attachedHandl
 only its own event subscriptions and token refresher and leaves the handle alive, and the
 process-wide `sdk.hard_reset` and `event.unsubscribe_all` fail with `unsupported_operation`.
 
+## Background reach plan
+
+The platform reports what it knows about keeping the app reachable in the background with
+`lifecycle.reportReachFacts({residentSwitch?, residentRunning?, powerSaver?})`
+(`IMClient::report_reach_facts`, `flare_sdk_invoke_json`): the user's switch for the resident
+background service, whether that service runs now, and the system power saver. A fact left out keeps
+its last value; each starts as `false`. The engine adds what it knows itself: whether the user allows
+notifications, whether push can alert this device (permission, a binding the server confirmed, and a
+channel the server did not report undeliverable), and the access policy's
+`background.allowResidentLink` (passed in `LinkPolicy`). It answers at once, without the network,
+also before login (push is then never ready), with `{level, backgroundLink, periodicCatchUp}`:
+
+| Facts | `level` | `backgroundLink` | `periodicCatchUp` |
+|---|---|---|---|
+| notifications off (phones) | `foreground` | as below | `false` |
+| push ready | `push` | kept unless the power saver is on | `false` |
+| desktop or Web | `link` | `false` | `false` |
+| phone, switch on, policy allows, service running | `link` | `true` | `false` |
+| phone, switch on, policy allows, service refused or killed | `periodic` | `true` (start it again) | `true` |
+| phone, switch off or policy forbids | `periodic` | `false` | `true` |
+| iOS without push | `periodic` | `false` | `false` |
+
+The platform calls it at start, on foreground and background, when the service starts or stops,
+when the power saver changes and when its periodic task runs, then starts or stops the service and
+the task as planned. It never changes the user's switch. A `level` the SDK does not know reads as
+`foreground`. HarmonyOS packages report `capabilityUnavailable`.
+
+`deliverable` comes from the push-token `PUT` and `GET` answers: the signed app has this channel
+enabled and published. An old server leaves it out, which counts as deliverable. It is kept with the
+confirmed binding in the journal, so a restarted process uses the last value until it reads the
+binding back. Each time the link comes online the engine reconciles in the background, and a
+reconcile reads every confirmed binding back once; a failed read keeps the last value and records no
+error.
+
+When the app is in the background, this process shows system notifications and `level` is not
+`push`, messages that a sync brings back (a reconnect, a warm start, a start by the platform in the
+background) are alerted like live ones: only those still unread and not already in the alert ledger,
+one notification per conversation with a count, at most one ring per batch. History pulled at the
+first login is never alerted. The level is read when the sync lands, so a level that changed while
+the link was down can add or miss one alert.
+
 ## Persistence and cancellation
 
 The native write-ahead journal holds only per-attempt revoke capabilities, provider and

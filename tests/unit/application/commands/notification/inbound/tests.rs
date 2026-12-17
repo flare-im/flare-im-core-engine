@@ -202,6 +202,7 @@ async fn history_only_displays_while_catch_up_keeps_business_and_suppresses_tran
         .finish_batch_with_delivery(
             vec![system_message("history")],
             InboundDelivery::HistoryReplay,
+            "me",
         )
         .await;
     assert_eq!(handled.load(Ordering::SeqCst), 0);
@@ -215,7 +216,7 @@ async fn history_only_displays_while_catch_up_keeps_business_and_suppresses_tran
         elem.notification_type = "business.change".into();
     }
     pipeline
-        .finish_batch_with_delivery(vec![notification], InboundDelivery::CatchUp)
+        .finish_batch_with_delivery(vec![notification], InboundDelivery::CatchUp, "me")
         .await;
     assert_eq!(
         handled.load(Ordering::SeqCst),
@@ -230,6 +231,7 @@ async fn history_only_displays_while_catch_up_keeps_business_and_suppresses_tran
         .finish_batch_with_delivery(
             vec![system_message("catch-up-system")],
             InboundDelivery::CatchUp,
+            "me",
         )
         .await;
     assert_eq!(handled.load(Ordering::SeqCst), 2);

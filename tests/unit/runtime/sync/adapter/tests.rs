@@ -420,3 +420,22 @@ fn multi_conversation_slice_reuses_single_page_shape() {
     assert_eq!(single.next_cursor, "next");
     assert!(single.has_more);
 }
+
+/// 后台被平台拉起的热启动补的是断线期间的消息（会提醒）；只有首次登录拉的算历史（不提醒）。
+#[test]
+fn warm_start_pages_are_catch_up_and_first_login_pages_are_history() {
+    use crate::domain::notification::port::InboundDelivery;
+    use crate::domain::sync::model::SyncRunContext;
+    assert_eq!(
+        super::incoming_pages::page_delivery(&SyncRunContext::warm_start()),
+        InboundDelivery::CatchUp
+    );
+    assert_eq!(
+        super::incoming_pages::page_delivery(&SyncRunContext::reconnect()),
+        InboundDelivery::CatchUp
+    );
+    assert_eq!(
+        super::incoming_pages::page_delivery(&SyncRunContext::initial_login()),
+        InboundDelivery::HistoryReplay
+    );
+}

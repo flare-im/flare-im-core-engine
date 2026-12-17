@@ -546,6 +546,16 @@ final class _DefaultLifecycleApi implements LifecycleApi {
       ),
     );
   }
+
+  @override
+  Future<ReachPlan> reportReachFacts(ReachFacts request) async {
+    return reachPlanFromJson(
+      await _bridge.invoke<Object?>(
+        NativeCallMap.lifecycleReportReachFacts,
+        reachFactsToMap(request),
+      ),
+    );
+  }
 }
 
 final class _DefaultSyncApi implements SyncApi {

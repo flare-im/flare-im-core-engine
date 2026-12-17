@@ -140,7 +140,17 @@ impl ClientRuntime {
     /// Explicit retry/read-back on foreground/network recovery; never blindly replays PUT.
     pub(crate) async fn reconcile_push_registration(&self) -> Result<PushLifecycleStatus> {
         self.configure_push_transport().await;
-        Ok(self.device.push_lifecycle.reconcile().await)
+        let status = self.device.push_lifecycle.reconcile().await;
+        self.refresh_push_reach();
+        Ok(status)
+    }
+
+    /// 推送此刻能不能提示这台设备，写进触达事实。
+    pub(super) fn refresh_push_reach(&self) {
+        let push = &self.device.push_lifecycle;
+        self.device
+            .reach_facts
+            .set_push(push.notifications_allowed(), push.push_ready());
     }
     pub(super) async fn attach_push_session(&self, generation: u64) {
         let capture = {

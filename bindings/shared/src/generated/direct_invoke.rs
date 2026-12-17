@@ -37,6 +37,7 @@ pub const DIRECT_INVOKE_ROUTES: &[&str] = &[
     "sdk.update_access_token",
     "lifecycle.set_app_state",
     "lifecycle.wake",
+    "lifecycle.report_reach_facts",
     "sdk.set_heartbeat_nat_timeout",
     "sdk.heartbeat_effective_interval",
     "connection.notify_network_change",
@@ -99,6 +100,7 @@ pub fn is_direct_invoke_route(route: &str) -> bool {
         "sdk.update_access_token" => true,
         "lifecycle.set_app_state" => true,
         "lifecycle.wake" => true,
+        "lifecycle.report_reach_facts" => true,
         "sdk.set_heartbeat_nat_timeout" => true,
         "sdk.heartbeat_effective_interval" => true,
         "connection.notify_network_change" => true,
@@ -335,6 +337,14 @@ pub async fn dispatch_direct(
                 flare_im_core_engine::model::link::WakeRequest,
             >(request.clone(), "wake")?;
             let response = client.wake(input.budget_ms).await?;
+            dispatch_support::json(response)
+        }
+        "lifecycle.report_reach_facts" => {
+            let client = session.client();
+            let input = dispatch_support::from_value::<
+                flare_im_core_engine::model::link::ReachFacts,
+            >(request.clone(), "reportReachFacts")?;
+            let response = client.report_reach_facts(input);
             dispatch_support::json(response)
         }
         "sdk.set_heartbeat_nat_timeout" => {

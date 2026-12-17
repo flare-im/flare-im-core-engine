@@ -298,3 +298,47 @@ fn another_attentive_device_counts_only_while_this_one_is_not_in_use() {
     phone.set_foreground(false);
     assert!(phone.other_device_attentive());
 }
+
+/// 平台没带的事实保持上次的值；新会话接过客户端那份，计划跟着它走。
+#[test]
+fn reach_facts_keep_what_was_not_reported_and_follow_the_session() {
+    let facts = Arc::new(DeviceReachFacts::default());
+    facts.set_push(true, false);
+    facts.report(ReachFacts {
+        resident_switch: Some(true),
+        resident_running: Some(true),
+        power_saver: None,
+    });
+    facts.report(ReachFacts {
+        power_saver: Some(true),
+        ..ReachFacts::default()
+    });
+    let android = reach("android");
+    assert_eq!(
+        android.plan().level,
+        ReachLevel::Foreground,
+        "before adopting"
+    );
+    android.adopt_facts(facts.clone());
+    assert_eq!(android.plan().level, ReachLevel::Link);
+    facts.set_allow_resident_link(false);
+    assert_eq!(android.plan().level, ReachLevel::Periodic);
+}
+
+/// 补拉提醒只在后台出系统通知、且提醒不归推送时有。
+#[test]
+fn catch_up_alerts_only_in_the_background_without_push() {
+    let facts = Arc::new(DeviceReachFacts::default());
+    let android = reach("android");
+    android.adopt_facts(facts.clone());
+    android.set_background_presenter(true);
+    assert!(!android.catch_up_alerts(), "foreground");
+    android.set_foreground(false);
+    assert!(android.catch_up_alerts());
+    facts.set_push(true, true);
+    assert!(!android.catch_up_alerts(), "push alerts");
+
+    let desktop = reach("pc");
+    desktop.set_foreground(false);
+    assert!(desktop.catch_up_alerts());
+}

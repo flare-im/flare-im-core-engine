@@ -151,6 +151,15 @@
   `capabilityUnavailable`）：`setSnapshotDirectory { directory? }`（`notification.set_snapshot_directory`，
   `IMClient::set_notification_snapshot_directory`）与 `backgroundRefresh { budgetMs }` →
   `BackgroundRefreshResult { completed }`（`notification.background_refresh`，`IMClient::background_refresh`）。
+- 后台触达计划 `lifecycle.report_reach_facts { residentSwitch?, residentRunning?, powerSaver? }` →
+  `ReachPlan { level, backgroundLink, periodicCatchUp }`（`IMClient::report_reach_facts`，走 `flare_sdk_invoke_json`，
+  鸿蒙两端报 `capabilityUnavailable`）：平台报常驻开关、常驻服务在不在跑、省电模式（没带的保持上次的值），引擎加上
+  推送是否可用（权限、已确认的绑定、服务端说通道可投递）和接入策略 `LinkPolicy::allow_resident_link`，立即答复档位
+  （`push` / `link` / `periodic` / `foreground`）、要不要保留常驻服务、要不要排周期补拉。不联网，登录前也能调。
+  推送登记与读回带上服务端的 `deliverable`（旧服务端不带算可投递），记进推送日志；每次连上都后台对账一次，对已确认
+  的绑定也读回一次 `deliverable`，读不到保留旧值、不记错误。
+- 补拉提醒：在后台、本进程出系统通知、而档位不是 `push` 时，同步补回来的消息（重连、热启动、后台被拉起）照实时的
+  决策与闸门提示：仍未读、台账里没有的才提示，同会话合成一条带条数，整批最多响一次。首次登录拉的历史不提示。
 - 平台闹钟唤醒 `lifecycle.wake { budgetMs }` → `WakeResult { online, nextWakeInMs? }`（`IMClient::wake`，走
   `flare_sdk_invoke_json`，鸿蒙两端报 `capabilityUnavailable`）：Android 的 while-idle 闹钟叫醒设备时调用，预算最多
   用 30 秒。链路在、距上次知道它活着已到「后台间隔减验活窗口」就立即验活、等 PONG（窗口过去没判死也算活着），

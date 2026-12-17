@@ -152,6 +152,8 @@ struct DeviceRuntime {
     push_lifecycle: Arc<crate::runtime::notification::push::lifecycle::PushLifecycle>,
     push_inbox: Arc<crate::runtime::notification::push::inbox::PushInbox>,
     notification_host: Arc<crate::runtime::notification::NotificationHost>,
+    /// 触达计划的事实（平台报的、推送的、策略的），跨登录保留。
+    reach_facts: Arc<crate::runtime::link::DeviceReachFacts>,
     extension_slots: crate::extension::ExtensionSlots,
     account_followers: crate::runtime::event_bus::AccountFollowers,
 }
@@ -215,6 +217,7 @@ impl ClientRuntime {
                 push_lifecycle: Arc::default(),
                 push_inbox: Arc::default(),
                 notification_host: Arc::default(),
+                reach_facts: Arc::default(),
                 extension_slots: Default::default(),
                 account_followers: Default::default(),
             }),

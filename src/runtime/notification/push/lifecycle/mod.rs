@@ -96,6 +96,7 @@ pub(crate) struct PushLifecycle {
     state: Arc<Mutex<State>>,
     io: Arc<tokio::sync::Mutex<()>>,
 }
+/// `deliverable`: the app has this channel enabled and published; absent (old server) delivers.
 #[derive(Deserialize)]
 struct View {
     #[serde(default)]
@@ -103,11 +104,15 @@ struct View {
     #[serde(default)]
     current_binding_id: String,
     state: String,
+    #[serde(default)]
+    deliverable: Option<bool>,
 }
 #[derive(Deserialize)]
 struct Registered {
     success: bool,
     binding_id: String,
+    #[serde(default)]
+    deliverable: Option<bool>,
 }
 #[derive(Deserialize)]
 struct Revoked {
@@ -269,6 +274,26 @@ impl PushLifecycle {
         s.desired.remove(provider);
         s.attempts.retain(|_, attempt| attempt.provider != provider);
         Ok(())
+    }
+    /// Whether the user allows notifications (as the platform last reported).
+    pub fn notifications_allowed(&self) -> bool {
+        self.lock().permission
+    }
+    /// Push can alert this device: permission, a session, and a binding of it the server confirmed
+    /// (restored ones too) whose channel was not reported undeliverable. Never before login.
+    pub fn push_ready(&self) -> bool {
+        let s = self.lock();
+        s.permission
+            && s.session.as_ref().is_some_and(Session::current)
+            && s.journal.as_ref().is_some_and(|journal| {
+                journal.entries.iter().any(|entry| {
+                    entry
+                        .confirmed
+                        .as_ref()
+                        .is_some_and(|confirmed| confirmed.deliverable != Some(false))
+                        && self.keep_unlocked(&s, &digest(&entry.revocation_token))
+                })
+            })
     }
     /// Permission starts unknown (`false`) and keeps restored bindings; an explicit denial revokes.
     pub fn permission(&self, allowed: bool) {
@@ -481,7 +506,7 @@ impl PushLifecycle {
             return Ok(());
         };
         let endpoint = digest(&transport.endpoint_identity());
-        self.reconcile_journal(&lease, &transport, &endpoint)
+        self.reconcile_journal(&lease, &transport, &endpoint, true)
             .await?;
         let (session, desired, permission) = {
             let s = self.lock();
@@ -512,7 +537,7 @@ impl PushLifecycle {
         }
         if registered {
             // Establish before breaking: the bindings a new one replaced go only now.
-            self.reconcile_journal(&lease, &transport, &endpoint)
+            self.reconcile_journal(&lease, &transport, &endpoint, false)
                 .await?;
         }
         self.lock().last_error = None;
@@ -569,13 +594,19 @@ impl PushLifecycle {
         if !response.success || response.binding_id != id {
             return Err(failure(ErrorCode::InternalError));
         }
-        self.confirm_binding(lease, &id).await?;
+        self.confirm_binding(lease, &id, response.deliverable)
+            .await?;
         Ok(true)
     }
 
-    /// The server confirmed the binding: write whose it is and what it registered to the journal
-    /// first, so a restart keeps it, then mark it confirmed.
-    async fn confirm_binding(&self, lease: &JournalLease, id: &str) -> Result<()> {
+    /// The server confirmed the binding: write whose it is, what it registered and whether its
+    /// channel delivers to the journal first, so a restart keeps it, then mark it confirmed.
+    async fn confirm_binding(
+        &self,
+        lease: &JournalLease,
+        id: &str,
+        deliverable: Option<bool>,
+    ) -> Result<()> {
         let confirmed = {
             let s = self.lock();
             s.attempts
@@ -584,6 +615,7 @@ impl PushLifecycle {
                 .map(|a| Confirmed {
                     owner: a.owner.clone(),
                     input: a.digest.clone(),
+                    deliverable,
                 })
         };
         match confirmed {
@@ -603,6 +635,7 @@ impl PushLifecycle {
         lease: &JournalLease,
         id: &str,
         provider: &str,
+        read_deliverable: bool,
     ) -> Result<bool> {
         let (confirmed, session) = {
             let s = self.lock();
@@ -615,22 +648,36 @@ impl PushLifecycle {
             )
         };
         // Kept between sessions only when confirmed: read back once a session claims it.
-        let Some(session) = session.filter(|session| !confirmed && session.current()) else {
+        let Some(session) = session.filter(Session::current) else {
             return Ok(true);
         };
+        if confirmed {
+            // Staff may have switched the channel since: read it once per reconcile. A failed read
+            // keeps what was known and is not an error.
+            if read_deliverable
+                && let Ok(view) = self.inspect(&session, provider, id).await
+                && view.state == "active"
+                && view.current_binding_id == id
+            {
+                let _ = self.confirm_binding(lease, id, view.deliverable).await;
+            }
+            return Ok(true);
+        }
         let view = self.inspect(&session, provider, id).await?;
         if view.state != "active" || view.current_binding_id != id || !self.keep(id) {
             return Ok(false);
         }
-        self.confirm_binding(lease, id).await?;
+        self.confirm_binding(lease, id, view.deliverable).await?;
         Ok(true)
     }
 
+    /// `read_deliverable`: read confirmed bindings' `deliverable` back too (first pass only).
     async fn reconcile_journal(
         &self,
         lease: &JournalLease,
         transport: &HttpClient,
         endpoint: &str,
+        read_deliverable: bool,
     ) -> Result<()> {
         let entries = self
             .lock()
@@ -644,7 +691,7 @@ impl PushLifecycle {
             }
             let id = digest(&intent.revocation_token);
             if self
-                .retain_registered_binding(lease, &id, &intent.provider)
+                .retain_registered_binding(lease, &id, &intent.provider, read_deliverable)
                 .await?
             {
                 continue;

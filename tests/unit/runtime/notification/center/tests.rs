@@ -9,6 +9,8 @@ use crate::runtime::notification::AlertSkip;
 /// 推迟时长（毫秒）。
 const MULTI_DEVICE_HOLD_MS: u64 = flare_im_notify_rules::MULTI_DEVICE_DELAY_MS as u64;
 
+#[path = "catch_up.rs"]
+mod catch_up;
 #[path = "switches.rs"]
 mod switches;
 
@@ -29,8 +31,8 @@ impl NotificationSettingsRemote for Offline {
     }
 }
 
-/// 由测试决定此刻在哪里提示、多端策略生不生效。
-struct Reach(Mutex<Option<AlertSurface>>, AtomicBool);
+/// 由测试决定此刻在哪里提示、多端策略生不生效、提醒是不是归推送。
+struct Reach(Mutex<Option<AlertSurface>>, AtomicBool, AtomicBool);
 
 impl Reach {
     fn set(&self, surface: Option<AlertSurface>) {
@@ -39,6 +41,10 @@ impl Reach {
 
     fn set_other_device_attentive(&self, attentive: bool) {
         self.1.store(attentive, Ordering::SeqCst);
+    }
+
+    fn set_push(&self, push: bool) {
+        self.2.store(push, Ordering::SeqCst);
     }
 }
 
@@ -49,6 +55,10 @@ impl AlertReach for Reach {
 
     fn other_device_attentive(&self) -> bool {
         self.1.load(Ordering::SeqCst)
+    }
+
+    fn catch_up_alerts(&self) -> bool {
+        self.alert_surface() == Some(AlertSurface::System) && !self.2.load(Ordering::SeqCst)
     }
 }
 
@@ -89,7 +99,11 @@ fn harness_with_clock(
 ) -> Harness {
     let bus = EventBus::new();
     let events = bus.subscribe_filter(EventFilter::Kind(SdkEventKind::Notification));
-    let reach = Arc::new(Reach(Mutex::new(surface), AtomicBool::new(false)));
+    let reach = Arc::new(Reach(
+        Mutex::new(surface),
+        AtomicBool::new(false),
+        AtomicBool::new(false),
+    ));
     let alerts = Arc::new(AlertLedger::new());
     alerts.scope("0");
     let center = NotifyCenter::start(NotifyCenterParts {

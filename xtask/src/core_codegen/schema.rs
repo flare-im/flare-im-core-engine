@@ -213,6 +213,12 @@ fn notification_artifacts() -> Vec<SchemaArtifact> {
             "background_refresh_result.schema.json",
             "BackgroundRefreshResult",
         ),
+    ]
+}
+
+/// Platform lifecycle (`lifecycle.*`): alarm wake and background reach.
+fn lifecycle_artifacts() -> Vec<SchemaArtifact> {
+    vec![
         schema_artifact::<flare_im_core_engine::model::link::WakeRequest>(
             "wake_request.schema.json",
             "WakeRequest",
@@ -220,6 +226,18 @@ fn notification_artifacts() -> Vec<SchemaArtifact> {
         schema_artifact::<flare_im_core_engine::model::link::WakeResult>(
             "wake_result.schema.json",
             "WakeResult",
+        ),
+        schema_artifact::<flare_im_core_engine::model::link::ReachFacts>(
+            "reach_facts.schema.json",
+            "ReachFacts",
+        ),
+        schema_artifact::<flare_im_core_engine::model::link::ReachLevel>(
+            "reach_level.schema.json",
+            "ReachLevel",
+        ),
+        schema_artifact::<flare_im_core_engine::model::link::ReachPlan>(
+            "reach_plan.schema.json",
+            "ReachPlan",
         ),
     ]
 }
@@ -320,6 +338,7 @@ fn message_and_config_artifacts() -> Vec<SchemaArtifact> {
 impl SchemaCatalog {
     pub(super) fn new() -> Self {
         let mut artifacts = notification_artifacts();
+        artifacts.extend(lifecycle_artifacts());
         artifacts.extend(conversation_and_view_artifacts());
         artifacts.extend(message_and_config_artifacts());
         Self { artifacts }

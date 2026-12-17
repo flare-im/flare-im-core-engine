@@ -37,6 +37,10 @@ pub(super) struct Confirmed {
     pub owner: String,
     /// Digest of the registered input (token and metadata).
     pub input: String,
+    /// What the server last said about the channel delivering; absent when it did not say (an
+    /// old server), which counts as deliverable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deliverable: Option<bool>,
 }
 #[derive(Clone)]
 pub(super) struct Journal {

@@ -4,7 +4,7 @@ use flare_im_transport::HeartbeatAppState;
 
 use super::IMClient;
 use crate::domain::config::{CoreEndpoints, EndpointUpdate};
-use crate::domain::link::model::{LinkPolicy, WakeResult};
+use crate::domain::link::model::{LinkPolicy, ReachFacts, ReachPlan, WakeResult};
 use crate::error::Result;
 use crate::events::ConnectionStatus;
 
@@ -69,6 +69,14 @@ impl IMClient {
     /// 闹钟。前台、托管的平台（iOS）、没有可用的会话时立即答复，`next_wake_in_ms` 为空，平台停掉闹钟。
     pub async fn wake(&self, budget_ms: u32) -> Result<WakeResult> {
         Ok(self.runtime.wake_link(budget_ms).await)
+    }
+
+    /// 平台报后台触达的事实（`lifecycle.report_reach_facts`：常驻开关、常驻服务在不在跑、省电），答复
+    /// 此刻的触达计划：档位、要不要保留常驻服务、要不要排周期补拉。没带的事实保持上次的值。立即答复，
+    /// 不联网，登录前也能调。平台在启动、前后台切换、服务起停、省电变化、周期任务到点时调，照计划起停
+    /// 服务与任务，不改用户的开关。
+    pub fn report_reach_facts(&self, facts: ReachFacts) -> ReachPlan {
+        self.runtime.report_reach_facts(facts)
     }
 
     /// 更新 NAT 空闲超时探测结果。传入 `None` 表示清除探测值。

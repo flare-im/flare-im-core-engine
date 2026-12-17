@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Who alerts the user to a new message while the app is in the background. Platforms treat a\nvalue they do not know as `foreground`.",
+  "oneOf": [
+    {
+      "const": "push",
+      "description": "The system push channel.",
+      "type": "string"
+    },
+    {
+      "const": "link",
+      "description": "The link the app keeps open.",
+      "type": "string"
+    },
+    {
+      "const": "periodic",
+      "description": "A periodic background task catches up and alerts then.",
+      "type": "string"
+    },
+    {
+      "const": "foreground",
+      "description": "Nobody: notifications are off, so only the open app shows what is new.",
+      "type": "string"
+    }
+  ],
+  "title": "ReachLevel",
+  "xFlareGeneratedBy": "flare-im-core-sdk-xtask",
+  "xFlareRustType": "ReachLevel"
+}

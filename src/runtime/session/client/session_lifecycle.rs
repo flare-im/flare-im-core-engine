@@ -682,6 +682,7 @@ impl ClientRuntime {
             };
             engine.adopt_app_state(foreground);
             engine.adopt_notification_host(self.device.notification_host.clone());
+            engine.adopt_reach_facts(self.device.reach_facts.clone());
 
             let app_id = Self::resolve_app_id(&g);
             if let Some(context) = g.http_request_context.as_ref() {

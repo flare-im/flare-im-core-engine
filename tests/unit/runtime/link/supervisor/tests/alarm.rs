@@ -11,6 +11,7 @@ const DUE_POLICY: LinkPolicy = LinkPolicy {
         background_interval: Duration::from_secs(1),
     },
     race_stagger: Duration::from_millis(300),
+    allow_resident_link: true,
 };
 
 /// 默认接入策略的后台间隔。

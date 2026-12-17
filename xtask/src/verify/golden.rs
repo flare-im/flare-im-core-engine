@@ -1,5 +1,7 @@
 use anyhow::{Context, Result};
-use flare_im_core_engine::model::link::{WakeRequest, WakeResult};
+use flare_im_core_engine::model::link::{
+    ReachFacts, ReachLevel, ReachPlan, WakeRequest, WakeResult,
+};
 use flare_im_core_engine::model::{
     Conversation, HomeTimelineSnapshot, TimelineSyncState, ViewDelta, ViewUpdate, ViewUpdateKind,
 };
@@ -64,6 +66,7 @@ pub(crate) fn verify_golden_contracts(root: &Path) -> Result<()> {
 
     verify_view_update_golden(&golden, &mut errors)?;
     verify_wake_golden(&golden, &mut errors)?;
+    verify_reach_golden(&golden, &mut errors)?;
 
     emit_errors("golden-contract", errors)
 }
@@ -173,6 +176,48 @@ fn verify_wake_golden(golden: &Path, errors: &mut Vec<String>) -> Result<()> {
                 "lifecycle_wake golden must roundtrip exactly through Rust WakeResult",
             );
         }
+    }
+    Ok(())
+}
+
+/// `lifecycle.report_reach_facts`: unset facts stay absent on the wire, unknown keys are refused,
+/// and the plan roundtrips exactly.
+fn verify_reach_golden(golden: &Path, errors: &mut Vec<String>) -> Result<()> {
+    let name = "requests/lifecycle_report_reach_facts.json";
+    let value = load_json(&golden.join(name))?;
+    let facts: ReachFacts = serde_json::from_value(value.clone())
+        .with_context(|| format!("decode golden {name} as Rust ReachFacts"))?;
+    let expected = ReachFacts {
+        resident_switch: Some(true),
+        resident_running: Some(false),
+        power_saver: None,
+    };
+    if facts != expected {
+        fail(errors, format!("{name} decoded to unexpected ReachFacts"));
+    }
+    if serde_json::to_value(facts)? != value {
+        fail(
+            errors,
+            format!("{name} must roundtrip exactly (no powerSaver)"),
+        );
+    }
+    if serde_json::from_value::<ReachFacts>(json!({"residentSwitch": true, "extra": 1})).is_ok() {
+        fail(errors, "ReachFacts must reject unknown fields");
+    }
+    let name = "responses/lifecycle_report_reach_facts.json";
+    let value = load_json(&golden.join(name))?;
+    let plan: ReachPlan = serde_json::from_value(value.clone())
+        .with_context(|| format!("decode golden {name} as Rust ReachPlan"))?;
+    let expected = ReachPlan {
+        level: ReachLevel::Periodic,
+        background_link: true,
+        periodic_catch_up: true,
+    };
+    if plan != expected {
+        fail(errors, format!("{name} decoded to an unexpected ReachPlan"));
+    }
+    if serde_json::to_value(plan)? != value {
+        fail(errors, format!("{name} must roundtrip exactly"));
     }
     Ok(())
 }

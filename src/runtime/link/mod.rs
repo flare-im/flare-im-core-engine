@@ -29,7 +29,7 @@ impl<T: ?Sized> MaybeSendSync for T {}
 pub(crate) use connection::{ConnectionRuntime, ProtocolMode};
 pub(crate) use driver::{LinkDriver, LinkFuture, LinkUp, boxed};
 pub use epoch::ConnectionEpoch;
-pub(crate) use reach::{DeviceReach, ReachProfile};
+pub(crate) use reach::{DeviceReach, DeviceReachFacts, ReachProfile};
 pub use status::{
     ActionRequiredReason, ConnectionPhase, ConnectionStatus, LinkPhase, LinkQuality, SwitchReason,
 };

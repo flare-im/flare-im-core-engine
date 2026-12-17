@@ -7,7 +7,7 @@ use crate::domain::SdkState;
 use crate::domain::link::event::{
     ActionRequiredReason, ConnectionPhase, ConnectionStatus, LinkQuality, SwitchReason,
 };
-use crate::domain::link::model::{WakeRequest, WakeResult};
+use crate::domain::link::model::{ReachFacts, ReachLevel, ReachPlan, WakeRequest, WakeResult};
 
 /// 对外阶段（`connection://status` 的 `phase`）。取值与 Kit `ConnectionNotice` 契约一致。
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -113,6 +113,51 @@ struct WakeResultWire {
     pub next_wake_in_ms: Option<u64>,
 }
 
+/// Facts the platform reports about keeping the app reachable in the background. A field left
+/// out keeps its last reported value; each starts as `false`.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(remote = "ReachFacts", rename_all = "camelCase", deny_unknown_fields)]
+struct ReachFactsWire {
+    /// The user's switch for the resident background service is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resident_switch: Option<bool>,
+    /// The resident background service is running now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resident_running: Option<bool>,
+    /// The system power saver is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power_saver: Option<bool>,
+}
+
+/// Who alerts the user to a new message while the app is in the background. Platforms treat a
+/// value they do not know as `foreground`.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(remote = "ReachLevel", rename_all = "camelCase")]
+#[schemars(rename = "ReachLevel")]
+enum ReachLevelWire {
+    /// The system push channel.
+    Push,
+    /// The link the app keeps open.
+    Link,
+    /// A periodic background task catches up and alerts then.
+    Periodic,
+    /// Nobody: notifications are off, so only the open app shows what is new.
+    Foreground,
+}
+
+/// What the platform should do to keep the app reachable in the background.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(remote = "ReachPlan", rename_all = "camelCase")]
+struct ReachPlanWire {
+    /// Who alerts the user to a new message in the background.
+    pub level: ReachLevel,
+    /// Keep the resident background service running (start it again if the system refused or
+    /// killed it).
+    pub background_link: bool,
+    /// Schedule the periodic background task that catches up.
+    pub periodic_catch_up: bool,
+}
+
 model_wire!(ConnectionPhase, ConnectionPhaseWire);
 model_wire!(LinkQuality, LinkQualityWire);
 model_wire!(ActionRequiredReason, ActionRequiredReasonWire);
@@ -120,3 +165,6 @@ model_wire!(SwitchReason, SwitchReasonWire);
 model_wire!(ConnectionStatus, ConnectionStatusWire);
 model_wire!(WakeRequest, WakeRequestWire);
 model_wire!(WakeResult, WakeResultWire);
+model_wire!(ReachFacts, ReachFactsWire);
+model_wire!(ReachLevel, ReachLevelWire);
+model_wire!(ReachPlan, ReachPlanWire);

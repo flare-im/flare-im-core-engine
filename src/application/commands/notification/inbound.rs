@@ -1,6 +1,6 @@
 //! Push / Sync 统一的 Notification 入站管道。
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::application::commands::MessageDeduper;
 use crate::domain::IMMessage;
@@ -46,8 +46,9 @@ pub struct NotificationInboundPipeline {
     registry: Arc<NotificationHandlerRegistry>,
     message_deduper: MessageDeduper,
     bus: EventBus,
-    /// 链路在线时的提示决策点。引擎为各条连接的分发器装上；同步与单测的管道没有它，不提示。
-    notify: Option<Arc<dyn LiveNotificationSink>>,
+    /// 提示决策点。引擎装上一次，这条管道的所有副本共用（连接的分发器提示实时到达的，同步提示补拉
+    /// 回来的）；单测的管道没有它，不提示。
+    notify: Arc<OnceLock<Arc<dyn LiveNotificationSink>>>,
 }
 
 impl NotificationInboundPipeline {
@@ -60,18 +61,18 @@ impl NotificationInboundPipeline {
             registry,
             message_deduper,
             bus,
-            notify: None,
+            notify: Arc::default(),
         }
     }
 
-    pub(crate) fn with_live_notifications(mut self, notify: Arc<dyn LiveNotificationSink>) -> Self {
-        self.notify = Some(notify);
+    pub(crate) fn with_live_notifications(self, notify: Arc<dyn LiveNotificationSink>) -> Self {
+        let _ = self.notify.set(notify);
         self
     }
 
     /// 服务端经用户收件箱 `inbox:<用户>` 发来「用户设置变了」：交给提示决策点去重新读。
     pub(crate) fn user_settings_changed(&self, change: UserSettingsChange) {
-        if let Some(notify) = &self.notify {
+        if let Some(notify) = self.notify.get() {
             notify.on_user_settings_changed(change);
         }
     }
@@ -132,23 +133,16 @@ impl NotificationInboundPipeline {
     }
 
     pub async fn finish_batch(&self, messages: Vec<IMMessage>, current_user_id: &str) {
-        self.finish_batch_inner(messages, InboundDelivery::Live, Some(current_user_id))
+        self.finish_batch_with_delivery(messages, InboundDelivery::Live, current_user_id)
             .await;
     }
 
+    /// 实时到达与补拉回来的进提示决策点（补拉的只在没人替它提醒时提醒），历史回放不提示。
     pub async fn finish_batch_with_delivery(
         &self,
         messages: Vec<IMMessage>,
         delivery: InboundDelivery,
-    ) {
-        self.finish_batch_inner(messages, delivery, None).await;
-    }
-
-    async fn finish_batch_inner(
-        &self,
-        messages: Vec<IMMessage>,
-        delivery: InboundDelivery,
-        current_user_id: Option<&str>,
+        current_user_id: &str,
     ) {
         let mut received_messages = Vec::with_capacity(messages.len());
         let mut notices = Vec::new();
@@ -161,11 +155,18 @@ impl NotificationInboundPipeline {
         }
 
         // 提示候选先挑出来（只拷贝要提示的那几条），时间线不必等提示决策读库。
-        let notify = current_user_id.zip(self.notify.as_ref());
+        let notify = self
+            .notify
+            .get()
+            .filter(|_| delivery != InboundDelivery::HistoryReplay);
         let mut candidates = Vec::new();
-        if let Some((user_id, notify)) = notify {
-            candidates.extend(notify.live_candidates(&received_messages, user_id));
-            candidates.extend(notify.live_candidates(&notices, user_id));
+        if let Some(notify) = notify {
+            for batch in [&received_messages, &notices] {
+                candidates.extend(match delivery {
+                    InboundDelivery::Live => notify.live_candidates(batch, current_user_id),
+                    _ => notify.catch_up_candidates(batch, current_user_id),
+                });
+            }
         }
         if !received_messages.is_empty() {
             self.bus
@@ -173,8 +174,12 @@ impl NotificationInboundPipeline {
                     messages: received_messages,
                 }));
         }
-        if let Some((user_id, notify)) = notify {
-            notify.present_live(candidates, user_id).await;
+        match notify {
+            Some(notify) if delivery == InboundDelivery::Live => {
+                notify.present_live(candidates, current_user_id).await;
+            }
+            Some(notify) => notify.present_catch_up(candidates, current_user_id).await,
+            None => {}
         }
     }
 }

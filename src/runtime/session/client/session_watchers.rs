@@ -3,6 +3,7 @@ use std::time::Duration;
 use futures::StreamExt;
 
 use crate::CoreSdkError;
+use crate::domain::SdkState;
 use crate::domain::link::port::Clock;
 use crate::domain::sync::model::SyncRunContext;
 use crate::error::{ErrorCode, Result};
@@ -54,6 +55,8 @@ impl LinkTokenSource for SessionTokens {
 impl ClientRuntime {
     /// 会话期间按连接状态维护状态快照（同步读路径用）。会话结束（登出、断开、重新登录、客户端销毁）
     /// 时立即收手。
+    ///
+    /// 每次连上都在后台对账一次推送：通道能不能投递可能在断线期间变了，触达计划跟着变。
     pub(super) fn spawn_state_snapshot_watcher(&self, generation: u64, bus: EventBus) {
         let client = self.downgrade();
         let session_end = self.session_end_watch(generation);
@@ -61,6 +64,7 @@ impl ClientRuntime {
         let mut rx =
             bus.subscribe_event_type(SdkEventType::Connection(ConnectionEventType::Status));
         spawn_im_background(async move {
+            let mut ready = false;
             loop {
                 let event = tokio::select! {
                     event = rx.recv() => match event {
@@ -77,7 +81,12 @@ impl ClientRuntime {
                     break;
                 }
                 if let SdkEvent::Connection(ConnectionEvent::Status(status)) = event {
-                    client.store_state_snapshot(status.sdk_state());
+                    let state = status.sdk_state();
+                    client.store_state_snapshot(state);
+                    let was_ready = std::mem::replace(&mut ready, state == SdkState::Ready);
+                    if ready && !was_ready {
+                        client.reconcile_push_in_background();
+                    }
                 }
             }
             tracing::debug!(
