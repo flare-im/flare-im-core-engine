@@ -172,7 +172,8 @@ pub mod model {
     }
     pub mod link {
         pub use crate::domain::link::model::{
-            ReachFacts, ReachLevel, ReachPlan, WakeRequest, WakeResult,
+            ReachCheck, ReachDiagnosis, ReachDiagnosisRequest, ReachFacts, ReachLevel, ReachPlan,
+            WakeRequest, WakeResult,
         };
     }
     pub mod message {

@@ -4,7 +4,9 @@ use flare_im_transport::HeartbeatAppState;
 
 use super::IMClient;
 use crate::domain::config::{CoreEndpoints, EndpointUpdate};
-use crate::domain::link::model::{LinkPolicy, ReachFacts, ReachPlan, WakeResult};
+use crate::domain::link::model::{
+    LinkPolicy, ReachDiagnosis, ReachDiagnosisRequest, ReachFacts, ReachPlan, WakeResult,
+};
 use crate::error::Result;
 use crate::events::ConnectionStatus;
 
@@ -77,6 +79,13 @@ impl IMClient {
     /// 服务与任务，不改用户的开关。
     pub fn report_reach_facts(&self, facts: ReachFacts) -> ReachPlan {
         self.runtime.report_reach_facts(facts)
+    }
+
+    /// 触达诊断（`diagnostics.reach`）：平台带上只有它读得到的设备事实（通知权限、电池豁免、后台受限、
+    /// 厂商自启动页、待机桶、上次退出原因），答复排好序的检查清单、档位、本进程的三项提醒统计和一份
+    /// 已脱敏的报告。只读内存，不联网，登录前也能调（那时没有推送和链路两项）。没带的事实不出对应的项。
+    pub async fn diagnose_reach(&self, request: ReachDiagnosisRequest) -> ReachDiagnosis {
+        self.runtime.diagnose_reach(request).await
     }
 
     /// 更新 NAT 空闲超时探测结果。传入 `None` 表示清除探测值。

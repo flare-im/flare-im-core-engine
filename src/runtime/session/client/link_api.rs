@@ -10,12 +10,76 @@ use crate::infrastructure::transport::http::{
 use crate::runtime::link::ProtocolMode;
 
 use crate::domain::config::{CoreEndpoints, EndpointUpdate};
-use crate::domain::link::model::{LinkPolicy, ReachFacts, ReachPlan, WakeResult};
+use crate::domain::link::model::{
+    LinkPolicy, ReachDiagnosis, ReachDiagnosisInput, ReachDiagnosisOutcome, ReachDiagnosisRequest,
+    ReachFacts, ReachInput, ReachPlan, ReachPush, WakeResult,
+};
+use crate::domain::link::policy::reach_diagnosis;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::ConnectionStatus;
 use crate::runtime::link::{ConnectionRuntime, ReachProfile};
 
 use super::ClientRuntime;
+
+/// 报告的上限；超过时只留检查清单（实际约 1 KiB）。
+const REACH_REPORT_MAX_BYTES: usize = 4096;
+
+/// 触达诊断的导出报告（`flare.reach-diagnosis/v1`），用户会转给客服甚至第三方，所以按字段白名单出：
+/// 只有枚举、布尔、计数、毫秒时间戳和推送渠道名；不放用户、设备、应用 id，令牌，接入地址，会话或
+/// 消息内容，错误原文。
+struct ReachReport<'a> {
+    platform: &'a str,
+    reach: &'a ReachInput,
+    push: &'a ReachPush,
+    push_state: &'a str,
+    request: &'a ReachDiagnosisRequest,
+    outcome: &'a ReachDiagnosisOutcome,
+    stats: (Option<u64>, Option<u64>, u32),
+    now_ms: u64,
+}
+
+impl ReachReport<'_> {
+    fn render(&self) -> String {
+        use serde_json::json;
+        let outcome = self.outcome;
+        let reach = self.reach;
+        let report = json!({
+            "schema": "flare.reach-diagnosis/v1",
+            "generatedAtMs": self.now_ms,
+            "platform": self.platform,
+            "engineVersion": env!("CARGO_PKG_VERSION"),
+            "level": outcome.plan.level,
+            "mode": outcome.mode,
+            "status": outcome.status,
+            "checks": outcome.checks,
+            "plan": outcome.plan,
+            "facts": {
+                "residentSwitch": reach.resident_switch,
+                "residentRunning": reach.resident_running,
+                "powerSaver": reach.power_saver,
+                "allowResidentLink": reach.allow_resident_link,
+                "notifications": reach.notifications,
+            },
+            "push": {
+                "state": self.push_state,
+                "bindings": self.push.bindings.iter().map(|(provider, deliverable)| {
+                    json!({ "provider": provider, "deliverable": deliverable })
+                }).collect::<Vec<_>>(),
+            },
+            "platformFacts": self.request,
+            "stats": {
+                "lastAlertAtMs": self.stats.0,
+                "lastRemotePushAtMs": self.stats.1,
+                "catchUpAlerts": self.stats.2,
+            },
+        })
+        .to_string();
+        if report.len() <= REACH_REPORT_MAX_BYTES {
+            return report;
+        }
+        json!({ "schema": "flare.reach-diagnosis/v1", "checks": outcome.checks }).to_string()
+    }
+}
 
 /// Owned inputs captured together before building the HTTP transport.
 pub(super) struct ServiceHttpSnapshot {
@@ -102,6 +166,48 @@ impl ClientRuntime {
         self.device.reach_facts.plan(ReachProfile::for_platform(
             crate::runtime::assembler::connect_platform().as_str(),
         ))
+    }
+
+    /// 触达诊断（`diagnostics.reach`）：先刷新推送事实，再把触达事实、推送绑定、链路阶段与平台带来的
+    /// 事实交给纯函数判定，最后组报告。只读内存，不联网，登录前也能调。
+    pub(crate) async fn diagnose_reach(&self, request: ReachDiagnosisRequest) -> ReachDiagnosis {
+        self.refresh_push_reach();
+        let platform = crate::runtime::assembler::connect_platform();
+        let reach = self
+            .device
+            .reach_facts
+            .input(ReachProfile::for_platform(&platform));
+        let push = self.device.push_lifecycle.diagnosis();
+        let link = self.link_status().await.phase;
+        let now_ms = crate::runtime::executor::now_millis();
+        let outcome = reach_diagnosis(&ReachDiagnosisInput {
+            reach,
+            push: &push,
+            request: &request,
+            link,
+            now_ms,
+        });
+        let stats = self.device.notification_host.alert_stats();
+        let report = ReachReport {
+            platform: &platform,
+            reach: &reach,
+            push: &push,
+            push_state: &self.device.push_lifecycle.status().state,
+            request: &request,
+            outcome: &outcome,
+            stats,
+            now_ms,
+        }
+        .render();
+        ReachDiagnosis {
+            status: outcome.status,
+            level: outcome.plan.level,
+            checks: outcome.checks,
+            last_alert_at_ms: stats.0,
+            last_remote_push_at_ms: stats.1,
+            catch_up_alerts: stats.2,
+            report,
+        }
     }
 
     pub(crate) async fn connection_runtime(&self) -> Option<Arc<ConnectionRuntime>> {
@@ -315,3 +421,7 @@ impl ClientRuntime {
             .ok_or_else(Self::uninitialised_connection)
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "../../../../tests/unit/runtime/session/client/reach_diagnosis_tests.rs"]
+mod reach_diagnosis_tests;

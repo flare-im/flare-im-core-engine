@@ -36,6 +36,7 @@ pub const WASM_CANONICAL_OPERATIONS: &[&str] = &[
     "diagnostics.ffi_contract_version",
     "diagnostics.data_root",
     "diagnostics.runtime_health",
+    "diagnostics.reach",
     "sdk.is_connected",
     "sdk.session_active",
     "sdk.current_user_id",

@@ -151,6 +151,15 @@
   `capabilityUnavailable`）：`setSnapshotDirectory { directory? }`（`notification.set_snapshot_directory`，
   `IMClient::set_notification_snapshot_directory`）与 `backgroundRefresh { budgetMs }` →
   `BackgroundRefreshResult { completed }`（`notification.background_refresh`，`IMClient::background_refresh`）。
+- 触达诊断 `diagnostics.reach { notificationPermission?, batteryExempt?, backgroundRestricted?, autoStartSettings?,
+  standbyBucket?, lastExit?, lastExitAtMs? }` → `ReachDiagnosis { status, level, checks, lastAlertAtMs?,
+  lastRemotePushAtMs?, catchUpAlerts, report }`（`IMClient::diagnose_reach`，走 `flare_sdk_invoke_json`，鸿蒙两端报
+  `capabilityUnavailable`）：平台带上只有它读得到的设备事实（没带的不出对应的项；未知字段、取值集以外的值报
+  `InvalidParameter`），引擎合上触达计划、推送绑定与 `deliverable`、常驻三项、策略和链路阶段，判出排好序的检查清单
+  （`notifications`、`push`、`residentLink`、`batteryOptimization`、`standbyBucket`、`lastExit`、`autoStart`、`link`，
+  状态 `ok` / `advice` / `warn` / `fail`，带不透明的动作 id），外加本进程的三项提醒统计（只在内存）和一份已脱敏的
+  JSON 报告（`flare.reach-diagnosis/v1`，不超过 4 KiB，只有枚举、布尔、计数、毫秒时间和推送渠道名）。只读内存，
+  不联网，登录前也能调。
 - 后台触达计划 `lifecycle.report_reach_facts { residentSwitch?, residentRunning?, powerSaver? }` →
   `ReachPlan { level, backgroundLink, periodicCatchUp }`（`IMClient::report_reach_facts`，走 `flare_sdk_invoke_json`，
   鸿蒙两端报 `capabilityUnavailable`）：平台报常驻开关、常驻服务在不在跑、省电模式（没带的保持上次的值），引擎加上

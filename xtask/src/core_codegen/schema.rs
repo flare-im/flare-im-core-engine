@@ -216,7 +216,8 @@ fn notification_artifacts() -> Vec<SchemaArtifact> {
     ]
 }
 
-/// Platform lifecycle (`lifecycle.*`): alarm wake and background reach.
+/// Platform lifecycle (`lifecycle.*`): alarm wake and background reach, and its diagnosis
+/// (`diagnostics.reach`).
 fn lifecycle_artifacts() -> Vec<SchemaArtifact> {
     vec![
         schema_artifact::<flare_im_core_engine::model::link::WakeRequest>(
@@ -238,6 +239,18 @@ fn lifecycle_artifacts() -> Vec<SchemaArtifact> {
         schema_artifact::<flare_im_core_engine::model::link::ReachPlan>(
             "reach_plan.schema.json",
             "ReachPlan",
+        ),
+        schema_artifact::<flare_im_core_engine::model::link::ReachDiagnosisRequest>(
+            "reach_diagnosis_request.schema.json",
+            "ReachDiagnosisRequest",
+        ),
+        schema_artifact::<flare_im_core_engine::model::link::ReachCheck>(
+            "reach_check.schema.json",
+            "ReachCheck",
+        ),
+        schema_artifact::<flare_im_core_engine::model::link::ReachDiagnosis>(
+            "reach_diagnosis.schema.json",
+            "ReachDiagnosis",
         ),
     ]
 }

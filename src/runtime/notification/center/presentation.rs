@@ -546,6 +546,9 @@ impl NotifyCenter {
     }
 
     fn emit_presentation(&self, presentation: NotificationPresentation) {
+        if presentation.surface == AlertSurface::System.as_str() {
+            self.host.load().note_system_alert(self.clock.now_ms());
+        }
         self.bus
             .emit(SdkEvent::Notification(NotificationEvent::Present(
                 Box::new(presentation),

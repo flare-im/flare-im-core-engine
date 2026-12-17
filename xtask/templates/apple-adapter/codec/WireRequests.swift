@@ -637,17 +637,6 @@ func wakeResultFromJson(_ value: [String: AnySendable]) throws -> WakeResult {
     )
 }
 
-/// A level this SDK does not know reads as foreground.
-func reachPlanFromJson(_ value: [String: AnySendable]) throws -> ReachPlan {
-    let context = "ReachPlan"
-    let json = plainMap(value)
-    return ReachPlan(
-        backgroundLink: try requiredBoolField(json, "backgroundLink", context),
-        level: (json["level"] as? String).flatMap(ReachLevel.init(rawValue:)) ?? .foreground,
-        periodicCatchUp: try requiredBoolField(json, "periodicCatchUp", context)
-    )
-}
-
 func notificationTapResultFromJson(_ value: [String: AnySendable]) throws -> NotificationTapResult {
     let context = "NotificationTapResult"
     let json = plainMap(value)

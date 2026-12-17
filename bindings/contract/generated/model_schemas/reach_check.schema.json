@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "One row of the reach diagnosis. Hosts and kits skip a row whose `id` or `status` they do not\nknow, and draw no button for an `action` they do not know.",
+  "properties": {
+    "action": {
+      "description": "What the host can do about it: `requestNotificationPermission`,\n`openNotificationSettings`, `requestBatteryExemption`, `openBatterySettings`,\n`openAutoStartSettings`, `enableResidentLink` or `openConnectionDiagnostics`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "id": {
+      "description": "What was checked: `notifications`, `push`, `residentLink`, `batteryOptimization`,\n`standbyBucket`, `lastExit`, `autoStart` or `link`.",
+      "type": "string"
+    },
+    "status": {
+      "description": "`ok`, `advice`, `warn` or `fail`.",
+      "type": "string"
+    },
+    "value": {
+      "description": "What was found. `push`: `ready`, `notEnabled`, `unavailable` or `pending`.\n`residentLink`: `running`, `pausedForPowerSaver`, `notNeeded`, `forbidden`, `off` or\n`notRunning`. `batteryOptimization`: `restricted`, `exempt` or `optimized`.\n`standbyBucket`: the bucket. `lastExit`: `userRequested` or `lowMemory`. `link`: the\n`connection://status` phase. Absent for `notifications` and `autoStart`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "status"
+  ],
+  "title": "ReachCheck",
+  "type": "object",
+  "xFlareGeneratedBy": "flare-im-core-sdk-xtask",
+  "xFlareRustType": "ReachCheck"
+}

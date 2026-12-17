@@ -1,13 +1,16 @@
 //! JSON representations of the published Engine models.
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::domain::SdkState;
 use crate::domain::link::event::{
     ActionRequiredReason, ConnectionPhase, ConnectionStatus, LinkQuality, SwitchReason,
 };
-use crate::domain::link::model::{ReachFacts, ReachLevel, ReachPlan, WakeRequest, WakeResult};
+use crate::domain::link::model::{
+    ReachCheck, ReachDiagnosis, ReachDiagnosisRequest, ReachFacts, ReachLevel, ReachPlan,
+    WakeRequest, WakeResult,
+};
 
 /// 对外阶段（`connection://status` 的 `phase`）。取值与 Kit `ConnectionNotice` 契约一致。
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -158,6 +161,136 @@ struct ReachPlanWire {
     pub periodic_catch_up: bool,
 }
 
+/// Device facts only the platform can read, sent with `diagnostics.reach`. Every field is
+/// optional: a check whose fact is missing is left out. Unknown fields and values outside a
+/// field's set are refused.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(
+    remote = "ReachDiagnosisRequest",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
+struct ReachDiagnosisRequestWire {
+    /// Whether the user allows notifications: `granted`, `denied`, `notDetermined` or
+    /// `unsupported`. Desktop and web rely on it; on a phone the engine's own permission decides
+    /// and this only tells a user never asked from one who refused.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "notification_permission"
+    )]
+    pub notification_permission: Option<String>,
+    /// The app is exempt from battery optimization (Android).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub battery_exempt: Option<bool>,
+    /// The system restricts the app in the background (Android).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background_restricted: Option<bool>,
+    /// The device has a vendor auto-start settings page (Android).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_start_settings: Option<bool>,
+    /// The app standby bucket (Android): `active`, `workingSet`, `frequent`, `rare` or
+    /// `restricted`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "standby_bucket"
+    )]
+    pub standby_bucket: Option<String>,
+    /// Why the system last ended the app's process (Android): `userRequested` (a force stop or
+    /// a swipe from recents), `lowMemory` or `other`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "last_exit"
+    )]
+    pub last_exit: Option<String>,
+    /// When that happened, in Unix milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_exit_at_ms: Option<u64>,
+}
+
+/// An optional string whose values are a fixed set: anything else is refused.
+fn one_of<'de, D: Deserializer<'de>>(
+    deserializer: D,
+    allowed: &[&str],
+) -> Result<Option<String>, D::Error> {
+    let value = Option::<String>::deserialize(deserializer)?;
+    match value {
+        Some(value) if !allowed.contains(&value.as_str()) => Err(serde::de::Error::custom(
+            format!("unknown value `{value}`, expected one of {allowed:?}"),
+        )),
+        value => Ok(value),
+    }
+}
+
+fn notification_permission<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    one_of(d, &["granted", "denied", "notDetermined", "unsupported"])
+}
+
+fn standby_bucket<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    one_of(
+        d,
+        &["active", "workingSet", "frequent", "rare", "restricted"],
+    )
+}
+
+fn last_exit<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    one_of(d, &["userRequested", "lowMemory", "other"])
+}
+
+/// One row of the reach diagnosis. Hosts and kits skip a row whose `id` or `status` they do not
+/// know, and draw no button for an `action` they do not know.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(remote = "ReachCheck", rename_all = "camelCase")]
+struct ReachCheckWire {
+    /// What was checked: `notifications`, `push`, `residentLink`, `batteryOptimization`,
+    /// `standbyBucket`, `lastExit`, `autoStart` or `link`.
+    pub id: String,
+    /// `ok`, `advice`, `warn` or `fail`.
+    pub status: String,
+    /// What was found. `push`: `ready`, `notEnabled`, `unavailable` or `pending`.
+    /// `residentLink`: `running`, `pausedForPowerSaver`, `notNeeded`, `forbidden`, `off` or
+    /// `notRunning`. `batteryOptimization`: `restricted`, `exempt` or `optimized`.
+    /// `standbyBucket`: the bucket. `lastExit`: `userRequested` or `lowMemory`. `link`: the
+    /// `connection://status` phase. Absent for `notifications` and `autoStart`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    /// What the host can do about it: `requestNotificationPermission`,
+    /// `openNotificationSettings`, `requestBatteryExemption`, `openBatterySettings`,
+    /// `openAutoStartSettings`, `enableResidentLink` or `openConnectionDiagnostics`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+}
+
+/// How well the app can alert the user to new messages in the background, judged from what the
+/// engine and the platform know.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(remote = "ReachDiagnosis", rename_all = "camelCase")]
+struct ReachDiagnosisWire {
+    /// The worst status among the checks (`ok`, `advice`, `warn` or `fail`); `ok` when there
+    /// is none.
+    pub status: String,
+    /// Who alerts the user to a new message in the background.
+    pub level: ReachLevel,
+    /// The checks, worst first (`fail`, `warn`, `advice`, `ok`), then in a fixed order.
+    pub checks: Vec<ReachCheck>,
+    /// When the engine last showed a system notification since the process started (Unix
+    /// milliseconds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_alert_at_ms: Option<u64>,
+    /// When the platform last handed the engine a remote push since the process started (Unix
+    /// milliseconds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_remote_push_at_ms: Option<u64>,
+    /// How many alerts background catch-up showed since the process started.
+    pub catch_up_alerts: u32,
+    /// A redacted report for support, as compact JSON (`schema` `flare.reach-diagnosis/v1`, at
+    /// most 4 KiB): only enums, flags, counts, millisecond times and push channel names. The
+    /// host copies it as is.
+    pub report: String,
+}
+
 model_wire!(ConnectionPhase, ConnectionPhaseWire);
 model_wire!(LinkQuality, LinkQualityWire);
 model_wire!(ActionRequiredReason, ActionRequiredReasonWire);
@@ -168,3 +301,6 @@ model_wire!(WakeResult, WakeResultWire);
 model_wire!(ReachFacts, ReachFactsWire);
 model_wire!(ReachLevel, ReachLevelWire);
 model_wire!(ReachPlan, ReachPlanWire);
+model_wire!(ReachDiagnosisRequest, ReachDiagnosisRequestWire);
+model_wire!(ReachCheck, ReachCheckWire);
+model_wire!(ReachDiagnosis, ReachDiagnosisWire);

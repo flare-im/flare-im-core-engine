@@ -197,6 +197,12 @@
           "tauri": null
         },
         {
+          "id": "diagnostics.reach",
+          "core": "IMClient::diagnose_reach",
+          "c": "flare_sdk_invoke_json",
+          "tauri": "sdk_invoke_json"
+        },
+        {
           "id": "sdk.is_connected",
           "core": "IMClient::is_connected",
           "c": "flare_sdk_is_connected",

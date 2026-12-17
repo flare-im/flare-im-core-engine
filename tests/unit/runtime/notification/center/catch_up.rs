@@ -123,3 +123,27 @@ async fn read_own_recalled_and_already_alerted_messages_are_skipped() {
     assert_eq!(presented.len(), 1);
     assert_eq!((presented[0].seq, presented[0].count), (6, 1));
 }
+
+/// 触达诊断的统计：补拉出的系统通知记下时刻、补提醒加一；应用内横幅两样都不改。
+#[tokio::test]
+async fn system_and_catch_up_alerts_are_counted_in_app_banners_are_not() {
+    let mut h = harness(Some(AlertSurface::System));
+    let host = Arc::new(NotificationHost::default());
+    h.center.adopt_host(host.clone());
+    save(&h, group("g1", "项目群")).await;
+    catch_up(&h, (1..=3).map(|seq| text("g1", seq, "ann", "x")).collect()).await;
+    assert_eq!(drain(&mut h.events).0.len(), 1);
+    let (last_alert, last_remote_push, catch_ups) = host.alert_stats();
+    assert!(last_alert.is_some());
+    assert_eq!((last_remote_push, catch_ups), (None, 1));
+
+    let mut h = harness(Some(AlertSurface::InApp));
+    let host = Arc::new(NotificationHost::default());
+    h.center.adopt_host(host.clone());
+    save(&h, group("g1", "项目群")).await;
+    deliver(&h, vec![text("g1", 1, "ann", "前台")]).await;
+    let (presented, _) = drain(&mut h.events);
+    assert_eq!(presented.len(), 1);
+    assert_eq!(presented[0].surface, "inApp");
+    assert_eq!(host.alert_stats(), (None, None, 0));
+}

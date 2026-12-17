@@ -25,6 +25,7 @@ use std::{
     },
     time::Duration,
 };
+mod diagnosis;
 mod journal;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "../../../../../tests/unit/runtime/notification/push/lifecycle/tests.rs"]
@@ -543,7 +544,6 @@ impl PushLifecycle {
         self.lock().last_error = None;
         Ok(())
     }
-
     async fn register_provider(
         &self,
         lease: &JournalLease,

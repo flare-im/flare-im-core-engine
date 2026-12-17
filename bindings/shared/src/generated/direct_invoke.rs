@@ -50,6 +50,7 @@ pub const DIRECT_INVOKE_ROUTES: &[&str] = &[
     "diagnostics.ffi_contract_version",
     "diagnostics.data_root",
     "diagnostics.runtime_health",
+    "diagnostics.reach",
     #[cfg(not(target_arch = "wasm32"))]
     "media.cancel_user_file_download",
     #[cfg(not(target_arch = "wasm32"))]
@@ -113,6 +114,7 @@ pub fn is_direct_invoke_route(route: &str) -> bool {
         "diagnostics.ffi_contract_version" => true,
         "diagnostics.data_root" => true,
         "diagnostics.runtime_health" => true,
+        "diagnostics.reach" => true,
         #[cfg(not(target_arch = "wasm32"))]
         "media.cancel_user_file_download" => true,
         #[cfg(not(target_arch = "wasm32"))]
@@ -500,6 +502,14 @@ pub async fn dispatch_direct(
                 "rawSubscriberDroppedTotal": snapshot.raw_subscriber_dropped_total,
                 "metricsJson": metrics_json
             }))
+        }
+        "diagnostics.reach" => {
+            let client = session.client();
+            let input = dispatch_support::from_value::<
+                flare_im_core_engine::model::link::ReachDiagnosisRequest,
+            >(request.clone(), "diagnoseReach")?;
+            let response = client.diagnose_reach(input).await;
+            dispatch_support::json(response)
         }
         #[cfg(not(target_arch = "wasm32"))]
         "media.cancel_user_file_download" => {

@@ -110,9 +110,10 @@ impl DeviceReachFacts {
         self.allow_resident_link.store(allowed, Ordering::Release);
     }
 
-    pub fn plan(&self, profile: ReachProfile) -> ReachPlan {
+    /// 此刻的事实快照：触达计划与触达诊断都从它判。
+    pub fn input(&self, profile: ReachProfile) -> ReachInput {
         let load = |slot: &AtomicBool| slot.load(Ordering::Acquire);
-        reach_plan(&ReachInput {
+        ReachInput {
             mobile: profile.mobile,
             parks: profile.background == BackgroundMode::Park,
             notifications: load(&self.notifications),
@@ -121,7 +122,11 @@ impl DeviceReachFacts {
             resident_running: load(&self.resident_running),
             power_saver: load(&self.power_saver),
             allow_resident_link: load(&self.allow_resident_link),
-        })
+        }
+    }
+
+    pub fn plan(&self, profile: ReachProfile) -> ReachPlan {
+        reach_plan(&self.input(profile))
     }
 }
 

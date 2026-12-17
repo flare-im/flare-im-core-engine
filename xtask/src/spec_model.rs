@@ -206,6 +206,21 @@ const CORE_SCHEMA_SPECS: &[CoreSchemaSpec] = &[
         sdk_name: "ReachPlan",
     },
     CoreSchemaSpec {
+        group: "diagnostics",
+        file_name: "reach_diagnosis_request.schema.json",
+        sdk_name: "ReachDiagnosisRequest",
+    },
+    CoreSchemaSpec {
+        group: "diagnostics",
+        file_name: "reach_check.schema.json",
+        sdk_name: "ReachCheck",
+    },
+    CoreSchemaSpec {
+        group: "diagnostics",
+        file_name: "reach_diagnosis.schema.json",
+        sdk_name: "ReachDiagnosis",
+    },
+    CoreSchemaSpec {
         group: "conversations",
         file_name: "conversation_type.schema.json",
         sdk_name: "ConversationType",

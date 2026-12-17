@@ -436,3 +436,40 @@ async fn retired_account_handle_cannot_read_the_replacement_account() {
         .is_err()
     );
 }
+
+/// `diagnostics.reach` runs before login (desktop host: only the requested permission row) and
+/// refuses unknown fields and values outside a field's set as `InvalidParameter`.
+#[tokio::test]
+async fn reach_diagnosis_runs_before_login_and_refuses_unknown_input() {
+    let session = Session(IMClient::new());
+    let reply = crate::binding_response_to_value(
+        invoke_api_id_json(
+            &session,
+            "diagnostics.reach",
+            r#"{"notificationPermission":"denied"}"#,
+        )
+        .await
+        .unwrap(),
+    );
+    assert_eq!(reply["status"], "fail");
+    assert_eq!(
+        reply["checks"],
+        json!([{"id": "notifications", "status": "fail", "action": "openNotificationSettings"}])
+    );
+    assert!(
+        reply["report"]
+            .as_str()
+            .unwrap()
+            .contains("flare.reach-diagnosis/v1")
+    );
+    for body in [r#"{"userId":"u1"}"#, r#"{"standbyBucket":"exempted"}"#] {
+        let error = invoke_api_id_json(&session, "diagnostics.reach", body)
+            .await
+            .expect_err(body);
+        assert_eq!(
+            error.code(),
+            Some(flare_im_core_engine::ErrorCode::InvalidParameter),
+            "{body}"
+        );
+    }
+}

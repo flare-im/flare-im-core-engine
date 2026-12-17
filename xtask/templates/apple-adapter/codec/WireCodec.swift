@@ -147,6 +147,18 @@ func reachFactsToMap(_ request: ReachFacts) -> [String: AnySendable] {
     if let value = request.powerSaver { map["powerSaver"] = wrapSendable(value) }
     return map
 }
+/// Facts the platform could not read are left out: the engine leaves out their checks.
+func reachDiagnosisRequestToMap(_ request: ReachDiagnosisRequest) -> [String: AnySendable] {
+    var map: [String: AnySendable] = [:]
+    if let value = request.notificationPermission { map["notificationPermission"] = wrapSendable(value) }
+    if let value = request.batteryExempt { map["batteryExempt"] = wrapSendable(value) }
+    if let value = request.backgroundRestricted { map["backgroundRestricted"] = wrapSendable(value) }
+    if let value = request.autoStartSettings { map["autoStartSettings"] = wrapSendable(value) }
+    if let value = request.standbyBucket { map["standbyBucket"] = wrapSendable(value) }
+    if let value = request.lastExit { map["lastExit"] = wrapSendable(value) }
+    if let value = request.lastExitAtMs { map["lastExitAtMs"] = wrapSendable(value) }
+    return map
+}
 /// Unset fields are left out: a nil inside the map would make JSONSerialization reject the whole
 /// request, and the core treats a missing field as its documented default.
 func setProtocolModeRequestToMap(_ request: SetProtocolModeRequest) -> [String: AnySendable] {

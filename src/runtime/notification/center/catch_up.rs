@@ -57,6 +57,7 @@ impl NotifyCenter {
         for (conversation_id, due_ms) in tails {
             self.schedule_tail(conversation_id, due_ms);
         }
+        self.host.load().note_catch_up_alerts(orders.len());
         self.present(orders, &summaries, user_id).await;
     }
 

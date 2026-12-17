@@ -14,6 +14,9 @@ impl ClientRuntime {
         request: HandleRemoteMessageRequest,
     ) -> Result<RemoteMessageOutcome> {
         self.device
+            .notification_host
+            .note_remote_push(crate::runtime::executor::now_millis());
+        self.device
             .push_inbox
             .handle(request, self.is_app_foreground_snapshot())
             .await

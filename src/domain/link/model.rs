@@ -108,6 +108,81 @@ pub struct ReachInput {
     pub allow_resident_link: bool,
 }
 
+/// Device facts only the platform can read, sent with `diagnostics.reach`. Every field is
+/// optional: a check whose fact is missing is left out. The string fields take only the values
+/// their docs list (the wire refuses others).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReachDiagnosisRequest {
+    /// `granted`, `denied`, `notDetermined` or `unsupported`.
+    pub notification_permission: Option<String>,
+    pub battery_exempt: Option<bool>,
+    pub background_restricted: Option<bool>,
+    /// The device has a vendor auto-start settings page.
+    pub auto_start_settings: Option<bool>,
+    /// `active`, `workingSet`, `frequent`, `rare` or `restricted`.
+    pub standby_bucket: Option<String>,
+    /// `userRequested`, `lowMemory` or `other`.
+    pub last_exit: Option<String>,
+    pub last_exit_at_ms: Option<u64>,
+}
+
+/// One row of the reach diagnosis. `id`, `status`, `value` and `action` are strings from fixed
+/// sets, so a kit that does not know a new one skips it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReachCheck {
+    pub id: String,
+    /// `ok`, `advice`, `warn` or `fail`.
+    pub status: String,
+    pub value: Option<String>,
+    pub action: Option<String>,
+}
+
+/// How well the app can alert the user to new messages in the background.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReachDiagnosis {
+    /// The first (worst) check's status; `ok` when there is none.
+    pub status: String,
+    pub level: ReachLevel,
+    /// Worst first, then in a fixed order.
+    pub checks: Vec<ReachCheck>,
+    pub last_alert_at_ms: Option<u64>,
+    pub last_remote_push_at_ms: Option<u64>,
+    pub catch_up_alerts: u32,
+    /// Redacted JSON for support (`flare.reach-diagnosis/v1`, at most 4 KiB).
+    pub report: String,
+}
+
+/// What push knows about this device, for the reach diagnosis.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReachPush {
+    /// The platform has given no OS push token yet.
+    pub waiting_for_token: bool,
+    /// This session's bindings the server confirmed: provider, and what the server last said
+    /// about the channel delivering (`None`: it did not say, which counts as deliverable).
+    pub bindings: Vec<(String, Option<bool>)>,
+}
+
+/// Everything the reach diagnosis is decided from.
+#[derive(Debug, Clone, Copy)]
+pub struct ReachDiagnosisInput<'a> {
+    pub reach: ReachInput,
+    pub push: &'a ReachPush,
+    pub request: &'a ReachDiagnosisRequest,
+    /// `idle` when there is no session.
+    pub link: super::event::ConnectionPhase,
+    pub now_ms: u64,
+}
+
+/// The decided checklist, with the plan it was judged against and the reach mode for the report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReachDiagnosisOutcome {
+    pub plan: ReachPlan,
+    pub checks: Vec<ReachCheck>,
+    pub status: String,
+    /// `selfHosted`, `external`, `hybrid`, `native` or `none`.
+    pub mode: &'static str,
+}
+
 impl LinkPolicy {
     /// 心跳学习依赖的两条关系：判死超时 ≥ 2 × 前台间隔 > 0，后台间隔 ≥ 前台间隔。
     pub fn is_consistent(&self) -> bool {

@@ -103,6 +103,17 @@ fun reachFactsToMap(request: ReachFacts): Map<String, Any?> = buildMap {
     request.powerSaver?.let { put("powerSaver", it) }
 }
 
+/** Facts the platform could not read are left out: the engine leaves out their checks. */
+fun reachDiagnosisRequestToMap(request: ReachDiagnosisRequest): Map<String, Any?> = buildMap {
+    request.notificationPermission?.let { put("notificationPermission", it) }
+    request.batteryExempt?.let { put("batteryExempt", it) }
+    request.backgroundRestricted?.let { put("backgroundRestricted", it) }
+    request.autoStartSettings?.let { put("autoStartSettings", it) }
+    request.standbyBucket?.let { put("standbyBucket", it) }
+    request.lastExit?.let { put("lastExit", it) }
+    request.lastExitAtMs?.let { put("lastExitAtMs", it) }
+}
+
 fun networkInterfaceKindWireValue(value: NetworkInterfaceKind): String = when (value) {
     NetworkInterfaceKind.UNKNOWN -> "unknown"
     NetworkInterfaceKind.WIFI -> "wifi"
@@ -1279,6 +1290,29 @@ fun reachPlanFromJson(value: Any?): ReachPlan {
         level = ReachLevel.entries.firstOrNull { it.name.lowercase() == level } ?: ReachLevel.FOREGROUND,
         backgroundLink = requiredBooleanField(json, "backgroundLink", context),
         periodicCatchUp = requiredBooleanField(json, "periodicCatchUp", context),
+    )
+}
+
+/** Checks stay strings so a new id reaches old kits; a level this SDK does not know reads as foreground. */
+fun reachDiagnosisFromJson(value: Any?): ReachDiagnosis {
+    val context = "ReachDiagnosis"
+    val json = mapValue(value)
+    val level = field(json, "level")
+    return ReachDiagnosis(
+        status = requiredStringField(json, "status", context),
+        level = ReachLevel.entries.firstOrNull { it.name.lowercase() == level } ?: ReachLevel.FOREGROUND,
+        checks = listOfMaps(field(json, "checks")).map { check ->
+            ReachCheck(
+                id = requiredStringField(check, "id", "ReachCheck"),
+                status = requiredStringField(check, "status", "ReachCheck"),
+                value = optionalWireString(check, "value", "ReachCheck"),
+                action = optionalWireString(check, "action", "ReachCheck"),
+            )
+        },
+        lastAlertAtMs = optionalWireUnsigned(json, "lastAlertAtMs", context),
+        lastRemotePushAtMs = optionalWireUnsigned(json, "lastRemotePushAtMs", context),
+        catchUpAlerts = requiredLongField(json, "catchUpAlerts", context).toInt(),
+        report = requiredStringField(json, "report", context),
     )
 }
 

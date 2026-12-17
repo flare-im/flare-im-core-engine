@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Device facts only the platform can read, sent with `diagnostics.reach`. Every field is\noptional: a check whose fact is missing is left out. Unknown fields and values outside a\nfield's set are refused.",
+  "properties": {
+    "autoStartSettings": {
+      "description": "The device has a vendor auto-start settings page (Android).",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "backgroundRestricted": {
+      "description": "The system restricts the app in the background (Android).",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "batteryExempt": {
+      "description": "The app is exempt from battery optimization (Android).",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "lastExit": {
+      "description": "Why the system last ended the app's process (Android): `userRequested` (a force stop or\na swipe from recents), `lowMemory` or `other`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "lastExitAtMs": {
+      "description": "When that happened, in Unix milliseconds.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "notificationPermission": {
+      "description": "Whether the user allows notifications: `granted`, `denied`, `notDetermined` or\n`unsupported`. Desktop and web rely on it; on a phone the engine's own permission decides\nand this only tells a user never asked from one who refused.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "standbyBucket": {
+      "description": "The app standby bucket (Android): `active`, `workingSet`, `frequent`, `rare` or\n`restricted`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "ReachDiagnosisRequest",
+  "type": "object",
+  "xFlareGeneratedBy": "flare-im-core-sdk-xtask",
+  "xFlareRustType": "ReachDiagnosisRequest"
+}

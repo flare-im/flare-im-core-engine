@@ -21,6 +21,7 @@ use crate::{
 pub(crate) const APPLE_WIRE_CODEC: &str = concat!(
     include_str!("../../templates/apple-adapter/codec/WireCodec.swift"),
     include_str!("../../templates/apple-adapter/codec/WireRequests.swift"),
+    include_str!("../../templates/apple-adapter/codec/WireReach.swift"),
     include_str!("../../templates/apple-adapter/codec/WireTimeline.swift"),
     include_str!("../../templates/apple-adapter/codec/WirePlugins.swift"),
 );
@@ -362,6 +363,10 @@ fn append_client_templates(root: &Path, targets: &mut Vec<GeneratedTextTarget>) 
         (
             "packages/flare-core-flutter-sdk/lib/src/generated/adapter/module/default_capabilities_api.dart",
             include_str!("../../templates/flutter-adapter/module/default_capabilities_api.dart"),
+        ),
+        (
+            "packages/flare-core-flutter-sdk/lib/src/generated/adapter/module/default_diagnostics_api.dart",
+            include_str!("../../templates/flutter-adapter/module/default_diagnostics_api.dart"),
         ),
         (
             "packages/flare-core-flutter-sdk/lib/src/generated/adapter/module/default_conversations_api.dart",
@@ -932,6 +937,7 @@ fn harmony_unwired_method(method: &Value) -> bool {
             | "sync.conversation_history_backfill"
             | "lifecycle.wake"
             | "lifecycle.report_reach_facts"
+            | "diagnostics.reach"
     )
 }
 

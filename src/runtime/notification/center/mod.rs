@@ -18,7 +18,7 @@
 //! 时不再响。
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
@@ -97,11 +97,19 @@ pub(crate) trait AlertReach: Send + Sync {
     fn catch_up_alerts(&self) -> bool;
 }
 
-/// 宿主告诉核心的、跨登录保留的事实：正在看哪个会话，后台有没有展示方，与通知扩展共用哪个目录。
+/// 宿主告诉核心的、跨登录保留的事实：正在看哪个会话，后台有没有展示方，与通知扩展共用哪个目录；
+/// 外加触达诊断要的三项提醒统计。
 #[derive(Default)]
 pub struct NotificationHost {
     focus: Mutex<Option<String>>,
     background_presenter: AtomicBool,
+    // shortcut: 三项统计只在内存、只算本进程启动以来，进程重启就归零；要跨重启时再落盘（K6）。
+    /// 最近一次系统通知（Unix 毫秒，0 为没有）。
+    last_alert_ms: AtomicU64,
+    /// 最近一次远程推送进来（Unix 毫秒，0 为没有）。
+    last_remote_push_ms: AtomicU64,
+    /// 补拉补出的提醒条数。
+    catch_up_alerts: AtomicU32,
     /// 与 iOS 通知扩展共用的目录（App Group 容器）：通知快照写在这里，扩展的回执日志也在这里。
     #[cfg(not(target_arch = "wasm32"))]
     snapshot_directory: Mutex<Option<std::path::PathBuf>>,
@@ -135,6 +143,29 @@ impl NotificationHost {
 
     pub fn background_presenter(&self) -> bool {
         self.background_presenter.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn note_system_alert(&self, now_ms: u64) {
+        self.last_alert_ms.store(now_ms, Ordering::Release);
+    }
+
+    pub(crate) fn note_remote_push(&self, now_ms: u64) {
+        self.last_remote_push_ms.store(now_ms, Ordering::Release);
+    }
+
+    pub(crate) fn note_catch_up_alerts(&self, count: usize) {
+        self.catch_up_alerts
+            .fetch_add(u32::try_from(count).unwrap_or(u32::MAX), Ordering::AcqRel);
+    }
+
+    /// 本进程最近一次系统通知、最近一次远程推送（没有为 `None`）与补提醒条数。
+    pub(crate) fn alert_stats(&self) -> (Option<u64>, Option<u64>, u32) {
+        let at = |slot: &AtomicU64| Some(slot.load(Ordering::Acquire)).filter(|ms| *ms > 0);
+        (
+            at(&self.last_alert_ms),
+            at(&self.last_remote_push_ms),
+            self.catch_up_alerts.load(Ordering::Acquire),
+        )
     }
 
     /// 与通知扩展共用的目录；`None` 不再写快照（已有的文件不动）。

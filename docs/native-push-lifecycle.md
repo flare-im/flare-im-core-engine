@@ -302,6 +302,41 @@ one notification per conversation with a count, at most one ring per batch. Hist
 first login is never alerted. The level is read when the sync lands, so a level that changed while
 the link was down can add or miss one alert.
 
+## Reach diagnosis
+
+`diagnostics.diagnoseReach(request)` (`diagnostics.reach`, `IMClient::diagnose_reach`,
+`flare_sdk_invoke_json`) answers how well the app can alert the user in the background, for a
+"message alerts" check page. The platform sends the facts only it can read, all optional:
+`notificationPermission` (`granted` / `denied` / `notDetermined` / `unsupported`), `batteryExempt`,
+`backgroundRestricted`, `autoStartSettings` (a vendor auto-start page exists), `standbyBucket`
+(`active` / `workingSet` / `frequent` / `rare` / `restricted`), `lastExit` (`userRequested` /
+`lowMemory` / `other`) and `lastExitAtMs`. An unknown field or a value outside a field's set is
+`invalid_params`. The engine adds the reach facts and plan above, the confirmed push bindings with
+their `deliverable`, and the link phase, then judges the checks in Rust:
+
+| `id` | Shown when | Verdicts (`status`, `value`, `action`) |
+|---|---|---|
+| `notifications` | phones always (the engine's permission fact decides; the request only tells `notDetermined` from denied); desktop and Web when the request carries a permission other than `unsupported` | allowed `ok`; not asked `warn` `requestNotificationPermission`; denied `fail` `openNotificationSettings` |
+| `push` | phones with a session and notifications allowed | `ok` `ready`; else `notEnabled` (a binding reported undeliverable), `unavailable` (no OS token) or `pending`; `fail` on iOS, `warn` on Android and HarmonyOS; no action |
+| `residentLink` | Android and HarmonyOS | `ok` `running`, `pausedForPowerSaver` or `notNeeded`; `warn` `forbidden` (no action) or `off` `enableResidentLink`; `fail` `notRunning` `openBatterySettings` |
+| `batteryOptimization` | Android and HarmonyOS with `batteryExempt` | restricted `fail` `openBatterySettings`; `ok` `exempt`; not exempt `warn` `requestBatteryExemption` when the plan keeps the resident link, else `ok` `optimized` |
+| `standbyBucket` | the request carries it | `restricted` `fail` `openBatterySettings`; `rare` `warn` when the level is `periodic`; else `ok` |
+| `lastExit` | the request carries it, at most 24 h old | `userRequested` `warn` (`openAutoStartSettings` when the page exists); `lowMemory` `advice`; `other` hidden |
+| `autoStart` | Android and HarmonyOS with `autoStartSettings`, level not `push` | `advice` `openAutoStartSettings` |
+| `link` | a session exists | `online` or `syncing` `ok`; `actionRequired` `fail`; otherwise `warn`; not ok gives `openConnectionDiagnostics`; `value` is the phase |
+
+Checks come worst first (`fail`, `warn`, `advice`, `ok`), then in the table's order; `status` is the
+first one's, `ok` when there is none. Hosts and kits skip an `id` or `status` they do not know and
+draw no button for an unknown `action`. The answer also carries `level`, the time of the last system
+notification and of the last remote push, and the number of catch-up alerts, all in memory since the
+process started. `report` is compact JSON for support (`schema` `flare.reach-diagnosis/v1`, at most
+4 KiB): `generatedAtMs`, `platform`, `engineVersion`, `level`, `mode` (`selfHosted` / `external` /
+`hybrid` / `native` / `none`), `status`, `checks`, `plan`, `facts`, `push` (`state` and each confirmed
+binding's provider and `deliverable`), `platformFacts` (the request) and `stats`. It never holds a
+user, device or app id, a token, an access address, conversation or message content, or error text.
+The host copies it as is. Reads memory only, no network, also before login (then without the `push`
+and `link` checks). HarmonyOS packages report `capabilityUnavailable`.
+
 ## Persistence and cancellation
 
 The native write-ahead journal holds only per-attempt revoke capabilities, provider and

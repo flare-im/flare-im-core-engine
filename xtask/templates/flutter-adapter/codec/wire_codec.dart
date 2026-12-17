@@ -285,6 +285,22 @@ Map<String, Object?> reachFactsToMap(ReachFacts request) {
   };
 }
 
+/// Facts the platform could not read are left out: the engine leaves out their checks.
+Map<String, Object?> reachDiagnosisRequestToMap(ReachDiagnosisRequest request) {
+  return {
+    if (request.notificationPermission != null)
+      'notificationPermission': request.notificationPermission!,
+    if (request.batteryExempt != null) 'batteryExempt': request.batteryExempt!,
+    if (request.backgroundRestricted != null)
+      'backgroundRestricted': request.backgroundRestricted!,
+    if (request.autoStartSettings != null)
+      'autoStartSettings': request.autoStartSettings!,
+    if (request.standbyBucket != null) 'standbyBucket': request.standbyBucket!,
+    if (request.lastExit != null) 'lastExit': request.lastExit!,
+    if (request.lastExitAtMs != null) 'lastExitAtMs': request.lastExitAtMs!,
+  };
+}
+
 Map<String, Object?> quietHoursToMap(QuietHours value) {
   return {
     'startMinute': value.startMinute,
@@ -595,6 +611,39 @@ ReachPlan reachPlanFromJson(Object? value) {
     ),
     backgroundLink: _requiredBoolField(json, 'backgroundLink', context),
     periodicCatchUp: _requiredBoolField(json, 'periodicCatchUp', context),
+  );
+}
+
+/// Checks stay strings so a new id reaches old kits; a level this SDK does not know reads as
+/// foreground.
+ReachDiagnosis reachDiagnosisFromJson(Object? value) {
+  const context = 'ReachDiagnosis';
+  final json = mapValue(value);
+  return ReachDiagnosis(
+    status: requiredStringField(json, 'status', context),
+    level: ReachLevel.values.firstWhere(
+      (level) => level.name == json['level'],
+      orElse: () => ReachLevel.foreground,
+    ),
+    checks: requiredWireListOfMaps(json['checks'], 'checks', context)
+        .map(mapValue)
+        .map(
+          (check) => ReachCheck(
+            id: requiredStringField(check, 'id', 'ReachCheck'),
+            status: requiredStringField(check, 'status', 'ReachCheck'),
+            value: _optionalStringField(check, 'value', 'ReachCheck'),
+            action: _optionalStringField(check, 'action', 'ReachCheck'),
+          ),
+        )
+        .toList(growable: false),
+    lastAlertAtMs: _optionalUnsignedField(json, 'lastAlertAtMs', context),
+    lastRemotePushAtMs: _optionalUnsignedField(
+      json,
+      'lastRemotePushAtMs',
+      context,
+    ),
+    catchUpAlerts: requiredIntField(json, 'catchUpAlerts', context),
+    report: requiredStringField(json, 'report', context),
   );
 }
 

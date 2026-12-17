@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use flare_im_core_engine::model::link::{
-    ReachFacts, ReachLevel, ReachPlan, WakeRequest, WakeResult,
+    ReachCheck, ReachDiagnosis, ReachDiagnosisRequest, ReachFacts, ReachLevel, ReachPlan,
+    WakeRequest, WakeResult,
 };
 use flare_im_core_engine::model::{
     Conversation, HomeTimelineSnapshot, TimelineSyncState, ViewDelta, ViewUpdate, ViewUpdateKind,
@@ -67,6 +68,7 @@ pub(crate) fn verify_golden_contracts(root: &Path) -> Result<()> {
     verify_view_update_golden(&golden, &mut errors)?;
     verify_wake_golden(&golden, &mut errors)?;
     verify_reach_golden(&golden, &mut errors)?;
+    verify_reach_diagnosis_golden(&golden, &mut errors)?;
 
     emit_errors("golden-contract", errors)
 }
@@ -217,6 +219,69 @@ fn verify_reach_golden(golden: &Path, errors: &mut Vec<String>) -> Result<()> {
         fail(errors, format!("{name} decoded to an unexpected ReachPlan"));
     }
     if serde_json::to_value(plan)? != value {
+        fail(errors, format!("{name} must roundtrip exactly"));
+    }
+    Ok(())
+}
+
+/// `diagnostics.reach`: unset facts stay absent on the wire, unknown keys and values outside a
+/// field's set are refused, and the diagnosis roundtrips exactly (absent `value` / `action` too).
+fn verify_reach_diagnosis_golden(golden: &Path, errors: &mut Vec<String>) -> Result<()> {
+    let name = "requests/diagnostics_reach.json";
+    let value = load_json(&golden.join(name))?;
+    let request: ReachDiagnosisRequest = serde_json::from_value(value.clone())
+        .with_context(|| format!("decode golden {name} as Rust ReachDiagnosisRequest"))?;
+    let expected = ReachDiagnosisRequest {
+        notification_permission: Some("notDetermined".into()),
+        battery_exempt: Some(false),
+        background_restricted: None,
+        auto_start_settings: Some(true),
+        standby_bucket: Some("rare".into()),
+        last_exit: Some("userRequested".into()),
+        last_exit_at_ms: Some(1_765_000_000_000),
+    };
+    if request != expected {
+        fail(errors, format!("{name} decoded to an unexpected request"));
+    }
+    if serde_json::to_value(&request)? != value {
+        fail(
+            errors,
+            format!("{name} must roundtrip exactly (no backgroundRestricted)"),
+        );
+    }
+    for refused in [
+        json!({"batteryExempt": true, "extra": 1}),
+        json!({"notificationPermission": "maybe"}),
+        json!({"standbyBucket": "never"}),
+        json!({"lastExit": "crash"}),
+    ] {
+        if serde_json::from_value::<ReachDiagnosisRequest>(refused.clone()).is_ok() {
+            fail(
+                errors,
+                format!("ReachDiagnosisRequest must refuse {refused}"),
+            );
+        }
+    }
+    let name = "responses/diagnostics_reach.json";
+    let value = load_json(&golden.join(name))?;
+    let diagnosis: ReachDiagnosis = serde_json::from_value(value.clone())
+        .with_context(|| format!("decode golden {name} as Rust ReachDiagnosis"))?;
+    let bare = |id: &str| ReachCheck {
+        id: id.into(),
+        status: "ok".into(),
+        value: None,
+        action: None,
+    };
+    if diagnosis.status != "warn"
+        || diagnosis.level != ReachLevel::Periodic
+        || diagnosis.checks.len() != 8
+        || diagnosis.checks[5] != bare("notifications")
+        || diagnosis.last_remote_push_at_ms.is_some()
+        || diagnosis.catch_up_alerts != 2
+    {
+        fail(errors, format!("{name} decoded to an unexpected diagnosis"));
+    }
+    if serde_json::to_value(&diagnosis)? != value {
         fail(errors, format!("{name} must roundtrip exactly"));
     }
     Ok(())

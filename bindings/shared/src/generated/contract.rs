@@ -293,6 +293,15 @@ pub const API_OPERATIONS: &[ApiOperation] = &[
         dev_only: false,
     },
     ApiOperation {
+        id: "diagnostics.reach",
+        module: "session",
+        core: Some("IMClient::diagnose_reach"),
+        c_symbol: Some("flare_sdk_invoke_json"),
+        c_dispatch_op: None,
+        tauri: Some("sdk_invoke_json"),
+        dev_only: false,
+    },
+    ApiOperation {
         id: "sdk.is_connected",
         module: "session",
         core: Some("IMClient::is_connected"),

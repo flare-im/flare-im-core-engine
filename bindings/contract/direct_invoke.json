@@ -235,6 +235,12 @@
       "json_expr": "\n            serde_json::json!({\n                \"metricsEnabled\": snapshot.metrics_enabled,\n                \"state\": state,\n                \"stateCode\": state_code,\n                \"sessionGeneration\": snapshot.session_generation,\n                \"rawSubscriberDroppedTotal\": snapshot.raw_subscriber_dropped_total,\n                \"metricsJson\": metrics_json\n            })\n        "
     },
     {
+      "route": "diagnostics.reach",
+      "result": "json",
+      "body": "\nlet input = dispatch_support::from_value::<flare_im_core_engine::model::link::ReachDiagnosisRequest>(request.clone(), \"diagnoseReach\")?;\nlet response = client.diagnose_reach(input).await;\n",
+      "json_expr": "response"
+    },
+    {
       "route": "media.cancel_user_file_download",
       "result": "json",
       "cfg": "not(target_arch = \"wasm32\")",
