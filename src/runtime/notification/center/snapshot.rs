@@ -439,7 +439,7 @@ impl NotifyCenter {
         let mut named: HashSet<String> = HashSet::new();
         for conversation in &conversations {
             let title = book.conversation_title(conversation, user_id);
-            let prefs = conversation_prefs(Some(conversation));
+            let prefs = conversation_prefs(conversation);
             entries.push((
                 conversation.conversation_id.clone(),
                 SnapshotConversation {

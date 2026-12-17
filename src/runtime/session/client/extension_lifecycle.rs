@@ -46,6 +46,7 @@ impl ClientRuntime {
                 app: Self::resolve_app_id(g),
                 session: Arc::new(self.session_end_watch(g.session_generation)),
             }),
+            badge: Some(engine.notify_center().clone()),
         })
     }
 

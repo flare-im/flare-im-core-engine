@@ -88,6 +88,11 @@ fun setNotificationSnapshotDirectoryRequestToMap(request: SetNotificationSnapsho
     request.directory?.let { put("directory", it) }
 }
 
+fun setBadgeContributionRequestToMap(request: SetBadgeContributionRequest): Map<String, Any?> = buildMap {
+    put("key", request.key)
+    put("count", request.count)
+}
+
 fun backgroundRefreshRequestToMap(request: BackgroundRefreshRequest): Map<String, Any?> = buildMap {
     put("budgetMs", request.budgetMs)
 }

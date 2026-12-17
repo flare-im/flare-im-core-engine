@@ -18,6 +18,31 @@ fn the_collapse_id_matches_the_servers() {
     );
 }
 
+/// 摘要通知的合并键与服务端 `device_digest_collapse_key` 同一算法：一台设备一个，`d:` 开头，
+/// 不会与任何会话的键相同（向量由 SHA-256(应用 \0 用户 \0 设备) 算出）。
+#[test]
+fn the_digest_collapse_id_matches_the_servers() {
+    assert_eq!(
+        device_digest_collapse_id("0", "u1", "phone"),
+        "d:ebbda6cf8210255b912dd4e080f1accf"
+    );
+    assert_eq!(
+        device_digest_collapse_id("app-a", "alice", "device-1"),
+        "d:f6455111428d265a9de84c3f92e4c97f"
+    );
+    assert_ne!(
+        device_digest_collapse_id("0", "a", "bc"),
+        device_digest_collapse_id("0", "ab", "c")
+    );
+    let ledger = AlertLedger::new();
+    assert_eq!(ledger.digest_collapse_id("u1", "phone"), None);
+    ledger.scope("0");
+    assert_eq!(
+        ledger.digest_collapse_id("u1", "phone").as_deref(),
+        Some("d:ebbda6cf8210255b912dd4e080f1accf")
+    );
+}
+
 /// 收件箱的每条通知各占一个合并键；与服务端 `push_policy` 测试里的向量逐字节相同。
 #[test]
 fn each_inbox_notice_has_its_own_collapse_id() {

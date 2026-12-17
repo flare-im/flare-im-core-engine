@@ -85,6 +85,16 @@ impl ClientRuntime {
         Ok(())
     }
 
+    /// 业务给图标角标加的待处理数（不透明 key 的条数，0 为去掉）：并进 `notification.badge` 与设备
+    /// 状态上报的角标基线。属于当前登录会话，登出、换账号时清掉；没有会话时报未连接。
+    pub(crate) async fn set_badge_contribution(&self, key: &str, count: u32) -> Result<()> {
+        use crate::domain::notification::port::BadgeContributions;
+        let center = self
+            .with_engine_async(|engine| engine.notify_center().clone())
+            .await?;
+        center.set_badge_contribution(key, count)
+    }
+
     /// 与 iOS 通知扩展共用的目录（App Group 容器）。会话装上期间引擎在这里写通知快照
     /// （`snapshot.json`），并从这里读扩展记下的到达回执（`receipts.log`）；登出时删掉快照。`None`
     /// 不再写，已有的文件不动。登录前就能报，记在客户端，跨登录保留。浏览器里没有通知扩展。

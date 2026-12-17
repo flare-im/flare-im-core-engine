@@ -100,6 +100,13 @@ impl AlertLedger {
         Some(conversation_collapse_id(app, conversation_id))
     }
 
+    /// 这台设备摘要通知的合并键（按台账定下的应用）。还没定下应用时为 `None`。
+    pub fn digest_collapse_id(&self, user_id: &str, device_id: &str) -> Option<String> {
+        let ledger = self.lock();
+        let app = ledger.app.as_deref()?;
+        Some(device_digest_collapse_id(app, user_id, device_id))
+    }
+
     /// 链路上实时到达、本进程有意不响的消息（会话、seq）：免打扰、正在看、闸门压住、关了前台提醒。
     /// 本进程照样确认它们，同一条的推送再到达时也不该响。还没定下应用时算不出合并键，不记。
     pub fn note_silenced(&self, silenced: &[(String, u64)]) {
@@ -185,12 +192,26 @@ pub(crate) fn alert_scope<'a>(conversation_id: &'a str, message_id: &str) -> Cow
 /// 会话的合并键：`c:` 加 `SHA-256(应用 \0 会话)` 前 16 字节的小写十六进制。与服务端推送任务里的
 /// 合并键逐字节相同，链路与推送才会落在同一条通知上。
 pub(crate) fn conversation_collapse_id(app_id: &str, conversation_id: &str) -> String {
+    collapse_key("c:", &[app_id, conversation_id])
+}
+
+/// 一台设备上摘要通知的合并键：`d:` 加 `SHA-256(应用 \0 用户 \0 设备)` 前 16 字节的小写十六进制。
+/// 与服务端 `device_digest_collapse_key` 逐字节相同，链路与推送出的摘要才是同一条通知。
+pub(crate) fn device_digest_collapse_id(app_id: &str, user_id: &str, device_id: &str) -> String {
+    collapse_key("d:", &[app_id, user_id, device_id])
+}
+
+/// 各段之间夹一个 0 字节再取 SHA-256，("a","bc") 与 ("ab","c") 不撞。
+fn collapse_key(prefix: &str, parts: &[&str]) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(app_id.as_bytes());
-    hasher.update([0u8]);
-    hasher.update(conversation_id.as_bytes());
+    for (index, part) in parts.iter().enumerate() {
+        if index > 0 {
+            hasher.update([0u8]);
+        }
+        hasher.update(part.as_bytes());
+    }
     let digest = hasher.finalize();
-    format!("c:{}", hex::encode(&digest[..16]))
+    format!("{prefix}{}", hex::encode(&digest[..16]))
 }
 
 #[cfg(test)]

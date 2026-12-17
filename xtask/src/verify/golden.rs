@@ -3,6 +3,7 @@ use flare_im_core_engine::model::link::{
     ReachCheck, ReachDiagnosis, ReachDiagnosisRequest, ReachFacts, ReachLevel, ReachPlan,
     WakeRequest, WakeResult,
 };
+use flare_im_core_engine::model::notification::SetBadgeContributionRequest;
 use flare_im_core_engine::model::{
     Conversation, HomeTimelineSnapshot, TimelineSyncState, ViewDelta, ViewUpdate, ViewUpdateKind,
 };
@@ -67,6 +68,7 @@ pub(crate) fn verify_golden_contracts(root: &Path) -> Result<()> {
 
     verify_view_update_golden(&golden, &mut errors)?;
     verify_wake_golden(&golden, &mut errors)?;
+    verify_badge_contribution_golden(&golden, &mut errors)?;
     verify_reach_golden(&golden, &mut errors)?;
     verify_reach_diagnosis_golden(&golden, &mut errors)?;
 
@@ -131,6 +133,35 @@ fn verify_view_update_golden(golden: &Path, errors: &mut Vec<String>) -> Result<
             errors,
             "view_update_delta.json must roundtrip exactly through Rust ViewUpdate serde",
         );
+    }
+    Ok(())
+}
+
+/// `notification.set_badge_contribution`: the request is parsed strictly and roundtrips exactly.
+fn verify_badge_contribution_golden(golden: &Path, errors: &mut Vec<String>) -> Result<()> {
+    let name = "requests/notification_set_badge_contribution.json";
+    let value = load_json(&golden.join(name))?;
+    let request: SetBadgeContributionRequest = serde_json::from_value(value.clone())
+        .with_context(|| format!("decode golden {name} as Rust SetBadgeContributionRequest"))?;
+    if (request.key.as_str(), request.count) != ("example.pending", 3) {
+        fail(errors, "notification_set_badge_contribution.json drifted");
+    }
+    if serde_json::to_value(&request)? != value {
+        fail(
+            errors,
+            "notification_set_badge_contribution.json must roundtrip exactly",
+        );
+    }
+    for refused in [
+        json!({"key": "k"}),
+        json!({"key": "k", "count": 1, "extra": true}),
+    ] {
+        if serde_json::from_value::<SetBadgeContributionRequest>(refused).is_ok() {
+            fail(
+                errors,
+                "SetBadgeContributionRequest must require count and reject unknown fields",
+            );
+        }
     }
     Ok(())
 }

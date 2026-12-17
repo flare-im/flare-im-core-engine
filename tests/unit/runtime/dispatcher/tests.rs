@@ -518,5 +518,7 @@ mod inbound;
 mod media_cache;
 #[path = "tests/projection.rs"]
 mod projection;
+#[path = "tests/recall_unread.rs"]
+mod recall_unread;
 #[path = "tests/waterline.rs"]
 mod waterline;

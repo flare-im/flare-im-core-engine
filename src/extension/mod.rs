@@ -451,6 +451,7 @@ impl ExtensionRuntime {
         );
         context.records = records;
         context.namespace = Some(namespace.to_owned());
+        context.badge = scope.badge.clone();
         Ok(context)
     }
 
@@ -650,6 +651,8 @@ pub struct ExtensionContext {
     http: Option<crate::domain::config::port::ServiceHttp>,
     /// The app's foreground state as the host reports it.
     app_foreground: Option<tokio::sync::watch::Receiver<bool>>,
+    /// The signed-in session's badge, for [`Self::set_badge_contribution`].
+    badge: Option<Arc<dyn crate::domain::notification::port::BadgeContributions>>,
 }
 
 /// What a granted context needs to open its extension's declared partitions.
@@ -673,6 +676,7 @@ impl ExtensionContext {
             namespace: None,
             http: None,
             app_foreground: None,
+            badge: None,
         }
     }
 
@@ -708,6 +712,23 @@ impl ExtensionContext {
         })?;
         http.ensure_current()?;
         Ok(http)
+    }
+
+    /// Adds `count` pending items to the app icon badge under `key`, the caller's own opaque
+    /// key (1 to 128 bytes; Core never reads it). Setting a key again replaces its count and 0
+    /// removes it. Core adds every key's count to the unread total in `notification.badge` and in
+    /// the badge base the device state reports to the server. The counts belong to the
+    /// signed-in session: logging out or switching accounts clears them.
+    pub fn set_badge_contribution(&self, key: &str, count: u32) -> Result<()> {
+        self.badge
+            .as_ref()
+            .ok_or_else(|| {
+                CoreSdkError::localized(
+                    ErrorCode::NotConnected,
+                    "this extension context has no signed-in session",
+                )
+            })?
+            .set_badge_contribution(key, count)
     }
 
     /// The namespace this context was granted to.
@@ -854,6 +875,8 @@ pub struct LifecycleScope {
     pub(crate) current_user_id: Option<String>,
     /// The signed-in session partitions are opened for; None outside a session.
     pub(crate) records: Option<AccountRecords>,
+    /// The session's badge contributions; None outside a session.
+    pub(crate) badge: Option<Arc<dyn crate::domain::notification::port::BadgeContributions>>,
 }
 
 #[derive(Clone)]

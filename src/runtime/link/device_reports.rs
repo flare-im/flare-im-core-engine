@@ -11,6 +11,7 @@ use crate::extension::storage::StoreProvider;
 use crate::infrastructure::transport::socket::PacketSender;
 use crate::runtime::executor::{delay, now_millis, spawn_background, timeout};
 use crate::runtime::link::DeviceReach;
+use crate::runtime::notification::NotifyCenter;
 
 /// 读角标（未读总数）的时限：读得太慢就沿用上次报的值，不为它拖住状态上报。
 const BADGE_READ_CAP: Duration = Duration::from_millis(300);
@@ -29,6 +30,7 @@ pub(super) async fn run_state_reports(
     stores: StoreProvider,
     reach: Arc<DeviceReach>,
     bus: EventBus,
+    notify: Arc<NotifyCenter>,
 ) {
     spawn_background(note_sends_as_activity(
         bus.subscribe_filter(EventFilter::Type(SdkEventType::Message(
@@ -57,7 +59,8 @@ pub(super) async fn run_state_reports(
         if state == DeviceLinkState::Parking && !reach.parking_pending() {
             continue;
         }
-        let badge = unread_badge(stores.conversations.list(), &mut last_badge).await;
+        let badge =
+            notify.badge_total(unread_badge(stores.conversations.list(), &mut last_badge).await);
         if state == DeviceLinkState::Parking && !reach.parking_pending() {
             continue;
         }
@@ -108,7 +111,8 @@ async fn note_sends_as_activity(mut sends: EventReceiver, reach: Arc<DeviceReach
     }
 }
 
-/// 角标：未读总数，口径与首页一致。服务端拿它当角标基线，报 0 会让之后的推送角标一直偏小，所以
+/// 角标的会话部分：未读总数，口径与首页一致（业务登记的待处理数由 `NotifyCenter::badge_total`
+/// 加上）。服务端拿它当角标基线，报 0 会让之后的推送角标一直偏小，所以
 /// 读得太慢或读失败时沿用 `last`（上次报的值）；还没有可沿用的值时等这次读完。
 async fn unread_badge(
     read: impl Future<Output = crate::error::Result<Vec<Conversation>>> + Send,

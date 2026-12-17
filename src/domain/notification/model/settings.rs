@@ -185,6 +185,16 @@ pub struct SetBackgroundPresenterRequest {
     pub attached: bool,
 }
 
+/// What business code adds to the app icon badge under an opaque key (pending items that are
+/// not unread messages). Core only sums the counts; it never reads the key.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SetBadgeContributionRequest {
+    /// The caller's own key, 1 to 128 bytes; setting it again replaces its count.
+    pub key: String,
+    /// Items the key adds to the badge; 0 removes the key.
+    pub count: u32,
+}
+
 /// Where the engine keeps the notification snapshot an iOS notification service extension reads.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SetNotificationSnapshotDirectoryRequest {

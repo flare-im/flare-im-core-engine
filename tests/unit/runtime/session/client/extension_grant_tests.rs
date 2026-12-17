@@ -276,3 +276,49 @@ async fn extension_grant_expires_on_account_switch() {
 async fn extension_grant_expires_on_same_account_relogin() {
     assert_retired_after_prepare("alice").await;
 }
+
+/// 角标贡献一份、两个入口：客户端的 `set_badge_contribution`（平台包的 op）与扩展上下文写进同一个
+/// 会话的提醒中心；没有会话时两边都报未连接；换账号后新账号从空开始，旧账号的上下文写不进来。
+#[tokio::test]
+async fn badge_contributions_are_one_store_per_session_with_two_entries() {
+    let root = fresh_data_root("extension-badge-contribution");
+    assert_eq!(
+        IMClient::new()
+            .set_badge_contribution("example.pending", 1)
+            .await
+            .unwrap_err()
+            .code(),
+        Some(ErrorCode::NotConnected)
+    );
+    let client = client(&root.join("account"), ALICE_ROUTE).await;
+    prepare(&client, "alice").await;
+    let total = |client: &IMClient| {
+        let client = client.clone();
+        async move {
+            client
+                .runtime
+                .with_engine_async(|engine| engine.notify_center().badge_total(0))
+                .await
+                .unwrap()
+        }
+    };
+    let alice = client.extension_context_for(NAMESPACE).await.unwrap();
+    client
+        .set_badge_contribution("example.host", 2)
+        .await
+        .unwrap();
+    alice.set_badge_contribution("example.pending", 3).unwrap();
+    assert_eq!(total(&client).await, 5);
+
+    prepare(&client, "bob").await;
+    assert_eq!(total(&client).await, 0, "the next account starts empty");
+    assert_eq!(
+        alice
+            .set_badge_contribution("example.pending", 4)
+            .unwrap_err()
+            .code(),
+        Some(ErrorCode::NotConnected)
+    );
+    assert_eq!(total(&client).await, 0);
+    std::fs::remove_dir_all(root).unwrap();
+}

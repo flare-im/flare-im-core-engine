@@ -9,6 +9,8 @@ use crate::runtime::notification::AlertSkip;
 /// 推迟时长（毫秒）。
 const MULTI_DEVICE_HOLD_MS: u64 = flare_im_notify_rules::MULTI_DEVICE_DELAY_MS as u64;
 
+#[path = "badge.rs"]
+mod badge;
 #[path = "catch_up.rs"]
 mod catch_up;
 #[path = "switches.rs"]
@@ -120,6 +122,7 @@ fn harness_with_clock(
         previews: Arc::new(
             crate::application::commands::notification::NotificationHandlerRegistry::new(),
         ),
+        device_id: "phone".to_owned(),
     });
     Harness {
         center,
@@ -674,6 +677,35 @@ async fn reading_the_conversation_clears_its_notification() {
         h.alerts.claim_alert(&collapse_id, 5, false),
         Err(AlertSkip::Stale)
     );
+}
+
+/// 会话删了：推送通道展示过的通知也撤掉（像已读一样记进台账），之后同一段的推送不再展示（X7）。
+#[tokio::test(start_paused = true)]
+async fn deleting_a_conversation_withdraws_the_notification_the_push_showed() {
+    let mut h = harness(Some(AlertSurface::System));
+    let collapse_id = h.alerts.collapse_id("g1").unwrap();
+    h.alerts.claim_alert(&collapse_id, 3, false).unwrap();
+
+    h.center
+        .bus
+        .emit(SdkEvent::Conversation(ConversationEvent::Deleted {
+            conversation_id: "g1".to_owned(),
+        }));
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert_eq!(drain(&mut h.events).1, vec![vec![collapse_id.clone()]]);
+    assert_eq!(
+        h.alerts.claim_alert(&collapse_id, 3, false),
+        Err(AlertSkip::Stale)
+    );
+
+    // 没提示过的会话删了，不发撤回。
+    h.center
+        .bus
+        .emit(SdkEvent::Conversation(ConversationEvent::Deleted {
+            conversation_id: "g2".to_owned(),
+        }));
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert!(drain(&mut h.events).1.is_empty());
 }
 
 /// 展示着的那条被撤回：同一合并键静默替换成「撤回了一条消息」，计数减一；别的消息撤回不动它。

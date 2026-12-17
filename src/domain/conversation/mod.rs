@@ -22,6 +22,9 @@ pub(crate) use crate::domain::conversation::policy::read::{pending_read_seq, set
 pub use crate::domain::conversation::policy::summary_merge::{
     merge_incoming_conversation_summary, preserve_local_remark, preserve_local_single_chat_channel,
 };
+pub(crate) use crate::domain::conversation::policy::unread_total::{
+    conversation_prefs, withdraw_recalled_unread,
+};
 pub use crate::domain::conversation::policy::unread_total::{
     total_unread, unread_counted_in_total,
 };

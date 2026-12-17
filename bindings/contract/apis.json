@@ -317,6 +317,12 @@
           "tauri": "sdk_invoke_json"
         },
         {
+          "id": "notification.set_badge_contribution",
+          "core": "IMClient::set_badge_contribution",
+          "c": "flare_sdk_invoke_json",
+          "tauri": "sdk_invoke_json"
+        },
+        {
           "id": "notification.set_snapshot_directory",
           "core": "IMClient::set_notification_snapshot_directory",
           "c": "flare_sdk_invoke_json",

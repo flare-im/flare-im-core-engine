@@ -141,6 +141,41 @@ impl<'a> MessageEventApplier<'a> {
         }
     }
 
+    /// A recalled message that counted as unread leaves the conversation's unread count (and the
+    /// badge, which the notification center recomputes on the recall). Best effort: the next
+    /// summary sync carries the server's count, which drops it the same way.
+    async fn withdraw_unread(&self, message: &IMMessage) {
+        let Some(stores) = self.stores else {
+            return;
+        };
+        for _ in 0..3 {
+            let previous = match stores.conversations.get(&message.conversation_id).await {
+                Ok(Some(conversation)) => conversation,
+                Ok(None) => return,
+                Err(error) => {
+                    tracing::warn!(%error, "reading the conversation of a recalled message failed");
+                    return;
+                }
+            };
+            let mut projected = previous.clone();
+            if !crate::domain::withdraw_recalled_unread(&mut projected, message, self.user_id) {
+                return;
+            }
+            match stores
+                .conversations
+                .commit_message_projection(&previous, &projected)
+                .await
+            {
+                Ok(true) => return,
+                Ok(false) => continue,
+                Err(error) => {
+                    tracing::warn!(%error, "withdrawing a recalled message from the unread count failed");
+                    return;
+                }
+            }
+        }
+    }
+
     async fn recall(&self, recall: &MessageRecallEvent) -> Result<MessageEventApplication> {
         let mut conversation_id = self.conversation_id.to_owned();
         if let Some(messages) = self.messages() {
@@ -156,6 +191,7 @@ impl<'a> MessageEventApplier<'a> {
                 if conversation_id.is_empty() {
                     conversation_id = message.conversation_id.clone();
                 }
+                self.withdraw_unread(&message).await;
                 self.drop_cached_media(&message).await;
             }
         }

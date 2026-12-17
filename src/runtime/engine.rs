@@ -212,9 +212,10 @@ impl SdkEngine {
             stores: stores.store_ports(),
             reach: reach.clone(),
             alerts: alerts.clone(),
-            settings_remote: Arc::new(SyncSocket::new(sender.clone(), device_id)),
+            settings_remote: Arc::new(SyncSocket::new(sender.clone(), device_id.clone())),
             locale,
             previews: notification_pipeline.registry().clone(),
+            device_id,
         });
         // 实时到达的消息经各条连接的分发器交给提示决策点；同步拉回的走另一条管道，不提示。
         let notification_pipeline = notification_pipeline.with_live_notifications(notify.clone());
@@ -229,6 +230,7 @@ impl SdkEngine {
             stores.clone(),
             reach.clone(),
             bus.clone(),
+            notify.clone(),
         ));
         let link_driver = Arc::new(EngineLinkDriver {
             transport: transport.clone(),

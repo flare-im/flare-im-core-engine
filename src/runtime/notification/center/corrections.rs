@@ -49,7 +49,9 @@ impl NotifyCenter {
                 event,
             }) => {
                 self.on_recalled(&conversation_id, &event.server_msg_id)
-                    .await
+                    .await;
+                // 撤回的那条计入过未读时，会话未读已减掉（`withdraw_recalled_unread`）。
+                self.schedule_badge(false);
             }
             SdkEvent::Conversation(ConversationEvent::UnreadCountChanged {
                 conversation_id,
@@ -151,13 +153,25 @@ impl NotifyCenter {
         }
     }
 
-    /// 会话删了：它的通知撤掉，状态不再留。
+    /// 会话删了：它的通知撤掉（推送通道展示的也算，像已读一样在台账里记清除），状态不再留。
     fn forget(&self, conversation_id: &str) {
         let removed = self.lock_state().slots.remove(conversation_id);
-        if let Some(slot) = removed
-            && slot.shown.is_some()
-        {
-            self.publish_clear(vec![slot.collapse_id], false);
+        let shown_here = removed.as_ref().is_some_and(|slot| slot.shown.is_some());
+        let Some(collapse_id) = removed
+            .map(|slot| slot.collapse_id)
+            .or_else(|| self.alerts.collapse_id(conversation_id))
+        else {
+            return;
+        };
+        // 提示到哪一条就清到哪一条：删掉的会话没有更新的通知要留。
+        let cleared = self
+            .alerts
+            .uncleared()
+            .into_iter()
+            .find(|(id, _)| *id == collapse_id)
+            .is_some_and(|(_, alerted)| self.alerts.claim_clear(&collapse_id, alerted).is_ok());
+        if shown_here || cleared {
+            self.publish_clear(vec![collapse_id], false);
         }
     }
 
@@ -250,8 +264,8 @@ impl NotifyCenter {
             }
             std::mem::take(digest_shown)
         };
-        if digest_shown {
-            self.publish_clear(vec![DIGEST_COLLAPSE_ID.to_owned()], false);
+        if let Some(digest) = digest_shown {
+            self.publish_clear(vec![digest], false);
         }
         let conversations =
             match timeout(self.clock, LIST_CAP, self.stores.conversations.list()).await {
@@ -267,7 +281,7 @@ impl NotifyCenter {
                 }
             };
         self.clear_read_alerts(&conversations);
-        self.publish_badge(badge_of(&conversations), true);
+        self.publish_badge(self.badge_total(badge_of(&conversations)), true);
     }
 
     /// 提示台账里还没撤的通知，会话已读游标盖过了的，一次撤掉。推送通道展示过的也在台账里。
@@ -393,12 +407,24 @@ impl NotifyCenter {
             std::mem::take(&mut badge.force)
         };
         match timeout(self.clock, LIST_CAP, self.stores.conversations.list()).await {
-            Ok(Ok(conversations)) => self.publish_badge(badge_of(&conversations), force),
+            Ok(Ok(conversations)) => {
+                self.publish_badge(self.badge_total(badge_of(&conversations)), force)
+            }
             Ok(Err(error)) => {
                 tracing::debug!(%error, "reading the unread total for the badge failed")
             }
             Err(_) => tracing::debug!("reading the unread total for the badge timed out"),
         }
+    }
+
+    /// 图标角标：会话的未读（`unread`）加上业务登记的待处理数。事件与设备状态上报都按它算。
+    pub(crate) fn badge_total(&self, unread: u32) -> u32 {
+        self.badge
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contributions
+            .values()
+            .fold(unread, |total, count| total.saturating_add(*count))
     }
 
     pub(super) fn publish_badge(&self, count: u32, force: bool) {
@@ -415,5 +441,46 @@ impl NotifyCenter {
             self.bus
                 .emit(SdkEvent::Notification(NotificationEvent::Badge { count }));
         }
+    }
+}
+
+impl BadgeContributions for NotifyCenter {
+    fn set_badge_contribution(&self, key: &str, count: u32) -> Result<()> {
+        let key = key.trim();
+        if key.is_empty() || key.len() > MAX_BADGE_KEY_BYTES {
+            return Err(CoreSdkError::localized(
+                ErrorCode::InvalidParameter,
+                "a badge contribution key is 1 to 128 bytes",
+            ));
+        }
+        if self.ended() {
+            return Err(CoreSdkError::localized(
+                ErrorCode::NotConnected,
+                "the session that owned the badge has ended",
+            ));
+        }
+        let changed = {
+            let mut badge = self
+                .badge
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let contributions = &mut badge.contributions;
+            if count == 0 {
+                contributions.remove(key).is_some()
+            } else if !contributions.contains_key(key)
+                && contributions.len() >= MAX_BADGE_CONTRIBUTIONS
+            {
+                return Err(CoreSdkError::localized(
+                    ErrorCode::ResourceExhausted,
+                    "too many badge contribution keys (at most 64)",
+                ));
+            } else {
+                contributions.insert(key.to_owned(), count) != Some(count)
+            }
+        };
+        if changed {
+            self.schedule_badge(false);
+        }
+        Ok(())
     }
 }

@@ -167,6 +167,11 @@ const CORE_SCHEMA_SPECS: &[CoreSchemaSpec] = &[
     },
     CoreSchemaSpec {
         group: "notification",
+        file_name: "set_badge_contribution_request.schema.json",
+        sdk_name: "SetBadgeContributionRequest",
+    },
+    CoreSchemaSpec {
+        group: "notification",
         file_name: "set_notification_snapshot_directory_request.schema.json",
         sdk_name: "SetNotificationSnapshotDirectoryRequest",
     },

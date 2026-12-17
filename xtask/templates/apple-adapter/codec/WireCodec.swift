@@ -133,6 +133,9 @@ func setNotificationSnapshotDirectoryRequestToMap(_ request: SetNotificationSnap
     if let directory = request.directory { map["directory"] = wrapSendable(directory) }
     return map
 }
+func setBadgeContributionRequestToMap(_ request: SetBadgeContributionRequest) -> [String: AnySendable] {
+    ["key": wrapSendable(request.key), "count": wrapSendable(request.count)]
+}
 func backgroundRefreshRequestToMap(_ request: BackgroundRefreshRequest) -> [String: AnySendable] {
     ["budgetMs": wrapSendable(request.budgetMs)]
 }

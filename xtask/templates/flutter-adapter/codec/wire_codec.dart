@@ -264,6 +264,12 @@ Map<String, Object?> setNotificationSnapshotDirectoryRequestToMap(
   return {if (request.directory != null) 'directory': request.directory!};
 }
 
+Map<String, Object?> setBadgeContributionRequestToMap(
+  SetBadgeContributionRequest request,
+) {
+  return {'key': request.key, 'count': request.count};
+}
+
 Map<String, Object?> backgroundRefreshRequestToMap(
   BackgroundRefreshRequest request,
 ) {

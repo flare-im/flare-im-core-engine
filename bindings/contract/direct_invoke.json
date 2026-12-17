@@ -346,6 +346,12 @@
       "body": "\nlet input = dispatch_support::from_value::<flare_im_core_engine::model::notification::SetBackgroundPresenterRequest>(request.clone(), \"background presenter\")?;\nsession.client().set_background_presenter(input.attached).await?;\n"
     },
     {
+      "route": "notification.set_badge_contribution",
+      "result": "unit",
+      "skip_client": true,
+      "body": "\nlet input = dispatch_support::from_value::<flare_im_core_engine::model::notification::SetBadgeContributionRequest>(request.clone(), \"badge contribution\")?;\nsession.client().set_badge_contribution(&input.key, input.count).await?;\n"
+    },
+    {
       "route": "notification.set_snapshot_directory",
       "result": "unit",
       "skip_client": true,

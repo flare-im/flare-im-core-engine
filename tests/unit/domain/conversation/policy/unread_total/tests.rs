@@ -86,7 +86,6 @@ fn archived_conversations_count_nothing() {
 /// r20（X7）：角标单一公式（I6）。引擎的未读总数回放规则 crate 的角标向量
 /// （`flare-im-notify-rules/tests/vectors/badge.json`），与服务端闸门回放同一份、得到同样的值。
 #[test]
-#[ignore = "B0 red test (X7): enable in B4"]
 fn the_unread_total_follows_the_shared_badge_vectors() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../flare-im-notify-rules/tests/vectors/badge.json");
@@ -100,7 +99,7 @@ fn the_unread_total_follows_the_shared_badge_vectors() {
         let flag = |key: &str| input[key].as_bool().expect(key);
         let count = |key: &str| u32::try_from(input[key].as_u64().expect(key)).unwrap();
         let mentions = count("mentions");
-        let conversation = Conversation {
+        let mut conversation = Conversation {
             is_archived: flag("archived"),
             is_muted: flag("muted"),
             is_mention_only: Some(flag("mention_only")),
@@ -108,13 +107,24 @@ fn the_unread_total_follows_the_shared_badge_vectors() {
             mention_me: mentions > 0,
             ..conversation(count("unread"))
         };
-        let weight = unread_counted_in_total(&conversation);
+        // 超大群用例：给了成员数的是群，「全部消息通知」记在 ext 里。
+        if let Some(members) = input["group_members"].as_u64() {
+            conversation.conversation_type = ConversationType::Group;
+            conversation.members_count = u32::try_from(members).unwrap();
+            crate::domain::set_notify_all(&mut conversation, flag("notify_all"));
+        }
         let expected = case["expect"]["weight"].as_u64().expect("weight");
-        if u64::from(weight) != expected {
-            mismatches.push(format!(
-                "{}: engine {weight}, formula {expected}",
-                case["name"].as_str().unwrap_or_default()
-            ));
+        let name = case["name"].as_str().unwrap_or_default();
+        let weight = unread_counted_in_total(&conversation);
+        // 视图的 `notify_all` 由查询组装时从 ext 填（`conversation_view.rs`），这里照做。
+        let notify_all = crate::domain::notify_all(&conversation);
+        let mut view = ConversationView::from_record(conversation);
+        view.notify_all = notify_all;
+        let view_weight = view.unread_counted_in_total();
+        for (side, got) in [("record", weight), ("view", view_weight)] {
+            if u64::from(got) != expected {
+                mismatches.push(format!("{name}: engine {side} {got}, formula {expected}"));
+            }
         }
     }
     assert!(

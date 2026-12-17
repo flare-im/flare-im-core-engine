@@ -97,7 +97,7 @@ impl NotifyCenter {
                 class,
                 mentioned: mention,
                 from_self: false,
-                conversation: conversation_prefs(summary),
+                conversation: summary.map(conversation_prefs).unwrap_or_default(),
                 user,
                 local_time,
                 other_device_attentive,
@@ -437,11 +437,16 @@ impl NotifyCenter {
                     conversations,
                     messages,
                 } => {
+                    let Some(collapse_id) =
+                        self.alerts.digest_collapse_id(user_id, &self.device_id)
+                    else {
+                        continue;
+                    };
                     let text = AlertCopy::digest(conversations, messages).render(self.lang);
-                    self.lock_state().digest_shown = true;
+                    self.lock_state().digest_shown = Some(collapse_id.clone());
                     self.publish_presentation(NotificationPresentation {
-                        collapse_id: DIGEST_COLLAPSE_ID.to_owned(),
-                        thread_id: DIGEST_COLLAPSE_ID.to_owned(),
+                        thread_id: collapse_id.clone(),
+                        collapse_id,
                         conversation_id: String::new(),
                         message_id: String::new(),
                         seq: 0,

@@ -194,6 +194,20 @@ struct SetBackgroundPresenterRequestWire {
     pub attached: bool,
 }
 
+/// What business code adds to the app icon badge under an opaque key.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(
+    remote = "SetBadgeContributionRequest",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
+struct SetBadgeContributionRequestWire {
+    /// The caller's own key, 1 to 128 bytes; setting it again replaces its count.
+    pub key: String,
+    /// Items the key adds to the badge; 0 removes the key.
+    pub count: u32,
+}
+
 /// Where the engine keeps the notification snapshot an iOS notification service extension reads.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(
@@ -246,6 +260,7 @@ model_wire!(
     SetBackgroundPresenterRequest,
     SetBackgroundPresenterRequestWire
 );
+model_wire!(SetBadgeContributionRequest, SetBadgeContributionRequestWire);
 model_wire!(
     SetNotificationSnapshotDirectoryRequest,
     SetNotificationSnapshotDirectoryRequestWire

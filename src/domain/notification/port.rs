@@ -138,3 +138,10 @@ pub(crate) trait NotificationSettingsRemote: Send + Sync {
         request: &UpdateUserNotificationSettingsRequest,
     ) -> crate::error::Result<UserNotificationSettings>;
 }
+
+/// 业务给图标角标加的待处理数（不是未读消息的那些）：不透明的 key 对应条数，属于一个登录会话。
+/// 由这个会话的提醒中心实现：总数进 `notification.badge`，也进设备状态上报的角标基线。
+pub(crate) trait BadgeContributions: Send + Sync {
+    /// 记下 `key` 的条数（0 为去掉这个 key）。key 为空或超长、key 数超上限、会话已结束时报错。
+    fn set_badge_contribution(&self, key: &str, count: u32) -> crate::error::Result<()>;
+}

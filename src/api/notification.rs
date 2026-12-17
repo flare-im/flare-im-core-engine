@@ -55,6 +55,13 @@ impl IMClient {
         self.runtime.update_background_presenter(attached).await
     }
 
+    /// 业务给图标角标加的待处理数：`key` 是调用方自己的不透明标识（1 到 128 字节），`count` 为 0 时
+    /// 去掉它。引擎把各 key 的条数加到未读总数上，一起出现在 `notification.badge` 与设备状态上报的
+    /// 角标基线里。只属于当前登录会话：登出、换账号时清掉；没有会话时报未连接。
+    pub async fn set_badge_contribution(&self, key: &str, count: u32) -> Result<()> {
+        self.runtime.set_badge_contribution(key, count).await
+    }
+
     /// 与 iOS 通知扩展共用的目录（App Group 容器）。会话装上期间引擎在这里写通知快照
     /// （`snapshot.json`），并从这里读扩展记下的到达回执（`receipts.log`）；登出时删掉快照。`None`
     /// 不再写，已有的文件不动。登录前就能报，记在客户端，跨登录保留。浏览器里没有通知扩展。

@@ -513,6 +513,14 @@ final class _DefaultNotificationApi implements NotificationApi {
   }
 
   @override
+  Future<void> setBadgeContribution(SetBadgeContributionRequest request) {
+    return _bridge.invoke<void>(
+      NativeCallMap.notificationSetBadgeContribution,
+      setBadgeContributionRequestToMap(request),
+    );
+  }
+
+  @override
   Future<BackgroundRefreshResult> backgroundRefresh(
     BackgroundRefreshRequest request,
   ) async {

@@ -199,6 +199,10 @@ fn notification_artifacts() -> Vec<SchemaArtifact> {
             "set_background_presenter_request.schema.json",
             "SetBackgroundPresenterRequest",
         ),
+        schema_artifact::<flare_im_core_engine::model::notification::SetBadgeContributionRequest>(
+            "set_badge_contribution_request.schema.json",
+            "SetBadgeContributionRequest",
+        ),
         schema_artifact::<
             flare_im_core_engine::model::notification::SetNotificationSnapshotDirectoryRequest,
         >(

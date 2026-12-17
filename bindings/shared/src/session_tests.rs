@@ -489,3 +489,48 @@ async fn reach_diagnosis_runs_before_login_and_refuses_unknown_input() {
         );
     }
 }
+
+/// `notification.set_badge_contribution` reaches the session's badge: before login it fails with
+/// `NotConnected`; a body with an unknown field or a missing count is `InvalidParameter`.
+#[tokio::test]
+async fn badge_contribution_route_needs_a_session_and_a_strict_body() {
+    let session = Session(IMClient::new());
+    let error = invoke_api_id_json(
+        &session,
+        "notification.set_badge_contribution",
+        r#"{"key":"example.pending","count":2}"#,
+    )
+    .await
+    .expect_err("no session yet");
+    assert_eq!(
+        error.code(),
+        Some(flare_im_core_engine::ErrorCode::NotConnected)
+    );
+
+    session
+        .0
+        .prepare("u1", LoginDbKind::provided(in_memory_im_provider()))
+        .await
+        .unwrap();
+    invoke_api_id_json(
+        &session,
+        "notification.set_badge_contribution",
+        r#"{"key":"example.pending","count":2}"#,
+    )
+    .await
+    .unwrap();
+    for body in [
+        r#"{"key":"example.pending"}"#,
+        r#"{"key":"example.pending","count":1,"userId":"u1"}"#,
+        r#"{"key":"","count":1}"#,
+    ] {
+        let error = invoke_api_id_json(&session, "notification.set_badge_contribution", body)
+            .await
+            .expect_err(body);
+        assert_eq!(
+            error.code(),
+            Some(flare_im_core_engine::ErrorCode::InvalidParameter),
+            "{body}"
+        );
+    }
+}

@@ -38,6 +38,7 @@ use crate::domain::content::model::message_elem::Elem;
 use crate::domain::conversation::is_user_inbox;
 use crate::domain::conversation::model::ConversationType;
 use crate::domain::link::port::{Clock, timeout};
+use crate::domain::notification::port::BadgeContributions;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::domain::notification::port::SnapshotFiles;
 use crate::domain::notification::{
@@ -47,7 +48,7 @@ use crate::domain::notification::{
 };
 use crate::domain::session::port::{TaskHandle, TaskSpawner};
 use crate::domain::transaction::StorePorts;
-use crate::domain::{Conversation, IMMessage, notify_all, total_unread};
+use crate::domain::{Conversation, IMMessage, conversation_prefs, notify_all, total_unread};
 use crate::domain::{DisplayName, member_nicknames_apply, resolve_person_name};
 use crate::error::{CoreSdkError, ErrorCode, Result};
 use crate::events::port::EventPublisher;
@@ -58,10 +59,9 @@ use crate::events::{
 use crate::extension::encryption::E2EE_PLACEHOLDER_REASON;
 use in_app_ring::InAppRing;
 
-/// 摘要通知的合并键：每台设备一条，与会话的合并键（`c:` 开头）不会撞。
-pub(crate) const DIGEST_COLLAPSE_ID: &str = "d:digest";
-/// 超过这么多成员的群默认只提示 @我，显式开启「全部消息通知」的除外（与服务端的默认成员上限一致）。
-const LARGE_GROUP_MEMBERS: u32 = 1_000;
+/// 业务最多给角标登记这么多个 key；一个 key 最长这么多字节。
+const MAX_BADGE_CONTRIBUTIONS: usize = 64;
+const MAX_BADGE_KEY_BYTES: usize = 128;
 /// 未读总数变化后等多久再报角标：一批消息落库引起的一串变化只报一次。
 const BADGE_DEBOUNCE: Duration = Duration::from_millis(300);
 /// 读会话列表（角标、回前台对账）的时限。
@@ -202,6 +202,8 @@ pub(crate) struct NotifyCenterParts {
     pub locale: Option<String>,
     /// 扩展为自己的通知类型登记的提示文案。
     pub previews: Arc<crate::application::commands::notification::NotificationHandlerRegistry>,
+    /// 本设备的标识：摘要通知的合并键按它算，与服务端推送的摘要同一个。
+    pub device_id: String,
 }
 
 /// 一条进了决策、要提示的消息。
@@ -261,8 +263,8 @@ struct CenterState {
     last_in_app_ring_ms: i64,
     /// 当前用户：名字投影排除自己时用（尾部刷新时手上没有别的来源）。
     user_id: String,
-    /// 摘要通知展示着：回到前台时撤掉。
-    digest_shown: bool,
+    /// 展示着的摘要通知的合并键：回到前台时撤掉。
+    digest_shown: Option<String>,
 }
 
 impl Default for CenterState {
@@ -272,7 +274,7 @@ impl Default for CenterState {
             slots: HashMap::new(),
             last_in_app_ring_ms: i64::MIN,
             user_id: String::new(),
-            digest_shown: false,
+            digest_shown: None,
         }
     }
 }
@@ -282,6 +284,8 @@ struct BadgeState {
     scheduled: bool,
     force: bool,
     last: Option<u32>,
+    /// 业务给角标加的待处理数（[`BadgeContributions`]），随会话结束清掉。
+    contributions: HashMap<String, u32>,
 }
 
 /// 决策之后、出文案之前的一次展示。
@@ -315,6 +319,7 @@ pub(crate) struct NotifyCenter {
     settings_remote: Arc<dyn NotificationSettingsRemote>,
     lang: Lang,
     previews: Arc<crate::application::commands::notification::NotificationHandlerRegistry>,
+    device_id: String,
     gate: Gate,
     host: ArcSwap<NotificationHost>,
     state: Mutex<CenterState>,
@@ -383,6 +388,7 @@ impl NotifyCenter {
             settings_remote,
             locale,
             previews,
+            device_id,
         } = parts;
         let center = Arc::new_cyclic(|me| Self {
             clock,
@@ -397,6 +403,7 @@ impl NotifyCenter {
             settings_remote,
             lang: Lang::from_locale(locale.as_deref().unwrap_or_default()),
             previews,
+            device_id,
             gate: Gate::default(),
             host: ArcSwap::from_pointee(NotificationHost::default()),
             state: Mutex::new(CenterState::default()),
@@ -519,20 +526,6 @@ fn mentioned(message: &IMMessage, user_id: &str) -> Mentioned {
             Mentioned::Unknown
         }
         Some(_) => Mentioned::No,
-    }
-}
-
-/// 会话偏好：免打扰、仅 @我；大群没显式开启「全部消息通知」时也只提示 @我。本地没有这个会话时放行。
-fn conversation_prefs(summary: Option<&Conversation>) -> ConversationPrefs {
-    let Some(conversation) = summary else {
-        return ConversationPrefs::default();
-    };
-    let large_group = conversation.conversation_type == ConversationType::Group
-        && conversation.members_count > LARGE_GROUP_MEMBERS
-        && !notify_all(conversation);
-    ConversationPrefs {
-        muted: conversation.is_muted,
-        mention_only: conversation.is_mention_only.unwrap_or(false) || large_group,
     }
 }
 

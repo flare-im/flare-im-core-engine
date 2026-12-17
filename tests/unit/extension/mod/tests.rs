@@ -64,6 +64,7 @@ async fn extension_runtime_dispatches_lifecycle_hooks() {
         bus: EventBus::new(),
         current_user_id: Some("u1".to_string()),
         records: None,
+        badge: None,
     };
 
     runtime.notify_login(&context).await.unwrap();
@@ -99,9 +100,18 @@ async fn granted_context_publishes_events_under_its_namespace() {
         bus: bus.clone(),
         current_user_id: Some("u1".to_string()),
         records: None,
+        badge: None,
     };
     let context = runtime.granted_context("example", &scope).unwrap();
     assert_eq!(context.namespace(), Some("example"));
+    // Outside a session there is no badge to add to: a typed refusal, not a silent no-op.
+    assert_eq!(
+        context
+            .set_badge_contribution("example.pending", 1)
+            .unwrap_err()
+            .code(),
+        Some(crate::error::ErrorCode::NotConnected)
+    );
     context
         .publish_event("example.item.changed", &serde_json::json!({"id": "i1"}))
         .unwrap();
