@@ -30,8 +30,23 @@ impl ObservedStore {
 
 #[async_trait::async_trait]
 impl AccountStoreOpener for ObservedStore {
-    async fn open(&self, root: &Path, app: &str, user: &str) -> Result<StoreProvider> {
-        let stores = self.opener.open(root, app, user).await?;
+    async fn open(
+        &self,
+        root: &Path,
+        app: &str,
+        user: &str,
+        #[cfg(target_arch = "wasm32")] deployment: Option<String>,
+    ) -> Result<StoreProvider> {
+        let stores = self
+            .opener
+            .open(
+                root,
+                app,
+                user,
+                #[cfg(target_arch = "wasm32")]
+                deployment,
+            )
+            .await?;
         *self.opened.lock().unwrap() = Some(stores.clone());
         Ok(stores)
     }

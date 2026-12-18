@@ -64,6 +64,7 @@ async fn prepare_rejects_an_incomplete_account_backend_before_exposing_apis() {
             _root: &Path,
             app: &str,
             user: &str,
+            #[cfg(target_arch = "wasm32")] _deployment: Option<String>,
         ) -> flare_im_core_engine::Result<StoreProvider> {
             assert_eq!((app, user), ("audit-app", "audit-user"));
             let mut stores = in_memory_im_provider();

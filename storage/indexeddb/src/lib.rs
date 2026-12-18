@@ -12,7 +12,7 @@ mod provider;
 use flare_im_core_engine::storage::{
     AccountStoreOpener, AccountStoreResources, OpenedAccountStore, StoreProvider,
 };
-use flare_im_core_engine::{CoreSdkError, Result};
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 use std::sync::Arc;
 use wasm_bindgen::JsValue;
 
@@ -47,10 +47,20 @@ impl IndexedDbAccountStore {
         &self,
         app: &str,
         user: &str,
+        deployment: Option<&str>,
         managed: bool,
     ) -> Result<OpenedAccountStore> {
-        let scope =
-            flare_im_core_engine::storage::local_storage_scope("flare-im-core-sdk", app, user);
+        let namespace = match deployment {
+            Some(identity) => format!("flare-im-core-sdk:web:{identity}"),
+            None if !self.host.configured() => "flare-im-core-sdk:web-memory".to_owned(),
+            None => {
+                return Err(CoreSdkError::localized(
+                    ErrorCode::ConfigurationError,
+                    "IndexedDB storage requires a Core deployment",
+                ));
+            }
+        };
+        let scope = flare_im_core_engine::storage::local_storage_scope(&namespace, app, user);
         let account = host::StorageAccount::new(self.host.clone(), scope);
         let user = user.trim().to_owned();
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -92,8 +102,12 @@ impl AccountStoreOpener for IndexedDbAccountStore {
         _data_root: &std::path::Path,
         app: &str,
         user: &str,
+        deployment: Option<String>,
     ) -> Result<StoreProvider> {
-        Ok(self.open_account(app, user, false).await?.stores)
+        Ok(self
+            .open_account(app, user, deployment.as_deref(), false)
+            .await?
+            .stores)
     }
 
     async fn open_managed(
@@ -101,7 +115,9 @@ impl AccountStoreOpener for IndexedDbAccountStore {
         _data_root: &std::path::Path,
         app: &str,
         user: &str,
+        deployment: Option<String>,
     ) -> Result<OpenedAccountStore> {
-        self.open_account(app, user, true).await
+        self.open_account(app, user, deployment.as_deref(), true)
+            .await
     }
 }

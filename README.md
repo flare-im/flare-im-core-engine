@@ -160,6 +160,8 @@ async fn main() -> Result<()> {
 
 Use `client.replace_endpoints` to accept a complete address group for the same deployment. It returns `revision` and `changed`. An HTTP or media-only change reuses the live connection. A transport change closes the old connection, adopts the new group, and resumes sync and the outbox. Observe `endpointRevision` and `phase` through the connection status. Initialize a new session when changing deployment or app.
 
+Web IndexedDB scopes local state to the initial deployment address group, fixed trusted session routes, app, and account. Register fixed trusted session routes before preparing the first account. Changing or removing a fixed trusted session route after account preparation begins returns a configuration error. Use the address group's service routes for lines that can change through `replace_endpoints`. Switch deployments by logging out and initializing with the new deployment's address group and trusted routes. Use the same initial configuration when restarting the same deployment.
+
 The public build ships messaging, conversations, media, long connections, and the plugin host.
 The commercial runtime owns routing, signed recovery and application updates. It initializes Core with one address group and submits replacements through the same endpoint API.
 The Core plugin host and update-provider interfaces are available to integrators.

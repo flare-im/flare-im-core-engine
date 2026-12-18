@@ -26,6 +26,7 @@ pub trait AccountStoreOpener: std::any::Any + Send + Sync {
         data_root: &std::path::Path,
         app: &str,
         user: &str,
+        #[cfg(target_arch = "wasm32")] deployment: Option<String>,
     ) -> Result<StoreProvider>;
 
     /// Open an account for a session and hand any required shutdown to Core.
@@ -34,9 +35,18 @@ pub trait AccountStoreOpener: std::any::Any + Send + Sync {
         data_root: &std::path::Path,
         app: &str,
         user: &str,
+        #[cfg(target_arch = "wasm32")] deployment: Option<String>,
     ) -> Result<OpenedAccountStore> {
         Ok(OpenedAccountStore {
-            stores: self.open(data_root, app, user).await?,
+            stores: self
+                .open(
+                    data_root,
+                    app,
+                    user,
+                    #[cfg(target_arch = "wasm32")]
+                    deployment,
+                )
+                .await?,
             resources: None,
         })
     }

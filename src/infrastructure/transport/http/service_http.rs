@@ -6,6 +6,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::net::IpAddr;
+#[cfg(any(target_arch = "wasm32", test))]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use flare_im_core_protocol::access::ParsedUrl;
@@ -31,29 +33,78 @@ struct RegisteredRoute {
     tokens: Option<Arc<dyn RouteTokenProvider>>,
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
+impl RegisteredRoute {
+    fn fixed_session_base(&self) -> Option<&str> {
+        let route = &self.route;
+        (route.credential == RouteCredential::Session && route.trust_session)
+            .then_some(route.base_url.as_deref())
+            .flatten()
+    }
+}
+
 /// Registered routes and interceptors of one initialized client.
 #[derive(Default)]
 pub(crate) struct ServiceRoutes {
     routes: RwLock<BTreeMap<String, Arc<RegisteredRoute>>>,
+    #[cfg(any(target_arch = "wasm32", test))]
+    deployment_routes_sealed: AtomicBool,
     interceptors: RwLock<Vec<(String, Arc<dyn HttpInterceptor>)>>,
     transfers: ActiveTransfers,
 }
 
 impl ServiceRoutes {
+    /// Freeze fixed session gateways when the first Web account opens its deployment.
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(crate) fn seal_fixed_session_bases(&self) -> BTreeMap<String, String> {
+        let routes = read(&self.routes);
+        // The routes lock orders the seal and snapshot with registration changes.
+        self.deployment_routes_sealed.store(true, Ordering::Relaxed);
+        routes
+            .iter()
+            .filter_map(|(name, route)| {
+                Some((name.clone(), route.fixed_session_base()?.to_owned()))
+            })
+            .collect()
+    }
+
     pub(crate) fn register(
         &self,
         namespace: &str,
         route: ServiceRoute,
         tokens: Option<Arc<dyn RouteTokenProvider>>,
-    ) {
-        write(&self.routes).insert(
-            namespace.to_owned(),
-            Arc::new(RegisteredRoute { route, tokens }),
-        );
+    ) -> Result<()> {
+        self.update_registration(namespace, Some(Arc::new(RegisteredRoute { route, tokens })))
+            .map(|_| ())
     }
 
-    pub(crate) fn unregister(&self, namespace: &str) -> bool {
-        write(&self.routes).remove(namespace).is_some()
+    pub(crate) fn unregister(&self, namespace: &str) -> Result<bool> {
+        self.update_registration(namespace, None)
+    }
+
+    fn update_registration(
+        &self,
+        namespace: &str,
+        next: Option<Arc<RegisteredRoute>>,
+    ) -> Result<bool> {
+        let mut routes = write(&self.routes);
+        #[cfg(any(target_arch = "wasm32", test))]
+        if self.deployment_routes_sealed.load(Ordering::Relaxed)
+            && routes
+                .get(namespace)
+                .and_then(|route| route.fixed_session_base())
+                != next
+                    .as_deref()
+                    .and_then(RegisteredRoute::fixed_session_base)
+        {
+            return Err(config_error(format!(
+                "fixed session route {namespace} belongs to the current deployment; log out and initialize to change it"
+            )));
+        }
+        Ok(match next {
+            Some(route) => routes.insert(namespace.to_owned(), route).is_some(),
+            None => routes.remove(namespace).is_some(),
+        })
     }
 
     fn get(&self, namespace: &str) -> Option<Arc<RegisteredRoute>> {
@@ -845,7 +896,7 @@ impl ServiceHttpPort for ServiceHttpAdapter {
     /// Remove the route of `namespace`; false when none was registered. Host code only.
     fn unregister_route(&self, namespace: &str) -> Result<bool> {
         self.host_only()?;
-        Ok(self.router(namespace).unregister_route(namespace))
+        self.router(namespace).unregister_route(namespace)
     }
 
     /// Add an interceptor for route `scope` or `"*"` (every request). Host code only.

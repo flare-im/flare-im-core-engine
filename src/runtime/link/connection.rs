@@ -1,5 +1,7 @@
 //! Device-local state shared by Core HTTP and the session transport.
 
+#[cfg(any(target_arch = "wasm32", test))]
+use std::sync::OnceLock;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use flare_im_core_protocol::access::network::NetPrint;
@@ -40,6 +42,8 @@ pub(crate) struct ConnectionRuntime {
     pub rtt: Arc<LinkRtt>,
     /// Namespace HTTP routes registered by host code; live for this initialized client.
     pub service_routes: Arc<ServiceRoutes>,
+    #[cfg(any(target_arch = "wasm32", test))]
+    storage_deployment: OnceLock<String>,
     network: Mutex<Network>,
     protocol_mode: Mutex<ProtocolMode>,
     /// 宿主给的链路参数：状态机每次发起建连时读一次，不为它重连。
@@ -69,6 +73,17 @@ impl LinkEndpoints for ConnectionRuntime {
 }
 
 impl ConnectionRuntime {
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(crate) fn web_storage_deployment(&self) -> Option<&str> {
+        let initial = &self.endpoints.as_ref()?.initial.endpoints;
+        Some(self.storage_deployment.get_or_init(|| {
+            crate::domain::config::policy::web_storage_deployment(
+                initial,
+                &self.service_routes.seal_fixed_session_bases(),
+            )
+        }))
+    }
+
     pub(crate) fn http_router(self: &Arc<Self>, service: CoreHttpService) -> HttpRouter {
         HttpRouter::new(self.clone(), self.service_routes.clone(), service)
     }

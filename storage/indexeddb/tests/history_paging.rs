@@ -9,6 +9,8 @@ use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
 wasm_bindgen_test_configure!(run_in_browser);
 
+const DEPLOYMENT: &str = "history-paging-fixture";
+
 #[wasm_bindgen(module = "/tests/history_paging_host.mjs")]
 extern "C" {
     #[wasm_bindgen(catch, js_name = openHistoryPagingHost)]
@@ -47,7 +49,10 @@ async fn older_page_restores_failed_sends_from_a_cold_indexeddb_store() {
     let host = open_storage_host().await.unwrap();
     let writer = IndexedDbAccountStore::default();
     writer.set_host(&host).unwrap();
-    let stores = writer.open(Path::new(""), "app", "me").await.unwrap();
+    let stores = writer
+        .open(Path::new(""), "app", "me", Some(DEPLOYMENT.into()))
+        .await
+        .unwrap();
     stores
         .messages
         .save_batch(&[
@@ -68,7 +73,10 @@ async fn older_page_restores_failed_sends_from_a_cold_indexeddb_store() {
     // A fresh adapter loads metadata only. The bounded read must not warm its cache with local rows.
     let reader = IndexedDbAccountStore::default();
     reader.set_host(&host).unwrap();
-    let stores = reader.open(Path::new(""), "app", "me").await.unwrap();
+    let stores = reader
+        .open(Path::new(""), "app", "me", Some(DEPLOYMENT.into()))
+        .await
+        .unwrap();
     let page = stores
         .messages
         .get_by_conversation("timeline", 5, 2)

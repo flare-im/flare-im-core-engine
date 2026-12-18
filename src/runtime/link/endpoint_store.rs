@@ -8,6 +8,8 @@ use crate::error::{CoreSdkError, ErrorCode, Result};
 
 pub(crate) struct EndpointStore {
     current: Mutex<Arc<EndpointSnapshot>>,
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(super) initial: Arc<EndpointSnapshot>,
     pub allow_cleartext: bool,
     // The original deployment identity scopes persistence across address changes.
     pub deployment: String,
@@ -15,12 +17,15 @@ pub(crate) struct EndpointStore {
 
 impl EndpointStore {
     pub fn new(endpoints: CoreEndpoints, allow_cleartext: bool) -> Self {
+        let initial = Arc::new(EndpointSnapshot {
+            revision: 1,
+            endpoints,
+        });
         Self {
-            deployment: endpoints.base_url.clone(),
-            current: Mutex::new(Arc::new(EndpointSnapshot {
-                revision: 1,
-                endpoints,
-            })),
+            deployment: initial.endpoints.base_url.clone(),
+            #[cfg(any(target_arch = "wasm32", test))]
+            initial: initial.clone(),
+            current: Mutex::new(initial),
             allow_cleartext,
         }
     }

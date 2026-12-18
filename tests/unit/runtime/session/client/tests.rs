@@ -1336,6 +1336,7 @@ impl crate::storage::AccountStoreOpener for ControlledAccountOpen {
         _: &std::path::Path,
         _: &str,
         _: &str,
+        #[cfg(target_arch = "wasm32")] _: Option<String>,
     ) -> crate::Result<crate::storage::StoreProvider> {
         self.started.notify_one();
         self.release.notified().await;

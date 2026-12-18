@@ -13,6 +13,8 @@ use crate::runtime::assembler::account_config::{
 };
 use crate::runtime::assembler::{AssemblyOptions, assemble};
 use crate::runtime::executor::timeout;
+#[cfg(target_arch = "wasm32")]
+use crate::runtime::link::ConnectionRuntime;
 use crate::runtime::session::AccountSnapshot;
 
 use super::{
@@ -426,7 +428,15 @@ impl ClientRuntime {
         let scoped_store = matches!(&db, LoginDbKind::Open(_));
         let vault = refresh_token_vault_for(&db, app);
         let OpenedAccountStore { stores, resources } = self
-            .open_account_store(db, &data_root, app, user_id, opening_generation)
+            .open_account_store(
+                db,
+                &data_root,
+                app,
+                user_id,
+                opening_generation,
+                #[cfg(target_arch = "wasm32")]
+                snap.5.as_deref(),
+            )
             .await?;
         let mut assembly = AssemblyOptions {
             config,
@@ -496,11 +506,24 @@ impl ClientRuntime {
         app: &str,
         user_id: &str,
         opening_generation: u64,
+        #[cfg(target_arch = "wasm32")] connection: Option<&ConnectionRuntime>,
     ) -> Result<OpenedAccountStore> {
         let OpenedAccountStore { stores, resources } = self
             .in_session_generation(opening_generation, async {
                 match db {
-                    LoginDbKind::Open(opener) => opener.open_managed(data_root, app, user_id).await,
+                    LoginDbKind::Open(opener) => {
+                        opener
+                            .open_managed(
+                                data_root,
+                                app,
+                                user_id,
+                                #[cfg(target_arch = "wasm32")]
+                                connection
+                                    .and_then(|runtime| runtime.web_storage_deployment())
+                                    .map(str::to_owned),
+                            )
+                            .await
+                    }
                     LoginDbKind::Provided(stores) => Ok(OpenedAccountStore {
                         stores: *stores,
                         resources: None,

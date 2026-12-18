@@ -90,6 +90,86 @@ fn route(base: &str, credential: RouteCredential) -> ServiceRoute {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn web_storage_binds_only_trusted_fixed_registrations_and_seals_their_addresses() {
+    const BUSINESS_A: &str = "https://business-a.example/rest";
+    const BUSINESS_B: &str = "https://business-b.example/rest";
+    const OPTIONAL: &str = "https://optional.example/external";
+    let initial = CoreEndpoints {
+        base_url: "https://core.example/api".into(),
+        websocket_url: "wss://core.example/ws".into(),
+        quic_url: None,
+        media_base_url: None,
+        service_base_urls: BTreeMap::from([("line".into(), BUSINESS_A.into())]),
+    };
+    let transport = HttpClient::with_context(String::new(), Arc::new(HttpRequestContext::new()));
+    let deployment = |fixed| {
+        let connection = Arc::new(ConnectionRuntime::new(Some(initial.clone()), false));
+        let http = connection.service_http(&transport);
+        http.register_route("fixed", route(fixed, RouteCredential::Session), None)
+            .unwrap();
+        (connection, http)
+    };
+    let (running, http) = deployment(BUSINESS_A);
+    http.register_route("maps", route(OPTIONAL, RouteCredential::None), None)
+        .unwrap();
+    http.register_route("plugin", route(OPTIONAL, RouteCredential::Delegated), None)
+        .unwrap();
+    http.register_route(
+        "line",
+        ServiceRoute {
+            credential: RouteCredential::Session,
+            trust_session: true,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+
+    let partition = running.web_storage_deployment().unwrap();
+    let (restarted, _) = deployment(BUSINESS_A);
+    let (other, _) = deployment(BUSINESS_B);
+    assert_eq!(restarted.web_storage_deployment(), Some(partition));
+    assert_ne!(other.web_storage_deployment(), Some(partition));
+
+    for result in [
+        http.register_route("fixed", route(BUSINESS_B, RouteCredential::Session), None),
+        http.register_route("fixed", route(BUSINESS_A, RouteCredential::None), None),
+        http.register_route(
+            "additional",
+            route(BUSINESS_B, RouteCredential::Session),
+            None,
+        ),
+        http.unregister_route("fixed").map(|_| ()),
+    ] {
+        assert_eq!(
+            result.unwrap_err().code(),
+            Some(ErrorCode::ConfigurationError)
+        );
+    }
+    assert_eq!(http.route_base("fixed").unwrap(), BUSINESS_A);
+    assert!(http.session_allowed(BUSINESS_A));
+    assert!(!http.session_allowed(BUSINESS_B));
+    http.register_route("fixed", route(BUSINESS_A, RouteCredential::Session), None)
+        .unwrap();
+    http.register_route("maps", route(BUSINESS_B, RouteCredential::None), None)
+        .unwrap();
+    assert!(http.unregister_route("plugin").unwrap());
+
+    let mut replacement = initial;
+    replacement
+        .service_base_urls
+        .insert("line".into(), BUSINESS_B.into());
+    replacement
+        .service_base_urls
+        .insert("fixed".into(), BUSINESS_B.into());
+    assert!(running.replace_endpoints(replacement).unwrap().changed);
+    assert_eq!(http.route_base("line").unwrap(), BUSINESS_B);
+    assert_eq!(http.route_base("fixed").unwrap(), BUSINESS_A);
+    assert_eq!(running.web_storage_deployment(), Some(partition));
+}
+
 fn get(target: ServiceTarget) -> ServiceRequest {
     ServiceRequest {
         target,

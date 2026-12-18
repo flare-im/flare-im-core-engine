@@ -284,11 +284,10 @@ impl HttpRouter {
         tokens: Option<Arc<dyn crate::domain::config::port::RouteTokenProvider>>,
     ) -> Result<()> {
         let route = route.validate(namespace, self.connection.allows_cleartext())?;
-        self.routes.register(namespace, route, tokens);
-        Ok(())
+        self.routes.register(namespace, route, tokens)
     }
 
-    pub(crate) fn unregister_route(&self, namespace: &str) -> bool {
+    pub(crate) fn unregister_route(&self, namespace: &str) -> Result<bool> {
         self.routes.unregister(namespace)
     }
 }
