@@ -1576,6 +1576,28 @@
           "result": "json"
         },
         {
+          "op": "flare.media.plan_attachments",
+          "method": "plan_attachments",
+          "args": [
+            [
+              "@value",
+              "try_from:PlanAttachmentsRequestWire"
+            ]
+          ],
+          "result": "attachment_plan"
+        },
+        {
+          "op": "flare.media.copyable_image",
+          "method": "copyable_image",
+          "args": [
+            [
+              "@value",
+              "try_from:CopyableImageRequestWire"
+            ]
+          ],
+          "result": "copyable_image"
+        },
+        {
           "op": "save_plan",
           "method": "save_plan",
           "args": [

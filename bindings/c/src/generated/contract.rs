@@ -149,6 +149,11 @@ pub const C_DISPATCH_OPS: &[(&str, &str)] = &[
         "reconcile_plugin_command",
     ),
     ("capability.submit_plugin_command", "submit_plugin_command"),
+    ("flare.media.copyable_image", "flare.media.copyable_image"),
+    (
+        "flare.media.plan_attachments",
+        "flare.media.plan_attachments",
+    ),
     ("media.cache_remote", "cache_remote"),
     ("media.cache_stats", "cache_stats"),
     ("media.cancel_transfer", "cancel_transfer"),

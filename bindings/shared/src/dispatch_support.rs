@@ -1,5 +1,8 @@
 //! Shared helpers for generated JSON dispatch modules.
 
+mod media_prepare;
+pub(crate) use media_prepare::*;
+
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;

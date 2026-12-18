@@ -9,7 +9,15 @@ use crate::domain::{
 };
 use crate::error::Result;
 
+pub use crate::application::commands::media::copyable_image::{
+    CopyableImageRequest, CopyableImageResponse,
+};
+pub use crate::application::queries::media::attachments::PlanAttachmentsRequest;
 pub use crate::domain::media::port::MessageMediaReference;
+pub use crate::domain::media::{
+    AttachmentCandidate, AttachmentMessageKind, AttachmentPlan, AttachmentRejectionCode,
+    AttachmentSource, MAX_ATTACHMENT_HEADER_BYTES,
+};
 pub use crate::domain::{
     FileDownloadProgress, FileDownloadProgressCallback, UploadPhase, UploadProgress,
     UploadProgressCallback,
@@ -23,6 +31,22 @@ pub use crate::domain::{
 pub struct MediaApi(pub(crate) Arc<MediaOperations>);
 
 impl MediaApi {
+    /// Group and validate attachments in input order using their supplied headers.
+    pub async fn plan_attachments(
+        &self,
+        request: PlanAttachmentsRequest,
+    ) -> Result<AttachmentPlan> {
+        Ok(crate::application::queries::media::attachments::plan_attachments(request))
+    }
+
+    /// Prepare one visible stored picture as PNG.
+    pub async fn copyable_image(
+        &self,
+        request: CopyableImageRequest,
+    ) -> Result<CopyableImageResponse> {
+        self.0.copyable_image(request).await
+    }
+
     pub async fn upload_recovery(
         &self,
         source_kind: &str,

@@ -10,11 +10,12 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use flare_im_core_engine::Result;
 use flare_im_core_engine::prelude::{
-    EncodedImage, ImageVariantMode, ImageVariantPolicy, ImageVariants, MediaTranscoder,
-    UploadInput, blurhash, inline_picture_bytes, picture_variant_plan,
+    CopyImageSource, EncodedImage, ImageVariantMode, ImageVariantPolicy, ImageVariants,
+    MediaTranscoder, UploadInput, admitted_image_header, blurhash, inline_picture_bytes,
+    picture_variant_plan,
 };
+use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 use flare_im_core_protocol::common::ImageFormat;
 use js_sys::{Function, Object, Promise, Reflect, Uint8Array};
 use wasm_bindgen::{JsCast, JsValue};
@@ -58,6 +59,73 @@ impl WasmPictureTranscoder {
 
 #[async_trait::async_trait(?Send)]
 impl MediaTranscoder for WasmPictureTranscoder {
+    async fn image_to_png(
+        &self,
+        source: CopyImageSource<'_>,
+        max_edge: Option<u32>,
+    ) -> Result<Option<EncodedImage>> {
+        let drawer = self.drawer().ok_or_else(|| {
+            CoreSdkError::localized(
+                ErrorCode::OperationNotSupported,
+                "flare.media.image_copy_unavailable",
+            )
+        })?;
+        let CopyImageSource::Remote { file_id, reference } = source else {
+            return Err(CoreSdkError::localized(
+                ErrorCode::OperationNotSupported,
+                "flare.media.image_copy_unavailable",
+            ));
+        };
+        let load = Object::new();
+        set(&load, "operation", "copySource".into());
+        set(&load, "fileId", file_id.into());
+        set(&load, "conversationId", reference.conversation_id().into());
+        set(
+            &load,
+            "messageSeq",
+            reference.message_seq().to_string().into(),
+        );
+        let loaded = match call(&drawer, &load).await {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                let error = copy_source_error(&error);
+                if error.code() == Some(ErrorCode::ResourceExhausted) {
+                    return Ok(None);
+                }
+                return Err(error);
+            }
+        };
+        let bytes = loaded.dyn_into::<Uint8Array>().map_err(|_| {
+            CoreSdkError::localized(
+                ErrorCode::OperationNotSupported,
+                "flare.media.image_copy_unavailable",
+            )
+        })?;
+        if u64::from(bytes.length()) > ImageVariantPolicy::MAX_SOURCE_BYTES {
+            return Ok(None);
+        }
+        let Some(header) = admitted_image_header(&bytes.to_vec()) else {
+            return Ok(None);
+        };
+        let encode = Object::new();
+        set(&encode, "operation", "copyPng".into());
+        set(&encode, "bytes", bytes.into());
+        set(&encode, "mimeType", mime_type(header.format).into());
+        if let Some(edge) = max_edge {
+            set(&encode, "maxEdge", edge.into());
+        }
+        let drawn = call(&drawer, &encode).await.map_err(|_| {
+            CoreSdkError::localized(
+                ErrorCode::MessageFormatError,
+                "flare.media.image_copy_decode_failed",
+            )
+        })?;
+        Ok(image(&drawn).filter(|png| {
+            png.bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+                && ImageVariantPolicy::admits(png.width, png.height)
+        }))
+    }
+
     async fn image_variants(
         &self,
         source: &UploadInput,
@@ -78,6 +146,10 @@ impl MediaTranscoder for WasmPictureTranscoder {
 }
 
 impl WasmPictureTranscoder {
+    fn drawer(&self) -> Option<Rc<Function>> {
+        DRAWERS.with(|slot| slot.borrow().get(&self.runtime_id).cloned())
+    }
+
     async fn make_variants(
         &self,
         source: &UploadInput,
@@ -89,7 +161,7 @@ impl WasmPictureTranscoder {
         let Some((header, plan)) = picture_variant_plan(&bytes, mode) else {
             return Ok(None);
         };
-        let Some(drawer) = DRAWERS.with(|slot| slot.borrow().get(&self.runtime_id).cloned()) else {
+        let Some(drawer) = self.drawer() else {
             return Ok(None);
         };
         let target = |wanted: bool, edge: u32, quality: u8| -> JsValue {
@@ -139,6 +211,21 @@ impl WasmPictureTranscoder {
         };
         Ok(variants(bytes.len(), &drawn))
     }
+}
+
+fn copy_source_error(error: &JsValue) -> CoreSdkError {
+    let code = match get(error, "code").as_string().as_deref() {
+        Some(code) if code == ErrorCode::PermissionDenied.as_str() => ErrorCode::PermissionDenied,
+        Some("resourceExhausted" | "RESOURCE_EXHAUSTED") => ErrorCode::ResourceExhausted,
+        Some("operation.not_supported" | "OPERATION_NOT_SUPPORTED") => {
+            ErrorCode::OperationNotSupported
+        }
+        Some("NETWORK_TIMEOUT" | "OPERATION_TIMEOUT" | "wasm.invoke_timeout") => {
+            ErrorCode::NetworkTimeout
+        }
+        _ => ErrorCode::ServiceUnavailable,
+    };
+    CoreSdkError::localized(code, "flare.media.image_copy_download_failed")
 }
 
 async fn call(drawer: &Function, request: &Object) -> std::result::Result<JsValue, JsValue> {

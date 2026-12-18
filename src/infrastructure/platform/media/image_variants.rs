@@ -3,7 +3,7 @@
 //! anything over the size budget yields `None`, and the send uploads the file as it is.
 
 use std::borrow::Cow;
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, RgbImage};
@@ -26,11 +26,16 @@ pub(crate) fn image_variants(
 fn source_bytes(source: &UploadInput) -> Option<Vec<u8>> {
     match source.kind {
         UploadInputKind::Path => {
-            let size = std::fs::metadata(&source.locator).ok()?.len();
-            if size > ImageVariantPolicy::MAX_SOURCE_BYTES {
+            let file = std::fs::File::open(&source.locator).ok()?;
+            if file.metadata().ok()?.len() > ImageVariantPolicy::MAX_SOURCE_BYTES {
                 return None;
             }
-            std::fs::read(&source.locator).ok()
+            let mut bytes = Vec::new();
+            let len = file
+                .take(ImageVariantPolicy::MAX_SOURCE_BYTES + 1)
+                .read_to_end(&mut bytes)
+                .ok()?;
+            (u64::try_from(len).ok()? <= ImageVariantPolicy::MAX_SOURCE_BYTES).then_some(bytes)
         }
         _ => inline_picture_bytes(source),
     }
@@ -41,18 +46,7 @@ pub(crate) fn variants_of(
     mode: impl Into<ImageVariantMode>,
 ) -> Option<ImageVariants> {
     let (header, plan) = picture_variant_plan(bytes, mode)?;
-    let format = match header.format {
-        Format::Jpeg => ImageFormat::Jpeg,
-        Format::Gif => ImageFormat::Gif,
-        Format::Webp => ImageFormat::WebP,
-        _ => ImageFormat::Png,
-    };
-    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
-    reader.limits(decode_limits());
-    let mut decoder = reader.into_decoder().ok()?;
-    let orientation = decoder.orientation().ok()?;
-    let mut picture = DynamicImage::from_decoder(decoder).ok()?;
-    picture.apply_orientation(orientation);
+    let picture = decode(bytes, header.format)?;
     let decoded = (picture.width(), picture.height());
     let compress = plan.compress && !has_transparency(&picture);
     let rgb = flatten_on_white(picture);
@@ -78,6 +72,45 @@ pub(crate) fn variants_of(
         thumbnail,
         compressed,
     ))
+}
+
+pub(crate) fn image_to_png(source: &UploadInput, max_edge: Option<u32>) -> Option<EncodedImage> {
+    let bytes = source_bytes(source)?;
+    let header = crate::domain::media::admitted_image_header(&bytes)?;
+    let mut picture = decode(&bytes, header.format)?;
+    if let Some(edge) = max_edge {
+        let (width, height) = ImageVariantPolicy::fit(picture.width(), picture.height(), edge);
+        if (width, height) != (picture.width(), picture.height()) {
+            picture = picture.resize_exact(width, height, FilterType::Triangle);
+        }
+    }
+    let mut png = Cursor::new(Vec::new());
+    picture.write_to(&mut png, ImageFormat::Png).ok()?;
+    Some(EncodedImage {
+        bytes: png.into_inner(),
+        width: picture.width(),
+        height: picture.height(),
+    })
+}
+
+fn decode(bytes: &[u8], format: Format) -> Option<DynamicImage> {
+    let format = match format {
+        Format::Jpeg => ImageFormat::Jpeg,
+        Format::Gif => ImageFormat::Gif,
+        Format::Webp => ImageFormat::WebP,
+        _ => ImageFormat::Png,
+    };
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    reader.limits(decode_limits());
+    let mut decoder = reader.into_decoder().ok()?;
+    let (width, height) = decoder.dimensions();
+    if !ImageVariantPolicy::admits(width, height) {
+        return None;
+    }
+    let orientation = decoder.orientation().ok()?;
+    let mut picture = DynamicImage::from_decoder(decoder).ok()?;
+    picture.apply_orientation(orientation);
+    Some(picture)
 }
 
 fn decode_limits() -> Limits {

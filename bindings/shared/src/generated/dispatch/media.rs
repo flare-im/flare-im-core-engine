@@ -37,6 +37,8 @@ pub const MEDIA_DISPATCH_OPERATIONS: &[&str] = &[
     "download_to_user_directory",
     "save_message_media",
     "saved_key",
+    "flare.media.plan_attachments",
+    "flare.media.copyable_image",
     "save_plan",
 ];
 
@@ -240,6 +242,16 @@ pub async fn dispatch_media(
             )?;
             json(api.saved_key(bound_value).await?)
         }
+        "flare.media.plan_attachments" => {
+            let bound_value: PlanAttachmentsRequestWire =
+                from_value(params.clone(), "PlanAttachmentsRequestWire")?;
+            json_attachment_plan(api.plan_attachments(bound_value.try_into()?).await?)
+        }
+        "flare.media.copyable_image" => {
+            let bound_value: CopyableImageRequestWire =
+                from_value(params.clone(), "CopyableImageRequestWire")?;
+            json_copyable_image(api.copyable_image(bound_value.try_into()?).await?)
+        }
         "save_plan" => {
             let bound_value: flare_im_core_engine::model::SaveMessageMediaRequest = from_value(
                 params.clone(),
@@ -271,6 +283,16 @@ pub async fn dispatch_media_json(
                 "flare_im_core_engine::model::MediaSavedKeyRequest",
             )?;
             json(api.saved_key(bound_value).await?)
+        }
+        "flare.media.plan_attachments" => {
+            let bound_value: PlanAttachmentsRequestWire =
+                from_json_str(params_json, "PlanAttachmentsRequestWire")?;
+            json_attachment_plan(api.plan_attachments(bound_value.try_into()?).await?)
+        }
+        "flare.media.copyable_image" => {
+            let bound_value: CopyableImageRequestWire =
+                from_json_str(params_json, "CopyableImageRequestWire")?;
+            json_copyable_image(api.copyable_image(bound_value.try_into()?).await?)
         }
         "save_plan" => {
             let bound_value: flare_im_core_engine::model::SaveMessageMediaRequest = from_json_str(

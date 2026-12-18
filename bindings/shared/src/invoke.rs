@@ -203,6 +203,10 @@ async fn invoke_normalized(
             let api = session.client().view_async().await?;
             dispatch_view(&api, op, request).await
         }
+        name if name.starts_with("flare.media.") => {
+            let api = session.media_api().await?;
+            media::dispatch_media(&api, name, request).await
+        }
         name if name.starts_with("media.") => {
             let op = name.strip_prefix("media.").unwrap_or(name);
             let api = session.media_api().await?;

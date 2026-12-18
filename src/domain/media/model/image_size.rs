@@ -47,15 +47,20 @@ pub fn picture_variant_plan(
     bytes: &[u8],
     mode: impl Into<crate::domain::media::ImageVariantMode>,
 ) -> Option<(ImageHeader, ImageVariantPlan)> {
+    let header = admitted_image_header(bytes)?;
+    Some((header, ImageVariantPolicy::plan(header, mode)?))
+}
+
+/// Dimensions and format of an admitted image, before giving input to a decoder.
+pub fn admitted_image_header(bytes: &[u8]) -> Option<ImageHeader> {
     let (format, animated) = sniff_image(bytes)?;
     let (width, height) = pixel_size(&mut std::io::Cursor::new(bytes))?;
-    let header = ImageHeader {
+    ImageVariantPolicy::admits(width, height).then_some(ImageHeader {
         format,
         animated,
         width,
         height,
-    };
-    Some((header, ImageVariantPolicy::plan(header, mode)?))
+    })
 }
 
 fn webp(head: &[u8]) -> Option<(u32, u32)> {

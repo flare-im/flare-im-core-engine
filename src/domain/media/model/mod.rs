@@ -1,4 +1,5 @@
 pub(crate) mod access;
+pub(crate) mod attachment;
 pub(crate) mod blurhash;
 pub(crate) mod cache;
 pub(crate) mod download_manifest;

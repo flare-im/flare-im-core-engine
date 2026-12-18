@@ -466,6 +466,7 @@ fn assemble_session_apis(
     let media = Arc::new(
         media
             .with_messages(message_view_assembler.clone())
+            .with_transcoder(account_media_transcoder(wired))
             .with_outbox(reliable_queue),
     );
     let presence_api = Arc::new(PresenceApi::new(
@@ -590,12 +591,18 @@ fn assemble_message_send(
         media_service,
         bus.clone(),
     );
+    Arc::new(send.with_transcoder(account_media_transcoder(wired)))
+}
+
+fn account_media_transcoder(
+    wired: &EngineAssembly,
+) -> Option<Arc<dyn crate::domain::media::port::MediaTranscoder>> {
     let transcoder = wired.media_transcoder.clone();
     #[cfg(not(target_arch = "wasm32"))]
     let transcoder = transcoder.or_else(|| {
         Some(Arc::new(crate::runtime::media::transcoder::BlockingImageTranscoder) as Arc<_>)
     });
-    Arc::new(send.with_transcoder(transcoder))
+    transcoder
 }
 
 fn account_http(

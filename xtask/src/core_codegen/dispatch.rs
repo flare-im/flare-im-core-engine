@@ -377,6 +377,10 @@ pub(super) fn render_operation_body(
         "media_cache_stats" => {
             lines.push(format!("            json_media_cache_stats({call}.await?)"))
         }
+        "attachment_plan" | "copyable_image" => {
+            let result = op.result.as_deref().unwrap_or_default();
+            lines.push(format!("            json_{result}({call}.await?)"));
+        }
         "local_read" => lines.push(render_local_read(op, &call)?),
         "json_object" => {
             if op.fields.len() == 1 {
@@ -457,6 +461,10 @@ pub(super) fn render_operation_body_json(
         "media_cache_stats" => {
             lines.push(format!("            json_media_cache_stats({call}.await?)"))
         }
+        "attachment_plan" | "copyable_image" => {
+            let result = op.result.as_deref().unwrap_or_default();
+            lines.push(format!("            json_{result}({call}.await?)"));
+        }
         "local_read" => lines.push(render_local_read(op, &call)?),
         "json_object" => {
             if op.fields.len() == 1 {
@@ -506,6 +514,15 @@ pub(super) fn render_dispatch_arg_extract_json(
 ) -> Result<Option<(String, String)>> {
     let name = arg.name.as_str();
     let kind = arg.kind.as_str();
+
+    if name == "@value"
+        && let Some(ty) = kind.strip_prefix("try_from:")
+    {
+        return Ok(Some((
+            format!("let bound_value: {ty} = from_json_str({json_expr}, \"{ty}\")?"),
+            "bound_value.try_into()?".to_string(),
+        )));
+    }
 
     if name == "@value" && kind.starts_with("deserialize:") {
         let ty = kind.trim_start_matches("deserialize:");
@@ -557,6 +574,18 @@ pub(super) fn render_dispatch_arg_extract(
     let name = arg.name.as_str();
     let kind = arg.kind.as_str();
     let key = arg.wire.clone().unwrap_or_else(|| wire_key(name));
+
+    if name == "@value"
+        && let Some(ty) = kind.strip_prefix("try_from:")
+    {
+        return Ok((
+            format!(
+                "let bound_value: {ty} = from_value({}, \"{ty}\")?",
+                owned_clone_expr(value_expr)
+            ),
+            "bound_value.try_into()?".to_string(),
+        ));
+    }
 
     if name == "@value" && kind.starts_with("deserialize:") {
         let ty = kind.trim_start_matches("deserialize:");

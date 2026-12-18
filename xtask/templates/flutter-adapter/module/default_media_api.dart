@@ -6,6 +6,34 @@ final class _DefaultMediaApi implements MediaApi {
   final NativeBridge _bridge;
 
   @override
+  Future<AttachmentPlan> planAttachments(PlanAttachmentsRequest request) async {
+    return attachmentPlanFromJson(await _bridge.invoke<Map<String, Object?>>(
+      NativeCallMap.flareMediaPlanAttachments,
+      {
+        'candidates': request.candidates.map((candidate) => {
+          'name': candidate.name,
+          if (candidate.mimeType != null) 'mimeType': candidate.mimeType,
+          'sizeBytes': candidate.sizeBytes,
+          'headerBase64': candidate.headerBase64,
+          'source': candidate.source.name,
+        }).toList(growable: false),
+      },
+    ));
+  }
+
+  @override
+  Future<CopyableImageResponse> copyableImage(CopyableImageRequest request) async {
+    return copyableImageResponseFromJson(await _bridge.invoke<Map<String, Object?>>(
+      NativeCallMap.flareMediaCopyableImage,
+      {
+        'messageId': request.messageId,
+        if (request.imageIndex != null) 'imageIndex': request.imageIndex,
+        if (request.quoted != null) 'quoted': request.quoted,
+      },
+    ));
+  }
+
+  @override
   Future<MediaSavePlanResponse> savePlan(SaveMessageMediaRequest request) async {
     return mediaSavePlanResponseFromJson(await _bridge.invoke<Map<String, Object?>>(NativeCallMap.mediaSavePlan, saveMessageMediaRequestToMap(request)));
   }

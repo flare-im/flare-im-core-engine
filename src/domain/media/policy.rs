@@ -3,6 +3,13 @@
 use flare_im_core_protocol::common::ImageFormat;
 
 use base64::Engine as _;
+use std::{collections::HashSet, io::Cursor};
+
+use super::model::attachment::{
+    AttachmentCandidate, AttachmentMessageKind, AttachmentPlan, AttachmentPlanMessage,
+    AttachmentRejection, AttachmentRejectionCode as Reason,
+};
+use super::pixel_size;
 
 use super::port::{EncodedImage, ImageVariants, UploadInput, UploadInputKind};
 
@@ -146,7 +153,7 @@ pub fn sniff_image(bytes: &[u8]) -> Option<(ImageFormat, bool)> {
             ImageFormat::Png
         };
         Some((format, animated))
-    } else if bytes.starts_with(b"GIF8") {
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
         Some((ImageFormat::Gif, true))
     } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
         let animated = bytes.get(12..16) == Some(b"VP8X")
@@ -172,6 +179,111 @@ pub fn inline_picture_bytes(source: &UploadInput) -> Option<Vec<u8>> {
         return None;
     }
     base64::engine::general_purpose::STANDARD.decode(body).ok()
+}
+
+const MAX_ATTACHMENTS: u32 = 9;
+const MAX_IMAGE_BYTES: u32 = 20 * 1024 * 1024;
+const MAX_IMAGE_PIXELS: u32 = 40_000_000;
+const MAX_FILE_BYTES: u32 = 100 * 1024 * 1024;
+pub const MAX_ATTACHMENT_HEADER_BYTES: usize = 1024 * 1024;
+
+const DOCUMENT_EXTENSIONS: &[&str] = &[
+    "pdf", "txt", "md", "csv", "json", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "zip", "rar",
+    "7z", "mp3", "m4a", "wav",
+];
+
+pub(crate) fn plan_attachments(candidates: &[AttachmentCandidate]) -> AttachmentPlan {
+    let mut plan = AttachmentPlan::default();
+    let mut names = HashSet::new();
+    for (index, candidate) in (0..=u32::MAX).zip(candidates) {
+        let result = if index >= MAX_ATTACHMENTS {
+            Err((Reason::CountExceeded, Some(MAX_ATTACHMENTS)))
+        } else {
+            classify(candidate, &mut names)
+        };
+        match result {
+            Ok(None) => plan.album.push(index),
+            Ok(Some(kind)) => plan.messages.push(AttachmentPlanMessage { index, kind }),
+            Err((reason_code, limit)) => plan.rejected.push(AttachmentRejection {
+                index,
+                reason_code,
+                limit,
+            }),
+        }
+    }
+    plan
+}
+
+type Rejection = (Reason, Option<u32>);
+
+fn classify(
+    candidate: &AttachmentCandidate,
+    names: &mut HashSet<String>,
+) -> Result<Option<AttachmentMessageKind>, Rejection> {
+    let name = candidate.name.to_ascii_lowercase();
+    if name.trim().is_empty()
+        || name
+            .chars()
+            .any(|ch| ch == '/' || ch == '\\' || ch.is_control())
+    {
+        return Err((Reason::NameInvalid, None));
+    }
+    if !names.insert(name.clone()) {
+        return Err((Reason::NameDuplicate, None));
+    }
+    if candidate.size_bytes == 0 {
+        return Err((Reason::Empty, None));
+    }
+
+    let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
+    let mime = candidate
+        .mime_type
+        .as_deref()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let head = &candidate.header[..candidate.header.len().min(MAX_ATTACHMENT_HEADER_BYTES)];
+    let format = sniff_image(head);
+    let image_extension = matches!(ext, "png" | "jpg" | "jpeg" | "gif" | "webp");
+    if image_extension || mime.starts_with("image/") || (ext.is_empty() && format.is_some()) {
+        check_size(candidate.size_bytes, MAX_IMAGE_BYTES)?;
+        let (format, _) = format.ok_or((Reason::TypeUnsupported, None))?;
+        let sniffed_extension = match format {
+            ImageFormat::Jpeg => "jpg",
+            ImageFormat::Gif => "gif",
+            ImageFormat::Webp => "webp",
+            _ => "png",
+        };
+        if image_extension
+            && ext != sniffed_extension
+            && !(ext == "jpeg" && sniffed_extension == "jpg")
+        {
+            return Err((Reason::TypeUnsupported, None));
+        }
+        let (width, height) =
+            pixel_size(&mut Cursor::new(head)).ok_or((Reason::TypeUnsupported, None))?;
+        if u64::from(width) * u64::from(height) > u64::from(MAX_IMAGE_PIXELS) {
+            return Err((Reason::TooManyPixels, Some(MAX_IMAGE_PIXELS)));
+        }
+        return Ok(None);
+    }
+
+    check_size(candidate.size_bytes, MAX_FILE_BYTES)?;
+    if matches!(ext, "mp4" | "mov" | "m4v") || (ext.is_empty() && mime.starts_with("video/")) {
+        return (head.len() >= 12 && head.get(4..8) == Some(b"ftyp"))
+            .then_some(Some(AttachmentMessageKind::Video))
+            .ok_or((Reason::TypeUnsupported, None));
+    }
+    if DOCUMENT_EXTENSIONS.contains(&ext) && !mime.starts_with("video/") && format.is_none() {
+        return Ok(Some(AttachmentMessageKind::File));
+    }
+    Err((Reason::TypeUnsupported, None))
+}
+
+fn check_size(size: u64, max: u32) -> Result<(), Rejection> {
+    (size <= u64::from(max))
+        .then_some(())
+        .ok_or((Reason::TooLarge, Some(max)))
 }
 
 #[cfg(test)]

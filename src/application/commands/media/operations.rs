@@ -1,5 +1,8 @@
 use std::sync::Arc;
 
+use crate::application::commands::media::copyable_image::{
+    CopyableImageRequest, CopyableImageResponse,
+};
 use crate::application::commands::session::SessionOperation;
 use crate::application::queries::{
     MessageViewAssembler,
@@ -21,6 +24,7 @@ use std::{future::Future, path::Path};
 pub(crate) struct MediaOperations {
     handler: Arc<dyn MediaServiceAdapter>,
     transfers: Arc<dyn UploadTransferPort>,
+    transcoder: Option<Arc<dyn crate::domain::media::port::MediaTranscoder>>,
     outbox: Option<Arc<dyn crate::domain::ReliableSendQueuePort>>,
     session_guard: SessionOperation,
     pub(crate) access: MediaAccess,
@@ -39,9 +43,30 @@ impl MediaOperations {
             plan: MediaSavePlan::new(session_guard.clone(), clock),
             handler,
             transfers,
+            transcoder: None,
             outbox: None,
             session_guard,
         }
+    }
+
+    pub(crate) fn with_transcoder(
+        mut self,
+        transcoder: Option<Arc<dyn crate::domain::media::port::MediaTranscoder>>,
+    ) -> Self {
+        self.transcoder = transcoder;
+        self
+    }
+
+    pub(crate) async fn copyable_image(
+        &self,
+        request: CopyableImageRequest,
+    ) -> Result<CopyableImageResponse> {
+        self.run_session_bound(super::copyable_image::copyable_image(
+            self,
+            self.transcoder.as_deref(),
+            request,
+        ))
+        .await
     }
 
     pub(crate) fn with_outbox(

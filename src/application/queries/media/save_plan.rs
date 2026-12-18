@@ -74,21 +74,26 @@ impl MediaSavePlan {
         })
     }
 
-    pub(crate) async fn local_message(&self, message_id: &str) -> Result<crate::domain::IMMessage> {
+    pub(crate) async fn local_message(&self, message_id: &str) -> Result<IMMessage> {
+        self.find_local_message(message_id).await?.ok_or_else(|| {
+            crate::error::CoreSdkError::localized(
+                crate::error::ErrorCode::MessageNotFound,
+                "sdk.media.save.message_not_found",
+            )
+        })
+    }
+
+    pub(crate) fn now_ms(&self) -> u64 {
+        self.clock.now_ms()
+    }
+
+    pub(crate) async fn find_local_message(&self, message_id: &str) -> Result<Option<IMMessage>> {
         let messages = self.messages.as_ref().ok_or_else(|| {
             crate::error::CoreSdkError::localized(
                 crate::error::ErrorCode::OperationNotSupported,
                 "sdk.media.save.unavailable",
             )
         })?;
-        self.session_guard
-            .run(messages.get(message_id))
-            .await?
-            .ok_or_else(|| {
-                crate::error::CoreSdkError::localized(
-                    crate::error::ErrorCode::MessageNotFound,
-                    "sdk.media.save.message_not_found",
-                )
-            })
+        self.session_guard.run(messages.get_raw(message_id)).await
     }
 }

@@ -1,0 +1,190 @@
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+use flare_im_core_engine::client::api::CopyableImageRequest;
+use flare_im_core_engine::client::{IMClient, LoginDbKind};
+use flare_im_core_engine::model::media::port::{MediaServiceAdapter, MessageMediaReference};
+use flare_im_core_engine::model::message::{IMMessage, MessageStatus, MessageType};
+use flare_im_core_engine::model::{Elem, MediaCacheEntryVo};
+use flare_im_core_engine::prelude::SdkConfigOverlay;
+use flare_im_core_engine::storage::in_memory_im_provider;
+use flare_im_core_engine::{ErrorCode, Result};
+use flare_im_core_protocol::common::{MessageRetentionPolicy, RetentionMode};
+use image::{DynamicImage, Frame, ImageFormat, Rgba, RgbaImage};
+use serde_json::json;
+
+#[derive(Default)]
+struct CachedImages {
+    root: PathBuf,
+    reads: Mutex<Vec<String>>,
+}
+
+#[async_trait]
+impl MediaServiceAdapter for CachedImages {
+    async fn upload(
+        &self,
+        _: flare_im_core_engine::model::media::port::ProcessedMedia,
+        _: Option<flare_im_core_engine::client::UploadOptions>,
+        _: Option<flare_im_core_engine::model::media::port::UploadProgressSink>,
+    ) -> Result<flare_im_core_engine::model::UploadedMedia> {
+        panic!("copy never uploads")
+    }
+
+    async fn cache_remote_media(
+        &self,
+        file_id: &str,
+        _: i32,
+        reference: Option<&MessageMediaReference>,
+    ) -> Result<MediaCacheEntryVo> {
+        assert_eq!(reference.unwrap().conversation_id(), "conversation");
+        self.reads.lock().unwrap().push(file_id.into());
+        let path = self.root.join(file_id);
+        Ok(MediaCacheEntryVo {
+            file_id: file_id.into(),
+            local_path: path.display().to_string(),
+            mime_type: String::new(),
+            size_bytes: i64::try_from(path.metadata().unwrap().len()).unwrap(),
+            updated_at_ms: 0,
+        })
+    }
+}
+
+fn image_info(id: &str) -> serde_json::Value {
+    json!({"imageId": id, "uuid": "", "url": "", "mimeType": "", "size": 0, "width": 0, "height": 0})
+}
+
+fn message(id: &str, seq: u64, kind: MessageType, content: serde_json::Value) -> IMMessage {
+    IMMessage {
+        server_id: id.into(),
+        client_msg_id: format!("local-{id}"),
+        conversation_id: "conversation".into(),
+        conversation_seq: seq,
+        message_type: kind,
+        content: Some(serde_json::from_value::<Elem>(content).unwrap()),
+        status: MessageStatus::Sent,
+        ..Default::default()
+    }
+}
+
+fn png(root: &Path, id: &str, width: u32, color: [u8; 4]) {
+    let image = DynamicImage::ImageRgba8(RgbaImage::from_pixel(width, 1, Rgba(color)));
+    let mut bytes = Cursor::new(Vec::new());
+    image.write_to(&mut bytes, ImageFormat::Png).unwrap();
+    std::fs::write(root.join(id), bytes.into_inner()).unwrap();
+}
+
+#[tokio::test]
+async fn copies_requested_album_and_quoted_images_and_blocks_restricted_content() {
+    let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&root).unwrap();
+    png(&root, "first", 1, [1, 2, 3, 255]);
+    png(&root, "second", 2, [4, 5, 6, 255]);
+    let mut gif = Vec::new();
+    {
+        let mut encoder = image::codecs::gif::GifEncoder::new(&mut gif);
+        for color in [[255, 0, 0, 255], [0, 0, 255, 255]] {
+            encoder
+                .encode_frame(Frame::new(RgbaImage::from_pixel(1, 1, Rgba(color))))
+                .unwrap();
+        }
+    }
+    std::fs::write(root.join("animated"), gif).unwrap();
+    std::fs::write(root.join("broken"), b"invalid image").unwrap();
+    let album = json!({"contentType":"image_group","images":[image_info("first"),image_info("second")],"description":"","metadata":{}});
+    let quoted = json!({"contentType":"image","description":"","source":image_info("animated")});
+    let fallback = json!({"contentType":"image","description":"","source":image_info("broken"),"thumbnail":image_info("second")});
+    let mut once = message("once", 3, MessageType::Image, quoted.clone());
+    once.retention_policy = Some(MessageRetentionPolicy {
+        mode: RetentionMode::AfterRead.into(),
+        ..Default::default()
+    });
+    let mut recalled = message("recalled", 6, MessageType::Image, quoted.clone());
+    recalled.is_recalled = true;
+    let mut expired = message("expired", 7, MessageType::Image, quoted.clone());
+    expired.retention_policy = Some(MessageRetentionPolicy {
+        mode: RetentionMode::TimeToLive.into(),
+        expire_at: Some(1),
+        ..Default::default()
+    });
+    let stores = in_memory_im_provider();
+    stores.messages.save_batch(&[
+        message("album", 1, MessageType::ImageGroup, album),
+        message("original", 2, MessageType::Image, quoted.clone()),
+        once,
+        message("quote", 4, MessageType::Quote, json!({
+            "contentType":"quote","quotedMessageId":"original","quotedSenderId":"sender","quotedTextPreview":"","quotedContent":quoted,
+            "currentContent":{"contentType":"image","description":"","source":image_info("first")}
+        })),
+        message("fallback", 5, MessageType::Image, fallback),
+        recalled,
+        expired,
+    ]).await.unwrap();
+    let cache = Arc::new(CachedImages {
+        root: root.clone(),
+        ..Default::default()
+    });
+    let client = IMClient::builder()
+        .stores(stores.clone())
+        .media_service(cache.clone())
+        .build()
+        .unwrap();
+    client
+        .init(
+            None,
+            Some(SdkConfigOverlay {
+                data_url: Some(root.display().to_string()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+    client
+        .prepare("copy-test", LoginDbKind::provided(stores))
+        .await
+        .unwrap();
+    let media = client.connected_apis().await.unwrap().media_api;
+
+    for (id, index, quoted, width, color) in [
+        ("album", Some(1), false, 2, [4, 5, 6, 255]),
+        ("quote", None, true, 1, [255, 0, 0, 255]),
+        ("fallback", None, false, 2, [4, 5, 6, 255]),
+    ] {
+        let response = media
+            .copyable_image(CopyableImageRequest {
+                message_id: id.into(),
+                image_index: index,
+                quoted,
+            })
+            .await
+            .unwrap();
+        assert_eq!((response.width, response.height), (width, 1));
+        let decoded = image::load_from_memory_with_format(&response.bytes, ImageFormat::Png)
+            .unwrap()
+            .into_rgba8();
+        assert_eq!(decoded.get_pixel(0, 0).0, color);
+    }
+    for (id, reason) in [
+        ("once", "flare.media.image_copy_after_read"),
+        ("recalled", "flare.media.image_copy_recalled"),
+        ("expired", "flare.media.image_copy_expired"),
+    ] {
+        let error = media
+            .copyable_image(CopyableImageRequest {
+                message_id: id.into(),
+                image_index: None,
+                quoted: false,
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), Some(ErrorCode::PermissionDenied));
+        assert_eq!(error.as_localized().unwrap().reason, reason);
+    }
+    assert_eq!(
+        *cache.reads.lock().unwrap(),
+        ["second", "animated", "broken", "second"]
+    );
+    client.uninit().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}

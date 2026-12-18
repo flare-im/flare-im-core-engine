@@ -259,9 +259,28 @@ pub trait MediaHttp: Send + Sync {
     async fn send(&self, request: MediaHttpRequest) -> Result<MediaHttpResponse>;
 }
 
+pub enum CopyImageSource<'a> {
+    Local(UploadInput),
+    Remote {
+        file_id: &'a str,
+        reference: &'a MessageMediaReference,
+    },
+}
+
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 pub trait MediaTranscoder: Send + Sync {
+    /// Encode a single still PNG. An inadmissible or undecodable picture returns None.
+    async fn image_to_png(
+        &self,
+        _source: CopyImageSource<'_>,
+        _max_edge: Option<u32>,
+    ) -> Result<Option<EncodedImage>> {
+        Err(unsupported_media_operation(
+            "flare.media.image_copy_unavailable",
+        ))
+    }
+
     /// The variants of a picture to send. `send_original` keeps the file as given.
     /// `None` when this platform does not decode the picture.
     async fn image_variants(

@@ -665,6 +665,48 @@ BatchGetUserPresenceResponse batchGetUserPresenceResponseFromJson(Object? value)
   );
 }
 
+AttachmentPlan attachmentPlanFromJson(Object? value) {
+  const context = 'AttachmentPlan';
+  final json = _requiredWireObject(value, context);
+  final album = json['album'];
+  if (album is! List || album.any((index) => index is! int || index < 0)) {
+    throw FormatException('$context.album must contain nonnegative integers');
+  }
+  return AttachmentPlan(
+    album: List<int>.from(album),
+    messages: requiredWireListOfMaps(json['messages'], 'messages', context).map((value) {
+      final item = _requiredWireObject(value, context);
+      return AttachmentPlanMessage(
+        index: requiredIntField(item, 'index', context),
+        kind: _wireEnum(
+          AttachmentMessageKind.values,
+          requiredStringField(item, 'kind', context),
+          context,
+          'kind',
+        ),
+      );
+    }).toList(growable: false),
+    rejected: requiredWireListOfMaps(json['rejected'], 'rejected', context).map((value) {
+      final item = _requiredWireObject(value, context);
+      return AttachmentRejection(
+        index: requiredIntField(item, 'index', context),
+        reasonCode: requiredStringField(item, 'reasonCode', context),
+        limit: item['limit'] == null ? null : requiredIntField(item, 'limit', context),
+      );
+    }).toList(growable: false),
+  );
+}
+
+CopyableImageResponse copyableImageResponseFromJson(Object? value) {
+  const context = 'CopyableImageResponse';
+  final json = _requiredWireObject(value, context);
+  return CopyableImageResponse(
+    pngBase64: requiredStringField(json, 'pngBase64', context),
+    width: requiredIntField(json, 'width', context),
+    height: requiredIntField(json, 'height', context),
+  );
+}
+
 Map<String, Object?> saveMessageMediaRequestToMap(SaveMessageMediaRequest request) => {
   'messageId': request.messageId,
   if (request.imageIndex != null) 'imageIndex': request.imageIndex,

@@ -998,6 +998,18 @@
           "tauri": "sdk_media_dispatch_json"
         },
         {
+          "id": "flare.media.plan_attachments",
+          "core": "MediaApi::plan_attachments",
+          "c": "flare_media_dispatch_json:flare.media.plan_attachments",
+          "tauri": "sdk_media_dispatch_json"
+        },
+        {
+          "id": "flare.media.copyable_image",
+          "core": "MediaApi::copyable_image",
+          "c": "flare_media_dispatch_json:flare.media.copyable_image",
+          "tauri": "sdk_media_dispatch_json"
+        },
+        {
           "id": "media.save_plan",
           "core": "MediaApi::save_plan",
           "c": "flare_media_dispatch_json:save_plan",

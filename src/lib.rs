@@ -476,14 +476,14 @@ pub mod prelude {
         ServiceTransfer,
     };
     pub use crate::domain::media::port::{
-        EncodedImage, ImageVariants, MediaByteStream, MediaDeliverMeta, MediaDeliveryResult,
-        MediaHost, MediaHttp, MediaHttpRequest, MediaHttpResponse, MediaMetadata,
-        MediaServiceAdapter, MediaSink, MediaSinkCapabilities, MediaSourceReader, MediaTranscoder,
-        UploadInput, UploadInputKind,
+        CopyImageSource, EncodedImage, ImageVariants, MediaByteStream, MediaDeliverMeta,
+        MediaDeliveryResult, MediaHost, MediaHttp, MediaHttpRequest, MediaHttpResponse,
+        MediaMetadata, MediaServiceAdapter, MediaSink, MediaSinkCapabilities, MediaSourceReader,
+        MediaTranscoder, UploadInput, UploadInputKind,
     };
     pub use crate::domain::media::{
-        ImageHeader, ImageVariantMode, ImageVariantPlan, ImageVariantPolicy, blurhash,
-        inline_picture_bytes, picture_variant_plan,
+        ImageHeader, ImageVariantMode, ImageVariantPlan, ImageVariantPolicy, admitted_image_header,
+        blurhash, inline_picture_bytes, picture_variant_plan,
     };
     pub use crate::domain::notification::port::{
         InboundNotificationView, NotificationDispatchReport, NotificationHandleResult,
