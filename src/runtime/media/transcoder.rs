@@ -5,6 +5,7 @@ use crate::domain::media::port::{
     CopyImageSource, EncodedImage, ImageVariants, MediaTranscoder, UploadInput,
 };
 use crate::error::Result;
+use crate::infrastructure::platform::media::image_variants::{image_to_png, source_bytes};
 
 /// Decodes and encodes pictures on the blocking pool, off the session's tasks.
 pub(crate) struct BlockingImageTranscoder;
@@ -16,19 +17,23 @@ impl MediaTranscoder for BlockingImageTranscoder {
         source: CopyImageSource<'_>,
         max_edge: Option<u32>,
     ) -> Result<Option<EncodedImage>> {
-        let CopyImageSource::Local(source) = source else {
-            return Err(crate::domain::media::port::unsupported_media_operation(
-                "flare.media.image_copy_unavailable",
-            ));
-        };
-        crate::runtime::executor::run_blocking(move || {
-            Ok(
-                crate::infrastructure::platform::media::image_variants::image_to_png(
-                    &source, max_edge,
-                ),
-            )
-        })
-        .await
+        let encode = move |bytes: Vec<u8>| image_to_png(&bytes, max_edge);
+        match source {
+            CopyImageSource::Local(local) => {
+                crate::runtime::executor::run_blocking(move || {
+                    Ok(source_bytes(&local).and_then(encode))
+                })
+                .await
+            }
+            CopyImageSource::Bytes(bytes) => {
+                crate::runtime::executor::run_blocking(move || Ok(encode(bytes))).await
+            }
+            CopyImageSource::Remote { .. } => {
+                Err(crate::domain::media::port::unsupported_media_operation(
+                    "flare.media.image_copy_unavailable",
+                ))
+            }
+        }
     }
 
     async fn image_variants(

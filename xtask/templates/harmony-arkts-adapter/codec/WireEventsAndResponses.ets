@@ -799,6 +799,26 @@ export function mediaTransferRequestToMap(request: MediaTransferRequest): Record
   return {transferId: request.transferId};
 }
 
+export function planAttachmentsRequestToMap(request: PlanAttachmentsRequest): Record<string, Object> {
+  return {
+    candidates: request.candidates.map((candidate: AttachmentCandidate): Record<string, Object> => ({
+      name: candidate.name,
+      ...(candidate.mimeType !== undefined ? {mimeType: candidate.mimeType} : {}),
+      sizeBytes: candidate.sizeBytes,
+      headerBase64: candidate.headerBase64,
+      source: candidate.source,
+    })),
+  };
+}
+
+export function copyableImageRequestToMap(request: CopyableImageRequest): Record<string, Object> {
+  return {
+    messageId: request.messageId,
+    ...(request.imageIndex !== undefined ? {imageIndex: request.imageIndex} : {}),
+    ...(request.quoted !== undefined ? {quoted: request.quoted} : {}),
+  };
+}
+
 export function mediaUploadRecoveryFromJson(value: Object | undefined): MediaUploadRecovery {
   const json = recordValue(value);
   return {sameSession: field(json, 'sameSession') === true, afterRestart: field(json, 'afterRestart') === true, requiresSourceReselection: field(json, 'requiresSourceReselection') === true};

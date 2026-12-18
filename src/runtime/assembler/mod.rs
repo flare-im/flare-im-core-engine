@@ -447,6 +447,8 @@ fn assemble_session_apis(
         media_service.clone(),
         account_operation(current_user_id.clone(), "media", None),
     );
+    #[cfg(target_arch = "wasm32")]
+    let media = media.with_copy_image_account(store_ref.copy_image_account.clone());
     let capability_api = assemble_capability_api(
         &options.config,
         wired,

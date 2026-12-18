@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 /// A composition root opens its backend for the account selected by prepare.
 /// The opener completes backend recovery before returning. Reader methods are side-effect-free.
+/// On Web, durable backends use the opaque deployment identity forwarded by Core.
 #[async_trait::async_trait]
 pub trait AccountStoreOpener: std::any::Any + Send + Sync {
     /// Open repositories whose resources are managed by the caller.
@@ -100,6 +101,8 @@ pub struct StoreProvider {
     pub media_cache_invalidation: Option<Arc<dyn MediaCacheInvalidator>>,
     #[cfg(target_arch = "wasm32")]
     pub sent_picture_cache: Option<Arc<dyn crate::domain::SentPictureCacheWriter>>,
+    #[cfg(target_arch = "wasm32")]
+    pub copy_image_account: Option<Arc<dyn crate::domain::media::port::CopyImageAccount>>,
     pub media_cache_admin: Option<Arc<dyn MediaCacheAdmin>>,
     pub user_file_download_store: Option<Arc<dyn UserFileDownloadStore>>,
     pub user_profiles_reader: Option<Arc<dyn UserReader>>,
@@ -271,6 +274,8 @@ impl Clone for StoreProvider {
             media_cache_invalidation: self.media_cache_invalidation.clone(),
             #[cfg(target_arch = "wasm32")]
             sent_picture_cache: self.sent_picture_cache.clone(),
+            #[cfg(target_arch = "wasm32")]
+            copy_image_account: self.copy_image_account.clone(),
             media_cache_admin: self.media_cache_admin.clone(),
             user_file_download_store: self.user_file_download_store.clone(),
             user_profiles_reader: self.user_profiles_reader.clone(),

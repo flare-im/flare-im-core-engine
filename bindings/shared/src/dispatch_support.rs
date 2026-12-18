@@ -151,13 +151,21 @@ pub fn optional_media_reference(
     #[serde(crate = "flare_im_core_engine::serde", rename_all = "camelCase")]
     struct Fields {
         conversation_id: Option<String>,
-        message_seq: Option<i64>,
+        message_seq: Option<Value>,
     }
     let fields: Fields = flare_im_core_engine::json::from_value(params.clone())
         .map_err(|_| binding_invalid_parameter("invalid message media reference"))?;
     match (fields.conversation_id, fields.message_seq) {
         (None, None) => Ok(None),
         (Some(id), Some(seq)) => {
+            let seq = match seq {
+                Value::String(text) => text
+                    .parse::<i64>()
+                    .ok()
+                    .filter(|seq| seq.to_string() == text),
+                other => other.as_i64(),
+            }
+            .ok_or_else(|| binding_invalid_parameter("invalid message media reference"))?;
             flare_im_core_engine::client::api::MessageMediaReference::new(id, seq).map(Some)
         }
         _ => Err(binding_invalid_parameter(
@@ -960,6 +968,17 @@ mod tests {
         .unwrap();
         assert_eq!(r.conversation_id(), "chat-1");
         assert_eq!(r.message_seq(), 7);
+        for seq in [
+            serde_json::json!(i64::MAX),
+            serde_json::json!("9223372036854775807"),
+        ] {
+            let reference = optional_media_reference(
+                &serde_json::json!({"conversationId":"chat-1","messageSeq":seq}),
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(reference.message_seq(), i64::MAX);
+        }
         assert!(
             optional_media_reference(&serde_json::json!({"fileId":"f"}))
                 .unwrap()
@@ -968,7 +987,16 @@ mod tests {
         for bad in [
             serde_json::json!({"conversationId":"chat-1"}),
             serde_json::json!({"messageSeq":7}),
-            serde_json::json!({"conversationId":"chat-1","messageSeq":"7"}),
+            serde_json::json!({"conversationId":"chat-1","messageSeq":"07"}),
+            serde_json::json!({"conversationId":"chat-1","messageSeq":"+7"}),
+            serde_json::json!({"conversationId":"chat-1","messageSeq":" 7"}),
+            serde_json::json!({"conversationId":"chat-1","messageSeq":"7.0"}),
+            serde_json::json!({"conversationId":"chat-1","messageSeq":"7e0"}),
+            serde_json::json!({"conversationId":"chat-1","messageSeq":"0"}),
+            serde_json::json!({"conversationId":"chat-1","messageSeq":"-1"}),
+            serde_json::json!({"conversationId":"chat-1","messageSeq":"9223372036854775808"}),
+            serde_json::json!({"conversationId":"chat-1","messageSeq":9223372036854775808_u64}),
+            serde_json::json!({"conversationId":"chat-1","messageSeq":7.0}),
             serde_json::json!({"conversationId":false,"messageSeq":7}),
             serde_json::json!({"conversationId":" chat-1","messageSeq":7}),
             serde_json::json!({"conversationId":"chat-1","messageSeq":0}),

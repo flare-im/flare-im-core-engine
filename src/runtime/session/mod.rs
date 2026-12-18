@@ -96,6 +96,11 @@ pub(crate) struct SessionEndWatch {
 }
 
 impl SessionEndWatch {
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn generation(&self) -> u64 {
+        self.generation
+    }
+
     pub(crate) async fn run<T>(
         &self,
         operation: impl std::future::Future<Output = Result<T>>,

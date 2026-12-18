@@ -19,6 +19,16 @@ fn only_pictures_within_the_pixel_budget_are_decoded() {
     assert!(!ImageVariantPolicy::admits(u32::MAX, u32::MAX));
 }
 
+#[test]
+fn original_copy_has_a_lower_pixel_budget_than_preview_and_send() {
+    let edge = Some(ImageVariantPolicy::ORIGINAL_EDGE);
+    assert!(ImageVariantPolicy::admits_copy_source(8000, 5000, None));
+    assert!(!ImageVariantPolicy::admits_copy_source(8001, 5000, None));
+    assert!(ImageVariantPolicy::admits_copy_source(8000, 8000, edge));
+    assert!(!ImageVariantPolicy::admits_copy_source(8001, 8000, edge));
+    assert!(ImageVariantPolicy::admits(8000, 8000));
+}
+
 fn header(format: ImageFormat, animated: bool, width: u32, height: u32) -> ImageHeader {
     ImageHeader {
         format,

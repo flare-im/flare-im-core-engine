@@ -160,6 +160,13 @@ impl StorageAccount {
     }
 }
 
+impl flare_im_core_engine::model::media::port::CopyImageAccount for StorageAccount {
+    fn active_partition(&self) -> Result<&str> {
+        self.ensure_open()?;
+        Ok(&self.scope)
+    }
+}
+
 /// The JS storage host's methods, read by name and bound to the host object when it
 /// is installed, so a host never depends on the order of its callbacks.
 struct StorageCallbacks {

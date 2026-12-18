@@ -1,4 +1,4 @@
-//! What a send uploads for one picture. Defined once here; every platform's transcoder applies it.
+//! Shared media policy for picture variants, attachment planning and image copying.
 
 use flare_im_core_protocol::common::ImageFormat;
 
@@ -71,7 +71,18 @@ impl ImageVariantPolicy {
 
     /// Whether a picture of this size is decoded at all.
     pub fn admits(width: u32, height: u32) -> bool {
-        width > 0 && height > 0 && u64::from(width) * u64::from(height) <= Self::MAX_SOURCE_PIXELS
+        admits_pixels(width, height, Self::MAX_SOURCE_PIXELS)
+    }
+
+    /// A copy without an edge limit uses the original and has a lower pixel budget.
+    /// A preview can use the normal decode budget before being resized to the requested edge.
+    pub fn admits_copy_source(width: u32, height: u32, max_edge: Option<u32>) -> bool {
+        let limit = if max_edge.is_none() {
+            u64::from(MAX_IMAGE_PIXELS)
+        } else {
+            Self::MAX_SOURCE_PIXELS
+        };
+        admits_pixels(width, height, limit)
     }
 
     /// What to make for a picture with this header; `None` sends it as is (over the pixel budget).
@@ -187,6 +198,10 @@ const MAX_IMAGE_PIXELS: u32 = 40_000_000;
 const MAX_FILE_BYTES: u32 = 100 * 1024 * 1024;
 pub const MAX_ATTACHMENT_HEADER_BYTES: usize = 1024 * 1024;
 
+fn admits_pixels(width: u32, height: u32, limit: u64) -> bool {
+    width > 0 && height > 0 && u64::from(width) * u64::from(height) <= limit
+}
+
 const DOCUMENT_EXTENSIONS: &[&str] = &[
     "pdf", "txt", "md", "csv", "json", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "zip", "rar",
     "7z", "mp3", "m4a", "wav",
@@ -262,7 +277,7 @@ fn classify(
         }
         let (width, height) =
             pixel_size(&mut Cursor::new(head)).ok_or((Reason::TypeUnsupported, None))?;
-        if u64::from(width) * u64::from(height) > u64::from(MAX_IMAGE_PIXELS) {
+        if !admits_pixels(width, height, u64::from(MAX_IMAGE_PIXELS)) {
             return Err((Reason::TooManyPixels, Some(MAX_IMAGE_PIXELS)));
         }
         return Ok(None);

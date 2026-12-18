@@ -18,6 +18,11 @@ impl SessionGeneration for SessionGuard {
         !self.retired()
     }
 
+    #[cfg(target_arch = "wasm32")]
+    fn captured_generation(&self) -> Option<u64> {
+        self.generation.as_ref().map(SessionEndWatch::generation)
+    }
+
     async fn capture_user(&self) -> Result<Option<String>> {
         SessionGuard::capture_user(self).await
     }

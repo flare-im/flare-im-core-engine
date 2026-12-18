@@ -20,6 +20,8 @@ pub trait SessionScope: Send + Sync {
 #[async_trait::async_trait]
 pub trait SessionGeneration: Send + Sync {
     fn is_current(&self) -> bool;
+    #[cfg(target_arch = "wasm32")]
+    fn captured_generation(&self) -> Option<u64>;
     async fn capture_user(&self) -> Result<Option<String>>;
     async fn ensure_unchanged(&self, expected_user: Option<&str>) -> Result<()>;
     async fn wait_until_session_changes(&self, expected_user: &str);

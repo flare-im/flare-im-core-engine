@@ -261,16 +261,45 @@ pub trait MediaHttp: Send + Sync {
 
 pub enum CopyImageSource<'a> {
     Local(UploadInput),
+    #[cfg(not(target_arch = "wasm32"))]
+    Bytes(Vec<u8>),
     Remote {
         file_id: &'a str,
         reference: &'a MessageMediaReference,
+        #[cfg(target_arch = "wasm32")]
+        session: CopyImageSession<'a>,
     },
+}
+
+/// Account partition of the store opened for a browser session.
+#[cfg(target_arch = "wasm32")]
+pub trait CopyImageAccount: Send + Sync {
+    fn active_partition(&self) -> Result<&str>;
+}
+
+/// Borrowed from the account facade for one invocation of the browser transcoder.
+#[cfg(target_arch = "wasm32")]
+pub struct CopyImageSession<'a> {
+    pub(crate) account: &'a dyn CopyImageAccount,
+    pub(crate) guard: &'a dyn crate::domain::session::port::SessionGeneration,
+    pub(crate) generation: u64,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl CopyImageSession<'_> {
+    pub fn active_scope(&self) -> Result<(&str, u64)> {
+        if !self.guard.is_current() {
+            return Err(self.guard.session_changed_error());
+        }
+        Ok((self.account.active_partition()?, self.generation))
+    }
 }
 
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 pub trait MediaTranscoder: Send + Sync {
-    /// Encode a single still PNG. An inadmissible or undecodable picture returns None.
+    /// Encode a single still PNG. `None` for the edge selects the original's copy pixel limit.
+    /// An inadmissible or undecodable picture returns `Ok(None)`.
     async fn image_to_png(
         &self,
         _source: CopyImageSource<'_>,
@@ -421,6 +450,14 @@ pub trait MediaServiceAdapter: Send + Sync {
                     .await?,
             ),
         })
+    }
+
+    /// Read the signed body for one copy invocation without filling the display cache.
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn read_copy_image_bytes(&self, _access: &MediaAccessUrl) -> Result<Vec<u8>> {
+        Err(unsupported_media_operation(
+            "flare.media.image_copy_unavailable",
+        ))
     }
 
     async fn resolve_for_display(&self, file_id: &str, expires_in: i32) -> Result<RenderableMedia> {

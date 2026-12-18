@@ -7,18 +7,21 @@ use flare_im_core_engine::client::api::CopyableImageRequest;
 use flare_im_core_engine::client::{IMClient, LoginDbKind};
 use flare_im_core_engine::model::media::port::{MediaServiceAdapter, MessageMediaReference};
 use flare_im_core_engine::model::message::{IMMessage, MessageStatus, MessageType};
-use flare_im_core_engine::model::{Elem, MediaCacheEntryVo};
+use flare_im_core_engine::model::{Elem, MediaResolvedAccess};
 use flare_im_core_engine::prelude::SdkConfigOverlay;
-use flare_im_core_engine::storage::in_memory_im_provider;
+use flare_im_core_engine::storage::{StoreProvider, in_memory_im_provider};
 use flare_im_core_engine::{ErrorCode, Result};
 use flare_im_core_protocol::common::{MessageRetentionPolicy, RetentionMode};
-use image::{DynamicImage, Frame, ImageFormat, Rgba, RgbaImage};
+use image::{DynamicImage, Frame, GrayImage, ImageFormat, ImageReader, Luma, Rgba, RgbaImage};
 use serde_json::json;
+
+#[path = "copyable_image/bounded_read.rs"]
+mod bounded_read;
 
 #[derive(Default)]
 struct CachedImages {
     root: PathBuf,
-    reads: Mutex<Vec<String>>,
+    reads: Mutex<Vec<(String, i64)>>,
 }
 
 #[async_trait]
@@ -32,21 +35,23 @@ impl MediaServiceAdapter for CachedImages {
         panic!("copy never uploads")
     }
 
-    async fn cache_remote_media(
+    async fn resolve_media_access_with_reference(
         &self,
         file_id: &str,
         _: i32,
         reference: Option<&MessageMediaReference>,
-    ) -> Result<MediaCacheEntryVo> {
-        assert_eq!(reference.unwrap().conversation_id(), "conversation");
-        self.reads.lock().unwrap().push(file_id.into());
+    ) -> Result<MediaResolvedAccess> {
+        let reference = reference.unwrap();
+        assert_eq!(reference.conversation_id(), "conversation");
+        self.reads
+            .lock()
+            .unwrap()
+            .push((file_id.into(), reference.message_seq()));
         let path = self.root.join(file_id);
-        Ok(MediaCacheEntryVo {
-            file_id: file_id.into(),
-            local_path: path.display().to_string(),
-            mime_type: String::new(),
-            size_bytes: i64::try_from(path.metadata().unwrap().len()).unwrap(),
-            updated_at_ms: 0,
+        Ok(MediaResolvedAccess {
+            source: "local".into(),
+            local_path: Some(path.display().to_string()),
+            remote: None,
         })
     }
 }
@@ -73,6 +78,29 @@ fn png(root: &Path, id: &str, width: u32, color: [u8; 4]) {
     let mut bytes = Cursor::new(Vec::new());
     image.write_to(&mut bytes, ImageFormat::Png).unwrap();
     std::fs::write(root.join(id), bytes.into_inner()).unwrap();
+}
+
+async fn prepared_client(root: &Path, stores: StoreProvider, cache: Arc<CachedImages>) -> IMClient {
+    let client = IMClient::builder()
+        .stores(stores.clone())
+        .media_service(cache)
+        .build()
+        .unwrap();
+    client
+        .init(
+            None,
+            Some(SdkConfigOverlay {
+                data_url: Some(root.display().to_string()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+    client
+        .prepare("copy-test", LoginDbKind::provided(stores))
+        .await
+        .unwrap();
+    client
 }
 
 #[tokio::test]
@@ -125,25 +153,7 @@ async fn copies_requested_album_and_quoted_images_and_blocks_restricted_content(
         root: root.clone(),
         ..Default::default()
     });
-    let client = IMClient::builder()
-        .stores(stores.clone())
-        .media_service(cache.clone())
-        .build()
-        .unwrap();
-    client
-        .init(
-            None,
-            Some(SdkConfigOverlay {
-                data_url: Some(root.display().to_string()),
-                ..Default::default()
-            }),
-        )
-        .await
-        .unwrap();
-    client
-        .prepare("copy-test", LoginDbKind::provided(stores))
-        .await
-        .unwrap();
+    let client = prepared_client(&root, stores, cache.clone()).await;
     let media = client.connected_apis().await.unwrap().media_api;
 
     for (id, index, quoted, width, color) in [
@@ -182,8 +192,95 @@ async fn copies_requested_album_and_quoted_images_and_blocks_restricted_content(
         assert_eq!(error.as_localized().unwrap().reason, reason);
     }
     assert_eq!(
-        *cache.reads.lock().unwrap(),
-        ["second", "animated", "broken", "second"]
+        cache.reads.lock().unwrap().as_slice(),
+        [
+            ("second".into(), 1),
+            ("animated".into(), 2),
+            ("broken".into(), 5),
+            ("second".into(), 5),
+        ]
+    );
+    client.uninit().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn copies_original_at_pixel_limit_and_uses_only_the_referenced_preview_above_it() {
+    let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&root).unwrap();
+    for (id, width) in [("at-limit", 8000), ("over-limit", 8001)] {
+        GrayImage::from_pixel(width, 5000, Luma([23]))
+            .save_with_format(root.join(id), ImageFormat::Png)
+            .unwrap();
+    }
+    png(&root, "preview", 3000, [4, 5, 6, 255]);
+    let stores = in_memory_im_provider();
+    stores
+        .messages
+        .save_batch(&[
+            message(
+                "at-boundary",
+                1,
+                MessageType::Image,
+                json!({"contentType":"image","description":"","source":image_info("at-limit"),"thumbnail":image_info("preview")}),
+            ),
+            message(
+                "with-preview",
+                2,
+                MessageType::ImageGroup,
+                json!({"contentType":"image_group","images":[image_info("at-limit"),image_info("over-limit")],
+                    "thumbnails":[{"imageIndex":1,"thumbnail":image_info("preview")}],"description":"","metadata":{}}),
+            ),
+            message(
+                "without-preview",
+                3,
+                MessageType::Image,
+                json!({"contentType":"image","description":"","source":image_info("over-limit")}),
+            ),
+        ])
+        .await
+        .unwrap();
+    let cache = Arc::new(CachedImages {
+        root: root.clone(),
+        ..Default::default()
+    });
+    let client = prepared_client(&root, stores, cache.clone()).await;
+    let media = client.connected_apis().await.unwrap().media_api;
+    let copy = |id: &str, image_index| {
+        media.copyable_image(CopyableImageRequest {
+            message_id: id.into(),
+            image_index,
+            quoted: false,
+        })
+    };
+
+    let original = copy("at-boundary", None).await.unwrap();
+    assert_eq!((original.width, original.height), (8000, 5000));
+    let reader = ImageReader::with_format(Cursor::new(original.bytes), ImageFormat::Png);
+    assert_eq!(reader.into_dimensions().unwrap(), (8000, 5000));
+
+    let preview = copy("with-preview", Some(1)).await.unwrap();
+    assert_eq!((preview.width, preview.height), (2560, 1));
+    let decoded = image::load_from_memory_with_format(&preview.bytes, ImageFormat::Png)
+        .unwrap()
+        .into_rgba8();
+    assert_eq!(decoded.dimensions(), (2560, 1));
+    assert_eq!(decoded.get_pixel(0, 0).0, [4, 5, 6, 255]);
+
+    let error = copy("without-preview", None).await.unwrap_err();
+    assert_eq!(error.code(), Some(ErrorCode::MessageFormatError));
+    assert_eq!(
+        error.as_localized().unwrap().reason,
+        "flare.media.image_copy_decode_failed"
+    );
+    assert_eq!(
+        cache.reads.lock().unwrap().as_slice(),
+        [
+            ("at-limit".into(), 1),
+            ("over-limit".into(), 2),
+            ("preview".into(), 2),
+            ("over-limit".into(), 3),
+        ]
     );
     client.uninit().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();

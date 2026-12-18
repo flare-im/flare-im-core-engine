@@ -11,6 +11,11 @@ impl SessionOperation {
         Self(Some(generation))
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn generation_guard(&self) -> Option<&dyn SessionGeneration> {
+        self.0.as_deref()
+    }
+
     pub(crate) fn retired(&self) -> bool {
         self.0
             .as_ref()

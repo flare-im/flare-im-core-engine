@@ -2,6 +2,7 @@
 import { CreateClientResponse, MediaUploadResponse, DeleteMediaFileResponse, MediaAccessUrl, MediaResolvedAccess, MediaCacheEntry, MediaCacheStats, UserDownloadSubfolderResponse, UserDownloadSavedPathResponse, UserDownloadDirectory, UserFileDownloadResult, SdkVersion, FfiContractVersion, DataRootResponse, CurrentUserIdResponse, ReadReceiptMembersPage, MessageReadSummary } from '../../model';
 import { FlareSdkException } from '../../bridge/FlareSdkException';
 import { OpenedMessage } from '../../model';
+import { AttachmentMessageKind, AttachmentPlan, AttachmentPlanMessage, AttachmentRejection, CopyableImageResponse } from '../../model';
 
 function coreObject(value: Object | undefined, context: string): Record<string, Object> {
   if (value !== null && value !== undefined && typeof value === 'object' && !Array.isArray(value)) {
@@ -32,6 +33,54 @@ function coreStrings(value: Object | undefined, name: string): Array<string> {
     return (value as Array<Object>).map((item: Object): string => coreString(item, name));
   }
   throw new FlareSdkException('invalidParameter', `${name} must be a string array`, 'wire.decode');
+}
+
+function attachmentArray(value: Object | undefined, name: string): Array<Object> {
+  if (Array.isArray(value)) return value as Array<Object>;
+  throw new FlareSdkException('invalidParameter', `${name} must be an array`, 'wire.decode');
+}
+
+function attachmentUInt32(value: Object | undefined, name: string): number {
+  const index = coreInteger(value, name, true);
+  if (index <= 0xffffffff) return index;
+  throw new FlareSdkException('invalidParameter', `${name} exceeds UInt32`, 'wire.decode');
+}
+
+function attachmentPlanMessageFromJson(value: Object): AttachmentPlanMessage {
+  const json = coreObject(value, 'AttachmentPlanMessage');
+  const kind = json['kind'];
+  if (kind !== AttachmentMessageKind.Video && kind !== AttachmentMessageKind.File) {
+    throw new FlareSdkException('invalidParameter', 'AttachmentPlanMessage.kind must be video or file', 'wire.decode');
+  }
+  return {index: attachmentUInt32(json['index'], 'AttachmentPlanMessage.index'), kind};
+}
+
+function attachmentRejectionFromJson(value: Object): AttachmentRejection {
+  const json = coreObject(value, 'AttachmentRejection');
+  return {
+    index: attachmentUInt32(json['index'], 'AttachmentRejection.index'),
+    reasonCode: coreString(json['reasonCode'], 'AttachmentRejection.reasonCode'),
+    limit: json['limit'] == null ? undefined : attachmentUInt32(json['limit'], 'AttachmentRejection.limit'),
+  };
+}
+
+export function attachmentPlanFromJson(value: Object | undefined): AttachmentPlan {
+  const json = coreObject(value, 'AttachmentPlan');
+  return {
+    album: attachmentArray(json['album'], 'AttachmentPlan.album')
+      .map((item: Object): number => attachmentUInt32(item, 'AttachmentPlan.album')),
+    messages: attachmentArray(json['messages'], 'AttachmentPlan.messages').map(attachmentPlanMessageFromJson),
+    rejected: attachmentArray(json['rejected'], 'AttachmentPlan.rejected').map(attachmentRejectionFromJson),
+  };
+}
+
+export function copyableImageResponseFromJson(value: Object | undefined): CopyableImageResponse {
+  const json = coreObject(value, 'CopyableImageResponse');
+  return {
+    pngBase64: coreString(json['pngBase64'], 'CopyableImageResponse.pngBase64'),
+    width: attachmentUInt32(json['width'], 'CopyableImageResponse.width'),
+    height: attachmentUInt32(json['height'], 'CopyableImageResponse.height'),
+  };
 }
 
 function coreReadSummary(value: Object | undefined): MessageReadSummary {

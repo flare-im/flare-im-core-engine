@@ -217,4 +217,17 @@ impl MediaServiceAdapter for MediaService {
     ) -> Result<MediaResolvedAccess> {
         MediaService::resolve_media_access(self, file_id, expires_in, reference).await
     }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn read_copy_image_bytes(&self, access: &MediaAccessUrl) -> Result<Vec<u8>> {
+        let max_bytes = usize::try_from(crate::domain::media::ImageVariantPolicy::MAX_SOURCE_BYTES)
+            .map_err(|_| {
+                CoreSdkError::system("image copy limit exceeds the platform byte range")
+            })?;
+        let (bytes, _) = self
+            .http
+            .get_private_bytes_full_url(&access.url, &HashMap::new(), max_bytes)
+            .await?;
+        Ok(bytes)
+    }
 }

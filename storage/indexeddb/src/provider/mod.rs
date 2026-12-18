@@ -777,6 +777,7 @@ pub(crate) async fn build_account_store(
                 user_id: account_user_id.clone(),
             },
         ));
+        store.copy_image_account = Some(Arc::new(account));
         return Ok(store);
     }
 
@@ -848,7 +849,8 @@ pub(crate) async fn build_account_store(
         // The host owns browser media bytes. Keep native cache-based prefetch disabled.
         media_cache_store: None,
         media_cache_invalidation: Some(Arc::new(account.clone())),
-        sent_picture_cache: Some(Arc::new(account)),
+        sent_picture_cache: Some(Arc::new(account.clone())),
+        copy_image_account: Some(Arc::new(account)),
         media_cache_admin: None,
         user_file_download_store: None,
         user_profiles_reader: Some(cache.profiles_reader),

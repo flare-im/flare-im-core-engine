@@ -493,6 +493,26 @@ public func mediaTransferRequestToJson(request: MediaTransferRequest): String {
     return json.toJsonString()
 }
 
+public func planAttachmentsRequestToJson(request: PlanAttachmentsRequest): String {
+    let json = CjJsonObject()
+    json.put("candidates", jsonValueFromRaw(request.candidates).asArray())
+    return json.toJsonString()
+}
+
+public func copyableImageRequestToJson(request: CopyableImageRequest): String {
+    let json = CjJsonObject()
+    jsonPutString(json, "messageId", request.messageId)
+    match (request.imageIndex) {
+        case Some(value) => jsonPutInt(json, "imageIndex", Int64(value))
+        case None => ()
+    }
+    match (request.quoted) {
+        case Some(value) => jsonPutBool(json, "quoted", value)
+        case None => ()
+    }
+    return json.toJsonString()
+}
+
 public func mediaUploadRecoveryFromJson(raw: String): MediaUploadRecovery {
     let object = wireDecodeResponseObject(jsonObjectFromRaw(raw))
     return MediaUploadRecovery(sameSession: jsonBoolField(object, "sameSession", false), afterRestart: jsonBoolField(object, "afterRestart", false), requiresSourceReselection: jsonBoolField(object, "requiresSourceReselection", false))

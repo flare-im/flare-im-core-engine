@@ -26,6 +26,8 @@ pub fn in_memory_empty_im_provider() -> StoreProvider {
         media_cache_invalidation: None,
         #[cfg(target_arch = "wasm32")]
         sent_picture_cache: None,
+        #[cfg(target_arch = "wasm32")]
+        copy_image_account: None,
         media_cache_admin: None,
         user_file_download_store: None,
         user_profiles_reader: Some(user_profiles.clone()),

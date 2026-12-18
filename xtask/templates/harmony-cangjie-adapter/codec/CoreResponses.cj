@@ -31,6 +31,30 @@ private func coreStrings(value: CjJsonValue): Array<String> {
     return Array<String>(items.size, { index => items[index].asString().getValue() })
 }
 
+private func copyImageUInt32(value: CjJsonValue): UInt32 {
+    let size = coreUInt(value)
+    if (size > 0xffffffff) { throw Exception("SDK response exceeds UInt32") }
+    return UInt32(size)
+}
+
+public func attachmentPlanFromJson(raw: String): AttachmentPlan {
+    let json = wireDecodeResponseObject(jsonObjectFromRaw(raw))
+    return AttachmentPlan(
+        album: coreValue(json, "album").asArray().toJsonString(),
+        messages: coreValue(json, "messages").asArray().toJsonString(),
+        rejected: coreValue(json, "rejected").asArray().toJsonString()
+    )
+}
+
+public func copyableImageResponseFromJson(raw: String): CopyableImageResponse {
+    let json = wireDecodeResponseObject(jsonObjectFromRaw(raw))
+    return CopyableImageResponse(
+        pngBase64: coreValue(json, "pngBase64").asString().getValue(),
+        width: copyImageUInt32(coreValue(json, "width")),
+        height: copyImageUInt32(coreValue(json, "height"))
+    )
+}
+
 private func coreSummary(value: CjJsonValue): MessageReadSummary {
     return match (messageReadSummaryFromValue(value)) {
         case Some(summary) => summary

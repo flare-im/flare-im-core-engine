@@ -23,7 +23,7 @@ pub(crate) fn image_variants(
     variants_of(&source_bytes(source)?, mode)
 }
 
-fn source_bytes(source: &UploadInput) -> Option<Vec<u8>> {
+pub(crate) fn source_bytes(source: &UploadInput) -> Option<Vec<u8>> {
     match source.kind {
         UploadInputKind::Path => {
             let file = std::fs::File::open(&source.locator).ok()?;
@@ -46,7 +46,7 @@ pub(crate) fn variants_of(
     mode: impl Into<ImageVariantMode>,
 ) -> Option<ImageVariants> {
     let (header, plan) = picture_variant_plan(bytes, mode)?;
-    let picture = decode(bytes, header.format)?;
+    let picture = decode(bytes, header.format, ImageVariantPolicy::admits)?;
     let decoded = (picture.width(), picture.height());
     let compress = plan.compress && !has_transparency(&picture);
     let rgb = flatten_on_white(picture);
@@ -74,10 +74,14 @@ pub(crate) fn variants_of(
     ))
 }
 
-pub(crate) fn image_to_png(source: &UploadInput, max_edge: Option<u32>) -> Option<EncodedImage> {
-    let bytes = source_bytes(source)?;
-    let header = crate::domain::media::admitted_image_header(&bytes)?;
-    let mut picture = decode(&bytes, header.format)?;
+pub(crate) fn image_to_png(bytes: &[u8], max_edge: Option<u32>) -> Option<EncodedImage> {
+    if u64::try_from(bytes.len()).ok()? > ImageVariantPolicy::MAX_SOURCE_BYTES {
+        return None;
+    }
+    let admits = |width, height| ImageVariantPolicy::admits_copy_source(width, height, max_edge);
+    let header = crate::domain::media::admitted_image_header(bytes)
+        .filter(|header| admits(header.width, header.height))?;
+    let mut picture = decode(bytes, header.format, admits)?;
     if let Some(edge) = max_edge {
         let (width, height) = ImageVariantPolicy::fit(picture.width(), picture.height(), edge);
         if (width, height) != (picture.width(), picture.height()) {
@@ -93,7 +97,7 @@ pub(crate) fn image_to_png(source: &UploadInput, max_edge: Option<u32>) -> Optio
     })
 }
 
-fn decode(bytes: &[u8], format: Format) -> Option<DynamicImage> {
+fn decode(bytes: &[u8], format: Format, admits: impl Fn(u32, u32) -> bool) -> Option<DynamicImage> {
     let format = match format {
         Format::Jpeg => ImageFormat::Jpeg,
         Format::Gif => ImageFormat::Gif,
@@ -104,7 +108,7 @@ fn decode(bytes: &[u8], format: Format) -> Option<DynamicImage> {
     reader.limits(decode_limits());
     let mut decoder = reader.into_decoder().ok()?;
     let (width, height) = decoder.dimensions();
-    if !ImageVariantPolicy::admits(width, height) {
+    if !admits(width, height) {
         return None;
     }
     let orientation = decoder.orientation().ok()?;

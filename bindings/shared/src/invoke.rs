@@ -275,6 +275,8 @@ pub fn is_session_scoped_operation(slots: &crate::ExtensionSlots, operation: &st
         operation,
         "connection.disconnect"
             | "connection.reconnect_now"
+            | "flare.media.plan_attachments"
+            | "flare.media.copyable_image"
             | "sdk.update_access_token"
             | "rich_doc_v2.create_message"
             | "rich_doc_v2.edit_message"

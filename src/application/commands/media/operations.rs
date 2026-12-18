@@ -10,6 +10,8 @@ use crate::application::queries::{
 };
 use crate::domain::link::port::Clock;
 use crate::domain::media::port::MediaServiceAdapter;
+#[cfg(target_arch = "wasm32")]
+use crate::domain::media::port::{CopyImageAccount, CopyImageSession, unsupported_media_operation};
 use crate::domain::media::port::{
     MediaMetadata, ProcessedMedia, UploadInput, UploadInputKind, UploadProgressSink,
     UploadTransferPort,
@@ -25,6 +27,8 @@ pub(crate) struct MediaOperations {
     handler: Arc<dyn MediaServiceAdapter>,
     transfers: Arc<dyn UploadTransferPort>,
     transcoder: Option<Arc<dyn crate::domain::media::port::MediaTranscoder>>,
+    #[cfg(target_arch = "wasm32")]
+    copy_image_account: Option<Arc<dyn CopyImageAccount>>,
     outbox: Option<Arc<dyn crate::domain::ReliableSendQueuePort>>,
     session_guard: SessionOperation,
     pub(crate) access: MediaAccess,
@@ -44,6 +48,8 @@ impl MediaOperations {
             handler,
             transfers,
             transcoder: None,
+            #[cfg(target_arch = "wasm32")]
+            copy_image_account: None,
             outbox: None,
             session_guard,
         }
@@ -57,6 +63,34 @@ impl MediaOperations {
         self
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn with_copy_image_account(
+        mut self,
+        account: Option<Arc<dyn CopyImageAccount>>,
+    ) -> Self {
+        self.copy_image_account = account;
+        self
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn copy_image_session(&self) -> Result<CopyImageSession<'_>> {
+        let guard = self.session_guard.generation_guard().ok_or_else(|| {
+            crate::CoreSdkError::localized(crate::ErrorCode::NotConnected, "SDK not connected")
+        })?;
+        let generation = guard
+            .captured_generation()
+            .ok_or_else(|| guard.session_changed_error())?;
+        let account = self
+            .copy_image_account
+            .as_deref()
+            .ok_or_else(|| unsupported_media_operation("flare.media.image_copy_unavailable"))?;
+        Ok(CopyImageSession {
+            account,
+            guard,
+            generation,
+        })
+    }
+
     pub(crate) async fn copyable_image(
         &self,
         request: CopyableImageRequest,
@@ -67,6 +101,33 @@ impl MediaOperations {
             request,
         ))
         .await
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) async fn copy_image_source(
+        &self,
+        file_id: &str,
+        reference: &crate::domain::media::port::MessageMediaReference,
+    ) -> Result<crate::domain::media::port::CopyImageSource<'_>> {
+        use crate::domain::media::port::CopyImageSource;
+
+        let access = self
+            .access
+            .resolve_media_access_with_reference(file_id, 600, Some(reference))
+            .await?;
+        if let Some(path) = access.local_path {
+            return Ok(CopyImageSource::Local(UploadInput::path(path)));
+        }
+        let remote = access.remote.ok_or_else(|| {
+            crate::CoreSdkError::localized(
+                crate::ErrorCode::ServiceUnavailable,
+                "flare.media.image_copy_download_failed",
+            )
+        })?;
+        self.handler
+            .read_copy_image_bytes(&remote)
+            .await
+            .map(CopyImageSource::Bytes)
     }
 
     pub(crate) fn with_outbox(

@@ -2,6 +2,9 @@
 export * from './CoreResponses';
 export * from './WirePlugins';
 import {
+  AttachmentCandidate,
+  CopyableImageRequest,
+  PlanAttachmentsRequest,
   MessageKey,
   MessageLookupResponse,
   MediaUploadRecoveryRequest,

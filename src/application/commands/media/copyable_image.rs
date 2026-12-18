@@ -1,8 +1,6 @@
 use crate::application::commands::media::operations::MediaOperations;
 use crate::domain::content::model::message_elem::ImageInfoElem;
 use crate::domain::media::ImageVariantPolicy;
-#[cfg(not(target_arch = "wasm32"))]
-use crate::domain::media::port::{CopyImageSource, UploadInput};
 use crate::domain::media::port::{EncodedImage, MediaTranscoder, MessageMediaReference};
 use crate::domain::{Elem, IMMessage, MessageStatus};
 use crate::error::{CoreSdkError, ErrorCode, Result};
@@ -52,6 +50,9 @@ pub(crate) async fn copyable_image(
     let png = match (original, &target.fallback) {
         (Some(png), _) => Some(png),
         (None, Some(id)) => {
+            if target.original.is_some() {
+                ensure_selected(media, &request, &target).await?;
+            }
             transcode(
                 media,
                 transcoder,
@@ -71,14 +72,25 @@ pub(crate) async fn copyable_image(
     })?;
 
     // A remote cache fill or codec can finish after a retention or recall update.
-    if select(media, &request).await? != target {
-        return Err(denied("flare.media.image_copy_changed"));
-    }
+    ensure_selected(media, &request, &target).await?;
+    #[cfg(target_arch = "wasm32")]
+    media.copy_image_session()?.active_scope()?;
     Ok(CopyableImageResponse {
         bytes: png.bytes,
         width: png.width,
         height: png.height,
     })
+}
+
+async fn ensure_selected(
+    media: &MediaOperations,
+    request: &CopyableImageRequest,
+    target: &ImageSelection,
+) -> Result<()> {
+    if &select(media, request).await? != target {
+        return Err(denied("flare.media.image_copy_changed"));
+    }
+    Ok(())
 }
 
 async fn select(media: &MediaOperations, request: &CopyableImageRequest) -> Result<ImageSelection> {
@@ -221,7 +233,7 @@ fn denied(reason: &str) -> CoreSdkError {
 }
 
 async fn transcode(
-    _media: &MediaOperations,
+    media: &MediaOperations,
     transcoder: &dyn MediaTranscoder,
     id: &str,
     reference: &MessageMediaReference,
@@ -229,8 +241,8 @@ async fn transcode(
 ) -> Result<Option<EncodedImage>> {
     #[cfg(not(target_arch = "wasm32"))]
     let png = {
-        let entry = match _media.cache_remote_media(id, 600, Some(reference)).await {
-            Ok(entry) => entry,
+        let source = match media.copy_image_source(id, reference).await {
+            Ok(source) => source,
             Err(error)
                 if error.code() == Some(ErrorCode::ResourceExhausted) && max_edge.is_none() =>
             {
@@ -238,12 +250,7 @@ async fn transcode(
             }
             Err(error) => return Err(error),
         };
-        transcoder
-            .image_to_png(
-                CopyImageSource::Local(UploadInput::path(entry.local_path)),
-                max_edge,
-            )
-            .await
+        transcoder.image_to_png(source, max_edge).await
     };
     #[cfg(target_arch = "wasm32")]
     let png = transcoder
@@ -251,6 +258,7 @@ async fn transcode(
             crate::domain::media::port::CopyImageSource::Remote {
                 file_id: id,
                 reference,
+                session: media.copy_image_session()?,
             },
             max_edge,
         )
