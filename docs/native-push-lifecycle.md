@@ -16,7 +16,7 @@ Generated APIs are `updatePushToken(PushTokenInput)`, `clearPushToken({provider}
 `setPushPermission({allowed})`, `reconcilePush()`, `pushStatus()`,
 `handleRemoteMessage(HandleRemoteMessageRequest)` and
 `resolveNotificationTap(ResolveNotificationTapRequest)` (Rust names snake_case).
-Providers are `fcm`, `apns`, `getui`; platforms `android`, `ios`, `harmony`. APNs tokens are hex.
+Providers are `fcm`, `apns`, `getui`, `jpush`; platforms `android`, `ios`, `harmony`. APNs tokens are hex.
 Permission starts false on every process start. A pre-login OS token remains memory-only and
 does not register until permission and a matching authenticated app/user/device session exist.
 
@@ -26,7 +26,7 @@ does not register until permission and a matching authenticated app/user/device 
 | Field | Values |
 |---|---|
 | `appBundle` | iOS bundle id / Android applicationId (letters, digits, `.`, `_`, `-`; at most 255) |
-| `environment` | APNs only: `sandbox` or `production`; rejected for other providers |
+| `environment` | APNs and iOS JPush only: `sandbox` or `production`; rejected for other providers |
 | `locale` | BCP 47 tag, e.g. `zh-CN` |
 | `timeZone` | IANA zone, e.g. `Asia/Shanghai` |
 | `appVersion` | app version string (at most 64, no control characters) |
@@ -367,7 +367,7 @@ Revocation cannot recall a vendor request already sent, or undo a notification a
 Flutter apps use the plugin `flare_core_flutter_push` (`flare-im-client-runtime/packages/push/flare-core-flutter-push`).
 It is a thin bridge over the native platform push modules, `FlarePlatformPush` on iOS and
 `flare-core-android-push` on Android, and carries no `firebase_messaging` and no Dart background
-isolate. The native modules own the OS side: notification permission (three states), APNs/FCM/Getui
+isolate. The native modules own the OS side: notification permission (three states), APNs/FCM/Getui/JPush
 tokens and their binding metadata, remote messages, Android notification channels and presentation,
 taps, the iOS badge, sign-out cleanup and the bounds on host calls. Dart only attaches a host, the
 same `FlarePushHost` interface the native modules use, through which they reach the engine operations
@@ -376,7 +376,7 @@ above:
 ```dart
 final push = FlarePush.instance;
 await push.start();                       // at launch; never prompts
-await push.attach(CorePushHost(client));  // after login/restore; IM SDK apps: sdk.makePushHost()
+await push.attach(CorePushHost(client));  // after login/restore, on the Core client the app holds
 await push.setLocale(appLanguageTag);     // optional: in-app language for the binding locale
 push.routes.listen(openTarget);           // {conversationId?, messageId?, seq?, route?} per tap
 push.permissionChanges.listen(showStatus);
@@ -387,9 +387,9 @@ final status = await push.requestPermission();
 await push.signOut();                     // with client.logout(): clears notifications, forgets tokens
 ```
 
-- `CorePushHost` (in `flare_core_flutter_push`) calls the generated APIs above;
-  `FlareIMPushHost` sends the same operations through the IM SDK's passthrough. Both are
-  thin: registration, deduplication, collapse and every alert decision stay in the engine.
+- `CorePushHost` (in `flare_core_flutter_push`) calls the generated APIs above. It is the only host:
+  an app built on the IM SDK attaches it to the Core client it already holds. It is thin:
+  registration, deduplication, collapse and every alert decision stay in the engine.
 - The plugin's channels are `im.flare.push` (both directions: Dart drives the module, the module calls
   the host and reports `permissionChanged`) and `im.flare.push/routes` for tap routes.
 - A push that starts the process before Flutter runs, or before a host is attached, is presented by
@@ -398,13 +398,13 @@ await push.signOut();                     // with client.logout(): clears notifi
 - On iOS the plugin compiles `FlarePlatformPush`/`FlarePlatformLifecycle` from symbolic links to the
   private iOS push package and the Apple SDK lifecycle sources; `FlareCoreFlutterPushPlugin.prepare()` in `didFinishLaunching` installs the
   notification center delegate before a cold-start tap arrives. On Android the plugin depends on the
-  `:flare-core-android-push` Gradle project; Getui (`installGetui()`) and the background-restriction
+  `:flare-core-android-push` Gradle project; Getui (`installGetui()`), JPush (`installJpush()`) and the background-restriction
   guidance (`backgroundStatus()`, `backgroundChanges`, battery and vendor auto-start settings) are
   bridged there.
 
 Host code must not log tokens or substitute the business access token for the connect credential, and
 uses the normal `client.logout()`/`login(...)` for exit and account switch (no manual DELETE). Real
-APNs/FCM/Getui credentials, signed apps and devices still require final integration and device
+APNs/FCM/Getui/JPush credentials, signed apps and devices still require final integration and device
 verification; see the plugin README for the native project setup.
 
 Local related tests cover real private Redis CAS/revocation, production Gateway HTTP with a
