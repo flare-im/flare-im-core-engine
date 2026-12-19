@@ -46,10 +46,6 @@
           "description": "Whether to play a sound; a silent replacement never sounds.",
           "type": "boolean"
         },
-        "surface": {
-          "description": "system (an OS notification) or inApp (a banner inside the running app).",
-          "type": "string"
-        },
         "threadId": {
           "description": "Grouping key in the notification centre.",
           "type": "string"
@@ -74,8 +70,7 @@
         "count",
         "sound",
         "vibrate",
-        "channel",
-        "surface"
+        "channel"
       ],
       "type": "object"
     }

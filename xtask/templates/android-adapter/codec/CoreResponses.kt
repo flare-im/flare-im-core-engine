@@ -265,7 +265,6 @@ fun updateUserNotificationSettingsRequestToMap(request: UpdateUserNotificationSe
     put("clearQuietHours", request.clearQuietHours)
     request.preview?.let { put("preview", notificationPreviewWireValue(it)) }
     request.multiDevice?.let { put("multiDevice", multiDeviceAlertPolicyWireValue(it)) }
-    request.foregroundAlerts?.let { put("foregroundAlerts", it) }
     request.sound?.let { put("sound", it) }
     request.vibration?.let { put("vibration", it) }
     put("baseSettingsVersion", request.baseSettingsVersion)
@@ -284,7 +283,6 @@ fun notificationPresentationFromJson(value: Any?): NotificationPresentation {
         seq = requiredLongField(json, "seq", context),
         sound = requiredBooleanField(json, "sound", context),
         vibrate = requiredBooleanField(json, "vibrate", context),
-        surface = requiredStringField(json, "surface", context),
         threadId = requiredStringField(json, "threadId", context),
         title = requiredStringField(json, "title", context),
         route = optionalWireString(json, "route", context),
@@ -295,7 +293,6 @@ fun userNotificationSettingsFromJson(value: Any?): UserNotificationSettings {
     val context = "UserNotificationSettings"
     val json = mapValue(value)
     return UserNotificationSettings(
-        foregroundAlerts = requiredBooleanField(json, "foregroundAlerts", context),
         sound = requiredBooleanField(json, "sound", context),
         vibration = requiredBooleanField(json, "vibration", context),
         multiDevice = when (val wire = requiredStringField(json, "multiDevice", context)) {
@@ -348,7 +345,6 @@ fun notificationAlertPreferencesToMap(value: NotificationAlertPreferences): Map<
     "quietHours" to alertQuietHoursToMap(value.quietHours),
     "preview" to notificationPreviewWireValue(value.preview),
     "multiDevice" to multiDeviceAlertPolicyWireValue(value.multiDevice),
-    "foregroundAlerts" to value.foregroundAlerts,
     "sound" to value.sound,
     "vibration" to value.vibration,
 )
@@ -358,7 +354,6 @@ fun notificationAlertPreferencesFromJson(value: Any?): NotificationAlertPreferen
     val json = requiredWireObject(value, context)
     val quiet = requiredWireObject(json["quietHours"], "$context.quietHours")
     return NotificationAlertPreferences(
-        foregroundAlerts = requiredBooleanField(json, "foregroundAlerts", context),
         sound = requiredBooleanField(json, "sound", context),
         vibration = requiredBooleanField(json, "vibration", context),
         quietHours = AlertQuietHours(

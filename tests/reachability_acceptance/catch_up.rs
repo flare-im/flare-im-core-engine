@@ -144,7 +144,7 @@ fn summary(presented: &[NotificationPresentation]) -> Value {
     json!(
         presented
             .iter()
-            .map(|p| json!({ "seq": p.seq, "count": p.count, "sound": p.sound, "surface": p.surface }))
+            .map(|p| json!({ "seq": p.seq, "count": p.count, "sound": p.sound }))
             .collect::<Vec<_>>()
     )
 }
@@ -153,8 +153,8 @@ fn summary(presented: &[NotificationPresentation]) -> Value {
 fn assert_one_catch_up_alert(presented: &[NotificationPresentation], count: u32, last: u64) {
     let latest = presented.last().expect("no catch-up alert");
     assert_eq!(
-        (latest.count, latest.seq, latest.surface.as_str()),
-        (count, last, "system"),
+        (latest.count, latest.seq),
+        (count, last),
         "{presented:?}"
     );
     assert_eq!(

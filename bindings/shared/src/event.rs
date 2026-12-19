@@ -737,7 +737,6 @@ mod tests {
             sound: true,
             vibrate: false,
             channel: "messages".into(),
-            surface: "inApp".into(),
             route: None,
         };
         let present = SdkEvent::Notification(NotificationEvent::Present(Box::new(shown.clone())));
@@ -757,8 +756,7 @@ mod tests {
                 "count": 2,
                 "sound": true,
                 "vibrate": false,
-                "channel": "messages",
-                "surface": "inApp"
+                "channel": "messages"
             })
         );
         // 业务给了点击目标就原样带上，没有就不出现这个键。

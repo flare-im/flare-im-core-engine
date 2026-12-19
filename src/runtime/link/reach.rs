@@ -18,7 +18,7 @@ use tokio::sync::Notify;
 
 use crate::domain::link::model::{DeviceLinkState, ReachFacts, ReachInput, ReachLevel, ReachPlan};
 use crate::domain::link::policy::reach_plan;
-use crate::runtime::notification::{AlertReach, AlertSurface};
+use crate::runtime::notification::AlertReach;
 
 /// 应用进后台后链路怎么办。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -333,18 +333,11 @@ impl crate::domain::link::port::DeviceReachPort for DeviceReach {
     }
 }
 
-/// 提示决策点问「此刻在哪里提示」：与送达确认同一个判定。本进程确认的消息由本进程提示，前台在应用内，
-/// 后台在系统通知；不确认的（手机后台没有展示方、托管已应答）提示归推送，这里不提示。
+/// 提示决策点问「此刻由不由本进程提示」：与送达确认同一个判定。本进程确认的消息统一由本进程出
+/// 系统通知；不确认的（手机后台没有展示方、托管已应答）提示归推送，这里不提示。
 impl AlertReach for DeviceReach {
-    fn alert_surface(&self) -> Option<AlertSurface> {
-        if !self.confirms_deliveries() {
-            return None;
-        }
-        Some(if self.is_foreground() {
-            AlertSurface::InApp
-        } else {
-            AlertSurface::System
-        })
+    fn presents_locally(&self) -> bool {
+        self.confirms_deliveries()
     }
 
     /// 别的设备在用，而这台设备自己没在用（在后台，或前台空闲）。这台在用时用户就在这里，
@@ -359,7 +352,7 @@ impl AlertReach for DeviceReach {
     /// shortcut: 只看补拉这一刻的档位，断线期间档位变过的，最多多补或少补一次；要精确就得按断线
     /// 期间的档位逐段记账。
     fn catch_up_alerts(&self) -> bool {
-        self.alert_surface() == Some(AlertSurface::System) && self.plan().level != ReachLevel::Push
+        self.presents_locally() && !self.is_foreground() && self.plan().level != ReachLevel::Push
     }
 }
 

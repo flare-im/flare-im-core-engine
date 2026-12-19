@@ -6,69 +6,56 @@ impl NotifyCenter {
     // ---------------------------------------------------------------------------------------
 
     /// 一批实时到达的消息里可能要提示的那些（同步不阻塞，供时间线先拿走消息）。此刻提示归推送时
-    /// 一条不剩。前台关了前台提醒、正在看的会话里的不提示，记进台账（有意不响）。
+    /// 一条不剩。正在看的聚焦会话里的不提示，记进台账（有意不响）。
     pub(crate) fn live_candidates(&self, messages: &[IMMessage], user_id: &str) -> Vec<IMMessage> {
-        let Some(surface) = self.reach.alert_surface() else {
+        if !self.reach.presents_locally() {
             return Vec::new();
-        };
-        let in_app_off = surface == AlertSurface::InApp
-            && self.cached_settings().is_some_and(|s| !s.foreground_alerts);
+        }
         let host = self.host.load();
         let (candidates, silenced): (Vec<&IMMessage>, Vec<&IMMessage>) = messages
             .iter()
             .filter(|message| alertable(message, user_id))
-            .partition(|message| {
-                !in_app_off
-                    && (surface != AlertSurface::InApp
-                        || !host.is_focused(&message.conversation_id))
-            });
+            .partition(|message| !host.is_focused(&message.conversation_id));
         self.alerts.note_silenced(&positions(silenced));
         candidates.into_iter().cloned().collect()
     }
 
-    /// 决策、过闸门（或按会话合并）、出文案、交给宿主。在送达确认之前做完：确认即承诺由本进程提示。
-    /// 提示了的在出文案时已记进台账；其余的是有意不响（关了前台提醒、免打扰、勿扰、闸门压住），
+    /// 决策、过闸门、出文案、交给宿主。在送达确认之前做完：确认即承诺由本进程提示。
+    /// 提示了的在出文案时已记进台账；其余的是有意不响（免打扰、勿扰、闸门压住），
     /// 做完之后一并记下。此刻提示归推送时什么都不做、不记。
     pub(crate) async fn present_live(&self, candidates: Vec<IMMessage>, user_id: &str) {
         if candidates.is_empty() || self.ended() {
             return;
         }
-        let Some(surface) = self.reach.alert_surface() else {
+        if !self.reach.presents_locally() {
             return;
-        };
+        }
         let mut handled = positions(&candidates);
-        let held = self.admit_live(surface, candidates, user_id).await;
+        let held = self.admit_live(candidates, user_id).await;
         // 推迟的到期时再记：那时提示了的由出文案记下，没提示的记成有意不响。
         handled.retain(|position| !held.contains(position));
         // 做决策期间提示转给了推送（切到后台、托管）：不确认，也就不记，推送照常提示。
         // shortcut: 这里记了之后、确认再判之前切走，或 `live_candidates` 记下之后切走，有意不响的那几条
         // 推送副本也不响（用户刚刚还在前台）；要消除就得把记账挪到确认那一刻。
-        if self.reach.alert_surface().is_some() {
+        if self.reach.presents_locally() {
             self.alerts.note_silenced(&handled);
         }
     }
 
     /// 返回按多端策略推迟了的那些（会话、seq），它们到期再判（[`Self::on_hold_due`]）。
-    async fn admit_live(
-        &self,
-        surface: AlertSurface,
-        candidates: Vec<IMMessage>,
-        user_id: &str,
-    ) -> Vec<(String, u64)> {
+    async fn admit_live(&self, candidates: Vec<IMMessage>, user_id: &str) -> Vec<(String, u64)> {
         let now = self.clock.now_ms() as i64;
         let summaries = self.summaries(&candidates).await;
         let (admitted, held_positions) = self
-            .decide_candidates(surface, candidates, &summaries, user_id, now)
+            .decide_candidates(candidates, &summaries, user_id, now)
             .await;
-        self.admit_decided(surface, admitted, &summaries, user_id, now)
-            .await;
+        self.admit_decided(admitted, &summaries, user_id, now).await;
         held_positions
     }
 
     /// 逐条决策：不提示的丢掉，按多端策略推迟的排到期再判，返回要提示的与推迟了的位置。
     pub(super) async fn decide_candidates(
         &self,
-        surface: AlertSurface,
         candidates: Vec<IMMessage>,
         summaries: &HashMap<String, Conversation>,
         user_id: &str,
@@ -78,10 +65,6 @@ impl NotifyCenter {
             Some(value) => Some(value),
             None => self.restore_settings().await,
         };
-        if surface == AlertSurface::InApp && settings.as_ref().is_some_and(|s| !s.foreground_alerts)
-        {
-            return (Vec::new(), Vec::new());
-        }
         let user = user_prefs(settings.as_ref());
         let local_time = Some(local_minute_of_week(now));
         let other_device_attentive = self.reach.other_device_attentive();
@@ -129,10 +112,9 @@ impl NotifyCenter {
         (admitted, held_positions)
     }
 
-    /// 决策过的候选：前台按会话合并，后台过闸门，出文案交给宿主。
+    /// 决策过的候选：统一过闸门，出文案交给宿主。
     async fn admit_decided(
         &self,
-        surface: AlertSurface,
         admitted: Vec<Candidate>,
         summaries: &HashMap<String, Conversation>,
         user_id: &str,
@@ -146,12 +128,7 @@ impl NotifyCenter {
             if state.user_id != user_id {
                 state.user_id = user_id.to_owned();
             }
-            match surface {
-                AlertSurface::InApp => {
-                    (self.coalesce_in_app(&mut state, admitted, now), Vec::new())
-                }
-                AlertSurface::System => self.admit_system(&mut state, admitted, now),
-            }
+            self.admit_system(&mut state, admitted, now)
         };
         for (conversation_id, due_ms) in tails {
             self.schedule_tail(conversation_id, due_ms);
@@ -159,77 +136,7 @@ impl NotifyCenter {
         self.present(orders, summaries, user_id).await;
     }
 
-    /// 前台：同一会话一条横幅，条数累加，不过闸门。响不响按会话的响铃阶梯逐条算（`InAppRing`），
-    /// 一批里最多响一次，两次响铃至少隔设备最小响铃间隔。
-    fn coalesce_in_app(
-        &self,
-        state: &mut CenterState,
-        admitted: Vec<Candidate>,
-        now: i64,
-    ) -> Vec<Order> {
-        // 按会话归拢，会话的先后取它最后一条的位置。
-        let mut grouped: Vec<(String, Vec<Candidate>)> = Vec::new();
-        for candidate in admitted {
-            let conversation_id = scope_of(&candidate.message);
-            match grouped.iter().position(|(id, _)| *id == conversation_id) {
-                Some(index) => {
-                    let mut entry = grouped.remove(index);
-                    entry.1.push(candidate);
-                    grouped.push(entry);
-                }
-                None => grouped.push((conversation_id, vec![candidate])),
-            }
-        }
-        let CenterState {
-            slots,
-            last_in_app_ring_ms,
-            ..
-        } = state;
-        let config = self.gate.config();
-        let mut orders = Vec::with_capacity(grouped.len());
-        let mut rang = false;
-        for (conversation_id, mut group) in grouped {
-            let Some(last) = group.pop() else {
-                continue;
-            };
-            let messages = group.len() as u32 + 1;
-            let urgent = last.urgent || group.iter().any(|candidate| candidate.urgent);
-            let max_seq = group
-                .iter()
-                .map(|candidate| candidate.message.conversation_seq)
-                .fold(last.message.conversation_seq, std::cmp::max);
-            let Some(slot) = self.slot(slots, &conversation_id, last.kind, now) else {
-                continue;
-            };
-            slot.max_seq = slot.max_seq.max(max_seq);
-            slot.in_app_count = slot.in_app_count.saturating_add(messages);
-            // 逐条记进阶梯：同一批里响过之后的那几条算被压住，下次响铃时升档。
-            let mut loud = false;
-            for candidate in group.iter().chain(std::iter::once(&last)) {
-                let device_ok = !rang
-                    && now.saturating_sub(*last_in_app_ring_ms) >= config.device_min_loud_gap_ms;
-                if slot
-                    .in_app_ring
-                    .ring(now, candidate.tier, slot.kind, config, device_ok)
-                {
-                    loud = true;
-                    rang = true;
-                    *last_in_app_ring_ms = now;
-                }
-            }
-            orders.push(Order::Message {
-                collapse_id: slot.collapse_id.clone(),
-                count: slot.in_app_count,
-                candidate: Box::new(Candidate { urgent, ..last }),
-                loud,
-                surface: AlertSurface::InApp,
-                replace: false,
-            });
-        }
-        orders
-    }
-
-    /// 后台：逐条过闸门。立即发的出文案；吞并的记下最新一条，到间隔结束补一次尾部刷新。
+    /// 逐条过闸门。立即发的出文案；吞并的记下最新一条，到间隔结束补一次尾部刷新。
     fn admit_system(
         &self,
         state: &mut CenterState,
@@ -244,6 +151,13 @@ impl NotifyCenter {
             let Some(slot) = self.slot(slots, &conversation_id, candidate.kind, now) else {
                 continue;
             };
+            // 推送或台账已覆盖的消息不消耗闸门预算、也不提前打开槽位节流窗口。
+            if self
+                .alerts
+                .covers(&slot.collapse_id, candidate.message.conversation_seq.max(1))
+            {
+                continue;
+            }
             slot.max_seq = slot.max_seq.max(candidate.message.conversation_seq);
             let input = GateInput {
                 kind: slot.kind,
@@ -259,7 +173,6 @@ impl NotifyCenter {
                         count,
                         loud: matches!(admitted.slot, SlotAction::Loud { .. }),
                         candidate: Box::new(candidate),
-                        surface: AlertSurface::System,
                         replace: false,
                     });
                 }
@@ -313,8 +226,6 @@ impl NotifyCenter {
                     latest: None,
                     tail_due_ms: None,
                     shown: None,
-                    in_app_count: 0,
-                    in_app_ring: InAppRing::default(),
                     touched_ms: now,
                 },
             );
@@ -355,10 +266,9 @@ impl NotifyCenter {
         if orders.is_empty() {
             return;
         }
-        let preview = self
-            .cached_settings()
-            .map(|settings| settings.preview)
-            .unwrap_or_default();
+        let settings = self.cached_settings().unwrap_or_default();
+        let preview = settings.preview;
+        let user = user_prefs(Some(&settings));
         let book = self.names(&orders, summaries, user_id).await;
         for order in orders {
             match order {
@@ -367,7 +277,6 @@ impl NotifyCenter {
                     collapse_id,
                     count,
                     loud,
-                    surface,
                     replace,
                 } => {
                     let message = &candidate.message;
@@ -402,6 +311,7 @@ impl NotifyCenter {
                     }
                     let text = copy.render(self.lang);
                     let channel_name = channel(&candidate, loud);
+                    let effects = AlertEffects::resolve(loud, &user);
                     self.note_shown(
                         &scope_of(message),
                         Shown {
@@ -409,7 +319,6 @@ impl NotifyCenter {
                             message_id: message.server_id.clone(),
                             title: copy.plain_title().map(str::to_owned),
                             count,
-                            surface,
                         },
                     );
                     self.publish_presentation(NotificationPresentation {
@@ -426,10 +335,9 @@ impl NotifyCenter {
                         title: text.title,
                         body: text.body,
                         count: count.max(1),
-                        sound: loud,
-                        vibrate: loud,
+                        sound: effects.sound,
+                        vibrate: effects.vibration,
                         channel: channel_name.to_owned(),
-                        surface: surface.as_str().to_owned(),
                         route: route_of(message),
                     });
                 }
@@ -443,6 +351,7 @@ impl NotifyCenter {
                         continue;
                     };
                     let text = AlertCopy::digest(conversations, messages).render(self.lang);
+                    let effects = AlertEffects::resolve(true, &user);
                     self.lock_state().digest_shown = Some(collapse_id.clone());
                     self.publish_presentation(NotificationPresentation {
                         thread_id: collapse_id.clone(),
@@ -453,10 +362,9 @@ impl NotifyCenter {
                         title: text.title,
                         body: text.body,
                         count: messages.max(1),
-                        sound: true,
-                        vibrate: true,
+                        sound: effects.sound,
+                        vibrate: effects.vibration,
                         channel: "messages".to_owned(),
-                        surface: AlertSurface::System.as_str().to_owned(),
                         route: None,
                     });
                 }
@@ -509,36 +417,37 @@ impl NotifyCenter {
         if self.ended() {
             return false;
         }
-        if presentation.surface == AlertSurface::InApp.as_str()
-            && (!settings.foreground_alerts
-                || self.host.load().is_focused(&presentation.conversation_id))
+        if !presentation.conversation_id.is_empty()
+            && self.host.load().is_focused(&presentation.conversation_id)
         {
             return false;
         }
-        presentation.sound &= settings.sound;
-        presentation.vibrate &= settings.vibration;
+        let effects = AlertEffects::resolve(true, &user_prefs(Some(settings)));
+        presentation.sound &= effects.sound;
+        presentation.vibrate &= effects.vibration;
         true
     }
 
-    /// 平台只展示系统推送。前台推送和实时消息共用横幅事件。
+    /// 远程推送统一作为系统通知交由平台适配器展示；当前聚焦会话保持静默，声振按用户设置收紧。
     pub(crate) async fn route_remote_presentation(
         &self,
         presentation: &mut NotificationPresentation,
     ) -> bool {
+        if self.ended() {
+            return false;
+        }
+        if !presentation.conversation_id.is_empty()
+            && self.host.load().is_focused(&presentation.conversation_id)
+        {
+            return false;
+        }
         // 冷启动时推送可能先于本地投影恢复。总预算 150 ms，已读进度最多占 100 ms。
         let settings = match timeout(self.clock, Duration::from_millis(30), self.settings()).await {
             Ok(Ok(read)) => read.value.unwrap_or_default(),
-            _ if presentation.surface == AlertSurface::InApp.as_str() => return false,
             // 读不到设置：载荷的响铃与振动是服务端按用户设置定的，照它展示，不降成静音。
             _ => return !self.ended(),
         };
-        if !self.apply_alert_settings(presentation, &settings) {
-            return false;
-        }
-        if presentation.surface == AlertSurface::InApp.as_str() {
-            self.emit_presentation(presentation.clone());
-        }
-        true
+        self.apply_alert_settings(presentation, &settings)
     }
 
     pub(super) fn publish_presentation(&self, mut presentation: NotificationPresentation) {
@@ -551,9 +460,7 @@ impl NotifyCenter {
     }
 
     fn emit_presentation(&self, presentation: NotificationPresentation) {
-        if presentation.surface == AlertSurface::System.as_str() {
-            self.host.load().note_system_alert(self.clock.now_ms());
-        }
+        self.host.load().note_system_alert(self.clock.now_ms());
         self.bus
             .emit(SdkEvent::Notification(NotificationEvent::Present(
                 Box::new(presentation),
@@ -597,22 +504,16 @@ impl NotifyCenter {
         if self.ended() {
             return;
         }
-        let Some(surface) = self.reach.alert_surface() else {
+        if !self.reach.presents_locally() {
             return;
-        };
+        }
         let handled = positions(held.iter().map(|candidate| &candidate.message));
         let messages: Vec<IMMessage> = held.iter().map(|c| c.message.clone()).collect();
         let summaries = self.summaries(&messages).await;
         let unread = unread_elsewhere(held, &summaries);
-        self.admit_decided(
-            surface,
-            unread,
-            &summaries,
-            user_id,
-            self.clock.now_ms() as i64,
-        )
-        .await;
-        if self.reach.alert_surface().is_some() {
+        self.admit_decided(unread, &summaries, user_id, self.clock.now_ms() as i64)
+            .await;
+        if self.reach.presents_locally() {
             self.alerts.note_silenced(&handled);
         }
     }
@@ -671,8 +572,8 @@ impl NotifyCenter {
         let Some((candidate, count, collapse_id)) = due else {
             return;
         };
-        // 用户回到了前台（系统通知已对过账），或提示已交给推送：不再补发系统通知。
-        if self.reach.alert_surface() != Some(AlertSurface::System) {
+        // 提示已交给推送，或用户正在看这个聚焦会话：不再补发系统通知。
+        if !self.reach.presents_locally() || self.host.load().is_focused(&conversation_id) {
             return;
         }
         let summaries = self
@@ -684,7 +585,6 @@ impl NotifyCenter {
             collapse_id,
             count,
             loud: false,
-            surface: AlertSurface::System,
             replace: true,
         };
         self.present(vec![order], &summaries, &user_id).await;

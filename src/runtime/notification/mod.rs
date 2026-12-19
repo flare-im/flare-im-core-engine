@@ -9,6 +9,4 @@ pub(crate) mod push;
 pub(crate) use alert::ledger::conversation_collapse_id;
 pub(crate) use alert::ledger::{AlertLedger, AlertSkip, alert_scope};
 use alert::store::AlertStore;
-pub(crate) use center::{
-    AlertReach, AlertSurface, NotificationHost, NotifyCenter, NotifyCenterParts,
-};
+pub(crate) use center::{AlertReach, NotificationHost, NotifyCenter, NotifyCenterParts};

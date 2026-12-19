@@ -1184,11 +1184,9 @@ async fn a_prepared_session_handles_remote_messages_for_its_own_account() {
         .await
         .unwrap();
     assert_eq!(shown.action, "present");
-    assert_eq!(
-        shown.presentation.expect("a presentation").surface,
-        "inApp",
-        "宿主没报过后台，按前台"
-    );
+    let presentation = shown.presentation.expect("a presentation");
+    assert_eq!(presentation.conversation_id, "c1");
+    assert_eq!(presentation.channel, "messages");
     let again = client
         .handle_remote_message(request("alice"))
         .await

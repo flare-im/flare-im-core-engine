@@ -18,7 +18,7 @@ impl ClientRuntime {
             .note_remote_push(crate::runtime::executor::now_millis());
         self.device
             .push_inbox
-            .handle(request, self.is_app_foreground_snapshot())
+            .handle(request)
             .await
     }
 

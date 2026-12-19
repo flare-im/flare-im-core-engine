@@ -101,10 +101,10 @@ impl Dispatcher {
         let Some(delivery) = &self.delivery else {
             return;
         };
-        // shortcut: 提示决策读提示面与这里之间隔着它自己的几次本地读；这段里从「推送负责」变成
-        // 「本进程负责」只在回到前台或刚接上展示方时发生，那一条不出横幅也不交接。要消除就得让决策点
-        // 把它读到的提示面交回来。
-        if delivery.reach.alert_surface().is_none() {
+        // shortcut: 提示决策读可达状态与这里之间隔着它自己的几次本地读；这段里从「推送负责」变成
+        // 「本进程负责」只在回到前台或刚接上展示方时发生，那一条不出系统通知也不交接。要消除就得让
+        // 决策点把它读到的判定结果交回来。
+        if !delivery.reach.presents_locally() {
             return;
         }
         if !due.is_empty() {

@@ -32,7 +32,6 @@ impl Default for AlertQuietHours {
 /// 设置页「提醒」显示的值。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NotificationAlertPreferences {
-    pub foreground_alerts: bool,
     pub sound: bool,
     pub vibration: bool,
     pub quiet_hours: AlertQuietHours,
@@ -76,7 +75,6 @@ pub fn alert_preferences_of(
         },
     };
     NotificationAlertPreferences {
-        foreground_alerts: settings.foreground_alerts,
         sound: settings.sound,
         vibration: settings.vibration,
         quiet_hours,
@@ -93,8 +91,6 @@ pub fn alert_update_of(
 ) -> Option<UpdateUserNotificationSettingsRequest> {
     let current = alert_preferences_of(stored, Some(next));
     let mut request = UpdateUserNotificationSettingsRequest {
-        foreground_alerts: (current.foreground_alerts != next.foreground_alerts)
-            .then_some(next.foreground_alerts),
         sound: (current.sound != next.sound).then_some(next.sound),
         vibration: (current.vibration != next.vibration).then_some(next.vibration),
         base_settings_version: stored.settings_version,

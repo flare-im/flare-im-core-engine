@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn switches_are_enabled_by_default_and_each_saves_a_single_versioned_patch() {
     let base = stored(None);
-    for field in ["foregroundAlerts", "sound", "vibration"] {
+    for field in ["sound", "vibration"] {
         let mut value = serde_json::to_value(alert_preferences_of(&base, None)).unwrap();
         assert_eq!(value[field], true, "{field}");
         value[field] = false.into();

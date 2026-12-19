@@ -38,8 +38,6 @@ pub struct NotificationPresentation {
     pub vibrate: bool,
     /// messages, quiet, mentions or urgent (Android channel flare.<channel>).
     pub channel: String,
-    /// system (an OS notification) or inApp (a banner inside the running app).
-    pub surface: String,
     /// Where a tap leads, as the business set it (`OfflinePushInfo.payload`); opaque to the
     /// engine. Absent when the notification has none.
     pub route: Option<String>,
@@ -56,7 +54,6 @@ impl std::fmt::Debug for NotificationPresentation {
             .field("sound", &self.sound)
             .field("vibrate", &self.vibrate)
             .field("channel", &self.channel)
-            .field("surface", &self.surface)
             .finish_non_exhaustive()
     }
 }
@@ -119,9 +116,7 @@ pub struct QuietHours {
 /// The user's notification settings, shared by all of the user's devices.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UserNotificationSettings {
-    /// Allow banners outside the focused conversation.
-    pub foreground_alerts: bool,
-    /// Allow the default notification sound.
+    /// Allow the notification alert sound.
     pub sound: bool,
     /// Allow vibration on supported devices.
     pub vibration: bool,
@@ -139,7 +134,6 @@ pub struct UserNotificationSettings {
 impl Default for UserNotificationSettings {
     fn default() -> Self {
         Self {
-            foreground_alerts: true,
             sound: true,
             vibration: true,
             quiet_hours: None,
@@ -154,7 +148,6 @@ impl Default for UserNotificationSettings {
 /// least one item must be given.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UpdateUserNotificationSettingsRequest {
-    pub foreground_alerts: Option<bool>,
     pub sound: Option<bool>,
     pub vibration: Option<bool>,
     /// New do-not-disturb hours, replacing the old ones.
@@ -229,8 +222,7 @@ impl QuietHours {
 impl UpdateUserNotificationSettingsRequest {
     /// 至少改了一项。
     pub(crate) fn changes_something(&self) -> bool {
-        self.foreground_alerts.is_some()
-            || self.sound.is_some()
+        self.sound.is_some()
             || self.vibration.is_some()
             || self.quiet_hours.is_some()
             || self.clear_quiet_hours

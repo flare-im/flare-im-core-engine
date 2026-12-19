@@ -41,17 +41,15 @@ fn an_update_carries_only_what_changes() {
 #[test]
 fn switches_round_trip_false_and_preserve_absent_fields() {
     let settings = UserNotificationSettings::from(&WireSettings {
-        foreground_alerts: Some(false),
         sound: Some(false),
         vibration: None,
         ..Default::default()
     });
-    assert!(!settings.foreground_alerts && !settings.sound && settings.vibration);
+    assert!(!settings.sound && settings.vibration);
     let request: UpdateUserNotificationSettingsRequest =
-        serde_json::from_str(r#"{"foregroundAlerts":true,"vibration":false}"#).unwrap();
+        serde_json::from_str(r#"{"sound":true,"vibration":false}"#).unwrap();
     let wire = UserNotificationSettingsSync::from(&request);
-    assert_eq!(wire.foreground_alerts, Some(true));
-    assert_eq!(wire.sound, None);
+    assert_eq!(wire.sound, Some(true));
     assert_eq!(wire.vibration, Some(false));
     assert!(
         serde_json::from_str::<UpdateUserNotificationSettingsRequest>(r#"{"sound":"0"}"#).is_err()

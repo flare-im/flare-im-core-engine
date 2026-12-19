@@ -41,7 +41,7 @@ fn switches_preserve_vibration_without_sound_and_suppress_quiet_replacements() {
     let data = with(with(loud("5"), "sound", "0"), "vibrate", "1");
     for (mode, vibrate) in [("loud", true), ("quiet", false)] {
         let message = with(data.clone(), "disposition", mode);
-        let result = decided(&message, &AlertLedger::new(), None, false);
+        let result = decided(&message, &AlertLedger::new(), None);
         let shown = result.presentation.unwrap();
         assert!(!shown.sound);
         assert_eq!(shown.vibrate, vibrate);
@@ -53,13 +53,11 @@ fn decided(
     payload: &BTreeMap<String, String>,
     alerts: &AlertLedger,
     read_seq: Option<u64>,
-    foreground: bool,
 ) -> RemoteMessageOutcome {
     decide(
         &RemotePayload::parse(payload).expect("well-formed payload"),
         alerts,
         read_seq,
-        foreground,
     )
 }
 
@@ -67,7 +65,7 @@ fn decided(
 #[test]
 fn a_loud_push_is_presented_once() {
     let alerts = AlertLedger::new();
-    let first = decided(&loud("5"), &alerts, None, false);
+    let first = decided(&loud("5"), &alerts, None);
     assert_eq!(first.action, "present");
     assert_eq!(first.badge, Some(7));
     assert!(first.clear_collapse_ids.is_empty());
@@ -84,18 +82,17 @@ fn a_loud_push_is_presented_once() {
     assert_eq!(shown.count, 2);
     assert!(shown.sound);
     assert_eq!(shown.channel, "messages");
-    assert_eq!(shown.surface, "system");
 
-    let again = decided(&loud("5"), &alerts, None, false);
+    let again = decided(&loud("5"), &alerts, None);
     assert_eq!(again.action, "ignore");
     assert_eq!(again.reason.as_deref(), Some("alreadyAlerted"));
     assert_eq!(again.badge, Some(7), "角标照样带出");
     assert_eq!(
-        decided(&loud("4"), &alerts, None, false).reason.as_deref(),
+        decided(&loud("4"), &alerts, None).reason.as_deref(),
         Some("alreadyAlerted"),
         "乱序到达的旧推送不再响"
     );
-    assert_eq!(decided(&loud("6"), &alerts, None, true).action, "present");
+    assert_eq!(decided(&loud("6"), &alerts, None).action, "present");
 }
 
 /// 链路上本进程有意不响的那条（免打扰、正在看），推送再来也不响。
@@ -109,13 +106,13 @@ fn an_alert_the_link_silenced_is_not_repeated() {
         "collapse_id",
         &conversation_collapse_id("0", "c1"),
     );
-    let outcome = decided(&payload, &alerts, None, true);
+    let outcome = decided(&payload, &alerts, None);
     assert_eq!(outcome.action, "ignore");
     assert_eq!(outcome.reason.as_deref(), Some("alreadyAlerted"));
 }
 
 /// 处置到动作：loud / digest 展示，quiet / recall_replace 静默替换，clear 清除，badge_only 只改角标。
-/// 静默替换不响；前台展示在应用内。
+/// 静默替换不响；统一系统通知不再带展示面字段。
 #[test]
 fn dispositions_map_onto_actions() {
     for (disposition, action) in [
@@ -127,18 +124,12 @@ fn dispositions_map_onto_actions() {
         ("badge_only", "badgeOnly"),
     ] {
         let alerts = AlertLedger::new();
-        let outcome = decided(
-            &with(loud("5"), "disposition", disposition),
-            &alerts,
-            None,
-            true,
-        );
+        let outcome = decided(&with(loud("5"), "disposition", disposition), &alerts, None);
         assert_eq!(outcome.action, action, "{disposition}");
         match action {
             "present" | "update" => {
                 let shown = outcome.presentation.expect("a presentation");
                 assert_eq!(shown.sound, action == "present", "{disposition}");
-                assert_eq!(shown.surface, "inApp", "{disposition}");
             }
             "clear" => {
                 assert!(outcome.presentation.is_none());
@@ -175,7 +166,7 @@ fn a_server_digest_without_conversation_or_seq_is_presented() {
         ("sound", "1"),
     ]);
     let alerts = AlertLedger::new();
-    let first = decided(&digest, &alerts, None, false);
+    let first = decided(&digest, &alerts, None);
     assert_eq!(first.action, "present");
     assert_eq!(first.badge, Some(30));
     let shown = first.presentation.expect("a presentation");
@@ -183,9 +174,8 @@ fn a_server_digest_without_conversation_or_seq_is_presented() {
     assert_eq!(shown.seq, 0);
     assert_eq!(shown.count, 12);
     assert!(shown.sound);
-    assert_eq!(shown.surface, "system");
 
-    let next = decided(&with(digest.clone(), "count", "15"), &alerts, None, false);
+    let next = decided(&with(digest.clone(), "count", "15"), &alerts, None);
     assert_eq!(
         next.action, "present",
         "a later digest replaces the shown one"
@@ -230,7 +220,7 @@ fn alert_classes_map_onto_channels() {
             "disposition",
             disposition,
         );
-        let shown = decided(&payload, &alerts, None, false)
+        let shown = decided(&payload, &alerts, None)
             .presentation
             .expect("a presentation");
         assert_eq!(shown.channel, channel, "{class} {disposition}");
@@ -241,20 +231,17 @@ fn alert_classes_map_onto_channels() {
 #[test]
 fn local_read_state_turns_an_alert_into_a_clear() {
     let alerts = AlertLedger::new();
-    let outcome = decided(&loud("5"), &alerts, Some(5), false);
+    let outcome = decided(&loud("5"), &alerts, Some(5));
     assert_eq!(outcome.action, "clear");
     assert_eq!(
         outcome.clear_collapse_ids,
         vec!["c:0123456789abcdef0123456789abcdef".to_owned()]
     );
-    assert_eq!(
-        decided(&loud("6"), &alerts, Some(5), false).action,
-        "present"
-    );
+    assert_eq!(decided(&loud("6"), &alerts, Some(5)).action, "present");
 
     let alerts = AlertLedger::new();
-    decided(&loud("9"), &alerts, None, false);
-    let outcome = decided(&loud("5"), &alerts, Some(6), false);
+    decided(&loud("9"), &alerts, None);
+    let outcome = decided(&loud("5"), &alerts, Some(6));
     assert_eq!(outcome.action, "ignore");
     assert_eq!(outcome.reason.as_deref(), Some("stale"));
 }
@@ -263,33 +250,21 @@ fn local_read_state_turns_an_alert_into_a_clear() {
 #[test]
 fn clears_and_recalls_respect_newer_alerts() {
     let alerts = AlertLedger::new();
-    decided(&loud("9"), &alerts, None, false);
-    let clear = decided(
-        &with(loud("8"), "disposition", "clear"),
-        &alerts,
-        None,
-        false,
-    );
+    decided(&loud("9"), &alerts, None);
+    let clear = decided(&with(loud("8"), "disposition", "clear"), &alerts, None);
     assert_eq!(clear.reason.as_deref(), Some("stale"));
     let recall = decided(
         &with(loud("9"), "disposition", "recall_replace"),
         &alerts,
         None,
-        false,
     );
     assert_eq!(recall.action, "update");
     assert_eq!(
-        decided(
-            &with(loud("9"), "disposition", "clear"),
-            &alerts,
-            None,
-            false
-        )
-        .action,
+        decided(&with(loud("9"), "disposition", "clear"), &alerts, None).action,
         "clear"
     );
     assert_eq!(
-        decided(&loud("9"), &alerts, None, false).reason.as_deref(),
+        decided(&loud("9"), &alerts, None).reason.as_deref(),
         Some("stale"),
         "清过的一段不再提示"
     );
@@ -431,21 +406,13 @@ async fn the_inbox_needs_a_session_and_a_known_provider() {
         payload,
         budget_ms: Some(8_000),
     };
-    let outcome = inbox
-        .handle(request("fcm", loud("5")), false)
-        .await
-        .unwrap();
+    let outcome = inbox.handle(request("fcm", loud("5"))).await.unwrap();
     assert_eq!(outcome, ignored("notLoggedIn", None));
     let mut broken = loud("5");
     broken.remove("uid");
-    let outcome = inbox.handle(request("apns", broken), false).await.unwrap();
+    let outcome = inbox.handle(request("apns", broken)).await.unwrap();
     assert_eq!(outcome, ignored("malformed", None));
-    assert!(
-        inbox
-            .handle(request("webpush", loud("5")), false)
-            .await
-            .is_err()
-    );
+    assert!(inbox.handle(request("webpush", loud("5"))).await.is_err());
     assert_eq!(
         inbox
             .resolve_tap(&ResolveNotificationTapRequest { payload: loud("5") })
@@ -463,7 +430,7 @@ fn outcomes_serialize_in_camel_case() {
         serde_json::json!({"action": "ignore", "clearCollapseIds": [], "badge": 3, "reason": "stale"})
     );
     let alerts = AlertLedger::new();
-    let value = serde_json::to_value(decided(&loud("5"), &alerts, None, false)).unwrap();
+    let value = serde_json::to_value(decided(&loud("5"), &alerts, None)).unwrap();
     let shown = &value["presentation"];
     for key in [
         "collapseId",
@@ -475,11 +442,12 @@ fn outcomes_serialize_in_camel_case() {
         "body",
         "count",
         "sound",
+        "vibrate",
         "channel",
-        "surface",
     ] {
         assert!(shown.get(key).is_some(), "{key}");
     }
+    assert!(shown.get("surface").is_none(), "surface field is retired");
     let request: HandleRemoteMessageRequest = serde_json::from_value(serde_json::json!({
         "provider": "fcm", "payload": {"uid": "alice"}, "budgetMs": 8000
     }))
@@ -518,7 +486,7 @@ fn notice(message_id: &str) -> BTreeMap<String, String> {
 #[test]
 fn an_inbox_notice_is_presented_once_with_its_route() {
     let alerts = AlertLedger::new();
-    let first = decided(&notice("n1"), &alerts, None, false);
+    let first = decided(&notice("n1"), &alerts, None);
     assert_eq!(first.action, "present");
     let shown = first.presentation.expect("a presentation");
     assert_eq!(shown.conversation_id, "");
@@ -526,19 +494,14 @@ fn an_inbox_notice_is_presented_once_with_its_route() {
     assert_eq!(shown.seq, 0);
     assert_eq!(shown.route.as_deref(), Some("acme:requests"));
     assert_eq!(
-        decided(&notice("n1"), &alerts, None, false)
-            .reason
-            .as_deref(),
+        decided(&notice("n1"), &alerts, None).reason.as_deref(),
         Some("alreadyAlerted")
     );
-    let second = decided(&notice("n2"), &alerts, None, false);
+    let second = decided(&notice("n2"), &alerts, None);
     assert_eq!(second.action, "present");
     assert_ne!(second.presentation.unwrap().collapse_id, shown.collapse_id);
     // 本地已读进度与收件箱无关。
-    assert_eq!(
-        decided(&notice("n3"), &alerts, Some(99), false).action,
-        "present"
-    );
+    assert_eq!(decided(&notice("n3"), &alerts, Some(99)).action, "present");
     // 普通会话的推送照旧要有 seq；收件箱的要有消息 ID。
     assert!(RemotePayload::parse(&with(loud("5"), "seq", "0")).is_none());
     assert!(RemotePayload::parse(&with(notice("n4"), "message_id", "")).is_none());
@@ -547,13 +510,12 @@ fn an_inbox_notice_is_presented_once_with_its_route() {
         &with(loud("6"), "route", "plugin:acme/orders"),
         &AlertLedger::new(),
         None,
-        false,
     );
     assert_eq!(
         routed.presentation.unwrap().route.as_deref(),
         Some("plugin:acme/orders")
     );
-    let plain = decided(&loud("7"), &AlertLedger::new(), None, false);
+    let plain = decided(&loud("7"), &AlertLedger::new(), None);
     assert_eq!(plain.presentation.unwrap().route, None);
 }
 

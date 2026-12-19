@@ -92,13 +92,6 @@
       "description": "Remove the do-not-disturb hours. Rejected together with quietHours.",
       "type": "boolean"
     },
-    "foregroundAlerts": {
-      "description": "Enable or disable foreground alerts outside the focused conversation.",
-      "type": [
-        "boolean",
-        "null"
-      ]
-    },
     "multiDevice": {
       "anyOf": [
         {
@@ -133,7 +126,7 @@
       "description": "New do-not-disturb hours, replacing the old ones."
     },
     "sound": {
-      "description": "Enable or disable the system default notification sound.",
+      "description": "Enable or disable the notification alert sound.",
       "type": [
         "boolean",
         "null"

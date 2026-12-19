@@ -2,13 +2,11 @@
 //!
 //! 实时到达的每条消息（同步拉回的不算）在这里决定提示与否、怎么提示：
 //!
-//! 1. 本人发的、前台正在看的那个会话里的，不提示；
+//! 1. 本人发的、正在看的聚焦会话里的，不提示；
 //! 2. 按规则 crate 决策：提示等级、是否点名、会话偏好（免打扰、仅 @我、大群）、用户设置（勿扰时段）；
-//! 3. 前台在别的页面：应用内横幅，不过闸门，但按会话合并（同一会话一条，带条数），响铃按会话的
-//!    响铃阶梯限频（与闸门同一套阶梯，见 `in_app_ring`）；
-//!    后台且本进程能自己提示（桌面、Web、接上了后台展示方的手机）：系统通知，过闸门（一个会话一条
-//!    通知、响铃阶梯、设备预算、摘要）；后台而提示归推送（手机没有后台展示方、iOS 已托管）：不提示，
-//!    服务端推送。
+//! 3. 前台非聚焦与后台本进程能自己提示时（桌面、Web、接上了后台展示方的手机）：统一出系统通知，
+//!    共走同一道闸门（一个会话一条通知、响铃阶梯、设备预算、摘要）；后台而提示归推送（手机没有后台
+//!    展示方、iOS 已托管）：不提示，服务端推送。
 //!
 //! 结论以 `notification.present` 交给宿主；之后修正已经发出的通知：会话读了撤掉（`notification.clear`），
 //! 展示着的消息被撤回就静默替换成「撤回了一条消息」，回到前台时撤掉已读会话的系统通知；未读总数变化时
@@ -25,8 +23,8 @@ use std::time::Duration;
 use arc_swap::ArcSwap;
 use flare_im_notify_rules::text::Lang;
 use flare_im_notify_rules::{
-    AlertClass, ConversationKind, ConversationPrefs, ConversationTag, DecideInput, Decision,
-    DeviceState, DueAction, Gate, GateInput, Mentioned, MultiDevicePolicy, PreviewMode,
+    AlertClass, AlertEffects, ConversationKind, ConversationPrefs, ConversationTag, DecideInput,
+    Decision, DeviceState, DueAction, Gate, GateInput, Mentioned, MultiDevicePolicy, PreviewMode,
     QuietHours as QuietWindow, SlotAction, SlotState, Tier, UserPrefs, decide,
 };
 
@@ -57,7 +55,6 @@ use crate::events::{
     SdkEvent, SdkEventKind, SdkEventType, SyncNotify,
 };
 use crate::extension::encryption::E2EE_PLACEHOLDER_REASON;
-use in_app_ring::InAppRing;
 
 /// 业务最多给角标登记这么多个 key；一个 key 最长这么多字节。
 const MAX_BADGE_CONTRIBUTIONS: usize = 64;
@@ -69,28 +66,10 @@ const LIST_CAP: Duration = Duration::from_secs(2);
 /// 内存里最多跟踪多少个会话的通知状态；再多就丢最久没碰过、手上没有通知的那个。
 const MAX_SLOTS: usize = 512;
 
-/// 一条提示展示在哪里。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AlertSurface {
-    /// 系统通知（应用在后台，本进程能自己提示）。
-    System,
-    /// 应用内横幅（应用在前台）。
-    InApp,
-}
-
-impl AlertSurface {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::System => "system",
-            Self::InApp => "inApp",
-        }
-    }
-}
-
-/// 本进程此刻能不能自己提示、在哪里提示：由链路的可达状态回答。
+/// 本进程此刻能不能自己提示：由链路的可达状态回答。
 pub(crate) trait AlertReach: Send + Sync {
-    /// `None`：此刻提示归推送通道（手机在后台而没有后台展示方，或链路已托管）。
-    fn alert_surface(&self) -> Option<AlertSurface>;
+    /// `false`：此刻提示归推送通道（手机在后台而没有后台展示方，或链路已托管）。
+    fn presents_locally(&self) -> bool;
     /// 多端策略要不要生效：同一用户别的设备在用，而这台设备自己没在用。
     fn other_device_attentive(&self) -> bool;
     /// 补拉到的消息要不要提醒：后台出系统通知，而且提醒不归推送。
@@ -225,7 +204,6 @@ struct Shown {
     /// 不带条数的标题；通用标题时为 `None`。撤回替换沿用它。
     title: Option<String>,
     count: u32,
-    surface: AlertSurface,
 }
 
 /// 一个会话在这台设备上的通知状态。
@@ -241,42 +219,23 @@ struct Slot {
     /// 已登记的尾部刷新时刻。
     tail_due_ms: Option<i64>,
     shown: Option<Shown>,
-    /// 应用内横幅打开以来代表的消息数。
-    in_app_count: u32,
-    /// 前台的响铃阶梯；会话被读、被打开时从头算。
-    in_app_ring: InAppRing,
     touched_ms: i64,
 }
 
 impl Slot {
     fn idle(&self) -> bool {
-        self.shown.is_none()
-            && self.tail_due_ms.is_none()
-            && self.in_app_count == 0
-            && !self.gate.is_open()
+        self.shown.is_none() && self.tail_due_ms.is_none() && !self.gate.is_open()
     }
 }
 
+#[derive(Default)]
 struct CenterState {
     device: DeviceState,
     slots: HashMap<String, Slot>,
-    last_in_app_ring_ms: i64,
     /// 当前用户：名字投影排除自己时用（尾部刷新时手上没有别的来源）。
     user_id: String,
     /// 展示着的摘要通知的合并键：回到前台时撤掉。
     digest_shown: Option<String>,
-}
-
-impl Default for CenterState {
-    fn default() -> Self {
-        Self {
-            device: DeviceState::default(),
-            slots: HashMap::new(),
-            last_in_app_ring_ms: i64::MIN,
-            user_id: String::new(),
-            digest_shown: None,
-        }
-    }
 }
 
 #[derive(Default)]
@@ -295,7 +254,6 @@ enum Order {
         collapse_id: String,
         count: u32,
         loud: bool,
-        surface: AlertSurface,
         /// 替换展示着的那条（尾部刷新）：台账里相同的 seq 也放行。
         replace: bool,
     },
@@ -662,7 +620,6 @@ fn badge_of(conversations: &[Conversation]) -> u32 {
 
 mod catch_up;
 mod corrections;
-mod in_app_ring;
 mod presentation;
 mod settings;
 #[cfg(not(target_arch = "wasm32"))]

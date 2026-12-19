@@ -14,7 +14,7 @@ fn badges(events: &mut EventReceiver) -> Vec<u32> {
 /// key；key 要合法、数量有上限；会话结束时清掉，之后再登记报未连接。
 #[tokio::test(start_paused = true)]
 async fn badge_contributions_join_the_unread_total_until_the_session_ends() {
-    let mut h = harness(Some(AlertSurface::InApp));
+    let mut h = harness_foreground();
     h.stores
         .conversations
         .save_one(&Conversation {
@@ -70,7 +70,7 @@ async fn badge_contributions_join_the_unread_total_until_the_session_ends() {
 /// 撤回：会话的未读已由撤回减掉，提醒中心随之重报角标（X7）。
 #[tokio::test(start_paused = true)]
 async fn a_recall_reports_the_badge_again() {
-    let mut h = harness(Some(AlertSurface::InApp));
+    let mut h = harness_foreground();
     h.stores
         .conversations
         .save_one(&Conversation {
@@ -93,4 +93,33 @@ async fn a_recall_reports_the_badge_again() {
     }));
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(badges(&mut h.events), vec![1]);
+}
+
+/// 仅角标类型的扩展活动更新：前后台均只发布 `notification.badge`，不产出系统通知也不发声。
+#[tokio::test(start_paused = true)]
+async fn activity_badge_contribution_emits_only_badge_without_system_notification() {
+    for foreground in [true, false] {
+        let mut h = harness(true);
+        h.reach.set_foreground(foreground);
+        h.center.set_badge_contribution("ext.activity", 4).unwrap();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let mut badge_counts = Vec::new();
+        let mut presented = Vec::new();
+        while let Ok(event) = h.events.try_recv() {
+            match event {
+                SdkEvent::Notification(NotificationEvent::Badge { count }) => {
+                    badge_counts.push(count);
+                }
+                SdkEvent::Notification(NotificationEvent::Present(presentation)) => {
+                    presented.push(*presentation);
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(badge_counts, vec![4], "foreground={foreground}");
+        assert!(
+            presented.is_empty(),
+            "badge-only activity must emit no system notification (foreground={foreground})"
+        );
+    }
 }

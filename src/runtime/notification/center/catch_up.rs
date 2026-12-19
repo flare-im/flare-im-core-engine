@@ -42,7 +42,7 @@ impl NotifyCenter {
             })
             .collect();
         let (admitted, _) = self
-            .decide_candidates(AlertSurface::System, fresh, &summaries, user_id, now)
+            .decide_candidates(fresh, &summaries, user_id, now)
             .await;
         if admitted.is_empty() {
             return;
@@ -132,7 +132,6 @@ impl NotifyCenter {
                         count,
                         loud,
                         candidate: Box::new(candidate),
-                        surface: AlertSurface::System,
                         replace: false,
                     });
                 }

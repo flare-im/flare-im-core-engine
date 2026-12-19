@@ -69,33 +69,25 @@ fn the_background_state_follows_the_platform_and_the_presenter() {
     }
 }
 
-/// 在哪里提示：前台一律应用内；后台的桌面与 Web、接上展示方的手机出系统通知；后台没有展示方的
-/// 手机与托管应答之后不提示（归推送）。
+/// 本进程是否负责本地系统通知：前台一律本进程提示；后台的桌面与 Web、接上展示方的手机由本进程
+/// 提示；后台没有展示方的手机与托管应答之后不提示（归推送）。补拉提醒只在后台且非推送档位生效。
 #[test]
-fn the_alert_surface_follows_who_confirms() {
+fn local_presentation_follows_who_confirms() {
     for platform in ["ios", "android", "harmonyos", "pc", "web"] {
         let reach = reach(platform);
-        assert_eq!(
-            reach.alert_surface(),
-            Some(AlertSurface::InApp),
-            "{platform}"
-        );
+        assert!(reach.presents_locally(), "{platform}");
+        assert!(!reach.catch_up_alerts(), "{platform} foreground");
         reach.set_foreground(false);
-        let expected = if reach.profile().mobile {
-            None
-        } else {
-            Some(AlertSurface::System)
-        };
-        assert_eq!(reach.alert_surface(), expected, "{platform}");
+        let expected = !reach.profile().mobile;
+        assert_eq!(reach.presents_locally(), expected, "{platform}");
+        assert_eq!(reach.catch_up_alerts(), expected, "{platform} background");
         reach.set_background_presenter(true);
-        assert_eq!(
-            reach.alert_surface(),
-            Some(AlertSurface::System),
-            "{platform}"
-        );
+        assert!(reach.presents_locally(), "{platform} with presenter");
+        assert!(reach.catch_up_alerts(), "{platform} background presenter");
         reach.begin_parking();
         reach.on_state_ack(DeviceLinkState::Parking);
-        assert_eq!(reach.alert_surface(), None, "{platform} parked");
+        assert!(!reach.presents_locally(), "{platform} parked");
+        assert!(!reach.catch_up_alerts(), "{platform} parked");
     }
 }
 

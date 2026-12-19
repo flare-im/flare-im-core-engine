@@ -33,34 +33,56 @@ impl NotificationSettingsRemote for Offline {
     }
 }
 
-/// 由测试决定此刻在哪里提示、多端策略生不生效、提醒是不是归推送。
-struct Reach(Mutex<Option<AlertSurface>>, AtomicBool, AtomicBool);
+/// 由测试决定此刻由不由本进程提示、是否在前台、多端策略生不生效、提醒是不是归推送。
+struct Reach {
+    presents_locally: AtomicBool,
+    foreground: AtomicBool,
+    other_device_attentive: AtomicBool,
+    push: AtomicBool,
+}
 
 impl Reach {
-    fn set(&self, surface: Option<AlertSurface>) {
-        *self.0.lock().unwrap() = surface;
+    fn new(presents_locally: bool, foreground: bool) -> Self {
+        Self {
+            presents_locally: AtomicBool::new(presents_locally),
+            foreground: AtomicBool::new(foreground),
+            other_device_attentive: AtomicBool::new(false),
+            push: AtomicBool::new(false),
+        }
+    }
+
+    fn set(&self, presents_locally: bool) {
+        self.presents_locally
+            .store(presents_locally, Ordering::SeqCst);
+    }
+
+    fn set_foreground(&self, foreground: bool) {
+        self.foreground.store(foreground, Ordering::SeqCst);
     }
 
     fn set_other_device_attentive(&self, attentive: bool) {
-        self.1.store(attentive, Ordering::SeqCst);
+        self.other_device_attentive
+            .store(attentive, Ordering::SeqCst);
     }
 
     fn set_push(&self, push: bool) {
-        self.2.store(push, Ordering::SeqCst);
+        self.push.store(push, Ordering::SeqCst);
     }
 }
 
 impl AlertReach for Reach {
-    fn alert_surface(&self) -> Option<AlertSurface> {
-        *self.0.lock().unwrap()
+    fn presents_locally(&self) -> bool {
+        self.presents_locally.load(Ordering::SeqCst)
     }
 
     fn other_device_attentive(&self) -> bool {
-        self.1.load(Ordering::SeqCst)
+        self.other_device_attentive.load(Ordering::SeqCst)
     }
 
     fn catch_up_alerts(&self) -> bool {
-        self.alert_surface() == Some(AlertSurface::System) && !self.2.load(Ordering::SeqCst)
+        self.presents_locally()
+            && !self.foreground.load(Ordering::SeqCst)
+            && !self.push.load(Ordering::SeqCst)
     }
 }
 
@@ -72,21 +94,27 @@ struct Harness {
     events: EventReceiver,
 }
 
-fn harness(surface: Option<AlertSurface>) -> Harness {
-    harness_with_stores(surface, in_memory_im_provider())
+fn harness(presents_locally: bool) -> Harness {
+    harness_with_stores(presents_locally, in_memory_im_provider())
 }
 
-fn harness_with_stores(surface: Option<AlertSurface>, stores: StoreProvider) -> Harness {
-    harness_with_settings(surface, stores, Arc::new(Offline))
+fn harness_foreground() -> Harness {
+    let h = harness(true);
+    h.reach.set_foreground(true);
+    h
+}
+
+fn harness_with_stores(presents_locally: bool, stores: StoreProvider) -> Harness {
+    harness_with_settings(presents_locally, stores, Arc::new(Offline))
 }
 
 fn harness_with_settings(
-    surface: Option<AlertSurface>,
+    presents_locally: bool,
     stores: StoreProvider,
     settings_remote: Arc<dyn NotificationSettingsRemote>,
 ) -> Harness {
     harness_with_clock(
-        surface,
+        presents_locally,
         stores,
         settings_remote,
         &crate::runtime::executor::PlatformClock,
@@ -94,18 +122,14 @@ fn harness_with_settings(
 }
 
 fn harness_with_clock(
-    surface: Option<AlertSurface>,
+    presents_locally: bool,
     stores: StoreProvider,
     settings_remote: Arc<dyn NotificationSettingsRemote>,
     clock: &'static dyn crate::domain::link::port::Clock,
 ) -> Harness {
     let bus = EventBus::new();
     let events = bus.subscribe_filter(EventFilter::Kind(SdkEventKind::Notification));
-    let reach = Arc::new(Reach(
-        Mutex::new(surface),
-        AtomicBool::new(false),
-        AtomicBool::new(false),
-    ));
+    let reach = Arc::new(Reach::new(presents_locally, false));
     let alerts = Arc::new(AlertLedger::new());
     alerts.scope("0");
     let center = NotifyCenter::start(NotifyCenterParts {
@@ -179,7 +203,7 @@ async fn alert_preferences_save_only_the_changed_field_and_restore_confirmed_val
     use crate::domain::notification::{NotificationAlertPreferences, NotificationAlertSaveResult};
 
     let remote = Arc::new(AlertSettingsFixture::default());
-    let h = harness_with_settings(None, in_memory_im_provider(), remote.clone());
+    let h = harness_with_settings(false, in_memory_im_provider(), remote.clone());
     assert_eq!(
         h.center
             .change_alert_preferences(NotificationAlertPreferences::default())
@@ -293,11 +317,11 @@ async fn deliver(harness: &Harness, messages: Vec<IMMessage>) {
     harness.center.present_live(candidates, "me").await;
 }
 
-/// 前台：同一会话一批只出一条横幅、带条数、正文是最新一条；自己发的、正在看的会话不提示；
-/// 一批里只响一次。
+/// S1 + S2 + S3：前台聚焦会话保持静默并记入台账；失焦后恢复系统通知；前台非聚焦会话统一走
+/// Gate 产出系统通知（连发合并并排尾部刷新、同刻多会话受设备最小间隔约束）。
 #[tokio::test]
-async fn the_foreground_coalesces_per_conversation_into_in_app_banners() {
-    let mut h = harness(Some(AlertSurface::InApp));
+async fn foreground_focus_silences_unfocus_restores_and_unfocused_uses_gate() {
+    let mut h = harness_foreground();
     h.stores
         .conversations
         .save_one(&group("g1", "项目群"))
@@ -315,7 +339,7 @@ async fn the_foreground_coalesces_per_conversation_into_in_app_banners() {
         .unwrap();
     let focus = Arc::new(NotificationHost::default());
     focus.set_focus(Some("g3".to_owned()));
-    h.center.adopt_host(focus);
+    h.center.adopt_host(focus.clone());
 
     deliver(
         &h,
@@ -330,36 +354,73 @@ async fn the_foreground_coalesces_per_conversation_into_in_app_banners() {
     .await;
     let (presented, _) = drain(&mut h.events);
     assert_eq!(presented.len(), 2, "{presented:?}");
-    let g2 = &presented[0];
+    let g1 = &presented[0];
+    assert_eq!(g1.conversation_id, "g1");
+    assert_eq!(g1.count, 1);
+    assert_eq!(g1.seq, 1);
+    assert_eq!(
+        (g1.title.as_str(), g1.body.as_str()),
+        ("项目群", "ANN: 第一条")
+    );
+    assert!(g1.sound && g1.vibrate, "S3: 首条非聚焦前台消息经 Gate 响铃");
+    assert_eq!(g1.channel, "messages");
+    assert_eq!(g1.collapse_id, h.alerts.collapse_id("g1").unwrap());
+    assert_eq!(g1.thread_id, g1.collapse_id);
+
+    let g2 = &presented[1];
     assert_eq!(g2.conversation_id, "g2");
     assert_eq!(
         (g2.title.as_str(), g2.body.as_str()),
         ("读书会", "BOB: hello")
     );
-    assert!(g2.sound, "一批里第一个出的横幅响");
-    assert!(g2.vibrate);
-    let g1 = &presented[1];
-    assert_eq!(g1.conversation_id, "g1");
-    assert_eq!(g1.count, 2);
-    assert_eq!(g1.seq, 2);
-    assert_eq!(
-        (g1.title.as_str(), g1.body.as_str()),
-        ("[2条] 项目群", "ANN: 第二条")
+    assert!(
+        !g2.sound && !g2.vibrate,
+        "S3: 同一时刻第二会话受 Gate 设备最小间隔约束转静默"
     );
-    assert!(!g1.sound, "一批里只响一次");
-    assert!(!g1.vibrate);
-    assert_eq!(g1.surface, "inApp");
-    assert_eq!(g1.collapse_id, h.alerts.collapse_id("g1").unwrap());
-    assert_eq!(g1.thread_id, g1.collapse_id);
+    assert_eq!(g2.channel, "quiet");
 
-    // 同一会话的下一条接着计数；提示过的记进台账，同一条的推送再来不响。
-    deliver(&h, vec![text("g1", 4, "ann", "第三条")]).await;
-    let (presented, _) = drain(&mut h.events);
-    assert_eq!(presented[0].count, 3);
+    // S1: 聚焦会话 g3 未产出通知，但已记入台账（同 seq 推送不复响）。
     assert_eq!(
-        h.alerts.claim_alert(&presented[0].collapse_id, 4, false),
+        h.alerts
+            .claim_alert(&h.alerts.collapse_id("g3").unwrap(), 1, false),
         Err(AlertSkip::AlreadyAlerted)
     );
+
+    // S3: g1 间隔内第 2 条走 Gate 尾部刷新，到期后静默替换计数为 2。
+    let due = h.center.lock_state().slots["g1"]
+        .tail_due_ms
+        .expect("g1 burst schedules a Gate tail refresh");
+    h.center.on_tail_due("g1".to_owned(), due).await;
+    let (presented, _) = drain(&mut h.events);
+    assert_eq!(presented.len(), 1);
+    assert_eq!(
+        (
+            presented[0].seq,
+            presented[0].count,
+            presented[0].sound,
+            presented[0].vibrate,
+            presented[0].channel.as_str()
+        ),
+        (2, 2, false, false, "quiet")
+    );
+    assert_eq!(
+        (presented[0].title.as_str(), presented[0].body.as_str()),
+        ("[2条] 项目群", "ANN: 第二条")
+    );
+    assert_eq!(
+        h.alerts.claim_alert(&presented[0].collapse_id, 2, false),
+        Err(AlertSkip::AlreadyAlerted)
+    );
+
+    // S2: g3 失焦后收到新消息立即恢复系统通知。
+    focus.set_focus(None);
+    deliver(&h, vec![text("g3", 2, "bob", "失焦后的消息")]).await;
+    let (presented, _) = drain(&mut h.events);
+    assert_eq!(presented.len(), 1, "S2: 失焦后恢复系统通知");
+    assert_eq!(presented[0].conversation_id, "g3");
+    assert_eq!(presented[0].seq, 2);
+    assert_eq!(presented[0].count, 1);
+    assert_eq!(presented[0].body, "BOB: 失焦后的消息");
 }
 
 /// 现在由测试拨动；等待仍按真实时间走（设置读取的时限照常）。
@@ -395,18 +456,13 @@ impl crate::domain::link::port::Clock for ManualClock {
     }
 }
 
-/// 前台刷屏（X4）：一个没在看的群每批都更新横幅，但响铃按会话阶梯走（30 s、再 120 s），
-/// 点名不看阶梯，打开过这个会话之后从头算。
+/// 前台非聚焦刷屏（S3）：走 Gate 响铃阶梯（30 s、再 120 s），点名绕过阶梯，打开过这个会话后重置槽位从头算。
 #[tokio::test]
-async fn a_flooding_conversation_in_the_foreground_rings_on_the_ladder() {
+async fn a_flooding_conversation_in_the_foreground_rings_on_the_gate_ladder() {
     let clock: &'static ManualClock =
         Box::leak(Box::new(ManualClock(std::sync::atomic::AtomicU64::new(0))));
-    let mut h = harness_with_clock(
-        Some(AlertSurface::InApp),
-        in_memory_im_provider(),
-        Arc::new(Offline),
-        clock,
-    );
+    let mut h = harness_with_clock(true, in_memory_im_provider(), Arc::new(Offline), clock);
+    h.reach.set_foreground(true);
     h.stores
         .conversations
         .save_one(&group("g1", "项目群"))
@@ -414,12 +470,13 @@ async fn a_flooding_conversation_in_the_foreground_rings_on_the_ladder() {
         .unwrap();
     let mut sounds = Vec::new();
     let mut seq = 0;
-    for second in [0, 2, 29, 30, 31, 149, 150] {
+    // 间隔均 >= 静默更新阶梯，验证 Gate 群聊响铃阶梯（0s、30s、150s）。
+    for second in [0, 3, 29, 30, 35, 149, 150] {
         clock.at_s(second);
         seq += 1;
         deliver(&h, vec![text("g1", seq, "ann", "刷屏")]).await;
         let (presented, _) = drain(&mut h.events);
-        assert_eq!(presented.len(), 1, "每批都更新横幅：{presented:?}");
+        assert_eq!(presented.len(), 1, "second={second}: {presented:?}");
         assert_eq!(presented[0].count, seq as u32);
         assert_eq!(presented[0].sound, presented[0].vibrate);
         sounds.push((second, presented[0].sound));
@@ -428,10 +485,10 @@ async fn a_flooding_conversation_in_the_foreground_rings_on_the_ladder() {
         sounds,
         [
             (0, true),
-            (2, false),
+            (3, false),
             (29, false),
             (30, true),
-            (31, false),
+            (35, false),
             (149, false),
             (150, true)
         ]
@@ -445,7 +502,7 @@ async fn a_flooding_conversation_in_the_foreground_rings_on_the_ladder() {
     let (presented, _) = drain(&mut h.events);
     assert!(presented[0].sound, "{presented:?}");
 
-    // 打开过这个会话：横幅从头计数，阶梯从头算，下一条就响。
+    // 打开过这个会话：槽位从头计数，阶梯从头算，失焦后下一条即响。
     h.center.focus_changed(Some("g1"));
     clock.at_s(160);
     deliver(&h, vec![text("g1", 9, "ann", "回来了")]).await;
@@ -478,7 +535,7 @@ impl NotificationSettingsRemote for MultiDeviceRemote {
 /// （记成有意不响，同一条的推送也不响），没读的照常提示。点名推迟后仍按点名响。
 #[tokio::test(start_paused = true)]
 async fn another_attentive_device_holds_alerts_until_they_are_read_elsewhere() {
-    let mut h = harness(Some(AlertSurface::System));
+    let mut h = harness(true);
     for (id, name) in [("g1", "项目群"), ("g2", "读书会")] {
         h.stores
             .conversations
@@ -516,7 +573,7 @@ async fn another_attentive_device_holds_alerts_until_they_are_read_elsewhere() {
 #[tokio::test(start_paused = true)]
 async fn badge_only_never_alerts_and_no_attentive_device_alerts_at_once() {
     let mut h = harness_with_settings(
-        Some(AlertSurface::System),
+        true,
         in_memory_im_provider(),
         Arc::new(MultiDeviceRemote(MultiDeviceAlertPolicy::BadgeOnly)),
     );
@@ -542,8 +599,8 @@ async fn badge_only_never_alerts_and_no_attentive_device_alerts_at_once() {
 
 /// 会话偏好：免打扰不提示；仅 @我 只提示点名的，点名带标记、走 @我 渠道；没有展示方的后台不提示。
 #[tokio::test]
-async fn conversation_preferences_and_surface_decide_whether_to_alert() {
-    let mut h = harness(Some(AlertSurface::InApp));
+async fn conversation_preferences_and_reach_decide_whether_to_alert() {
+    let mut h = harness_foreground();
     let mut muted = group("muted", "免打扰群");
     muted.is_muted = true;
     let mut mention_only = group("mention", "只看 @我");
@@ -572,7 +629,7 @@ async fn conversation_preferences_and_surface_decide_whether_to_alert() {
     assert_eq!(presented[0].body, "[有人@你] ANN: 看下这个");
     assert_eq!(presented[0].channel, "mentions");
 
-    h.reach.set(None);
+    h.reach.set(false);
     assert!(
         h.center
             .live_candidates(&[text("mention", 3, "ann", "x")], "me")
@@ -584,7 +641,7 @@ async fn conversation_preferences_and_surface_decide_whether_to_alert() {
 /// 大群默认只提示 @我；显式开启了「全部消息通知」的照常提示。
 #[tokio::test]
 async fn large_groups_alert_only_mentions_unless_notify_all() {
-    let mut h = harness(Some(AlertSurface::InApp));
+    let mut h = harness_foreground();
     let mut large = group("large", "千人群");
     large.members_count = 5_000;
     h.stores.conversations.save_one(&large).await.unwrap();
@@ -603,7 +660,7 @@ async fn large_groups_alert_only_mentions_unless_notify_all() {
 /// 最新一条与正确计数。
 #[tokio::test]
 async fn the_background_gates_system_notifications_and_refreshes_the_tail() {
-    let mut h = harness(Some(AlertSurface::System));
+    let mut h = harness(true);
     h.stores
         .conversations
         .save_one(&group("g1", "项目群"))
@@ -620,7 +677,6 @@ async fn the_background_gates_system_notifications_and_refreshes_the_tail() {
     let (presented, _) = drain(&mut h.events);
     assert_eq!(presented.len(), 1);
     assert!(presented[0].sound);
-    assert_eq!(presented[0].surface, "system");
     assert_eq!(presented[0].channel, "messages");
     assert_eq!((presented[0].seq, presented[0].count), (1, 1));
 
@@ -648,7 +704,7 @@ async fn the_background_gates_system_notifications_and_refreshes_the_tail() {
 /// 会话读到了提示过的 seq：撤掉通知、关槽位；之后同一段的推送不再展示。
 #[tokio::test]
 async fn reading_the_conversation_clears_its_notification() {
-    let mut h = harness(Some(AlertSurface::System));
+    let mut h = harness(true);
     h.stores
         .conversations
         .save_one(&group("g1", "项目群"))
@@ -682,7 +738,7 @@ async fn reading_the_conversation_clears_its_notification() {
 /// 会话删了：推送通道展示过的通知也撤掉（像已读一样记进台账），之后同一段的推送不再展示（X7）。
 #[tokio::test(start_paused = true)]
 async fn deleting_a_conversation_withdraws_the_notification_the_push_showed() {
-    let mut h = harness(Some(AlertSurface::System));
+    let mut h = harness(true);
     let collapse_id = h.alerts.collapse_id("g1").unwrap();
     h.alerts.claim_alert(&collapse_id, 3, false).unwrap();
 
@@ -711,7 +767,7 @@ async fn deleting_a_conversation_withdraws_the_notification_the_push_showed() {
 /// 展示着的那条被撤回：同一合并键静默替换成「撤回了一条消息」，计数减一；别的消息撤回不动它。
 #[tokio::test]
 async fn a_recall_replaces_the_shown_message_silently() {
-    let mut h = harness(Some(AlertSurface::InApp));
+    let mut h = harness_foreground();
     h.stores
         .conversations
         .save_one(&group("g1", "项目群"))
@@ -722,6 +778,11 @@ async fn a_recall_replaces_the_shown_message_silently() {
         vec![text("g1", 1, "ann", "一"), text("g1", 2, "ann", "二")],
     )
     .await;
+    let _ = drain(&mut h.events);
+    let due = h.center.lock_state().slots["g1"]
+        .tail_due_ms
+        .expect("tail refresh for second message");
+    h.center.on_tail_due("g1".to_owned(), due).await;
     let (presented, _) = drain(&mut h.events);
     assert_eq!(presented[0].count, 2);
 
@@ -738,13 +799,13 @@ async fn a_recall_replaces_the_shown_message_silently() {
     );
     assert_eq!((replaced.seq, replaced.count), (2, 1));
     assert!(!replaced.sound);
-    assert_eq!(replaced.surface, "inApp");
+    assert_eq!(replaced.channel, "quiet");
 }
 
 /// 推送已经展示过的那条，链路再到达时不再提示。
 #[tokio::test]
 async fn an_alert_the_push_already_showed_is_not_repeated() {
-    let mut h = harness(Some(AlertSurface::InApp));
+    let mut h = harness_foreground();
     let collapse_id = h.alerts.collapse_id("g1").unwrap();
     h.alerts.claim_alert(&collapse_id, 3, false).unwrap();
     deliver(&h, vec![text("g1", 3, "ann", "hi")]).await;
@@ -783,7 +844,7 @@ async fn inbox_notices_alert_one_by_one_with_their_route() {
         }),
         ..Default::default()
     };
-    let mut h = harness(Some(AlertSurface::System));
+    let mut h = harness(true);
     deliver(&h, vec![notice("n1"), notice("n2")]).await;
     let (presented, _) = drain(&mut h.events);
     assert_eq!(presented.len(), 2, "{presented:?}");
@@ -810,7 +871,7 @@ async fn inbox_notices_alert_one_by_one_with_their_route() {
 /// 勿扰时段：普通消息静默送达（出通知不响），点名在放行时照常响。
 #[tokio::test]
 async fn quiet_hours_silence_ordinary_messages() {
-    let mut h = harness(Some(AlertSurface::InApp));
+    let mut h = harness_foreground();
     h.stores
         .conversations
         .save_one(&group("g1", "项目群"))
@@ -839,7 +900,7 @@ async fn quiet_hours_silence_ordinary_messages() {
 /// 预览设置为隐藏：通用标题与正文。
 #[tokio::test]
 async fn the_hidden_preview_shows_nothing_of_the_message() {
-    let mut h = harness(Some(AlertSurface::InApp));
+    let mut h = harness_foreground();
     h.stores
         .conversations
         .save_one(&group("g1", "项目群"))
@@ -863,7 +924,7 @@ async fn the_hidden_preview_shows_nothing_of_the_message() {
 /// A late fetch or save reply cannot roll back the projection.
 #[tokio::test]
 async fn settings_never_go_back_to_an_older_version() {
-    let h = harness(None);
+    let h = harness(false);
     let newer = UserNotificationSettings {
         settings_version: 5,
         ..UserNotificationSettings::default()
@@ -905,7 +966,7 @@ async fn cold_settings_reads_return_while_the_link_fetch_is_pending() {
     }
 
     let remote = Arc::new(HeldFetch(Semaphore::new(0), Semaphore::new(0)));
-    let mut h = harness_with_settings(None, in_memory_im_provider(), remote.clone());
+    let mut h = harness_with_settings(false, in_memory_im_provider(), remote.clone());
     h.center.bind_settings_scope("app", "alice");
     h.center.on_link_up(false);
     tokio::time::timeout(Duration::from_secs(1), remote.0.acquire())
@@ -954,7 +1015,6 @@ async fn notification_settings_survive_offline_restart_and_stay_with_the_account
     tokio::fs::create_dir_all(&base).await.unwrap();
     let url = sqlite_database_url_from_path(&base.join("user.db"));
     let current = UserNotificationSettings {
-        foreground_alerts: false,
         sound: false,
         vibration: false,
         preview: NotificationPreview::Hidden,
@@ -969,13 +1029,13 @@ async fn notification_settings_survive_offline_restart_and_stay_with_the_account
     };
     {
         let stores = open_sqlite_store_provider(&url, None).await.unwrap();
-        let started = harness_with_stores(None, stores);
+        let started = harness_with_stores(false, stores);
         started.center.bind_settings_scope("app", "alice");
         started.center.commit_settings(current.clone()).await;
     }
     {
         let stores = open_sqlite_store_provider(&url, None).await.unwrap();
-        let restored = harness_with_stores(None, stores.clone());
+        let restored = harness_with_stores(false, stores.clone());
         restored.center.bind_settings_scope("app", "alice");
         let read = restored.center.settings().await.unwrap();
         assert_eq!(read.value.as_ref(), Some(&current));
@@ -990,7 +1050,7 @@ async fn notification_settings_survive_offline_restart_and_stay_with_the_account
         assert_eq!(restored.center.commit_settings(old).await, current);
 
         for (app, user) in [("app", "bob"), ("other-app", "alice")] {
-            let other = harness_with_stores(None, stores.clone());
+            let other = harness_with_stores(false, stores.clone());
             other.center.bind_settings_scope(app, user);
             let read = other.center.settings().await.unwrap();
             assert!(read.value.is_none());
@@ -1003,7 +1063,7 @@ async fn notification_settings_survive_offline_restart_and_stay_with_the_account
 /// 角标只在数值变了时报，强制时照报；会话结束时撤掉全部通知、角标归零，只做一次。
 #[tokio::test]
 async fn badges_are_reported_on_change_and_the_session_end_clears_everything() {
-    let mut h = harness(Some(AlertSurface::InApp));
+    let mut h = harness_foreground();
     let badges = |events: &mut EventReceiver| {
         let mut counts = Vec::new();
         let mut all = 0;

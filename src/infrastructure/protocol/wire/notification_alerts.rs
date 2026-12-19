@@ -27,10 +27,7 @@ struct AlertQuietHoursWire {
 #[serde(remote = "NotificationAlertPreferences", rename_all = "camelCase")]
 #[schemars(rename = "NotificationAlertPreferences")]
 struct NotificationAlertPreferencesWire {
-    /// Show foreground alerts outside the focused conversation.
-    #[schemars(extend("default" = true))]
-    pub foreground_alerts: bool,
-    /// Allow the system default notification sound.
+    /// Allow the notification alert sound.
     #[schemars(extend("default" = true))]
     pub sound: bool,
     /// Allow vibration on devices that support it.

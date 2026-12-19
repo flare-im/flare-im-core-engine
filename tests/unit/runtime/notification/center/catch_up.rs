@@ -17,7 +17,7 @@ async fn save(harness: &Harness, conversation: Conversation) {
 /// 后台、提醒不归推送：断线期间同一会话到的五条合成一条系统通知，带条数，正文是最新一条，响一次。
 #[tokio::test]
 async fn background_without_push_coalesces_a_conversation_into_one_loud_alert() {
-    let mut h = harness(Some(AlertSurface::System));
+    let mut h = harness(true);
     save(&h, group("g1", "项目群")).await;
     catch_up(
         &h,
@@ -31,7 +31,6 @@ async fn background_without_push_coalesces_a_conversation_into_one_loud_alert() 
     let alert = &presented[0];
     assert_eq!(alert.count, 5);
     assert_eq!(alert.seq, 5);
-    assert_eq!(alert.surface, "system");
     assert_eq!(
         (alert.title.as_str(), alert.body.as_str()),
         ("[5条] 项目群", "ANN: 第5条")
@@ -47,7 +46,7 @@ async fn background_without_push_coalesces_a_conversation_into_one_loud_alert() 
 /// 几个会话一起补回来：每个会话一条，整批只响一次。
 #[tokio::test]
 async fn a_catch_up_batch_rings_at_most_once() {
-    let mut h = harness(Some(AlertSurface::System));
+    let mut h = harness(true);
     save(&h, group("g1", "项目群")).await;
     save(&h, group("g2", "读书会")).await;
     catch_up(
@@ -72,19 +71,18 @@ async fn a_catch_up_batch_rings_at_most_once() {
 /// 提醒归推送（推送会补）、在前台、提示归推送通道（手机没有后台展示方）：都不补提醒。
 #[tokio::test]
 async fn push_foreground_or_no_presenter_adds_no_catch_up_alert() {
-    for (surface, push) in [
-        (Some(AlertSurface::System), true),
-        (Some(AlertSurface::InApp), false),
-        (None, false),
-    ] {
-        let mut h = harness(surface);
+    for (presents_locally, foreground, push) in
+        [(true, false, true), (true, true, false), (false, false, false)]
+    {
+        let mut h = harness(presents_locally);
+        h.reach.set_foreground(foreground);
         h.reach.set_push(push);
         save(&h, group("g1", "项目群")).await;
         catch_up(&h, vec![text("g1", 1, "ann", "a")]).await;
         let (presented, _) = drain(&mut h.events);
         assert!(
             presented.is_empty(),
-            "{surface:?} push={push}: {presented:?}"
+            "presents={presents_locally} fg={foreground} push={push}: {presented:?}"
         );
     }
 }
@@ -92,7 +90,7 @@ async fn push_foreground_or_no_presenter_adds_no_catch_up_alert() {
 /// 已读到的、自己发的、撤回的、台账里提示过的都不补；剩下的照常提醒。
 #[tokio::test]
 async fn read_own_recalled_and_already_alerted_messages_are_skipped() {
-    let mut h = harness(Some(AlertSurface::System));
+    let mut h = harness(true);
     save(
         &h,
         Conversation {
@@ -124,10 +122,10 @@ async fn read_own_recalled_and_already_alerted_messages_are_skipped() {
     assert_eq!((presented[0].seq, presented[0].count), (6, 1));
 }
 
-/// 触达诊断的统计：补拉出的系统通知记下时刻、补提醒加一；应用内横幅两样都不改。
+/// 触达诊断的统计：补拉与实时系统通知都会记下最近提醒时刻；只有补拉会增加补提醒计数。
 #[tokio::test]
-async fn system_and_catch_up_alerts_are_counted_in_app_banners_are_not() {
-    let mut h = harness(Some(AlertSurface::System));
+async fn system_and_catch_up_alerts_are_counted() {
+    let mut h = harness(true);
     let host = Arc::new(NotificationHost::default());
     h.center.adopt_host(host.clone());
     save(&h, group("g1", "项目群")).await;
@@ -137,13 +135,14 @@ async fn system_and_catch_up_alerts_are_counted_in_app_banners_are_not() {
     assert!(last_alert.is_some());
     assert_eq!((last_remote_push, catch_ups), (None, 1));
 
-    let mut h = harness(Some(AlertSurface::InApp));
+    let mut h = harness_foreground();
     let host = Arc::new(NotificationHost::default());
     h.center.adopt_host(host.clone());
     save(&h, group("g1", "项目群")).await;
     deliver(&h, vec![text("g1", 1, "ann", "前台")]).await;
     let (presented, _) = drain(&mut h.events);
     assert_eq!(presented.len(), 1);
-    assert_eq!(presented[0].surface, "inApp");
-    assert_eq!(host.alert_stats(), (None, None, 0));
+    let (last_alert, last_remote_push, catch_ups) = host.alert_stats();
+    assert!(last_alert.is_some());
+    assert_eq!((last_remote_push, catch_ups), (None, 0));
 }

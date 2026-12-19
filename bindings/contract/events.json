@@ -290,7 +290,7 @@
       "core": "SdkEvent::Notification(NotificationEvent::Present)",
       "cCode": 3503,
       "cCodeName": "FLARE_EVENT_NOTIFICATION_PRESENT",
-      "cJson": { "type": "notification", "event": "present", "fields": ["collapseId", "threadId", "conversationId", "messageId", "seq", "title", "body", "count", "sound", "vibrate", "channel", "surface", "route"] },
+      "cJson": { "type": "notification", "event": "present", "fields": ["collapseId", "threadId", "conversationId", "messageId", "seq", "title", "body", "count", "sound", "vibrate", "channel", "route"] },
       "tauri": "im://notification_present"
     },
     {

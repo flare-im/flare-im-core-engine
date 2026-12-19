@@ -76,7 +76,6 @@ function alertPolicies(json: Record<string, unknown>) {
   return {
     preview,
     multiDevice,
-    foregroundAlerts: coreBoolean(json.foregroundAlerts, 'foregroundAlerts'),
     sound: coreBoolean(json.sound, 'sound'),
     vibration: coreBoolean(json.vibration, 'vibration'),
   };

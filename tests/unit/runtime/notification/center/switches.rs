@@ -1,26 +1,11 @@
 use super::*;
 
 #[tokio::test]
-async fn foreground_switch_suppresses_only_in_app_presentations() {
-    let mut h = harness(Some(AlertSurface::InApp));
-    h.center
-        .commit_settings(UserNotificationSettings {
-            foreground_alerts: false,
-            ..Default::default()
-        })
-        .await;
-    deliver(&h, vec![text("c", 1, "a", "first")]).await;
-    assert!(drain(&mut h.events).0.is_empty());
-    h.reach.set(Some(AlertSurface::System));
-    deliver(&h, vec![text("c", 2, "a", "second")]).await;
-    assert_eq!(drain(&mut h.events).0[0].surface, "system");
-}
-
-#[tokio::test]
-async fn sound_and_vibration_are_independent_on_both_surfaces() {
-    for surface in [AlertSurface::InApp, AlertSurface::System] {
+async fn sound_and_vibration_are_independent_for_foreground_and_background() {
+    for foreground in [true, false] {
         for (sound, vibration) in [(false, true), (true, false), (false, false), (true, true)] {
-            let mut h = harness(Some(surface));
+            let mut h = harness(true);
+            h.reach.set_foreground(foreground);
             h.center
                 .commit_settings(UserNotificationSettings {
                     sound,
@@ -40,24 +25,24 @@ async fn sound_and_vibration_are_independent_on_both_surfaces() {
 
 #[tokio::test]
 async fn a_push_arriving_before_account_restore_obeys_stored_switches() {
-    let mut h = harness(Some(AlertSurface::InApp));
+    let mut h = harness_foreground();
     deliver(&h, vec![text("c", 1, "a", "first")]).await;
     let mut push = drain(&mut h.events).0.remove(0);
     h.center.bind_settings_scope("app", "alice");
     h.center
         .commit_settings(UserNotificationSettings {
-            foreground_alerts: false,
             vibration: false,
             ..Default::default()
         })
         .await;
-    let mut cold = harness_with_stores(Some(AlertSurface::InApp), h.stores.clone());
+    let mut cold = harness_with_stores(true, h.stores.clone());
     cold.center.bind_settings_scope("app", "alice");
-    assert!(!cold.center.route_remote_presentation(&mut push).await);
-    assert!(drain(&mut cold.events).0.is_empty());
-    push.surface = "system".into();
     assert!(cold.center.route_remote_presentation(&mut push).await);
     assert!(push.sound && !push.vibrate);
+    assert!(
+        drain(&mut cold.events).0.is_empty(),
+        "remote system pushes are shown by the platform adapter, not re-emitted on the event bus"
+    );
 }
 
 #[test]
@@ -76,17 +61,14 @@ fn a_silent_refresh_has_no_popup_even_for_a_priority_message() {
     assert_eq!(channel(&candidate, false), "quiet");
 }
 
-/// R6：冷启动读不到设置时不出前台横幅；系统通知照载荷的响铃与振动展示（服务端按用户设置定的），
-/// 不降成静音，也不替载荷打开它关掉的效果。
+/// R6：冷启动读不到设置时，非聚焦系统通知照载荷的响铃与振动展示（服务端按用户设置定的），
+/// 不降成静音，也不替载荷打开它关掉的效果；但当前聚焦会话仍静默抑制。
 #[tokio::test]
-async fn a_stalled_projection_shows_no_foreground_banner_and_keeps_the_push_effects() {
-    let mut h = harness(Some(AlertSurface::InApp));
+async fn a_stalled_projection_keeps_the_push_effects_and_respects_focus() {
+    let mut h = harness_foreground();
     deliver(&h, vec![text("c", 1, "a", "first")]).await;
     let mut push = drain(&mut h.events).0.remove(0);
     let _blocked = h.center.settings_io.lock().await;
-    assert!(!h.center.route_remote_presentation(&mut push).await);
-    assert!(drain(&mut h.events).0.is_empty());
-    push.surface = "system".into();
     assert!(push.sound && push.vibrate);
     assert!(h.center.route_remote_presentation(&mut push).await);
     assert!(
@@ -96,11 +78,16 @@ async fn a_stalled_projection_shows_no_foreground_banner_and_keeps_the_push_effe
     push.vibrate = false;
     assert!(h.center.route_remote_presentation(&mut push).await);
     assert!(push.sound && !push.vibrate);
+
+    let host = Arc::new(NotificationHost::default());
+    host.set_focus(Some("c".into()));
+    h.center.adopt_host(host);
+    assert!(!h.center.route_remote_presentation(&mut push).await);
 }
 
 #[tokio::test]
 async fn a_remote_presentation_obeys_the_current_focus_and_does_not_restore_disabled_effects() {
-    let mut h = harness(Some(AlertSurface::InApp));
+    let mut h = harness_foreground();
     deliver(&h, vec![text("c", 1, "a", "first")]).await;
     let mut push = drain(&mut h.events).0.remove(0);
     let host = Arc::new(NotificationHost::default());
@@ -110,20 +97,16 @@ async fn a_remote_presentation_obeys_the_current_focus_and_does_not_restore_disa
     assert!(drain(&mut h.events).0.is_empty());
     host.set_focus(None);
     assert!(h.center.route_remote_presentation(&mut push).await);
-    assert_eq!(
-        drain(&mut h.events).0,
-        vec![push.clone()],
-        "the host needs one in-app event for a foreground push"
+    assert!(
+        drain(&mut h.events).0.is_empty(),
+        "a system push is shown by its platform adapter"
     );
     h.center
         .commit_settings(UserNotificationSettings {
-            foreground_alerts: false,
             sound: false,
             ..Default::default()
         })
         .await;
-    assert!(!h.center.route_remote_presentation(&mut push).await);
-    push.surface = "system".into();
     push.vibrate = false;
     assert!(h.center.route_remote_presentation(&mut push).await);
     assert!(!push.sound && !push.vibrate);
@@ -133,11 +116,11 @@ async fn a_remote_presentation_obeys_the_current_focus_and_does_not_restore_disa
     );
 }
 
-/// I1：本进程有意不响的（正在看、关了前台提醒、免打扰）也确认，所以记进台账，同一条的推送再来
-/// 不响；提示归推送（后台没有展示方）时不确认，台账不记，推送照常提示。
+/// I1：本进程有意不响的（正在看、免打扰）也确认，所以记进台账，同一条的推送再来不响；
+/// 提示归推送（后台没有展示方）时不确认，台账不记，推送照常提示。
 #[tokio::test]
 async fn silenced_live_messages_are_recorded_and_push_owned_ones_are_not() {
-    let h = harness(Some(AlertSurface::InApp));
+    let h = harness_foreground();
     let mut muted = group("muted", "免打扰群");
     muted.is_muted = true;
     h.stores.conversations.save_one(&muted).await.unwrap();
@@ -161,25 +144,41 @@ async fn silenced_live_messages_are_recorded_and_push_owned_ones_are_not() {
         );
     }
 
-    h.center
-        .commit_settings(UserNotificationSettings {
-            foreground_alerts: false,
-            ..Default::default()
-        })
-        .await;
-    deliver(&h, vec![text("c", 5, "a", "前台提醒关了")]).await;
-    assert_eq!(
-        h.alerts
-            .claim_alert(&h.alerts.collapse_id("c").unwrap(), 5, false),
-        Err(AlertSkip::AlreadyAlerted)
-    );
-
-    h.reach.set(None);
+    h.reach.set(false);
     deliver(&h, vec![text("c", 6, "a", "后台没有展示方")]).await;
     assert_eq!(
         h.alerts
             .claim_alert(&h.alerts.collapse_id("c").unwrap(), 6, false),
         Ok(()),
         "push owns it: nothing recorded"
+    );
+}
+
+/// 旧本地投影缓存里的 `foregroundAlerts` 键在恢复时被宽容忽略，其余设置项正常生效。
+#[tokio::test]
+async fn restored_cached_projection_ignores_retired_foreground_alerts_key() {
+    let stores = in_memory_im_provider();
+    let key = "notification_settings_projection:3:app:alice";
+    let cached_json = r#"{"freshness":{"localVersion":4,"lastSyncedAt":1700000000000,"firstSyncComplete":true},"value":{"foregroundAlerts":false,"sound":false,"vibration":true,"preview":"senderOnly","multiDevice":"immediate","settingsVersion":4}}"#;
+    stores
+        .store_ports()
+        .cursors
+        .save_raw(key, cached_json)
+        .await
+        .unwrap();
+
+    let h = harness_with_stores(true, stores);
+    h.center.bind_settings_scope("app", "alice");
+    let read = h.center.settings().await.unwrap();
+    assert_eq!(
+        read.value,
+        Some(UserNotificationSettings {
+            sound: false,
+            vibration: true,
+            quiet_hours: None,
+            preview: NotificationPreview::SenderOnly,
+            multi_device: MultiDeviceAlertPolicy::Immediate,
+            settings_version: 4,
+        })
     );
 }

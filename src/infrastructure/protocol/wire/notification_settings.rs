@@ -34,8 +34,6 @@ struct NotificationPresentationWire {
     pub vibrate: bool,
     /// messages, quiet, mentions or urgent (Android channel flare.<channel>).
     pub channel: String,
-    /// system (an OS notification) or inApp (a banner inside the running app).
-    pub surface: String,
     /// Where a tap leads, as the business set it (`OfflinePushInfo.payload`); opaque to the
     /// engine. Absent when the notification has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -108,10 +106,7 @@ fn enabled() -> bool {
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(remote = "UserNotificationSettings", rename_all = "camelCase")]
 struct UserNotificationSettingsWire {
-    /// Show foreground alerts outside the focused conversation.
-    #[serde(default = "enabled")]
-    pub foreground_alerts: bool,
-    /// Allow the system default notification sound.
+    /// Allow the notification alert sound.
     #[serde(default = "enabled")]
     pub sound: bool,
     /// Allow vibration on devices that support it.
@@ -141,10 +136,7 @@ struct UserNotificationSettingsWire {
     deny_unknown_fields
 )]
 struct UpdateUserNotificationSettingsRequestWire {
-    /// Enable or disable foreground alerts outside the focused conversation.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub foreground_alerts: Option<bool>,
-    /// Enable or disable the system default notification sound.
+    /// Enable or disable the notification alert sound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sound: Option<bool>,
     /// Enable or disable vibration on devices that support it.

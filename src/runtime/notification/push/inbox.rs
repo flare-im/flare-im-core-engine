@@ -259,7 +259,6 @@ fn decide(
     payload: &RemotePayload<'_>,
     alerts: &AlertLedger,
     read_seq: Option<u64>,
-    foreground: bool,
 ) -> RemoteMessageOutcome {
     let badge = payload.badge;
     let collapse_id = payload.collapse_id;
@@ -271,7 +270,7 @@ fn decide(
         },
         // 摘要跨会话、不带 seq：不进按会话 seq 记账的台账，也没有本地已读可比。设备级合并键让新的
         // 一条覆盖旧的，同一条重投也只是原地覆盖。
-        Disposition::Digest => presented(payload, true, foreground, badge),
+        Disposition::Digest => presented(payload, true, badge),
         disposition => {
             // 本地已读覆盖了这条：不该再提示，同一合并键上的通知也该撤掉。展示着的若已是已读之后的
             // 新消息就不撤（台账判定为过时）。收件箱没有已读进度。
@@ -288,7 +287,7 @@ fn decide(
             if let Err(skip) = alerts.claim_alert(collapse_id, payload.seq.max(1), replace) {
                 return skipped(skip, badge);
             }
-            presented(payload, disposition == Disposition::Loud, foreground, badge)
+            presented(payload, disposition == Disposition::Loud, badge)
         }
     }
 }
@@ -297,7 +296,6 @@ fn decide(
 fn presented(
     payload: &RemotePayload<'_>,
     present: bool,
-    foreground: bool,
     badge: Option<u32>,
 ) -> RemoteMessageOutcome {
     RemoteMessageOutcome {
@@ -318,7 +316,6 @@ fn presented(
             sound: present && payload.sound,
             vibrate: present && payload.vibrate,
             channel: channel(payload).to_owned(),
-            surface: if foreground { "inApp" } else { "system" }.to_owned(),
             route: (!payload.route.is_empty()).then(|| payload.route.to_owned()),
         }),
         ..outcome(if present { "present" } else { "update" }, badge)
@@ -432,12 +429,10 @@ impl PushInbox {
         &self.receipts
     }
 
-    /// `handleRemoteMessage`：150 ms 内答复，不等网络。`foreground` 是宿主最近报的前后台，决定
-    /// 展示在系统通知还是应用内。
+    /// `handleRemoteMessage`：150 ms 内答复，不等网络。统一作为系统通知由平台推送包展示。
     pub async fn handle(
         &self,
         request: HandleRemoteMessageRequest,
-        foreground: bool,
     ) -> Result<RemoteMessageOutcome> {
         if cfg!(target_arch = "wasm32") {
             return Err(not_supported());
@@ -481,7 +476,7 @@ impl PushInbox {
             } else {
                 None
             };
-        let mut result = decide(&payload, &session.alerts, read_seq, foreground);
+        let mut result = decide(&payload, &session.alerts, read_seq);
         if let Some(presentation) = result.presentation.as_mut()
             && !session.notify.route_remote_presentation(presentation).await
         {

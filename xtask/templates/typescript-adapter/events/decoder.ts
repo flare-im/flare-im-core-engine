@@ -356,7 +356,6 @@ function notificationPresentEvent(payload: unknown): NotificationPresentation & 
     sound: requiredBoolean(record.sound, 'sound'),
     vibrate: requiredBoolean(record.vibrate, 'vibrate'),
     channel: requiredString(record.channel, 'channel'),
-    surface: requiredString(record.surface, 'surface'),
     route: optionalString(record.route, 'route'),
   };
 }

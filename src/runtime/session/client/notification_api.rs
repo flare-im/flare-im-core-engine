@@ -15,12 +15,12 @@ use crate::domain::timeline::model::ReadResult;
 use crate::error::{CoreSdkError, ErrorCode, Result};
 
 impl ClientRuntime {
-    /// 宿主当前在看的会话（`None`：没有打开任何会话）。前台在看的会话来消息不提示；打开一个会话时它的
-    /// 应用内横幅从头计数。不等锁、不等网络。
+    /// 宿主当前在看的会话（`None`：没有打开任何会话）。正在看的聚焦会话来消息保持静默；打开一个会话时
+    /// 取消待发尾部刷新并重置其闸门槽位。不等锁、不等网络。
     pub(crate) fn update_notification_focus(&self, conversation_id: Option<String>) {
         self.device.notification_host.set_focus(conversation_id);
         let focus = self.device.notification_host.focus();
-        // 拿不到锁（正在登录、登出）时只记在客户端：引擎读的就是这一份，横幅计数下次再从头。
+        // 拿不到锁（正在登录、登出）时只记在客户端：引擎读的就是这一份。
         if let Ok(g) = self.read_inner()
             && let Some(engine) = g.engine.as_ref()
         {

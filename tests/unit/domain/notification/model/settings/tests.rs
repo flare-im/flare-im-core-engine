@@ -13,7 +13,6 @@ fn settings_use_camel_case_on_the_wire() {
         preview: NotificationPreview::SenderOnly,
         multi_device: MultiDeviceAlertPolicy::BadgeOnly,
         settings_version: 3,
-        foreground_alerts: false,
         sound: true,
         vibration: false,
     };
@@ -24,16 +23,46 @@ fn settings_use_camel_case_on_the_wire() {
             "preview": "senderOnly",
             "multiDevice": "badgeOnly",
             "settingsVersion": 3,
-            "foregroundAlerts": false, "sound": true, "vibration": false
+            "sound": true, "vibration": false
         })
     );
     assert_eq!(
         serde_json::to_value(UserNotificationSettings::default()).unwrap(),
         serde_json::json!({"preview": "full", "multiDevice": "delay", "settingsVersion": 0,
-            "foregroundAlerts": true, "sound": true, "vibration": true})
+            "sound": true, "vibration": true})
     );
     let stored: UserNotificationSettings = serde_json::from_str(r#"{"preview":"full"}"#).unwrap();
     assert_eq!(stored, UserNotificationSettings::default());
+}
+
+/// 旧本地投影缓存里的 `foregroundAlerts` 键被宽容忽略，其余字段照常恢复；写入请求则拒绝该退役键。
+#[test]
+fn cached_settings_json_tolerates_retired_foreground_alerts_key() {
+    let cached: UserNotificationSettings = serde_json::from_str(
+        r#"{"foregroundAlerts":false,"sound":false,"vibration":true,"preview":"senderOnly","multiDevice":"immediate","settingsVersion":9}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        cached,
+        UserNotificationSettings {
+            sound: false,
+            vibration: true,
+            quiet_hours: None,
+            preview: NotificationPreview::SenderOnly,
+            multi_device: MultiDeviceAlertPolicy::Immediate,
+            settings_version: 9,
+        }
+    );
+    let cached_defaults: UserNotificationSettings =
+        serde_json::from_str(r#"{"foregroundAlerts":true}"#).unwrap();
+    assert_eq!(cached_defaults, UserNotificationSettings::default());
+    assert!(
+        serde_json::from_str::<UpdateUserNotificationSettingsRequest>(
+            r#"{"foregroundAlerts":false}"#
+        )
+        .is_err(),
+        "写入请求拒绝已退役的 foregroundAlerts 字段"
+    );
 }
 
 /// 撤掉与角标两个事件的载荷是驼峰的固定形状。

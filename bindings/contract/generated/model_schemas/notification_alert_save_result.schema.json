@@ -57,11 +57,6 @@
     "NotificationAlertPreferences": {
       "description": "设置页「提醒」显示的值。",
       "properties": {
-        "foregroundAlerts": {
-          "default": true,
-          "description": "Show foreground alerts outside the focused conversation.",
-          "type": "boolean"
-        },
         "multiDevice": {
           "$ref": "#/$defs/MultiDeviceAlertPolicy"
         },
@@ -73,7 +68,7 @@
         },
         "sound": {
           "default": true,
-          "description": "Allow the system default notification sound.",
+          "description": "Allow the notification alert sound.",
           "type": "boolean"
         },
         "vibration": {
@@ -83,7 +78,6 @@
         }
       },
       "required": [
-        "foregroundAlerts",
         "sound",
         "vibration",
         "quietHours",
