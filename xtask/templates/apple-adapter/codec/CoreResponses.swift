@@ -220,3 +220,147 @@ func notificationAlertPreferencesReadFromJson(_ value: [String: AnySendable]) th
     }
     return NotificationAlertPreferencesRead(value: settings, freshness: try timelineFreshnessFromJson(json["freshness"]))
 }
+
+private func attachmentCandidateToWireMap(_ candidate: AttachmentCandidate) -> [String: Any] {
+    var map: [String: Any] = [
+        "name": candidate.name,
+        "sizeBytes": candidate.sizeBytes,
+        "headerBase64": candidate.headerBase64,
+        "source": candidate.source.rawValue,
+    ]
+    if let mimeType = candidate.mimeType {
+        map["mimeType"] = mimeType
+    }
+    return map
+}
+
+func planAttachmentsRequestToMap(_ request: PlanAttachmentsRequest) -> [String: AnySendable] {
+    [
+        "candidates": AnySendable(request.candidates.map(attachmentCandidateToWireMap)),
+    ]
+}
+
+func copyableImageRequestToMap(_ request: CopyableImageRequest) -> [String: AnySendable] {
+    var map: [String: AnySendable] = [
+        "messageId": wrapSendable(request.messageId),
+    ]
+    if let imageIndex = request.imageIndex {
+        map["imageIndex"] = wrapSendable(imageIndex)
+    }
+    if let quoted = request.quoted {
+        map["quoted"] = wrapSendable(quoted)
+    }
+    return map
+}
+
+private func isCoreWireBool(_ value: Any) -> Bool {
+    if let number = value as? NSNumber {
+        return CFGetTypeID(number) == CFBooleanGetTypeID()
+    }
+    return value is Bool
+}
+
+private func coreUInt32Value(_ value: Any?, _ field: String) throws -> UInt32 {
+    guard let value, !(value is NSNull), !isCoreWireBool(value) else {
+        throw FlareSdkException(
+            code: SdkErrorCodes.invalidParameter,
+            message: "\(field) must be an unsigned integer",
+            operation: "wire.decode",
+            details: ["field": field, "expected": "uint32"]
+        )
+    }
+    let parsed: UInt64?
+    if let number = value as? UInt32 {
+        return number
+    } else if let number = value as? UInt64 {
+        parsed = number
+    } else if let number = value as? UInt {
+        parsed = UInt64(number)
+    } else if let number = value as? Int, number >= 0 {
+        parsed = UInt64(number)
+    } else if let number = value as? Int64, number >= 0 {
+        parsed = UInt64(number)
+    } else if let number = value as? Int32, number >= 0 {
+        parsed = UInt64(number)
+    } else if let number = value as? Double, number.isFinite, number >= 0, number <= Double(UInt32.max), number.rounded(.towardZero) == number {
+        parsed = UInt64(number)
+    } else if let number = value as? Float, number.isFinite, number >= 0, Double(number) <= Double(UInt32.max), number.rounded(.towardZero) == number {
+        parsed = UInt64(number)
+    } else {
+        parsed = nil
+    }
+    guard let raw = parsed, let narrow = UInt32(exactly: raw) else {
+        throw FlareSdkException(
+            code: SdkErrorCodes.invalidParameter,
+            message: "\(field) must be an unsigned integer",
+            operation: "wire.decode",
+            details: ["field": field, "expected": "uint32"]
+        )
+    }
+    return narrow
+}
+
+private func attachmentPlanMessageFromJson(_ json: [String: Any]) throws -> AttachmentPlanMessage {
+    let context = "AttachmentPlanMessage"
+    let rawKind = try requiredStringField(json, "kind", context)
+    guard let kind = AttachmentMessageKind(rawValue: rawKind) else {
+        throw FlareSdkException(
+            code: SdkErrorCodes.invalidParameter,
+            message: "\(context).kind has an unknown value: \(rawKind)",
+            operation: "wire.decode",
+            details: ["field": "\(context).kind", "expected": "AttachmentMessageKind"]
+        )
+    }
+    return AttachmentPlanMessage(
+        index: try coreUInt32Value(json["index"], "\(context).index"),
+        kind: kind
+    )
+}
+
+private func attachmentRejectionFromJson(_ json: [String: Any]) throws -> AttachmentRejection {
+    let context = "AttachmentRejection"
+    let limit: UInt32?
+    if let rawLimit = json["limit"], !(rawLimit is NSNull) {
+        limit = try coreUInt32Value(rawLimit, "\(context).limit")
+    } else {
+        limit = nil
+    }
+    return AttachmentRejection(
+        index: try coreUInt32Value(json["index"], "\(context).index"),
+        reasonCode: try requiredStringField(json, "reasonCode", context),
+        limit: limit
+    )
+}
+
+func attachmentPlanFromJson(_ value: [String: AnySendable]) throws -> AttachmentPlan {
+    let context = "AttachmentPlan"
+    let json = plainMap(value)
+    guard let albumRaw = json["album"] as? [Any] else {
+        throw FlareSdkException(
+            code: SdkErrorCodes.invalidParameter,
+            message: "\(context).album must be an array",
+            operation: "wire.decode",
+            details: ["field": "\(context).album", "expected": "array"]
+        )
+    }
+    let album = try albumRaw.enumerated().map { idx, item in
+        try coreUInt32Value(item, "\(context).album[\(idx)]")
+    }
+    let messages = try requiredListOfMaps(json["messages"], "messages", context).map(attachmentPlanMessageFromJson)
+    let rejected = try requiredListOfMaps(json["rejected"], "rejected", context).map(attachmentRejectionFromJson)
+    return AttachmentPlan(
+        album: album,
+        messages: messages,
+        rejected: rejected
+    )
+}
+
+func copyableImageResponseFromJson(_ value: [String: AnySendable]) throws -> CopyableImageResponse {
+    let context = "CopyableImageResponse"
+    let json = plainMap(value)
+    return CopyableImageResponse(
+        pngBase64: try requiredStringField(json, "pngBase64", context),
+        width: try coreUInt32Value(json["width"], "\(context).width"),
+        height: try coreUInt32Value(json["height"], "\(context).height")
+    )
+}
