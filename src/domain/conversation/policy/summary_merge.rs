@@ -121,7 +121,11 @@ pub fn merge_incoming_conversation_summary(
     merged.unread_count = merged
         .unread_count
         .min(ReadPosition::from_conversation(&merged).unread_upper_bound());
-    crate::domain::conversation::preserve_message_projection(local, &mut merged);
+    if merged.unread_count == 0 {
+        merged.mention_count = 0;
+        merged.mention_me = false;
+    }
+    crate::domain::conversation::preserve_message_projection(local, Some(incoming), &mut merged);
     merged
 }
 

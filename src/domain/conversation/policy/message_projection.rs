@@ -25,7 +25,9 @@ pub const EXT_MESSAGE_PROJECTION: &str = "_local.messageProjectionRanges";
 pub struct MessageProjectionReceipt {
     pub ranges: Vec<SeqRange>,
     pub materialized_seq: u64,
-    pub summary_seq: u64,
+    pub summary_max_seq: u64,
+    pub summary_unread_credit: u32,
+    pub summary_mention_credit: u32,
 }
 
 pub fn message_projection_receipt(conversation: &Conversation) -> Result<MessageProjectionReceipt> {
@@ -88,23 +90,123 @@ pub fn copy_message_projection(current: &mut Conversation, projected: &Conversat
     current.ext = projected.ext.clone();
 }
 
-/// A server summary cannot supply or replace a local completion receipt.
-pub fn preserve_message_projection(local: Option<&Conversation>, incoming: &mut Conversation) {
-    incoming.ext.remove(EXT_MESSAGE_PROJECTION);
-    if let Some(value) = local.and_then(|c| c.ext.get(EXT_MESSAGE_PROJECTION)) {
-        let mut value = value.clone();
-        if let Some(local) = local
-            && (incoming.max_seq > local.max_seq || incoming.last_read_seq > local.last_read_seq)
-            && let Ok(mut receipt) = message_projection_receipt(local)
-        {
-            receipt.summary_seq = receipt.summary_seq.max(
-                incoming
-                    .last_read_seq
-                    .saturating_add(incoming.unread_count as u64),
-            );
-            value = serde_json::to_string(&receipt).unwrap_or(value);
+/// Clamp summary credits against the conversation's current counts and read watermark.
+pub(crate) fn clamp_summary_credits(
+    receipt: &mut MessageProjectionReceipt,
+    conversation: &Conversation,
+) {
+    if conversation.unread_count == 0 || conversation.last_read_seq >= receipt.summary_max_seq {
+        receipt.summary_unread_credit = 0;
+        receipt.summary_mention_credit = 0;
+        return;
+    }
+    let max_remaining = u32::try_from(
+        receipt
+            .summary_max_seq
+            .saturating_sub(conversation.last_read_seq),
+    )
+    .unwrap_or(u32::MAX);
+    receipt.summary_unread_credit = receipt
+        .summary_unread_credit
+        .min(conversation.unread_count)
+        .min(max_remaining);
+    receipt.summary_mention_credit = receipt
+        .summary_mention_credit
+        .min(conversation.mention_count)
+        .min(max_remaining);
+}
+
+/// Reconcile a persisted projection receipt after the read watermark or unread count changes
+/// outside message-batch projection (for example local `mark_read` or remote read receipts).
+pub(crate) fn reconcile_projection_receipt_for_read(conversation: &mut Conversation) -> Result<()> {
+    if !conversation.ext.contains_key(EXT_MESSAGE_PROJECTION) {
+        return Ok(());
+    }
+    let mut receipt = message_projection_receipt(conversation)?;
+    clamp_summary_credits(&mut receipt, conversation);
+    let value = serde_json::to_string(&receipt)
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+    conversation.ext.insert(EXT_MESSAGE_PROJECTION.into(), value);
+    Ok(())
+}
+
+fn covered_seq_count_above(ranges: &[SeqRange], floor: u64) -> u32 {
+    let coverage = TimelineCoverage::from_ranges(ranges.to_vec());
+    let total: u64 = coverage
+        .ranges()
+        .iter()
+        .filter_map(|range| {
+            if range.to <= floor {
+                return None;
+            }
+            let start = range.from.max(floor.saturating_add(1));
+            Some(range.to.saturating_sub(start).saturating_add(1))
+        })
+        .fold(0u64, u64::saturating_add);
+    u32::try_from(total).unwrap_or(u32::MAX)
+}
+
+/// Keep local completion ranges and update the bounded summary credit watermark
+/// `(summary_max_seq, summary_unread_credit, summary_mention_credit)` when an
+/// authoritative summary is merged.
+pub fn preserve_message_projection(
+    local: Option<&Conversation>,
+    summary: Option<&Conversation>,
+    merged: &mut Conversation,
+) {
+    merged.ext.remove(EXT_MESSAGE_PROJECTION);
+    let previous = local.and_then(|c| c.ext.get(EXT_MESSAGE_PROJECTION));
+    if let Some(value) = previous {
+        merged
+            .ext
+            .insert(EXT_MESSAGE_PROJECTION.into(), value.clone());
+    }
+    let accepts_summary =
+        summary.is_some_and(|summary| local.is_none_or(|c| summary.max_seq > c.max_seq));
+    let needs_new_receipt =
+        accepts_summary && (merged.unread_count > 0 || merged.mention_count > 0);
+    if previous.is_none() && !needs_new_receipt {
+        return;
+    }
+    let Ok(mut receipt) = local.map_or_else(
+        || Ok(MessageProjectionReceipt::default()),
+        message_projection_receipt,
+    ) else {
+        return;
+    };
+    if let Some(local) = local {
+        clamp_summary_credits(&mut receipt, local);
+    }
+    if let Some(summary) = summary.filter(|_| accepts_summary) {
+        receipt.summary_max_seq = receipt.summary_max_seq.max(summary.max_seq);
+        if merged.unread_count == 0 || merged.last_read_seq >= receipt.summary_max_seq {
+            receipt.summary_unread_credit = 0;
+            receipt.summary_mention_credit = 0;
+        } else {
+            let (materialized_unread, materialized_mentions) = match local {
+                Some(local) if merged.last_read_seq == local.last_read_seq => {
+                    let covered = covered_seq_count_above(&receipt.ranges, merged.last_read_seq);
+                    (
+                        local
+                            .unread_count
+                            .saturating_sub(receipt.summary_unread_credit)
+                            .min(covered),
+                        local
+                            .mention_count
+                            .saturating_sub(receipt.summary_mention_credit)
+                            .min(covered),
+                    )
+                }
+                _ => (0, 0),
+            };
+            receipt.summary_unread_credit = merged.unread_count.saturating_sub(materialized_unread);
+            receipt.summary_mention_credit =
+                merged.mention_count.saturating_sub(materialized_mentions);
         }
-        incoming.ext.insert(EXT_MESSAGE_PROJECTION.into(), value);
+    }
+    clamp_summary_credits(&mut receipt, merged);
+    if let Ok(value) = serde_json::to_string(&receipt) {
+        merged.ext.insert(EXT_MESSAGE_PROJECTION.into(), value);
     }
 }
 

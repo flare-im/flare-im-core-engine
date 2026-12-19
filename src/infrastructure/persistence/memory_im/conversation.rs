@@ -504,7 +504,7 @@ impl ConversationCache for MemoryConversationStore {
         let mut data = self.data.write().await;
         for persisted in conversations {
             if let Some(current) = data.get_mut(&persisted.conversation_id) {
-                crate::domain::preserve_message_projection(Some(persisted), current);
+                crate::domain::preserve_message_projection(Some(persisted), None, current);
                 crate::domain::set_read_intent(current, crate::domain::pending_read_seq(persisted));
                 if let Some(message) = current
                     .last_message_id

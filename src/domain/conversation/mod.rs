@@ -17,6 +17,9 @@ pub use crate::domain::conversation::policy::message_projection::{
     message_projection_coverage, message_projection_matches, message_projection_receipt,
     preserve_message_projection, projected_business_type,
 };
+pub(crate) use crate::domain::conversation::policy::message_projection::{
+    clamp_summary_credits, reconcile_projection_receipt_for_read,
+};
 pub use crate::domain::conversation::policy::read::ConversationReadService;
 pub(crate) use crate::domain::conversation::policy::read::{pending_read_seq, set_read_intent};
 pub use crate::domain::conversation::policy::summary_merge::{

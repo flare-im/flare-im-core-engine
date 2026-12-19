@@ -167,8 +167,10 @@ export async function snapshot(client, cid, user, peer, rows, expectedReadSeq = 
   const receipt = JSON.parse(conversation.ext[projectionKey]);
   assert.deepEqual(receipt.ranges, [{from: rows[0].seq, to: rows.at(-1).seq}]);
   assert.equal(receipt.materializedSeq, conversation.maxSeq);
-  assert.ok(Number.isInteger(receipt.summarySeq) && receipt.summarySeq >= 0 &&
-    receipt.summarySeq <= rows[1].seq);
+  assert.ok(Number.isInteger(receipt.summaryMaxSeq) && receipt.summaryMaxSeq >= 0 &&
+    receipt.summaryMaxSeq <= rows[1].seq);
+  assert.ok(Number.isInteger(receipt.summaryUnreadCredit) && receipt.summaryUnreadCredit >= 0);
+  assert.ok(Number.isInteger(receipt.summaryMentionCredit) && receipt.summaryMentionCredit >= 0);
   assert.deepEqual(outbox, []);
   return {details, messages, conversation, outbox};
 }
@@ -184,7 +186,14 @@ export function comparable(snapshot, {user, peer, cid, rows}) {
   return JSON.parse(JSON.stringify(snapshot, function (key, value) {
     // This device-local watermark records how far a server summary had already counted.
     // The range, materialized cursor and unread result must still agree across delivery orders.
-    if (key === projectionKey) return {...JSON.parse(value), summarySeq: '<observed summary>'};
+    if (key === projectionKey) {
+      return {
+        ...JSON.parse(value),
+        summaryMaxSeq: '<observed summary>',
+        summaryUnreadCredit: '<observed summary credit>',
+        summaryMentionCredit: '<observed mention credit>',
+      };
+    }
     if (key === 'clientCreatedAt') return value === drafts.get(this.clientMsgId) ? '<draft-time>' : '<server-time>';
     if (typeof value === 'string') {
       for (const [actual, alias] of ids) value = value.replaceAll(actual, alias);
@@ -226,7 +235,9 @@ export async function readReceivedState(device, cid, peer, rows, projected = 2) 
   const receipt = JSON.parse(conversation.ext[projectionKey]);
   assert.deepEqual(receipt.ranges, [{from: 1, to: projected}]);
   assert.equal(receipt.materializedSeq, projected);
-  assert.ok(Number.isInteger(receipt.summarySeq) && receipt.summarySeq >= 0 && receipt.summarySeq <= 2);
+  assert.ok(Number.isInteger(receipt.summaryMaxSeq) && receipt.summaryMaxSeq >= 0 && receipt.summaryMaxSeq <= 2);
+  assert.ok(Number.isInteger(receipt.summaryUnreadCredit) && receipt.summaryUnreadCredit >= 0);
+  assert.ok(Number.isInteger(receipt.summaryMentionCredit) && receipt.summaryMentionCredit >= 0);
   const outbox = await device.outbox();
   assert.deepEqual(outbox, []);
   return {messages, details, conversation, outbox};

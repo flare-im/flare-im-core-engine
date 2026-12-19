@@ -85,7 +85,7 @@ impl ConversationCommandUseCase {
                 .ext
                 .contains_key(crate::domain::EXT_MESSAGE_PROJECTION)
             {
-                receipt.summary_seq
+                receipt.summary_max_seq
             } else {
                 current.max_seq
             };
@@ -110,6 +110,8 @@ impl ConversationCommandUseCase {
                             && (m.conversation_seq <= summary_through
                                 || projected.range_containing(m.conversation_seq).is_some())
                             && !m.is_recalled
+                            && m.status != crate::domain::MessageStatus::Recalled
+                            && m.status != crate::domain::MessageStatus::Deleted
                             && m.sender_id() != user
                     })
                     .count();
@@ -382,6 +384,7 @@ impl ConversationCommandUseCase {
                 next.mention_count = 0;
                 next.mention_me = false;
             }
+            crate::domain::reconcile_projection_receipt_for_read(&mut next)?;
             let desired = crate::domain::pending_read_seq(&current)
                 .unwrap_or(0)
                 .max(decision.next_read_seq);

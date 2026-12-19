@@ -261,6 +261,7 @@ impl SyncApplyUseCase {
                 next.mention_count = 0;
                 next.mention_me = false;
             }
+            crate::domain::reconcile_projection_receipt_for_read(&mut next)?;
             if crate::domain::message_projection_matches(&current, &next)
                 || store.commit_message_projection(&current, &next).await?
             {

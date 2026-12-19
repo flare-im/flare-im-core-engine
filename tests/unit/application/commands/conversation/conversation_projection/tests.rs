@@ -791,7 +791,7 @@ async fn realtime_message_does_not_double_count_when_summary_already_has_unread(
 }
 
 #[tokio::test]
-async fn realtime_messages_increment_after_summary_advanced_beyond_unread_window() {
+async fn realtime_messages_increment_after_summary_credit_is_exhausted() {
     let (conversations, stores) = stores();
     let summary = conversation_summary(8, 4, 1);
     conversations.save_one(&summary).await.unwrap();
@@ -813,8 +813,21 @@ async fn realtime_messages_increment_after_summary_advanced_beyond_unread_window
     applier.apply_messages(&messages, "u1").await.unwrap();
 
     let updated = conversations.get("conv-1").await.unwrap().unwrap();
-    assert_eq!(updated.unread_count, 4);
+    // One message consumes the bounded summary credit (1 -> 0); the remaining two heal unread.
+    assert_eq!(updated.unread_count, 3);
     assert_eq!(updated.last_read_seq, 4);
+
+    let late_fifth = IMMessage {
+        server_id: "server-5".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u2".to_string(),
+        conversation_seq: 5,
+        ..Default::default()
+    };
+    applier.apply_messages(&[late_fifth], "u1").await.unwrap();
+    let healed = conversations.get("conv-1").await.unwrap().unwrap();
+    assert_eq!(healed.unread_count, 4);
+    assert_eq!(healed.last_read_seq, 4);
 }
 
 #[tokio::test]
@@ -843,8 +856,24 @@ async fn sync_replay_heals_under_counted_summary_with_fresh_messages() {
         .unwrap();
 
     let updated = conversations.get("conv-1").await.unwrap().unwrap();
-    assert_eq!(updated.unread_count, 4);
+    // One message consumes the bounded summary credit (1 -> 0); the remaining two heal unread.
+    assert_eq!(updated.unread_count, 3);
     assert_eq!(updated.last_read_seq, 4);
+
+    let late_fifth = IMMessage {
+        server_id: "server-5".to_string(),
+        conversation_id: "conv-1".to_string(),
+        sender_id: "u2".to_string(),
+        conversation_seq: 5,
+        ..Default::default()
+    };
+    applier
+        .apply_synced_messages(&[late_fifth], "u1")
+        .await
+        .unwrap();
+    let healed = conversations.get("conv-1").await.unwrap().unwrap();
+    assert_eq!(healed.unread_count, 4);
+    assert_eq!(healed.last_read_seq, 4);
 }
 
 #[tokio::test]

@@ -87,7 +87,11 @@ struct MessageProjectionReceiptJson {
     pub ranges: Vec<SeqRange>,
     pub materialized_seq: u64,
     #[serde(default)]
-    pub summary_seq: u64,
+    pub summary_max_seq: u64,
+    #[serde(default)]
+    pub summary_unread_credit: u32,
+    #[serde(default)]
+    pub summary_mention_credit: u32,
 }
 
 model_json!(MessageProjectionReceipt, MessageProjectionReceiptJson);

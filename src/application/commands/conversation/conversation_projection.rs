@@ -23,7 +23,7 @@ impl ConversationProjectionApplier {
         &self,
         messages: &[IMMessage],
         current_user_id: &str,
-        unread_mode: InboundSource,
+        _unread_mode: InboundSource,
     ) -> Result<()> {
         if messages.is_empty() {
             return Ok(());
@@ -40,7 +40,7 @@ impl ConversationProjectionApplier {
             }
         }
         for (conversation_id, messages) in grouped {
-            self.commit_message_batch(conversation_id, &messages, current_user_id, unread_mode)
+            self.commit_message_batch(conversation_id, &messages, current_user_id)
                 .await?;
         }
         Ok(())
@@ -51,7 +51,6 @@ impl ConversationProjectionApplier {
         conversation_id: &str,
         messages: &[&IMMessage],
         current_user_id: &str,
-        unread_mode: InboundSource,
     ) -> Result<()> {
         let Some(latest) = messages
             .iter()
@@ -65,13 +64,7 @@ impl ConversationProjectionApplier {
 
         for _ in 0..3 {
             let (previous, projected) = self
-                .project_message_batch(
-                    conversation_id,
-                    messages,
-                    latest,
-                    current_user_id,
-                    unread_mode,
-                )
+                .project_message_batch(conversation_id, messages, latest, current_user_id)
                 .await?;
             if self
                 .stores
@@ -102,7 +95,6 @@ impl ConversationProjectionApplier {
         messages: &[&IMMessage],
         latest: &IMMessage,
         current_user_id: &str,
-        unread_mode: InboundSource,
     ) -> Result<(Conversation, Conversation)> {
         let previous = self
             .stores
@@ -122,16 +114,19 @@ impl ConversationProjectionApplier {
         } else {
             previous_read.normalize_for_unread_delta()
         };
-        let previous_receipt = crate::domain::message_projection_receipt(&previous)?;
-        // Local counts can have holes; only a summary supplies an inferred prefix.
-        let summary_seq = if has_receipt {
-            previous_receipt.summary_seq
-        } else {
-            previous_read
-                .last_read_seq
-                .saturating_add(previous_read.unread_count as u64)
-        };
-        let mut coverage = crate::domain::TimelineCoverage::from_ranges(previous_receipt.ranges);
+        let mut receipt = crate::domain::message_projection_receipt(&previous)?;
+        if has_receipt {
+            crate::domain::clamp_summary_credits(&mut receipt, &previous);
+        } else if previous_read.unread_count > 0 || previous.mention_count > 0 {
+            // An unreceipted summary already accounts for its unread/mention counts up
+            // through `max_seq`; seed bounded credits instead of guessing dense seqs.
+            receipt.summary_max_seq = previous_read.max_seq;
+            receipt.summary_unread_credit = previous_read.unread_count;
+            receipt.summary_mention_credit = previous.mention_count;
+            crate::domain::clamp_summary_credits(&mut receipt, &previous);
+        }
+        let mut coverage =
+            crate::domain::TimelineCoverage::from_ranges(std::mem::take(&mut receipt.ranges));
         // A proven cursor folds interleaved operation gaps into one receipt range.
         if let Some(cursor) = self
             .stores
@@ -163,26 +158,17 @@ impl ConversationProjectionApplier {
             .conversations
             .get_local_max_seq(conversation_id)
             .await?
-            .max(previous_receipt.materialized_seq);
+            .max(receipt.materialized_seq);
         Self::project_latest_message(&mut projected, latest, materialized_max);
         projected.max_seq = projected.max_seq.max(latest.conversation_seq);
-        let unread_delta = self.unread_delta_for_conversation(
+        let (unread_delta, mention_delta) = Self::consume_summary_credits_and_count_deltas(
             &pending,
             conversation_id,
             current_user_id,
-            previous_read,
-            unread_mode,
-            summary_seq,
+            previous_read.last_read_seq,
+            &mut receipt,
         );
         projected.unread_count = projected.unread_count.saturating_add(unread_delta);
-        let mention_delta = Self::mention_delta_for_conversation(
-            &pending,
-            conversation_id,
-            current_user_id,
-            previous_read,
-            unread_mode,
-            summary_seq,
-        );
         if mention_delta > 0 {
             projected.mention_me = true;
             projected.mention_count = projected.mention_count.saturating_add(mention_delta);
@@ -200,13 +186,10 @@ impl ConversationProjectionApplier {
                 .last_read_seq
                 .max(crate::domain::sync_visibility_floor(&previous)),
         );
-        Self::write_projection_receipt(
-            &mut projected,
-            coverage,
-            summary_seq,
-            materialized_max,
-            messages,
-        )?;
+        receipt.ranges = coverage.ranges().to_vec();
+        receipt.materialized_seq = materialized_max;
+        crate::domain::clamp_summary_credits(&mut receipt, &projected);
+        Self::write_projection_receipt(&mut projected, receipt, messages)?;
         Ok((previous, projected))
     }
 
@@ -232,25 +215,15 @@ impl ConversationProjectionApplier {
 
     fn write_projection_receipt(
         projected: &mut Conversation,
-        coverage: crate::domain::TimelineCoverage,
-        summary_seq: u64,
-        materialized_max: u64,
+        mut receipt: crate::domain::MessageProjectionReceipt,
         messages: &[&IMMessage],
     ) -> Result<()> {
+        if let Some(latest) = messages.iter().map(|m| m.conversation_seq).max() {
+            receipt.materialized_seq = receipt.materialized_seq.max(latest);
+        }
         projected.ext.insert(
             crate::domain::EXT_MESSAGE_PROJECTION.into(),
-            serde_json::to_string(&crate::domain::MessageProjectionReceipt {
-                ranges: coverage.ranges().to_vec(),
-                summary_seq,
-                materialized_seq: materialized_max.max(
-                    messages
-                        .iter()
-                        .map(|m| m.conversation_seq)
-                        .max()
-                        .unwrap_or(0),
-                ),
-            })
-            .map_err(|e| {
+            serde_json::to_string(&receipt).map_err(|e| {
                 crate::error::CoreSdkError::localized(
                     crate::error::ErrorCode::DatabaseError,
                     e.to_string(),
@@ -260,46 +233,52 @@ impl ConversationProjectionApplier {
         Ok(())
     }
 
-    fn unread_delta_for_conversation(
-        &self,
+    fn consume_summary_credits_and_count_deltas(
         messages: &[&IMMessage],
         conversation_id: &str,
         current_user_id: &str,
-        previous_read: ReadPosition,
-        unread_mode: InboundSource,
-        summary_seq: u64,
-    ) -> u32 {
-        messages
-            .iter()
-            .filter(|message| message.conversation_id == conversation_id)
-            .filter(|message| message.sender_id() != current_user_id)
-            .filter(|message| !message.is_recalled)
-            .filter(|message| {
-                Self::should_count_unread(message, previous_read, unread_mode, summary_seq)
-            })
-            .count()
-            .min(u32::MAX as usize) as u32
+        last_read_seq: u64,
+        receipt: &mut crate::domain::MessageProjectionReceipt,
+    ) -> (u32, u32) {
+        let mut unread_delta = 0u32;
+        let mut mention_delta = 0u32;
+        for message in messages {
+            if !Self::is_unread_candidate(message, conversation_id, current_user_id, last_read_seq)
+            {
+                continue;
+            }
+            if message.conversation_seq <= receipt.summary_max_seq
+                && receipt.summary_unread_credit > 0
+            {
+                receipt.summary_unread_credit -= 1;
+            } else {
+                unread_delta = unread_delta.saturating_add(1);
+            }
+            if Self::mentions_current_user(message, current_user_id) {
+                if message.conversation_seq <= receipt.summary_max_seq
+                    && receipt.summary_mention_credit > 0
+                {
+                    receipt.summary_mention_credit -= 1;
+                } else {
+                    mention_delta = mention_delta.saturating_add(1);
+                }
+            }
+        }
+        (unread_delta, mention_delta)
     }
 
-    fn mention_delta_for_conversation(
-        messages: &[&IMMessage],
+    fn is_unread_candidate(
+        message: &IMMessage,
         conversation_id: &str,
         current_user_id: &str,
-        previous_read: ReadPosition,
-        unread_mode: InboundSource,
-        summary_seq: u64,
-    ) -> u32 {
-        messages
-            .iter()
-            .filter(|message| message.conversation_id == conversation_id)
-            .filter(|message| message.sender_id() != current_user_id)
-            .filter(|message| !message.is_recalled)
-            .filter(|message| {
-                Self::should_count_unread(message, previous_read, unread_mode, summary_seq)
-            })
-            .filter(|message| Self::mentions_current_user(message, current_user_id))
-            .count()
-            .min(u32::MAX as usize) as u32
+        last_read_seq: u64,
+    ) -> bool {
+        message.conversation_id == conversation_id
+            && message.sender_id() != current_user_id
+            && !message.is_recalled
+            && message.status != crate::domain::MessageStatus::Recalled
+            && message.status != crate::domain::MessageStatus::Deleted
+            && message.conversation_seq > last_read_seq
     }
 
     fn mentions_current_user(message: &IMMessage, current_user_id: &str) -> bool {
@@ -312,25 +291,6 @@ impl ConversationProjectionApplier {
                 .mention_users
                 .iter()
                 .any(|user_id| user_id.trim() == current_user_id)
-    }
-
-    fn should_count_unread(
-        message: &IMMessage,
-        previous_read: ReadPosition,
-        unread_mode: InboundSource,
-        accounted_through: u64,
-    ) -> bool {
-        let seq = message.conversation_seq;
-        // Late history can arrive before it is materialized locally. An explicit
-        // read position still covers it, even when the receipt range is empty.
-        if seq <= previous_read.last_read_seq {
-            return false;
-        }
-        seq > accounted_through
-            || (unread_mode == InboundSource::RealtimePush
-                && previous_read.unread_count == 0
-                && previous_read.max_seq > 0
-                && seq >= previous_read.max_seq)
     }
 
     async fn ensure_or_repair_conversation_shell(
