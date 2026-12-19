@@ -712,7 +712,7 @@ async fn realtime_message_recovers_unread_when_summary_advanced_with_zero_unread
 }
 
 #[tokio::test]
-async fn realtime_message_recovers_unread_when_read_seq_was_polluted_to_tail() {
+async fn realtime_message_at_the_read_position_stays_read() {
     let (conversations, stores) = stores();
     let summary = conversation_summary(5, 5, 0);
     conversations.save_one(&summary).await.unwrap();
@@ -730,12 +730,12 @@ async fn realtime_message_recovers_unread_when_read_seq_was_polluted_to_tail() {
     applier.apply_messages(&[message], "u1").await.unwrap();
 
     let updated = conversations.get("conv-1").await.unwrap().unwrap();
-    assert_eq!(updated.unread_count, 1);
-    assert_eq!(updated.last_read_seq, 4);
+    assert_eq!(updated.unread_count, 0);
+    assert_eq!(updated.last_read_seq, 5);
 }
 
 #[tokio::test]
-async fn realtime_messages_keep_incrementing_after_read_seq_tail_repair() {
+async fn realtime_messages_increment_only_beyond_the_read_position() {
     let (conversations, stores) = stores();
     let summary = conversation_summary(5, 5, 0);
     conversations.save_one(&summary).await.unwrap();
@@ -762,8 +762,8 @@ async fn realtime_messages_keep_incrementing_after_read_seq_tail_repair() {
     applier.apply_messages(&[second], "u1").await.unwrap();
 
     let updated = conversations.get("conv-1").await.unwrap().unwrap();
-    assert_eq!(updated.unread_count, 2);
-    assert_eq!(updated.last_read_seq, 4);
+    assert_eq!(updated.unread_count, 1);
+    assert_eq!(updated.last_read_seq, 5);
     assert_eq!(updated.max_seq, 6);
 }
 

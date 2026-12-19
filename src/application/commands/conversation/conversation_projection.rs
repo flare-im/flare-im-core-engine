@@ -174,14 +174,7 @@ impl ConversationProjectionApplier {
             unread_mode,
             summary_seq,
         );
-        if unread_delta > 0 {
-            projected.unread_count = projected.unread_count.saturating_add(unread_delta);
-            projected.last_read_seq = Self::read_seq_for_unread_window(
-                previous_read,
-                projected.max_seq,
-                projected.unread_count,
-            );
-        }
+        projected.unread_count = projected.unread_count.saturating_add(unread_delta);
         let mention_delta = Self::mention_delta_for_conversation(
             &pending,
             conversation_id,
@@ -267,15 +260,6 @@ impl ConversationProjectionApplier {
         Ok(())
     }
 
-    fn read_seq_for_unread_window(
-        previous_read: ReadPosition,
-        conversation_max_seq: u64,
-        unread_count: u32,
-    ) -> u64 {
-        let read_upper_bound = conversation_max_seq.saturating_sub(unread_count as u64);
-        previous_read.last_read_seq.min(read_upper_bound)
-    }
-
     fn unread_delta_for_conversation(
         &self,
         messages: &[&IMMessage],
@@ -336,26 +320,17 @@ impl ConversationProjectionApplier {
         unread_mode: InboundSource,
         accounted_through: u64,
     ) -> bool {
-        match unread_mode {
-            InboundSource::SyncReplay => {
-                message.conversation_seq > previous_read.last_read_seq
-                    && message.conversation_seq > accounted_through
-            }
-            InboundSource::RealtimePush => {
-                if message.conversation_seq > previous_read.last_read_seq
-                    && message.conversation_seq > accounted_through
-                {
-                    return true;
-                }
-
-                // 历史 delivery/read ACK 混淆可能污染服务端摘要：max_seq/last_read_seq 已推进，
-                // 但本地从未见过这条实时消息。对零未读的会话尾部新鲜消息做本地恢复。
-                previous_read.unread_count == 0
-                    && previous_read.max_seq > 0
-                    && message.conversation_seq >= previous_read.max_seq
-                    && message.conversation_seq >= previous_read.last_read_seq
-            }
+        let seq = message.conversation_seq;
+        // Late history can arrive before it is materialized locally. An explicit
+        // read position still covers it, even when the receipt range is empty.
+        if seq <= previous_read.last_read_seq {
+            return false;
         }
+        seq > accounted_through
+            || (unread_mode == InboundSource::RealtimePush
+                && previous_read.unread_count == 0
+                && previous_read.max_seq > 0
+                && seq >= previous_read.max_seq)
     }
 
     async fn ensure_or_repair_conversation_shell(
