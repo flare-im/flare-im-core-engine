@@ -12,10 +12,11 @@ impl NotifyCenter {
             return Vec::new();
         }
         let host = self.host.load();
+        let foreground = self.reach.is_foreground();
         let (candidates, silenced): (Vec<&IMMessage>, Vec<&IMMessage>) = messages
             .iter()
             .filter(|message| alertable(message, user_id))
-            .partition(|message| !host.is_focused(&message.conversation_id));
+            .partition(|message| !foreground || !host.is_focused(&message.conversation_id));
         self.alerts.note_silenced(&positions(silenced));
         candidates.into_iter().cloned().collect()
     }
@@ -408,6 +409,11 @@ impl NotifyCenter {
         }
     }
 
+    /// 聚焦抑制只在应用处于前台时生效：应用在后台时即使宿主的 focus 尚未清空，也不得误静音。
+    fn is_foreground_focused(&self, conversation_id: &str) -> bool {
+        self.reach.is_foreground() && self.host.load().is_focused(conversation_id)
+    }
+
     /// 同一个出口约束实时与远程提示。静默更新、合并与限频已经关闭的效果不能重新开启。
     fn apply_alert_settings(
         &self,
@@ -418,7 +424,7 @@ impl NotifyCenter {
             return false;
         }
         if !presentation.conversation_id.is_empty()
-            && self.host.load().is_focused(&presentation.conversation_id)
+            && self.is_foreground_focused(&presentation.conversation_id)
         {
             return false;
         }
@@ -437,7 +443,7 @@ impl NotifyCenter {
             return false;
         }
         if !presentation.conversation_id.is_empty()
-            && self.host.load().is_focused(&presentation.conversation_id)
+            && self.is_foreground_focused(&presentation.conversation_id)
         {
             return false;
         }
@@ -572,8 +578,8 @@ impl NotifyCenter {
         let Some((candidate, count, collapse_id)) = due else {
             return;
         };
-        // 提示已交给推送，或用户正在看这个聚焦会话：不再补发系统通知。
-        if !self.reach.presents_locally() || self.host.load().is_focused(&conversation_id) {
+        // 提示已交给推送，或用户正在前台看这个聚焦会话：不再补发系统通知。
+        if !self.reach.presents_locally() || self.is_foreground_focused(&conversation_id) {
             return;
         }
         let summaries = self

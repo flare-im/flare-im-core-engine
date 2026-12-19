@@ -26,8 +26,9 @@ pub(crate) enum BackgroundMode {
     /// 保留链路（Android、鸿蒙、桌面、Web）：进程还活着时照常收消息。报 `STANDBY` 还是 `DEFERRED`
     /// 看本进程在后台能不能自己提示，见 [`DeviceReach::background_state`]。
     Standby,
-    /// 托管（iOS）：系统几秒内就挂起进程，而内核还会替它应答 TCP，连接看起来一直活着。
-    /// 所以进后台就把提示交给推送通道，再主动关掉链路。
+    /// 托管（iOS）：系统给一段短后台执行宽限后挂起进程。宿主接上后台展示方（持有短后台宽限）时，
+    /// 进后台先保持链路并报 `STANDBY` 由本进程出本地系统通知与角标；宿主卸下后台展示方（系统宽限
+    /// 即将到期）或进后台时未接上展示方时，才把提示交给推送通道并主动关掉链路。
     Park,
 }
 
@@ -197,6 +198,17 @@ impl DeviceReach {
         self.background_presenter.store(attached, Ordering::Release);
     }
 
+    /// 后台展示方是否已接上（在托管平台上同时表示宿主持有短后台保活窗口）。
+    pub fn has_background_presenter(&self) -> bool {
+        self.background_presenter.load(Ordering::Acquire)
+    }
+
+    /// 托管平台此刻在后台是否应立即进入托管交接：未接上后台展示方时托管；
+    /// 宿主持有短后台窗口并接上展示方期间保持链路，直到宿主在宽限快到期时卸下展示方再优雅 Park。
+    pub fn parks_now(&self) -> bool {
+        self.profile.background == BackgroundMode::Park && !self.has_background_presenter()
+    }
+
     /// 宿主最近报的是不是前台。
     pub fn is_foreground(&self) -> bool {
         self.foreground.load(Ordering::Acquire)
@@ -336,6 +348,10 @@ impl crate::domain::link::port::DeviceReachPort for DeviceReach {
 /// 提示决策点问「此刻由不由本进程提示」：与送达确认同一个判定。本进程确认的消息统一由本进程出
 /// 系统通知；不确认的（手机后台没有展示方、托管已应答）提示归推送，这里不提示。
 impl AlertReach for DeviceReach {
+    fn is_foreground(&self) -> bool {
+        DeviceReach::is_foreground(self)
+    }
+
     fn presents_locally(&self) -> bool {
         self.confirms_deliveries()
     }

@@ -101,8 +101,15 @@ fn jpeg<R: Read + Seek>(reader: &mut R) -> Option<(u32, u32)> {
             continue;
         }
         let length = u64::from(u16::from_be_bytes([marker[2], marker[3]]));
+        if length < 2 {
+            return None;
+        }
         match marker[1] {
+            0xD9 | 0xDA => return None,
             0xC0..=0xCF if !matches!(marker[1], 0xC4 | 0xC8 | 0xCC) => {
+                if length < 7 {
+                    return None;
+                }
                 let mut frame = [0u8; 5];
                 reader.read_exact(&mut frame).ok()?;
                 let height = u32::from(u16::from_be_bytes([frame[1], frame[2]]));

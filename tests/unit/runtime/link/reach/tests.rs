@@ -334,3 +334,30 @@ fn catch_up_alerts_only_in_the_background_without_push() {
     desktop.set_foreground(false);
     assert!(desktop.catch_up_alerts());
 }
+
+/// Bug 1-B: iOS 在宿主接上后台展示方（短后台保活窗口）期间不立即托管，卸下后才触发托管。
+#[test]
+fn ios_parks_now_follows_background_presenter_window() {
+    let ios = reach("ios");
+    assert!(ios.parks_now(), "no presenter attached -> park immediately");
+    ios.set_background_presenter(true);
+    assert!(ios.has_background_presenter());
+    assert!(
+        !ios.parks_now(),
+        "short background window keeps link alive while presenter is attached"
+    );
+    ios.set_foreground(false);
+    assert_eq!(ios.link_state(), DeviceLinkState::Standby);
+    assert!(ios.presents_locally());
+    assert!(ios.confirms_deliveries());
+
+    ios.set_background_presenter(false);
+    assert!(ios.parks_now(), "detaching presenter triggers graceful park");
+    assert!(!ios.presents_locally());
+    assert!(!ios.confirms_deliveries());
+
+    for non_park in ["android", "pc", "web"] {
+        let r = reach(non_park);
+        assert!(!r.parks_now(), "{non_park} never parks");
+    }
+}

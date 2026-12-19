@@ -229,8 +229,12 @@ impl NotifyCenter {
         });
     }
 
-    /// 宿主打开了这个会话：取消待发尾部刷新并重置该会话的闸门槽位，失焦后再来新消息从头计数并响铃。
+    /// 宿主在前台打开了这个会话：取消待发尾部刷新并重置该会话的闸门槽位，失焦后再来新消息从头计数并响铃。
+    /// 应用在后台时不因迟到的焦点回调误清正在排队的后台尾部刷新。
     pub(crate) fn focus_changed(&self, conversation_id: Option<&str>) {
+        if !self.reach.is_foreground() {
+            return;
+        }
         let Some(conversation_id) = conversation_id else {
             return;
         };

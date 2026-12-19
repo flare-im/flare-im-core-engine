@@ -519,3 +519,79 @@ async fn conversation_lists_update_the_conversations_named_after_the_person() {
     h.names_changed(NameChange::users(["u9"])).await;
     assert!(events.try_recv().is_err());
 }
+
+/// Bug 2 (Stage A): 单聊头像为空且从 user_profiles 回填时，资料更新后开放中的会话列表视图必须
+/// 推进 revision 并推送新头像（不能留陈旧头像）。
+#[tokio::test]
+async fn single_chat_profile_avatar_update_refreshes_open_conversation_list_view() {
+    let h = Harness::new(setup(1)).await;
+    save_profile(
+        &h,
+        UserProfile::new("u2")
+            .with_nickname("Bob")
+            .with_avatar("https://cdn.example/u2-v1.png"),
+    )
+    .await;
+    h.stores
+        .conversations
+        .save_one(&Conversation {
+            conversation_id: "1A_u2".into(),
+            channel_id: "u2".into(),
+            conversation_type: ConversationType::Single,
+            avatar_url: String::new(),
+            updated_at: 10,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    let opened = h
+        .view
+        .open_conversation_list(OpenConversationListViewRequest {
+            conversation_limit: 20,
+        })
+        .await
+        .unwrap();
+    let ViewSnapshot::ConversationList(before) = &opened.snapshot else {
+        panic!("conversation list snapshot");
+    };
+    let single_before = before
+        .conversations
+        .iter()
+        .find(|row| row.conversation_id == "1A_u2")
+        .expect("single chat row");
+    assert_eq!(
+        single_before.avatar_url,
+        "https://cdn.example/u2-v1.png"
+    );
+
+    let mut events = h.bus.subscribe_raw();
+    save_profile(
+        &h,
+        UserProfile::new("u2")
+            .with_nickname("Bob")
+            .with_avatar("https://cdn.example/u2-v2.png"),
+    )
+    .await;
+    h.names_changed(NameChange::users(["u2"])).await;
+
+    let mut updates = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        if let crate::events::SdkEvent::View(update) = event
+            && update.view_id == opened.view_id
+        {
+            updates.push(update);
+        }
+    }
+    assert_eq!(updates.len(), 1, "profile avatar update must publish a view update");
+    assert_eq!(updates[0].revision, opened.revision + 1);
+    let Some(ViewDelta::ConversationList { ops, .. }) = &updates[0].delta else {
+        panic!("conversation list delta");
+    };
+    assert_eq!(ops.len(), 1);
+    assert_eq!(ops[0].op, ViewDeltaKind::Update);
+    assert_eq!(
+        ops[0].item.as_ref().unwrap().avatar_url,
+        "https://cdn.example/u2-v2.png"
+    );
+}

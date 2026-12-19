@@ -477,3 +477,101 @@ async fn the_legacy_last_sender_field_never_holds_the_sender_id() {
     );
     assert_eq!(by_id("1A_named").last_sender_nickname, "Bob");
 }
+
+/// Bug 2 (Stage A): NameBook backfills empty single-chat `avatar_url` from local `user_profiles`,
+/// preserves explicit conversation avatars and group rows, and reflects subsequent profile updates
+/// without stale values.
+#[tokio::test]
+async fn single_chat_empty_avatar_backfills_from_user_profiles_and_refreshes_on_update() {
+    let store = Arc::new(MemoryConversationStore::new());
+    let profiles = Arc::new(CountingProfiles::default());
+    profiles
+        .inner
+        .save_batch(&[
+            UserProfile::new("peer-1")
+                .with_nickname("Peer One")
+                .with_avatar("https://cdn.example/avatar-v1.png"),
+            UserProfile::new("peer-2")
+                .with_nickname("Peer Two")
+                .with_avatar("https://cdn.example/peer2.png"),
+        ])
+        .await
+        .unwrap();
+
+    store
+        .save_batch(&[
+            Conversation {
+                conversation_id: "1A_empty".to_string(),
+                conversation_type: ConversationType::Single,
+                channel_id: "peer-1".to_string(),
+                avatar_url: String::new(),
+                ..Default::default()
+            },
+            Conversation {
+                conversation_id: "1A_explicit".to_string(),
+                conversation_type: ConversationType::Single,
+                channel_id: "peer-2".to_string(),
+                avatar_url: "https://cdn.example/explicit-conv.png".to_string(),
+                ..Default::default()
+            },
+            Conversation {
+                conversation_id: "2A_group".to_string(),
+                conversation_type: ConversationType::Group,
+                channel_id: "group-1".to_string(),
+                avatar_url: String::new(),
+                ..Default::default()
+            },
+        ])
+        .await
+        .unwrap();
+
+    let assembler = ConversationViewAssembler::new(store.clone(), profiles.clone())
+        .with_current_user(me());
+    let list = assembler.list(false).await.unwrap();
+    let find = |rows: &[ConversationView], id: &str| {
+        rows.iter()
+            .find(|row| row.conversation_id == id)
+            .unwrap()
+            .avatar_url
+            .clone()
+    };
+    assert_eq!(
+        find(&list, "1A_empty"),
+        "https://cdn.example/avatar-v1.png",
+        "single chat with empty avatar_url should backfill from local user_profiles"
+    );
+    assert_eq!(
+        find(&list, "1A_explicit"),
+        "https://cdn.example/explicit-conv.png",
+        "explicit conversation avatar_url must not be overwritten"
+    );
+    assert_eq!(
+        find(&list, "2A_group"),
+        "",
+        "group conversation must not backfill from user profiles"
+    );
+
+    // Update profile avatar -> subsequent read must reflect v2 (no stale v1).
+    profiles
+        .inner
+        .save_batch(&[UserProfile::new("peer-1")
+            .with_nickname("Peer One")
+            .with_avatar("https://cdn.example/avatar-v2.png")])
+        .await
+        .unwrap();
+    let updated = assembler.list(false).await.unwrap();
+    assert_eq!(
+        find(&updated, "1A_empty"),
+        "https://cdn.example/avatar-v2.png",
+        "profile update must immediately refresh backfilled avatar_url"
+    );
+
+    // Clear profile avatar -> must clear backfilled result rather than retaining stale URL.
+    profiles
+        .inner
+        .save_batch(&[UserProfile::new("peer-1").with_nickname("Peer One")])
+        .await
+        .unwrap();
+    let cleared = assembler.list(false).await.unwrap();
+    assert_eq!(find(&cleared, "1A_empty"), "");
+}

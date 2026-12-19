@@ -68,6 +68,8 @@ const MAX_SLOTS: usize = 512;
 
 /// 本进程此刻能不能自己提示：由链路的可达状态回答。
 pub(crate) trait AlertReach: Send + Sync {
+    /// 应用此刻是否在前台（聚焦抑制只在应用处于前台时生效）。
+    fn is_foreground(&self) -> bool;
     /// `false`：此刻提示归推送通道（手机在后台而没有后台展示方，或链路已托管）。
     fn presents_locally(&self) -> bool;
     /// 多端策略要不要生效：同一用户别的设备在用，而这台设备自己没在用。

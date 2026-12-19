@@ -86,22 +86,37 @@ impl Supervisor {
         }
     }
 
-    /// 应用进了后台。保留链路的平台报 `STANDBY` 或 `DEFERRED`；托管的平台把提示交给推送通道后关掉
-    /// 链路。
+    /// 后台展示方接上或卸下：前台始终是 ACTIVE，交接中的连接马上要关，都不重报。
+    /// 托管平台在后台卸下展示方（短后台宽限即将到期）时立即优雅交接进入 Park；其余情况重报设备状态。
+    pub(super) async fn on_device_state_changed(&mut self) {
+        if self.foreground
+            || self.session.is_none()
+            || self.phase == LinkPhase::Terminated
+            || self.hand_over.is_some()
+        {
+            return;
+        }
+        if self.reach.parks_now() {
+            if self.phase != LinkPhase::Parked {
+                self.hand_over_or_park().await;
+            }
+        } else if self.live.is_some() {
+            self.report_device_state();
+        }
+    }
+
+    /// 应用进了后台。未进入即时托管时（保留链路的平台，或托管平台在宿主持有短后台宽限且接上后台
+    /// 展示方期间）保持链路并报 `STANDBY` / `DEFERRED`；否则把提示交给推送通道后关掉链路。
     pub(super) async fn on_backgrounded(&mut self) {
         if self.session.is_none() || self.phase == LinkPhase::Terminated {
             return;
         }
-        match self.profile.background {
-            BackgroundMode::Standby => {
-                // 没有连接：状态等连上再报（手机上，之后的重连轮数受后台预算约束）。
-                // shortcut: 已经开着的 QUIC 链路转后台不为改用 WebSocket 重连，后台照策略间隔跳、不学；
-                // K2 实测后台 QUIC 的存活后再定要不要换。
-                if self.live.is_some() {
-                    self.report_device_state();
-                }
-            }
-            BackgroundMode::Park => self.hand_over_or_park().await,
+        if self.reach.parks_now() {
+            self.hand_over_or_park().await;
+        } else if self.live.is_some() {
+            // shortcut: 已经开着的 QUIC 链路转后台不为改用 WebSocket 重连，后台照策略间隔跳、不学；
+            // K2 实测后台 QUIC 的存活后再定要不要换。
+            self.report_device_state();
         }
     }
 
@@ -213,9 +228,9 @@ impl Supervisor {
         self.park().await;
     }
 
-    /// 应用在后台，而这个平台后台不保留链路：此时引擎不自己建连。
+    /// 应用在后台，而这个平台此刻应当停靠（未持有短后台保活窗口）：此时引擎不自己建连。
     pub(super) fn parks_in_background(&self) -> bool {
-        !self.foreground && self.profile.background == BackgroundMode::Park
+        !self.foreground && self.reach.parks_now()
     }
 
     /// 停靠：关掉连接（有的话，按托管关闭），之后不重连、不设重试定时。

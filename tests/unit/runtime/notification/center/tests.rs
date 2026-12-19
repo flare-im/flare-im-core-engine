@@ -71,6 +71,10 @@ impl Reach {
 }
 
 impl AlertReach for Reach {
+    fn is_foreground(&self) -> bool {
+        self.foreground.load(Ordering::SeqCst)
+    }
+
     fn presents_locally(&self) -> bool {
         self.presents_locally.load(Ordering::SeqCst)
     }
@@ -1165,4 +1169,166 @@ fn alert_class_and_mentions_follow_the_server() {
     assert_eq!(alert_class(&notice(true, false)), AlertClass::Normal);
     assert_eq!(alert_class(&notice(false, true)), AlertClass::Silent);
     assert_eq!(alert_class(&notice(false, false)), AlertClass::None);
+}
+
+/// Bug 1-A: 聚焦抑制只在应用处于前台时生效。切到后台后即使宿主的 focus 仍停在当前会话，
+/// 实时消息、尾部刷新和远程推送也必须照常产出系统通知；回到前台后聚焦会话重新静默（S1），
+/// 前台失焦恢复通知（S2）。
+#[tokio::test]
+async fn background_does_not_silence_focused_conversation_and_tail_refreshes() {
+    let mut h = harness_foreground();
+    h.stores
+        .conversations
+        .save_one(&group("g3", "焦点会话"))
+        .await
+        .unwrap();
+    let focus = Arc::new(NotificationHost::default());
+    focus.set_focus(Some("g3".to_owned()));
+    h.center.adopt_host(focus.clone());
+
+    // S1: 前台聚焦会话静默。
+    deliver(&h, vec![text("g3", 1, "bob", "前台聚焦")]).await;
+    assert!(
+        drain(&mut h.events).0.is_empty(),
+        "S1: foreground focused conversation stays silent"
+    );
+
+    // 切后台但 focus 仍停留在 g3：不得误静音，且尾部刷新照常送出。
+    h.reach.set_foreground(false);
+    deliver(
+        &h,
+        vec![
+            text("g3", 2, "bob", "后台第一条"),
+            text("g3", 3, "bob", "后台第二条"),
+        ],
+    )
+    .await;
+    let (presented, _) = drain(&mut h.events);
+    assert_eq!(
+        presented.len(),
+        1,
+        "background must alert focused conversation: {presented:?}"
+    );
+    assert_eq!(presented[0].conversation_id, "g3");
+    assert_eq!(presented[0].seq, 2);
+    assert!(presented[0].sound && presented[0].vibrate);
+    assert_eq!(presented[0].channel, "messages");
+
+    let due = h.center.lock_state().slots["g3"]
+        .tail_due_ms
+        .expect("background burst schedules tail refresh");
+    h.center.on_tail_due("g3".to_owned(), due).await;
+    let (presented, _) = drain(&mut h.events);
+    assert_eq!(
+        presented.len(),
+        1,
+        "background tail refresh must not be silenced by stale focus"
+    );
+    assert_eq!((presented[0].seq, presented[0].count), (3, 2));
+    assert!(!presented[0].sound);
+
+    // 后台收到同会话远程推送同样不受前台焦点抑制。
+    let mut remote = NotificationPresentation {
+        collapse_id: h.alerts.collapse_id("g3").unwrap(),
+        thread_id: h.alerts.collapse_id("g3").unwrap(),
+        conversation_id: "g3".to_owned(),
+        message_id: "g3-4".to_owned(),
+        seq: 4,
+        title: "焦点会话".to_owned(),
+        body: "BOB: 远程".to_owned(),
+        count: 1,
+        sound: true,
+        vibrate: true,
+        channel: "messages".to_owned(),
+        route: None,
+    };
+    assert!(
+        h.center.route_remote_presentation(&mut remote).await,
+        "remote push in background must not be silenced by foreground focus"
+    );
+
+    // 回到前台后，聚焦会话再次静默（S1），失焦后恢复提醒（S2）。
+    h.reach.set_foreground(true);
+    h.center.on_foreground().await;
+    let _ = drain(&mut h.events);
+    deliver(&h, vec![text("g3", 5, "bob", "回前台仍聚焦")]).await;
+    assert!(
+        drain(&mut h.events).0.is_empty(),
+        "S1: returning to foreground silences focused conversation again"
+    );
+
+    focus.set_focus(None);
+    deliver(&h, vec![text("g3", 6, "bob", "前台失焦")]).await;
+    let (presented, _) = drain(&mut h.events);
+    assert_eq!(presented.len(), 1, "S2: foreground unfocus restores alert");
+    assert_eq!(presented[0].seq, 6);
+}
+
+/// Bug 1-B: iOS 短后台保活窗口与 AlertLedger 去重闭环。
+/// 窗口内（background_presenter=true）来消息产出本地系统通知并记入 AlertLedger；
+/// Park 交接时同条消息若触发远程推送必须被 AlertLedger 拦截；
+/// 窗口到期（background_presenter=false）后来消息不再本地展示。
+#[tokio::test]
+async fn ios_short_background_window_presents_dedups_and_stops_after_expiry() {
+    use crate::runtime::link::reach::{DeviceReach, ReachProfile};
+
+    let stores = in_memory_im_provider();
+    stores
+        .conversations
+        .save_one(&group("g1", "项目群"))
+        .await
+        .unwrap();
+    let reach = Arc::new(DeviceReach::new(ReachProfile::for_platform("ios")));
+    let alerts = Arc::new(AlertLedger::new());
+    alerts.scope("0");
+    let bus = EventBus::new();
+    let mut events = bus.subscribe_filter(EventFilter::Kind(SdkEventKind::Notification));
+    let center = NotifyCenter::start(NotifyCenterParts {
+        clock: &crate::runtime::executor::PlatformClock,
+        tasks: &crate::runtime::executor::PlatformTasks,
+        #[cfg(not(target_arch = "wasm32"))]
+        snapshot_files: &crate::infrastructure::platform::files::atomic_file::AtomicSnapshotFiles,
+        bus,
+        stores: stores.store_ports(),
+        reach: reach.clone(),
+        alerts: alerts.clone(),
+        settings_remote: Arc::new(Offline),
+        locale: Some("zh-CN".to_owned()),
+        previews: Arc::new(
+            crate::application::commands::notification::NotificationHandlerRegistry::new(),
+        ),
+        device_id: "ios-device".to_owned(),
+    });
+    let focus = Arc::new(NotificationHost::default());
+    focus.set_focus(Some("g1".to_owned()));
+    center.adopt_host(focus);
+
+    // 进入短后台保活窗口：宿主已启用本地通知展示器，切后台后即使停留在聚焦会话也产出系统通知。
+    reach.set_background_presenter(true);
+    reach.set_foreground(false);
+    assert!(reach.presents_locally());
+    assert!(reach.confirms_deliveries());
+
+    let c1 = center.live_candidates(&[text("g1", 10, "ann", "短后台消息")], "me");
+    center.present_live(c1, "me").await;
+    let (presented, _) = drain(&mut events);
+    assert_eq!(presented.len(), 1, "short background window must alert locally");
+    assert!(presented[0].sound);
+    assert_eq!(presented[0].seq, 10);
+
+    // Park 交接期间同一条消息若补推远程通知，AlertLedger 必须判重拦截。
+    let collapse_id = alerts.collapse_id("g1").unwrap();
+    assert_eq!(
+        alerts.claim_alert(&collapse_id, 10, false),
+        Err(AlertSkip::AlreadyAlerted)
+    );
+
+    // 窗口到期，宿主卸下展示器触发 Park：后续到达的消息不再本地展示，也不确认送达。
+    reach.set_background_presenter(false);
+    assert!(!reach.presents_locally());
+    assert!(!reach.confirms_deliveries());
+    let c2 = center.live_candidates(&[text("g1", 11, "ann", "到期后消息")], "me");
+    assert!(c2.is_empty(), "after window expiry no local presentation");
+    center.present_live(c2, "me").await;
+    assert!(drain(&mut events).0.is_empty());
 }

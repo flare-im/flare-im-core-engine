@@ -277,3 +277,50 @@ async fn a_network_event_restarts_a_link_stopped_in_the_background() {
     h.link.network_changed(true, false).await;
     h.wait_phase(ConnectionPhase::Switching, SHORT).await;
 }
+
+/// Bug 1-B: iOS 短后台保活窗口状态机：
+/// 1. 宿主接上后台展示方（background_presenter=true）后切后台：保持连接并报 STANDBY，不立即 Park；
+/// 2. 窗口内切回前台：直接报 ACTIVE，零重连；
+/// 3. 再次进后台保持连接，窗口到期（background_presenter=false）时优雅交接进入 Park；
+/// 4. Park 后 presents_locally() / confirms_deliveries() 为 false。
+#[tokio::test]
+async fn ios_short_background_window_keeps_link_and_parks_on_expiry() {
+    use crate::runtime::notification::AlertReach;
+    use DeviceLinkState::{Active, Standby};
+
+    let h = online("ios").await;
+    h.set_background_presenter(true).await;
+
+    // 1. 进入后台：保活窗口内保持连接，报 STANDBY，不触发 Park 断连。
+    h.reach.set_foreground(false);
+    h.link.app_state(false).await;
+    wait_reports(&h, 2).await;
+    assert_eq!(h.driver.reports(), vec![Active, Standby]);
+    assert_eq!(h.driver.hand_overs(), 0, "窗口内不应立即托管交接");
+    assert!(h.driver.closes().is_empty(), "窗口内不应关闭连接");
+    assert_eq!(h.driver.opened().len(), 1);
+    assert!(h.reach.presents_locally());
+    assert!(h.reach.confirms_deliveries());
+
+    // 2. 窗口内回前台：直接恢复 ACTIVE，不需要重连。
+    h.reach.set_foreground(true);
+    h.link.app_state(true).await;
+    wait_reports(&h, 3).await;
+    assert_eq!(h.driver.reports(), vec![Active, Standby, Active]);
+    assert_eq!(h.driver.opened().len(), 1, "窗口内回前台必须零重连");
+    assert!(h.driver.closes().is_empty());
+
+    // 3. 再次进入后台并在窗口到期时卸下展示方：优雅交接进入 Park。
+    h.reach.set_foreground(false);
+    h.link.app_state(false).await;
+    wait_reports(&h, 4).await;
+    assert_eq!(h.driver.reports().last(), Some(&Standby));
+    assert_eq!(h.driver.hand_overs(), 0);
+
+    h.set_background_presenter(false).await;
+    wait_parked(&h).await;
+    assert_eq!(h.driver.hand_overs(), 1, "窗口到期应触发一次优雅交接");
+    assert!(h.driver.closes().contains(&"parked"));
+    assert!(!h.reach.presents_locally(), "Park 后不再本地展示");
+    assert!(!h.reach.confirms_deliveries(), "Park 后不再确认送达");
+}

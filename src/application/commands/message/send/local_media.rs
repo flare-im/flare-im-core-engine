@@ -21,6 +21,7 @@ pub(crate) fn attach_local_media_preview(probe: &dyn MediaProbe, message: &mut I
             }
             if let Some(thumbnail) = image.thumbnail.as_mut() {
                 attach_image_preview(pending, thumbnail);
+                fill_local_image_size(probe, pending, thumbnail);
             }
             if image.thumbnail.is_none() {
                 image.thumbnail = image.source.clone();
@@ -199,7 +200,7 @@ pub(super) fn fill_local_facts(
     }
 }
 
-/// 图片没带宽高（0）时从本地文件头读出来；读不出就维持 0。
+/// 图片没带宽高（0）时从本地文件头或内联字节头读出来；读不出就维持 0。
 fn fill_local_image_size(
     probe: &dyn MediaProbe,
     pending: &[MediaSource],
@@ -208,18 +209,28 @@ fn fill_local_image_size(
     if info.width > 0 && info.height > 0 {
         return;
     }
-    let Some(source) = pending_input(pending, &info.image_id) else {
+    let Some(source) = image_info_upload_input(pending, info) else {
         return;
     };
-    if !matches!(source.kind, UploadInputKind::Path) {
-        return;
-    }
-    if let Some((width, height)) = probe.image_size(std::path::Path::new(&source.locator))
+    let probed = match source.kind {
+        UploadInputKind::Path => probe.image_size(std::path::Path::new(&source.locator)),
+        UploadInputKind::Bytes => probe_inline_image_size(&source.locator),
+        _ => None,
+    };
+    if let Some((width, height)) = probed
         && let (Ok(width), Ok(height)) = (i32::try_from(width), i32::try_from(height))
     {
         info.width = width;
         info.height = height;
     }
+}
+
+fn probe_inline_image_size(locator: &str) -> Option<(u32, u32)> {
+    if !locator.starts_with("data:") {
+        return None;
+    }
+    let (payload, _) = decode_data_media_source(locator, MediaMetadata::default()).ok()?;
+    crate::domain::media::model::image_size::pixel_size(&mut std::io::Cursor::new(payload))
 }
 
 /// 音视频没带时长（0）时，从本地文件头读出来：MP4/MOV/M4A 读 `mvhd`，WAV 读 `fmt `/`data`。

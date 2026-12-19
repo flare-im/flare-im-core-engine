@@ -78,9 +78,23 @@ impl ClientRuntime {
         self.device
             .notification_host
             .set_background_presenter(attached);
-        let g = self.read_inner_async().await?;
-        if let Some(engine) = g.engine.as_ref() {
-            engine.set_background_presenter(attached).await;
+        let link = {
+            let g = self.read_inner_async().await?;
+            match g.engine.as_ref() {
+                Some(engine) => {
+                    engine.set_background_presenter(attached).await;
+                    Some(engine.link().clone())
+                }
+                None => None,
+            }
+        };
+        // 托管平台（iOS）在后台卸下展示方（短后台宽限即将结束）会触发优雅 Park 交接；
+        // 在锁外等交接收尾，宿主据此完成交接后再结束系统后台任务。
+        if !attached
+            && !self.is_app_foreground_snapshot()
+            && let Some(link) = link.as_ref()
+        {
+            link.parking_settled().await;
         }
         Ok(())
     }

@@ -516,7 +516,7 @@ impl Supervisor {
                 self.on_network(available, changed).await;
             }
             LinkCommand::AppState { foreground } => self.on_app_state(foreground).await,
-            LinkCommand::DeviceStateChanged => self.report_background_change(),
+            LinkCommand::DeviceStateChanged => self.on_device_state_changed().await,
             LinkCommand::Wake {
                 budget,
                 source,
