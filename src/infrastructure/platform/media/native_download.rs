@@ -188,7 +188,9 @@ pub(super) async fn stream_http_to_file(
             _ = wait_for_cancellation(cancellation) => return Err(cancelled_error()),
             item = stream.next() => item,
         } {
-            let chunk = item.map_err(|e| CoreSdkError::system(format!("http chunk: {e}")))?;
+            let chunk = item.map_err(|error| {
+                CoreSdkError::localized(ErrorCode::NetworkError, format!("http chunk: {error}"))
+            })?;
             check_budget(total, downloaded, chunk.len() as u64, max_bytes)?;
             file.write_all(&chunk)
                 .await
@@ -199,11 +201,15 @@ pub(super) async fn stream_http_to_file(
         file.flush()
             .await
             .map_err(|e| CoreSdkError::general_error(format!("flush: {e}")))?;
-        if total.is_some_and(|t| t != downloaded) {
-            return Err(CoreSdkError::system(format!(
-                "download truncated: {downloaded} of {} bytes",
-                total.unwrap_or_default()
-            )));
+        if let Some(total) = total
+            && downloaded != total
+        {
+            let reason = format!("download truncated: {downloaded} of {total} bytes");
+            return Err(if downloaded < total {
+                CoreSdkError::localized(ErrorCode::NetworkError, reason)
+            } else {
+                CoreSdkError::system(reason)
+            });
         }
         Ok(WrittenFile {
             size: downloaded,
