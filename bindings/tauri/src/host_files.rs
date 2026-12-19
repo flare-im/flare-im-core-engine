@@ -28,23 +28,30 @@ pub struct StagedGeneratedFile {
 
 struct OwnedFile {
     path: PathBuf,
-    // Keep the inode alive until cleanup, so replacing the path cannot reuse its identity.
-    file: File,
+    // Keep the handle alive until cleanup completes, so replacing the path cannot reuse its identity.
+    // Taken after removal so the handle closes immediately and Drop will not attempt a second delete.
+    file: Option<File>,
     created: Instant,
     _permit: OwnedSemaphorePermit,
 }
 
 impl OwnedFile {
-    fn remove(&self) -> io::Result<bool> {
+    fn remove(&mut self) -> io::Result<bool> {
+        let Some(owned_file) = self.file.as_ref() else {
+            return Ok(false);
+        };
         let current = match fs::symlink_metadata(&self.path) {
             Ok(metadata) => metadata,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let _ = self.file.take();
+                return Ok(false);
+            }
             Err(error) => return Err(error),
         };
         if !current.is_file() || current.file_type().is_symlink() {
             return Err(io::Error::other("staged file identity changed"));
         }
-        let owned = self.file.metadata()?;
+        let owned = owned_file.metadata()?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
@@ -58,6 +65,9 @@ impl OwnedFile {
             return Err(io::Error::other("staged file identity changed"));
         }
         fs::remove_file(&self.path)?;
+        // Drop the handle right after unlink/delete-disposition so Windows releases any
+        // delete-pending entry before returning and Drop never deletes this path twice.
+        let _ = self.file.take();
         Ok(true)
     }
 }
@@ -140,15 +150,27 @@ impl GeneratedFiles {
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);
         }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            // FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE: allows fs::remove_file
+            // while OwnedFile keeps the handle open for identity verification.
+            const FILE_SHARE_READ: u32 = 0x1;
+            const FILE_SHARE_WRITE: u32 = 0x2;
+            const FILE_SHARE_DELETE: u32 = 0x4;
+            options.share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE);
+        }
         let file = options.open(&path)?;
         let mut owned = OwnedFile {
             path,
-            file,
+            file: Some(file),
             created: Instant::now(),
             _permit: permit,
         };
-        owned.file.write_all(&bytes)?;
-        owned.file.sync_all()?;
+        if let Some(file) = owned.file.as_mut() {
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+        }
         let path = owned
             .path
             .to_str()
@@ -178,7 +200,7 @@ impl GeneratedFiles {
             .map_err(|_| io::Error::other("staging unavailable"))?
             .remove(token);
         match owned {
-            Some(file) => file.remove(),
+            Some(mut file) => file.remove(),
             None => Ok(false),
         }
     }
@@ -271,8 +293,26 @@ mod tests {
         fs::write(&sibling, b"keep").unwrap();
         assert!(store.cleanup("../keep.txt").is_err());
         assert!(store.cleanup(&staged.token).unwrap());
+        assert!(!Path::new(&staged.path).exists());
         assert!(!store.cleanup(&staged.token).unwrap());
         assert_eq!(fs::read(&sibling).unwrap(), b"keep");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn remove_releases_handle_and_drop_does_not_delete_twice() {
+        let (root, store) = fixture();
+        let staged = store.stage(&STANDARD.encode(b"generated")).unwrap();
+        let mut owned = store.files.lock().unwrap().remove(&staged.token).unwrap();
+        assert!(owned.remove().unwrap());
+        assert!(owned.file.is_none());
+        assert!(!Path::new(&staged.path).exists());
+        // A second remove is a no-op, and dropping OwnedFile afterwards must not remove a new file
+        // subsequently placed at the same path.
+        assert!(!owned.remove().unwrap());
+        fs::write(&staged.path, b"recreated").unwrap();
+        drop(owned);
+        assert_eq!(fs::read(&staged.path).unwrap(), b"recreated");
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -331,6 +371,25 @@ mod tests {
         );
         assert_eq!(fs::read(&sibling).unwrap(), b"keep");
         fs::remove_file(&staged.path).unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_replaced_path_is_not_deleted_by_token_cleanup() {
+        let (root, store) = fixture();
+        let staged = store.stage(&STANDARD.encode(b"generated")).unwrap();
+        // FILE_SHARE_DELETE allows unlinking the staged path while OwnedFile still holds its handle.
+        fs::remove_file(&staged.path).unwrap();
+        fs::write(&staged.path, b"replaced-with-different-length").unwrap();
+        assert_eq!(
+            store.cleanup(&staged.token).unwrap_err().to_string(),
+            "staged file identity changed"
+        );
+        assert_eq!(
+            fs::read(&staged.path).unwrap(),
+            b"replaced-with-different-length"
+        );
         fs::remove_dir_all(root).unwrap();
     }
 }
