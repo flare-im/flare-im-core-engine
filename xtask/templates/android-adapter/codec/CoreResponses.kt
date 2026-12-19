@@ -1161,3 +1161,97 @@ fun mediaSavedKeyResponseFromJson(value: Any?): MediaSavedKeyResponse {
     val context = "MediaSavedKeyResponse"
     return MediaSavedKeyResponse(downloadKey = optionalWireString(requiredWireObject(value, context), "downloadKey", context))
 }
+
+private fun attachmentSourceWireValue(value: AttachmentSource): String = when (value) {
+    AttachmentSource.PASTE -> "paste"
+    AttachmentSource.DROP -> "drop"
+    AttachmentSource.SELECTION -> "selection"
+}
+
+private fun attachmentCandidateToMap(candidate: AttachmentCandidate): Map<String, Any?> = buildMap {
+    put("name", candidate.name)
+    candidate.mimeType?.let { put("mimeType", it) }
+    put("sizeBytes", candidate.sizeBytes)
+    put("headerBase64", candidate.headerBase64)
+    put("source", attachmentSourceWireValue(candidate.source))
+}
+
+fun planAttachmentsRequestToMap(request: PlanAttachmentsRequest): Map<String, Any?> = mapOf(
+    "candidates" to request.candidates.map(::attachmentCandidateToMap),
+)
+
+fun copyableImageRequestToMap(request: CopyableImageRequest): Map<String, Any?> = buildMap {
+    put("messageId", request.messageId)
+    request.imageIndex?.let { put("imageIndex", it) }
+    request.quoted?.let { put("quoted", it) }
+}
+
+private fun wireUnsignedIntValue(value: Any?, field: String): Int {
+    val number = when (value) {
+        is Byte -> value.toLong()
+        is Short -> value.toLong()
+        is Int -> value.toLong()
+        is Long -> value
+        is Float -> if (value.isFinite() && value >= 0 && value % 1.0f == 0.0f) value.toLong() else null
+        is Double -> if (value.isFinite() && value >= 0 && value % 1.0 == 0.0) value.toLong() else null
+        else -> null
+    }
+    if (number == null || number < 0 || number > Int.MAX_VALUE) {
+        throw FlareSdkException(
+            SdkErrorCodes.INVALIDPARAMETER,
+            "$field must be an unsigned integer",
+            operation = "wire.decode",
+            details = mapOf("field" to field, "expected" to "uint32"),
+        )
+    }
+    return number.toInt()
+}
+
+private fun attachmentPlanMessageFromJson(value: Any?): AttachmentPlanMessage {
+    val context = "AttachmentPlanMessage"
+    val json = requiredWireObject(value, context)
+    return AttachmentPlanMessage(
+        index = wireUnsignedIntValue(json["index"], "$context.index"),
+        kind = when (val kind = requiredStringField(json, "kind", context)) {
+            "video" -> AttachmentMessageKind.VIDEO
+            "file" -> AttachmentMessageKind.FILE
+            else -> throw unknownWireValue(context, "kind", kind)
+        },
+    )
+}
+
+private fun attachmentRejectionFromJson(value: Any?): AttachmentRejection {
+    val context = "AttachmentRejection"
+    val json = requiredWireObject(value, context)
+    return AttachmentRejection(
+        index = wireUnsignedIntValue(json["index"], "$context.index"),
+        reasonCode = requiredStringField(json, "reasonCode", context),
+        limit = json["limit"]?.let { wireUnsignedIntValue(it, "$context.limit") },
+    )
+}
+
+fun attachmentPlanFromJson(value: Any?): AttachmentPlan {
+    val context = "AttachmentPlan"
+    val json = requiredWireObject(value, context)
+    val albumRaw = json["album"] as? List<*> ?: throw FlareSdkException(
+        SdkErrorCodes.INVALIDPARAMETER,
+        "$context.album must be an array",
+        operation = "wire.decode",
+        details = mapOf("field" to "$context.album", "expected" to "array"),
+    )
+    return AttachmentPlan(
+        album = albumRaw.mapIndexed { idx, item -> wireUnsignedIntValue(item, "$context.album[$idx]") },
+        messages = requiredListOfMaps(json["messages"], "messages", context).map(::attachmentPlanMessageFromJson),
+        rejected = requiredListOfMaps(json["rejected"], "rejected", context).map(::attachmentRejectionFromJson),
+    )
+}
+
+fun copyableImageResponseFromJson(value: Any?): CopyableImageResponse {
+    val context = "CopyableImageResponse"
+    val json = requiredWireObject(value, context)
+    return CopyableImageResponse(
+        pngBase64 = requiredStringField(json, "pngBase64", context),
+        width = wireUnsignedIntValue(json["width"], "$context.width"),
+        height = wireUnsignedIntValue(json["height"], "$context.height"),
+    )
+}
