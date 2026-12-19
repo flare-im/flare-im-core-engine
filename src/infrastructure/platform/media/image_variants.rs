@@ -74,27 +74,40 @@ pub(crate) fn variants_of(
     ))
 }
 
-pub(crate) fn image_to_png(bytes: &[u8], max_edge: Option<u32>) -> Option<EncodedImage> {
-    if u64::try_from(bytes.len()).ok()? > ImageVariantPolicy::MAX_SOURCE_BYTES {
-        return None;
+pub(crate) fn image_to_png(
+    bytes: &[u8],
+    preview_edge: Option<u32>,
+) -> crate::Result<Option<EncodedImage>> {
+    use crate::domain::media::copy_decode_error;
+    if u64::try_from(bytes.len()).map_or(true, |len| len > ImageVariantPolicy::MAX_SOURCE_BYTES) {
+        return Err(crate::CoreSdkError::localized(
+            crate::ErrorCode::ResourceExhausted,
+            "flare.media.image_copy_download_failed",
+        ));
     }
-    let admits = |width, height| ImageVariantPolicy::admits_copy_source(width, height, max_edge);
-    let header = crate::domain::media::admitted_image_header(bytes)
-        .filter(|header| admits(header.width, header.height))?;
-    let mut picture = decode(bytes, header.format, admits)?;
-    if let Some(edge) = max_edge {
+    let Some(header) = ImageVariantPolicy::copy_header(bytes, preview_edge)? else {
+        return Ok(None);
+    };
+    let admits = |width, height| {
+        ImageVariantPolicy::admits_copy_source(width, height, preview_edge)
+            && preview_edge.is_none_or(|edge| width.max(height) >= edge)
+    };
+    let mut picture = decode(bytes, header.format, admits).ok_or_else(copy_decode_error)?;
+    if let Some(edge) = preview_edge {
         let (width, height) = ImageVariantPolicy::fit(picture.width(), picture.height(), edge);
         if (width, height) != (picture.width(), picture.height()) {
             picture = picture.resize_exact(width, height, FilterType::Triangle);
         }
     }
     let mut png = Cursor::new(Vec::new());
-    picture.write_to(&mut png, ImageFormat::Png).ok()?;
-    Some(EncodedImage {
+    picture
+        .write_to(&mut png, ImageFormat::Png)
+        .map_err(|_| copy_decode_error())?;
+    Ok(Some(EncodedImage {
         bytes: png.into_inner(),
         width: picture.width(),
         height: picture.height(),
-    })
+    }))
 }
 
 fn decode(bytes: &[u8], format: Format, admits: impl Fn(u32, u32) -> bool) -> Option<DynamicImage> {

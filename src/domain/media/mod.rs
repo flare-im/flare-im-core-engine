@@ -1,5 +1,6 @@
 pub(crate) mod model;
 mod policy;
+pub(crate) use policy::copy_decode_error;
 pub mod port;
 
 pub use model::access::*;

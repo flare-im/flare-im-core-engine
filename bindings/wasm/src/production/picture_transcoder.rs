@@ -85,6 +85,7 @@ impl MediaTranscoder for WasmPictureTranscoder {
         let load = Object::new();
         set(&load, "operation", "copySource".into());
         set(&load, "fileId", file_id.into());
+        set(&load, "preview", max_edge.is_some().into());
         set(&load, "conversationId", reference.conversation_id().into());
         set(&load, "accountPartition", partition.into());
         set(&load, "sessionGeneration", generation.to_string().into());
@@ -95,28 +96,22 @@ impl MediaTranscoder for WasmPictureTranscoder {
         );
         let loaded = call(&drawer, &load).await;
         session.active_scope()?;
-        let loaded = match loaded {
-            Ok(loaded) => loaded,
-            Err(error) => {
-                let error = copy_source_error(&error);
-                if error.code() == Some(ErrorCode::ResourceExhausted) {
-                    return Ok(None);
-                }
-                return Err(error);
-            }
-        };
-        let bytes = loaded.dyn_into::<Uint8Array>().map_err(|_| {
-            CoreSdkError::localized(
-                ErrorCode::OperationNotSupported,
-                "flare.media.image_copy_unavailable",
-            )
-        })?;
+        let bytes = loaded
+            .map_err(|error| copy_source_error(&error))?
+            .dyn_into::<Uint8Array>()
+            .map_err(|_| {
+                CoreSdkError::localized(
+                    ErrorCode::OperationNotSupported,
+                    "flare.media.image_copy_unavailable",
+                )
+            })?;
         if u64::from(bytes.length()) > ImageVariantPolicy::MAX_SOURCE_BYTES {
-            return Ok(None);
+            return Err(CoreSdkError::localized(
+                ErrorCode::ResourceExhausted,
+                "flare.media.image_copy_download_failed",
+            ));
         }
-        let Some(header) = admitted_image_header(&bytes.to_vec()).filter(|header| {
-            ImageVariantPolicy::admits_copy_source(header.width, header.height, max_edge)
-        }) else {
+        let Some(header) = ImageVariantPolicy::copy_header(&bytes.to_vec(), max_edge)? else {
             return Ok(None);
         };
         let encode = Object::new();
@@ -135,18 +130,26 @@ impl MediaTranscoder for WasmPictureTranscoder {
                 "flare.media.image_copy_decode_failed",
             )
         })?;
-        Ok(image(&drawn).filter(|png| {
-            png.bytes.starts_with(b"\x89PNG\r\n\x1a\n")
-                && admitted_image_header(&png.bytes).is_some_and(|header| {
-                    (header.width, header.height) == (png.width, png.height)
-                        && ImageVariantPolicy::admits_copy_source(
-                            header.width,
-                            header.height,
-                            max_edge,
-                        )
-                        && max_edge.is_none_or(|edge| header.width.max(header.height) <= edge)
-                })
-        }))
+        image(&drawn)
+            .filter(|png| {
+                png.bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+                    && admitted_image_header(&png.bytes).is_some_and(|header| {
+                        (header.width, header.height) == (png.width, png.height)
+                            && ImageVariantPolicy::admits_copy_source(
+                                header.width,
+                                header.height,
+                                max_edge,
+                            )
+                            && max_edge.is_none_or(|edge| header.width.max(header.height) == edge)
+                    })
+            })
+            .map(Some)
+            .ok_or_else(|| {
+                CoreSdkError::localized(
+                    ErrorCode::MessageFormatError,
+                    "flare.media.image_copy_decode_failed",
+                )
+            })
     }
 
     async fn image_variants(

@@ -235,10 +235,10 @@ async fn cold_original_copy_uses_authorized_bounded_read_and_releases_on_account
         .await
         .unwrap()
         .unwrap_err();
-    assert_eq!(oversized.code(), Some(ErrorCode::MessageFormatError));
+    assert_eq!(oversized.code(), Some(ErrorCode::ResourceExhausted));
     assert_eq!(
         oversized.as_localized().unwrap().reason,
-        "flare.media.image_copy_decode_failed"
+        "private download byte limit exceeded"
     );
     tokio::time::timeout(deadline, gateway.over_limit_closed.notified())
         .await

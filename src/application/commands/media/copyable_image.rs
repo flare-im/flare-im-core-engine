@@ -43,33 +43,19 @@ pub(crate) async fn copyable_image(
             "flare.media.image_copy_unavailable",
         )
     })?;
-    let original = match &target.original {
-        Some(id) => transcode(media, transcoder, id, &target.reference, None).await?,
-        None => None,
-    };
-    let png = match (original, &target.fallback) {
-        (Some(png), _) => Some(png),
-        (None, Some(id)) => {
-            if target.original.is_some() {
-                ensure_selected(media, &request, &target).await?;
-            }
-            transcode(
-                media,
-                transcoder,
-                id,
-                &target.reference,
-                Some(ImageVariantPolicy::ORIGINAL_EDGE),
-            )
-            .await?
+    let png = if let Some(original) = &target.original {
+        match transcode(media, transcoder, original, &target.reference, None).await? {
+            Some(png) => png,
+            None => match copy_preview(media, transcoder, &request, &target).await? {
+                Some(png) => png,
+                None => copy_historical_variant(media, &request, &target, original).await?,
+            },
         }
-        (None, None) => None,
-    }
-    .ok_or_else(|| {
-        CoreSdkError::localized(
-            ErrorCode::MessageFormatError,
-            "flare.media.image_copy_decode_failed",
-        )
-    })?;
+    } else {
+        copy_preview(media, transcoder, &request, &target)
+            .await?
+            .ok_or_else(crate::domain::media::copy_decode_error)?
+    };
 
     // A remote cache fill or codec can finish after a retention or recall update.
     ensure_selected(media, &request, &target).await?;
@@ -79,6 +65,83 @@ pub(crate) async fn copyable_image(
         bytes: png.bytes,
         width: png.width,
         height: png.height,
+    })
+}
+
+async fn copy_preview(
+    media: &MediaOperations,
+    transcoder: &dyn MediaTranscoder,
+    request: &CopyableImageRequest,
+    target: &ImageSelection,
+) -> Result<Option<EncodedImage>> {
+    let Some(preview) = &target.fallback else {
+        return Ok(None);
+    };
+    ensure_selected(media, request, target).await?;
+    transcode(
+        media,
+        transcoder,
+        preview,
+        &target.reference,
+        Some(ImageVariantPolicy::ORIGINAL_EDGE),
+    )
+    .await
+}
+
+async fn copy_historical_variant(
+    media: &MediaOperations,
+    request: &CopyableImageRequest,
+    target: &ImageSelection,
+    original: &str,
+) -> Result<EncodedImage> {
+    use crate::domain::media::admitted_image_header;
+    use flare_im_core_protocol::common::ImageFormat;
+
+    let unavailable = || {
+        CoreSdkError::localized(
+            ErrorCode::ServiceUnavailable,
+            "flare.media.image_copy_variant_unavailable",
+        )
+    };
+    let reference = &target.reference;
+    let service = media.clipboard_image_service();
+    ensure_selected(media, request, target).await?;
+    let mut ticket = service.resolve_clipboard_image(original, reference).await?;
+    if ticket.is_none() {
+        ensure_selected(media, request, target).await?;
+        service.prepare_clipboard_image(original, reference).await?;
+        ensure_selected(media, request, target).await?;
+        ticket = service.resolve_clipboard_image(original, reference).await?;
+    }
+    let mut ticket = ticket.ok_or_else(unavailable)?;
+    if ticket.expires_at_ms <= media.plan.now_ms() {
+        ensure_selected(media, request, target).await?;
+        ticket = service
+            .resolve_clipboard_image(original, reference)
+            .await?
+            .ok_or_else(unavailable)?;
+    }
+    if ticket.expires_at_ms <= media.plan.now_ms() {
+        return Err(unavailable());
+    }
+    ensure_selected(media, request, target).await?;
+    let bytes = service.read_clipboard_image(&ticket).await?;
+    if ticket.expires_at_ms <= media.plan.now_ms() {
+        return Err(unavailable());
+    }
+    if bytes.len() != ticket.byte_size
+        || !admitted_image_header(&bytes).is_some_and(|header| {
+            header.format == ImageFormat::Png
+                && !header.animated
+                && (header.width, header.height) == (ticket.width, ticket.height)
+        })
+    {
+        return Err(crate::domain::media::copy_decode_error());
+    }
+    Ok(EncodedImage {
+        bytes,
+        width: ticket.width,
+        height: ticket.height,
     })
 }
 
@@ -125,14 +188,16 @@ async fn select(media: &MediaOperations, request: &CopyableImageRequest) -> Resu
         (Some(Elem::Quote(quote)), None) => (quote.current_content.as_deref(), &row),
         (content, _) => (content, &row),
     };
-    let (mut original, mut fallback) = picture_ids(content, request.image_index);
+    let (original, mut fallback) = picture_ids(content, request.image_index);
     if let Some(source) = quoted_source.as_ref() {
         let content = match source.content.as_ref() {
             Some(Elem::Quote(quote)) => quote.current_content.as_deref(),
             content => content,
         };
         let (source_original, source_fallback) = picture_ids(content, request.image_index);
-        original = original.filter(|id| Some(id) == source_original.as_ref());
+        if original.is_some() && original != source_original {
+            return Err(denied("flare.media.image_copy_quote_unavailable"));
+        }
         fallback = fallback.filter(|id| Some(id) == source_fallback.as_ref());
     }
     if original.is_none() && fallback.is_none() {
@@ -241,15 +306,9 @@ async fn transcode(
 ) -> Result<Option<EncodedImage>> {
     #[cfg(not(target_arch = "wasm32"))]
     let png = {
-        let source = match media.copy_image_source(id, reference).await {
-            Ok(source) => source,
-            Err(error)
-                if error.code() == Some(ErrorCode::ResourceExhausted) && max_edge.is_none() =>
-            {
-                return Ok(None);
-            }
-            Err(error) => return Err(error),
-        };
+        let source = media
+            .copy_image_source(id, reference, max_edge.is_some())
+            .await?;
         transcoder.image_to_png(source, max_edge).await
     };
     #[cfg(target_arch = "wasm32")]

@@ -5,7 +5,9 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use flare_im_core_engine::client::api::CopyableImageRequest;
 use flare_im_core_engine::client::{IMClient, LoginDbKind};
-use flare_im_core_engine::model::media::port::{MediaServiceAdapter, MessageMediaReference};
+use flare_im_core_engine::model::media::port::{
+    ClipboardImageTicket, MediaServiceAdapter, MessageMediaReference,
+};
 use flare_im_core_engine::model::message::{IMMessage, MessageStatus, MessageType};
 use flare_im_core_engine::model::{Elem, MediaResolvedAccess};
 use flare_im_core_engine::prelude::SdkConfigOverlay;
@@ -22,6 +24,7 @@ mod bounded_read;
 struct CachedImages {
     root: PathBuf,
     reads: Mutex<Vec<(String, i64)>>,
+    variants: Mutex<Vec<(&'static str, String, i64)>>,
 }
 
 #[async_trait]
@@ -53,6 +56,50 @@ impl MediaServiceAdapter for CachedImages {
             local_path: Some(path.display().to_string()),
             remote: None,
         })
+    }
+
+    async fn resolve_clipboard_image(
+        &self,
+        file_id: &str,
+        reference: &MessageMediaReference,
+    ) -> Result<Option<ClipboardImageTicket>> {
+        assert_eq!(reference.conversation_id(), "conversation");
+        let mut calls = self.variants.lock().unwrap();
+        let seq = reference.message_seq();
+        calls.push(("resolve", file_id.into(), seq));
+        assert_eq!(file_id, "over-limit");
+        assert!([3, 4].contains(&seq));
+        if !calls.contains(&("prepare", file_id.into(), seq)) {
+            return Ok(None);
+        }
+        Ok(Some(ClipboardImageTicket {
+            url: "https://private.invalid/signed".into(),
+            expires_at_ms: u64::MAX,
+            byte_size: std::fs::metadata(self.root.join("historical"))
+                .unwrap()
+                .len()
+                .try_into()
+                .unwrap(),
+            width: 2560,
+            height: 1,
+        }))
+    }
+
+    async fn prepare_clipboard_image(
+        &self,
+        file_id: &str,
+        reference: &MessageMediaReference,
+    ) -> Result<()> {
+        self.variants
+            .lock()
+            .unwrap()
+            .push(("prepare", file_id.into(), reference.message_seq()));
+        Ok(())
+    }
+
+    async fn read_clipboard_image(&self, ticket: &ClipboardImageTicket) -> Result<Vec<u8>> {
+        assert_eq!(ticket.url, "https://private.invalid/signed");
+        Ok(std::fs::read(self.root.join("historical")).unwrap())
     }
 }
 
@@ -159,7 +206,6 @@ async fn copies_requested_album_and_quoted_images_and_blocks_restricted_content(
     for (id, index, quoted, width, color) in [
         ("album", Some(1), false, 2, [4, 5, 6, 255]),
         ("quote", None, true, 1, [255, 0, 0, 255]),
-        ("fallback", None, false, 2, [4, 5, 6, 255]),
     ] {
         let response = media
             .copyable_image(CopyableImageRequest {
@@ -191,13 +237,22 @@ async fn copies_requested_album_and_quoted_images_and_blocks_restricted_content(
         assert_eq!(error.code(), Some(ErrorCode::PermissionDenied));
         assert_eq!(error.as_localized().unwrap().reason, reason);
     }
+    let broken = media
+        .copyable_image(CopyableImageRequest {
+            message_id: "fallback".into(),
+            image_index: None,
+            quoted: false,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(broken.code(), Some(ErrorCode::MessageFormatError));
+    assert!(cache.variants.lock().unwrap().is_empty());
     assert_eq!(
         cache.reads.lock().unwrap().as_slice(),
         [
             ("second".into(), 1),
             ("animated".into(), 2),
             ("broken".into(), 5),
-            ("second".into(), 5),
         ]
     );
     client.uninit().await.unwrap();
@@ -214,6 +269,8 @@ async fn copies_original_at_pixel_limit_and_uses_only_the_referenced_preview_abo
             .unwrap();
     }
     png(&root, "preview", 3000, [4, 5, 6, 255]);
+    png(&root, "small", 800, [20, 21, 22, 255]);
+    png(&root, "historical", 2560, [30, 31, 32, 128]);
     let stores = in_memory_im_provider();
     stores
         .messages
@@ -236,6 +293,12 @@ async fn copies_original_at_pixel_limit_and_uses_only_the_referenced_preview_abo
                 3,
                 MessageType::Image,
                 json!({"contentType":"image","description":"","source":image_info("over-limit")}),
+            ),
+            message(
+                "small-preview",
+                4,
+                MessageType::Image,
+                json!({"contentType":"image","description":"","source":image_info("over-limit"),"thumbnail":image_info("small")}),
             ),
         ])
         .await
@@ -267,11 +330,25 @@ async fn copies_original_at_pixel_limit_and_uses_only_the_referenced_preview_abo
     assert_eq!(decoded.dimensions(), (2560, 1));
     assert_eq!(decoded.get_pixel(0, 0).0, [4, 5, 6, 255]);
 
-    let error = copy("without-preview", None).await.unwrap_err();
-    assert_eq!(error.code(), Some(ErrorCode::MessageFormatError));
+    for id in ["without-preview", "small-preview", "without-preview"] {
+        let historical = copy(id, None).await.unwrap();
+        assert_eq!((historical.width, historical.height), (2560, 1));
+        let decoded = image::load_from_memory_with_format(&historical.bytes, ImageFormat::Png)
+            .unwrap()
+            .into_rgba8();
+        assert_eq!(decoded.get_pixel(0, 0).0, [30, 31, 32, 128]);
+    }
     assert_eq!(
-        error.as_localized().unwrap().reason,
-        "flare.media.image_copy_decode_failed"
+        cache.variants.lock().unwrap().as_slice(),
+        [
+            ("resolve", "over-limit".into(), 3),
+            ("prepare", "over-limit".into(), 3),
+            ("resolve", "over-limit".into(), 3),
+            ("resolve", "over-limit".into(), 4),
+            ("prepare", "over-limit".into(), 4),
+            ("resolve", "over-limit".into(), 4),
+            ("resolve", "over-limit".into(), 3),
+        ]
     );
     assert_eq!(
         cache.reads.lock().unwrap().as_slice(),
@@ -279,6 +356,9 @@ async fn copies_original_at_pixel_limit_and_uses_only_the_referenced_preview_abo
             ("at-limit".into(), 1),
             ("over-limit".into(), 2),
             ("preview".into(), 2),
+            ("over-limit".into(), 3),
+            ("over-limit".into(), 4),
+            ("small".into(), 4),
             ("over-limit".into(), 3),
         ]
     );

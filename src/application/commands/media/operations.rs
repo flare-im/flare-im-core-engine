@@ -103,18 +103,28 @@ impl MediaOperations {
         .await
     }
 
+    pub(crate) fn clipboard_image_service(&self) -> &dyn MediaServiceAdapter {
+        self.handler.as_ref()
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) async fn copy_image_source(
         &self,
         file_id: &str,
         reference: &crate::domain::media::port::MessageMediaReference,
+        preview: bool,
     ) -> Result<crate::domain::media::port::CopyImageSource<'_>> {
         use crate::domain::media::port::CopyImageSource;
 
-        let access = self
-            .access
-            .resolve_media_access_with_reference(file_id, 600, Some(reference))
-            .await?;
+        let access = if preview {
+            self.handler
+                .resolve_copy_preview(file_id, reference)
+                .await?
+        } else {
+            self.access
+                .resolve_media_access_with_reference(file_id, 600, Some(reference))
+                .await?
+        };
         if let Some(path) = access.local_path {
             return Ok(CopyImageSource::Local(UploadInput::path(path)));
         }

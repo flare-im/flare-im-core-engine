@@ -2,6 +2,8 @@
 //!
 //! The browser host owns the display cache, including capacity control for sent pictures.
 
+use super::clipboard_variant;
+use crate::domain::media::port::{ClipboardImageTicket, MessageMediaReference};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -990,6 +992,26 @@ impl MediaUploader for MediaService {
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 impl MediaServiceAdapter for MediaService {
+    async fn resolve_clipboard_image(
+        &self,
+        file_id: &str,
+        reference: &MessageMediaReference,
+    ) -> Result<Option<ClipboardImageTicket>> {
+        clipboard_variant::resolve(&self.http, file_id, reference).await
+    }
+
+    async fn prepare_clipboard_image(
+        &self,
+        file_id: &str,
+        reference: &MessageMediaReference,
+    ) -> Result<()> {
+        clipboard_variant::prepare(&self.http, file_id, reference).await
+    }
+
+    async fn read_clipboard_image(&self, ticket: &ClipboardImageTicket) -> Result<Vec<u8>> {
+        clipboard_variant::read(&self.http, ticket).await
+    }
+
     fn upload_recovery(
         &self,
         source: &crate::domain::media::port::UploadInputKind,

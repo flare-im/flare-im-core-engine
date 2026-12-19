@@ -21,12 +21,14 @@ impl MediaTranscoder for BlockingImageTranscoder {
         match source {
             CopyImageSource::Local(local) => {
                 crate::runtime::executor::run_blocking(move || {
-                    Ok(source_bytes(&local).and_then(encode))
+                    let bytes =
+                        source_bytes(&local).ok_or_else(crate::domain::media::copy_decode_error)?;
+                    encode(bytes)
                 })
                 .await
             }
             CopyImageSource::Bytes(bytes) => {
-                crate::runtime::executor::run_blocking(move || Ok(encode(bytes))).await
+                crate::runtime::executor::run_blocking(move || encode(bytes)).await
             }
             CopyImageSource::Remote { .. } => {
                 Err(crate::domain::media::port::unsupported_media_operation(

@@ -13,6 +13,13 @@ use super::pixel_size;
 
 use super::port::{EncodedImage, ImageVariants, UploadInput, UploadInputKind};
 
+pub(crate) fn copy_decode_error() -> crate::CoreSdkError {
+    crate::CoreSdkError::localized(
+        crate::ErrorCode::MessageFormatError,
+        "flare.media.image_copy_decode_failed",
+    )
+}
+
 /// Sizes and qualities of the pictures a send uploads.
 pub struct ImageVariantPolicy;
 
@@ -55,6 +62,20 @@ impl ImageVariantPolicy {
     pub const MAX_SOURCE_PIXELS: u64 = 64_000_000;
     /// Largest file read into memory to decode.
     pub const MAX_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
+    pub const MAX_CLIPBOARD_VARIANT_BYTES: usize = 32 * 1024 * 1024;
+
+    /// An absent header means a confirmed oversize original or an undersize preview.
+    pub fn copy_header(
+        bytes: &[u8],
+        preview_edge: Option<u32>,
+    ) -> crate::error::Result<Option<ImageHeader>> {
+        let header = super::admitted_image_header(bytes).ok_or_else(copy_decode_error)?;
+        let suitable = match preview_edge {
+            None => Self::admits_copy_source(header.width, header.height, None),
+            Some(edge) => header.width.max(header.height) >= edge,
+        };
+        Ok(suitable.then_some(header))
+    }
 
     /// `(width, height)` scaled down until the long edge is at most `edge`; never scaled up.
     pub fn fit(width: u32, height: u32, edge: u32) -> (u32, u32) {

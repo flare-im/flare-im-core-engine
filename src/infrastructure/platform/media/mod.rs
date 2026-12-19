@@ -7,6 +7,7 @@
 mod access_memo;
 #[cfg(any(target_arch = "wasm32", test))]
 mod browser_uploads;
+mod clipboard_variant;
 pub(crate) mod duration;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod image_variants;

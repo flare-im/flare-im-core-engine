@@ -259,6 +259,15 @@ pub trait MediaHttp: Send + Sync {
     async fn send(&self, request: MediaHttpRequest) -> Result<MediaHttpResponse>;
 }
 
+/// Short-lived private read for the fixed clipboard PNG recipe.
+pub struct ClipboardImageTicket {
+    pub url: String,
+    pub expires_at_ms: u64,
+    pub byte_size: usize,
+    pub width: u32,
+    pub height: u32,
+}
+
 pub enum CopyImageSource<'a> {
     Local(UploadInput),
     #[cfg(not(target_arch = "wasm32"))]
@@ -299,7 +308,8 @@ impl CopyImageSession<'_> {
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 pub trait MediaTranscoder: Send + Sync {
     /// Encode a single still PNG. `None` for the edge selects the original's copy pixel limit.
-    /// An inadmissible or undecodable picture returns `Ok(None)`.
+    /// `Ok(None)` means a confirmed oversize original or an undersize preview.
+    /// Passing an edge requires the preview to reach that edge before resizing.
     async fn image_to_png(
         &self,
         _source: CopyImageSource<'_>,
@@ -457,6 +467,42 @@ pub trait MediaServiceAdapter: Send + Sync {
     async fn read_copy_image_bytes(&self, _access: &MediaAccessUrl) -> Result<Vec<u8>> {
         Err(unsupported_media_operation(
             "flare.media.image_copy_unavailable",
+        ))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn resolve_copy_preview(
+        &self,
+        file_id: &str,
+        reference: &MessageMediaReference,
+    ) -> Result<MediaResolvedAccess> {
+        self.resolve_media_access_with_reference(file_id, 60, Some(reference))
+            .await
+    }
+
+    async fn resolve_clipboard_image(
+        &self,
+        _file_id: &str,
+        _reference: &MessageMediaReference,
+    ) -> Result<Option<ClipboardImageTicket>> {
+        Err(unsupported_media_operation(
+            "flare.media.image_copy_variant_unavailable",
+        ))
+    }
+
+    async fn prepare_clipboard_image(
+        &self,
+        _file_id: &str,
+        _reference: &MessageMediaReference,
+    ) -> Result<()> {
+        Err(unsupported_media_operation(
+            "flare.media.image_copy_variant_unavailable",
+        ))
+    }
+
+    async fn read_clipboard_image(&self, _ticket: &ClipboardImageTicket) -> Result<Vec<u8>> {
+        Err(unsupported_media_operation(
+            "flare.media.image_copy_variant_unavailable",
         ))
     }
 
