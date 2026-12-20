@@ -751,7 +751,7 @@ async fn extension_store_media_cache_ports_prefetch_invalidate_and_rehash() {
 
     let ctx = client.extension_context_for("ext.test").await.unwrap();
     let store = ctx.store();
-    assert!(store.cached_media_paths(&[url.clone()]).await.unwrap().is_empty());
+    assert!(store.cached_media_paths(std::slice::from_ref(&url)).await.unwrap().is_empty());
 
     // Duplicate prefetch requests in the same wave trigger only one GET.
     store.prefetch_public_media(vec![url.clone(), url.clone()]).await.unwrap();
@@ -761,7 +761,7 @@ async fn extension_store_media_cache_ports_prefetch_invalidate_and_rehash() {
     let mut first_path = None;
     for _ in 0..40 {
         tokio::time::sleep(Duration::from_millis(25)).await;
-        if let Some(p) = store.cached_media_paths(&[url.clone()]).await.unwrap().remove(&url) {
+        if let Some(p) = store.cached_media_paths(std::slice::from_ref(&url)).await.unwrap().remove(&url) {
             first_path = Some(p);
             break;
         }
@@ -771,8 +771,8 @@ async fn extension_store_media_cache_ports_prefetch_invalidate_and_rehash() {
     assert!(timeout(QUIET, origin.accept()).await.is_err());
 
     // Invalidate removes the cached entry and forgets it in the prefetcher so a new version loads.
-    store.invalidate_media_cache(&[url.clone()]).await.unwrap();
-    assert!(store.cached_media_paths(&[url.clone()]).await.unwrap().is_empty());
+    store.invalidate_media_cache(std::slice::from_ref(&url)).await.unwrap();
+    assert!(store.cached_media_paths(std::slice::from_ref(&url)).await.unwrap().is_empty());
 
     let mut image_v2 = IMAGE.to_vec();
     image_v2.extend_from_slice(b"v2");
@@ -783,7 +783,7 @@ async fn extension_store_media_cache_ports_prefetch_invalidate_and_rehash() {
     let mut second_path = None;
     for _ in 0..40 {
         tokio::time::sleep(Duration::from_millis(25)).await;
-        if let Some(p) = store.cached_media_paths(&[url.clone()]).await.unwrap().remove(&url) {
+        if let Some(p) = store.cached_media_paths(std::slice::from_ref(&url)).await.unwrap().remove(&url) {
             second_path = Some(p);
             break;
         }
