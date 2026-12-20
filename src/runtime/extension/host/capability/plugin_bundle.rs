@@ -70,6 +70,8 @@ struct BundleFallback {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct IdlePrefetch {
     unmetered: bool,
+    #[serde(default)]
+    low_power: bool,
 }
 
 impl CapabilityApi {
@@ -214,8 +216,10 @@ impl CapabilityApi {
             let idle: IdlePrefetch = crate::domain::content::policy::json::from_value(request)
                 .map_err(|_| crate::extension::capability::ui::invalid())?;
             let choices = &self.plugin_host.bundles.choices;
+            choices.set_unmetered(idle.unmetered);
+            choices.set_low_power(idle.low_power);
             let round = choices.next_prefetch_round();
-            if !idle.unmetered {
+            if !idle.unmetered || idle.low_power {
                 return Ok(json!({ "fetched": 0 }));
             }
             crate::runtime::executor::delay(choices::BUNDLE_PREFETCH_IDLE).await;
@@ -226,6 +230,23 @@ impl CapabilityApi {
                 .prefetch(self, json!({ "wifi": true, "idle": true }))
                 .await
         })
+    }
+
+    pub(crate) fn spawn_incremental_bundle_prefetch(
+        &self,
+        candidates: Vec<(String, flare_im_plugin_sdk_protocol::bundle::WebBundleDecl)>,
+        initial_delay: Option<std::time::Duration>,
+    ) {
+        if !self
+            .plugin_host
+            .bundles
+            .choices
+            .allows_background_prefetch()
+        {
+            return;
+        }
+        self.bundles()
+            .spawn_incremental_prefetch(candidates, initial_delay);
     }
 }
 
@@ -242,6 +263,14 @@ impl BundleHost for CapabilityApi {
 
     async fn fresh_catalog(&self) -> Result<UiCatalog> {
         Ok(self.fetch_plugin_ui_catalog().await?.1)
+    }
+
+    fn local_catalog_for_swr(&self, user: &str) -> Option<UiCatalog> {
+        CapabilityApi::local_catalog_for_swr(self, user)
+    }
+
+    fn revalidate_catalog_in_background(&self, user: &str) {
+        CapabilityApi::revalidate_catalog_in_background(self, user);
     }
 
     async fn http(

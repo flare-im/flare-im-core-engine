@@ -13,14 +13,24 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use crate::extension::capability::bundle::provider::{
-    BundleDelivery, BundleDeliveryError, BundleLease, DeliveredBundle,
+    BundleDelivery, BundleDeliveryError, BundleLease, DeliveredBundle, PreviousGoodBundle,
 };
+
+struct FixtureSlotEntry {
+    active_sha256: String,
+    active_version: String,
+    previous_sha256: Option<String>,
+    previous_version: Option<String>,
+}
+
+type FixtureSlotMap = BTreeMap<(String, String), FixtureSlotEntry>;
 
 struct FixtureDelivery {
     root: PathBuf,
     archives: Mutex<BTreeMap<String, Vec<u8>>>,
     prefetched: Mutex<BTreeSet<String>>,
     referenced: Mutex<BTreeSet<String>>,
+    slots: Mutex<FixtureSlotMap>,
 }
 
 impl FixtureDelivery {
@@ -30,6 +40,26 @@ impl FixtureDelivery {
             .unwrap()
             .insert(sha256_hex(bytes), bytes.to_owned());
     }
+
+    fn unpack_stored(
+        &self,
+        sha256: &str,
+        size: u64,
+    ) -> std::result::Result<DeliveredBundle, BundleDeliveryError> {
+        use flare_im_plugin_sdk_protocol::bundle::unpack_archive;
+        let archives = self.archives.lock().unwrap();
+        let bytes = archives
+            .get(sha256)
+            .ok_or(BundleDeliveryError::Unavailable)?;
+        let unpacked =
+            unpack_archive(bytes, sha256, size).map_err(|_| BundleDeliveryError::Rejected)?;
+        Ok(DeliveredBundle {
+            manifest: unpacked.manifest,
+            root: self.root.join(sha256),
+            files: unpacked.index,
+            lease: BundleLease::new(()),
+        })
+    }
 }
 
 #[async_trait::async_trait]
@@ -38,19 +68,7 @@ impl BundleDelivery for FixtureDelivery {
         &self,
         decl: &WebBundleDecl,
     ) -> std::result::Result<DeliveredBundle, BundleDeliveryError> {
-        use flare_im_plugin_sdk_protocol::bundle::unpack_archive;
-        let archives = self.archives.lock().unwrap();
-        let bytes = archives
-            .get(&decl.sha256)
-            .ok_or(BundleDeliveryError::Unavailable)?;
-        let unpacked = unpack_archive(bytes, &decl.sha256, decl.size)
-            .map_err(|_| BundleDeliveryError::Rejected)?;
-        Ok(DeliveredBundle {
-            manifest: unpacked.manifest,
-            root: self.root.join(&decl.sha256),
-            files: unpacked.index,
-            lease: BundleLease::new(()),
-        })
+        self.unpack_stored(&decl.sha256, decl.size)
     }
 
     async fn prefetch(
@@ -66,6 +84,80 @@ impl BundleDelivery for FixtureDelivery {
     fn mark_referenced(&self, digests: &BTreeSet<String>) {
         self.referenced.lock().unwrap().clone_from(digests);
     }
+
+    fn open_cached(
+        &self,
+        decl: &WebBundleDecl,
+    ) -> Option<std::result::Result<DeliveredBundle, BundleDeliveryError>> {
+        if !self.archives.lock().unwrap().contains_key(&decl.sha256) {
+            return None;
+        }
+        Some(self.unpack_stored(&decl.sha256, decl.size))
+    }
+
+    fn record_slot_opened(
+        &self,
+        plugin_id: &str,
+        bundle_id: &str,
+        plugin_version: &str,
+        sha256: &str,
+    ) {
+        let mut slots = self.slots.lock().unwrap();
+        let key = (plugin_id.to_owned(), bundle_id.to_owned());
+        match slots.get_mut(&key) {
+            Some(slot) if slot.active_sha256 != sha256 => {
+                slot.previous_sha256 = Some(std::mem::replace(
+                    &mut slot.active_sha256,
+                    sha256.to_owned(),
+                ));
+                slot.previous_version = Some(std::mem::replace(
+                    &mut slot.active_version,
+                    plugin_version.to_owned(),
+                ));
+            }
+            Some(slot) => {
+                slot.active_version = plugin_version.to_owned();
+            }
+            None => {
+                slots.insert(
+                    key,
+                    FixtureSlotEntry {
+                        active_sha256: sha256.to_owned(),
+                        active_version: plugin_version.to_owned(),
+                        previous_sha256: None,
+                        previous_version: None,
+                    },
+                );
+            }
+        }
+    }
+
+    fn open_previous_good(
+        &self,
+        plugin_id: &str,
+        bundle_id: &str,
+        exclude_sha256: &str,
+    ) -> Option<PreviousGoodBundle> {
+        let (candidate, version) = {
+            let slots = self.slots.lock().unwrap();
+            let slot = slots.get(&(plugin_id.to_owned(), bundle_id.to_owned()))?;
+            if slot.active_sha256 != exclude_sha256 {
+                (slot.active_sha256.clone(), slot.active_version.clone())
+            } else {
+                (
+                    slot.previous_sha256.as_ref()?.clone(),
+                    slot.previous_version.as_ref()?.clone(),
+                )
+            }
+        };
+        let size = self.archives.lock().unwrap().get(&candidate)?.len() as u64;
+        let delivered = self.unpack_stored(&candidate, size).ok()?;
+        Some(PreviousGoodBundle {
+            delivered,
+            sha256: candidate,
+            plugin_version: version,
+        })
+    }
 }
 
 fn install_fixture_delivery(
@@ -78,6 +170,7 @@ fn install_fixture_delivery(
         archives: Mutex::default(),
         prefetched: Mutex::default(),
         referenced: Mutex::default(),
+        slots: Mutex::default(),
     });
     delivery.add(bytes);
     assert!(api.plugin_host.bundles.install_delivery(delivery.clone()));
@@ -855,7 +948,7 @@ async fn a_withdrawn_bundle_closes_its_open_page() {
 }
 
 #[tokio::test]
-async fn catalog_digest_change_revokes_the_old_page_and_verifies_replacement() {
+async fn catalog_digest_change_keeps_old_page_open_and_verifies_replacement() {
     let old = archive(16);
     let new = archive(32);
     let (f, root, delivery) = fixture_with_delivery(&old, entry(&old)).await;
@@ -866,14 +959,15 @@ async fn catalog_digest_change_revokes_the_old_page_and_verifies_replacement() {
         *delivery.referenced.lock().unwrap(),
         BTreeSet::from([sha256_hex(&new)])
     );
-    let stale = bridge(
+    // Routine new digest does not forcefully kill the open session.
+    let still_open = bridge(
         &f,
         &old_session,
-        request("stale", "ui.toast", json!({"message": "x"})),
+        request("still-open", "ui.toast", json!({"message": "x"})),
         false,
     )
     .await;
-    assert_eq!(answer(&stale)["error"]["code"], "revoked");
+    assert_eq!(still_open["host"]["method"], "ui.toast");
 
     let open_request = json!({
         "pluginId": PLUGIN, "contributionId": "example.poll.board",
@@ -1099,5 +1193,726 @@ async fn a_form_or_card_with_an_offered_bundle_says_so_and_others_do_not() {
     f.api.plugin_ui_catalog().await.unwrap();
     let declarative = present().await.unwrap();
     assert!(declarative.get("bundle").is_none(), "{declarative}");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn b05_red_green_1_swr_open_zero_sync_fresh_catalog_and_revokes_on_bg_disable() {
+    use crate::events::{EventBus, PluginEvent, SdkEvent};
+    use crate::extension::capability::CapabilityDispatchResult;
+    use flare_im_plugin_sdk_protocol::ui::UI_CATALOG_OPERATION;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+    use tokio::sync::Notify;
+
+    let bytes = archive(16);
+    let served = entry(&bytes);
+    let (mut f, root, _delivery) = fixture_with_delivery(&bytes, served.clone()).await;
+    let bus = EventBus::new();
+    let mut events = bus.subscribe();
+    let messages: Arc<dyn crate::domain::MessageStore> =
+        Arc::new(crate::infrastructure::persistence::memory_im::MemoryMessageStore::new());
+    f.api = f.api.clone().with_message_state(messages, bus);
+
+    // Seed local catalog projection via initial refresh.
+    f.api.refresh_catalog_for_test().await;
+
+    // Intercept the next ui_catalog network call behind a gate so any synchronous
+    // fresh_catalog() inside plugin_bundle_open will block and time out.
+    let gate = Arc::new(Notify::new());
+    let bg_started = Arc::new(Notify::new());
+    let network_calls = Arc::new(AtomicUsize::new(0));
+    let disabled_catalog = json!({
+        "appId": "201",
+        "version": 2,
+        "validUntilMs": chrono::Utc::now().timestamp_millis() + 600_000,
+        "plugins": [],
+        "unavailable": [{"pluginId": PLUGIN, "reason": "disabled"}]
+    });
+
+    let gate_clone = Arc::clone(&gate);
+    let bg_started_clone = Arc::clone(&bg_started);
+    let calls_clone = Arc::clone(&network_calls);
+    f.api.dispatch_double = Some(Arc::new(move |operation, payload| {
+        assert_eq!(operation, UI_CATALOG_OPERATION);
+        let gate = Arc::clone(&gate_clone);
+        let bg_started = Arc::clone(&bg_started_clone);
+        let calls = Arc::clone(&calls_clone);
+        let disabled = disabled_catalog.clone();
+        Box::pin(async move {
+            calls.fetch_add(1, Ordering::SeqCst);
+            bg_started.notify_waiters();
+            gate.notified().await;
+            Ok(CapabilityDispatchResult {
+                success: true,
+                data: super::catalog_fixture_response(disabled, &payload["digest"]),
+                request_id: "bg-recheck".into(),
+                plugin_id: PLUGIN.into(),
+                capability_id: UI_CATALOG_OPERATION.into(),
+                error: None,
+            })
+        })
+    }));
+
+    // 1) plugin_bundle_open MUST return immediately with 0 synchronous fresh_catalog completion.
+    let opened = tokio::time::timeout(Duration::from_millis(300), open(&f))
+        .await
+        .expect("SWR open must not block on synchronous fresh_catalog()");
+    let session_id = opened["sessionId"].as_str().unwrap().to_owned();
+    assert_eq!(opened["entry"], "index.html");
+
+    // 2) Wait for background revalidation to start, release gate with disabled catalog,
+    //    and verify lifecycle.revoked is emitted immediately.
+    if network_calls.load(Ordering::SeqCst) == 0 {
+        tokio::time::timeout(Duration::from_secs(2), bg_started.notified())
+            .await
+            .expect("background fresh_catalog recheck should be triggered");
+    }
+    gate.notify_waiters();
+
+    let revoked = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if let Ok(SdkEvent::Plugin(PluginEvent::Bundle {
+                session_id: sid,
+                envelope: Some(raw),
+                close,
+            })) = events.recv().await
+                && sid == session_id
+            {
+                let env: Value = serde_json::from_str(&raw).unwrap();
+                if env["event"] == "lifecycle.revoked" {
+                    break (env, close);
+                }
+            }
+        }
+    })
+    .await
+    .expect("background disable must emit lifecycle.revoked");
+    assert_eq!(revoked.0["payload"]["reason"], "disabled");
+    assert_eq!(revoked.1.as_deref(), Some("disabled"));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn b05_red_green_2_routine_new_sha256_emits_bundle_update_ready_without_killing_page() {
+    use crate::events::{EventBus, PluginEvent, SdkEvent};
+    use std::time::Duration;
+
+    let old = archive(16);
+    let new = archive(32);
+    let (mut f, root, delivery) = fixture_with_delivery(&old, entry(&old)).await;
+    delivery.add(&new);
+    let bus = EventBus::new();
+    let mut events = bus.subscribe();
+    let messages: Arc<dyn crate::domain::MessageStore> =
+        Arc::new(crate::infrastructure::persistence::memory_im::MemoryMessageStore::new());
+    f.api = f.api.clone().with_message_state(messages, bus);
+
+    let session_id = greeted(&f).await;
+
+    // Publish a routine newer bundle version & sha256.
+    let mut next_catalog = catalog(Some(&entry(&new)), "0.3.0");
+    next_catalog["version"] = json!(2);
+    *f.catalog.lock().unwrap() = next_catalog;
+    f.api.plugin_ui_catalog().await.unwrap();
+
+    // Open session MUST stay alive (not revoked with RevokeReason::Replaced).
+    let still_alive = bridge(
+        &f,
+        &session_id,
+        request("toast-1", "ui.toast", json!({"message": "still open"})),
+        false,
+    )
+    .await;
+    assert_eq!(
+        still_alive["host"]["method"], "ui.toast",
+        "routine update must not revoke open session: {still_alive}"
+    );
+
+    // Wait for background download + bundle.update_ready bridge event.
+    let update_env = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if let Ok(SdkEvent::Plugin(PluginEvent::Bundle {
+                session_id: sid,
+                envelope: Some(raw),
+                close,
+            })) = events.recv().await
+                && sid == session_id
+            {
+                let env: Value = serde_json::from_str(&raw).unwrap();
+                assert_ne!(
+                    env["event"], "lifecycle.revoked",
+                    "routine update must never emit lifecycle.revoked"
+                );
+                assert_ne!(
+                    close.as_deref(),
+                    Some("replaced"),
+                    "routine update must never close page as replaced"
+                );
+                if env["event"] == "bundle.update_ready" {
+                    assert!(close.is_none(), "bundle.update_ready must not close page");
+                    break env;
+                }
+            }
+        }
+    })
+    .await
+    .expect("must emit bundle.update_ready after silent download");
+
+    let new_sha = sha256_hex(&new);
+    assert_eq!(update_env["bridge"], 1);
+    assert_eq!(update_env["type"], "event");
+    assert_eq!(update_env["event"], "bundle.update_ready");
+    assert_eq!(update_env["payload"]["pluginId"], PLUGIN);
+    assert_eq!(update_env["payload"]["bundleId"], "board");
+    assert_eq!(update_env["payload"]["version"], "0.3.0");
+    assert_eq!(update_env["payload"]["sha256"], new_sha);
+    assert_eq!(update_env["payload"]["digest"], format!("sha256:{new_sha}"));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn b05_red_green_3_catalog_changed_triggers_incremental_prefetch_and_nav_targets_within_caps()
+{
+    use std::time::Duration;
+
+    let board_v1 = archive(16);
+    let board_v2 = archive(24);
+    let board_v3 = archive(26);
+    let detail_manifest: BundleManifest = serde_json::from_value(json!({
+        "id": "detail", "entry": "index.html", "bridge": 1,
+        "permissions": ["plugin.http"], "operations": ["example.poll.get"],
+        "capabilities": [], "locales": ["en"]
+    }))
+    .unwrap();
+    let detail_v2 = archive_with(28, &detail_manifest);
+    let detail_v3 = archive_with(30, &detail_manifest);
+    let linked_manifest: BundleManifest = serde_json::from_value(json!({
+        "id": "linked-view", "entry": "index.html", "bridge": 1,
+        "permissions": [], "operations": [],
+        "capabilities": [], "locales": ["en"]
+    }))
+    .unwrap();
+    let linked_v2 = archive_with(32, &linked_manifest);
+    let linked_v3 = archive_with(34, &linked_manifest);
+
+    let (f, root, delivery) = fixture_with_delivery(&board_v1, entry(&board_v1)).await;
+    delivery.add(&board_v2);
+    delivery.add(&detail_v2);
+    delivery.add(&linked_v2);
+    delivery.add(&board_v3);
+    delivery.add(&detail_v3);
+    delivery.add(&linked_v3);
+
+    let make_decl = |id: &str, bytes: &[u8]| -> WebBundleDecl {
+        let sha = sha256_hex(bytes);
+        serde_json::from_value(json!({
+            "id": id, "sha256": sha, "size": bytes.len(), "bridge": 1,
+            "urls": [format!("https://mirror.example.com/{id}.fwb")],
+            "files": format!("https://sandbox.example.com/b/{sha}/"),
+            "permissions": ["plugin.http"]
+        }))
+        .unwrap()
+    };
+
+    // Initial v1 catalog with entry.
+    let mut cat_v1 = catalog(Some(&make_decl("board", &board_v1)), "0.2.0");
+    cat_v1["plugins"][0]["extensions"]["contributions"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "kind": "account-entry", "id": "example.poll.entry", "schemaVersion": 1,
+            "requiredPermissions": [],
+            "schema": {"title": "Board", "fields": [],
+                "actions": [{"id": "open", "label": "Open",
+                    "target": {"kind": "page", "page": "example.poll.board"}}]}
+        }));
+    *f.catalog.lock().unwrap() = cat_v1;
+    f.api.refresh_catalog_for_test().await;
+    delivery.prefetched.lock().unwrap().clear();
+
+    // Publish v2 catalog with new board_v2, same-plugin detail_v2, and navigation_targets linked_v2.
+    let mut cat_v2 = catalog(Some(&make_decl("board", &board_v2)), "0.3.0");
+    cat_v2["version"] = json!(2);
+    cat_v2["plugins"][0]["navigationTargets"] = json!(["example.linked"]);
+    cat_v2["plugins"][0]["extensions"]["webBundles"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::to_value(make_decl("detail", &detail_v2)).unwrap());
+    cat_v2["plugins"][0]["extensions"]["contributions"]
+        .as_array_mut()
+        .unwrap()
+        .extend([
+            json!({
+                "kind": "account-entry", "id": "example.poll.entry", "schemaVersion": 1,
+                "requiredPermissions": [],
+                "schema": {"title": "Board", "fields": [],
+                    "actions": [{"id": "open", "label": "Open",
+                        "target": {"kind": "page", "page": "example.poll.board"}}]}
+            }),
+            json!({
+                "kind": "message-content", "id": "example.poll.card", "schemaVersion": 1,
+                "requiredPermissions": [], "variant": "detail",
+                "bundle": {"id": "detail", "route": "/"},
+                "schema": {"title": "Detail", "fields": [], "actions": []}
+            }),
+        ]);
+    cat_v2["plugins"].as_array_mut().unwrap().push(json!({
+        "pluginId": "example.linked", "version": "0.1.0",
+        "manifestDigest": format!("sha256:{}", "c".repeat(64)), "grantRevision": 1,
+        "extensions": {
+            "platforms": ["web"],
+            "contributions": [{
+                "kind": "page", "id": "example.linked.view", "schemaVersion": 1,
+                "requiredPermissions": [], "variant": "linked",
+                "bundle": {"id": "linked-view", "route": "/"},
+                "schema": {"title": "Linked", "fields": [], "actions": []}
+            }],
+            "webBundles": [make_decl("linked-view", &linked_v2)]
+        },
+        "operations": []
+    }));
+    *f.catalog.lock().unwrap() = cat_v2.clone();
+    // P2-2: default network state is conservative (unmetered == false), so CatalogChanged
+    // must NOT silently download on an unconfirmed/metered network.
+    assert!(
+        !f.api
+            .plugin_host
+            .bundles
+            .choices
+            .allows_background_prefetch()
+    );
+    f.api.refresh_catalog_for_test().await;
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    assert!(
+        delivery.prefetched.lock().unwrap().is_empty(),
+        "must not prefetch before network is confirmed unmetered"
+    );
+
+    // Once network is confirmed unmetered, CatalogChanged with new sha256 triggers incremental prefetch.
+    f.api.plugin_host.bundles.choices.set_unmetered(true);
+    let mut cat_v3 = cat_v2;
+    cat_v3["version"] = json!(3);
+    cat_v3["plugins"][0]["version"] = json!("0.4.0");
+    cat_v3["plugins"][0]["extensions"]["webBundles"] = json!([
+        make_decl("board", &board_v3),
+        make_decl("detail", &detail_v3)
+    ]);
+    cat_v3["plugins"][1]["version"] = json!("0.2.0");
+    cat_v3["plugins"][1]["extensions"]["webBundles"] =
+        json!([make_decl("linked-view", &linked_v3)]);
+    *f.catalog.lock().unwrap() = cat_v3;
+    f.api.refresh_catalog_for_test().await;
+
+    let expected: BTreeSet<String> = [
+        sha256_hex(&board_v3),
+        sha256_hex(&detail_v3),
+        sha256_hex(&linked_v3),
+    ]
+    .into();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if expected.is_subset(&delivery.prefetched.lock().unwrap()) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect(
+        "CatalogChanged must trigger incremental prefetch for entry + detail + navigation_targets",
+    );
+
+    // Verify caps (<= 8 bundles and <= 16 MiB total).
+    let mut big_plugins = Vec::new();
+    for idx in 0..10u8 {
+        let sha = format!("{:02x}", idx + 1).repeat(32);
+        big_plugins.push(json!({
+            "pluginId": format!("example.p{idx}"), "version": "1.0.0",
+            "manifestDigest": format!("sha256:{}", "d".repeat(64)), "grantRevision": 1,
+            "extensions": {
+                "platforms": ["web"],
+                "contributions": [
+                    {"kind": "page", "id": format!("example.p{idx}.page"), "schemaVersion": 1,
+                     "requiredPermissions": [], "variant": "v",
+                     "bundle": {"id": "b", "route": "/"},
+                     "schema": {"title": "P", "fields": [], "actions": []}},
+                    {"kind": "account-entry", "id": format!("example.p{idx}.entry"), "schemaVersion": 1,
+                     "requiredPermissions": [],
+                     "schema": {"title": "P", "fields": [],
+                         "actions": [{"id": "open", "label": "Open",
+                             "target": {"kind": "page", "page": format!("example.p{idx}.page")}}]}}
+                ],
+                "webBundles": [{
+                    "id": "b", "sha256": sha, "size": 3 * 1024 * 1024, "bridge": 1,
+                    "urls": ["https://mirror.example.com/b.fwb"]
+                }]
+            },
+            "operations": []
+        }));
+    }
+    let big_catalog: flare_im_plugin_sdk_protocol::ui::UiCatalog = serde_json::from_value(json!({
+        "appId": "201", "version": 3, "validUntilMs": 1,
+        "plugins": big_plugins, "unavailable": []
+    }))
+    .unwrap();
+    let capped = crate::extension::capability::bundle::events::prefetch_candidates(&big_catalog);
+    let total_bytes: u64 = capped.iter().map(|(_, d)| d.size).sum();
+    assert!(
+        capped.len() <= 8,
+        "capped to <= 8 bundles, got {}",
+        capped.len()
+    );
+    assert!(
+        total_bytes <= 16 * 1024 * 1024,
+        "capped to <= 16 MiB, got {total_bytes}"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn previous_good_bundle_opens_instantly_while_new_version_downloads_in_background() {
+    use crate::events::{EventBus, PluginEvent, SdkEvent};
+    use std::time::Duration;
+
+    let old = archive(16);
+    let new = archive(32);
+    let (mut f, root, delivery) = fixture_with_delivery(&old, entry(&old)).await;
+    let bus = EventBus::new();
+    let mut events = bus.subscribe();
+    let messages: Arc<dyn crate::domain::MessageStore> =
+        Arc::new(crate::infrastructure::persistence::memory_im::MemoryMessageStore::new());
+    f.api = f.api.clone().with_message_state(messages, bus);
+
+    // First open records `old` in the slot.
+    f.api.refresh_catalog_for_test().await;
+    let first = open(&f).await;
+    let first_sid = first["sessionId"].as_str().unwrap().to_owned();
+    f.api
+        .plugin_bundle_close(json!({"sessionId": first_sid}))
+        .await
+        .unwrap();
+
+    // Update catalog to `new` while `new` is NOT in delivery cache yet.
+    let mut next_cat = catalog(Some(&entry(&new)), "0.3.0");
+    next_cat["version"] = json!(2);
+    *f.catalog.lock().unwrap() = next_cat;
+    f.api.refresh_catalog_for_test().await;
+
+    // Opening now must immediately serve `old` from previous_good slot with its ACTUAL old version!
+    let instant = open(&f).await;
+    assert!(
+        instant["root"]
+            .as_str()
+            .unwrap()
+            .ends_with(&sha256_hex(&old)),
+        "expected instant open of previous good bundle, got {}",
+        instant["root"]
+    );
+    assert_eq!(
+        instant["hello"]["version"], "0.2.0",
+        "previous_good hello.version must reflect the actual verified old bundle version"
+    );
+    let sid = instant["sessionId"].as_str().unwrap().to_owned();
+
+    // Make `new` available and reconcile: background download completes and emits bundle.update_ready.
+    delivery.add(&new);
+    f.api.plugin_ui_catalog().await.unwrap();
+    let update_env = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if let Ok(SdkEvent::Plugin(PluginEvent::Bundle {
+                session_id,
+                envelope: Some(raw),
+                close: None,
+            })) = events.recv().await
+                && session_id == sid
+            {
+                let env: Value = serde_json::from_str(&raw).unwrap();
+                if env["event"] == "bundle.update_ready" {
+                    break env;
+                }
+            }
+        }
+    })
+    .await
+    .expect("must announce bundle.update_ready once new bundle finishes downloading");
+    assert_eq!(update_env["payload"]["sha256"], sha256_hex(&new));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn p1_1_previous_good_and_mismatched_digest_sessions_are_rejected_for_sensitive_ops() {
+    use crate::events::{ConnectionPhase, ConnectionStatus, EventBus};
+    use flare_im_plugin_sdk_protocol::ui::NativeCapability;
+
+    const SEALED_OP: &str = "example.poll.seal";
+    const CHALLENGE_OP: &str = "example.poll.challenge";
+    const COMPLETE_OP: &str = "example.poll.finish";
+
+    let mut manifest = bundle_json();
+    manifest.operations.insert(SEALED_OP.into());
+    manifest
+        .capabilities
+        .insert(NativeCapability::Reauthenticate);
+    let old = archive_with(16, &manifest);
+    let new = archive_with(32, &manifest);
+
+    let (mut f, root, delivery) = fixture_with_delivery(&old, entry(&old)).await;
+    let mut profile = f.api.plugin_host.profile().unwrap();
+    profile.native_allowlist.insert("reauthenticate".into());
+    profile
+        .sealed_kinds
+        .insert(flare_im_plugin_sdk_protocol::manifest::SealedKind::Pin);
+    f.api.plugin_host.set(profile);
+    let bus = EventBus::new();
+    let messages: Arc<dyn crate::domain::MessageStore> =
+        Arc::new(crate::infrastructure::persistence::memory_im::MemoryMessageStore::new());
+    f.api = f.api.clone().with_message_state(messages, bus);
+    let mut status = ConnectionStatus::idle(false);
+    status.phase = ConnectionPhase::Online;
+    f.api.link_status = Some(Arc::new(arc_swap::ArcSwap::from_pointee(status)));
+
+    let sensitive_catalog = |bytes: &[u8], version: &str, cat_ver: u64| {
+        let mut c = catalog(Some(&entry(bytes)), version);
+        c["version"] = json!(cat_ver);
+        let plugin = &mut c["plugins"][0];
+        plugin["extensions"]["nativeCapabilities"] = json!(["reauthenticate"]);
+        plugin["operations"] = json!([
+            "example.poll.get",
+            "example.poll.move",
+            SEALED_OP,
+            CHALLENGE_OP,
+            COMPLETE_OP
+        ]);
+        plugin["transientOperations"] = json!([CHALLENGE_OP, COMPLETE_OP]);
+        plugin["sealedOperations"] = json!({
+            SEALED_OP: {
+                "field": "pin",
+                "kind": "pin",
+                "prompt": "Enter PIN",
+                "promptI18n": {"en": "Enter PIN"}
+            }
+        });
+        c
+    };
+
+    // Seed v0.2.0 and open once so slot records (old_sha256, "0.2.0").
+    *f.catalog.lock().unwrap() = sensitive_catalog(&old, "0.2.0", 1);
+    f.api.refresh_catalog_for_test().await;
+    let first = open(&f).await;
+    assert_eq!(first["hello"]["version"], "0.2.0");
+    f.api
+        .plugin_bundle_close(json!({"sessionId": first["sessionId"]}))
+        .await
+        .unwrap();
+
+    // Case A: Catalog advances to v0.3.0 with `new` not yet cached; open falls back to `old`.
+    *f.catalog.lock().unwrap() = sensitive_catalog(&new, "0.3.0", 2);
+    f.api.refresh_catalog_for_test().await;
+    let fallback_opened = open(&f).await;
+    let fallback_sid = fallback_opened["sessionId"].as_str().unwrap().to_owned();
+    assert_eq!(
+        fallback_opened["hello"]["version"], "0.2.0",
+        "fallback hello.version must reflect actual old bundle"
+    );
+    let hello = answer(
+        &bridge(
+            &f,
+            &fallback_sid,
+            request("h1", "host.hello", json!({})),
+            false,
+        )
+        .await,
+    );
+    assert_eq!(hello["result"]["version"], "0.2.0");
+
+    let sealed_req = |id: &str| {
+        request(
+            id,
+            "sealed.run",
+            json!({
+                "operation": SEALED_OP,
+                "commandId": format!("cmd-{id}"),
+                "input": {}
+            }),
+        )
+    };
+    let reauth_req = |id: &str| {
+        request(
+            id,
+            "host.capability",
+            json!({
+                "name": "reauthenticate",
+                "params": {
+                    "action": "change",
+                    "challengeOperation": CHALLENGE_OP,
+                    "completeOperation": COMPLETE_OP,
+                    "expectedRevision": "1",
+                    "purpose": "verify"
+                }
+            }),
+        )
+    };
+
+    // Both sealed.run and reauthenticate MUST fail closed with permission_denied on previous_good.
+    let sealed_denied = answer(&bridge(&f, &fallback_sid, sealed_req("s1"), true).await);
+    assert_eq!(
+        sealed_denied["error"]["code"], "permission_denied",
+        "{sealed_denied}"
+    );
+    let reauth_denied = answer(&bridge(&f, &fallback_sid, reauth_req("r1"), true).await);
+    assert_eq!(
+        reauth_denied["error"]["code"], "permission_denied",
+        "{reauth_denied}"
+    );
+
+    // Case B: Same plugin version "0.2.0" but different sha256 (`new`) in fresh catalog.
+    // Even though version matches, sha256 provenance mismatch MUST reject both sensitive ops.
+    *f.catalog.lock().unwrap() = sensitive_catalog(&new, "0.2.0", 3);
+    let sealed_sha_denied = answer(&bridge(&f, &fallback_sid, sealed_req("s2"), true).await);
+    assert_eq!(
+        sealed_sha_denied["error"]["code"], "permission_denied",
+        "mismatched sha256 under same plugin version must be rejected: {sealed_sha_denied}"
+    );
+    let reauth_sha_denied = answer(&bridge(&f, &fallback_sid, reauth_req("r2"), true).await);
+    assert_eq!(
+        reauth_sha_denied["error"]["code"], "permission_denied",
+        "mismatched sha256 under same plugin version must be rejected: {reauth_sha_denied}"
+    );
+
+    // Case C: Once `new` is cached and opened freshly, provenance matches catalog (0.3.0 + new_sha)
+    // and sealed.run passes the provenance gate to ask the host for the sealed secret.
+    let mut host_events = f.api.bus.as_ref().unwrap().subscribe();
+    delivery.add(&new);
+    *f.catalog.lock().unwrap() = sensitive_catalog(&new, "0.3.0", 4);
+    f.api.refresh_catalog_for_test().await;
+    let fresh_opened = open(&f).await;
+    assert_eq!(fresh_opened["hello"]["version"], "0.3.0");
+    let fresh_sid = fresh_opened["sessionId"].as_str().unwrap().to_owned();
+    assert!(
+        f.api
+            .plugin_host
+            .bundles
+            .sessions
+            .with(&fresh_sid, |s| {
+                s.context.plugin_version == "0.3.0" && s.context.sha256 == sha256_hex(&new)
+            })
+            .unwrap()
+    );
+    bridge(
+        &f,
+        &fresh_sid,
+        request("h2", "host.hello", json!({})),
+        false,
+    )
+    .await;
+    let api_clone = f.api.clone();
+    let sid_clone = fresh_sid.clone();
+    let sealed_call = tokio::spawn(async move {
+        api_clone
+            .plugin_bundle_bridge(json!({
+                "sessionId": sid_clone,
+                "envelope": sealed_req("s3").to_string(),
+                "userGesture": true
+            }))
+            .await
+            .unwrap()
+    });
+    let prompt_req = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        loop {
+            if let Ok(crate::events::SdkEvent::Plugin(
+                crate::events::PluginEvent::CapabilityRequest {
+                    request_id, method, ..
+                },
+            )) = host_events.recv().await
+                && method == "collectSealed"
+            {
+                break request_id;
+            }
+        }
+    })
+    .await
+    .expect("matching version+sha256 session must pass provenance gate and reach collectSealed");
+    assert!(
+        f.api
+            .plugin_host
+            .capability_host
+            .requests
+            .complete(prompt_req, json!({"cancelled": true}))
+    );
+    let cancelled = answer(&sealed_call.await.unwrap());
+    assert_eq!(cancelled["error"]["code"], "cancelled");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn p2_1_and_p2_3_stale_update_cannot_regress_and_resume_reconciles_open_sessions() {
+    use crate::events::{EventBus, PluginEvent, SdkEvent};
+    use std::time::Duration;
+
+    let bytes = archive(16);
+    let (mut f, root, _delivery) = fixture_with_delivery(&bytes, entry(&bytes)).await;
+    let bus = EventBus::new();
+    let mut events = bus.subscribe();
+    let messages: Arc<dyn crate::domain::MessageStore> =
+        Arc::new(crate::infrastructure::persistence::memory_im::MemoryMessageStore::new());
+    f.api = f.api.clone().with_message_state(messages, bus);
+
+    f.api.refresh_catalog_for_test().await;
+    let sid = greeted(&f).await;
+
+    // P2-1: v2 download started, then superseded by v3; v3 finishes, late v2 completion is dropped.
+    let v2_sha = "22".repeat(32);
+    let v3_sha = "33".repeat(32);
+    f.api
+        .plugin_host
+        .bundles
+        .sessions
+        .with(&sid, |session| {
+            assert!(session.begin_update_download(&v2_sha));
+            assert!(session.begin_update_download(&v3_sha));
+            assert!(session.finish_update_ready(&v3_sha));
+            assert!(
+                !session.finish_update_ready(&v2_sha),
+                "stale superseded download must not emit or regress notified digest"
+            );
+            assert!(
+                !session.begin_update_download(&v3_sha),
+                "v3 must remain recorded as already notified"
+            );
+        })
+        .unwrap();
+
+    // P2-3: LinkUp::Resumed / refresh_catalog_on_connection with a fresh catalog that disables
+    // the plugin must immediately reconcile and emit lifecycle.revoked.
+    *f.catalog.lock().unwrap() = json!({
+        "appId": "201",
+        "version": 2,
+        "validUntilMs": chrono::Utc::now().timestamp_millis() + 600_000,
+        "plugins": [],
+        "unavailable": [{"pluginId": PLUGIN, "reason": "disabled"}]
+    });
+    f.api.refresh_catalog_for_test().await;
+
+    let revoked = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if let Ok(SdkEvent::Plugin(PluginEvent::Bundle {
+                session_id,
+                envelope: Some(raw),
+                close,
+            })) = events.recv().await
+                && session_id == sid
+            {
+                let env: Value = serde_json::from_str(&raw).unwrap();
+                if env["event"] == "lifecycle.revoked" {
+                    break (env, close);
+                }
+            }
+        }
+    })
+    .await
+    .expect("forced/resumed catalog refresh must reconcile open bundle sessions");
+    assert_eq!(revoked.0["payload"]["reason"], "disabled");
+    assert_eq!(revoked.1.as_deref(), Some("disabled"));
     let _ = std::fs::remove_dir_all(root);
 }

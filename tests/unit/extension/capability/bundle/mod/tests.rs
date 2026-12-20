@@ -57,3 +57,43 @@ fn the_policy_forbids_network_frames_and_eval() {
     );
     assert_eq!(https_origin_of("http://x/"), None);
 }
+
+#[test]
+fn manifest_cache_is_bounded_lru_by_sha256() {
+    let cache = BundleManifestCache::default();
+    let manifest_of = |id: &str| BundleManifest {
+        id: id.into(),
+        entry: "index.html".into(),
+        bridge: 1,
+        permissions: Default::default(),
+        operations: Default::default(),
+        flows: Default::default(),
+        uploads: Default::default(),
+        capabilities: Default::default(),
+        locales: vec!["en".into()],
+    };
+    for i in 0..BUNDLE_MANIFEST_CACHE_CAPACITY {
+        cache.insert(format!("{i:064x}"), manifest_of(&format!("b-{i}")));
+    }
+    assert_eq!(cache.len(), BUNDLE_MANIFEST_CACHE_CAPACITY);
+    // Touch entry 0 so entry 1 becomes least recently used.
+    assert_eq!(cache.get(&format!("{:064x}", 0)).unwrap().id, "b-0");
+    // Insert one more past capacity: entry 1 must be evicted, entry 0 kept.
+    cache.insert(
+        format!("{:064x}", BUNDLE_MANIFEST_CACHE_CAPACITY),
+        manifest_of("b-new"),
+    );
+    assert_eq!(cache.len(), BUNDLE_MANIFEST_CACHE_CAPACITY);
+    assert!(
+        cache.get(&format!("{:064x}", 1)).is_none(),
+        "LRU entry evicted"
+    );
+    assert_eq!(cache.get(&format!("{:064x}", 0)).unwrap().id, "b-0");
+    assert_eq!(
+        cache
+            .get(&format!("{:064x}", BUNDLE_MANIFEST_CACHE_CAPACITY))
+            .unwrap()
+            .id,
+        "b-new"
+    );
+}

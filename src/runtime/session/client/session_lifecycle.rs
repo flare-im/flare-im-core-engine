@@ -113,6 +113,10 @@ impl ClientRuntime {
         let (changed, link) = {
             let mut current = self.device.inner.write().await;
             current.last_network = Some(event.clone());
+            let unmetered = event.available
+                && event.metered == Some(false)
+                && !event.expensive.unwrap_or(false);
+            current.plugin_host.bundles.choices.set_unmetered(unmetered);
             let changed = current.connection.as_ref().is_some_and(|access| {
                 access.report_network(
                     event.available,

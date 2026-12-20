@@ -679,10 +679,12 @@ impl LinkDriver for EngineLinkDriver {
         self.notify.on_link_up(matches!(up, LinkUp::First));
         let message_actions = self.message_actions.clone();
         spawn_background(async move { message_actions.replay().await });
-        if !matches!(up, LinkUp::Resumed)
-            && let Some(notices) = self.app_notices.get()
-        {
-            notices.capability.refresh_catalog_on_connection(&user_id);
+        if let Some(notices) = self.app_notices.get() {
+            if matches!(up, LinkUp::Resumed) {
+                notices.capability.refresh_catalog_on_resume(&user_id);
+            } else {
+                notices.capability.refresh_catalog_on_connection(&user_id);
+            }
         }
         match up {
             LinkUp::First => {

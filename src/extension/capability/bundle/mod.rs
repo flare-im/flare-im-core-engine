@@ -14,8 +14,93 @@ pub mod events;
 pub mod provider;
 pub mod storage;
 
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use flare_im_plugin_sdk_protocol::bundle::BundleManifest;
 use flare_im_plugin_sdk_protocol::manifest::ClientPlatform;
 use sha2::{Digest, Sha256};
+
+/// Maximum number of parsed `bundle.json` manifests kept in memory (WASM LRU).
+pub const BUNDLE_MANIFEST_CACHE_CAPACITY: usize = 64;
+
+/// Bounded LRU cache of verified `BundleManifest` values keyed by bundle `sha256`.
+#[derive(Default)]
+pub struct BundleManifestCache {
+    entries: Mutex<VecDeque<(String, BundleManifest)>>,
+}
+
+impl BundleManifestCache {
+    pub fn get(&self, sha256: &str) -> Option<BundleManifest> {
+        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        let pos = entries.iter().position(|(key, _)| key == sha256)?;
+        let item = entries.remove(pos)?;
+        let manifest = item.1.clone();
+        entries.push_back(item);
+        Some(manifest)
+    }
+
+    pub fn insert(&self, sha256: String, manifest: BundleManifest) {
+        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(pos) = entries.iter().position(|(key, _)| key == &sha256) {
+            entries.remove(pos);
+        } else if entries.len() >= BUNDLE_MANIFEST_CACHE_CAPACITY {
+            entries.pop_front();
+        }
+        entries.push_back((sha256, manifest));
+    }
+
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+}
+
+/// Coordinates foreground bundle opens so background batch prefetch yields to them.
+#[derive(Default)]
+pub struct ForegroundPrefetchGate {
+    active_opens: AtomicUsize,
+    idle: tokio::sync::Notify,
+}
+
+pub struct ForegroundOpenGuard {
+    gate: Arc<ForegroundPrefetchGate>,
+}
+
+impl Drop for ForegroundOpenGuard {
+    fn drop(&mut self) {
+        if self.gate.active_opens.fetch_sub(1, Ordering::AcqRel) == 1 {
+            self.gate.idle.notify_waiters();
+        }
+    }
+}
+
+impl ForegroundPrefetchGate {
+    pub fn enter(self: &Arc<Self>) -> ForegroundOpenGuard {
+        self.active_opens.fetch_add(1, Ordering::AcqRel);
+        ForegroundOpenGuard {
+            gate: Arc::clone(self),
+        }
+    }
+
+    pub fn has_foreground_open(&self) -> bool {
+        self.active_opens.load(Ordering::Acquire) > 0
+    }
+
+    pub async fn wait_until_idle(&self) {
+        loop {
+            let notified = self.idle.notified();
+            if !self.has_foreground_open() {
+                return;
+            }
+            notified.await;
+        }
+    }
+}
 
 /// Bundle bridge sessions and the delivery configured by the native host.
 #[derive(Default)]
@@ -23,10 +108,14 @@ pub struct BundleSlot {
     pub sessions: broker::BundleSessions,
     /// Contributions that open declaratively, and the idle prefetch round.
     pub choices: choices::BundleChoices,
+    /// Bounded LRU of parsed `bundle.json` manifests (eliminates repeat WASM fetches).
+    pub manifest_cache: BundleManifestCache,
+    /// Foreground cache-miss open preemption gate for background prefetch.
+    pub foreground_gate: Arc<ForegroundPrefetchGate>,
     /// Forwards shared entity state to open pages while any is open.
-    pub(crate) entity_watch: std::sync::Mutex<Option<crate::events::Subscription>>,
+    pub(crate) entity_watch: Mutex<Option<crate::events::Subscription>>,
     #[cfg(not(target_arch = "wasm32"))]
-    delivery: std::sync::OnceLock<std::sync::Arc<dyn provider::BundleDelivery>>,
+    delivery: std::sync::OnceLock<Arc<dyn provider::BundleDelivery>>,
 }
 
 impl std::fmt::Debug for BundleSlot {
@@ -37,16 +126,18 @@ impl std::fmt::Debug for BundleSlot {
 
 impl BundleSlot {
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn install_delivery(
-        &self,
-        delivery: std::sync::Arc<dyn provider::BundleDelivery>,
-    ) -> bool {
+    pub(crate) fn install_delivery(&self, delivery: Arc<dyn provider::BundleDelivery>) -> bool {
         self.delivery.set(delivery).is_ok()
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn delivery(&self) -> Option<&dyn provider::BundleDelivery> {
-        self.delivery.get().map(std::sync::Arc::as_ref)
+        self.delivery.get().map(Arc::as_ref)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn delivery_arc(&self) -> Option<Arc<dyn provider::BundleDelivery>> {
+        self.delivery.get().cloned()
     }
 
     pub(crate) fn can_open(&self) -> bool {

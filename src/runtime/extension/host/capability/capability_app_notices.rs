@@ -25,7 +25,7 @@ use crate::runtime::executor::now_millis;
 use crate::runtime::executor::spawn_background;
 
 /// The shortest and the longest spread honored, whatever a notice says.
-pub(super) const MIN_SPREAD_MS: u64 = 3_000;
+pub(super) const MIN_SPREAD_MS: u64 = 500;
 pub(super) const MAX_SPREAD_MS: u64 = 60_000;
 /// Topics tracked at once; an app has a handful.
 const MAX_TOPICS: usize = 64;

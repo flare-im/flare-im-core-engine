@@ -5,7 +5,7 @@
 //! ([`BundleChoices`]), and the idle prefetch on an unmetered network.
 
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
@@ -104,13 +104,38 @@ pub fn declarative_reason(reason: &str) -> bool {
 
 /// What this client learned about bundles until the catalog may have changed
 /// (a catalog invalidation, the session's end).
-#[derive(Default)]
 pub struct BundleChoices {
     declarative: Mutex<HashSet<(String, String)>>,
     prefetch_round: AtomicU64,
+    unmetered: AtomicBool,
+    low_power: AtomicBool,
+}
+
+impl Default for BundleChoices {
+    fn default() -> Self {
+        Self {
+            declarative: Mutex::default(),
+            prefetch_round: AtomicU64::new(0),
+            // Conservative until the host or network monitor confirms an unmetered link.
+            unmetered: AtomicBool::new(false),
+            low_power: AtomicBool::new(false),
+        }
+    }
 }
 
 impl BundleChoices {
+    pub fn set_unmetered(&self, unmetered: bool) {
+        self.unmetered.store(unmetered, Ordering::Release);
+    }
+
+    pub fn set_low_power(&self, low_power: bool) {
+        self.low_power.store(low_power, Ordering::Release);
+    }
+
+    pub fn allows_background_prefetch(&self) -> bool {
+        self.unmetered.load(Ordering::Acquire) && !self.low_power.load(Ordering::Acquire)
+    }
+
     pub fn is_declarative(&self, plugin_id: &str, contribution_id: &str) -> bool {
         self.declarative
             .lock()

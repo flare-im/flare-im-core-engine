@@ -42,6 +42,10 @@ pub(crate) trait BundleHost: Send + Sync {
     async fn catalog(&self) -> Result<UiCatalog>;
     /// The catalog read again from the server.
     async fn fresh_catalog(&self) -> Result<UiCatalog>;
+    /// Local catalog projection eligible for SWR instant open (0 network RTT).
+    fn local_catalog_for_swr(&self, user: &str) -> Option<UiCatalog>;
+    /// Trigger an asynchronous background catalog revalidation that reconciles open sessions.
+    fn revalidate_catalog_in_background(&self, user: &str);
     /// Dispatch an authorized bundle HTTP call with its original command identity.
     async fn http(
         &self,
@@ -318,6 +322,7 @@ pub(crate) fn offered(
 mod call;
 pub(crate) mod flows;
 pub(crate) mod http;
+mod reconcile;
 mod subscription;
 
 fn page_capability(capability: NativeCapability) -> bool {
@@ -386,6 +391,33 @@ fn document_policy(
     bundle::content_security_policy(&source, &frame_ancestors)
 }
 
+struct ResolvedOpen {
+    catalog: UiCatalog,
+    located: Located,
+    opened_sha256: String,
+    opened_plugin_version: String,
+    used_swr: bool,
+    pending_update: Option<(String, String, WebBundleDecl)>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn located_from_delivered(
+    delivered: crate::extension::capability::bundle::provider::DeliveredBundle,
+) -> Located {
+    let files: Vec<Value> = delivered
+        .files
+        .iter()
+        .map(|file| json!({"path": file.path, "contentType": file.content_type, "size": file.size}))
+        .collect();
+    Located {
+        manifest: delivered.manifest,
+        root: delivered.root.to_string_lossy().into_owned(),
+        files: Some(Value::Array(files)),
+        source: None,
+        lease: delivered.lease,
+    }
+}
+
 impl BundleBridge {
     pub(crate) async fn open(&self, host: &dyn BundleHost, request: Value) -> Result<Value> {
         if !self.plugin_host.bundles.can_open() {
@@ -402,28 +434,41 @@ impl BundleBridge {
             .bundle
             .clone()
             .ok_or_else(|| bundle_error("unsupported"))?;
-        let catalog = host.fresh_catalog().await?;
-        let (plugin, reference, entry) =
-            offered_entry(&catalog, &request.plugin_id, &request.contribution_id)
-                .ok_or_else(|| bundle_error("not_offered"))?;
-        if entry.bridge > runtime.bridge.min(BRIDGE_VERSION) {
-            return Err(bundle_error("unsupported"));
+        let runtime_bridge = runtime.bridge.min(BRIDGE_VERSION);
+        let resolved = self
+            .resolve_open(host, &viewer, runtime_bridge, &request)
+            .await?;
+        let used_swr = resolved.used_swr;
+        let answer =
+            self.install_open_session(&client, &viewer, runtime_bridge, &mut request, resolved)?;
+        if used_swr {
+            host.revalidate_catalog_in_background(&viewer);
         }
+        Ok(answer)
+    }
+
+    fn install_open_session(
+        &self,
+        client: &PluginClient,
+        viewer: &str,
+        runtime_bridge: u32,
+        request: &mut OpenRequest,
+        resolved: ResolvedOpen,
+    ) -> Result<Value> {
+        let (plugin, reference, entry) = offered_entry(
+            &resolved.catalog,
+            &request.plugin_id,
+            &request.contribution_id,
+        )
+        .ok_or_else(|| bundle_error("not_offered"))?;
         let route = request.route.clone().unwrap_or(reference.route.clone());
-        let located = self.locate_bundle(entry).await?;
-        if located.manifest.id != entry.id
-            || located.manifest.bridge != entry.bridge
-            || located.manifest.uploads != entry.uploads
-        {
-            return Err(bundle_error("rejected"));
-        }
         let host_native: BTreeSet<String> = client
             .native
             .iter()
             .map(|capability| capability.name().to_owned())
             .collect();
-        let flow_open = self.prepare_flow_open(&mut request, &viewer)?;
-        let mut grant = BridgeGrant::new(&located.manifest, entry, plugin, &host_native);
+        let flow_open = self.prepare_flow_open(request, viewer)?;
+        let mut grant = BridgeGrant::new(&resolved.located.manifest, entry, plugin, &host_native);
         grant.flow_entry = flow_open.is_some();
         let mut available = grant.clone();
         bundle_capabilities(&mut available, request.presentation);
@@ -436,28 +481,28 @@ impl BundleBridge {
             .map(str::to_owned);
         let context = SessionContext {
             app_id: self.app_id.clone(),
-            viewer,
+            viewer: viewer.to_owned(),
             plugin_id: plugin.plugin_id.clone(),
-            plugin_version: plugin.version.clone(),
+            plugin_version: resolved.opened_plugin_version.clone(),
             contribution_id: request.contribution_id.clone(),
             route: route.clone(),
             bundle_id: entry.id.clone(),
-            sha256: entry.sha256.clone(),
+            sha256: resolved.opened_sha256.clone(),
             conversation_id: request.conversation.as_ref().map(|c| c.id.clone()),
             message_id,
         };
         let sessions = &self.plugin_host.bundles.sessions;
         let hello = HelloResult {
-            bridge: runtime.bridge.min(BRIDGE_VERSION),
+            bridge: runtime_bridge,
             plugin_id: plugin.plugin_id.clone(),
-            version: plugin.version.clone(),
+            version: resolved.opened_plugin_version.clone(),
             contribution_id: request.contribution_id.clone(),
             route,
-            arguments: request.arguments,
-            locale: request.locale,
-            theme: request.theme,
+            arguments: std::mem::take(&mut request.arguments),
+            locale: std::mem::take(&mut request.locale),
+            theme: request.theme.clone(),
             presentation: request.presentation,
-            conversation: request.conversation,
+            conversation: request.conversation.clone(),
             permissions: grant.permissions.clone(),
             capabilities: available.capabilities,
             methods,
@@ -466,12 +511,17 @@ impl BundleBridge {
         };
         let key = bundle::plugin_key(&context.app_id, &context.plugin_id);
         let origin = bundle::bundle_origin(client.descriptor.platform, &key);
-        let csp = document_policy(&located, entry, &origin, request.host_origin.as_deref());
+        let csp = document_policy(
+            &resolved.located,
+            entry,
+            &origin,
+            request.host_origin.as_deref(),
+        );
         let session_id = uuid::Uuid::new_v4().to_string();
         let mut session = BridgeSession::new(session_id.clone(), context, grant, hello.clone());
         session.errors = plugin.errors.clone().into();
-        let entry_file = located.manifest.entry.clone();
-        session.manifest = Some(located.manifest);
+        let entry_file = resolved.located.manifest.entry.clone();
+        session.manifest = Some(resolved.located.manifest);
         if let Some((id, flow_page)) = flow_open {
             if !self.flows.bind_bundle(&id, &flow_page, &session_id) {
                 return Err(invalid());
@@ -479,24 +529,189 @@ impl BundleBridge {
             session.flow_id = Some(id);
         }
         #[cfg(not(target_arch = "wasm32"))]
-        session.hold_files(located.lease);
+        session.hold_files(resolved.located.lease);
+        if let Some((_, _, ref pending_entry)) = resolved.pending_update {
+            let _ = session.begin_update_download(&pending_entry.sha256);
+        }
         let evicted = sessions.insert(session);
         for session in evicted {
             self.ended(&session, None, "evicted");
         }
         self.watch_entity_state();
+        #[cfg(not(target_arch = "wasm32"))]
+        if resolved.pending_update.is_none()
+            && let Some(delivery) = self.plugin_host.bundles.delivery()
+        {
+            delivery.record_slot_opened(
+                &plugin.plugin_id,
+                &entry.id,
+                &plugin.version,
+                &resolved.opened_sha256,
+            );
+        }
+        if let Some((plugin_id, version, new_entry)) = resolved.pending_update {
+            self.schedule_update_download(session_id.clone(), plugin_id, version, new_entry);
+        }
         let mut answer = json!({
             "sessionId": session_id,
             "origin": origin,
-            "root": located.root,
+            "root": resolved.located.root,
             "entry": entry_file,
             "csp": csp,
             "hello": hello,
         });
-        if let Some(files) = located.files {
+        if let Some(files) = resolved.located.files {
             answer["files"] = files;
         }
         Ok(answer)
+    }
+
+    async fn resolve_open(
+        &self,
+        host: &dyn BundleHost,
+        viewer: &str,
+        runtime_bridge: u32,
+        request: &OpenRequest,
+    ) -> Result<ResolvedOpen> {
+        if let Some(local_catalog) = host.local_catalog_for_swr(viewer)
+            && let Some((plugin, _, entry)) =
+                offered_entry(&local_catalog, &request.plugin_id, &request.contribution_id)
+            && entry.bridge <= runtime_bridge
+            && let Some((located, opened_sha256, opened_plugin_version, pending_update)) = self
+                .locate_for_swr(&plugin.plugin_id, &plugin.version, entry)
+                .await?
+        {
+            return Ok(ResolvedOpen {
+                catalog: local_catalog,
+                located,
+                opened_sha256,
+                opened_plugin_version,
+                used_swr: true,
+                pending_update,
+            });
+        }
+        let catalog = host.fresh_catalog().await?;
+        let (plugin, _, entry) =
+            offered_entry(&catalog, &request.plugin_id, &request.contribution_id)
+                .ok_or_else(|| bundle_error("not_offered"))?;
+        if entry.bridge > runtime_bridge {
+            return Err(bundle_error("unsupported"));
+        }
+        let located = self.locate_bundle(entry).await?;
+        Self::verify_manifest_matches(&located.manifest, entry)?;
+        let opened_sha256 = entry.sha256.clone();
+        let opened_plugin_version = plugin.version.clone();
+        Ok(ResolvedOpen {
+            catalog,
+            located,
+            opened_sha256,
+            opened_plugin_version,
+            used_swr: false,
+            pending_update: None,
+        })
+    }
+
+    fn verify_manifest_matches(manifest: &BundleManifest, entry: &WebBundleDecl) -> Result<()> {
+        if manifest.id != entry.id
+            || manifest.bridge != entry.bridge
+            || manifest.uploads != entry.uploads
+        {
+            return Err(bundle_error("rejected"));
+        }
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn locate_for_swr(
+        &self,
+        plugin_id: &str,
+        plugin_version: &str,
+        entry: &WebBundleDecl,
+    ) -> Result<
+        Option<(
+            Located,
+            String,
+            String,
+            Option<(String, String, WebBundleDecl)>,
+        )>,
+    > {
+        let delivery = self
+            .plugin_host
+            .bundles
+            .delivery()
+            .ok_or_else(|| bundle_error("unsupported"))?;
+        if let Some(cached) = delivery.open_cached(entry) {
+            let delivered = cached.map_err(|error| match error {
+                BundleDeliveryError::Unavailable => bundle_error("unavailable"),
+                BundleDeliveryError::Rejected => bundle_error("rejected"),
+            })?;
+            let located = located_from_delivered(delivered);
+            Self::verify_manifest_matches(&located.manifest, entry)?;
+            return Ok(Some((
+                located,
+                entry.sha256.clone(),
+                plugin_version.to_owned(),
+                None,
+            )));
+        }
+        if let Some(prev) = delivery.open_previous_good(plugin_id, &entry.id, &entry.sha256)
+            && !prev.plugin_version.trim().is_empty()
+        {
+            let located = located_from_delivered(prev.delivered);
+            if Self::verify_manifest_matches(&located.manifest, entry).is_ok() {
+                return Ok(Some((
+                    located,
+                    prev.sha256,
+                    prev.plugin_version,
+                    Some((
+                        plugin_id.to_owned(),
+                        plugin_version.to_owned(),
+                        entry.clone(),
+                    )),
+                )));
+            }
+        }
+        match self.locate_bundle(entry).await {
+            Ok(located) => {
+                Self::verify_manifest_matches(&located.manifest, entry)?;
+                Ok(Some((
+                    located,
+                    entry.sha256.clone(),
+                    plugin_version.to_owned(),
+                    None,
+                )))
+            }
+            // Fall back to fresh_catalog once if local mirror URLs were stale.
+            Err(_) => Ok(None),
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    async fn locate_for_swr(
+        &self,
+        _plugin_id: &str,
+        plugin_version: &str,
+        entry: &WebBundleDecl,
+    ) -> Result<
+        Option<(
+            Located,
+            String,
+            String,
+            Option<(String, String, WebBundleDecl)>,
+        )>,
+    > {
+        match self.locate_bundle(entry).await {
+            Ok(located) => {
+                Self::verify_manifest_matches(&located.manifest, entry)?;
+                Ok(Some((
+                    located,
+                    entry.sha256.clone(),
+                    plugin_version.to_owned(),
+                    None,
+                )))
+            }
+            Err(_) => Ok(None),
+        }
     }
 
     fn validate_open_request(request: &OpenRequest) -> Result<()> {
@@ -529,20 +744,19 @@ impl BundleBridge {
             .bundles
             .delivery()
             .ok_or_else(|| bundle_error("unsupported"))?;
+        if let Some(cached) = delivery.open_cached(entry) {
+            let delivered = cached.map_err(|error| match error {
+                BundleDeliveryError::Unavailable => bundle_error("unavailable"),
+                BundleDeliveryError::Rejected => bundle_error("rejected"),
+            })?;
+            return Ok(located_from_delivered(delivered));
+        }
+        let _foreground = self.plugin_host.bundles.foreground_gate.enter();
         let delivered = delivery.open(entry).await.map_err(|error| match error {
             BundleDeliveryError::Unavailable => bundle_error("unavailable"),
             BundleDeliveryError::Rejected => bundle_error("rejected"),
         })?;
-        let files: Vec<Value> = delivered.files.iter().map(|file| {
-            json!({"path": file.path, "contentType": file.content_type, "size": file.size})
-        }).collect();
-        Ok(Located {
-            manifest: delivered.manifest,
-            root: delivered.root.to_string_lossy().into_owned(),
-            files: Some(Value::Array(files)),
-            source: None,
-            lease: delivered.lease,
-        })
+        Ok(located_from_delivered(delivered))
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -554,6 +768,14 @@ impl BundleBridge {
             .as_ref()
             .ok_or_else(|| bundle_error("unavailable"))?;
         let source = bundle::https_origin_of(files).ok_or_else(|| bundle_error("rejected"))?;
+        if let Some(manifest) = self.plugin_host.bundles.manifest_cache.get(&entry.sha256) {
+            return Ok(Located {
+                manifest,
+                source: Some(source),
+                root: files.clone(),
+                files: None,
+            });
+        }
         let bytes = fetch_bytes(
             crate::runtime::executor::spawn_background,
             FetchRequest {
@@ -569,6 +791,10 @@ impl BundleBridge {
         .await
         .map_err(|_| bundle_error("unavailable"))?;
         let manifest = BundleManifest::from_json(&bytes).map_err(|_| bundle_error("rejected"))?;
+        self.plugin_host
+            .bundles
+            .manifest_cache
+            .insert(entry.sha256.clone(), manifest.clone());
         Ok(Located {
             manifest,
             source: Some(source),
@@ -666,84 +892,6 @@ impl BundleBridge {
             self.unwatch_entity_state();
         }
         Ok(json!({ "closed": closed }))
-    }
-
-    #[inline(never)]
-    pub(crate) async fn prefetch(&self, host: &dyn BundleHost, request: Value) -> Result<Value> {
-        let (wifi, idle) = prefetch_request(request).ok_or_else(invalid)?;
-        if !wifi || !idle || host.plugin_client().descriptor.bundle.is_none() {
-            return Ok(json!({ "fetched": 0 }));
-        }
-        self.prefetch_entry_bundles(host).await
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    async fn prefetch_entry_bundles(&self, host: &dyn BundleHost) -> Result<Value> {
-        let Some(delivery) = self.plugin_host.bundles.delivery() else {
-            return Ok(json!({ "fetched": 0 }));
-        };
-        let catalog = host.catalog().await?;
-        let mut fetched = 0;
-        for (_, entry) in events::prefetch_candidates(&catalog) {
-            if matches!(delivery.prefetch(&entry).await, Ok(true)) {
-                fetched += 1;
-            }
-        }
-        Ok(json!({ "fetched": fetched }))
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    async fn prefetch_entry_bundles(&self, _host: &dyn BundleHost) -> Result<Value> {
-        Ok(json!({ "fetched": 0 }))
-    }
-
-    /// After a successful catalog read: close the pages it no longer serves,
-    /// tell the others the catalog changed, and let the cache know which
-    /// bundles are still named.
-    pub(crate) fn reconcile(&self, catalog: &UiCatalog) {
-        self.flows.reconcile(catalog);
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(delivery) = self.plugin_host.bundles.delivery() {
-            delivery.mark_referenced(&events::referenced_digests(catalog));
-        }
-        let sessions = &self.plugin_host.bundles.sessions;
-        if sessions.is_empty() {
-            return;
-        }
-        let revoked = sessions.each(|session| {
-            let revoke = events::revocation(&session.context, catalog);
-            if revoke.is_none()
-                && let Some((plugin, _, entry)) = offered_entry(
-                    catalog,
-                    &session.context.plugin_id,
-                    &session.context.contribution_id,
-                )
-                && let Some(manifest) = &session.manifest
-            {
-                if session.errors.as_ref() != plugin.errors.as_slice() {
-                    session.errors = plugin.errors.clone().into();
-                }
-                let grant = BridgeGrant::new(manifest, entry, plugin, &BTreeSet::new());
-                session.replace_http_grant(grant);
-            }
-            revoke.map(|reason| {
-                let envelope = session.revoke(reason);
-                (reason, envelope)
-            })
-        });
-        for (session_id, (reason, envelope)) in revoked {
-            if let Some(session) = sessions.remove(&session_id) {
-                self.ended(&session, envelope.as_ref(), revoke_name(reason));
-            }
-        }
-        let changed = serde_json::to_string(&events::catalog_changed()).unwrap_or_default();
-        for (session_id, ()) in sessions.each(|session| {
-            session
-                .subscribed(BridgeEvent::CatalogChanged)
-                .then_some(())
-        }) {
-            self.emit_bundle(&session_id, Some(changed.clone()), None);
-        }
     }
 
     /// Ends every page (signing out) and removes what bundles stored for

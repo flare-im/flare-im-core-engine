@@ -289,7 +289,7 @@ pub mod spi {
     pub use crate::event;
     #[cfg(not(target_arch = "wasm32"))]
     pub use crate::extension::capability::bundle::provider::{
-        BundleDelivery, BundleDeliveryError, BundleLease, DeliveredBundle,
+        BundleDelivery, BundleDeliveryError, BundleLease, DeliveredBundle, PreviousGoodBundle,
     };
     pub use crate::extension::capability::{SdkCapabilityPlugin, SdkCapabilityRegistry};
     pub use crate::extension::encryption::{

@@ -86,6 +86,10 @@ pub struct BridgeSession {
     /// method; at most [`MAX_HOST_CALLS`].
     host_calls: Vec<(String, BridgeMethod)>,
     revoked: Option<RevokeReason>,
+    /// Target digest currently downloading in the background for a gentle update.
+    pending_update_sha256: Option<String>,
+    /// Last target digest already announced via `bundle.update_ready`.
+    notified_update_sha256: Option<String>,
     open: tokio::sync::watch::Sender<()>,
     #[cfg(not(target_arch = "wasm32"))]
     file_lease: Option<super::provider::BundleLease>,
@@ -113,9 +117,45 @@ impl BridgeSession {
             running: Vec::new(),
             host_calls: Vec::new(),
             revoked: None,
+            pending_update_sha256: None,
+            notified_update_sha256: None,
             open: tokio::sync::watch::channel(()).0,
             #[cfg(not(target_arch = "wasm32"))]
             file_lease: None,
+        }
+    }
+
+    /// Returns `true` if a silent download for `sha256` should be started now.
+    pub(crate) fn begin_update_download(&mut self, sha256: &str) -> bool {
+        if self.revoked.is_some()
+            || self.context.sha256 == sha256
+            || self.notified_update_sha256.as_deref() == Some(sha256)
+            || self.pending_update_sha256.as_deref() == Some(sha256)
+        {
+            return false;
+        }
+        self.pending_update_sha256 = Some(sha256.to_owned());
+        true
+    }
+
+    /// Marks `sha256` ready and returns `true` when `bundle.update_ready` should be emitted.
+    /// Rejects stale completions that were superseded by a newer pending target digest.
+    pub(crate) fn finish_update_ready(&mut self, sha256: &str) -> bool {
+        if self.pending_update_sha256.as_deref() != Some(sha256) {
+            return false;
+        }
+        self.pending_update_sha256 = None;
+        if self.revoked.is_some() || self.notified_update_sha256.as_deref() == Some(sha256) {
+            return false;
+        }
+        self.notified_update_sha256 = Some(sha256.to_owned());
+        true
+    }
+
+    /// Clears a failed in-flight update download so a subsequent reconcile may retry.
+    pub(crate) fn clear_pending_update(&mut self, sha256: &str) {
+        if self.pending_update_sha256.as_deref() == Some(sha256) {
+            self.pending_update_sha256 = None;
         }
     }
 

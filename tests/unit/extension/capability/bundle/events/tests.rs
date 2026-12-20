@@ -63,14 +63,37 @@ fn an_open_page_is_revoked_when_the_catalog_stops_serving_its_bundle() {
         revocation(&ctx, &catalog("1.0.0", DIGEST, false, false)),
         Some(RevokeReason::Withdrawn)
     );
-    // Other bytes under the same id, or another plugin version.
+    // Routine replacement (other bytes or another plugin version) never revokes an open page;
+    // it yields UpdateAvailable so the host can download silently and show a gentle refresh banner.
+    let new_digest = "cd".repeat(32);
+    let replaced_bytes = catalog("1.0.0", &new_digest, true, false);
+    assert_eq!(revocation(&ctx, &replaced_bytes), None);
+    assert!(matches!(
+        reconcile_decision(&ctx, &replaced_bytes),
+        ReconcileDecision::UpdateAvailable { entry, .. } if entry.sha256 == new_digest
+    ));
+    let newer_version = catalog("1.1.0", DIGEST, true, false);
+    assert_eq!(revocation(&ctx, &newer_version), None);
+    assert!(matches!(
+        reconcile_decision(&ctx, &newer_version),
+        ReconcileDecision::UpdateAvailable {
+            version: "1.1.0",
+            ..
+        }
+    ));
+    // Verify bundle.update_ready envelope contract matches design-kit expectations.
+    let env = bundle_update_ready("example.board", "board", "1.1.0", &new_digest);
+    assert!(env.validate().is_ok());
+    assert_eq!(env.event.as_deref(), Some("bundle.update_ready"));
     assert_eq!(
-        revocation(&ctx, &catalog("1.0.0", &"cd".repeat(32), true, false)),
-        Some(RevokeReason::Replaced)
-    );
-    assert_eq!(
-        revocation(&ctx, &catalog("1.1.0", DIGEST, true, false)),
-        Some(RevokeReason::Replaced)
+        env.payload,
+        Some(json!({
+            "pluginId": "example.board",
+            "bundleId": "board",
+            "version": "1.1.0",
+            "sha256": new_digest,
+            "digest": format!("sha256:{new_digest}"),
+        }))
     );
     // The plugin left the catalog (disabled or suspended for the app).
     let mut gone = catalog("1.0.0", DIGEST, true, false);

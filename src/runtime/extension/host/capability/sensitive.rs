@@ -57,7 +57,10 @@ pub(super) struct DeclaredReauthentication<'a> {
 }
 
 enum ReauthenticationOrigin<'a> {
-    Bundle(&'a str),
+    Bundle {
+        session_id: &'a str,
+        context: &'a SessionContext,
+    },
     Declared(DeclaredReauthentication<'a>),
 }
 
@@ -74,7 +77,7 @@ struct ReauthenticationScope<'a> {
 impl ReauthenticationScope<'_> {
     fn session_id(&self) -> Option<&str> {
         match self.origin {
-            ReauthenticationOrigin::Bundle(session) => Some(session),
+            ReauthenticationOrigin::Bundle { session_id, .. } => Some(session_id),
             ReauthenticationOrigin::Declared(_) => None,
         }
     }
@@ -179,6 +182,7 @@ impl CapabilityApi {
                 call,
                 &context.plugin_version,
                 Some(session_id),
+                Some(context),
                 &sealed,
                 locale,
                 params.input,
@@ -200,7 +204,7 @@ impl CapabilityApi {
         let Value::Object(input) = input else {
             return Err(BridgeError::new(BridgeErrorCode::InvalidParams));
         };
-        self.run_sealed(call, version, None, sealed, locale, input, command_id)
+        self.run_sealed(call, version, None, None, sealed, locale, input, command_id)
             .await
     }
 
@@ -210,6 +214,7 @@ impl CapabilityApi {
         call: SensitiveCall<'_>,
         version: &str,
         session_id: Option<&str>,
+        bundle_context: Option<&SessionContext>,
         sealed: &SealedField,
         locale: &str,
         mut payload: serde_json::Map<String, Value>,
@@ -224,7 +229,8 @@ impl CapabilityApi {
         }
         self.check_sealed_host(sealed.kind)?;
         self.ensure_sensitive_owner(call.viewer, session_id).await?;
-        self.check_sealed_command(&call, version, sealed).await?;
+        self.check_sealed_command(&call, version, bundle_context, sealed)
+            .await?;
         let mut secret = self
             .collect_sealed(
                 &call,
@@ -234,7 +240,8 @@ impl CapabilityApi {
             )
             .await?;
         self.check_sealed_host(sealed.kind)?;
-        self.check_sealed_command(&call, version, sealed).await?;
+        self.check_sealed_command(&call, version, bundle_context, sealed)
+            .await?;
         self.ensure_sensitive_owner(call.viewer, session_id).await?;
         payload.insert("commandId".into(), Value::String(command_id.to_owned()));
         payload.insert(sealed.field.clone(), secret.0.take());
@@ -298,12 +305,18 @@ impl CapabilityApi {
         &self,
         call: &SensitiveCall<'_>,
         version: &str,
+        bundle_context: Option<&SessionContext>,
         sealed: &SealedField,
     ) -> BridgeResult<()> {
         let (_, catalog) = self
             .fetch_plugin_ui_catalog()
             .await
             .map_err(|error| bridge_error_of(&error))?;
+        if let Some(context) = bundle_context
+            && !bundle_matches_catalog(&catalog, context)
+        {
+            return Err(BridgeError::new(BridgeErrorCode::PermissionDenied));
+        }
         check_plugin(&catalog, call.plugin_id, version, |plugin| {
             crate::domain::config::model::defaults::is_under_namespace(
                 call.operation,
@@ -334,7 +347,10 @@ impl CapabilityApi {
             locale: &locale,
             conversation: context.conversation_id.as_deref(),
             message: context.message_id.as_deref(),
-            origin: ReauthenticationOrigin::Bundle(session_id),
+            origin: ReauthenticationOrigin::Bundle {
+                session_id,
+                context,
+            },
         };
         let response = self
             .run_reauthentication(scope, params, HostReply(json!({})))
@@ -539,25 +555,32 @@ impl CapabilityApi {
                     && allows_transient(plugin, &params.complete_operation)
             })
             .ok_or_else(|| BridgeError::new(BridgeErrorCode::PermissionDenied))?;
-        if let ReauthenticationOrigin::Declared(action) = scope.origin {
-            let target = catalog.action(
-                &self.default_app_id,
-                scope.plugin_id,
-                action.contribution_id,
-                action.action_id,
-                action.platform,
-                &native,
-                true,
-                crate::extension::capability::ui_page::now_ms(),
-            );
-            if !matches!(
-                target,
-                Ok(UiActionTarget::Native {
-                    capability: NativeCapability::Reauthenticate,
-                    ..
-                })
-            ) {
-                return Err(BridgeError::new(BridgeErrorCode::PermissionDenied));
+        match scope.origin {
+            ReauthenticationOrigin::Bundle { context, .. } => {
+                if !bundle_matches_catalog(&catalog, context) {
+                    return Err(BridgeError::new(BridgeErrorCode::PermissionDenied));
+                }
+            }
+            ReauthenticationOrigin::Declared(action) => {
+                let target = catalog.action(
+                    &self.default_app_id,
+                    scope.plugin_id,
+                    action.contribution_id,
+                    action.action_id,
+                    action.platform,
+                    &native,
+                    true,
+                    crate::extension::capability::ui_page::now_ms(),
+                );
+                if !matches!(
+                    target,
+                    Ok(UiActionTarget::Native {
+                        capability: NativeCapability::Reauthenticate,
+                        ..
+                    })
+                ) {
+                    return Err(BridgeError::new(BridgeErrorCode::PermissionDenied));
+                }
             }
         }
         Ok(plugin
@@ -663,6 +686,20 @@ impl CapabilityApi {
         }
         Err(BridgeError::new(BridgeErrorCode::Unavailable))
     }
+}
+
+fn bundle_matches_catalog(catalog: &UiCatalog, context: &SessionContext) -> bool {
+    let Some((plugin, _, entry)) = crate::runtime::extension::bundle::offered_entry(
+        catalog,
+        &context.plugin_id,
+        &context.contribution_id,
+    ) else {
+        return false;
+    };
+    catalog.app_id == context.app_id
+        && plugin.version == context.plugin_version
+        && entry.id == context.bundle_id
+        && entry.sha256 == context.sha256
 }
 
 fn check_plugin(

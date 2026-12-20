@@ -11,6 +11,12 @@ use crate::events::{PluginEvent, SdkEvent};
 use crate::runtime::executor::{now_millis, spawn_background};
 
 pub(super) const CATALOG_RECHECK_MS: u64 = 10 * 60 * 1_000;
+/// On fast link resume (`LinkUp::Resumed`), recheck if catalog is older than 60s.
+pub(super) const CATALOG_RESUME_STALE_MS: u64 = 60 * 1_000;
+/// Maximum age of a local catalog snapshot eligible for SWR bundle instant open.
+pub(super) const LOCAL_CATALOG_SWR_MAX_AGE_MS: u64 = 24 * 60 * 60 * 1_000;
+/// Idle buffer before cold-login initial bundle prefetch starts (design §4.3.3).
+const FIRST_LOGIN_PREFETCH_DELAY: std::time::Duration = std::time::Duration::from_secs(3);
 
 pub(super) struct CatalogSnapshot {
     pub catalog: UiCatalog,
@@ -46,9 +52,9 @@ pub(super) struct CatalogProjection {
 }
 
 impl CatalogProjection {
-    fn needs_check(&self, now: u64) -> bool {
+    fn needs_check(&self, now: u64, threshold_ms: u64) -> bool {
         self.checked_at_ms
-            .is_none_or(|at| now.saturating_sub(at) > CATALOG_RECHECK_MS)
+            .is_none_or(|at| now.saturating_sub(at) > threshold_ms)
     }
 }
 
@@ -132,8 +138,41 @@ impl CapabilityApi {
             .cloned()
     }
 
+    /// Local catalog eligible for SWR instant bundle open (same user, within grace age).
+    pub(super) fn local_catalog_for_swr(&self, user: &str) -> Option<UiCatalog> {
+        let projection = self.projection();
+        if projection.retired || projection.user.as_deref() != Some(user) {
+            return None;
+        }
+        let now = now_millis();
+        if projection
+            .checked_at_ms
+            .is_none_or(|at| now.saturating_sub(at) > LOCAL_CATALOG_SWR_MAX_AGE_MS)
+        {
+            return None;
+        }
+        projection
+            .snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.catalog.clone())
+    }
+
     pub(crate) fn refresh_catalog_on_connection(&self, user: &str) {
         self.schedule_catalog_refresh(user, RefreshCatalog::Forced);
+    }
+
+    /// Non-blocking refresh on `LinkUp::Resumed` when the local catalog is stale (> 60s).
+    pub(crate) fn refresh_catalog_on_resume(&self, user: &str) {
+        self.schedule_catalog_refresh_with_threshold(
+            user,
+            RefreshCatalog::IfStale,
+            CATALOG_RESUME_STALE_MS,
+        );
+    }
+
+    /// Background SWR catalog revalidation after an instant local bundle open.
+    pub(super) fn revalidate_catalog_in_background(&self, user: &str) {
+        self.schedule_catalog_refresh(user, RefreshCatalog::Notice);
     }
 
     pub(super) async fn refresh_invalidated_catalog(&self, reason: RefreshCatalog) {
@@ -143,6 +182,15 @@ impl CapabilityApi {
     }
 
     fn schedule_catalog_refresh(&self, user: &str, reason: RefreshCatalog) {
+        self.schedule_catalog_refresh_with_threshold(user, reason, CATALOG_RECHECK_MS);
+    }
+
+    fn schedule_catalog_refresh_with_threshold(
+        &self,
+        user: &str,
+        reason: RefreshCatalog,
+        stale_threshold_ms: u64,
+    ) {
         {
             let mut projection = self.projection();
             if projection.retired
@@ -150,7 +198,8 @@ impl CapabilityApi {
                     .user
                     .as_deref()
                     .is_some_and(|owner| owner != user)
-                || (reason == RefreshCatalog::IfStale && !projection.needs_check(now_millis()))
+                || (reason == RefreshCatalog::IfStale
+                    && !projection.needs_check(now_millis(), stale_threshold_ms))
             {
                 return;
             }
@@ -192,7 +241,7 @@ impl CapabilityApi {
         }
     }
 
-    async fn check_catalog(&self, user: &str, reason: RefreshCatalog) -> crate::error::Result<()> {
+    async fn check_catalog(&self, user: &str, _reason: RefreshCatalog) -> crate::error::Result<()> {
         let generation = self.catalog_flight.generation();
         let (raw, catalog) = self.request_plugin_ui_catalog(user).await?;
         self.session_guard.ensure_unchanged(Some(user)).await?;
@@ -202,15 +251,41 @@ impl CapabilityApi {
             ));
         }
         let record = Arc::new(CatalogRecord::new(raw, now_millis()));
-        // A notice also revalidates open bundles with this same fresh authorization response.
-        let bundle_catalog = (reason == RefreshCatalog::Notice
-            && i64::try_from(record.read_at_ms).is_ok_and(|now| catalog.valid_until_ms > now))
-        .then(|| catalog.clone());
-        let digest_changed = {
+        // Any valid fresh authorization response (notice, reconnect, or resume)
+        // revalidates open bundles so revocations and updates converge promptly.
+        let bundle_catalog = i64::try_from(record.read_at_ms)
+            .is_ok_and(|now| catalog.valid_until_ms > now)
+            .then(|| catalog.clone());
+        let (digest_changed, had_previous, old_digests) = {
             let mut projection = self.projection();
             if projection.retired || self.catalog_flight.generation() != generation {
                 return Ok(());
             }
+            if projection
+                .snapshot
+                .as_ref()
+                .is_some_and(|old| catalog.version < old.catalog.version)
+            {
+                tracing::debug!(
+                    target: "flare_sdk.plugin",
+                    incoming_version = catalog.version,
+                    current_version = projection
+                        .snapshot
+                        .as_ref()
+                        .map(|old| old.catalog.version)
+                        .unwrap_or(0),
+                    "ignoring out-of-order older plugin catalog"
+                );
+                return Ok(());
+            }
+            let had_previous = projection.snapshot.is_some();
+            let old_digests = projection
+                .snapshot
+                .as_ref()
+                .map(|old| {
+                    crate::extension::capability::bundle::events::referenced_digests(&old.catalog)
+                })
+                .unwrap_or_default();
             projection.checked_at_ms = Some(record.read_at_ms);
             let digest_changed = projection
                 .snapshot
@@ -228,7 +303,7 @@ impl CapabilityApi {
                 }
                 projection.snapshot = Some(Arc::new(snapshot));
             }
-            digest_changed
+            (digest_changed, had_previous, old_digests)
         };
         if let Some(catalog) = bundle_catalog {
             self.reconcile_bundle_sessions(&catalog);
@@ -244,6 +319,15 @@ impl CapabilityApi {
                 previews.on_catalog_changed();
             }
             self.publish_catalog_changed(catalog.version);
+            let incremental: Vec<_> =
+                crate::extension::capability::bundle::events::prefetch_candidates(&catalog)
+                    .into_iter()
+                    .filter(|(_, entry)| !old_digests.contains(&entry.sha256))
+                    .collect();
+            if !incremental.is_empty() {
+                let initial_delay = (!had_previous).then_some(FIRST_LOGIN_PREFETCH_DELAY);
+                self.spawn_incremental_bundle_prefetch(incremental, initial_delay);
+            }
         }
         Ok(())
     }

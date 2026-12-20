@@ -36,7 +36,10 @@ fn spreads_are_clamped_and_jitter_stays_inside() {
         spread_ms,
         app_wide: false,
     };
+    assert_eq!(MIN_SPREAD_MS, 500);
     assert_eq!(spread_of(&notice(0)), MIN_SPREAD_MS);
+    assert_eq!(spread_of(&notice(200)), 500);
+    assert_eq!(spread_of(&notice(500)), 500);
     assert_eq!(spread_of(&notice(20_000)), 20_000);
     assert_eq!(spread_of(&notice(u32::MAX)), MAX_SPREAD_MS);
     for _ in 0..1_000 {

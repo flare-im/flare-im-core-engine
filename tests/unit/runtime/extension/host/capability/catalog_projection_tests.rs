@@ -503,3 +503,51 @@ async fn a_catalog_change_drops_answers_and_a_retired_session_cannot_repopulate_
         Some(ErrorCode::NotConnected)
     );
 }
+
+#[tokio::test]
+async fn out_of_order_older_catalog_version_is_dropped_and_resume_refreshes_past_60s() {
+    let mut fixture = Fixture::new();
+    assert!(fixture.composer_titles().await.is_empty());
+    fixture
+        .recv_call(UI_CATALOG_OPERATION)
+        .await
+        .answer(raw_catalog());
+    fixture.event("23").await;
+    fixture.api.wait_for_catalog_refresh_for_test().await;
+
+    // Simulate an out-of-order response with version 22 < 23: must be ignored.
+    let mut older = raw_catalog();
+    older["version"] = json!(22);
+    older["plugins"][0]["extensions"]["contributions"][0]["schema"]["title"] = json!("Stale");
+    fixture.api.refresh_catalog_on_connection(USER);
+    fixture.recv_call(UI_CATALOG_OPERATION).await.answer(older);
+    fixture.api.wait_for_catalog_refresh_for_test().await;
+    assert_eq!(
+        fixture
+            .api
+            .projection()
+            .snapshot
+            .as_ref()
+            .unwrap()
+            .catalog
+            .version,
+        23
+    );
+    assert_eq!(fixture.composer_titles().await, ["Compose"]);
+    assert!(fixture.events.try_recv().is_err());
+
+    // LinkUp::Resumed within 60s must not trigger a catalog refresh.
+    fixture.api.projection().checked_at_ms = Some(now_millis() - 30_000);
+    fixture.api.refresh_catalog_on_resume(USER);
+    assert!(fixture.calls.try_recv().is_err());
+
+    // LinkUp::Resumed past 60s triggers non-blocking IfStale refresh.
+    fixture.api.projection().checked_at_ms = Some(now_millis() - CATALOG_RESUME_STALE_MS - 1_000);
+    fixture.api.refresh_catalog_on_resume(USER);
+    let mut newer = raw_catalog();
+    newer["version"] = json!(24);
+    newer["plugins"][0]["extensions"]["contributions"][0]["schema"]["title"] = json!("Resumed");
+    fixture.recv_call(UI_CATALOG_OPERATION).await.answer(newer);
+    fixture.event("24").await;
+    assert_eq!(fixture.composer_titles().await, ["Resumed"]);
+}
