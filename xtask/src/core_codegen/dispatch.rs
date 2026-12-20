@@ -374,6 +374,10 @@ pub(super) fn render_operation_body(
         "media_cache_entry" => {
             lines.push(format!("            json_media_cache_entry({call}.await?)"))
         }
+        "media_cache_watch_snapshot" | "media_cache_commit_wait" => {
+            let result = op.result.as_deref().expect("matched result kind");
+            lines.push(format!("            json_{result}({call}.await?)"));
+        }
         "media_cache_stats" => {
             lines.push(format!("            json_media_cache_stats({call}.await?)"))
         }
@@ -457,6 +461,10 @@ pub(super) fn render_operation_body_json(
         "send_ack" => lines.push(format!("            json_send_ack({call}.await?)")),
         "media_cache_entry" => {
             lines.push(format!("            json_media_cache_entry({call}.await?)"))
+        }
+        "media_cache_watch_snapshot" | "media_cache_commit_wait" => {
+            let result = op.result.as_deref().expect("matched result kind");
+            lines.push(format!("            json_{result}({call}.await?)"));
         }
         "media_cache_stats" => {
             lines.push(format!("            json_media_cache_stats({call}.await?)"))

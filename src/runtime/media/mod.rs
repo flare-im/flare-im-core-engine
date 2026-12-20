@@ -1,3 +1,4 @@
+pub(crate) mod cache_watch;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod transcoder;
 mod transfer;

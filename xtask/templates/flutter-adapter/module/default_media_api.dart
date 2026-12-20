@@ -145,6 +145,33 @@ final class _DefaultMediaApi implements MediaApi {
   }
 
   @override
+  Future<MediaCacheWatchSnapshot> watchCache(WatchMediaCacheRequest request) async {
+    final raw = await _bridge.invoke<Map<String, Object?>>(
+      NativeCallMap.mediaWatchCache,
+      {'url': request.url},
+    );
+    return mediaCacheWatchSnapshotFromJson(raw);
+  }
+
+  @override
+  Future<MediaCacheCommitWait> waitCacheCommit(WaitMediaCacheCommitRequest request) async {
+    final raw = await _bridge.invoke<Map<String, Object?>>(
+      NativeCallMap.mediaWaitCacheCommit,
+      {'subscriptionId': request.subscriptionId, 'afterRevision': request.afterRevision},
+    );
+    return mediaCacheCommitWaitFromJson(raw);
+  }
+
+  @override
+  Future<CloseMediaCacheWatchResponse> closeCacheWatch(CloseMediaCacheWatchRequest request) async {
+    final raw = await _bridge.invoke<Map<String, Object?>>(
+      NativeCallMap.mediaCloseCacheWatch,
+      {'subscriptionId': request.subscriptionId},
+    );
+    return closeMediaCacheWatchResponseFromJson(raw);
+  }
+
+  @override
   Future<MediaCacheStats> getMediaCacheStats() async {
     return mediaCacheStatsFromJson(await _bridge.invoke<Map<String, Object?>>(NativeCallMap.mediaCacheStats));
   }

@@ -65,6 +65,7 @@ async fn extension_runtime_dispatches_lifecycle_hooks() {
         current_user_id: Some("u1".to_string()),
         records: None,
         badge: None,
+        media_prefetch: None,
     };
 
     runtime.notify_login(&context).await.unwrap();
@@ -101,6 +102,7 @@ async fn granted_context_publishes_events_under_its_namespace() {
         current_user_id: Some("u1".to_string()),
         records: None,
         badge: None,
+        media_prefetch: None,
     };
     let context = runtime.granted_context("example", &scope).unwrap();
     assert_eq!(context.namespace(), Some("example"));
@@ -142,6 +144,7 @@ impl ExtensionContext {
             bus,
             crate::application::commands::ConversationLocalLifecycle::clear_for_extension,
             &crate::runtime::executor::PlatformClock,
+            None,
             None,
         )
     }

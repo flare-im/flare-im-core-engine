@@ -711,6 +711,8 @@ Map<String, Object?> messageToWireMap(Message message) {
       'content': messageContentToWireMap(message.content!),
     'senderName': message.senderName,
     'senderAvatar': message.senderAvatar,
+    if (message.senderAvatarLocalPath != null)
+      'senderAvatarLocalPath': message.senderAvatarLocalPath!,
     'senderDisplayName': message.senderDisplayName,
     if (message.replyTo != null) 'replyTo': message.replyTo!,
     if (message.quotePreview != null) 'quotePreview': message.quotePreview!,

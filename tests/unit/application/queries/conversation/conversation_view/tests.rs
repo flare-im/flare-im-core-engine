@@ -542,13 +542,26 @@ async fn single_chat_empty_avatar_backfills_from_user_profiles_and_refreshes_on_
     );
     assert_eq!(
         find(&list, "1A_explicit"),
-        "https://cdn.example/explicit-conv.png",
-        "explicit conversation avatar_url must not be overwritten"
+        "https://cdn.example/peer2.png",
+        "single chat prefers non-empty user_profiles avatar_url over stale conversation row"
     );
     assert_eq!(
         find(&list, "2A_group"),
         "",
         "group conversation must not backfill from user profiles"
+    );
+
+    // Clearing peer-2 profile avatar falls back to conversation.avatar_url.
+    profiles
+        .inner
+        .save_batch(&[UserProfile::new("peer-2").with_nickname("Peer Two")])
+        .await
+        .unwrap();
+    let list_fallback = assembler.list(false).await.unwrap();
+    assert_eq!(
+        find(&list_fallback, "1A_explicit"),
+        "https://cdn.example/explicit-conv.png",
+        "single chat falls back to conversation.avatar_url when user_profiles avatar is empty"
     );
 
     // Update profile avatar -> subsequent read must reflect v2 (no stale v1).

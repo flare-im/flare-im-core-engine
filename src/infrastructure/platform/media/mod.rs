@@ -37,3 +37,16 @@ pub use crate::infrastructure::platform::media::web_http_service::MediaService;
 pub use crate::infrastructure::platform::media::web_http_service::MediaService as WebMediaService;
 
 pub(crate) mod probe;
+
+pub(crate) async fn public_cache_key(
+    http: &crate::infrastructure::transport::http::http_client::HttpClient,
+    url: &str,
+) -> crate::error::Result<String> {
+    let media_base = http.url_for("").await?;
+    crate::domain::media::public_media_cache_key(url, &media_base).ok_or_else(|| {
+        crate::error::CoreSdkError::localized(
+            crate::error::ErrorCode::InvalidParameter,
+            "not a stable public address of this deployment",
+        )
+    })
+}

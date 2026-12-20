@@ -15,6 +15,7 @@ use crate::application::queries::{
 use crate::domain::message::port::ForwardableCards;
 use crate::extension::capability::SdkCapabilityRegistry;
 use crate::runtime::extension::host::capability::CapabilityApi;
+use crate::runtime::media::cache_watch::CacheWatchApi;
 use crate::runtime::presence::handle::PresenceApi;
 use crate::runtime::session::guard::SessionGuard;
 use crate::runtime::timeline::view::handle::ViewApi;
@@ -58,6 +59,7 @@ pub(crate) struct AccountSnapshot {
     pub(crate) conversation_commands: ConversationCommands,
     pub(crate) conversation_queries: ConversationQueries,
     pub(crate) media: Arc<MediaOperations>,
+    pub(crate) media_watch: CacheWatchApi,
     pub(crate) capability_api: Arc<CapabilityApi>,
     pub(crate) presence_api: Arc<PresenceApi>,
     pub(crate) view_api: Arc<ViewApi>,
@@ -82,6 +84,9 @@ impl AccountSnapshot {
                 .for_session(watch.clone())
                 .with_bundle_media(media.clone()),
         );
+        let view_api = Arc::new(self.view_api.as_ref().clone().for_session(watch.clone()));
+        let avatar_prefetch: Option<Arc<dyn crate::domain::PublicMediaPrefetch>> =
+            Some(Arc::new(view_api.engine.clone()));
         Self {
             session_generation: generation,
             current_user_id: self.current_user_id.clone(),
@@ -102,8 +107,13 @@ impl AccountSnapshot {
                 .conversation_commands
                 .clone()
                 .with_session(conversation.clone()),
-            conversation_queries: self.conversation_queries.clone().with_session(conversation),
+            conversation_queries: self
+                .conversation_queries
+                .clone()
+                .with_session(conversation)
+                .with_avatar_prefetch(avatar_prefetch),
             media,
+            media_watch: self.media_watch.for_session(generation, watch.clone()),
             capability_api,
             presence_api: Arc::new(
                 self.presence_api
@@ -111,7 +121,7 @@ impl AccountSnapshot {
                     .clone()
                     .for_session(watch.clone()),
             ),
-            view_api: Arc::new(self.view_api.as_ref().clone().for_session(watch.clone())),
+            view_api,
             capability_registry: Arc::new(self.capability_registry.as_ref().clone().for_session(
                 Arc::new(account_guard(
                     self.current_user_id.clone(),

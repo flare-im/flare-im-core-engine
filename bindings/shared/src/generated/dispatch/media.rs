@@ -16,6 +16,9 @@ pub const MEDIA_DISPATCH_OPERATIONS: &[&str] = &[
     "temp_download_url",
     "resolve_access",
     "cache_remote",
+    "watch_cache",
+    "wait_cache_commit",
+    "close_cache_watch",
     "cache_stats",
     "set_cache_max_bytes",
     "set_cache_root",
@@ -168,6 +171,23 @@ pub async fn dispatch_media(
                 )
                 .await?,
             )
+        }
+        "watch_cache" => {
+            let url_s = json_string(&params, "url")?;
+            json_media_cache_watch_snapshot(api.watch_cache(&url_s).await?)
+        }
+        "wait_cache_commit" => {
+            let subscription_id_s = json_string(&params, "subscriptionId")?;
+            let after_revision_s = json_string(&params, "afterRevision")?;
+            json_media_cache_commit_wait(
+                api.wait_cache_commit(&subscription_id_s, &after_revision_s)
+                    .await?,
+            )
+        }
+        "close_cache_watch" => {
+            let subscription_id_s = json_string(&params, "subscriptionId")?;
+            let closed = api.close_cache_watch(&subscription_id_s).await?;
+            json(serde_json::json!({ "closed": closed }))
         }
         "cache_stats" => json_media_cache_stats(api.media_cache_stats().await?),
         "set_cache_max_bytes" => {

@@ -1014,3 +1014,86 @@ async fn uploads_over_the_per_entry_limit_are_not_cached() {
     // 用户的原文件始终留在原处。
     assert!(src.exists());
 }
+
+#[tokio::test]
+async fn uploaded_avatar_dual_writes_public_url_cache_and_notifies_watch() {
+    let f = fixture().await;
+    let (base, _, _) = fake_gateway().await;
+    let notified = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = notified.clone();
+    let service = MediaService::new(
+        crate::runtime::executor::try_spawn_native_task,
+        HttpClient::new(base.clone()),
+        Arc::new(RwLock::new("u1".to_string())),
+        None,
+        Some(f.cache_admin.clone() as Arc<dyn MediaCacheStore>),
+        Some(f.cache_admin.clone()),
+        None,
+    )
+    .on_cache_write(move |entry| {
+        sink.lock().unwrap().push(entry.file_id.clone());
+    });
+
+    let public_url_bytes = format!("{base}/public/avatar-bytes.png");
+    let uploaded_bytes = UploadedMedia {
+        file_id: "ok-up-avatar-bytes".to_string(),
+        file_name: "avatar.png".to_string(),
+        mime_type: "image/png".to_string(),
+        size: PNG.len() as i64,
+        url: Some(public_url_bytes.clone()),
+        cdn_url: None,
+    };
+    service.cache_uploaded_bytes(&uploaded_bytes, PNG).await;
+    assert!(
+        f.cache_admin
+            .cached_file_path("ok-up-avatar-bytes")
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        f.cache_admin
+            .cached_file_path(&public_url_bytes)
+            .await
+            .unwrap()
+            .is_some(),
+        "uploaded bytes must also be indexed by public media cache key"
+    );
+    assert!(
+        notified.lock().unwrap().contains(&public_url_bytes),
+        "cache_written watch callback must be notified for public url"
+    );
+
+    let (src, _) = picked_image(&f.root.join("self"), "avatar-file.png");
+    let public_url_file = format!("{base}/public/avatar-file.png");
+    let uploaded_file = UploadedMedia {
+        file_id: "ok-up-avatar-file".to_string(),
+        file_name: "avatar-file.png".to_string(),
+        mime_type: "image/png".to_string(),
+        size: std::fs::metadata(&src).unwrap().len() as i64,
+        url: Some(public_url_file.clone()),
+        cdn_url: None,
+    };
+    service
+        .cache_uploaded_file(&uploaded_file, &src, uploaded_file.size as u64)
+        .await;
+    assert!(
+        f.cache_admin
+            .cached_file_path("ok-up-avatar-file")
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        f.cache_admin
+            .cached_file_path(&public_url_file)
+            .await
+            .unwrap()
+            .is_some(),
+        "uploaded file must also be indexed by public media cache key"
+    );
+    assert!(
+        notified.lock().unwrap().contains(&public_url_file),
+        "cache_written watch callback must be notified for uploaded file public url"
+    );
+}

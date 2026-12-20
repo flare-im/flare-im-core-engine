@@ -868,6 +868,7 @@ fun messageToWireMap(message: Message): Map<String, Any?> = buildMap {
     }
     put("senderName", message.senderName)
     put("senderAvatar", message.senderAvatar)
+    message.senderAvatarLocalPath?.let { put("senderAvatarLocalPath", it) }
     put("senderDisplayName", message.senderDisplayName)
     message.replyTo?.let { put("replyTo", it) }
     message.quotePreview?.let { put("quotePreview", it) }

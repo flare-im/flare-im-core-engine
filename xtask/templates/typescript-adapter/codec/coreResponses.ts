@@ -1,5 +1,5 @@
 // GENERATED. Do not edit by hand.
-import type { MediaUploadResponse, DeleteMediaFileResponse, MediaAccessUrl, MediaResolvedAccess, MediaCacheEntry, MediaCacheStats, UserDownloadSubfolderResponse, UserDownloadSavedPathResponse, UserDownloadDirectory, UserFileDownloadResult, SdkVersion, FfiContractVersion, DataRootResponse, CurrentUserIdResponse, ReadReceiptMembersPage, MessageReadSummary, MessageLookupResponse, ConversationLookupResponse, ConversationTotalUnreadResponse } from '../../model';
+import type { MediaUploadResponse, DeleteMediaFileResponse, MediaAccessUrl, MediaResolvedAccess, MediaCacheEntry, MediaCacheStats, WatchMediaCacheRequest, WaitMediaCacheCommitRequest, CloseMediaCacheWatchRequest, MediaCacheWatchSnapshot, MediaCacheCommitWait, CloseMediaCacheWatchResponse, UserDownloadSubfolderResponse, UserDownloadSavedPathResponse, UserDownloadDirectory, UserFileDownloadResult, SdkVersion, FfiContractVersion, DataRootResponse, CurrentUserIdResponse, ReadReceiptMembersPage, MessageReadSummary, MessageLookupResponse, ConversationLookupResponse, ConversationTotalUnreadResponse } from '../../model';
 import { FlareSdkException } from '../../bridge/flareSdkException';
 import type { OpenedMessage } from '../../model';
 import { MultiDeviceAlertPolicy, NotificationPreview } from '../../model';
@@ -170,6 +170,40 @@ export function mediaCacheEntryFromJson(value: unknown): MediaCacheEntry {
     sizeBytes: coreInteger(json.sizeBytes, `${context}.sizeBytes`),
     updatedAtMs: coreInteger(json.updatedAtMs, `${context}.updatedAtMs`),
   };
+}
+
+export function watchMediaCacheRequestToMap(request: WatchMediaCacheRequest): Record<string, unknown> {
+  return {url: request.url};
+}
+
+export function waitMediaCacheCommitRequestToMap(request: WaitMediaCacheCommitRequest): Record<string, unknown> {
+  return {subscriptionId: request.subscriptionId, afterRevision: request.afterRevision};
+}
+
+export function closeMediaCacheWatchRequestToMap(request: CloseMediaCacheWatchRequest): Record<string, unknown> {
+  return {subscriptionId: request.subscriptionId};
+}
+
+export function mediaCacheWatchSnapshotFromJson(value: unknown): MediaCacheWatchSnapshot {
+  const context = 'MediaCacheWatchSnapshot';
+  const json = coreObject(value, context);
+  return {
+    subscriptionId: requiredStringField(json, 'subscriptionId', context),
+    sessionGeneration: requiredStringField(json, 'sessionGeneration', context),
+    mediaKey: requiredStringField(json, 'mediaKey', context),
+    revision: requiredStringField(json, 'revision', context),
+    entry: json.entry == null ? undefined : mediaCacheEntryFromJson(json.entry),
+  };
+}
+
+export function mediaCacheCommitWaitFromJson(value: unknown): MediaCacheCommitWait {
+  const json = coreObject(value, 'MediaCacheCommitWait');
+  return { snapshot: json.snapshot == null ? undefined : mediaCacheWatchSnapshotFromJson(json.snapshot) };
+}
+
+export function closeMediaCacheWatchResponseFromJson(value: unknown): CloseMediaCacheWatchResponse {
+  const json = coreObject(value, 'CloseMediaCacheWatchResponse');
+  return { closed: coreBoolean(json.closed, 'CloseMediaCacheWatchResponse.closed') };
 }
 
 export function mediaCacheStatsFromJson(value: unknown): MediaCacheStats {

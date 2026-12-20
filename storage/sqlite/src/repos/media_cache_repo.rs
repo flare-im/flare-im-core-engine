@@ -107,18 +107,39 @@ impl SqliteMediaCacheRepo {
         }
     }
 
+    #[cfg(test)]
     fn blob_path(root: &Path, file_id: &str, mime_type: &str) -> PathBuf {
+        Self::blob_path_with_tag(root, file_id, mime_type, None)
+    }
+
+    fn blob_path_with_tag(
+        root: &Path,
+        file_id: &str,
+        mime_type: &str,
+        content_tag: Option<&str>,
+    ) -> PathBuf {
         let kind = Self::media_kind_dir(mime_type);
         let mut hasher = Sha256::new();
         hasher.update(file_id.as_bytes());
         let hex = format!("{:x}", hasher.finalize());
         let dir = &hex[..2];
-        let name = &hex[2..];
+        let name = match content_tag {
+            Some(tag) if !tag.is_empty() => format!("{}_{}", &hex[2..], tag),
+            _ => hex[2..].to_string(),
+        };
         let path = root.join(kind).join(dir).join(name);
         match Self::playback_extension(mime_type) {
             Some(extension) => path.with_extension(extension),
             None => path,
         }
+    }
+
+    async fn content_tag(path: &Path) -> Result<String> {
+        let bytes = tokio::fs::read(path)
+            .await
+            .map_err(|e| CoreSdkError::system(format!("media cache hash: {e}")))?;
+        let digest = Sha256::digest(&bytes);
+        Ok(format!("{:02x}{:02x}{:02x}{:02x}", digest[0], digest[1], digest[2], digest[3]))
     }
 
     // AVFoundation does not identify extensionless AVURLAssets even when the
@@ -177,6 +198,24 @@ impl SqliteMediaCacheRepo {
         let fid: String = row.get("file_id");
         self.remove(&fid).await?;
         Ok(true)
+    }
+
+    async fn indexed_entry(&self, file_id: &str) -> Result<Option<MediaCacheEntryVo>> {
+        let row = sqlx::query(
+            r#"SELECT file_id, local_path, mime_type, size_bytes, updated_at_ms
+               FROM media_local_cache WHERE file_id = ?"#,
+        )
+        .bind(file_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        Ok(row.map(|row| MediaCacheEntryVo {
+            file_id: row.get("file_id"),
+            local_path: row.get("local_path"),
+            mime_type: row.get("mime_type"),
+            size_bytes: row.get("size_bytes"),
+            updated_at_ms: row.get("updated_at_ms"),
+        }))
     }
 
     async fn clear_all_entries(&self) -> Result<()> {
@@ -290,27 +329,29 @@ impl MediaCacheStore for SqliteMediaCacheRepo {
         Ok(paths)
     }
 
+    async fn read_cache_entry(&self, file_id: &str) -> Result<Option<MediaCacheEntryVo>> {
+        let _format_guard = self.format_paths.lock().await;
+        let Some(entry) = self.indexed_entry(file_id.trim()).await? else {
+            return Ok(None);
+        };
+        match tokio::fs::metadata(&entry.local_path).await {
+            Ok(metadata) => Ok(metadata.is_file().then_some(entry)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(CoreSdkError::io(format!("media cache stat: {error}"))),
+        }
+    }
+
     async fn get_cached(&self, file_id: &str) -> Result<Option<MediaCacheEntryVo>> {
         let _format_guard = self.format_paths.lock().await;
         let fid = file_id.trim();
         if fid.is_empty() {
             return Ok(None);
         }
-        let row = sqlx::query(
-            r#"SELECT file_id, local_path, mime_type, size_bytes, updated_at_ms
-               FROM media_local_cache WHERE file_id = ?"#,
-        )
-        .bind(fid)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
-
-        let Some(row) = row else {
+        let Some(mut entry) = self.indexed_entry(fid).await? else {
             return Ok(None);
         };
-
-        let mut path: String = row.get("local_path");
-        if tokio::fs::metadata(&path).await.is_err() {
+        let path = &entry.local_path;
+        if tokio::fs::metadata(path).await.is_err() {
             let _ = sqlx::query("DELETE FROM media_local_cache WHERE file_id = ?")
                 .bind(fid)
                 .execute(&self.pool)
@@ -318,10 +359,9 @@ impl MediaCacheStore for SqliteMediaCacheRepo {
             return Ok(None);
         }
 
-        let mime_type: String = row.get("mime_type");
-        let cached = Path::new(&path);
+        let cached = Path::new(path);
         if cached.extension().is_none()
-            && let Some(extension) = Self::playback_extension(&mime_type)
+            && let Some(extension) = Self::playback_extension(&entry.mime_type)
         {
             let playable = cached.with_extension(extension);
             // This moves only a disposable SDK-owned cache blob. Source
@@ -336,7 +376,7 @@ impl MediaCacheStore for SqliteMediaCacheRepo {
             )
             .bind(&next)
             .bind(fid)
-            .bind(&path)
+            .bind(path)
             .execute(&self.pool)
             .await;
             if let Err(error) = updated {
@@ -346,28 +386,21 @@ impl MediaCacheStore for SqliteMediaCacheRepo {
                     error.to_string(),
                 ));
             }
-            path = next;
+            entry.local_path = next;
         }
 
         // 淘汰按最近使用：命中时刷新时间，常看的图不会因为「写得早」被先删。
-        let mut updated_at_ms: i64 = row.get("updated_at_ms");
         let now = chrono::Utc::now().timestamp_millis();
-        if now - updated_at_ms >= TOUCH_INTERVAL_MS {
+        if now - entry.updated_at_ms >= TOUCH_INTERVAL_MS {
             let _ = sqlx::query("UPDATE media_local_cache SET updated_at_ms = ? WHERE file_id = ?")
                 .bind(now)
                 .bind(fid)
                 .execute(&self.pool)
                 .await;
-            updated_at_ms = now;
+            entry.updated_at_ms = now;
         }
 
-        Ok(Some(MediaCacheEntryVo {
-            file_id: row.get("file_id"),
-            local_path: path,
-            mime_type,
-            size_bytes: row.get("size_bytes"),
-            updated_at_ms,
-        }))
+        Ok(Some(entry))
     }
 
     async fn put_bytes(
@@ -414,15 +447,23 @@ impl MediaCacheStore for SqliteMediaCacheRepo {
         }
 
         let root = self.effective_root().await;
-        let dest = Self::blob_path(&root, fid, mime_type);
-        if let Some(parent) = dest.parent() {
-            tokio::fs::create_dir_all(parent)
+        let previous_path: Option<String> =
+            sqlx::query_scalar("SELECT local_path FROM media_local_cache WHERE file_id = ?")
+                .bind(fid)
+                .fetch_optional(&self.pool)
                 .await
-                .map_err(|e| CoreSdkError::system(format!("media cache mkdir: {e}")))?;
-        }
+                .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        let content_tag = Self::content_tag(source).await?;
+        let dest = Self::blob_path_with_tag(&root, fid, mime_type, Some(&content_tag));
+        let Some(parent) = dest.parent() else {
+            return Err(CoreSdkError::system("media cache dest missing parent"));
+        };
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| CoreSdkError::system(format!("media cache mkdir: {e}")))?;
 
         // 先到同目录的临时名再改名：读者要么看到旧文件，要么看到完整的新文件。
-        let tmp = dest.with_extension("part");
+        let tmp = parent.join(format!(".{}.part", uuid::Uuid::new_v4().simple()));
         let placed = if move_source {
             match tokio::fs::rename(source, &tmp).await {
                 Ok(()) => Ok(()),
@@ -466,6 +507,12 @@ impl MediaCacheStore for SqliteMediaCacheRepo {
         .execute(&self.pool)
         .await
         .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+
+        if let Some(old_path) = previous_path
+            && old_path != local_path
+        {
+            let _ = tokio::fs::remove_file(Path::new(&old_path)).await;
+        }
 
         self.trim_to_max_bytes().await?;
 

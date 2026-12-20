@@ -6,7 +6,7 @@ use crate::domain::timeline::model::{ReadResult, TimelineSyncScope};
 use crate::domain::{
     BootstrapHomeTimelineRequest, Conversation, ConversationListQuery,
     ConversationTimelineSnapshot, ConversationView, HomeTimelineSnapshot,
-    OpenConversationTimelineRequest,
+    OpenConversationTimelineRequest, PublicMediaPrefetch,
 };
 use crate::error::Result;
 use crate::error::{CoreSdkError, ErrorCode};
@@ -16,6 +16,7 @@ pub(crate) struct ConversationQueries {
     view_assembler: Arc<ConversationViewAssembler>,
     pub(crate) timeline: Arc<TimelineReader>,
     pub(crate) session_guard: SessionOperation,
+    avatar_prefetch: Option<Arc<dyn PublicMediaPrefetch>>,
 }
 
 impl ConversationQueries {
@@ -28,12 +29,37 @@ impl ConversationQueries {
             view_assembler,
             timeline,
             session_guard,
+            avatar_prefetch: None,
         }
+    }
+
+    pub(crate) fn with_avatar_prefetch(
+        mut self,
+        prefetch: Option<Arc<dyn PublicMediaPrefetch>>,
+    ) -> Self {
+        self.avatar_prefetch = prefetch;
+        self
     }
 
     pub(crate) fn with_session(mut self, session: SessionOperation) -> Self {
         self.session_guard = session;
         self
+    }
+
+    fn prefetch_missing_avatars(&self, views: &[ConversationView]) {
+        let Some(prefetch) = &self.avatar_prefetch else {
+            return;
+        };
+        let urls = views
+            .iter()
+            .filter(|row| row.avatar_local_path.is_none())
+            .map(|row| row.avatar_url.trim())
+            .filter(|url| !url.is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        if !urls.is_empty() {
+            prefetch.prefetch_public_media(urls);
+        }
     }
 
     async fn read<T>(
@@ -54,21 +80,31 @@ impl ConversationQueries {
             .await
     }
 
+    async fn read_views(
+        &self,
+        operation: impl std::future::Future<Output = Result<Vec<ConversationView>>>,
+    ) -> Result<ReadResult<Vec<ConversationView>>> {
+        let result = self.read(operation).await?;
+        self.prefetch_missing_avatars(&result.value);
+        Ok(result)
+    }
+
     pub(crate) async fn list(&self) -> Result<ReadResult<Vec<ConversationView>>> {
-        self.read(self.view_assembler.list(false)).await
+        self.read_views(self.view_assembler.list(false)).await
     }
 
     pub(crate) async fn list_by_query(
         &self,
         query: ConversationListQuery,
     ) -> Result<ReadResult<Vec<ConversationView>>> {
-        self.read(self.view_assembler.list_by_query(&query)).await
+        self.read_views(self.view_assembler.list_by_query(&query))
+            .await
     }
 
     pub(crate) async fn list_including_archived(
         &self,
     ) -> Result<ReadResult<Vec<ConversationView>>> {
-        self.read(self.view_assembler.list(true)).await
+        self.read_views(self.view_assembler.list(true)).await
     }
 
     pub(crate) async fn get(
@@ -112,12 +148,12 @@ impl ConversationQueries {
         cursor: Option<&str>,
         limit: Option<u32>,
     ) -> Result<ReadResult<Vec<ConversationView>>> {
-        self.read(self.view_assembler.list_paginated(cursor, limit, false))
+        self.read_views(self.view_assembler.list_paginated(cursor, limit, false))
             .await
     }
 
     pub(crate) async fn list_raw(&self) -> Result<ReadResult<Vec<ConversationView>>> {
-        self.read(async {
+        self.read_views(async {
             let stored = self.view_assembler.list_raw().await?;
             Ok(self.view_assembler.hydrate_conversations(stored).await)
         })
@@ -145,13 +181,16 @@ impl ConversationQueries {
         &self,
         request: BootstrapHomeTimelineRequest,
     ) -> Result<HomeTimelineSnapshot> {
-        self.session_guard
+        let snapshot = self
+            .session_guard
             .run_with_user(|user_id| async move {
                 self.timeline
                     .bootstrap_home(request, user_id.as_deref())
                     .await
             })
-            .await
+            .await?;
+        self.prefetch_missing_avatars(&snapshot.conversations);
+        Ok(snapshot)
     }
 
     /// 读取本地会话摘要和最近消息窗口。

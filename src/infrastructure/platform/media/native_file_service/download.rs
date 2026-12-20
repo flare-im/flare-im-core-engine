@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::media::public_media_cache_key;
+use crate::infrastructure::platform::media::public_cache_key;
 use std::collections::hash_map::Entry;
 
 /// How many different files `cache_remote_media` downloads at once.
@@ -588,15 +588,9 @@ impl MediaService {
 
     /// Writes the file at a stable public address of this deployment into the cache, keyed by
     /// that address; a hit returns without going online. Any other address is refused
-    /// ([`public_media_cache_key`]).
+    /// ([`public_cache_key`]).
     pub async fn cache_public_url(&self, url: &str) -> Result<MediaCacheEntryVo> {
-        let media_base = self.http.url_for("").await?;
-        let key = public_media_cache_key(url, &media_base).ok_or_else(|| {
-            CoreSdkError::localized(
-                ErrorCode::InvalidParameter,
-                "cache_public_url: not a stable public address of this deployment",
-            )
-        })?;
+        let key = public_cache_key(&self.http, url).await?;
         self.fill_cache(&key, async { Ok(key.clone()) }).await
     }
 
@@ -626,7 +620,7 @@ impl MediaService {
         })?;
         let url = download_url.await?;
         // Use the SDK's configured TLS client, not the UI's system trust.
-        fill_cache_from_url(
+        let entry = fill_cache_from_url(
             &self.http,
             cache,
             key,
@@ -634,7 +628,11 @@ impl MediaService {
             AUTO_CACHE_MAX_ENTRY_BYTES,
             media_mime_of,
         )
-        .await
+        .await?;
+        if let Some(written) = &self.cache_written {
+            written(&entry);
+        }
+        Ok(entry)
     }
 
     /// 上传成功后把发送方手里的源文件按上传得到的 `file_id` **复制**进媒体缓存（原文件留在原处）。
@@ -660,6 +658,18 @@ impl MediaService {
         if let Err(e) = cache.put_file(fid, path, &mime, false).await {
             tracing::warn!(file_id = %fid, error = %e, "caching uploaded media failed; upload unaffected");
         }
+        for public_key in self.uploaded_public_cache_keys(uploaded, fid).await {
+            match cache.put_file(&public_key, path, &mime, false).await {
+                Ok(entry) => {
+                    if let Some(written) = &self.cache_written {
+                        written(&entry);
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!(key = %public_key, error = %e, "caching uploaded public media failed; upload unaffected");
+                }
+            }
+        }
     }
 
     /// [`Self::cache_uploaded_file`] 的字节版（`data:` 来源、`upload_bytes`）。
@@ -672,6 +682,36 @@ impl MediaService {
         if let Err(e) = cache.put_bytes(fid, bytes, &mime).await {
             tracing::warn!(file_id = %fid, error = %e, "caching uploaded media failed; upload unaffected");
         }
+        for public_key in self.uploaded_public_cache_keys(uploaded, fid).await {
+            match cache.put_bytes(&public_key, bytes, &mime).await {
+                Ok(entry) => {
+                    if let Some(written) = &self.cache_written {
+                        written(&entry);
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!(key = %public_key, error = %e, "caching uploaded public media failed; upload unaffected");
+                }
+            }
+        }
+    }
+
+    async fn uploaded_public_cache_keys(&self, uploaded: &UploadedMedia, fid: &str) -> Vec<String> {
+        let mut keys = Vec::new();
+        for candidate in [uploaded.url.as_deref(), uploaded.cdn_url.as_deref()]
+            .into_iter()
+            .flatten()
+        {
+            if let Ok(key) =
+                crate::infrastructure::platform::media::public_cache_key(&self.http, candidate)
+                    .await
+                && key != fid
+                && !keys.contains(&key)
+            {
+                keys.push(key);
+            }
+        }
+        keys
     }
 
     pub(super) fn uploaded_cache_target<'a>(

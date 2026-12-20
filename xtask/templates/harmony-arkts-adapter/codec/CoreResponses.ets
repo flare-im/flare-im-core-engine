@@ -1,5 +1,5 @@
 // GENERATED. Do not edit by hand.
-import { CreateClientResponse, MediaUploadResponse, DeleteMediaFileResponse, MediaAccessUrl, MediaResolvedAccess, MediaCacheEntry, MediaCacheStats, UserDownloadSubfolderResponse, UserDownloadSavedPathResponse, UserDownloadDirectory, UserFileDownloadResult, SdkVersion, FfiContractVersion, DataRootResponse, CurrentUserIdResponse, ReadReceiptMembersPage, MessageReadSummary } from '../../model';
+import { CreateClientResponse, MediaUploadResponse, DeleteMediaFileResponse, MediaAccessUrl, MediaResolvedAccess, MediaCacheEntry, MediaCacheStats, WatchMediaCacheRequest, WaitMediaCacheCommitRequest, CloseMediaCacheWatchRequest, MediaCacheWatchSnapshot, MediaCacheCommitWait, CloseMediaCacheWatchResponse, UserDownloadSubfolderResponse, UserDownloadSavedPathResponse, UserDownloadDirectory, UserFileDownloadResult, SdkVersion, FfiContractVersion, DataRootResponse, CurrentUserIdResponse, ReadReceiptMembersPage, MessageReadSummary } from '../../model';
 import { FlareSdkException } from '../../bridge/FlareSdkException';
 import { OpenedMessage } from '../../model';
 import { AttachmentMessageKind, AttachmentPlan, AttachmentPlanMessage, AttachmentRejection, CopyableImageResponse } from '../../model';
@@ -154,6 +154,46 @@ export function mediaCacheEntryFromJson(value: Object | undefined): MediaCacheEn
     updatedAtMs: coreInteger(json['updatedAtMs'], 'MediaCacheEntry.updatedAtMs', false),
   };
   return result;
+}
+
+export function watchMediaCacheRequestToMap(request: WatchMediaCacheRequest): Record<string, Object> {
+  return {url: request.url};
+}
+
+export function waitMediaCacheCommitRequestToMap(request: WaitMediaCacheCommitRequest): Record<string, Object> {
+  return {subscriptionId: request.subscriptionId, afterRevision: request.afterRevision};
+}
+
+export function closeMediaCacheWatchRequestToMap(request: CloseMediaCacheWatchRequest): Record<string, Object> {
+  return {subscriptionId: request.subscriptionId};
+}
+
+export function mediaCacheWatchSnapshotFromJson(value: Object | undefined): MediaCacheWatchSnapshot {
+  const json = coreObject(value, 'MediaCacheWatchSnapshot');
+  const result: MediaCacheWatchSnapshot = {
+    subscriptionId: coreString(json['subscriptionId'], 'MediaCacheWatchSnapshot.subscriptionId'),
+    sessionGeneration: coreString(json['sessionGeneration'], 'MediaCacheWatchSnapshot.sessionGeneration'),
+    mediaKey: coreString(json['mediaKey'], 'MediaCacheWatchSnapshot.mediaKey'),
+    revision: coreString(json['revision'], 'MediaCacheWatchSnapshot.revision'),
+  };
+  if (json['entry'] !== undefined && json['entry'] !== null) {
+    result.entry = mediaCacheEntryFromJson(json['entry']);
+  }
+  return result;
+}
+
+export function mediaCacheCommitWaitFromJson(value: Object | undefined): MediaCacheCommitWait {
+  const json = coreObject(value, 'MediaCacheCommitWait');
+  const result: MediaCacheCommitWait = {};
+  if (json['snapshot'] !== undefined && json['snapshot'] !== null) {
+    result.snapshot = mediaCacheWatchSnapshotFromJson(json['snapshot']);
+  }
+  return result;
+}
+
+export function closeMediaCacheWatchResponseFromJson(value: Object | undefined): CloseMediaCacheWatchResponse {
+  const json = coreObject(value, 'CloseMediaCacheWatchResponse');
+  return { closed: coreBoolean(json['closed'], 'CloseMediaCacheWatchResponse.closed') };
 }
 
 export function mediaCacheStatsFromJson(value: Object | undefined): MediaCacheStats {

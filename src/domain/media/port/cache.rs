@@ -9,6 +9,13 @@ pub trait MediaCacheInvalidator: Send + Sync {
     async fn invalidate(&self, file_id: &str) -> Result<()>;
 }
 
+/// Non-blocking background prefetch of stable public media URLs into the local media cache.
+pub trait PublicMediaPrefetch: Send + Sync {
+    fn prefetch_public_media(&self, urls: Vec<String>);
+
+    fn forget_public_media(&self, _urls: &[String]) {}
+}
+
 #[async_trait]
 impl<T: MediaCacheStore + ?Sized> MediaCacheInvalidator for T {
     async fn invalidate(&self, file_id: &str) -> Result<()> {
@@ -37,6 +44,14 @@ pub trait MediaCacheStore: Send + Sync {
 
     /// 返回仍存在于磁盘上的缓存；文件缺失时清理脏行并返回 `None`。
     async fn get_cached(&self, file_id: &str) -> Result<Option<MediaCacheEntryVo>>;
+
+    /// Reads the indexed copy without repairing, touching or downloading it.
+    async fn read_cache_entry(&self, _file_id: &str) -> Result<Option<MediaCacheEntryVo>> {
+        Err(crate::error::CoreSdkError::localized(
+            crate::error::ErrorCode::OperationNotSupported,
+            "local media cache lookup unavailable",
+        ))
+    }
 
     /// Returns an existing cache file for display without updating the cache or its files.
     async fn cached_file_path(&self, file_id: &str) -> Result<Option<String>>;

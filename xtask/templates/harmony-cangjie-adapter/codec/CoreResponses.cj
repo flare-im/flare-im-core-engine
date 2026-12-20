@@ -148,6 +148,54 @@ public func mediaCacheEntryFromJson(raw: String): MediaCacheEntry {
     )
 }
 
+public func watchMediaCacheRequestToJson(request: WatchMediaCacheRequest): String {
+    let json = CjJsonObject()
+    jsonPutString(json, "url", request.url)
+    return json.toJsonString()
+}
+
+public func waitMediaCacheCommitRequestToJson(request: WaitMediaCacheCommitRequest): String {
+    let json = CjJsonObject()
+    jsonPutString(json, "subscriptionId", request.subscriptionId)
+    jsonPutString(json, "afterRevision", request.afterRevision)
+    return json.toJsonString()
+}
+
+public func closeMediaCacheWatchRequestToJson(request: CloseMediaCacheWatchRequest): String {
+    let json = CjJsonObject()
+    jsonPutString(json, "subscriptionId", request.subscriptionId)
+    return json.toJsonString()
+}
+
+public func mediaCacheWatchSnapshotFromJson(raw: String): MediaCacheWatchSnapshot {
+    let json = wireDecodeResponseObject(jsonObjectFromRaw(raw))
+    return MediaCacheWatchSnapshot(
+        subscriptionId: coreValue(json, "subscriptionId").asString().getValue(),
+        sessionGeneration: coreValue(json, "sessionGeneration").asString().getValue(),
+        mediaKey: coreValue(json, "mediaKey").asString().getValue(),
+        revision: coreValue(json, "revision").asString().getValue(),
+        entry: match (optionalCoreValue(json, "entry")) {
+            case Some(value) => Some(mediaCacheEntryFromJson(value.toJsonString()))
+            case None => None
+        }
+    )
+}
+
+public func mediaCacheCommitWaitFromJson(raw: String): MediaCacheCommitWait {
+    let json = wireDecodeResponseObject(jsonObjectFromRaw(raw))
+    return MediaCacheCommitWait(
+        snapshot: match (optionalCoreValue(json, "snapshot")) {
+            case Some(value) => Some(mediaCacheWatchSnapshotFromJson(value.toJsonString()))
+            case None => None
+        }
+    )
+}
+
+public func closeMediaCacheWatchResponseFromJson(raw: String): CloseMediaCacheWatchResponse {
+    let json = wireDecodeResponseObject(jsonObjectFromRaw(raw))
+    return CloseMediaCacheWatchResponse(closed: coreValue(json, "closed").asBool().getValue())
+}
+
 public func mediaCacheStatsFromJson(raw: String): MediaCacheStats {
     let json = wireDecodeResponseObject(jsonObjectFromRaw(raw))
     return MediaCacheStats(

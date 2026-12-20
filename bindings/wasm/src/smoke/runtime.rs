@@ -749,6 +749,7 @@ impl FlareImWasmRuntime {
             text_preview: text.to_string(),
             sender_name: sender_id.to_string(),
             sender_avatar: String::new(),
+            sender_avatar_local_path: None,
             sender_display_name: sender_id.to_string(),
             sender: Default::default(),
             status: MessageStatus::Sent,
@@ -1014,6 +1015,7 @@ impl FlareImWasmRuntime {
             text_preview,
             sender_name: sender_id.clone(),
             sender_avatar: String::new(),
+            sender_avatar_local_path: None,
             sender_display_name: sender_id,
             sender: Default::default(),
             status: MessageStatus::Created,
@@ -1177,6 +1179,7 @@ impl FlareImWasmRuntime {
             text_preview,
             sender_name: string_field(value, "senderName").unwrap_or_else(|| sender_id.clone()),
             sender_avatar: string_field(value, "senderAvatar").unwrap_or_default(),
+            sender_avatar_local_path: None,
             sender_display_name: string_field(value, "senderDisplayName")
                 .unwrap_or_else(|| sender_id.clone()),
             sender: Default::default(),

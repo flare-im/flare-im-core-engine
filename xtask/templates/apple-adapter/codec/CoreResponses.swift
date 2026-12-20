@@ -96,6 +96,33 @@ func mediaCacheEntryFromJson(_ value: [String: AnySendable]) throws -> MediaCach
     )
 }
 
+func watchMediaCacheRequestToMap(_ request: WatchMediaCacheRequest) -> [String: AnySendable] {
+    ["url": wrapSendable(request.url)]
+}
+
+func waitMediaCacheCommitRequestToMap(_ request: WaitMediaCacheCommitRequest) -> [String: AnySendable] {
+    ["subscriptionId": wrapSendable(request.subscriptionId), "afterRevision": wrapSendable(request.afterRevision)]
+}
+
+func closeMediaCacheWatchRequestToMap(_ request: CloseMediaCacheWatchRequest) -> [String: AnySendable] {
+    ["subscriptionId": wrapSendable(request.subscriptionId)]
+}
+
+func mediaCacheWatchSnapshotFromJson(_ value: [String: AnySendable]) throws -> MediaCacheWatchSnapshot {
+    let data = try JSONSerialization.data(withJSONObject: plainMap(value))
+    return try JSONDecoder().decode(MediaCacheWatchSnapshot.self, from: data)
+}
+
+func mediaCacheCommitWaitFromJson(_ value: [String: AnySendable]) throws -> MediaCacheCommitWait {
+    let data = try JSONSerialization.data(withJSONObject: plainMap(value))
+    return try JSONDecoder().decode(MediaCacheCommitWait.self, from: data)
+}
+
+func closeMediaCacheWatchResponseFromJson(_ value: [String: AnySendable]) throws -> CloseMediaCacheWatchResponse {
+    let context = "CloseMediaCacheWatchResponse"
+    return try CloseMediaCacheWatchResponse(closed: requiredBoolField(plainMap(value), "closed", context))
+}
+
 func mediaCacheStatsFromJson(_ value: [String: AnySendable]) throws -> MediaCacheStats {
     let context = "MediaCacheStats"
     let json = plainMap(value)

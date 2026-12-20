@@ -1,9 +1,9 @@
 //! Account storage and atomic-commit contracts.
 
 use crate::domain::{
-    ConversationParticipantStore, ConversationStore, MediaCacheInvalidator, MessageStore,
-    PendingSendReader, PendingSendWriter, SyncCursorStore, TimelineCoverageStore, UserReader,
-    UserWriter,
+    ConversationParticipantStore, ConversationStore, MediaCacheInvalidator, MediaCacheStore,
+    MessageStore, PendingSendReader, PendingSendWriter, SyncCursorStore, TimelineCoverageStore,
+    UserReader, UserWriter,
 };
 use std::fmt;
 use std::sync::Arc;
@@ -20,6 +20,7 @@ pub(crate) struct StorePorts {
     pub timeline_coverage: Arc<dyn TimelineCoverageStore>,
     pub user_profiles_reader: Option<Arc<dyn UserReader>>,
     pub user_profiles_writer: Option<Arc<dyn UserWriter>>,
+    pub media_cache_store: Option<Arc<dyn MediaCacheStore>>,
     /// Dropping a recalled or deleted message's files from this device.
     pub media_cache_invalidation: Option<Arc<dyn MediaCacheInvalidator>>,
 }

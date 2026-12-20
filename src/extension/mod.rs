@@ -448,6 +448,7 @@ impl ExtensionRuntime {
             scope.clear_local_history,
             scope.clock,
             Some(grant),
+            scope.media_prefetch.clone(),
         );
         context.records = records;
         context.namespace = Some(namespace.to_owned());
@@ -668,6 +669,24 @@ pub trait ExtensionStore: Send + Sync {
         let _ = snapshots;
         Ok(Vec::new())
     }
+
+    /// Batch lookup of locally cached media file paths by cache key (file ID or stable public URL).
+    async fn cached_media_paths(&self, keys: &[String]) -> Result<HashMap<String, String>> {
+        let _ = keys;
+        Ok(HashMap::new())
+    }
+
+    /// Non-blocking background prefetch of stable public media URLs into the local media cache.
+    async fn prefetch_public_media(&self, urls: Vec<String>) -> Result<()> {
+        let _ = urls;
+        Ok(())
+    }
+
+    /// Removes cached entries for `keys` and allows subsequent prefetches for those keys to run.
+    async fn invalidate_media_cache(&self, keys: &[String]) -> Result<()> {
+        let _ = keys;
+        Ok(())
+    }
 }
 
 #[derive(Clone)]
@@ -851,6 +870,7 @@ impl ExtensionContext {
         clear_local_history: ClearLocalHistory,
         clock: &'static dyn crate::domain::link::port::Clock,
         grant: Option<ProjectionGrant>,
+        media_prefetch: Option<Arc<dyn crate::domain::PublicMediaPrefetch>>,
     ) -> Self {
         Self::new(
             Arc::new(CoreExtensionStore {
@@ -859,6 +879,7 @@ impl ExtensionContext {
                 clear_local_history,
                 clock,
                 grant,
+                media_prefetch,
             }),
             bus,
         )
@@ -907,6 +928,8 @@ pub struct LifecycleScope {
     pub(crate) records: Option<AccountRecords>,
     /// The session's badge contributions; None outside a session.
     pub(crate) badge: Option<Arc<dyn crate::domain::notification::port::BadgeContributions>>,
+    /// The session's background public media prefetcher; None without a media cache.
+    pub(crate) media_prefetch: Option<Arc<dyn crate::domain::PublicMediaPrefetch>>,
 }
 
 #[derive(Clone)]
@@ -984,6 +1007,7 @@ struct CoreExtensionStore {
     /// 身份缓存与成员昵称写入后，告诉打开中的视图重读受影响的行。
     bus: EventBus,
     grant: Option<ProjectionGrant>,
+    media_prefetch: Option<Arc<dyn crate::domain::PublicMediaPrefetch>>,
 }
 
 impl CoreExtensionStore {
@@ -1192,6 +1216,57 @@ impl ExtensionStore for CoreExtensionStore {
             self.bus
                 .publish_name_change(NameChange::written_member_nicknames(snapshots, &changed));
             Ok(changed)
+        })
+        .await
+    }
+
+    async fn cached_media_paths(&self, keys: &[String]) -> Result<HashMap<String, String>> {
+        self.in_account(async {
+            let Some(cache) = &self.stores.media_cache_store else {
+                return Ok(HashMap::new());
+            };
+            let mut lookup = keys
+                .iter()
+                .map(|key| key.trim())
+                .filter(|key| !key.is_empty())
+                .collect::<Vec<_>>();
+            lookup.sort_unstable();
+            lookup.dedup();
+            if lookup.is_empty() {
+                return Ok(HashMap::new());
+            }
+            cache.cached_file_paths(&lookup).await
+        })
+        .await
+    }
+
+    async fn prefetch_public_media(&self, urls: Vec<String>) -> Result<()> {
+        self.in_account(async {
+            if let Some(prefetch) = &self.media_prefetch {
+                prefetch.prefetch_public_media(urls);
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    async fn invalidate_media_cache(&self, keys: &[String]) -> Result<()> {
+        self.in_write(async {
+            for key in keys {
+                let key = key.trim();
+                if key.is_empty() {
+                    continue;
+                }
+                if let Some(invalidator) = &self.stores.media_cache_invalidation {
+                    invalidator.invalidate(key).await?;
+                } else if let Some(cache) = &self.stores.media_cache_store {
+                    cache.remove(key).await?;
+                }
+            }
+            if let Some(prefetch) = &self.media_prefetch {
+                prefetch.forget_public_media(keys);
+            }
+            Ok(())
         })
         .await
     }

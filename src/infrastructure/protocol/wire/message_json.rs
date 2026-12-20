@@ -137,6 +137,11 @@ struct IMMessageWire {
 
     pub sender_avatar: String,
 
+    /// This device's cached copy of `senderAvatar`, written by the core when it reads the
+    /// message; absent until the file is cached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_avatar_local_path: Option<String>,
+
     /// 旧字段：身份缓存里发送者的资料名（是真名字时），否则为空，永不为 id。读发送者名用 `sender`。
     pub sender_display_name: String,
 
@@ -255,6 +260,7 @@ fn deserialize_status<'de, D: Deserializer<'de>>(
 impl<'de> Deserialize<'de> for IMMessage {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let mut message = IMMessageWire::deserialize(deserializer)?;
+        message.sender_avatar_local_path = None;
         if message.after_read() {
             message.retention_policy = Some(
                 crate::domain::message::model::retention::after_read_policy(message.message_type)
@@ -295,7 +301,7 @@ impl Serialize for IMMessage {
 
 impl IMMessage {
     fn serialize_projection<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut state = serializer.serialize_struct("IMMessage", 37)?;
+        let mut state = serializer.serialize_struct("IMMessage", 38)?;
         state.serialize_field("serverId", &self.server_id)?;
         state.serialize_field("clientMsgId", &self.client_msg_id)?;
         state.serialize_field("conversationId", &self.conversation_id)?;
@@ -313,6 +319,9 @@ impl IMMessage {
         state.serialize_field("textPreview", &self.text_preview)?;
         state.serialize_field("senderName", &self.sender_name)?;
         state.serialize_field("senderAvatar", &self.sender_avatar)?;
+        if let Some(local_path) = &self.sender_avatar_local_path {
+            state.serialize_field("senderAvatarLocalPath", local_path)?;
+        }
         state.serialize_field("senderDisplayName", &self.sender_display_name)?;
         state.serialize_field("sender", &wire_sender(self))?;
         if let Some(reply_to) = &self.reply_to {

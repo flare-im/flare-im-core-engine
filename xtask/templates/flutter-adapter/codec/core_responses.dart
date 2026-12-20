@@ -82,6 +82,32 @@ MediaCacheEntry mediaCacheEntryFromJson(Object? value) {
   );
 }
 
+MediaCacheWatchSnapshot mediaCacheWatchSnapshotFromJson(Object? value) {
+  const context = 'MediaCacheWatchSnapshot';
+  final json = _coreObject(value, context);
+  return MediaCacheWatchSnapshot(
+    subscriptionId: _coreField<String>(json, 'subscriptionId', context),
+    sessionGeneration: _coreField<String>(json, 'sessionGeneration', context),
+    mediaKey: _coreField<String>(json, 'mediaKey', context),
+    revision: _coreField<String>(json, 'revision', context),
+    entry: json['entry'] == null ? null : mediaCacheEntryFromJson(json['entry']),
+  );
+}
+
+MediaCacheCommitWait mediaCacheCommitWaitFromJson(Object? value) {
+  final json = _coreObject(value, 'MediaCacheCommitWait');
+  return MediaCacheCommitWait(
+    snapshot: json['snapshot'] == null ? null : mediaCacheWatchSnapshotFromJson(json['snapshot']),
+  );
+}
+
+CloseMediaCacheWatchResponse closeMediaCacheWatchResponseFromJson(Object? value) {
+  const context = 'CloseMediaCacheWatchResponse';
+  return CloseMediaCacheWatchResponse(
+    closed: _coreField<bool>(_coreObject(value, context), 'closed', context),
+  );
+}
+
 MediaCacheStats mediaCacheStatsFromJson(Object? value) {
   const context = 'MediaCacheStats';
   final json = _coreObject(value, context);

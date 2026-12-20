@@ -114,6 +114,37 @@ fun mediaCacheEntryFromJson(value: Any?): MediaCacheEntry {
     )
 }
 
+fun watchMediaCacheRequestToMap(request: WatchMediaCacheRequest): Map<String, Any?> =
+    mapOf("url" to request.url)
+
+fun waitMediaCacheCommitRequestToMap(request: WaitMediaCacheCommitRequest): Map<String, Any?> =
+    mapOf("subscriptionId" to request.subscriptionId, "afterRevision" to request.afterRevision)
+
+fun closeMediaCacheWatchRequestToMap(request: CloseMediaCacheWatchRequest): Map<String, Any?> =
+    mapOf("subscriptionId" to request.subscriptionId)
+
+fun mediaCacheWatchSnapshotFromJson(value: Any?): MediaCacheWatchSnapshot {
+    val context = "MediaCacheWatchSnapshot"
+    val json = coreResponseObject(value, context)
+    return MediaCacheWatchSnapshot(
+        subscriptionId = requiredCoreField(json, "subscriptionId", context),
+        sessionGeneration = requiredCoreField(json, "sessionGeneration", context),
+        mediaKey = requiredCoreField(json, "mediaKey", context),
+        revision = requiredCoreField(json, "revision", context),
+        entry = json["entry"]?.let(::mediaCacheEntryFromJson),
+    )
+}
+
+fun mediaCacheCommitWaitFromJson(value: Any?): MediaCacheCommitWait {
+    val json = coreResponseObject(value, "MediaCacheCommitWait")
+    return MediaCacheCommitWait(snapshot = json["snapshot"]?.let(::mediaCacheWatchSnapshotFromJson))
+}
+
+fun closeMediaCacheWatchResponseFromJson(value: Any?): CloseMediaCacheWatchResponse {
+    val context = "CloseMediaCacheWatchResponse"
+    return CloseMediaCacheWatchResponse(closed = requiredCoreField(coreResponseObject(value, context), "closed", context))
+}
+
 fun mediaCacheStatsFromJson(value: Any?): MediaCacheStats {
     val context = "MediaCacheStats"
     val json = coreResponseObject(value, context)
@@ -478,6 +509,7 @@ fun messageFromJson(value: Any?): Message {
         threadId = field(json, "threadId")?.toString(),
         sender = requiredDisplayNameField(json, "sender", "Message"),
         senderAvatar = field(json, "senderAvatar")?.let(::stringValue).orEmpty(),
+        senderAvatarLocalPath = field(json, "senderAvatarLocalPath")?.let(::stringValue),
         senderDisplayName = field(json, "senderDisplayName")?.let(::stringValue).orEmpty(),
         senderId = requiredStringField(json, "senderId", "Message"),
         senderName = field(json, "senderName")?.let(::stringValue).orEmpty(),

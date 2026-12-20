@@ -33,6 +33,11 @@ impl ClientRuntime {
 
     fn lifecycle_scope(&self, g: &super::IMClientInner) -> Option<LifecycleScope> {
         let engine = g.engine.as_ref()?;
+        let session_watch = self.session_end_watch(g.session_generation);
+        let media_prefetch = g.apis.as_ref().map(|apis| {
+            Arc::new(apis.view_api.engine.clone().for_session(session_watch.clone()))
+                as Arc<dyn crate::domain::PublicMediaPrefetch>
+        });
         Some(LifecycleScope {
             clock: &crate::runtime::executor::PlatformClock,
             tasks: &crate::runtime::executor::PlatformTasks,
@@ -44,9 +49,10 @@ impl ClientRuntime {
             records: Some(AccountRecords {
                 backend: engine.stores().extension_records.clone(),
                 app: Self::resolve_app_id(g),
-                session: Arc::new(self.session_end_watch(g.session_generation)),
+                session: Arc::new(session_watch),
             }),
             badge: Some(engine.notify_center().clone()),
+            media_prefetch,
         })
     }
 

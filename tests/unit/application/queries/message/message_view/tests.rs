@@ -421,3 +421,28 @@ fn a_local_path_in_message_json_is_not_accepted() {
     };
     assert_eq!(image.source.unwrap().local_path, None);
 }
+
+#[tokio::test]
+async fn sender_avatar_local_path_hydrated_from_media_cache() {
+    let msg = message("s1", "2A_g", ConversationType::Group, "u2");
+    let (assembler, _) = assembler(
+        &[msg],
+        &[UserProfile::new("u2").with_avatar("https://cdn.test/u2.png")],
+    )
+    .await;
+    let cache = Arc::new(CachedFiles {
+        paths: [("https://cdn.test/u2.png", "/c/u2.png")]
+            .into_iter()
+            .map(|(id, path)| (id.to_owned(), path.to_owned()))
+            .collect(),
+        lookups: Default::default(),
+    });
+    let assembler = assembler.with_media_cache(Some(cache));
+    let view = assembler.get("s1").await.unwrap().expect("message");
+    let json = serde_json::to_value(&view).unwrap();
+    assert_eq!(json["senderAvatar"], "https://cdn.test/u2.png");
+    assert_eq!(
+        json["senderAvatarLocalPath"], "/c/u2.png",
+        "senderAvatarLocalPath must be hydrated from media cache"
+    );
+}

@@ -1306,6 +1306,46 @@
           "result": "media_cache_entry"
         },
         {
+          "op": "watch_cache",
+          "method": "watch_cache",
+          "args": [
+            [
+              "url",
+              "str_ref"
+            ]
+          ],
+          "result": "media_cache_watch_snapshot"
+        },
+        {
+          "op": "wait_cache_commit",
+          "method": "wait_cache_commit",
+          "args": [
+            [
+              "subscription_id",
+              "str_ref"
+            ],
+            [
+              "after_revision",
+              "str_ref"
+            ]
+          ],
+          "result": "media_cache_commit_wait"
+        },
+        {
+          "op": "close_cache_watch",
+          "method": "close_cache_watch",
+          "args": [
+            [
+              "subscription_id",
+              "str_ref"
+            ]
+          ],
+          "result": "json_object",
+          "fields": {
+            "closed": "closed"
+          }
+        },
+        {
           "op": "cache_stats",
           "method": "media_cache_stats",
           "args": [],

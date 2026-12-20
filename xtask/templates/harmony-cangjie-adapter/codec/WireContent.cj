@@ -37,6 +37,10 @@ public func messageToJson(request: Message): String {
     }
     jsonPutString(json, "senderName", request.senderName)
     jsonPutString(json, "senderAvatar", request.senderAvatar)
+    match (request.senderAvatarLocalPath) {
+        case Some(value) => jsonPutString(json, "senderAvatarLocalPath", value)
+        case None => ()
+    }
     jsonPutString(json, "senderDisplayName", request.senderDisplayName)
     match (request.replyTo) {
         case Some(value) => jsonPutString(json, "replyTo", value)
@@ -93,6 +97,7 @@ public func messageFromObject(object: CjJsonObject): Message {
         }
     let senderName = jsonStringField(object, "senderName", "")
     let senderAvatar = jsonStringField(object, "senderAvatar", "")
+    let senderAvatarLocalPath: ?String = jsonOptionalStringField(object, "senderAvatarLocalPath")
     let senderDisplayName = jsonStringField(object, "senderDisplayName", "")
     let sender = displayNameField(object, "sender")
     let replyTo: ?String = jsonOptionalStringField(object, "replyTo")
@@ -135,6 +140,7 @@ public func messageFromObject(object: CjJsonObject): Message {
         content: content,
         senderName: senderName,
         senderAvatar: senderAvatar,
+        senderAvatarLocalPath: senderAvatarLocalPath,
         senderDisplayName: senderDisplayName,
         sender: sender,
         replyTo: replyTo,

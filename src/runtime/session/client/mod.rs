@@ -163,6 +163,9 @@ impl Drop for DeviceRuntime {
         // Push receipts can still own the generation counter when the client is released.
         self.session_generation_snapshot
             .fetch_add(1, Ordering::Release);
+        if let Some(snapshot) = self.session_snapshot.load_full() {
+            snapshot.media_watch.retire();
+        }
     }
 }
 
@@ -311,7 +314,9 @@ impl ClientRuntime {
         self.device.push_lifecycle.detach();
         self.device.push_inbox.detach();
         self.device.push_inbox.receipts().detach();
-        self.device.session_snapshot.store(None);
+        if let Some(snapshot) = self.device.session_snapshot.swap(None) {
+            snapshot.media_watch.retire();
+        }
     }
 
     fn store_connected_apis_snapshot(&self, apis: Arc<AccountSnapshot>) {

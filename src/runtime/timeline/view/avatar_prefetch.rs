@@ -63,18 +63,28 @@ impl ViewEngine {
 
     /// Queues the avatars of `rows` that have no cached copy yet.
     pub(super) fn prefetch_avatars(&self, rows: &[ConversationView]) {
-        let Some(avatars) = &self.inner.avatars else {
-            return;
-        };
-        let mut fetches = avatars.fetches();
         let urls = rows
             .iter()
             .filter(|row| row.avatar_local_path.is_none())
             .map(|row| row.avatar_url.trim())
             .filter(|url| !url.is_empty())
-            .filter(|url| fetches.asked.insert((*url).to_owned()))
-            .take(MAX_AVATARS_PER_BATCH)
             .map(str::to_owned)
+            .collect::<Vec<_>>();
+        self.prefetch_public_urls(urls);
+    }
+
+    /// Queues stable public media URLs for background caching (deduped and bounded per call).
+    pub(crate) fn prefetch_public_urls(&self, urls: Vec<String>) {
+        let Some(avatars) = &self.inner.avatars else {
+            return;
+        };
+        let mut fetches = avatars.fetches();
+        let urls = urls
+            .into_iter()
+            .map(|url| url.trim().to_owned())
+            .filter(|url| !url.is_empty())
+            .filter(|url| fetches.asked.insert(url.clone()))
+            .take(MAX_AVATARS_PER_BATCH)
             .collect::<Vec<_>>();
         if urls.is_empty() {
             return;
@@ -86,6 +96,20 @@ impl ViewEngine {
             Arc::clone(&avatars.media),
             urls,
         )));
+    }
+
+    /// Allows previously queued URLs to be re-fetched after explicit cache invalidation.
+    pub(crate) fn forget_public_urls(&self, urls: &[String]) {
+        let Some(avatars) = &self.inner.avatars else {
+            return;
+        };
+        let mut fetches = avatars.fetches();
+        for url in urls {
+            let trimmed = url.trim();
+            if !trimmed.is_empty() {
+                fetches.asked.remove(trimmed);
+            }
+        }
     }
 
     /// Back online: avatars that failed for want of a link are asked for again.
@@ -102,6 +126,16 @@ impl ViewEngine {
                 .collect::<Vec<_>>()
         };
         self.prefetch_avatars(&rows);
+    }
+}
+
+impl crate::domain::PublicMediaPrefetch for ViewEngine {
+    fn prefetch_public_media(&self, urls: Vec<String>) {
+        self.prefetch_public_urls(urls);
+    }
+
+    fn forget_public_media(&self, urls: &[String]) {
+        self.forget_public_urls(urls);
     }
 }
 

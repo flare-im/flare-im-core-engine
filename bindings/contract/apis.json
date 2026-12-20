@@ -944,6 +944,27 @@
           "tauri": "sdk_media_dispatch_json"
         },
         {
+          "id": "media.watch_cache",
+          "core": "MediaApi::watch_cache",
+          "c": "flare_media_dispatch_json:watch_cache",
+          "tauri": "sdk_media_dispatch_json",
+          "description": "Local observation of one stable same-origin public cache URL. Registers before reading the initial snapshot; does not fetch. Keep the subscription ID and revision on this account session only."
+        },
+        {
+          "id": "media.wait_cache_commit",
+          "core": "MediaApi::wait_cache_commit",
+          "c": "flare_media_dispatch_json:wait_cache_commit",
+          "tauri": "sdk_media_dispatch_json",
+          "description": "Wait for a strictly higher local commit revision. Confirms pending writes with a read of the registered key only and retries temporary read errors. A null snapshot means no newer revision was confirmed in 15 seconds; continue with the same afterRevision. Commits can coalesce."
+        },
+        {
+          "id": "media.close_cache_watch",
+          "core": "MediaApi::close_cache_watch",
+          "c": "flare_media_dispatch_json:close_cache_watch",
+          "tauri": "sdk_media_dispatch_json",
+          "description": "Release the watch on the same SDK handle and account session. Returns true on removal, false for an unknown or already closed ID."
+        },
+        {
           "id": "media.cache_stats",
           "core": "MediaApi::media_cache_stats",
           "c": "flare_media_dispatch_json:cache_stats",

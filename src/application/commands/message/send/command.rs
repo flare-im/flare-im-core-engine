@@ -87,6 +87,7 @@ impl From<SendMessageCommand> for IMMessage {
             text_preview: command.text_preview,
             sender_name: command.sender_name,
             sender_avatar: command.sender_avatar,
+            sender_avatar_local_path: None,
             sender_display_name: String::new(),
             sender: Default::default(),
             reply_to: command.reply_to,

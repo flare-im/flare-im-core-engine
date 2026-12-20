@@ -190,6 +190,7 @@ impl TryFrom<ProtoMessage> for IMMessage {
             channel_id: message.channel_id,
             sender_name: message.sender_name,
             sender_avatar: message.sender_avatar,
+            sender_avatar_local_path: None,
             content,
             encoded_content,
             text_preview,

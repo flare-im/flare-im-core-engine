@@ -621,6 +621,7 @@ Message messageFromJson(Object? value) {
     content: content,
     senderName: stringFieldOrEmpty(json, 'senderName'),
     senderAvatar: stringFieldOrEmpty(json, 'senderAvatar'),
+    senderAvatarLocalPath: json['senderAvatarLocalPath']?.toString(),
     senderDisplayName: stringFieldOrEmpty(json, 'senderDisplayName'),
     sender: requiredDisplayNameField(json, 'sender', 'Message'),
     replyTo: json['replyTo']?.toString(),

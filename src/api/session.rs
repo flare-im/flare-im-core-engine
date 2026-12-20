@@ -53,7 +53,7 @@ impl ConnectedApis {
             session_generation: snapshot.session_generation(),
             message_api: MessageApi::from_snapshot(snapshot),
             conversation_api: ConversationApi::from_snapshot(snapshot),
-            media_api: Arc::new(MediaApi(snapshot.media.clone())),
+            media_api: Arc::new(MediaApi::from_snapshot(snapshot)),
             capability_api: snapshot.capability_api.clone(),
             presence_api: snapshot.presence_api.clone(),
             message_build_api: Arc::new(MessageBuildApi(snapshot.message_build.clone())),

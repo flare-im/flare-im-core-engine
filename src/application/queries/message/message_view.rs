@@ -172,10 +172,10 @@ impl MessageViewAssembler {
             return Ok(None);
         }
         let view = std::slice::from_mut(&mut message);
-        self.hydrate_message_details(view).await?;
         if include_sender {
             self.fill_sender_profiles_for_messages(view).await?;
         }
+        self.hydrate_message_details(view).await?;
         Ok(Some(message))
     }
 
@@ -328,8 +328,8 @@ impl MessageViewAssembler {
     }
 
     pub async fn hydrate_messages_for_view(&self, views: &mut [IMMessage]) -> Result<()> {
-        self.hydrate_message_details(views).await?;
         self.fill_sender_profiles_for_messages(views).await?;
+        self.hydrate_message_details(views).await?;
         if let Some(read_summaries) = &self.read_summaries {
             read_summaries.decorate(views).await;
         }
@@ -423,20 +423,28 @@ impl MessageViewAssembler {
         self.hydrate_reactions_for_messages(views).await
     }
 
-    /// Fills each visible media item's `localPath` from the media cache (one lookup for the
-    /// whole read), so a picture already on this device shows from the row itself. A failed
-    /// lookup leaves the rows without paths; the window prefetch fills them later.
+    /// Fills each visible media item's `localPath` and each message's `sender_avatar_local_path`
+    /// from the media cache (one lookup for the whole read), so media and sender avatars already
+    /// on this device show from the row itself. A failed lookup leaves the rows without paths;
+    /// the window prefetch fills them later.
     async fn hydrate_local_media(&self, views: &mut [IMMessage]) {
         let Some(cache) = &self.media_cache else {
             return;
         };
         let mut ids = Vec::new();
-        for content in views.iter_mut().filter_map(visible_content_mut) {
-            visit_media_local_paths(content, &mut |id, _| {
-                if !id.trim().is_empty() {
-                    ids.push(id.to_owned());
-                }
-            });
+        for view in views.iter_mut() {
+            view.sender_avatar_local_path = None;
+            let avatar = view.sender_avatar.trim();
+            if !avatar.is_empty() {
+                ids.push(avatar.to_owned());
+            }
+            if let Some(content) = visible_content_mut(view) {
+                visit_media_local_paths(content, &mut |id, _| {
+                    if !id.trim().is_empty() {
+                        ids.push(id.to_owned());
+                    }
+                });
+            }
         }
         ids.sort_unstable();
         ids.dedup();
@@ -451,10 +459,16 @@ impl MessageViewAssembler {
                 return;
             }
         };
-        for content in views.iter_mut().filter_map(visible_content_mut) {
-            visit_media_local_paths(content, &mut |id, local_path| {
-                *local_path = paths.get(id).cloned();
-            });
+        for view in views.iter_mut() {
+            let avatar = view.sender_avatar.trim();
+            if !avatar.is_empty() {
+                view.sender_avatar_local_path = paths.get(avatar).cloned();
+            }
+            if let Some(content) = visible_content_mut(view) {
+                visit_media_local_paths(content, &mut |id, local_path| {
+                    *local_path = paths.get(id).cloned();
+                });
+            }
         }
     }
 

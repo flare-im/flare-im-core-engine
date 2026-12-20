@@ -7,7 +7,8 @@ use crate::domain::{
     MediaAccessUrl, MediaCacheEntryVo, MediaCacheStatsVo, MediaResolvedAccess, RenderableMedia,
     UploadOptions, UploadedMedia,
 };
-use crate::error::Result;
+use crate::error::{CoreSdkError, ErrorCode, Result};
+use crate::runtime::{media::cache_watch::CacheWatchApi, session::AccountSnapshot};
 
 pub use crate::application::commands::media::copyable_image::{
     CopyableImageRequest, CopyableImageResponse,
@@ -28,7 +29,7 @@ pub use crate::domain::{
 };
 
 #[derive(Clone)]
-pub struct MediaApi(pub(crate) Arc<MediaOperations>);
+pub struct MediaApi(Arc<MediaOperations>, CacheWatchApi);
 
 impl MediaApi {
     /// Group and validate attachments in input order using their supplied headers.
@@ -349,6 +350,33 @@ impl MediaApi {
         }
     }
 
+    /// Opens a local observation of a stable public URL accepted by `cache_remote_media`.
+    pub async fn watch_cache(&self, url: &str) -> Result<crate::domain::MediaCacheWatchSnapshot> {
+        self.1.open(url).await
+    }
+
+    /// Reads the newest committed revision of this watch, waiting at most 15 seconds for a commit.
+    /// A timeout returns no snapshot; a later call can reuse the same revision.
+    pub async fn wait_cache_commit(
+        &self,
+        subscription_id: &str,
+        after_revision: &str,
+    ) -> Result<Option<crate::domain::MediaCacheWatchSnapshot>> {
+        let revision = after_revision
+            .parse::<u64>()
+            .ok()
+            .filter(|_| after_revision.bytes().all(|byte| byte.is_ascii_digit()))
+            .ok_or_else(|| {
+                CoreSdkError::localized(ErrorCode::InvalidParameter, "invalid media cache revision")
+            })?;
+        self.1.wait(subscription_id, revision).await
+    }
+
+    /// Releases this account session's watch and wakes its waiting calls.
+    pub async fn close_cache_watch(&self, subscription_id: &str) -> Result<bool> {
+        self.1.close(subscription_id).await
+    }
+
     pub async fn media_cache_stats(&self) -> Result<MediaCacheStatsVo> {
         self.0.access.media_cache_stats().await
     }
@@ -366,10 +394,15 @@ impl MediaApi {
     }
 }
 
+impl MediaApi {
+    pub(crate) fn from_snapshot(snapshot: &AccountSnapshot) -> Self {
+        Self(snapshot.media.clone(), snapshot.media_watch.clone())
+    }
+}
+
 impl IMClient {
     pub fn media(&self) -> Result<Arc<MediaApi>> {
-        Ok(Arc::new(MediaApi(
-            self.runtime.connected_apis_sync()?.media.clone(),
-        )))
+        let snapshot = self.runtime.connected_apis_sync()?;
+        Ok(Arc::new(MediaApi::from_snapshot(&snapshot)))
     }
 }

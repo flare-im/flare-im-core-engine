@@ -199,14 +199,13 @@ impl NameBook {
                 &conversation.last_sender_nickname,
             )
         });
-        let peer_avatar = (conversation.conversation_type == ConversationType::Single
-            && conversation.avatar_url.trim().is_empty())
-        .then(|| single_chat_peer(&conversation, current_user_id))
-        .flatten()
-        .and_then(|peer| self.profile(peer))
-        .map(|profile| profile.avatar_url.trim())
-        .filter(|url| !url.is_empty())
-        .map(str::to_owned);
+        let peer_avatar = (conversation.conversation_type == ConversationType::Single)
+            .then(|| single_chat_peer(&conversation, current_user_id))
+            .flatten()
+            .and_then(|peer| self.profile(peer))
+            .map(|profile| profile.avatar_url.trim())
+            .filter(|url| !url.is_empty())
+            .map(str::to_owned);
         let mut view = ConversationView::from_record(conversation);
         if let Some(avatar_url) = peer_avatar {
             view.avatar_url = avatar_url;

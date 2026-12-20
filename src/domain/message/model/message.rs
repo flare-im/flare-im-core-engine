@@ -155,6 +155,10 @@ pub struct IMMessage {
 
     pub sender_avatar: String,
 
+    /// This device's cached copy of `sender_avatar`, filled on read from the local media cache;
+    /// absent until the file is cached.
+    pub sender_avatar_local_path: Option<String>,
+
     /// 旧字段：身份缓存里发送者的资料名（是真名字时），否则为空，永不为 id。读发送者名用 `sender`。
     pub sender_display_name: String,
 

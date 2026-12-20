@@ -157,6 +157,7 @@ pub mod content {
 /// Protocol models aligned with `flare_im_core_protocol`; content construction lives in [`content`].
 pub mod model {
     pub use crate::content::{BuiltContent, ContentBuilder, MessageBuilder};
+    pub use crate::domain::MediaCacheWatchSnapshot;
     pub use crate::domain::conversation::model::user_settings as conversation_user_settings;
     pub use crate::domain::message::model::{OpenedMessage, receipt, search};
     pub use crate::domain::sync::model::event;

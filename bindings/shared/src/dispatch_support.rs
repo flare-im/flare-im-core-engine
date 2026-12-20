@@ -37,12 +37,42 @@ pub fn init_request(request: &Value) -> Result<(Option<String>, Option<SdkConfig
 pub fn json_media_cache_entry(
     entry: flare_im_core_engine::model::MediaCacheEntryVo,
 ) -> Result<BindingResponse> {
-    json(serde_json::json!({
+    json(media_cache_entry_value(entry))
+}
+
+fn media_cache_entry_value(entry: flare_im_core_engine::model::MediaCacheEntryVo) -> Value {
+    serde_json::json!({
         "fileId": entry.file_id,
         "localPath": entry.local_path,
         "mimeType": entry.mime_type,
         "sizeBytes": entry.size_bytes,
         "updatedAtMs": entry.updated_at_ms,
+    })
+}
+
+fn media_cache_watch_snapshot_value(
+    snapshot: flare_im_core_engine::model::MediaCacheWatchSnapshot,
+) -> Value {
+    serde_json::json!({
+        "subscriptionId": snapshot.subscription_id,
+        "sessionGeneration": snapshot.session_generation.to_string(),
+        "mediaKey": snapshot.media_key,
+        "revision": snapshot.revision.to_string(),
+        "entry": snapshot.entry.map(media_cache_entry_value),
+    })
+}
+
+pub fn json_media_cache_watch_snapshot(
+    snapshot: flare_im_core_engine::model::MediaCacheWatchSnapshot,
+) -> Result<BindingResponse> {
+    json(media_cache_watch_snapshot_value(snapshot))
+}
+
+pub fn json_media_cache_commit_wait(
+    snapshot: Option<flare_im_core_engine::model::MediaCacheWatchSnapshot>,
+) -> Result<BindingResponse> {
+    json(serde_json::json!({
+        "snapshot": snapshot.map(media_cache_watch_snapshot_value),
     }))
 }
 
@@ -860,6 +890,39 @@ impl From<CreateRichDocJson> for CreateRichDocRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn media_cache_watch_preserves_full_revision_and_generation() {
+        let snapshot = flare_im_core_engine::model::MediaCacheWatchSnapshot {
+            subscription_id: "binding-fixture".into(),
+            session_generation: u64::MAX,
+            media_key: "https://media.example.invalid/file.png".into(),
+            revision: u64::MAX - 1,
+            entry: None,
+        };
+        assert_eq!(
+            json_media_cache_watch_snapshot(snapshot.clone())
+                .unwrap()
+                .payload,
+            serde_json::json!({
+                "subscriptionId": "binding-fixture",
+                "sessionGeneration": "18446744073709551615",
+                "mediaKey": "https://media.example.invalid/file.png",
+                "revision": "18446744073709551614",
+                "entry": null,
+            }),
+        );
+        assert_eq!(
+            json_media_cache_commit_wait(Some(snapshot))
+                .unwrap()
+                .payload["snapshot"]["revision"],
+            "18446744073709551614",
+        );
+        assert_eq!(
+            json_media_cache_commit_wait(None).unwrap().payload,
+            serde_json::json!({"snapshot": null}),
+        );
+    }
 
     #[test]
     fn media_cache_wire_uses_canonical_fields() {

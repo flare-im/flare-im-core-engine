@@ -766,6 +766,7 @@ impl SqliteMessageRepo {
             text_preview: text_col.unwrap_or_default(),
             sender_name,
             sender_avatar,
+            sender_avatar_local_path: None,
             sender_display_name,
             sender: Default::default(),
             reply_to,

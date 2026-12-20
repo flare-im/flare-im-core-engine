@@ -159,6 +159,16 @@ pub struct MediaCacheEntryVo {
     pub updated_at_ms: i64,
 }
 
+/// A local public media key as seen by one account session's cache watch.
+#[derive(Debug, Clone)]
+pub struct MediaCacheWatchSnapshot {
+    pub subscription_id: String,
+    pub session_generation: u64,
+    pub media_key: String,
+    pub revision: u64,
+    pub entry: Option<MediaCacheEntryVo>,
+}
+
 /// 本地媒体缓存空间概览（供设置页 / 清理 UI）。
 #[derive(Debug, Clone)]
 pub struct MediaCacheStatsVo {

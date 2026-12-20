@@ -55,6 +55,8 @@ use crate::infrastructure::transport::{
 
 const MAX_CONCURRENT_DIRECT_UPLOAD_PARTS: usize = 4;
 
+type CacheWriteCallback = Arc<dyn Fn(&MediaCacheEntryVo) + Send + Sync>;
+
 #[derive(Clone)]
 pub struct MediaService {
     start_media_task: fn(TaskFuture) -> Option<tokio::task::JoinHandle<()>>,
@@ -71,6 +73,7 @@ pub struct MediaService {
     /// same file download it once; the others wait and then read the cached copy.
     #[cfg(not(target_arch = "wasm32"))]
     cache_fills: download::CacheFills,
+    cache_written: Option<CacheWriteCallback>,
     /// Bounds how many different files download into the cache at once.
     #[cfg(not(target_arch = "wasm32"))]
     cache_fill_permits: Arc<tokio::sync::Semaphore>,
@@ -123,11 +126,20 @@ impl MediaService {
             access_memo: AccessMemo::default(),
             #[cfg(not(target_arch = "wasm32"))]
             cache_fills: Arc::default(),
+            cache_written: None,
             #[cfg(not(target_arch = "wasm32"))]
             cache_fill_permits: Arc::new(tokio::sync::Semaphore::new(
                 download::MAX_CONCURRENT_CACHE_FILLS,
             )),
         }
+    }
+
+    pub(crate) fn on_cache_write(
+        mut self,
+        written: impl Fn(&MediaCacheEntryVo) + Send + Sync + 'static,
+    ) -> Self {
+        self.cache_written = Some(Arc::new(written));
+        self
     }
 
     pub fn http(&self) -> &HttpClient {

@@ -30,7 +30,6 @@ use crate::extension::metrics::{MetricsRecorder, MetricsSink};
 use crate::extension::middleware::MiddlewareChain;
 use crate::extension::realtime::RealtimeHandlers;
 use crate::extension::storage::StoreProvider;
-use crate::infrastructure::platform::media::MediaService;
 use crate::infrastructure::transport::socket::SyncSocket;
 pub(crate) use crate::infrastructure::transport::{HttpClient, HttpRequestContext};
 use crate::runtime::assembler::device_config::SdkConfig;
@@ -54,6 +53,7 @@ pub(crate) mod account_config;
 pub(crate) mod device_config;
 mod event_bus;
 mod extensions;
+mod media;
 pub(crate) mod platform;
 pub(crate) mod storage;
 
@@ -423,7 +423,8 @@ fn assemble_session_apis(
         .set_reliable_queue(reliable_queue.clone());
     let bus = engine.bus().clone();
     let core_http = account_http(&options.config, wired, http_request_context);
-    let media_service = assemble_media(wired, &core_http, http_request_context);
+    let (media_service, media_watch) =
+        media::assemble_media(wired, &core_http, http_request_context);
     let message_send_use_case =
         assemble_message_send(wired, reliable_queue.clone(), media_service.clone());
     if let Some(queue) = engine.reliable_queue() {
@@ -512,6 +513,7 @@ fn assemble_session_apis(
         )
         .with_plugin_cards(capability_api.clone()),
         media,
+        media_watch,
         capability_api,
         presence_api,
         capability_registry,
@@ -626,31 +628,6 @@ fn account_http(
     client.with_core_bearer()
 }
 
-fn assemble_media(
-    wired: &EngineAssembly,
-    core_http: &HttpClient,
-    http_request_context: &Arc<HttpRequestContext>,
-) -> Arc<dyn MediaServiceAdapter> {
-    let store_ref = wired.engine.stores();
-    let media_http_client = core_http
-        .for_media()
-        .with_request_context(Arc::clone(http_request_context))
-        .with_core_bearer();
-    let default_media_service: Arc<dyn MediaServiceAdapter> = Arc::new(MediaService::new(
-        #[cfg(not(target_arch = "wasm32"))]
-        crate::runtime::executor::try_spawn_native_task,
-        media_http_client,
-        wired.current_user_id.clone(),
-        store_ref.upload_manifest_store.clone(),
-        store_ref.media_cache_store.clone(),
-        store_ref.media_cache_admin.clone(),
-        store_ref.user_file_download_store.clone(),
-        #[cfg(target_arch = "wasm32")]
-        store_ref.sent_picture_cache.clone(),
-    ));
-    wired.media_service.clone().unwrap_or(default_media_service)
-}
-
 fn register_capability_plugins(
     plugins: impl IntoIterator<Item = Arc<dyn SdkCapabilityPlugin>>,
 ) -> Result<Arc<SdkCapabilityRegistry>> {
@@ -722,6 +699,7 @@ fn assemble_conversation_views(
         session.clone(),
     );
     let queries = ConversationQueries::new(conversation_view_assembler, timeline.clone(), session);
+    let has_prefetch = prefetch_media.is_some();
     let view_api = Arc::new(ViewApi::from_reads(
         TimelineReads::new(timeline, queries.session_guard.clone())
             .with_read_summaries(read_summaries),
@@ -730,6 +708,11 @@ fn assemble_conversation_views(
         engine.sync_manager().attention(),
         prefetch_media,
     ));
+    let queries = queries.with_avatar_prefetch(
+        has_prefetch.then(|| {
+            Arc::new(view_api.engine.clone()) as Arc<dyn crate::domain::PublicMediaPrefetch>
+        }),
+    );
 
     (commands, queries, view_api)
 }

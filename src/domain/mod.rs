@@ -21,9 +21,9 @@ pub use crate::domain::conversation::port::store::{
     ConversationReader, ConversationStore, ConversationWriter, MemberKey,
 };
 pub use crate::domain::media::model::cache::{
-    DEFAULT_MEDIA_CACHE_MAX_BYTES, MediaCacheEntryVo, MediaCacheStatsVo, UserDownloadDirectoryVo,
-    UserFileDownloadResultVo, message_media_file_ids, row_gallery_originals,
-    row_is_gallery_picture, row_media_to_prefetch, visit_media_local_paths,
+    DEFAULT_MEDIA_CACHE_MAX_BYTES, MediaCacheEntryVo, MediaCacheStatsVo, MediaCacheWatchSnapshot,
+    UserDownloadDirectoryVo, UserFileDownloadResultVo, message_media_file_ids,
+    row_gallery_originals, row_is_gallery_picture, row_media_to_prefetch, visit_media_local_paths,
 };
 pub use crate::domain::media::model::download_manifest::{
     DownloadManifestState, MediaDownloadManifestVo, MediaDownloadPartVo,
@@ -42,7 +42,9 @@ pub use crate::domain::media::model::upload_manifest::{
 };
 #[cfg(target_arch = "wasm32")]
 pub use crate::domain::media::port::cache::SentPictureCacheWriter;
-pub use crate::domain::media::port::cache::{MediaCacheInvalidator, MediaCacheStore};
+pub use crate::domain::media::port::cache::{
+    MediaCacheInvalidator, MediaCacheStore, PublicMediaPrefetch,
+};
 pub use crate::domain::media::port::cache_admin::MediaCacheAdmin;
 pub use crate::domain::media::port::download::UserFileDownloadStore;
 pub use crate::domain::media::port::manifest::UploadManifestStore;
