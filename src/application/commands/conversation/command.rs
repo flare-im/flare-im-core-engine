@@ -9,7 +9,12 @@ use crate::domain::conversation::model::LocalConversationVisibility;
 use crate::domain::link::port::Clock;
 use crate::domain::session::port::{CurrentUser, TaskSpawner};
 use crate::domain::sync::port::SessionSyncRunner;
-use crate::domain::{Conversation, ConversationParticipant, mark_settings_dirty, notify_all};
+use crate::domain::timeline::cleared_history_range;
+use crate::domain::{
+    Conversation, ConversationParticipant, ConversationTombstone, SyncCursorVo,
+    apply_remote_settings_version, is_settings_dirty, mark_settings_dirty, notify_all,
+    stamp_tombstone_floor, user_settings_version,
+};
 use crate::domain::{
     ConversationIdentityService, ConversationReadService, ConversationStore, SyncCursorStore,
     TimelineCoverageStore,
@@ -156,6 +161,61 @@ impl ConversationCommandUseCase {
         Ok(())
     }
 
+    fn is_retryable_settings_error(error: &CoreSdkError) -> bool {
+        error.is_retryable()
+            || matches!(
+                error.code(),
+                Some(
+                    ErrorCode::NotConnected
+                        | ErrorCode::ConnectionClosed
+                        | ErrorCode::NetworkConnectionLost
+                        | ErrorCode::NetworkError
+                        | ErrorCode::NetworkTimeout
+                        | ErrorCode::ServiceUnavailable
+                )
+            )
+    }
+
+    /// Writes a local preference (`is_pinned` / `is_muted` / `is_archived`), marks it dirty,
+    /// pushes to the server, and retains the dirty flag for `ConversationSettingsSyncTask` when
+    /// offline or transiently failing. Non-retryable rejections roll back local state.
+    async fn push_or_queue_user_setting(
+        &self,
+        conversation_id: &str,
+        patch: ConversationUserSettingsPatch,
+    ) -> Result<bool> {
+        match self.after_user_settings_write(conversation_id, patch).await {
+            Ok(()) => Ok(true),
+            Err(error) if Self::is_retryable_settings_error(&error) => {
+                tracing::debug!(
+                    conversation_id,
+                    %error,
+                    "conversation setting retained dirty for background synchronization"
+                );
+                Ok(false)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn clear_settings_dirty_flag(&self, conversation_id: &str) {
+        if let Ok(Some(mut conversation)) = self.store.get(conversation_id).await {
+            let version = user_settings_version(&conversation);
+            apply_remote_settings_version(&mut conversation, version);
+            if let Err(error) = self
+                .store
+                .save_authoritative_user_settings(&conversation)
+                .await
+            {
+                tracing::warn!(
+                    conversation_id,
+                    %error,
+                    "failed to clear settings_dirty after rollback"
+                );
+            }
+        }
+    }
+
     pub async fn current_user_id(&self) -> Result<String> {
         let uid = self
             .current_user_id
@@ -167,6 +227,31 @@ impl ConversationCommandUseCase {
             return Err(CoreSdkError::localized(ErrorCode::NotConnected, "未连接"));
         }
         Ok(uid)
+    }
+
+    async fn read_reopen_tombstone(
+        &self,
+        existing: &Option<Conversation>,
+        conversation_id: &str,
+    ) -> Result<Option<ConversationTombstone>> {
+        if existing.is_none()
+            && let Some(cursors) = self.cursors.as_deref()
+        {
+            ConversationLocalLifecycle::read_tombstone(cursors, conversation_id).await
+        } else {
+            Ok(None)
+        }
+    }
+
+    async fn clear_reopen_tombstone(
+        &self,
+        reopened: bool,
+        conversation_id: &str,
+    ) -> Result<()> {
+        if reopened && let Some(cursors) = self.cursors.as_deref() {
+            ConversationLocalLifecycle::clear_tombstone(cursors, conversation_id).await?;
+        }
+        Ok(())
     }
 
     pub async fn get_or_create(
@@ -181,6 +266,9 @@ impl ConversationCommandUseCase {
             conversation_type,
         )?;
         let existing = self.store.get(&conversation_id).await?;
+        let reopened_tombstone = self
+            .read_reopen_tombstone(&existing, &conversation_id)
+            .await?;
         let (mut conversation, mut needs_persist) = self.identity_service.merge_or_create(
             existing,
             conversation_id,
@@ -188,6 +276,10 @@ impl ConversationCommandUseCase {
             source_id,
             conversation_type,
         );
+        if let Some(tombstone) = &reopened_tombstone {
+            stamp_tombstone_floor(&mut conversation, tombstone.deleted_through_seq);
+            needs_persist = true;
+        }
         // 单聊:把会话连同**双方**参与者一次性交服务端建立(幂等),确保对端成为可投递参与者。
         // 否则服务端会话只含先动作的一方,首发方的消息读扩散时跳过对端 → 单聊单向不达(对端收不到)。
         // Explicit opening is also a request to restore this user's hidden single
@@ -233,6 +325,11 @@ impl ConversationCommandUseCase {
             self.store
                 .save_batch(std::slice::from_ref(&conversation))
                 .await?;
+            self.clear_reopen_tombstone(
+                reopened_tombstone.is_some(),
+                &conversation.conversation_id,
+            )
+            .await?;
         }
         Ok(conversation)
     }
@@ -265,6 +362,9 @@ impl ConversationCommandUseCase {
             &ConversationType::Group,
         )?;
         let existing = self.store.get(&conversation_id).await?;
+        let reopened_tombstone = self
+            .read_reopen_tombstone(&existing, &conversation_id)
+            .await?;
         let (mut conversation, _) = self.identity_service.merge_or_create(
             existing,
             conversation_id,
@@ -272,6 +372,9 @@ impl ConversationCommandUseCase {
             &group_key,
             &ConversationType::Group,
         );
+        if let Some(tombstone) = &reopened_tombstone {
+            stamp_tombstone_floor(&mut conversation, tombstone.deleted_through_seq);
+        }
         // channel_id 绝不存整张成员表:去重身份已由 conversation_id(=hash(group_key))承担,成员在
         // participants/ext。把 "users:<全体成员>" 塞 channel_id 会让每条消息 channel_id 膨胀到 O(成员)
         // (穿 WAL/NATS/投递),大群直接压垮管线。ad-hoc 用户集合群无外部频道名,channel_id 取恒定大小的
@@ -344,6 +447,8 @@ impl ConversationCommandUseCase {
         }
 
         self.store.save_batch(&[conversation.clone()]).await?;
+        self.clear_reopen_tombstone(reopened_tombstone.is_some(), &conversation.conversation_id)
+            .await?;
         Ok(conversation)
     }
 
@@ -409,34 +514,155 @@ impl ConversationCommandUseCase {
     }
 
     pub async fn delete(&self, conversation_id: &str) -> Result<()> {
-        self.current_user_id().await?;
-        self.store.delete(conversation_id).await
+        let user_id = self.current_user_id().await?;
+        let (cutoff, existing_tombstone) = ConversationLocalLifecycle::compute_delete_cutoff(
+            self.store.as_ref(),
+            self.cursors.as_deref(),
+            &user_id,
+            conversation_id,
+        )
+        .await?;
+        let membership_revoked = existing_tombstone
+            .as_ref()
+            .is_some_and(|tombstone| tombstone.membership_revoked);
+
+        let mut pending_server_clear = existing_tombstone
+            .as_ref()
+            .is_some_and(|tombstone| tombstone.pending_server_clear);
+        if cutoff > 0 {
+            if let Some(sync) = &self.settings_sync {
+                match sync
+                    .push_conversation_user_settings(
+                        conversation_id,
+                        0,
+                        ConversationUserSettingsPatch {
+                            clear_history_through_seq: Some(cutoff),
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                {
+                    Ok(()) => {
+                        pending_server_clear = false;
+                        if let Some(cursors) = self.cursors.as_deref() {
+                            ConversationLocalLifecycle::clear_pending_tombstone_clear(
+                                cursors,
+                                conversation_id,
+                                cutoff,
+                            )
+                            .await?;
+                        }
+                    }
+                    Err(error) => {
+                        tracing::debug!(
+                            conversation_id,
+                            cutoff,
+                            %error,
+                            "deferred server clear_history_through_seq upload for deleted conversation"
+                        );
+                        pending_server_clear = true;
+                    }
+                }
+            } else {
+                pending_server_clear = true;
+            }
+        }
+
+        self.store.delete(conversation_id).await?;
+
+        if let Some(cursors) = self.cursors.as_deref() {
+            let tombstone = ConversationTombstone {
+                deleted_through_seq: cutoff,
+                pending_server_clear,
+                membership_revoked,
+                deleted_at_ms: self.clock.now_ms(),
+            };
+            ConversationLocalLifecycle::save_tombstone(cursors, conversation_id, &tombstone)
+                .await?;
+            if pending_server_clear && cutoff > 0 {
+                ConversationLocalLifecycle::record_pending_tombstone_clear(
+                    cursors,
+                    conversation_id,
+                    cutoff,
+                )
+                .await?;
+            }
+            if cutoff > 0 {
+                cursors
+                    .save_conversation_cursor(&SyncCursorVo {
+                        user_id,
+                        conversation_id: conversation_id.to_string(),
+                        last_seq: cutoff,
+                        synced_at: self.clock.now_ms(),
+                    })
+                    .await?;
+            }
+        }
+        if let (Some(coverage), Some(range)) = (
+            self.timeline_coverage.as_deref(),
+            cleared_history_range(cutoff),
+        ) {
+            coverage.add(conversation_id, range).await?;
+        }
+        Ok(())
     }
 
     pub async fn set_pinned(&self, conversation_id: &str, pinned: bool) -> Result<()> {
         self.current_user_id().await?;
+        let before = self.store.get(conversation_id).await?;
+        let previous = before.as_ref().map(|conversation| conversation.is_pinned);
+        let was_dirty = before.as_ref().is_some_and(is_settings_dirty);
         self.store.set_pinned(conversation_id, pinned).await?;
-        self.after_user_settings_write(
-            conversation_id,
-            ConversationUserSettingsPatch {
-                is_pinned: Some(pinned),
-                ..Default::default()
-            },
-        )
-        .await
+        if let Err(error) = self
+            .push_or_queue_user_setting(
+                conversation_id,
+                ConversationUserSettingsPatch {
+                    is_pinned: Some(pinned),
+                    ..Default::default()
+                },
+            )
+            .await
+        {
+            if let Some(previous) = previous.filter(|previous| *previous != pinned)
+                && let Err(rollback_err) = self.store.set_pinned(conversation_id, previous).await
+            {
+                tracing::warn!(conversation_id, %rollback_err, "failed to restore is_pinned after rejected update");
+            }
+            if !was_dirty {
+                self.clear_settings_dirty_flag(conversation_id).await;
+            }
+            return Err(error);
+        }
+        Ok(())
     }
 
     pub async fn set_muted(&self, conversation_id: &str, muted: bool) -> Result<()> {
         self.current_user_id().await?;
+        let before = self.store.get(conversation_id).await?;
+        let previous = before.as_ref().map(|conversation| conversation.is_muted);
+        let was_dirty = before.as_ref().is_some_and(is_settings_dirty);
         self.store.set_muted(conversation_id, muted).await?;
-        self.after_user_settings_write(
-            conversation_id,
-            ConversationUserSettingsPatch {
-                is_muted: Some(muted),
-                ..Default::default()
-            },
-        )
-        .await
+        if let Err(error) = self
+            .push_or_queue_user_setting(
+                conversation_id,
+                ConversationUserSettingsPatch {
+                    is_muted: Some(muted),
+                    ..Default::default()
+                },
+            )
+            .await
+        {
+            if let Some(previous) = previous.filter(|previous| *previous != muted)
+                && let Err(rollback_err) = self.store.set_muted(conversation_id, previous).await
+            {
+                tracing::warn!(conversation_id, %rollback_err, "failed to restore is_muted after rejected update");
+            }
+            if !was_dirty {
+                self.clear_settings_dirty_flag(conversation_id).await;
+            }
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// 大群里打开或关掉「全部消息通知」：先写本地，再同步到服务端；服务端没有收下时本地退回原值，
@@ -473,15 +699,31 @@ impl ConversationCommandUseCase {
 
     pub async fn set_archived(&self, conversation_id: &str, archived: bool) -> Result<()> {
         self.current_user_id().await?;
+        let before = self.store.get(conversation_id).await?;
+        let previous = before.as_ref().map(|conversation| conversation.is_archived);
+        let was_dirty = before.as_ref().is_some_and(is_settings_dirty);
         self.store.set_archived(conversation_id, archived).await?;
-        self.after_user_settings_write(
-            conversation_id,
-            ConversationUserSettingsPatch {
-                is_archived: Some(archived),
-                ..Default::default()
-            },
-        )
-        .await
+        if let Err(error) = self
+            .push_or_queue_user_setting(
+                conversation_id,
+                ConversationUserSettingsPatch {
+                    is_archived: Some(archived),
+                    ..Default::default()
+                },
+            )
+            .await
+        {
+            if let Some(previous) = previous.filter(|previous| *previous != archived)
+                && let Err(rollback_err) = self.store.set_archived(conversation_id, previous).await
+            {
+                tracing::warn!(conversation_id, %rollback_err, "failed to restore is_archived after rejected update");
+            }
+            if !was_dirty {
+                self.clear_settings_dirty_flag(conversation_id).await;
+            }
+            return Err(error);
+        }
+        Ok(())
     }
 
     pub async fn mark_unread(&self, conversation_id: &str) -> Result<u32> {

@@ -91,6 +91,11 @@ impl ViewEngine {
             seq,
             ..
         } = pull;
+        if *seq == 0 {
+            return self
+                .read_uncached_message_id_anchor(sync, conversation_id, *page_size, anchor)
+                .await;
+        }
         if retry {
             // Reconnect may have already materialized the requested range.
             let (window, missing) = self
@@ -100,14 +105,59 @@ impl ViewEngine {
                 return Ok((window, None));
             }
         }
-        let limit = i32::try_from((*page_size / 2).max(1)).unwrap_or(i32::MAX);
+        self.pull_around_seq(sync, conversation_id, *page_size, anchor, *seq)
+            .await
+    }
+
+    async fn read_uncached_message_id_anchor(
+        &self,
+        sync: &dyn SessionSyncRunner,
+        conversation_id: &str,
+        page_size: u32,
+        anchor: &TimelineAnchor,
+    ) -> Result<(TimelineWindow, Option<CoreSdkError>)> {
+        let mut sync_error = None;
+        let (window, missing) = self.window_around(conversation_id, page_size, anchor).await?;
+        let resolved_missing = match missing {
+            None => return Ok((window, None)),
+            Some(resolved) if resolved > 0 => Some(resolved),
+            Some(_) => {
+                if let Err(error) = sync.request_message_sync(conversation_id).await {
+                    sync_error = Some(error);
+                }
+                let (after_sync, still_missing) =
+                    self.window_around(conversation_id, page_size, anchor).await?;
+                match still_missing {
+                    None => return Ok((after_sync, None)),
+                    Some(resolved) if resolved > 0 => Some(resolved),
+                    Some(_) => return Ok((after_sync, sync_error)),
+                }
+            }
+        };
+        if let Some(resolved_seq) = resolved_missing {
+            return self
+                .pull_around_seq(sync, conversation_id, page_size, anchor, resolved_seq)
+                .await;
+        }
+        Ok((window, sync_error))
+    }
+
+    async fn pull_around_seq(
+        &self,
+        sync: &dyn SessionSyncRunner,
+        conversation_id: &str,
+        page_size: u32,
+        anchor: &TimelineAnchor,
+        seq: u64,
+    ) -> Result<(TimelineWindow, Option<CoreSdkError>)> {
+        let limit = i32::try_from((page_size / 2).max(1)).unwrap_or(i32::MAX);
         let (older, newer) = futures::future::join(
             sync.request_message_backfill_before_seq(conversation_id, seq.saturating_add(1), limit),
-            sync.request_message_page_after_seq_detached(conversation_id, *seq, limit),
+            sync.request_message_page_after_seq_detached(conversation_id, seq, limit),
         )
         .await;
         let (window, missing) = self
-            .window_around(conversation_id, *page_size, anchor)
+            .window_around(conversation_id, page_size, anchor)
             .await?;
         // One side can make progress even if the other side lost the link.
         let error = missing.and_then(|_| older.err().or_else(|| newer.err()));

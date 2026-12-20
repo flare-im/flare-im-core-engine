@@ -71,7 +71,8 @@ impl ApplyInbound {
                 stores.conversations.clone(),
                 bus.clone(),
                 queue,
-            ),
+            )
+            .with_cursors(stores.cursors.clone()),
             projection: ConversationProjectionApplier::new(stores.clone(), bus.clone()),
         }
     }

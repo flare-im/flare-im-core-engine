@@ -351,18 +351,26 @@ fn resolve_tap(
             .map(|value| value.trim())
             .filter(|value| !value.is_empty())
     };
-    let (Some((user_id, app_id)), Some(uid), Some(app), Some(conversation_id)) = (
-        account,
-        text("uid"),
-        text("app_id"),
-        text("conversation_id"),
-    ) else {
+    let (Some((user_id, app_id)), Some(uid), Some(app)) =
+        (account, text("uid"), text("app_id"))
+    else {
         return NotificationTapResult::default();
     };
     if uid != user_id || normalize_app_id(app) != app_id {
         return NotificationTapResult::default();
     }
     let route = text("route").map(ToOwned::to_owned);
+    let Some(conversation_id) = text("conversation_id") else {
+        // Pure route-only inbox notice without a conversation id.
+        if route.is_none() {
+            return NotificationTapResult::default();
+        }
+        return NotificationTapResult {
+            message_id: text("message_id").map(ToOwned::to_owned),
+            route,
+            ..NotificationTapResult::default()
+        };
+    };
     // 收件箱里的个人通知不是会话：只给消息与 route，去哪由业务解释 route。
     if is_user_inbox(conversation_id) {
         return NotificationTapResult {

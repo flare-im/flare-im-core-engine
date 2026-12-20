@@ -143,6 +143,30 @@ impl ConversationWriter for MemoryConversationStore {
         ConversationWriter::save_batch(self, std::slice::from_ref(conversation)).await
     }
 
+    async fn save_authoritative_user_settings(&self, conversation: &Conversation) -> Result<()> {
+        if conversation.conversation_id.trim().is_empty() {
+            return Err(CoreSdkError::localized(
+                ErrorCode::InvalidParameter,
+                "conversationId 不能为空",
+            ));
+        }
+        let messages = self.messages.read().await;
+        let mut data = self.data.write().await;
+        let mut merged = merge_authoritative_user_settings(
+            data.get(&conversation.conversation_id),
+            conversation,
+        );
+        if let Some(message) = merged
+            .last_message_id
+            .as_ref()
+            .and_then(|id| messages.get(id))
+        {
+            clear_retained_conversation_preview(&mut merged, message);
+        }
+        data.insert(merged.conversation_id.clone(), merged);
+        Ok(())
+    }
+
     async fn update_unread(
         &self,
         conversation_id: &str,

@@ -227,6 +227,24 @@ impl ViewEngine {
                 };
                 let mut next = registration.window.clone();
                 merge_live(&mut next, rows);
+                if let Some(pending) = registration
+                    .pending_anchor
+                    .as_ref()
+                    .filter(|pending| pending.seq == 0)
+                    && let Some(target_id) = pending
+                        .anchor
+                        .message_id
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|id| !id.is_empty())
+                    && let Some(matched) = next.messages.iter().find(|message| {
+                        message.server_id.trim() == target_id
+                            || message.client_msg_id.trim() == target_id
+                    })
+                {
+                    next.anchor_key = Some(matched.row_key());
+                    registration.pending_anchor = None;
+                }
                 if header.is_some() {
                     next.conversation = header.clone();
                 }

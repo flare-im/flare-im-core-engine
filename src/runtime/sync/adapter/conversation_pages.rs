@@ -56,10 +56,17 @@ impl SyncProtocolAdapter {
             .map(|c| c.last_seq)
             .unwrap_or(0);
         let conversation = self.stores.conversations.get(conversation_id).await?;
+        let tombstone_floor = crate::application::ConversationLocalLifecycle::read_tombstone(
+            self.stores.cursors.as_ref(),
+            conversation_id,
+        )
+        .await?
+        .map_or(0, |tombstone| tombstone.deleted_through_seq);
         let cleared_floor = conversation
             .as_ref()
             .map(crate::domain::sync_visibility_floor)
-            .unwrap_or(0);
+            .unwrap_or(0)
+            .max(tombstone_floor);
         let local_max_seq = self
             .stores
             .conversations

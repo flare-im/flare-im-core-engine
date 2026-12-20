@@ -254,6 +254,7 @@ pub mod spi {
     pub use crate::application::ParticipantDisplayProjectionApplier;
     pub use crate::application::commands::sync::engine::domain::SyncDomain;
     pub use crate::domain::ConnectTokenRefresher;
+    pub use crate::domain::ConversationTombstone;
     pub use crate::domain::UserProfile;
     pub use crate::domain::conversation::model::ConversationType;
     pub use crate::domain::conversation::model::id::{
@@ -372,12 +373,16 @@ pub mod storage {
         MediaUploadManifestVo, MediaUploadPartVo, MessageDeliveryService, RetentionEventKind,
         UploadManifestState, UploadManifestStore, UploadSourceKind, advance_message_event,
         apply_retention_event, business_name, encode_plugin_message_state,
-        enforce_retention_visibility, merge_incoming_conversation_summary,
+        enforce_retention_visibility, merge_authoritative_user_settings,
+        merge_incoming_conversation_summary,
         merge_message_event_state, message_attribute_seq, message_visible_after_clear,
         retention_hides_content, validate_plugin_shared_state, write_message_mark,
         write_plugin_message_state, write_plugin_shared_state,
     };
-    pub use crate::domain::{UserProfile, local_cleared_through_seq};
+    pub use crate::domain::{
+        UserProfile, conversation_tombstone_key, local_cleared_through_seq,
+        parse_conversation_tombstone,
+    };
     pub use crate::extension::capability::port::{
         MAX_TERMINAL_ERROR_CODES, bundle_storage_error, bundle_storage_quota_exceeded,
         command_error, consent_error, is_bundle_storage_quota_error, valid_consent_key, valid_key,

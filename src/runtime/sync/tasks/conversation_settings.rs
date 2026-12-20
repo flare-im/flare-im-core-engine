@@ -3,11 +3,13 @@
 use std::pin::Pin;
 use std::sync::Arc;
 
-use tracing::debug;
+use tracing::{debug, warn};
 
 use super::super::SyncProtocolAdapter;
+use crate::application::ConversationLocalLifecycle;
+use crate::application::commands::sync::tasks::conversation_settings_sync::ConversationUserSettingsPatch;
+use crate::domain::is_settings_dirty;
 use crate::domain::sync::model::{SyncFailurePolicy, SyncMode, SyncTaskResult};
-use crate::domain::{is_settings_dirty, user_settings_version};
 use crate::extension::sync::{SyncContext, SyncResult, SyncTask};
 
 pub struct ConversationSettingsSyncTask(pub(crate) Arc<SyncProtocolAdapter>);
@@ -46,15 +48,60 @@ impl SyncTask for ConversationSettingsSyncTask {
                 if !is_settings_dirty(conversation) {
                     continue;
                 }
-                let base = user_settings_version(conversation);
-                handler
+                if let Err(error) = handler
                     .push_conversation_user_settings_from_local(
                         &conversation.conversation_id,
-                        base,
+                        0,
                         conversation,
                     )
-                    .await?;
+                    .await
+                {
+                    warn!(
+                        conversation_id = %conversation.conversation_id,
+                        %error,
+                        "replaying dirty conversation settings failed; will retry on next sync"
+                    );
+                    continue;
+                }
                 pushed = pushed.saturating_add(1);
+            }
+            let pending_clears =
+                ConversationLocalLifecycle::pending_tombstone_clears(ctx.store.cursors.as_ref())
+                    .await
+                    .unwrap_or_default();
+            for (conversation_id, cutoff) in pending_clears {
+                if cutoff == 0 {
+                    continue;
+                }
+                match handler
+                    .push_conversation_user_settings(
+                        &conversation_id,
+                        0,
+                        ConversationUserSettingsPatch {
+                            clear_history_through_seq: Some(cutoff),
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                {
+                    Ok(()) => {
+                        let _ = ConversationLocalLifecycle::clear_pending_tombstone_clear(
+                            ctx.store.cursors.as_ref(),
+                            &conversation_id,
+                            cutoff,
+                        )
+                        .await;
+                        pushed = pushed.saturating_add(1);
+                    }
+                    Err(error) => {
+                        warn!(
+                            conversation_id = %conversation_id,
+                            cutoff,
+                            %error,
+                            "replaying deleted conversation history cutoff failed; will retry"
+                        );
+                    }
+                }
             }
             debug!(
                 task = "conversation_user_settings",

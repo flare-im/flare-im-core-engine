@@ -228,3 +228,81 @@ async fn sqlite_offline_summary_refreshes_cached_message_on_edit_then_recall() {
         );
     }
 }
+
+async fn assert_same_version_confirmed_settings_clears_dirty(stores: StoreProvider) {
+    use crate::domain::conversation::model::user_settings::ConfirmedConversationSettings;
+    use crate::domain::{
+        apply_remote_settings_version, is_settings_dirty, mark_settings_dirty,
+        user_settings_version,
+    };
+
+    let (adapter, stores) = adapter_with_stores(stores).await;
+    let mut conv = Conversation::from_conversation_id(CONVERSATION.into());
+    conv.is_pinned = true;
+    apply_remote_settings_version(&mut conv, 4);
+    mark_settings_dirty(&mut conv);
+    stores.conversations.save_batch(&[conv]).await.unwrap();
+    let before = stores.conversations.get(CONVERSATION).await.unwrap().unwrap();
+    assert!(is_settings_dirty(&before));
+    assert_eq!(user_settings_version(&before), 4);
+
+    // Stale remote summary via save_batch (version <= 4) MUST still respect local dirty settings.
+    let mut stale_summary = Conversation::from_conversation_id(CONVERSATION.into());
+    stale_summary.is_pinned = false;
+    apply_remote_settings_version(&mut stale_summary, 4);
+    stores.conversations.save_batch(&[stale_summary]).await.unwrap();
+    let after_stale = stores.conversations.get(CONVERSATION).await.unwrap().unwrap();
+    assert!(
+        after_stale.is_pinned && is_settings_dirty(&after_stale),
+        "stale remote summary save_batch must keep local dirty preference intact"
+    );
+
+    // Server confirms the push with the SAME settings_version (4): dirty must clear to "0".
+    adapter
+        .apply_confirmed_conversation_settings(
+            CONVERSATION,
+            ConfirmedConversationSettings {
+                history_cleared_through_seq: None,
+                is_pinned: true,
+                is_muted: false,
+                is_mention_only: false,
+                is_archived: false,
+                draft: String::new(),
+                notify_all: false,
+                settings_version: 4,
+            },
+        )
+        .await
+        .unwrap();
+
+    let after = stores.conversations.get(CONVERSATION).await.unwrap().unwrap();
+    assert!(after.is_pinned);
+    assert_eq!(user_settings_version(&after), 4);
+    assert!(
+        !is_settings_dirty(&after),
+        "P1-2: same-version confirmation in push_conversation_user_settings must clear EXT_SETTINGS_DIRTY to 0"
+    );
+}
+
+#[tokio::test]
+async fn b09_memory_confirmed_same_version_settings_clears_dirty() {
+    assert_same_version_confirmed_settings_clears_dirty(in_memory_im_provider()).await;
+}
+
+#[cfg(all(feature = "storage-sqlite", not(target_arch = "wasm32")))]
+#[tokio::test]
+async fn b09_sqlite_confirmed_same_version_settings_clears_dirty() {
+    use crate::infrastructure::persistence::{
+        SqliteConversationRepo, SqliteMessageRepo, SqliteSyncCursorRepo,
+        SqliteTimelineCoverageRepo, sqlite_init_schema,
+    };
+
+    let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+    sqlite_init_schema(&pool).await.unwrap();
+    let mut stores = in_memory_im_provider();
+    stores.messages = Arc::new(SqliteMessageRepo::new(pool.clone()));
+    stores.conversations = Arc::new(SqliteConversationRepo::new(pool.clone()));
+    stores.cursors = Arc::new(SqliteSyncCursorRepo::new(pool.clone()));
+    stores.timeline_coverage = Arc::new(SqliteTimelineCoverageRepo::new(pool));
+    assert_same_version_confirmed_settings_clears_dirty(stores).await;
+}

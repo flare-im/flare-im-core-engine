@@ -17,7 +17,8 @@ use crate::domain::{
     ConversationReader, ConversationWriter, EditApplyResult, MessageReader, MessageStore,
     MessageWriter, OperationApplyResult, RetentionEventKind, advance_message_event,
     apply_retention_event, encode_plugin_message_state, enforce_retention_visibility,
-    mark_outgoing_message_read, merge_incoming_conversation_summary, merge_message_event_state,
+    mark_outgoing_message_read, merge_authoritative_user_settings,
+    merge_incoming_conversation_summary, merge_message_event_state,
     message_attribute_seq, retention_hides_content, validate_plugin_shared_state,
     write_message_mark, write_plugin_message_state, write_plugin_shared_state,
 };

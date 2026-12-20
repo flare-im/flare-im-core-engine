@@ -529,14 +529,13 @@ impl Dispatcher {
     ) -> bool {
         match ev.payload.as_ref() {
             Some(EventPayload::Conversation(conversation)) => {
-                if conversation.history_cleared_through_seq.is_some()
-                    && !current_user_id.is_empty()
+                if !current_user_id.is_empty()
                     && let Some(sync) = self.session_sync.clone()
                 {
                     let user_id = current_user_id.to_owned();
                     spawn_background(async move {
                         if let Err(error) = sync.request_history_visibility_sync(&user_id).await {
-                            warn!(%error, "history visibility sync failed after clear hint");
+                            warn!(%error, "conversation summary sync failed after update hint");
                         }
                     });
                 }

@@ -1,3 +1,4 @@
+use crate::application::ConversationLocalLifecycle;
 use crate::application::InboundSource;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
@@ -7,7 +8,8 @@ use crate::domain::ReliableSendQueuePort;
 use crate::domain::message::model::SendAck;
 use crate::domain::{
     ConversationIdRewrite, ConversationIdentityService, ConversationStore,
-    IncomingMessageConvergenceDecision, MessageDeliveryService, MessageStore,
+    IncomingMessageConvergenceDecision, MessageDeliveryService, MessageStore, SyncCursorStore,
+    tombstone_blocks_message,
 };
 use crate::error::Result;
 use crate::events::port::EventPublisher;
@@ -18,6 +20,7 @@ pub(crate) struct IncomingMessageConverger {
     make_ack: fn(&IMMessage) -> SendAck,
     message_store: Arc<dyn MessageStore>,
     conversation_store: Arc<dyn ConversationStore>,
+    cursors: Option<Arc<dyn SyncCursorStore>>,
     bus: EventBus,
     reliable_queue: Arc<RwLock<Option<Arc<dyn ReliableSendQueuePort>>>>,
 }
@@ -34,9 +37,15 @@ impl IncomingMessageConverger {
             make_ack,
             message_store,
             conversation_store,
+            cursors: None,
             bus,
             reliable_queue: Arc::new(RwLock::new(reliable_queue)),
         }
+    }
+
+    pub(crate) fn with_cursors(mut self, cursors: Arc<dyn SyncCursorStore>) -> Self {
+        self.cursors = Some(cursors);
+        self
     }
 
     pub(crate) fn set_reliable_queue(
@@ -79,16 +88,16 @@ impl IncomingMessageConverger {
             .into_iter()
             .map(|c| (c.conversation_id.clone(), c))
             .collect();
+        let tombstones = self.load_tombstones(&ids).await?;
         let mut out = Vec::with_capacity(messages.len());
         for message in messages {
             let local_by_client = trimmed_lookup(&local_by_client, &message.client_msg_id);
             let local_by_server = trimmed_lookup(&local_by_server, &message.server_id);
             let conversation = conversations.get(&message.conversation_id);
-            let floor = conversation
-                .map(crate::domain::sync_visibility_floor)
-                .unwrap_or_default();
-            let visible = !message.is_sync_skip()
-                && crate::domain::message_visible_after_clear(&message, floor);
+            let tombstone = tombstones.get(&message.conversation_id);
+            let Some(visible) = Self::message_visibility(&message, conversation, tombstone) else {
+                continue;
+            };
             match MessageDeliveryService::decide_incoming_message_convergence(
                 current_user_id,
                 &message,
@@ -164,6 +173,33 @@ impl IncomingMessageConverger {
             }
         }
         Ok(out)
+    }
+
+    async fn load_tombstones(
+        &self,
+        ids: &[String],
+    ) -> Result<HashMap<String, crate::domain::ConversationTombstone>> {
+        match self.cursors.as_deref() {
+            Some(cursors) => ConversationLocalLifecycle::read_tombstones(cursors, ids).await,
+            None => Ok(HashMap::new()),
+        }
+    }
+
+    fn message_visibility(
+        message: &IMMessage,
+        conversation: Option<&crate::domain::Conversation>,
+        tombstone: Option<&crate::domain::ConversationTombstone>,
+    ) -> Option<bool> {
+        if tombstone
+            .is_some_and(|tombstone| tombstone_blocks_message(tombstone, message.conversation_seq))
+        {
+            return None;
+        }
+        let floor = conversation
+            .map(crate::domain::sync_visibility_floor)
+            .unwrap_or_default()
+            .max(tombstone.map_or(0, |tombstone| tombstone.deleted_through_seq));
+        Some(!message.is_sync_skip() && crate::domain::message_visible_after_clear(message, floor))
     }
 
     async fn local_by_client_msg_id(

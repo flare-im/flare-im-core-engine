@@ -141,6 +141,15 @@ impl SyncProtocolAdapter {
                 "server did not confirm the conversation history cutoff",
             ));
         }
+        self.apply_confirmed_conversation_settings(conversation_id, settings)
+            .await
+    }
+
+    pub(crate) async fn apply_confirmed_conversation_settings(
+        &self,
+        conversation_id: &str,
+        settings: crate::domain::conversation::model::user_settings::ConfirmedConversationSettings,
+    ) -> Result<()> {
         if let Some(mut conversation) = self.stores.conversations.get(conversation_id).await? {
             if let Some(cutoff) = settings.history_cleared_through_seq {
                 let confirmed_floor =
@@ -170,7 +179,7 @@ impl SyncProtocolAdapter {
             apply_remote_settings_version(&mut conversation, settings.settings_version);
             self.stores
                 .conversations
-                .save_batch(&[conversation])
+                .save_authoritative_user_settings(&conversation)
                 .await?;
         }
         Ok(())

@@ -111,11 +111,9 @@ impl ConversationCommands {
     pub(crate) async fn set_pinned(&self, conversation_id: &str, pinned: bool) -> Result<()> {
         self.session_guard
             .run(async {
-                self.command_use_case
-                    .set_pinned(conversation_id, pinned)
-                    .await?;
+                let result = self.command_use_case.set_pinned(conversation_id, pinned).await;
                 self.publish_updated(conversation_id);
-                Ok(())
+                result
             })
             .await
     }
@@ -123,11 +121,9 @@ impl ConversationCommands {
     pub(crate) async fn set_muted(&self, conversation_id: &str, muted: bool) -> Result<()> {
         self.session_guard
             .run(async {
-                self.command_use_case
-                    .set_muted(conversation_id, muted)
-                    .await?;
+                let result = self.command_use_case.set_muted(conversation_id, muted).await;
                 self.publish_updated(conversation_id);
-                Ok(())
+                result
             })
             .await
     }
@@ -151,11 +147,12 @@ impl ConversationCommands {
     pub(crate) async fn set_archived(&self, conversation_id: &str, archived: bool) -> Result<()> {
         self.session_guard
             .run(async {
-                self.command_use_case
+                let result = self
+                    .command_use_case
                     .set_archived(conversation_id, archived)
-                    .await?;
+                    .await;
                 self.publish_updated(conversation_id);
-                Ok(())
+                result
             })
             .await
     }

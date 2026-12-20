@@ -364,7 +364,7 @@ async fn unsuccessful_and_slow_opens_do_not_take_foreground_priority() {
     let failed = h
         .view
         .open_timeline(OpenTimelineViewRequest {
-            conversation_id: "missing".into(),
+            conversation_id: "".into(),
             message_limit: 4,
             anchor: Some(TimelineAnchor {
                 message_id: Some("unknown".into()),
@@ -977,4 +977,47 @@ async fn an_older_slow_open_cannot_replace_a_newer_same_conversation_view() {
             .timelines
             .contains_key(&newest_id)
     );
+}
+
+#[tokio::test]
+async fn b01_opening_around_uncached_message_id_without_seq_falls_back_to_latest_and_locates_after_sync()
+{
+    let h = Harness::new(Setup {
+        page_size: 40,
+        max_seq: 10,
+        visible_after_seq: 0,
+        server: &[[1, 11]],
+        local: &[[1, 10]],
+        coverage: &[[1, 10]],
+    })
+    .await;
+    let stores = h.stores.clone();
+    *h.server.foreground.lock().unwrap() = Some(Box::new(move || {
+        Box::pin(async move {
+            stores.messages.save_batch(&[row(11)]).await?;
+            stores
+                .timeline_coverage
+                .add(CONVERSATION, SeqRange::new(11, 11).unwrap())
+                .await?;
+            Ok(())
+        })
+    }));
+
+    // B-01: tapping a push notification before sync completes may only carry messageId without seq.
+    // Must not fail with sdk.view.anchor_not_found; open latest gracefully and locate after sync.
+    h.open_around(Some("s11"), None)
+        .await
+        .expect("uncached messageId without seq must not abort opening");
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if h.state().await.anchor_key.as_deref() == Some("server:s11") {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("foreground sync resolves pending anchor");
+    let (window, _) = h.window().await;
+    assert!(window.contains(&11));
 }

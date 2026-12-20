@@ -519,8 +519,7 @@ impl MessageMutationUseCase {
             MessageTransportAction::Pin { scope, .. } => *scope,
             _ => scope,
         };
-        self.dispatch_transport_action(&plan.transport_action)
-            .await?;
+        self.dispatch_when_linked(&plan.transport_action).await?;
         self.apply_local_update(plan.local_update).await?;
         if let Some(bus) = &self.bus {
             bus.emit(SdkEvent::Message(MessageEvent::Pinned {
@@ -547,8 +546,7 @@ impl MessageMutationUseCase {
             MessageTransportAction::Unpin { scope, .. } => *scope,
             _ => scope,
         };
-        self.dispatch_transport_action(&plan.transport_action)
-            .await?;
+        self.dispatch_when_linked(&plan.transport_action).await?;
         self.apply_local_update(plan.local_update).await?;
         if let Some(bus) = &self.bus {
             bus.emit(SdkEvent::Message(MessageEvent::Unpinned {

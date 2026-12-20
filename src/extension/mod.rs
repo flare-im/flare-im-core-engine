@@ -621,6 +621,36 @@ pub trait ExtensionStore: Send + Sync {
         visibility: LocalConversationVisibility,
     ) -> Result<Option<LocalConversationClearResult>>;
 
+    /// Reads the account-local deletion / membership-revocation tombstone for a conversation.
+    async fn conversation_tombstone(
+        &self,
+        conversation_id: &str,
+    ) -> Result<Option<crate::domain::ConversationTombstone>> {
+        let _ = conversation_id;
+        Ok(None)
+    }
+
+    /// Marks the current account's membership in `conversation_id` as revoked, blocking late
+    /// inbound messages and stale projections from recreating a deleted conversation shell.
+    async fn mark_conversation_membership_revoked(
+        &self,
+        current_user_id: &str,
+        conversation_id: &str,
+    ) -> Result<()> {
+        let _ = (current_user_id, conversation_id);
+        Ok(())
+    }
+
+    /// Clears a membership-revocation tombstone when membership is restored, returning the
+    /// preserved visibility floor if one existed. Leaves user-initiated deletion tombstones intact.
+    async fn clear_conversation_membership_revoked(
+        &self,
+        conversation_id: &str,
+    ) -> Result<Option<u64>> {
+        let _ = conversation_id;
+        Ok(None)
+    }
+
     async fn save_user_profiles(&self, profiles: &[UserProfile]) -> Result<()>;
 
     async fn apply_user_profile(&self, profile: &UserProfile) -> Result<Vec<String>>;
@@ -1026,8 +1056,15 @@ impl ExtensionStore for CoreExtensionStore {
     }
 
     async fn delete_conversation(&self, conversation_id: &str) -> Result<()> {
-        self.in_write(async { self.stores.conversations.delete(conversation_id).await })
-            .await
+        self.in_write(async {
+            self.stores.conversations.delete(conversation_id).await?;
+            let key = crate::domain::conversation_tombstone_key(conversation_id);
+            if self.stores.cursors.get_raw(&key).await?.is_some() {
+                self.stores.cursors.save_raw(&key, "").await?;
+            }
+            Ok(())
+        })
+        .await
     }
 
     async fn messages_by_conversation(
@@ -1063,6 +1100,51 @@ impl ExtensionStore for CoreExtensionStore {
                 current_user_id,
                 conversation_id,
                 visibility,
+            )
+            .await
+        })
+        .await
+    }
+
+    async fn conversation_tombstone(
+        &self,
+        conversation_id: &str,
+    ) -> Result<Option<crate::domain::ConversationTombstone>> {
+        self.in_account(async {
+            crate::domain::read_conversation_tombstone(
+                self.stores.cursors.as_ref(),
+                conversation_id,
+            )
+            .await
+        })
+        .await
+    }
+
+    async fn mark_conversation_membership_revoked(
+        &self,
+        _current_user_id: &str,
+        conversation_id: &str,
+    ) -> Result<()> {
+        self.in_write(async {
+            crate::domain::mark_conversation_membership_revoked(
+                self.clock,
+                self.stores.cursors.as_ref(),
+                conversation_id,
+            )
+            .await?;
+            Ok(())
+        })
+        .await
+    }
+
+    async fn clear_conversation_membership_revoked(
+        &self,
+        conversation_id: &str,
+    ) -> Result<Option<u64>> {
+        self.in_write(async {
+            crate::domain::clear_conversation_membership_revoked(
+                self.stores.cursors.as_ref(),
+                conversation_id,
             )
             .await
         })

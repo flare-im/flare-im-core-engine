@@ -584,67 +584,12 @@ impl ConversationReader for SqliteConversationRepo {
     }
 }
 
-#[async_trait]
-impl ConversationWriter for SqliteConversationRepo {
-    async fn commit_message_projection(
+impl SqliteConversationRepo {
+    async fn save_batch_with_mode(
         &self,
-        expected: &Conversation,
-        projected: &Conversation,
-    ) -> Result<bool> {
-        let mut tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(sqlx_err)?;
-        let sql = Self::select_with_latest_visible_message("WHERE c.conversation_id = ?");
-        let row = sqlx::query(sqlx::AssertSqlSafe(sql))
-            .bind(&expected.conversation_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(sqlx_err)?;
-        let Some(row) = row else { return Ok(false) };
-        let current = self.row_to_conversation(&row)?;
-        if !flare_im_core_engine::storage::message_projection_matches(&current, expected) {
-            return Ok(false);
-        }
-        let ext = serde_json::to_string(&projected.ext)
-            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
-        let preview = if retention_hides_preview_tx(
-            &mut tx,
-            &projected.conversation_id,
-            projected.last_message_id.as_deref(),
-        )
-        .await?
-        {
-            None
-        } else {
-            projected.last_message_preview.as_deref()
-        };
-        sqlx::query(
-            "UPDATE conversations SET unread_count=?, last_read_seq=?, max_seq=?,
-                mention_count=?, mention_me=?, last_message_id=?, last_sender_id=?, last_message_at=?,
-                last_message_preview=?, ext=?, updated_at_ts=? WHERE conversation_id=?",
-        )
-        .bind(projected.unread_count as i64)
-        .bind(projected.last_read_seq as i64)
-        .bind(projected.max_seq as i64)
-        .bind(projected.mention_count as i64)
-        .bind(projected.mention_me)
-        .bind(&projected.last_message_id)
-        .bind(&projected.last_sender_id)
-        .bind(projected.last_message_at.map(|v| v as i64))
-        .bind(preview)
-        .bind(ext)
-        .bind(current.updated_at_ts.max(projected.last_message_at).map(|v| v as i64))
-        .bind(&projected.conversation_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(sqlx_err)?;
-        tx.commit().await.map_err(sqlx_err)?;
-        Ok(true)
-    }
-
-    async fn save_batch(&self, conversations: &[Conversation]) -> Result<()> {
+        conversations: &[Conversation],
+        authoritative_user_settings: bool,
+    ) -> Result<()> {
         for conversation in conversations {
             if conversation.conversation_id.trim().is_empty() {
                 return Err(CoreSdkError::localized(
@@ -674,10 +619,14 @@ impl ConversationWriter for SqliteConversationRepo {
                 .as_ref()
                 .map(|row| self.row_to_conversation(row))
                 .transpose()?;
-            let mut merged = flare_im_core_engine::storage::merge_incoming_conversation_summary(
-                local.as_ref(),
-                c,
-            );
+            let mut merged = if authoritative_user_settings {
+                flare_im_core_engine::storage::merge_authoritative_user_settings(local.as_ref(), c)
+            } else {
+                flare_im_core_engine::storage::merge_incoming_conversation_summary(
+                    local.as_ref(),
+                    c,
+                )
+            };
 
             if retention_hides_preview_tx(
                 &mut tx,
@@ -745,9 +694,79 @@ impl ConversationWriter for SqliteConversationRepo {
             .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
         Ok(())
     }
+}
+
+#[async_trait]
+impl ConversationWriter for SqliteConversationRepo {
+    async fn commit_message_projection(
+        &self,
+        expected: &Conversation,
+        projected: &Conversation,
+    ) -> Result<bool> {
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(sqlx_err)?;
+        let sql = Self::select_with_latest_visible_message("WHERE c.conversation_id = ?");
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(&expected.conversation_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(sqlx_err)?;
+        let Some(row) = row else { return Ok(false) };
+        let current = self.row_to_conversation(&row)?;
+        if !flare_im_core_engine::storage::message_projection_matches(&current, expected) {
+            return Ok(false);
+        }
+        let ext = serde_json::to_string(&projected.ext)
+            .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        let preview = if retention_hides_preview_tx(
+            &mut tx,
+            &projected.conversation_id,
+            projected.last_message_id.as_deref(),
+        )
+        .await?
+        {
+            None
+        } else {
+            projected.last_message_preview.as_deref()
+        };
+        sqlx::query(
+            "UPDATE conversations SET unread_count=?, last_read_seq=?, max_seq=?,
+                mention_count=?, mention_me=?, last_message_id=?, last_sender_id=?, last_message_at=?,
+                last_message_preview=?, ext=?, updated_at_ts=? WHERE conversation_id=?",
+        )
+        .bind(projected.unread_count as i64)
+        .bind(projected.last_read_seq as i64)
+        .bind(projected.max_seq as i64)
+        .bind(projected.mention_count as i64)
+        .bind(projected.mention_me)
+        .bind(&projected.last_message_id)
+        .bind(&projected.last_sender_id)
+        .bind(projected.last_message_at.map(|v| v as i64))
+        .bind(preview)
+        .bind(ext)
+        .bind(current.updated_at_ts.max(projected.last_message_at).map(|v| v as i64))
+        .bind(&projected.conversation_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(sqlx_err)?;
+        tx.commit().await.map_err(sqlx_err)?;
+        Ok(true)
+    }
+
+    async fn save_batch(&self, conversations: &[Conversation]) -> Result<()> {
+        self.save_batch_with_mode(conversations, false).await
+    }
 
     async fn save_one(&self, conversation: &Conversation) -> Result<()> {
         ConversationWriter::save_batch(self, std::slice::from_ref(conversation)).await
+    }
+
+    async fn save_authoritative_user_settings(&self, conversation: &Conversation) -> Result<()> {
+        self.save_batch_with_mode(std::slice::from_ref(conversation), true)
+            .await
     }
 
     async fn update_unread(

@@ -5,7 +5,7 @@ pub(crate) mod event_applier;
 pub(crate) mod event_deduper;
 pub(crate) mod models;
 
-use crate::application::InboundSource;
+use crate::application::{ConversationLocalLifecycle, InboundSource};
 
 use crate::application::commands::message::inbound::ApplyInbound;
 use crate::application::commands::sync::apply::decoding::decode_single_conversation_items;
@@ -26,7 +26,7 @@ use crate::domain::timeline::{
 use crate::domain::transaction::StorePorts;
 use crate::domain::{
     ConversationIdRewrite, ConversationIdentityService, SeqRange, SyncCursorVo,
-    local_cleared_through_seq,
+    local_cleared_through_seq, stamp_tombstone_floor, tombstone_blocks_summary,
 };
 use crate::error::Result;
 use crate::events::port::EventPublisher;
@@ -87,13 +87,20 @@ impl SyncApplyUseCase {
             .conversations
             .get_local_max_seq(conversation_id)
             .await?;
+        let tombstone_floor = ConversationLocalLifecycle::read_tombstone(
+            self.stores.cursors.as_ref(),
+            conversation_id,
+        )
+        .await?
+        .map_or(0, |tombstone| tombstone.deleted_through_seq);
         let cleared_floor = self
             .stores
             .conversations
             .get(conversation_id)
             .await?
             .map(|conversation| crate::domain::sync_visibility_floor(&conversation))
-            .unwrap_or_default();
+            .unwrap_or_default()
+            .max(tombstone_floor);
         Ok(local_message_sync_start_seq(
             cursor_seq,
             local_max_seq,
@@ -195,6 +202,15 @@ impl SyncApplyUseCase {
     /// 返回快照水位 `last_conversation_seq` 供调用方在**落库成功后**推进游标（守 I1 顺序契约）。
     /// 更旧历史不在此拉取——由既有 backfill 按需补。
     pub async fn apply_snapshot_row(&self, user_id: &str, row: SnapshotRow) -> Result<u64> {
+        if let Some(tombstone) = ConversationLocalLifecycle::read_tombstone(
+            self.stores.cursors.as_ref(),
+            &row.conversation_id,
+        )
+        .await?
+            && tombstone_blocks_summary(&tombstone, row.last_conversation_seq)
+        {
+            return Ok(row.last_conversation_seq.max(tombstone.deleted_through_seq));
+        }
         // 快照行是会话最新的若干条消息，证明它们之间没有别的消息（不延到水位）。
         let proven =
             snapshot_rows_range(row.messages.iter().map(|message| message.conversation_seq));
@@ -326,6 +342,8 @@ impl SyncApplyUseCase {
         let mut message_sync_conversation_ids = Vec::new();
         let mut conversations = Vec::new();
 
+        let mut candidate_ids = Vec::new();
+        let mut candidates = Vec::new();
         for mut conversation in response
             .conversations
             .iter()
@@ -347,6 +365,23 @@ impl SyncApplyUseCase {
                 );
                 continue;
             }
+            candidate_ids.push(conversation.conversation_id.clone());
+            candidates.push(conversation);
+        }
+        let tombstones = ConversationLocalLifecycle::read_tombstones(
+            self.stores.cursors.as_ref(),
+            &candidate_ids,
+        )
+        .await?;
+        let mut revived_tombstone_ids = Vec::new();
+        for mut conversation in candidates {
+            if let Some(tombstone) = tombstones.get(&conversation.conversation_id) {
+                if tombstone_blocks_summary(tombstone, conversation.max_seq) {
+                    continue;
+                }
+                stamp_tombstone_floor(&mut conversation, tombstone.deleted_through_seq);
+                revived_tombstone_ids.push(conversation.conversation_id.clone());
+            }
             conversation_ids.push(conversation.conversation_id.clone());
             conversations.push(conversation);
         }
@@ -364,6 +399,13 @@ impl SyncApplyUseCase {
                 &mut message_sync_conversation_ids,
             )
             .await?;
+            for revived_id in revived_tombstone_ids {
+                ConversationLocalLifecycle::clear_tombstone(
+                    self.stores.cursors.as_ref(),
+                    &revived_id,
+                )
+                .await?;
+            }
         }
 
         self.bus
@@ -515,6 +557,42 @@ impl SyncApplyUseCase {
             .conversations
             .merge_conversation_identity(&rewrite.from, &rewrite.to)
             .await?;
+        if let Some(from_tombstone) = ConversationLocalLifecycle::read_tombstone(
+            self.stores.cursors.as_ref(),
+            &rewrite.from,
+        )
+        .await?
+        {
+            let merged = match ConversationLocalLifecycle::read_tombstone(
+                self.stores.cursors.as_ref(),
+                &rewrite.to,
+            )
+            .await?
+            {
+                Some(existing) => crate::domain::ConversationTombstone {
+                    deleted_through_seq: existing
+                        .deleted_through_seq
+                        .max(from_tombstone.deleted_through_seq),
+                    pending_server_clear: existing.pending_server_clear
+                        || from_tombstone.pending_server_clear,
+                    membership_revoked: existing.membership_revoked
+                        || from_tombstone.membership_revoked,
+                    deleted_at_ms: existing.deleted_at_ms.max(from_tombstone.deleted_at_ms),
+                },
+                None => from_tombstone,
+            };
+            ConversationLocalLifecycle::save_tombstone(
+                self.stores.cursors.as_ref(),
+                &rewrite.to,
+                &merged,
+            )
+            .await?;
+            ConversationLocalLifecycle::clear_tombstone(
+                self.stores.cursors.as_ref(),
+                &rewrite.from,
+            )
+            .await?;
+        }
         tracing::info!(
             from = %rewrite.from,
             to = %rewrite.to,
@@ -550,13 +628,20 @@ impl SyncApplyUseCase {
             .await?
             .map(|cursor| cursor.last_seq)
             .unwrap_or(0);
+        let tombstone_floor = ConversationLocalLifecycle::read_tombstone(
+            self.stores.cursors.as_ref(),
+            conversation_id,
+        )
+        .await?
+        .map_or(0, |tombstone| tombstone.deleted_through_seq);
         let cleared_floor = self
             .stores
             .conversations
             .get(conversation_id)
             .await?
             .map(|c| crate::domain::sync_visibility_floor(&c))
-            .unwrap_or(0);
+            .unwrap_or(0)
+            .max(tombstone_floor);
         let floor_seq = prior_cursor_seq.max(cleared_floor);
         if last_seq <= floor_seq {
             // 不倒退：目标位点已被旧游标/清空水位覆盖。

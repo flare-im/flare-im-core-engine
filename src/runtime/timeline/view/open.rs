@@ -54,8 +54,10 @@ impl ViewEngine {
                 && window.has_older);
         let snapshot = window.snapshot(freshness);
         let pending_anchor = anchor.zip(pending_seq).map(|(mut anchor, seq)| {
-            // The target can disappear from local storage before a retry.
-            anchor.seq = Some(seq);
+            // The target can disappear from local storage before a retry; preserve known seq > 0.
+            if seq > 0 {
+                anchor.seq = Some(seq);
+            }
             PendingTimelineAnchor {
                 anchor,
                 seq,
@@ -294,28 +296,28 @@ impl ViewEngine {
         })
     }
 
-    /// Read the available local anchor window and return the seq to backfill if coverage is incomplete.
-    pub(super) async fn window_around(
+    async fn resolve_anchor_target(
         &self,
         conversation_id: &str,
         page_size: u32,
         anchor: &TimelineAnchor,
-    ) -> Result<(TimelineWindow, Option<u64>)> {
-        let api = &self.inner.timeline;
+    ) -> Result<(Option<IMMessage>, std::result::Result<u64, (TimelineWindow, Option<u64>)>)> {
         let found = match anchor
             .message_id
             .as_deref()
             .map(str::trim)
             .filter(|id| !id.is_empty())
         {
-            Some(message_id) => api
+            Some(message_id) => self
+                .inner
+                .timeline
                 .find_message(message_id)
                 .await?
                 .filter(|message| message.conversation_id.trim() == conversation_id),
             None => None,
         };
-        let target_seq = match &found {
-            Some(message) if message.conversation_seq > 0 => message.conversation_seq,
+        let resolved = match &found {
+            Some(message) if message.conversation_seq > 0 => Ok(message.conversation_seq),
             Some(pending) => {
                 let mut window = self.latest_window(conversation_id, page_size).await?;
                 let key = pending.row_key();
@@ -324,17 +326,45 @@ impl ViewEngine {
                     .iter()
                     .any(|message| message.row_key() == key)
                     .then_some(key);
-                return Ok((window, None));
+                Err((window, None))
             }
             None => match anchor.seq.filter(|seq| *seq > 0) {
-                Some(seq) => seq,
+                Some(seq) => Ok(seq),
                 None => {
-                    return Err(CoreSdkError::localized(
-                        ErrorCode::MessageNotFound,
-                        "sdk.view.anchor_not_found",
-                    ));
+                    let has_message_id = anchor
+                        .message_id
+                        .as_deref()
+                        .map(str::trim)
+                        .is_some_and(|id| !id.is_empty());
+                    if !conversation_id.is_empty() && has_message_id {
+                        let window = self.latest_window(conversation_id, page_size).await?;
+                        Err((window, Some(0)))
+                    } else {
+                        return Err(CoreSdkError::localized(
+                            ErrorCode::MessageNotFound,
+                            "sdk.view.anchor_not_found",
+                        ));
+                    }
                 }
             },
+        };
+        Ok((found, resolved))
+    }
+
+    /// Read the available local anchor window and return the seq to backfill if coverage is incomplete.
+    pub(super) async fn window_around(
+        &self,
+        conversation_id: &str,
+        page_size: u32,
+        anchor: &TimelineAnchor,
+    ) -> Result<(TimelineWindow, Option<u64>)> {
+        let api = &self.inner.timeline;
+        let (found, target_seq) = match self
+            .resolve_anchor_target(conversation_id, page_size, anchor)
+            .await?
+        {
+            (found, Ok(seq)) => (found, seq),
+            (_, Err(early)) => return Ok(early),
         };
 
         let half = (page_size as u64 / 2).max(1);

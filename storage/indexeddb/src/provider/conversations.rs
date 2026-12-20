@@ -92,6 +92,27 @@ impl ConversationWriter for PersistingConversationStore {
         ConversationWriter::save_batch(self, std::slice::from_ref(conversation)).await
     }
 
+    async fn save_authoritative_user_settings(&self, conversation: &Conversation) -> Result<()> {
+        let ownership = self.reserve_write().await?;
+        if conversation.conversation_id.trim().is_empty() {
+            return self
+                .inner
+                .save_authoritative_user_settings(conversation)
+                .await;
+        }
+        let previous = self.inner.get(&conversation.conversation_id).await?;
+        if previous.as_ref().and_then(message_alias) != message_alias(conversation) {
+            repair_message_alias(&self.account, &self.messages, conversation, &ownership).await?;
+        }
+        self.inner
+            .save_authoritative_user_settings(conversation)
+            .await?;
+        if let Some(stored) = self.inner.get(&conversation.conversation_id).await? {
+            persist_conversation_now(&self.account, stored, Some(ownership)).await?;
+        }
+        Ok(())
+    }
+
     async fn update_unread(
         &self,
         conversation_id: &str,

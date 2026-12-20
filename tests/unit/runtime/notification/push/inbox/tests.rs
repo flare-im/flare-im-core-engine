@@ -542,3 +542,21 @@ fn a_tapped_inbox_notice_yields_its_route_not_a_conversation() {
     assert_eq!(routed.conversation_id.as_deref(), Some("c1"));
     assert_eq!(routed.route.as_deref(), Some("acme:devices"));
 }
+
+#[test]
+fn b01_resolve_tap_allows_route_only_payload_without_conversation_id() {
+    let mut payload = BTreeMap::new();
+    payload.insert("uid".into(), "alice".into());
+    payload.insert("app_id".into(), "0".into());
+    payload.insert("message_id".into(), "n-route-only".into());
+    payload.insert("route".into(), "acme:inbox/detail".into());
+    assert_eq!(
+        resolve_tap(Some(("alice", "0")), &payload),
+        NotificationTapResult {
+            conversation_id: None,
+            message_id: Some("n-route-only".into()),
+            seq: None,
+            route: Some("acme:inbox/detail".into()),
+        }
+    );
+}

@@ -130,13 +130,20 @@ impl SyncProtocolAdapter {
                 .map(|c| c.last_seq)
                 .unwrap_or(0)
         };
+        let tombstone_floor = crate::application::ConversationLocalLifecycle::read_tombstone(
+            self.stores.cursors.as_ref(),
+            conversation_id,
+        )
+        .await?
+        .map_or(0, |tombstone| tombstone.deleted_through_seq);
         let cleared_floor = self
             .stores
             .conversations
             .get(conversation_id)
             .await?
             .map(|c| crate::domain::sync_visibility_floor(&c))
-            .unwrap_or(0);
+            .unwrap_or(0)
+            .max(tombstone_floor);
         Ok((cursor_seq, cleared_floor))
     }
 

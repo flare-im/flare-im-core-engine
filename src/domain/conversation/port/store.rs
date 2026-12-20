@@ -131,6 +131,12 @@ pub trait ConversationWriter: Send + Sync {
 
     async fn save_batch(&self, conversations: &[Conversation]) -> Result<()>;
     async fn save_one(&self, conversation: &Conversation) -> Result<()>;
+    /// Authoritatively persists user-level preference state (and clears `settings_dirty` when
+    /// confirmed or rolled back), bypassing `merge_user_settings`'s sticky `local_dirty` retention
+    /// used for remote summary merges.
+    async fn save_authoritative_user_settings(&self, conversation: &Conversation) -> Result<()> {
+        self.save_one(conversation).await
+    }
     async fn update_unread(
         &self,
         conversation_id: &str,

@@ -876,6 +876,7 @@ export function messageToWireMap(message: Message): Record<string, unknown> {
     isRead: message.isRead,
     isRecalled: message.isRecalled,
     isEdited: message.isEdited,
+    ...(message.retentionPolicy !== undefined ? { retentionPolicy: message.retentionPolicy } : {}),
     mentionUsers: message.mentionUsers,
     mentionAll: message.mentionAll,
     attributes: message.attributes,
@@ -1107,6 +1108,94 @@ function messageContentDataFromJson(rawContent: Record<string, unknown>): Record
   return out;
 }
 
+function optionalWireStringField(
+  json: Record<string, unknown>,
+  key: string,
+  context: string,
+): string | undefined {
+  const value = field(json, key);
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value !== 'string') {
+    throw new FlareSdkException(
+      'invalidParameter',
+      `${context}.${key} must be a string`,
+      'wire.decode',
+      { field: `${context}.${key}`, expected: 'string' },
+    );
+  }
+  return value;
+}
+
+function optionalWireUnsignedField(
+  json: Record<string, unknown>,
+  key: string,
+  context: string,
+): number | undefined {
+  const value = field(json, key);
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value === 'number' && Number.isFinite(value) && Number.isInteger(value) && value >= 0) {
+    return value;
+  }
+  throw new FlareSdkException(
+    'invalidParameter',
+    `${context}.${key} must be an unsigned integer`,
+    'wire.decode',
+    { field: `${context}.${key}`, expected: 'unsigned integer' },
+  );
+}
+
+export function messageRetentionStateFromJson(
+  value: unknown | undefined,
+): MessageRetentionState | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new FlareSdkException(
+      'invalidParameter',
+      'Message.retentionState must be an object',
+      'wire.decode',
+      { field: 'Message.retentionState', expected: 'object' },
+    );
+  }
+  const context = 'MessageRetentionState';
+  const json = value as Record<string, unknown>;
+  const lifecycle = requiredStringField(json, 'lifecycle', context);
+  if (!(Object.values(MessageRetentionLifecycle) as string[]).includes(lifecycle)) {
+    throw new FlareSdkException(
+      'invalidParameter',
+      `${context}.lifecycle has an unknown value: ${lifecycle}`,
+      'wire.decode',
+      { field: `${context}.lifecycle`, expected: 'MessageRetentionLifecycle' },
+    );
+  }
+  const contentVisibility = requiredStringField(json, 'contentVisibility', context);
+  if (!(Object.values(ContentVisibility) as string[]).includes(contentVisibility)) {
+    throw new FlareSdkException(
+      'invalidParameter',
+      `${context}.contentVisibility has an unknown value: ${contentVisibility}`,
+      'wire.decode',
+      { field: `${context}.contentVisibility`, expected: 'ContentVisibility' },
+    );
+  }
+  const firstTriggeredAt = optionalWireUnsignedField(json, 'firstTriggeredAt', context);
+  const expireAt = optionalWireUnsignedField(json, 'expireAt', context);
+  const expiredAt = optionalWireUnsignedField(json, 'expiredAt', context);
+  const purgedAt = optionalWireUnsignedField(json, 'purgedAt', context);
+  return {
+    lifecycle: lifecycle as MessageRetentionLifecycle,
+    contentVisibility: contentVisibility as ContentVisibility,
+    ...(firstTriggeredAt !== undefined ? { firstTriggeredAt } : {}),
+    ...(expireAt !== undefined ? { expireAt } : {}),
+    ...(expiredAt !== undefined ? { expiredAt } : {}),
+    ...(purgedAt !== undefined ? { purgedAt } : {}),
+  };
+}
+
 export function messageFromJson(value: unknown | undefined): Message {
   const json = recordValue(value);
   const rawContent = field(json, 'content') as Record<string, unknown> | undefined;
@@ -1116,6 +1205,8 @@ export function messageFromJson(value: unknown | undefined): Message {
         data: messageContentDataFromJson(rawContent),
       }
     : undefined;
+  const retentionPolicy = optionalWireStringField(json, 'retentionPolicy', 'Message');
+  const retentionState = messageRetentionStateFromJson(field(json, 'retentionState'));
   return {
     serverId: requiredStringField(json, 'serverId', 'Message'),
     clientMsgId: requiredStringField(json, 'clientMsgId', 'Message'),
@@ -1140,6 +1231,8 @@ export function messageFromJson(value: unknown | undefined): Message {
     isRead: boolValue(field(json, 'isRead')),
     isRecalled: boolValue(field(json, 'isRecalled')),
     isEdited: boolValue(field(json, 'isEdited')),
+    ...(retentionPolicy !== undefined ? { retentionPolicy } : {}),
+    ...(retentionState !== undefined ? { retentionState } : {}),
     mentionUsers: requiredStringList(field(json, 'mentionUsers'), 'mentionUsers', 'Message'),
     mentionAll: boolValue(field(json, 'mentionAll')),
     attributes: requiredStringMap(field(json, 'attributes'), 'attributes', 'Message'),

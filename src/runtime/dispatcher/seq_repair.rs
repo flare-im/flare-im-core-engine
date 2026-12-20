@@ -87,6 +87,26 @@ impl Dispatcher {
         }
     }
 
+    async fn cleared_visibility_floor(stores: &StorePorts, conversation_id: &str) -> u64 {
+        let conversation_floor = stores
+            .conversations
+            .get(conversation_id)
+            .await
+            .ok()
+            .flatten()
+            .map(|c| crate::domain::sync_visibility_floor(&c))
+            .unwrap_or(0);
+        let tombstone_floor = crate::application::ConversationLocalLifecycle::read_tombstone(
+            stores.cursors.as_ref(),
+            conversation_id,
+        )
+        .await
+        .ok()
+        .flatten()
+        .map_or(0, |tombstone| tombstone.deleted_through_seq);
+        conversation_floor.max(tombstone_floor)
+    }
+
     async fn repair_conversation_seq(
         &self,
         stores: &StorePorts,
@@ -110,6 +130,7 @@ impl Dispatcher {
                 return;
             }
         };
+        let cursor_seq = cursor_seq.max(Self::cleared_visibility_floor(stores, conversation_id).await);
         self.report_outgoing_regressions(conversation_id, user_id, cursor_seq, &batch);
         let (min_incoming_seq, max_incoming_seq) =
             batch.iter().fold((u64::MAX, 0), |(min, max), message| {

@@ -4,7 +4,9 @@
 //! 本地设置和单聊身份修复结果。所有 store 在保存摘要前都应走这里。
 
 use crate::domain::conversation::model::ConversationType;
-use crate::domain::{Conversation, EXT_SETTINGS_DIRTY, EXT_USER_SETTINGS_VERSION};
+use crate::domain::{
+    Conversation, EXT_NOTIFY_ALL, EXT_SETTINGS_DIRTY, EXT_USER_SETTINGS_VERSION,
+};
 
 use crate::domain::conversation::{ReadPosition, local_cleared_through_seq};
 
@@ -129,13 +131,61 @@ pub fn merge_incoming_conversation_summary(
     merged
 }
 
+/// 将权威确认的用户偏好或本地回滚清脏落盘，绕过远端摘要合并的 `local_dirty` 粘滞保留，
+/// 同时保留其余消息投影、已读水位和清理水位不变量。
+#[must_use]
+pub fn merge_authoritative_user_settings(
+    local: Option<&Conversation>,
+    incoming: &Conversation,
+) -> Conversation {
+    let mut merged = merge_incoming_conversation_summary(local, incoming);
+    merged.is_pinned = incoming.is_pinned;
+    merged.is_muted = incoming.is_muted;
+    merged.is_mention_only = incoming
+        .is_mention_only
+        .or_else(|| local.and_then(|conversation| conversation.is_mention_only));
+    merged.is_archived = incoming.is_archived;
+    merged.draft = incoming.draft.clone();
+
+    let version = settings_version(&incoming.ext)
+        .max(local.map_or(0, |conversation| settings_version(&conversation.ext)));
+    if version > 0 || incoming.ext.contains_key(EXT_USER_SETTINGS_VERSION) {
+        merged
+            .ext
+            .insert(EXT_USER_SETTINGS_VERSION.to_string(), version.to_string());
+    }
+    let dirty = incoming
+        .ext
+        .get(EXT_SETTINGS_DIRTY)
+        .cloned()
+        .unwrap_or_else(|| "0".to_string());
+    merged.ext.insert(EXT_SETTINGS_DIRTY.to_string(), dirty);
+    if let Some(notify_all) = incoming.ext.get(EXT_NOTIFY_ALL) {
+        merged
+            .ext
+            .insert(EXT_NOTIFY_ALL.to_string(), notify_all.clone());
+    }
+    merged
+}
+
 fn merge_user_settings(local: &Conversation, merged: &mut Conversation) {
     let local_version = settings_version(&local.ext);
     let incoming_version = settings_version(&merged.ext);
     let local_dirty = settings_dirty(&local.ext);
+    let incoming_dirty = settings_dirty(&merged.ext);
     merged.is_mention_only = merged.is_mention_only.or(local.is_mention_only);
 
-    if local_dirty && incoming_version <= local_version {
+    if incoming_dirty && incoming_version >= local_version {
+        for (key, value) in &local.ext {
+            merged
+                .ext
+                .entry(key.clone())
+                .or_insert_with(|| value.clone());
+        }
+        merged
+            .ext
+            .insert(EXT_SETTINGS_DIRTY.to_string(), "1".into());
+    } else if local_dirty && incoming_version <= local_version {
         merged.is_pinned = local.is_pinned;
         merged.is_muted = local.is_muted;
         merged.is_mention_only = local.is_mention_only;

@@ -637,20 +637,40 @@ impl SqliteMessageRepo {
     }
 
     async fn local_cleared_floor(&self, conversation_id: &str) -> Result<u64> {
-        let row: Option<(Option<String>, i64)> =
-            sqlx::query_as(
-                "SELECT ext, COALESCE(visible_after_seq, 0) FROM conversations WHERE conversation_id = ? LIMIT 1",
-            )
-                .bind(conversation_id)
+        let row: Option<(Option<String>, i64)> = sqlx::query_as(
+            "SELECT ext, COALESCE(visible_after_seq, 0) FROM conversations WHERE conversation_id = ? LIMIT 1",
+        )
+        .bind(conversation_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        let tombstone_key =
+            flare_im_core_engine::storage::conversation_tombstone_key(conversation_id);
+        let tombstone_row: Option<(String,)> =
+            sqlx::query_as("SELECT cursor FROM sync_cursors WHERE key = ? LIMIT 1")
+                .bind(&tombstone_key)
                 .fetch_optional(&self.pool)
                 .await
                 .map_err(|e| CoreSdkError::localized(ErrorCode::DatabaseError, e.to_string()))?;
+        let tombstone = flare_im_core_engine::storage::parse_conversation_tombstone(
+            tombstone_row.as_ref().map(|(raw,)| raw.as_str()),
+        );
+        let tombstone_deleted_through_seq = tombstone
+            .as_ref()
+            .map_or(0, |tombstone| tombstone.deleted_through_seq);
         let Some((ext, visible_after_seq)) = row else {
-            return Ok(0);
+            if tombstone
+                .as_ref()
+                .is_some_and(|tombstone| tombstone.membership_revoked)
+            {
+                return Ok(u64::MAX);
+            }
+            return Ok(tombstone_deleted_through_seq);
         };
         Ok(
             local_cleared_through_seq(&parse_conversation_ext_json(ext.as_deref()))
-                .max(visible_after_seq.max(0) as u64),
+                .max(visible_after_seq.max(0) as u64)
+                .max(tombstone_deleted_through_seq),
         )
     }
 

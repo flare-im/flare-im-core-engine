@@ -1,10 +1,12 @@
-use crate::application::InboundSource;
+use crate::application::{ConversationLocalLifecycle, InboundSource};
 use crate::domain::content::model::message_elem::MessagePreviewElem;
 use crate::domain::conversation::model::ConversationType;
 use crate::domain::conversation::model::id as conversation_id;
 use crate::domain::transaction::StorePorts;
 use crate::domain::{Conversation, IMMessage};
-use crate::domain::{ConversationIdentityService, ReadPosition};
+use crate::domain::{
+    ConversationIdentityService, ReadPosition, stamp_tombstone_floor, tombstone_blocks_message,
+};
 use crate::error::Result;
 use crate::events::port::EventPublisher;
 use crate::events::{ConversationEvent, EventBus, SdkEvent};
@@ -59,8 +61,12 @@ impl ConversationProjectionApplier {
         else {
             return Ok(());
         };
-        self.ensure_or_repair_conversation_shell(latest, current_user_id)
-            .await?;
+        if !self
+            .ensure_or_repair_conversation_shell(latest, current_user_id)
+            .await?
+        {
+            return Ok(());
+        }
 
         for _ in 0..3 {
             let (previous, projected) = self
@@ -297,17 +303,51 @@ impl ConversationProjectionApplier {
         &self,
         message: &IMMessage,
         current_user_id: &str,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let conversation_id = message.conversation_id.trim();
         if conversation_id.is_empty() || crate::domain::conversation::is_user_inbox(conversation_id)
         {
-            return Ok(());
+            return Ok(false);
+        }
+        let tombstone = ConversationLocalLifecycle::read_tombstone(
+            self.stores.cursors.as_ref(),
+            conversation_id,
+        )
+        .await?;
+        if tombstone
+            .as_ref()
+            .is_some_and(|tombstone| tombstone.membership_revoked)
+        {
+            return Ok(false);
         }
         if let Some(mut existing) = self.stores.conversations.get(conversation_id).await? {
-            if Self::repair_existing_single_chat_channel(&mut existing, message, current_user_id) {
+            let mut changed =
+                Self::repair_existing_single_chat_channel(&mut existing, message, current_user_id);
+            if let Some(tombstone) = &tombstone
+                && tombstone.deleted_through_seq > 0
+                && crate::domain::sync_visibility_floor(&existing)
+                    < tombstone.deleted_through_seq
+            {
+                stamp_tombstone_floor(&mut existing, tombstone.deleted_through_seq);
+                changed = true;
+            }
+            if changed {
                 self.stores.conversations.save_one(&existing).await?;
             }
-            return Ok(());
+            if tombstone.is_some() {
+                ConversationLocalLifecycle::clear_tombstone(
+                    self.stores.cursors.as_ref(),
+                    conversation_id,
+                )
+                .await?;
+            }
+            return Ok(true);
+        }
+        if tombstone
+            .as_ref()
+            .is_some_and(|tombstone| tombstone_blocks_message(tombstone, message.conversation_seq))
+        {
+            return Ok(false);
         }
 
         let conversation_type = message.conversation_type;
@@ -346,6 +386,9 @@ impl ConversationProjectionApplier {
             created_at: message.created_at,
             ..Default::default()
         };
+        if let Some(tombstone) = &tombstone {
+            stamp_tombstone_floor(&mut conversation, tombstone.deleted_through_seq);
+        }
         if conversation.channel_id.trim().is_empty()
             && conversation.conversation_type.is_single_chat_conversation()
         {
@@ -362,7 +405,14 @@ impl ConversationProjectionApplier {
         );
         // 壳会话不带名字：消息里只有 id，名字由业务快照或会话摘要给，标题在读取时投影。
         self.stores.conversations.save_one(&conversation).await?;
-        Ok(())
+        if tombstone.is_some() {
+            ConversationLocalLifecycle::clear_tombstone(
+                self.stores.cursors.as_ref(),
+                conversation_id,
+            )
+            .await?;
+        }
+        Ok(true)
     }
 
     fn repair_existing_single_chat_channel(
