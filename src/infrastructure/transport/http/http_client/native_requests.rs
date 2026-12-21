@@ -392,7 +392,13 @@ impl HttpClient {
 
     /// GET 任意 http(s) URL，返回成功响应体流（不附加鉴权头，适用于预签名直链）；调用方负责消费 `bytes_stream`。
     #[cfg(not(target_arch = "wasm32"))]
-    pub async fn get_response_direct_url(&self, url: &str) -> Result<reqwest::Response> {
+    pub async fn get_response_direct_url(
+        &self,
+        url: &str,
+        retryable_status: bool,
+    ) -> Result<reqwest::Response> {
+        use crate::infrastructure::transport::http::router::{HttpFailure, classify_status};
+
         let resp = self
             .client_for_url(url)?
             .get(url)
@@ -401,9 +407,18 @@ impl HttpClient {
             .map_err(|e| CoreSdkError::system(format!("http get stream failed: {e}")))?;
         let status = resp.status();
         if !status.is_success() {
-            return Err(CoreSdkError::general_error(format!(
-                "http get stream status not success: {status}"
-            )));
+            let failure = retryable_status
+                .then_some(status)
+                .and_then(|status| classify_status(status.as_u16(), None, None));
+            let code = match failure {
+                Some(HttpFailure::BadGateway) => ErrorCode::ServiceUnavailable,
+                Some(HttpFailure::Overloaded { .. }) => ErrorCode::Overloaded,
+                _ => ErrorCode::GeneralError,
+            };
+            return Err(CoreSdkError::localized(
+                code,
+                format!("http get stream status not success: {status}"),
+            ));
         }
         Ok(resp)
     }

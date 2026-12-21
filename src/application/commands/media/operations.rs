@@ -400,30 +400,39 @@ impl MediaOperations {
                 "sdk.media.save.nothing_to_save",
             ));
         }
-        let mut saved = Vec::with_capacity(plan.items.len());
-        for item in plan.items {
-            let result = self
-                .download_to_user_directory(UserFileDownloadRequest {
-                    download_key: item.download_key,
-                    display_file_name: item.file_name,
-                    source_path: None,
-                    source_http_url: item.url,
-                    remote_file_id: item.file_id,
-                    message_conversation_id: Some(message.conversation_id.clone()),
-                    message_seq: i64::try_from(message.conversation_seq).ok(),
-                    expires_in: 3600,
-                    on_progress: None,
-                })
-                .await?;
-            saved.push(crate::domain::SavedMediaFile {
+        let requests = plan
+            .items
+            .into_iter()
+            .map(|item| UserFileDownloadRequest {
+                download_key: item.download_key,
+                display_file_name: item.file_name,
+                source_path: None,
+                source_http_url: item.url,
+                remote_file_id: item.file_id,
+                message_conversation_id: Some(message.conversation_id.clone()),
+                message_seq: i64::try_from(message.conversation_seq).ok(),
+                expires_in: 3600,
+                on_progress: None,
+                target_directory: None,
+                require_image: item.kind == crate::domain::MediaSaveKind::Image,
+            })
+            .collect();
+        let saved = self
+            .run_session_bound(
+                self.handler
+                    .download_message_media(requests, request.target_directory),
+            )
+            .await?
+            .into_iter()
+            .map(|result| crate::domain::SavedMediaFile {
                 path: result.path,
                 directory: result.directory,
                 file_name: result.file_name,
                 size_bytes: result.size_bytes,
                 from_cache: result.from_cache,
                 download_key: result.download_key,
-            });
-        }
+            })
+            .collect();
         Ok(crate::domain::SaveMessageMediaResponse { saved })
     }
 

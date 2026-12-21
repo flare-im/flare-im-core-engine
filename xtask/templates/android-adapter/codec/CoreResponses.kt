@@ -1126,6 +1126,7 @@ fun batchGetUserPresenceResponseFromJson(value: Any?): BatchGetUserPresenceRespo
 fun saveMessageMediaRequestToMap(request: SaveMessageMediaRequest): Map<String, Any?> = buildMap {
     put("messageId", request.messageId)
     request.imageIndex?.let { put("imageIndex", it) }
+    request.targetDirectory?.let { put("targetDirectory", it) }
 }
 
 fun mediaSavedKeyRequestToMap(request: MediaSavedKeyRequest): Map<String, Any?> = mapOf(

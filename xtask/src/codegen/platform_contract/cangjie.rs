@@ -156,8 +156,15 @@ fn emit_cangjie_model_class(model: &Value, spec: &Value) -> String {
     let params = child_arr(model, "fields")
         .iter()
         .map(|field| {
+            let default = if !contract_field_required(field)
+                && field.pointer("/cangjie/default") == Some(&Value::Null)
+            {
+                " = None"
+            } else {
+                ""
+            };
             format!(
-                "{}!: {}",
+                "{}!: {}{default}",
                 cangjie_field_name(str_field(field, "name")),
                 cangjie_field_type(field, spec)
             )
@@ -171,6 +178,22 @@ fn emit_cangjie_model_class(model: &Value, spec: &Value) -> String {
     }
     lines.extend(["    }".to_string(), "}".to_string()]);
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cangjie_save_message_media_keeps_its_old_named_constructor_arguments() {
+        let root = crate::context::workspace_root().unwrap();
+        let spec = crate::spec_model::load_expanded_client_spec(&root).unwrap();
+        let model = crate::spec_query::find_model(&spec, "SaveMessageMediaRequest").unwrap();
+        let generated = emit_cangjie_model_class(model, &spec);
+        assert!(generated.lines().any(|line| {
+            line.trim() == "public init(messageId!: String, imageIndex!: ?UInt32, targetDirectory!: ?String = None) {"
+        }));
+    }
 }
 
 fn emit_cangjie_listener_common() -> String {

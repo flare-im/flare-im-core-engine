@@ -12,8 +12,8 @@ use crate::infrastructure::platform::media::access_memo::AccessMemo;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::infrastructure::platform::media::native_download::{
     AUTO_CACHE_MAX_ENTRY_BYTES, WrittenFile, cancelled_error, copy_file_to, download_temp_path,
-    ensure_writable_dir, extension_for_mime, fill_cache_from_url, platform_default_download_root,
-    read_head, stream_http_to_file,
+    downloaded_image_type, ensure_writable_dir, extension_for_mime, fill_cache_from_url,
+    platform_default_download_root, read_head, stream_http_to_file,
 };
 use crate::infrastructure::platform::media::upload_shared::{
     bind_upload_purpose, build_control_headers as shared_build_control_headers,
@@ -278,6 +278,20 @@ impl MediaService {
         conversation_id: Option<&str>,
         message_seq: Option<i64>,
     ) -> Result<MediaAccessUrl> {
+        let req =
+            Self::access_url_request(file_id, expires_in, download, conversation_id, message_seq)?;
+        self.access_memo
+            .get_or_fetch(&req, || self.request_access_url(&req))
+            .await
+    }
+
+    fn access_url_request(
+        file_id: &str,
+        expires_in: i32,
+        download: bool,
+        conversation_id: Option<&str>,
+        message_seq: Option<i64>,
+    ) -> Result<GetFileUrlHttpRequest> {
         let fid = file_id.trim();
         if fid.is_empty() {
             return Err(CoreSdkError::localized(
@@ -285,21 +299,22 @@ impl MediaService {
                 "get_temp_url_for_file_download: empty file_id",
             ));
         }
-        let req = GetFileUrlHttpRequest {
+        Ok(GetFileUrlHttpRequest {
             file_id: fid.to_string(),
             expires_in,
             download,
             response_headers: HashMap::new(),
             conversation_id: conversation_id.unwrap_or_default().to_owned(),
             message_seq: message_seq.unwrap_or_default(),
-        };
-        self.access_memo
-            .get_or_fetch(&req, || async {
-                let body: HttpApiResponse<GetFileUrlHttpResponse> =
-                    self.http.post("/api/v1/medias/file-url", &req).await?;
-                unwrap_api_response(body, "get file url (download)")
-            })
-            .await
+        })
+    }
+
+    async fn request_access_url(
+        &self,
+        req: &GetFileUrlHttpRequest,
+    ) -> Result<GetFileUrlHttpResponse> {
+        let body = self.http.post("/api/v1/medias/file-url", req).await?;
+        unwrap_api_response(body, "get file url (download)")
     }
 
     /// Local first: a copy this device holds (cached, or the file it uploaded) is returned at once

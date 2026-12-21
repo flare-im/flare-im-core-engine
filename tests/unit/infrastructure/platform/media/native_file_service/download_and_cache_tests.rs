@@ -14,6 +14,13 @@ const PNG: &[u8] = &[
     0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4, 5, 6, 7, 8,
 ];
 
+fn original_png() -> Vec<u8> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aIZ8AAAAASUVORK5CYII=",
+    ).unwrap()
+}
+
 /// 假网关：`POST /api/v1/medias/file-url` 返回指向自己的 `/blob/<fileId>`；
 /// `GET /blob/ok-*` 返回 PNG 字节，`GET /blob/broken-*` 返回 500。记录 blob 被取的次数。
 /// 直传三步（initiate → `PUT /put/<fileId>` → complete）按单次 PUT 应答，fileId 为 `ok-up-<本地上传 id>`。
@@ -97,10 +104,13 @@ async fn fake_gateway() -> (String, Arc<AtomicUsize>, Arc<Mutex<Vec<Vec<u8>>>>) 
                         socket.write_all(json.to_string().as_bytes()).await.unwrap();
                         return;
                     }
-                    if fid == "ok-message-reference" || fid == "ok-message-preview" {
+                    if fid == "ok-message-reference"
+                        || fid == "ok-message-preview"
+                        || fid.starts_with("original-")
+                    {
                         assert_eq!(req["conversation_id"], "chat-1");
                         assert_eq!(req["message_seq"], "7");
-                        assert_eq!(req["download"], fid == "ok-message-reference");
+                        assert_eq!(req["download"], fid != "ok-message-preview");
                     }
                     let json = serde_json::json!({
                         "code": 0,
@@ -143,6 +153,18 @@ async fn fake_gateway() -> (String, Arc<AtomicUsize>, Arc<Mutex<Vec<Vec<u8>>>>) 
                 } else if path.starts_with("/blob/broken") {
                     hits.fetch_add(1, Ordering::SeqCst);
                     ("500 Internal Server Error", "text/plain", b"boom".to_vec())
+                } else if path.starts_with("/blob/original-") {
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    match path.as_str() {
+                        "/blob/original-bad-mime.jpg" => ("200 OK", "image/jpeg", original_png()),
+                        "/blob/original-generic.bin" => {
+                            ("200 OK", "application/octet-stream", original_png())
+                        }
+                        "/blob/original-html" => {
+                            ("200 OK", "image/png", b"<html>expired</html>".to_vec())
+                        }
+                        _ => ("200 OK", "image/png", original_png()),
+                    }
                 } else {
                     hits.fetch_add(1, Ordering::SeqCst);
                     ("200 OK", "image/png", PNG.to_vec())
@@ -217,6 +239,8 @@ fn request(file_id: &str, name: &str) -> UserFileDownloadRequest {
         message_seq: None,
         expires_in: 600,
         on_progress: None,
+        target_directory: None,
+        require_image: false,
     }
 }
 
@@ -359,6 +383,7 @@ async fn attachment_resolution_and_save_keep_the_message_reference() {
         .save_message_media(SaveMessageMediaRequest {
             message_id: "server-image".into(),
             image_index: None,
+            target_directory: None,
         })
         .await
         .unwrap();
@@ -376,6 +401,156 @@ async fn attachment_resolution_and_save_keep_the_message_reference() {
         Some(item.path.as_str())
     );
     assert_eq!(f.hits.load(Ordering::SeqCst), 1);
+
+    let stage = f.root.join("stage");
+    tokio::fs::create_dir(&stage).await.unwrap();
+    let export = api
+        .save_message_media(SaveMessageMediaRequest {
+            message_id: "server-image".into(),
+            target_directory: Some(stage.to_string_lossy().into_owned()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let staged = &export.saved[0];
+    assert_eq!(
+        Path::new(&staged.path).parent().unwrap(),
+        stage.canonicalize().unwrap()
+    );
+    assert_eq!(tokio::fs::read(&staged.path).await.unwrap(), PNG);
+    assert!(staged.from_cache);
+    assert_eq!(
+        f.downloads
+            .get_saved_path(&item.download_key)
+            .await
+            .unwrap(),
+        Some(item.path.clone())
+    );
+    assert_eq!(
+        f.service
+            .user_download_get_directory()
+            .await
+            .unwrap()
+            .directory,
+        item.directory
+    );
+}
+
+#[tokio::test]
+async fn message_image_save_validates_original_bytes_from_http_and_cache() {
+    use crate::application::queries::MessageViewAssembler;
+    use crate::domain::media::model::save::SaveMessageMediaRequest;
+    use crate::domain::{IMMessage, MessageType};
+    use crate::runtime::media::operations;
+
+    let f = fixture().await;
+    let stores = crate::storage::in_memory_im_provider();
+    let downloads = f.root.join("saved");
+    f.service
+        .user_download_set_directory(downloads.to_str())
+        .await
+        .unwrap();
+    let ids = [
+        "original-correct",
+        "original-generic.bin",
+        "original-bad-mime.jpg",
+        "original-bad-cache",
+        "original-html",
+    ];
+    let messages = ids.map(|id| IMMessage {
+        conversation_id: "chat-1".into(),
+        client_msg_id: id.into(),
+        conversation_seq: 7,
+        message_type: MessageType::Image,
+        content: Some(
+            serde_json::from_value(serde_json::json!({
+                "contentType": "image",
+                "source": {"imageId": id, "uuid": "", "url": "", "mimeType": "image/jpeg",
+                    "size": original_png().len(), "width": 1, "height": 1},
+                "thumbnail": null, "description": "",
+            }))
+            .unwrap(),
+        ),
+        ..Default::default()
+    });
+    stores.messages.save_batch(&messages).await.unwrap();
+    f.cache_admin
+        .put_bytes("original-bad-cache", &original_png(), "image/jpeg")
+        .await
+        .unwrap();
+    let api = operations(Arc::new(f.service.clone()), Default::default()).with_messages(Arc::new(
+        MessageViewAssembler::new(stores.messages, stores.user_profiles_reader.unwrap()),
+    ));
+    let mut observed = Vec::new();
+    for message_id in ids {
+        let saved = api
+            .save_message_media(SaveMessageMediaRequest {
+                message_id: message_id.into(),
+                ..Default::default()
+            })
+            .await;
+        if let Ok(saved) = saved {
+            let file = &saved.saved[0];
+            let end = file.file_name.rsplit_once('.').map_or("", |(_, ext)| ext);
+            observed.push((
+                end.to_owned(),
+                file.from_cache,
+                tokio::fs::read(&file.path).await.unwrap() == original_png(),
+            ));
+        } else {
+            observed.push(("rejected".into(), false, false));
+        }
+    }
+    assert_eq!(
+        observed,
+        [
+            ("png".into(), false, true),
+            ("png".into(), false, true),
+            ("png".into(), false, true),
+            ("png".into(), true, true),
+            ("rejected".into(), false, false),
+        ]
+    );
+    assert_eq!(f.hits.load(Ordering::SeqCst), 4);
+    assert!(leftovers(&downloads).is_empty());
+    assert!(
+        f.downloads
+            .get_saved_path("original-html")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        f.cache_admin
+            .get_cached("original-html")
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn image_download_preserves_svg_bytes_and_corrects_the_supplied_extension() {
+    let f = fixture().await;
+    let dir = f.root.join("stage");
+    tokio::fs::create_dir_all(&dir).await.unwrap();
+    let svg =
+        br#"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#;
+    let source = f.root.join("mislabelled.jpg");
+    tokio::fs::write(&source, svg).await.unwrap();
+    let mut download = request("svg", "original.jpg");
+    download.remote_file_id = None;
+    download.source_path = Some(source.to_string_lossy().into_owned());
+    download.target_directory = Some(dir.to_string_lossy().into_owned());
+    download.require_image = true;
+    let result = f
+        .service
+        .download_to_user_directory(download)
+        .await
+        .unwrap();
+    assert_eq!(result.file_name, "original.svg");
+    assert_eq!(tokio::fs::read(result.path).await.unwrap(), svg);
+    assert_eq!(f.hits.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]

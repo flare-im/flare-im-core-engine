@@ -795,6 +795,15 @@ pub fn build_user_download_request(
         },
         expires_in: optional_i32(&params, "expiresIn")?.unwrap_or(3600),
         on_progress: None,
+        target_directory: if params
+            .get("targetDirectory")
+            .is_some_and(|value| !value.is_null())
+        {
+            Some(json_string(&params, "targetDirectory")?)
+        } else {
+            None
+        },
+        require_image: optional_bool(&params, "requireImage")?.unwrap_or(false),
     })
 }
 
@@ -1074,6 +1083,8 @@ mod tests {
         let request = build_user_download_request(input).expect("typed download reference");
         assert_eq!(request.message_conversation_id.as_deref(), Some("chat-1"));
         assert_eq!(request.message_seq, Some(7));
+        assert_eq!(request.target_directory, None);
+        assert!(!request.require_image);
         assert!(
             build_user_download_request(serde_json::json!({"fileId":"file-1","messageSeq":"7"}))
                 .is_err()
@@ -1083,6 +1094,45 @@ mod tests {
                 .unwrap()
                 .message_seq,
             None
+        );
+    }
+
+    #[test]
+    fn download_request_preserves_explicit_options_and_rejects_wrong_types() {
+        let request = build_user_download_request(serde_json::json!({
+            "fileId": "file-1", "targetDirectory": "/tmp/album", "requireImage": true,
+        }))
+        .unwrap();
+        assert_eq!(request.target_directory.as_deref(), Some("/tmp/album"));
+        assert!(request.require_image);
+        for input in [
+            serde_json::json!({"fileId": "file-1", "targetDirectory": true}),
+            serde_json::json!({"fileId": "file-1", "requireImage": "true"}),
+        ] {
+            assert!(build_user_download_request(input).is_err());
+        }
+    }
+
+    #[test]
+    fn message_save_request_accepts_an_optional_target_directory() {
+        use flare_im_core_engine::model::SaveMessageMediaRequest;
+
+        let request = serde_json::from_value::<SaveMessageMediaRequest>(serde_json::json!({
+            "messageId": "message-1", "imageIndex": 1, "targetDirectory": "/tmp/album",
+        }))
+        .unwrap();
+        assert_eq!(request.message_id, "message-1");
+        assert_eq!(request.image_index, Some(1));
+        assert_eq!(request.target_directory.as_deref(), Some("/tmp/album"));
+
+        let original = serde_json::json!({"messageId": "message-1"});
+        let request = serde_json::from_value::<SaveMessageMediaRequest>(original).unwrap();
+        assert_eq!(request.target_directory, None);
+        assert!(
+            serde_json::from_value::<SaveMessageMediaRequest>(serde_json::json!({
+                "messageId": "message-1", "targetDirectory": true,
+            }))
+            .is_err()
         );
     }
     use flare_im_core_engine::model::{

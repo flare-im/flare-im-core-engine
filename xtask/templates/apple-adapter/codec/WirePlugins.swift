@@ -309,6 +309,7 @@ func batchGetUserPresenceResponseFromJson(_ value: Any?) throws -> BatchGetUserP
 func saveMessageMediaRequestToMap(_ request: SaveMessageMediaRequest) -> [String: AnySendable] {
     var map = ["messageId": wrapSendable(request.messageId)]
     if let value = request.imageIndex { map["imageIndex"] = wrapSendable(value) }
+    if let value = request.targetDirectory { map["targetDirectory"] = wrapSendable(value) }
     return map
 }
 

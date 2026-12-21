@@ -9,8 +9,11 @@ async fn duplicate_download_preserves_cancellation_and_the_key_can_be_retried() 
         .user_download_set_directory(Some(&chosen.to_string_lossy()))
         .await
         .unwrap();
+    let stage = f.root.join("temporary");
+    tokio::fs::create_dir(&stage).await.unwrap();
     let (progress, mut updates) = tokio::sync::mpsc::channel(4);
     let mut slow = request("stalled-file", "attachment.bin");
+    slow.target_directory = Some(stage.to_string_lossy().into_owned());
     slow.on_progress = Some(Arc::new(move |update| {
         progress.try_send(update).unwrap();
     }));
@@ -38,9 +41,11 @@ async fn duplicate_download_preserves_cancellation_and_the_key_can_be_retried() 
     assert_eq!(cancelled.code(), Some(ErrorCode::OperationFailed));
     assert!(!f.service.cancel_user_file_download("stalled-file"));
     assert!(leftovers(&chosen).is_empty());
+    assert_eq!(std::fs::read_dir(&stage).unwrap().count(), 0);
 
     let (progress, mut updates) = tokio::sync::mpsc::channel(4);
     let mut slow = request("stalled-file", "attachment.bin");
+    slow.target_directory = Some(stage.to_string_lossy().into_owned());
     slow.on_progress = Some(Arc::new(move |update| {
         progress.try_send(update).unwrap();
     }));
@@ -68,6 +73,14 @@ async fn duplicate_download_preserves_cancellation_and_the_key_can_be_retried() 
     .await
     .unwrap();
     assert!(leftovers(&chosen).is_empty());
+    assert_eq!(std::fs::read_dir(&stage).unwrap().count(), 0);
+    assert!(
+        f.downloads
+            .get_saved_path("stalled-file")
+            .await
+            .unwrap()
+            .is_none()
+    );
 
     let mut retry = request("ok-retry", "attachment.bin");
     retry.download_key = "stalled-file".into();
@@ -94,6 +107,136 @@ async fn concurrent_downloads_preserve_both_files_with_the_same_display_name() {
     assert_eq!(tokio::fs::read(&first.path).await.unwrap(), PNG);
     assert_eq!(tokio::fs::read(&second.path).await.unwrap(), PNG);
     assert!(leftovers(&chosen).is_empty());
+}
+
+#[tokio::test]
+async fn one_time_downloads_keep_separate_destinations_and_no_records() {
+    let f = fixture().await;
+    let normal = f.root.join("normal");
+    f.service
+        .user_download_set_directory(normal.to_str())
+        .await
+        .unwrap();
+    let (a, b) = (f.root.join("a"), f.root.join("b"));
+    tokio::fs::create_dir(&a).await.unwrap();
+    tokio::fs::create_dir(&b).await.unwrap();
+    let temporary = |id, dir: &Path| {
+        let mut download = request(id, "image.png");
+        download.target_directory = Some(dir.to_string_lossy().into_owned());
+        download
+    };
+    let (first, second) = tokio::join!(
+        f.service.download_to_user_directory(temporary("ok-a", &a)),
+        f.service.download_to_user_directory(temporary("ok-b", &b)),
+    );
+    for (download, dir) in [(first.unwrap(), &a), (second.unwrap(), &b)] {
+        assert_eq!(
+            Path::new(&download.path).parent().unwrap(),
+            dir.canonicalize().unwrap()
+        );
+        assert_eq!(tokio::fs::read(&download.path).await.unwrap(), PNG);
+        assert!(
+            f.downloads
+                .get_saved_path(&download.download_key)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+    let failed = f
+        .service
+        .download_to_user_directory(temporary("broken-stage", &a))
+        .await;
+    assert!(failed.is_err());
+    assert_eq!(std::fs::read_dir(&a).unwrap().count(), 1);
+    assert!(
+        f.downloads
+            .get_saved_path("broken-stage")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        f.service
+            .user_download_get_directory()
+            .await
+            .unwrap()
+            .directory,
+        normal.to_str().unwrap()
+    );
+    assert_eq!(std::fs::read_dir(normal).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn invalid_temporary_download_directories_fail_before_http() {
+    let f = fixture().await;
+    let chosen = f.root.join("not-a-directory");
+    tokio::fs::create_dir_all(&f.root).await.unwrap();
+    tokio::fs::write(&chosen, b"file").await.unwrap();
+    for (target, error) in [
+        (String::new(), ErrorCode::InvalidParameter),
+        ("relative".into(), ErrorCode::InvalidParameter),
+        (
+            chosen.to_string_lossy().into_owned(),
+            ErrorCode::PermissionDenied,
+        ),
+        (
+            f.root.join("missing").to_string_lossy().into_owned(),
+            ErrorCode::PermissionDenied,
+        ),
+    ] {
+        let mut download = request("ok-never-fetched", "image.png");
+        download.target_directory = Some(target);
+        assert_eq!(
+            f.service
+                .download_to_user_directory(download)
+                .await
+                .unwrap_err()
+                .code(),
+            Some(error)
+        );
+    }
+    assert_eq!(f.hits.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_batch_keeps_the_folder_selected_before_its_first_transfer() {
+    let f = fixture().await;
+    let before = f.root.join("before");
+    let after = f.root.join("after");
+    f.service
+        .user_download_set_directory(before.to_str())
+        .await
+        .unwrap();
+    let publish = f.service.download_publish.lock().await;
+    let (started, mut updates) = tokio::sync::mpsc::channel(1);
+    let mut first = request("ok-first", "first.png");
+    first.on_progress = Some(Arc::new(move |_| {
+        let _ = started.try_send(());
+    }));
+    let service = f.service.clone();
+    let batch = tokio::spawn(async move {
+        service
+            .download_message_media(vec![first, request("ok-second", "second.png")], None)
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(2), updates.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    f.service
+        .user_download_set_directory(after.to_str())
+        .await
+        .unwrap();
+    drop(publish);
+    let batch = batch.await.unwrap().unwrap();
+    assert_eq!(batch.len(), 2);
+    assert!(
+        batch
+            .iter()
+            .all(|file| Path::new(&file.path).parent() == Some(before.as_path()))
+    );
+    assert_eq!(std::fs::read_dir(after).unwrap().count(), 0);
 }
 
 #[tokio::test]

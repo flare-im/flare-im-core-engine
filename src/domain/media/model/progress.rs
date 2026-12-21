@@ -49,4 +49,8 @@ pub struct UserFileDownloadRequest {
     pub message_seq: Option<i64>,
     pub expires_in: i32,
     pub on_progress: Option<FileDownloadProgressCallback>,
+    /// An existing absolute native directory for this download only. Skips the saved-path record.
+    pub target_directory: Option<String>,
+    /// Use the downloaded image's actual format and reject a non-image response.
+    pub require_image: bool,
 }

@@ -15,6 +15,8 @@ pub struct SaveMessageMediaRequest {
     pub message_id: String,
     /// 多图消息里要存的那一张（按显示顺序）；缺省时存全部。
     pub image_index: Option<u32>,
+    /// Existing absolute native directory used only by this save. The save plan ignores it.
+    pub target_directory: Option<String>,
 }
 
 /// 一次保存落到哪里（[`crate::domain::UserFileDownloadResultVo`] 的同形值）。

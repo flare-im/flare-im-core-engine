@@ -245,7 +245,7 @@ impl MediaApi {
         self.0.download_file_to_user_downloads_folder(request).await
     }
 
-    /// 保存到「下载位置」（用户自选目录或平台默认目录）并写入 SQLite；返回保存结果。
+    /// Uses the selected download location and records the result, unless the request supplies a one-time directory.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn download_to_user_directory(
         &self,
@@ -266,7 +266,7 @@ impl MediaApi {
     }
 
     /// `media.save_message_media`: saves every item of [`Self::save_plan`] to the download
-    /// location. Fails when the message is not on this device or carries nothing to save; a failed
+    /// location or a one-time directory. Fails when the message is not on this device or carries nothing to save; a failed
     /// file stops the rest.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn save_message_media(

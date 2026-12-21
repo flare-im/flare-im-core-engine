@@ -235,6 +235,14 @@ impl MediaServiceAdapter for MediaService {
         MediaService::download_to_user_directory(self, request).await
     }
 
+    async fn download_message_media(
+        &self,
+        requests: Vec<UserFileDownloadRequest>,
+        target_directory: Option<String>,
+    ) -> Result<Vec<UserFileDownloadResultVo>> {
+        MediaService::download_message_media(self, requests, target_directory).await
+    }
+
     async fn user_download_get_directory(&self) -> Result<UserDownloadDirectoryVo> {
         MediaService::user_download_get_directory(self).await
     }

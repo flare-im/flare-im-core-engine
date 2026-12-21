@@ -21,11 +21,20 @@ use crate::error::{CoreSdkError, ErrorCode, Result};
 
 /// Media service and cache in one: a download puts the file in the cache the rows read.
 #[derive(Default)]
-struct Media {
+pub(super) struct Media {
     cached: Mutex<HashMap<String, String>>,
     /// (file id, conversation, seq) of each download asked for.
     asked: Mutex<Vec<(String, String, i64)>>,
-    refused: Vec<&'static str>,
+    refused: Option<(&'static str, ErrorCode)>,
+}
+
+impl Media {
+    pub(super) fn refusing(file_id: &'static str, code: ErrorCode) -> Self {
+        Self {
+            refused: Some((file_id, code)),
+            ..Self::default()
+        }
+    }
 }
 
 #[async_trait]
@@ -51,11 +60,10 @@ impl MediaServiceAdapter for Media {
             reference.conversation_id().to_owned(),
             reference.message_seq(),
         ));
-        if self.refused.contains(&file_id) {
-            return Err(CoreSdkError::localized(
-                ErrorCode::PermissionDenied,
-                "refused",
-            ));
+        if let Some((refused, code)) = self.refused
+            && refused == file_id
+        {
+            return Err(CoreSdkError::localized(code, "refused"));
         }
         let path = format!("/cache/{file_id}");
         self.cached
@@ -131,7 +139,7 @@ fn image(source: &str, thumbnail: Option<&str>) -> Elem {
     })
 }
 
-async fn window(media: Arc<Media>) -> Harness {
+pub(super) async fn window(media: Arc<Media>) -> Harness {
     let h = Harness::with_media(
         Setup {
             page_size: 40,
@@ -244,10 +252,7 @@ async fn an_open_window_fetches_what_its_rows_show_and_revises_each_row() {
 
 #[tokio::test]
 async fn a_refused_file_is_not_asked_for_again_by_later_updates() {
-    let media = Arc::new(Media {
-        refused: vec!["a2-thumb"],
-        ..Default::default()
-    });
+    let media = Arc::new(Media::refusing("a2-thumb", ErrorCode::PermissionDenied));
     let h = window(media.clone()).await;
 
     h.open().await;

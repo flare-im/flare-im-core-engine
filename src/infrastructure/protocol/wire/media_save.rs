@@ -13,6 +13,8 @@ struct SaveMessageMediaRequestWire {
     /// 多图消息里要存的那一张（按显示顺序）；缺省时存全部。
     #[serde(default)]
     pub image_index: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_directory: Option<String>,
 }
 
 /// 一次保存落到哪里（[`crate::domain::UserFileDownloadResultVo`] 的同形值）。

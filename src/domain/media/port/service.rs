@@ -580,6 +580,15 @@ pub trait MediaServiceAdapter: Send + Sync {
         Err(unsupported_media_operation("download_to_user_directory"))
     }
 
+    /// Saves the message's files in order using one destination resolved for the whole operation.
+    async fn download_message_media(
+        &self,
+        _requests: Vec<UserFileDownloadRequest>,
+        _target_directory: Option<String>,
+    ) -> Result<Vec<UserFileDownloadResultVo>> {
+        Err(unsupported_media_operation("download_message_media"))
+    }
+
     async fn user_download_get_directory(&self) -> Result<UserDownloadDirectoryVo> {
         Err(unsupported_media_operation("user_download_get_directory"))
     }

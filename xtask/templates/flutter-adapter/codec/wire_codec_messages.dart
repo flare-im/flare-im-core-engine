@@ -710,6 +710,7 @@ CopyableImageResponse copyableImageResponseFromJson(Object? value) {
 Map<String, Object?> saveMessageMediaRequestToMap(SaveMessageMediaRequest request) => {
   'messageId': request.messageId,
   if (request.imageIndex != null) 'imageIndex': request.imageIndex,
+  if (request.targetDirectory != null) 'targetDirectory': request.targetDirectory,
 };
 
 Map<String, Object?> mediaSavedKeyRequestToMap(MediaSavedKeyRequest request) => {

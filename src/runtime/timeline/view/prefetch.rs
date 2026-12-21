@@ -312,3 +312,7 @@ async fn fetch(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/runtime/timeline/view/prefetch_cleanup_tests.rs"]
+mod cleanup_tests;

@@ -1,6 +1,7 @@
 //! 原生端「保存到本机」与媒体缓存填充的底层步骤：平台默认下载目录、目录可写校验、
 //! 流式落盘到临时文件（完成才改名、失败必清理）、从网络填充本地缓存。
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -103,6 +104,27 @@ pub(super) fn extension_for_mime(mime: &str) -> Option<&'static str> {
     })
 }
 
+pub(super) fn downloaded_image_type(head: &[u8]) -> Option<(&'static str, &'static str)> {
+    if let Some(kind) =
+        infer::get(head).filter(|kind| kind.matcher_type() == infer::MatcherType::Image)
+    {
+        return Some((kind.mime_type(), kind.extension()));
+    }
+    // SVG has a document root instead of a binary signature.
+    use quick_xml::events::Event;
+    let mut reader = quick_xml::Reader::from_reader(head);
+    reader.config_mut().trim_text(true);
+    loop {
+        match reader.read_event().ok()? {
+            Event::Start(root) | Event::Empty(root) => {
+                return (root.local_name().as_ref() == "svg").then_some(("image/svg+xml", "svg"));
+            }
+            Event::Decl(_) | Event::Comment(_) | Event::PI(_) | Event::DocType(_) => {}
+            _ => return None,
+        }
+    }
+}
+
 /// Each transfer stages under its own hidden name in the destination directory.
 pub(super) fn download_temp_path(directory: &Path) -> PathBuf {
     directory.join(format!(".{}.flaredownload", uuid::Uuid::new_v4().simple()))
@@ -147,10 +169,9 @@ async fn wait_for_cancellation(cancellation: Option<&CancellationToken>) {
     }
 }
 
-/// 把 `url` 流式写到 `dest`。任何失败或取消都删掉 `dest`。
+/// 把 HTTP 响应流式写到 `dest`。任何失败或取消都删掉 `dest`。
 pub(super) async fn stream_http_to_file(
-    http: &HttpClient,
-    url: &str,
+    response: impl Future<Output = Result<reqwest::Response>>,
     dest: &Path,
     max_bytes: u64,
     cancellation: Option<&CancellationToken>,
@@ -159,7 +180,7 @@ pub(super) async fn stream_http_to_file(
     let result = async {
         let resp = tokio::select! {
             _ = wait_for_cancellation(cancellation) => return Err(cancelled_error()),
-            response = http.get_response_direct_url(url) => response?,
+            response = response => response?,
         };
         let total = resp.content_length();
         let content_type = resp
@@ -313,6 +334,7 @@ pub(super) async fn fill_cache_from_url(
     cache: &Arc<dyn MediaCacheStore>,
     file_id: &str,
     url: &str,
+    retryable_status: bool,
     max_bytes: u64,
     mime_of: impl FnOnce(&str, Option<&str>, &[u8]) -> String,
 ) -> Result<MediaCacheEntryVo> {
@@ -320,7 +342,14 @@ pub(super) async fn fill_cache_from_url(
         .staging_dir()
         .await?
         .join(format!("{}.part", uuid::Uuid::new_v4().simple()));
-    let written = stream_http_to_file(http, url, &staged, max_bytes, None, None).await?;
+    let written = stream_http_to_file(
+        http.get_response_direct_url(url, retryable_status),
+        &staged,
+        max_bytes,
+        None,
+        None,
+    )
+    .await?;
     let head = read_head(&staged, 16).await;
     let mime = mime_of(url, written.content_type.as_deref(), &head);
     let result = cache.put_file(file_id, &staged, &mime, true).await;
