@@ -4,7 +4,7 @@
 
 pub fn im_invoke_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + 'static {
     tauri::generate_handler![
-        crate::generated::invoke::sdk_invoke_json,
+        crate::commands::sdk_invoke_json,
         crate::commands::lifecycle::sdk_ffi_contract_version,
         crate::commands::lifecycle::sdk_init,
         crate::commands::lifecycle::sdk_login,

@@ -143,6 +143,82 @@
       ],
       "type": "object"
     },
+    "BodyLink": {
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "range": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BodyLinkRange"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rawUrl": {
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/$defs/BodyLinkTarget"
+        }
+      },
+      "required": [
+        "path",
+        "rawUrl",
+        "target"
+      ],
+      "type": "object"
+    },
+    "BodyLinkActivation": {
+      "enum": [
+        "direct",
+        "confirmHidden",
+        "confirmSuspicious"
+      ],
+      "type": "string"
+    },
+    "BodyLinkRange": {
+      "description": "UTF-16 code units, matching the mention ranges and platform string offsets.",
+      "properties": {
+        "length": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "start": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start",
+        "length"
+      ],
+      "type": "object"
+    },
+    "BodyLinkTarget": {
+      "properties": {
+        "activation": {
+          "$ref": "#/$defs/BodyLinkActivation"
+        },
+        "host": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "host",
+        "activation"
+      ],
+      "type": "object"
+    },
     "CardElem": {
       "description": "与 `CardContent` 一致；JSON camelCase（如 `cardType`）",
       "properties": {
@@ -1106,242 +1182,6 @@
       ],
       "type": "object"
     },
-    "IMMessage": {
-      "description": "SDK 层消息类型：与 message.proto 的 Message 属性一致，content 为解码后的 Elem；\n另保留 raw_content 与 proto 一致用于持久化/网络，并增加发送者展示字段。",
-      "properties": {
-        "attributes": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "type": "object"
-        },
-        "channelId": {
-          "description": "会话频道 ID：单聊=对方 user_id，群聊=群 ID，频道/话题=对应 ID",
-          "type": "string"
-        },
-        "clientCreatedAt": {
-          "description": "客户端本地创建时间，Unix epoch millis。",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "clientMsgId": {
-          "description": "客户端生成ID（去重）",
-          "type": "string"
-        },
-        "content": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Elem"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "proto结构"
-        },
-        "conversationId": {
-          "description": "会话ID",
-          "type": "string"
-        },
-        "conversationSeq": {
-          "description": "会话内持久化 replay 序列号。",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "conversationType": {
-          "description": "会话类型",
-          "format": "int32",
-          "type": "integer"
-        },
-        "createdAt": {
-          "description": "消息创建时间，Unix epoch millis。",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "extensions": {
-          "additionalProperties": {
-            "items": {
-              "format": "uint8",
-              "maximum": 255,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "type": "array"
-          },
-          "default": {},
-          "description": "扩展数据；未提供时为空。",
-          "type": "object"
-        },
-        "isEdited": {
-          "type": "boolean"
-        },
-        "isRead": {
-          "type": "boolean"
-        },
-        "isRecalled": {
-          "type": "boolean"
-        },
-        "localState": {
-          "$ref": "#/$defs/MessageLocalState",
-          "default": {
-            "failed": false,
-            "isLocal": false,
-            "pendingUploads": [],
-            "sendOriginal": false,
-            "sending": false,
-            "sortTs": 0,
-            "uploadProgress": 0,
-            "uploading": false
-          }
-        },
-        "mentionAll": {
-          "type": "boolean"
-        },
-        "mentionUsers": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "messageType": {
-          "description": "消息类型",
-          "format": "int32",
-          "type": "integer"
-        },
-        "quotePreview": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "reactions": {
-          "default": [],
-          "description": "表情反应快照（由 ReactionEvent 驱动更新并持久化）",
-          "items": {
-            "$ref": "#/$defs/ReactionEntry"
-          },
-          "type": "array"
-        },
-        "replyTo": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "retentionPolicy": {
-          "description": "The only client-selectable policy is afterRead. The engine supplies its limits.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "retentionState": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/MessageRetentionState"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "保留/过期生命周期（服务端权威）。"
-        },
-        "sender": {
-          "$ref": "#/$defs/DisplayName",
-          "default": {
-            "entity": "person",
-            "idTail": "",
-            "kind": "unnamed"
-          },
-          "description": "发送者名：别名、群会话里的会话内昵称、资料名、发送时快照（`sender_name`），都没有时为\n结构化的「无名」。读取时由核心投影，不落库；SDK 交出的消息都带它。"
-        },
-        "senderAvatar": {
-          "type": "string"
-        },
-        "senderAvatarLocalPath": {
-          "description": "This device's cached copy of `senderAvatar`, written by the core when it reads the\nmessage; absent until the file is cached.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "senderDisplayName": {
-          "description": "旧字段：身份缓存里发送者的资料名（是真名字时），否则为空，永不为 id。读发送者名用 `sender`。",
-          "type": "string"
-        },
-        "senderId": {
-          "description": "发送者",
-          "type": "string"
-        },
-        "senderName": {
-          "type": "string"
-        },
-        "serverId": {
-          "description": "服务端唯一ID",
-          "type": "string"
-        },
-        "source": {
-          "description": "消息来源",
-          "format": "int32",
-          "type": "integer"
-        },
-        "status": {
-          "format": "int32",
-          "type": "integer"
-        },
-        "textPreview": {
-          "default": "",
-          "description": "列表、搜索、绑定层使用的纯文本预览。",
-          "type": "string"
-        },
-        "threadId": {
-          "description": "话题/线程根消息 ID；普通消息为空，话题回复使用该 typed field。",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "updatedAt": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "version": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "serverId",
-        "clientMsgId",
-        "conversationId",
-        "conversationType",
-        "channelId",
-        "senderId",
-        "source",
-        "conversationSeq",
-        "createdAt",
-        "clientCreatedAt",
-        "messageType",
-        "senderName",
-        "senderAvatar",
-        "senderDisplayName",
-        "status",
-        "isRead",
-        "isRecalled",
-        "isEdited",
-        "mentionUsers",
-        "mentionAll",
-        "attributes",
-        "version",
-        "updatedAt"
-      ],
-      "type": "object"
-    },
     "ImageElem": {
       "properties": {
         "description": {
@@ -2159,6 +1999,249 @@
       },
       "type": "object"
     },
+    "TimelineMessageWire": {
+      "description": "SDK 层消息类型：与 message.proto 的 Message 属性一致，content 为解码后的 Elem；\n另保留 raw_content 与 proto 一致用于持久化/网络，并增加发送者展示字段。",
+      "properties": {
+        "attributes": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "bodyLinks": {
+          "items": {
+            "$ref": "#/$defs/BodyLink"
+          },
+          "type": "array"
+        },
+        "channelId": {
+          "description": "会话频道 ID：单聊=对方 user_id，群聊=群 ID，频道/话题=对应 ID",
+          "type": "string"
+        },
+        "clientCreatedAt": {
+          "description": "客户端本地创建时间，Unix epoch millis。",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "clientMsgId": {
+          "description": "客户端生成ID（去重）",
+          "type": "string"
+        },
+        "content": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Elem"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "proto结构"
+        },
+        "conversationId": {
+          "description": "会话ID",
+          "type": "string"
+        },
+        "conversationSeq": {
+          "description": "会话内持久化 replay 序列号。",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "conversationType": {
+          "description": "会话类型",
+          "format": "int32",
+          "type": "integer"
+        },
+        "createdAt": {
+          "description": "消息创建时间，Unix epoch millis。",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "extensions": {
+          "additionalProperties": {
+            "items": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "default": {},
+          "description": "扩展数据；未提供时为空。",
+          "type": "object"
+        },
+        "isEdited": {
+          "type": "boolean"
+        },
+        "isRead": {
+          "type": "boolean"
+        },
+        "isRecalled": {
+          "type": "boolean"
+        },
+        "localState": {
+          "$ref": "#/$defs/MessageLocalState",
+          "default": {
+            "failed": false,
+            "isLocal": false,
+            "pendingUploads": [],
+            "sendOriginal": false,
+            "sending": false,
+            "sortTs": 0,
+            "uploadProgress": 0,
+            "uploading": false
+          }
+        },
+        "mentionAll": {
+          "type": "boolean"
+        },
+        "mentionUsers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "messageType": {
+          "description": "消息类型",
+          "format": "int32",
+          "type": "integer"
+        },
+        "quotePreview": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reactions": {
+          "default": [],
+          "description": "表情反应快照（由 ReactionEvent 驱动更新并持久化）",
+          "items": {
+            "$ref": "#/$defs/ReactionEntry"
+          },
+          "type": "array"
+        },
+        "replyTo": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "retentionPolicy": {
+          "description": "The only client-selectable policy is afterRead. The engine supplies its limits.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "retentionState": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MessageRetentionState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "保留/过期生命周期（服务端权威）。"
+        },
+        "sender": {
+          "$ref": "#/$defs/DisplayName",
+          "default": {
+            "entity": "person",
+            "idTail": "",
+            "kind": "unnamed"
+          },
+          "description": "发送者名：别名、群会话里的会话内昵称、资料名、发送时快照（`sender_name`），都没有时为\n结构化的「无名」。读取时由核心投影，不落库；SDK 交出的消息都带它。"
+        },
+        "senderAvatar": {
+          "type": "string"
+        },
+        "senderAvatarLocalPath": {
+          "description": "This device's cached copy of `senderAvatar`, written by the core when it reads the\nmessage; absent until the file is cached.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "senderDisplayName": {
+          "description": "旧字段：身份缓存里发送者的资料名（是真名字时），否则为空，永不为 id。读发送者名用 `sender`。",
+          "type": "string"
+        },
+        "senderId": {
+          "description": "发送者",
+          "type": "string"
+        },
+        "senderName": {
+          "type": "string"
+        },
+        "serverId": {
+          "description": "服务端唯一ID",
+          "type": "string"
+        },
+        "source": {
+          "description": "消息来源",
+          "format": "int32",
+          "type": "integer"
+        },
+        "status": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "textPreview": {
+          "default": "",
+          "description": "列表、搜索、绑定层使用的纯文本预览。",
+          "type": "string"
+        },
+        "threadId": {
+          "description": "话题/线程根消息 ID；普通消息为空，话题回复使用该 typed field。",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "updatedAt": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "version": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "serverId",
+        "clientMsgId",
+        "conversationId",
+        "conversationType",
+        "channelId",
+        "senderId",
+        "source",
+        "conversationSeq",
+        "createdAt",
+        "clientCreatedAt",
+        "messageType",
+        "senderName",
+        "senderAvatar",
+        "senderDisplayName",
+        "status",
+        "isRead",
+        "isRecalled",
+        "isEdited",
+        "mentionUsers",
+        "mentionAll",
+        "attributes",
+        "version",
+        "updatedAt",
+        "bodyLinks"
+      ],
+      "type": "object"
+    },
     "TimelineSyncState": {
       "enum": [
         "localReady",
@@ -2208,7 +2291,7 @@
         },
         "messages": {
           "items": {
-            "$ref": "#/$defs/IMMessage"
+            "$ref": "#/$defs/TimelineMessageWire"
           },
           "type": "array"
         }

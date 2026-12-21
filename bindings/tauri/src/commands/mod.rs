@@ -1,8 +1,11 @@
-//! Tauri 命令：生命周期手写 + 契约 invoke 由 codegen 生成。
+//! Tauri commands for session lifecycle and contract invocation.
 
+pub mod invoke;
 pub mod lifecycle;
 
-pub use crate::generated::invoke::sdk_invoke_json;
+pub use invoke::sdk_invoke_json;
+#[doc(hidden)]
+pub use invoke::{__cmd__sdk_invoke_json, __tauri_command_name_sdk_invoke_json};
 pub use lifecycle::*;
 
 /// What every command rejects with: the structured error (`sdk_error_value`), so the

@@ -44,23 +44,86 @@ pub trait InvokeSession: Send + Sync {
     }
 }
 
-/// Runs the operation `api_id`: Core operations by the contract, operations under a
-/// namespace registered on the session's slots by that extension.
-pub async fn invoke_api_id_json(
+#[cfg(not(target_arch = "wasm32"))]
+impl InvokeSession for IMClient {
+    fn client(&self) -> IMClient {
+        self.clone()
+    }
+}
+
+/// An extension invocation already bound to the submitting handle's session.
+pub struct SubmittedExtension {
+    client: IMClient,
+    slots: crate::ExtensionSlots,
+    operation: String,
+    dispatcher: Arc<dyn crate::ExtensionDispatcher>,
+    generation: u64,
+    lifecycle: bool,
+    scope: Option<crate::extension::ExtensionSessionScope>,
+}
+
+/// Capture extension authority before handing an invocation to a host executor.
+pub fn submit_extension(
+    session: &impl InvokeSession,
+    api_id: &str,
+) -> Result<Option<SubmittedExtension>> {
+    let client = session.client();
+    let generation = client.session_generation_snapshot();
+    let slots = session.extensions();
+    let Some(dispatcher) = crate::extension_dispatcher_for(&slots, api_id) else {
+        return Ok(None);
+    };
+    let lifecycle = dispatcher.is_lifecycle(api_id);
+    let scope = dispatcher.capture_session_scope(&slots, api_id)?;
+    Ok(Some(SubmittedExtension {
+        client,
+        slots,
+        operation: api_id.to_owned(),
+        dispatcher,
+        generation,
+        lifecycle,
+        scope,
+    }))
+}
+
+/// Runs the operation `api_id` directly on the current binding context.
+pub fn invoke_api_id_json<'a>(
+    session: &'a impl InvokeSession,
+    api_id: &'a str,
+    request_json: &'a str,
+) -> impl Future<Output = Result<BindingResponse>> + 'a {
+    let submitted = submit_extension(session, api_id);
+    async move { invoke_submitted_json(session, api_id, request_json, submitted?).await }
+}
+
+/// Runs a host submission without recapturing an extension scope on the worker.
+pub async fn invoke_submitted_json(
     session: &impl InvokeSession,
     api_id: &str,
     request_json: &str,
+    submitted: Option<SubmittedExtension>,
 ) -> Result<BindingResponse> {
     crate::dispatch_support::validate_json_request_size(api_id, request_json)?;
-    let extensions = session.extensions();
-    if let Some(dispatcher) = crate::extension_dispatcher_for(&extensions, api_id) {
-        let client = session.client();
-        let generation = client.session_generation_snapshot();
-        let lifecycle = dispatcher.is_lifecycle(api_id);
+    if let Some(SubmittedExtension {
+        client,
+        slots,
+        operation,
+        dispatcher,
+        generation,
+        lifecycle,
+        scope,
+    }) = submitted
+    {
+        if operation != api_id {
+            return Err(crate::binding_invalid_parameter(
+                "Extension submission operation changed",
+            ));
+        }
         let dispatch = crate::extension::dispatch(
             dispatcher,
+            scope,
             client.clone(),
-            &extensions,
+            &slots,
             api_id,
             request_json,
         );

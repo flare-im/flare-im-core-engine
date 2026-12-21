@@ -1,0 +1,123 @@
+{
+  "text": [
+    {
+      "input": "🌐 看 https://bing.com看看，随后 www.example.com。",
+      "display": [
+        "https://bing.com",
+        "www.example.com"
+      ],
+      "urls": [
+        "https://bing.com/",
+        "https://www.example.com/"
+      ]
+    },
+    {
+      "input": "README.md main.rs setup.sh example.pl example.com",
+      "display": [
+        "example.com"
+      ],
+      "urls": [
+        "https://example.com/"
+      ]
+    },
+    {
+      "input": "(HTTPS://example.com/a(b.))， https://example.com:443/.",
+      "display": [
+        "HTTPS://example.com/a(b.)",
+        "https://example.com:443/"
+      ],
+      "urls": [
+        "https://example.com/a(b.)",
+        "https://example.com/"
+      ]
+    },
+    {
+      "input": "https://example.com@other.test http://example.com%40other.test name@example.com tel:123 javascript:https://example.com",
+      "display": [],
+      "urls": []
+    },
+    {
+      "input": "www.example.md https://example.rs https://[2001:db8::1]",
+      "display": [
+        "www.example.md",
+        "https://example.rs",
+        "https://[2001:db8::1]"
+      ],
+      "urls": [
+        "https://www.example.md/",
+        "https://example.rs/",
+        "https://[2001:db8::1]/"
+      ]
+    },
+    {
+      "input": "[必应](url) 或 https://example.com",
+      "display": [
+        "https://example.com"
+      ],
+      "urls": [
+        "https://example.com/"
+      ]
+    },
+    {
+      "input": "https://example.com\\path http:///example.com https://example.com＠other.test",
+      "display": [],
+      "urls": []
+    }
+  ],
+  "explicit": [
+    {
+      "href": "https://www.bing.com",
+      "label": "必应",
+      "activation": "confirmHidden",
+      "host": "www.bing.com"
+    },
+    {
+      "href": "https://example.com/",
+      "label": "EXAMPLE.COM",
+      "activation": "direct",
+      "host": "example.com"
+    },
+    {
+      "href": "https://example.com/path",
+      "label": "example.com",
+      "activation": "confirmHidden",
+      "host": "example.com"
+    },
+    {
+      "href": "https://example.net",
+      "label": "打开 example.com",
+      "activation": "confirmSuspicious",
+      "host": "example.net"
+    },
+    {
+      "href": "https://example.net",
+      "label": "阅读 README.md",
+      "activation": "confirmHidden",
+      "host": "example.net"
+    },
+    {
+      "href": "https://bücher.de/",
+      "label": "bücher.de",
+      "activation": "confirmSuspicious",
+      "host": "xn--bcher-kva.de"
+    },
+    {
+      "href": "https://example.com:9443",
+      "label": "example.com",
+      "activation": "confirmSuspicious",
+      "host": "example.com"
+    },
+    {
+      "href": "https://name@example.com",
+      "label": "可读文字"
+    },
+    {
+      "href": "mailto:help@example.com",
+      "label": "邮件"
+    },
+    {
+      "href": "https://example.com/‮unsafe",
+      "label": "文字"
+    }
+  ]
+}

@@ -407,6 +407,10 @@ mod paging_tests;
 mod open_tests;
 
 #[cfg(test)]
+#[path = "../../../../tests/unit/runtime/timeline/view/body_links_tests.rs"]
+mod body_links_tests;
+
+#[cfg(test)]
 #[path = "../../../../tests/unit/runtime/timeline/view/window_tests.rs"]
 mod window_tests;
 

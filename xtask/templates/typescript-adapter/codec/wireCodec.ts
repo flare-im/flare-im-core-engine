@@ -5,6 +5,8 @@ import {
   SendConfirmation,
   SendConfirmationState,
   AudioContentPayload,
+  BodyLink,
+  BodyLinkActivation,
   BootstrapHomeTimelineRequest,
   BuildAudioMessageRequest,
   BuildCardMessageRequest,
@@ -1197,6 +1199,31 @@ export function messageRetentionStateFromJson(
   };
 }
 
+function bodyLinkFromJson(json: Record<string, unknown>): BodyLink {
+  const target = recordValue(field(json, 'target'));
+  const activation = field(target, 'activation');
+  if (activation !== BodyLinkActivation.Direct && activation !== BodyLinkActivation.ConfirmHidden && activation !== BodyLinkActivation.ConfirmSuspicious) {
+    throw new FlareSdkException('invalidParameter', 'BodyLinkTarget.activation is unknown', 'wire.decode');
+  }
+  const rawRange = field(json, 'range');
+  const range = rawRange == null ? undefined : recordValue(rawRange);
+  return {
+    path: requiredStringField(json, 'path', 'BodyLink'),
+    ...(range === undefined ? {} : {
+      range: {
+        start: requiredIntField(range, 'start', 'BodyLinkRange'),
+        length: requiredIntField(range, 'length', 'BodyLinkRange'),
+      },
+    }),
+    rawUrl: requiredStringField(json, 'rawUrl', 'BodyLink'),
+    target: {
+      url: requiredStringField(target, 'url', 'BodyLinkTarget'),
+      host: requiredStringField(target, 'host', 'BodyLinkTarget'),
+      activation,
+    },
+  };
+}
+
 export function messageFromJson(value: unknown | undefined): Message {
   const json = recordValue(value);
   const rawContent = field(json, 'content') as Record<string, unknown> | undefined;
@@ -1220,6 +1247,9 @@ export function messageFromJson(value: unknown | undefined): Message {
     createdAt: requiredIntField(json, 'createdAt', 'Message'),
     clientCreatedAt: requiredIntField(json, 'clientCreatedAt', 'Message'),
     messageType: requiredIntField(json, 'messageType', 'Message'),
+    ...(json.bodyLinks == null ? {} : {
+      bodyLinks: requiredListOfMaps(json.bodyLinks, 'bodyLinks', 'Message').map(bodyLinkFromJson),
+    }),
     ...(content !== undefined ? { content } : {}),
     senderName: requiredStringField(json, 'senderName', 'Message'),
     senderAvatar: requiredStringField(json, 'senderAvatar', 'Message'),

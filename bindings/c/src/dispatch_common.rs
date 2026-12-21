@@ -224,11 +224,23 @@ pub(crate) fn invoke_entry(
             return code;
         }
         let ctx = CallbackContext::new(context, callback);
+        let submitted = flare_im_core_engine_bindings_runtime::invoke::submit_extension(
+            instance.as_ref(),
+            &api_id,
+        );
         execute_async(
             instance.clone(),
             &api_id.clone(),
             ctx,
-            async move { invoke_api_id_json(instance.as_ref(), &api_id, params_json.as_str()).await },
+            async move {
+                flare_im_core_engine_bindings_runtime::invoke::invoke_submitted_json(
+                    instance.as_ref(),
+                    &api_id,
+                    params_json.as_str(),
+                    submitted?,
+                )
+                .await
+            },
             binding_response_to_json,
         );
         0

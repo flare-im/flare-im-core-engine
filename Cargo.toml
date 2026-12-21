@@ -132,15 +132,14 @@ uuid = { version = "1", features = ["v4", "js"] }
 base64 = { version = "0.22" }
 # RichDoc v2：Markdown 归一化 + 检索串规范化（全目标可用）
 pulldown-cmark = "0.12"
+url = "2.5"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # The browser cannot capture a backtrace, and anyhow's `std` feature would still link the
 # backtrace printer and symbol demangler into the WASM bundle; native builds keep it.
 anyhow = { workspace = true }
-# wasm 走浏览器的 `String.prototype.normalize`，共用路径的 URL 判定走 `flare_im_core_protocol::access::ParsedUrl`。
-# 这里的 `url` 只留给原生专属代码：`file:` 转路径，以及必须和 reqwest 同样解析的钉扎。
+# wasm 走浏览器的 `String.prototype.normalize`；链路 URL 仍走 `access::ParsedUrl`。
 unicode-normalization = "0.1"
-url = "2.5"
 tokio = { workspace = true }
 tokio-util = { version = "0.7", features = ["rt", "io"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }

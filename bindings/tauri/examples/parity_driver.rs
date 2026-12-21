@@ -3,9 +3,9 @@
 //! Reads `operation\tbody` lines like `tests/storage_parity/native.c`: `sdk.init` takes
 //! `{environment, sdkConfig}`, `sdk.prepare` takes the user ID, and every other line is
 //! an API ID with its JSON request. Each reply is one line: the value the Tauri command
-//! resolves with, or `{"__error": ...}` holding the value it rejects with. The calls are
-//! the ones in `commands::lifecycle` and `generated::invoke`, minus `AppHandle` and the
-//! webview event bridge.
+//! resolves with, or `{"__error": ...}` holding the value it rejects with. This
+//! driver uses the lifecycle operations and the same invoke runtime as Tauri's
+//! `commands::sdk_invoke_json` without an `AppHandle` or WebView event bridge.
 
 use flare_im_core_engine::client::SdkConfigOverlay;
 use flare_im_core_engine::serde_json::{self, Value, json};

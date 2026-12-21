@@ -5,6 +5,7 @@ import {
   AttachmentCandidate,
   CopyableImageRequest,
   PlanAttachmentsRequest,
+  BodyLink,
   MessageKey,
   MessageLookupResponse,
   MediaUploadRecoveryRequest,

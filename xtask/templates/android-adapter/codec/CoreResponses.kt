@@ -474,6 +474,37 @@ private fun messageRetentionStateFromJson(value: Any): MessageRetentionState {
     )
 }
 
+private fun bodyLinkFromJson(json: Map<String, Any?>): BodyLink {
+    val target = coreResponseObject(json["target"], "BodyLink.target")
+    val activation = when (requiredCoreField<String>(target, "activation", "BodyLinkTarget")) {
+        "direct" -> BodyLinkActivation.DIRECT
+        "confirmHidden" -> BodyLinkActivation.CONFIRM_HIDDEN
+        "confirmSuspicious" -> BodyLinkActivation.CONFIRM_SUSPICIOUS
+        else -> throw FlareSdkException("invalidParameter", "Unknown BodyLinkTarget.activation", "wire.decode")
+    }
+    val range = json["range"]?.let {
+        val map = coreResponseObject(it, "BodyLink.range")
+        fun index(key: String): Int {
+            val value = coreLong(map, key, "BodyLinkRange", unsigned = true)
+            if (value > Int.MAX_VALUE) {
+                throw FlareSdkException("invalidParameter", "BodyLinkRange.$key is out of range", "wire.decode")
+            }
+            return value.toInt()
+        }
+        BodyLinkRange(start = index("start"), length = index("length"))
+    }
+    return BodyLink(
+        path = requiredStringField(json, "path", "BodyLink"),
+        range = range,
+        rawUrl = requiredStringField(json, "rawUrl", "BodyLink"),
+        target = BodyLinkTarget(
+            url = requiredCoreField(target, "url", "BodyLinkTarget"),
+            host = requiredCoreField(target, "host", "BodyLinkTarget"),
+            activation = activation,
+        ),
+    )
+}
+
 fun messageFromJson(value: Any?): Message {
     val json = value as? Map<String, Any?> ?: emptyMap()
     val rawContent = field(json, "content") as? Map<String, Any?>
@@ -485,6 +516,7 @@ fun messageFromJson(value: Any?): Message {
     }
     return Message(
         attributes = requiredStringMap(field(json, "attributes"), "attributes", "Message"),
+        bodyLinks = json["bodyLinks"]?.let { requiredListOfMaps(it, "bodyLinks", "Message").map(::bodyLinkFromJson) },
         channelId = requiredStringField(json, "channelId", "Message"),
         clientCreatedAt = requiredLongField(json, "clientCreatedAt", "Message"),
         clientMsgId = requiredStringField(json, "clientMsgId", "Message"),

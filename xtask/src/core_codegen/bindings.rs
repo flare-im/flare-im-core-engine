@@ -54,10 +54,6 @@ impl Contracts {
                 content: rustfmt_generated_rust(&self.render_tauri_handler())?,
             },
             GeneratedOutput {
-                path: root.join("bindings/tauri/src/generated/invoke.rs"),
-                content: rustfmt_generated_rust(&render_tauri_invoke())?,
-            },
-            GeneratedOutput {
                 path: root.join("bindings/wasm/src/generated/bindings.rs"),
                 content: rustfmt_generated_rust(&render_wasm_bindings())?,
             },
@@ -145,7 +141,7 @@ impl Contracts {
             "{header}#![allow(dead_code)]\n\n\
              pub fn im_invoke_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + 'static {{\n\
              \x20   tauri::generate_handler![\n\
-             \x20       crate::generated::invoke::sdk_invoke_json,\n\
+             \x20       crate::commands::sdk_invoke_json,\n\
              \x20       crate::commands::lifecycle::sdk_ffi_contract_version,\n\
              \x20       {lifecycle_paths}\n\
              \x20   ]\n\

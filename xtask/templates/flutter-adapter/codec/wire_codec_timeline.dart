@@ -595,6 +595,28 @@ MessageRetentionState _retentionState(Object? value) {
   );
 }
 
+BodyLink _bodyLinkFromJson(Map<String, Object?> json) {
+  final target = _requiredWireObject(json['target'], 'BodyLink.target');
+  final range = json['range'] == null
+      ? null
+      : _requiredWireObject(json['range'], 'BodyLink.range');
+  return BodyLink(
+    path: requiredStringField(json, 'path', 'BodyLink'),
+    range: range == null ? null : BodyLinkRange(
+      start: requiredIntField(range, 'start', 'BodyLinkRange'),
+      length: requiredIntField(range, 'length', 'BodyLinkRange'),
+    ),
+    rawUrl: requiredStringField(json, 'rawUrl', 'BodyLink'),
+    target: BodyLinkTarget(
+      url: requiredStringField(target, 'url', 'BodyLinkTarget'),
+      host: requiredStringField(target, 'host', 'BodyLinkTarget'),
+      activation: BodyLinkActivation.values.byName(
+        requiredStringField(target, 'activation', 'BodyLinkTarget'),
+      ),
+    ),
+  );
+}
+
 Message messageFromJson(Object? value) {
   final json = mapValue(value);
   final rawContent = json['content'];
@@ -618,6 +640,9 @@ Message messageFromJson(Object? value) {
     createdAt: intValue(json['createdAt']),
     clientCreatedAt: intValue(json['clientCreatedAt']),
     messageType: intValue(json['messageType']),
+    bodyLinks: json['bodyLinks'] == null ? null : requiredWireListOfMaps(
+      json['bodyLinks'], 'bodyLinks', 'Message',
+    ).map((item) => _bodyLinkFromJson(mapValue(item))).toList(growable: false),
     content: content,
     senderName: stringFieldOrEmpty(json, 'senderName'),
     senderAvatar: stringFieldOrEmpty(json, 'senderAvatar'),

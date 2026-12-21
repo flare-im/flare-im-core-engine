@@ -2,7 +2,7 @@
 //!
 //! This crate is an IPC adapter over the shared binding runtime. Dedicated
 //! commands are limited to lifecycle paths that need `AppHandle` or host state;
-//! all normal SDK operations go through generated `sdk_invoke_json`.
+//! normal SDK operations share the `sdk_invoke_json` command.
 
 pub mod commands;
 pub mod convert;
@@ -47,7 +47,7 @@ pub fn sdk_lifecycle<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .build()
 }
 
-/// Generated IM commands plus handwritten platform file adaptation.
+/// SDK command router and platform file adaptation.
 pub fn im_invoke_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + 'static {
     let generated = generated::handler::im_invoke_handler();
     let files: fn(tauri::ipc::Invoke) -> bool = tauri::generate_handler![

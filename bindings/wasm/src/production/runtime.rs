@@ -4,8 +4,7 @@ use std::sync::Arc;
 
 use flare_im_core_engine_bindings_runtime::request::InvokeRequestJson;
 use flare_im_core_engine_bindings_runtime::{
-    binding_response_to_value, boundary_error_js, invoke_api_id_json,
-    is_extension_lifecycle_operation, sdk_error_js,
+    binding_response_to_value, boundary_error_js, is_extension_lifecycle_operation, sdk_error_js,
 };
 use flare_im_transport::client::wasm_tokio::run_async;
 use js_sys::Function;
@@ -208,6 +207,10 @@ impl FlareImWasmRuntime {
                 | "connection.reconnect_now"
         ) || is_extension_lifecycle_operation(&slots, &operation);
         let generation = client.session_generation_snapshot();
+        let submitted = flare_im_core_engine_bindings_runtime::invoke::submit_extension(
+            state.as_ref(),
+            &operation,
+        );
         let scoped =
             flare_im_core_engine_bindings_runtime::is_session_scoped_operation(&slots, &operation)
                 || matches!(
@@ -247,7 +250,7 @@ impl FlareImWasmRuntime {
                     "Local operation cancelled; remote writes may already have committed",
                 )),
                 // Keep the dispatch future off the browser's Wasm stack when scheduling it.
-                result = Box::pin(invoke_impl(&state, &operation, request_json.as_str())) => result,
+                result = Box::pin(invoke_impl(&state, &operation, request_json.as_str(), submitted)) => result,
             }
         }))
     }
@@ -278,6 +281,9 @@ async fn invoke_impl(
     state: &WasmSdkState,
     operation: &str,
     request_json: &str,
+    submitted: flare_im_core_engine::Result<
+        Option<flare_im_core_engine_bindings_runtime::invoke::SubmittedExtension>,
+    >,
 ) -> Result<JsValue, JsValue> {
     let result = match operation {
         "sdk.create" => Ok(json!({ "handle": 1 })),
@@ -353,10 +359,15 @@ async fn invoke_impl(
         }
         "event.subscribe" => Ok(json!({ "id": 1 })),
         "event.unsubscribe" | "event.unsubscribe_all" => Ok(Value::Null),
-        operation => invoke_api_id_json(state, operation, request_json)
-            .await
-            .map(binding_response_to_value)
-            .map_err(|e| map_sdk_err(operation, e)),
+        operation => flare_im_core_engine_bindings_runtime::invoke::invoke_submitted_json(
+            state,
+            operation,
+            request_json,
+            submitted.map_err(|error| map_sdk_err(operation, error))?,
+        )
+        .await
+        .map(binding_response_to_value)
+        .map_err(|e| map_sdk_err(operation, e)),
     }?;
 
     result

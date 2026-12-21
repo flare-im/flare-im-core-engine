@@ -6,6 +6,7 @@
 //! Core operations are never routed here: a namespace that overlaps a Core operation family
 //! cannot be registered.
 
+use std::any::Any;
 use std::collections::HashMap;
 use std::sync::{Arc, PoisonError, RwLock};
 
@@ -15,6 +16,9 @@ use flare_im_core_engine::serde_json::Value;
 use flare_im_core_engine::{CoreSdkError, ErrorCode, Result};
 
 use crate::BindingResponse;
+
+/// An extension's opaque, in-process snapshot of the submitting session.
+pub type ExtensionSessionScope = Box<dyn Any + Send + Sync>;
 
 /// One call routed to an extension.
 pub struct ExtensionCall<'a> {
@@ -26,6 +30,8 @@ pub struct ExtensionCall<'a> {
     pub operation: &'a str,
     /// The request JSON (`{}` when the host sent an empty body).
     pub request: Value,
+    /// The scope captured at host submission, before the invocation can wait.
+    pub session_scope: Option<ExtensionSessionScope>,
 }
 
 /// Answers the operations of one namespace. The returned JSON travels to the host as is
@@ -36,6 +42,15 @@ pub struct ExtensionCall<'a> {
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 pub trait ExtensionDispatcher: Send + Sync {
     async fn dispatch(&self, call: ExtensionCall<'_>) -> Result<Value>;
+
+    /// Called synchronously on submission. Retain only the local scope needed to reject stale work.
+    fn capture_session_scope(
+        &self,
+        _extensions: &ExtensionSlots,
+        _operation: &str,
+    ) -> Result<Option<ExtensionSessionScope>> {
+        Ok(None)
+    }
 
     /// Operations that own the session while they run (signing in or out). Like Core's `sdk.*`
     /// they settle instead of being cancelled when the handle is released or the session
@@ -199,6 +214,7 @@ pub fn is_extension_lifecycle_operation(slots: &ExtensionSlots, operation: &str)
 
 pub(crate) async fn dispatch(
     dispatcher: Arc<dyn ExtensionDispatcher>,
+    session_scope: Option<ExtensionSessionScope>,
     client: IMClient,
     extensions: &ExtensionSlots,
     operation: &str,
@@ -215,6 +231,7 @@ pub(crate) async fn dispatch(
             extensions,
             operation,
             request,
+            session_scope,
         })
         .await?;
     Ok(match value {

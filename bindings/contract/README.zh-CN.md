@@ -94,14 +94,14 @@ Rust DTO schema 通过 `cargo xtask schema` 生成，`cargo xtask schema-check` 
 | 平台 | 手写保留 | 自动生成 |
 |------|----------|----------|
 | **c** | 句柄、内存、共享 JSON runtime 调用 | `typed_abi`、`json_dispatch`、`invoke`、`events` |
-| **tauri** | `sdk_init` / `sdk_invoke_json` IPC adapter | `handler`、`invoke`、`event_emit` |
+| **tauri** | `sdk_init` / `sdk_invoke_json` IPC adapter | `handler`、`event_emit` |
 | **wasm** | `FlareImClient` wasm-bindgen facade | `contract`、`bindings`、`events` |
 | **uniffi** | 后续 session adapter | `contract`、`types`、`events`、`invoke` 占位 |
 
 ## 统一调用入口
 
 - **C**：`flare_sdk_invoke_json(api_id, params_json, …)` + 生成的 legacy dispatch 符号
-- **Tauri**：`sdk_invoke_json(api_id, request_json)` + `sdk_init` / `sdk_login` / `sdk_logout`
+- **Tauri**：`sdk_invoke_json(api_id, request_json)` + `sdk_init` / `sdk_login` / `sdk_logout`。生成的注册表注册 `commands::sdk_invoke_json`。
 - **Wasm（smoke）**：`flareInvoke(runtime, api_id, request_json)`
 
 契约 `api_id` 与 `apis.json` 中 `id` 字段一致（如 `message.list`、`conversation.list`、`sync.conversation`）。

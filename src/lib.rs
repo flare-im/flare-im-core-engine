@@ -125,8 +125,10 @@ pub mod content {
         pub use crate::api::content::{BuiltContent, ContentBuilder};
         pub use crate::domain::content::DEFAULT_STICKER_DISPLAY_SIDE;
     }
+    pub use crate::domain::content::policy::message_body_links::rich_doc_body_links;
     pub use crate::domain::content::policy::{preview_storage, rich_doc_v2, url_safety};
     pub use crate::domain::content::*;
+    pub use crate::domain::content::{model::body_link::*, policy::body_link::*};
     pub use content_builder::{BuiltContent, ContentBuilder};
     pub use decoder::{DecodedContent, decode_content, decode_content_bytes};
     pub use message_elem::decoded_content_to_elem;

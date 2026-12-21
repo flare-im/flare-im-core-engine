@@ -1,10 +1,82 @@
 //! JSON and schema adapters for typed timeline queries and projections.
 
 use schemars::JsonSchema;
+use serde::ser::SerializeSeq;
 use serde::{Deserialize, Serialize};
 
+use crate::domain::content::model::body_link::{BodyLink, BodyLinkRange, BodyLinkTarget};
+use crate::domain::content::policy::message_body_links::message_body_links;
+use crate::domain::message::model::MessageStatus;
 use crate::domain::timeline::model::*;
 use crate::domain::{ConversationView, IMMessage};
+
+#[derive(Serialize, JsonSchema)]
+#[serde(remote = "BodyLink", rename_all = "camelCase")]
+#[schemars(rename = "BodyLink")]
+struct BodyLinkWire {
+    path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    range: Option<BodyLinkRange>,
+    raw_url: String,
+    target: BodyLinkTarget,
+}
+
+impl Serialize for BodyLink {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        BodyLinkWire::serialize(self, serializer)
+    }
+}
+
+impl JsonSchema for BodyLink {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        BodyLinkWire::schema_name()
+    }
+
+    fn schema_id() -> std::borrow::Cow<'static, str> {
+        BodyLinkWire::schema_id()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        BodyLinkWire::json_schema(generator)
+    }
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct TimelineMessageWire<'a> {
+    #[serde(flatten)]
+    message: &'a IMMessage,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    body_links: Vec<BodyLink>,
+}
+
+fn serialize_body_rows<S: serde::Serializer>(
+    messages: &[IMMessage],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let mut rows = serializer.serialize_seq(Some(messages.len()))?;
+    for message in messages {
+        let body_links = if message.content_restricted()
+            || message.is_recalled
+            || matches!(
+                message.status,
+                MessageStatus::Recalled | MessageStatus::Deleted
+            ) {
+            Vec::new()
+        } else {
+            message
+                .content
+                .as_ref()
+                .map(message_body_links)
+                .unwrap_or_default()
+        };
+        rows.serialize_element(&TimelineMessageWire {
+            message,
+            body_links,
+        })?;
+    }
+    rows.end()
+}
 
 #[derive(Default, Serialize, Deserialize, JsonSchema)]
 #[serde(remote = "TimelineSyncState", rename_all = "camelCase")]
@@ -170,6 +242,8 @@ struct CloseViewRequestWire {
 struct TimelineViewSnapshotWire {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conversation: Option<ConversationView>,
+    #[serde(serialize_with = "serialize_body_rows")]
+    #[schemars(with = "Vec<TimelineMessageWire<'_>>")]
     pub messages: Vec<IMMessage>,
     pub has_older: bool,
     pub has_newer: bool,
@@ -265,10 +339,16 @@ struct ViewDeltaOpWire {
 enum ViewDeltaWire {
     Timeline {
         /// 更旧的行，按时间线顺序。
+        #[serde(serialize_with = "serialize_body_rows")]
+        #[schemars(with = "Vec<TimelineMessageWire<'_>>")]
         prepend: Vec<IMMessage>,
         /// 更新的行，按时间线顺序。
+        #[serde(serialize_with = "serialize_body_rows")]
+        #[schemars(with = "Vec<TimelineMessageWire<'_>>")]
         append: Vec<IMMessage>,
         /// 已在窗口里的行的新内容，原位替换。
+        #[serde(serialize_with = "serialize_body_rows")]
+        #[schemars(with = "Vec<TimelineMessageWire<'_>>")]
         upsert: Vec<IMMessage>,
         /// 移出窗口的行键。
         remove: Vec<String>,

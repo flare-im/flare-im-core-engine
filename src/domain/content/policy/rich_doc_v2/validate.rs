@@ -72,6 +72,10 @@ pub fn validate_source_payload_bytes(input: &str) -> Result<(), RichDocV2Error> 
 
 /// 校验整棵 Rich Doc JSON（根须为 `doc` + `version == 2`）。
 pub fn validate_doc_json(doc_json: &str) -> Result<(), RichDocV2Error> {
+    parse_validated_doc(doc_json).map(drop)
+}
+
+pub(crate) fn parse_validated_doc(doc_json: &str) -> Result<Value, RichDocV2Error> {
     if doc_json.len() > MAX_RICH_DOC_JSON_BYTES {
         return Err(RichDocV2Error::InvalidStructure(format!(
             "doc_json exceeds {MAX_RICH_DOC_JSON_BYTES} bytes"
@@ -79,7 +83,8 @@ pub fn validate_doc_json(doc_json: &str) -> Result<(), RichDocV2Error> {
     }
     let v: Value = serde_json::from_slice(doc_json.as_bytes())
         .map_err(|e| RichDocV2Error::InvalidJson(e.to_string()))?;
-    validate_value_as_doc(&v)
+    validate_value_as_doc(&v)?;
+    Ok(v)
 }
 
 fn validate_value_as_doc(v: &Value) -> Result<(), RichDocV2Error> {

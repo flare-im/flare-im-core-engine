@@ -496,6 +496,13 @@ public func messageFromJson(_ value: Any) throws -> Message {
         threadId: json["threadId"] as? String,
         updatedAt: try requiredUInt64Field(json, "updatedAt", "Message"),
         version: try requiredUInt64Field(json, "version", "Message"),
+        bodyLinks: try json["bodyLinks"].flatMap { value in
+            if isWireNull(value) { return nil }
+            guard let links = value as? [[String: Any]] else {
+                throw wireFieldError("Message", "bodyLinks", "an array of objects")
+            }
+            return try JSONDecoder().decode([BodyLink].self, from: JSONSerialization.data(withJSONObject: links))
+        },
         timelineKey: try requiredStringField(json, "timelineKey", "Message"),
         timelineSortTs: try requiredUInt64Field(json, "timelineSortTs", "Message"),
         receipt: messageReceiptViewFromJson(json["receipt"])

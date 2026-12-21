@@ -680,6 +680,14 @@ fn core_schema_entry(spec: &CoreSchemaSpec, schema: &Value) -> Result<CoreSchema
     }
     if spec.sdk_name == "Message" {
         fields.push(json!({
+            "name": "bodyLinks",
+            "wireName": "bodyLinks",
+            "type": "BodyLinkList",
+            "required": false,
+            "description": "Rust-derived activations on full timeline bodies. An absent field provides no actionable links.",
+            "source": "TimelineMessageWire",
+        }));
+        fields.push(json!({
             "name": "timelineKey",
             "wireName": "timelineKey",
             "type": "String",
