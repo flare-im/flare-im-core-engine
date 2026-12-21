@@ -229,7 +229,6 @@ impl Contracts {
                     "contract",
                     "event_emit",
                     "handler",
-                    "invoke",
                 ]))?,
             },
         ])
